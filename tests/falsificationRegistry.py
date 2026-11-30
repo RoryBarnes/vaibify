@@ -41266,4 +41266,16 @@ LIST_FALSIFICATIONS = [
         ),
         new='',
     ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testViewersBelongToTheirProject.py::'
+            'testALateSavedLayoutCannotUndoBackNavigation'
+        ),
+        source='vaibify/gui/static/scriptFigureViewer.js',
+        old=(
+            '        if (fdictGetCurrentEntry(dictViewerA) ||\n'
+            '                fdictGetCurrentEntry(dictViewerB)) return;\n'
+        ),
+        new='',
+    ),
 ]
