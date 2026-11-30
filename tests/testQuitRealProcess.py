@@ -60,7 +60,7 @@ def _fsDockerHostForChild():
 @pytest.fixture
 def dictHub(monkeypatch):
     """Start a real hub in its own short home; yield its facts; stop it."""
-    sHome = tempfile.mkdtemp(prefix="vqh", dir="/tmp")
+    sHome = tempfile.mkdtemp(prefix="vqh")
     iPort = _fiFreePort()
     dictEnvironment = dict(
         os.environ, HOME=sHome, PYTHONPATH=str(PATH_REPOSITORY),
