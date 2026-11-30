@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Advanced Installation &mdash; Vaibify 0.4.2.dev18 documentation</title>
+  <title>Advanced Installation &mdash; Vaibify 0.4.2.dev23 documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="_static/custom.css?v=2e918de1" />
@@ -14,7 +14,7 @@
   
       <script src="_static/jquery.js?v=5d32c60e"></script>
       <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="_static/documentation_options.js?v=6940a9bc"></script>
+      <script src="_static/documentation_options.js?v=d07b6015"></script>
       <script src="_static/doctools.js?v=fd6eb6e6"></script>
       <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/js/theme.js"></script>
@@ -468,9 +468,12 @@ comment <code class="docutils literal notranslate"><span class="pre">#</span> <s
 <td><p>Host-wide dashboard settings, such as the timeouts below</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">~/.vaibify/hub-port.json</span></code></p></td>
-<td><p>The port the last hub used</p></td>
+<td><p>The port the last hub used. A second window started beside a running hub binds another port for that session only and leaves this file alone</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">~/.vaibify/vaibify.log</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">~/.vaibify/spawnedHubs/hub-&lt;port&gt;.log</span></code></p></td>
+<td><p>What a hub opened by the dashboard’s new-window button printed, rewritten on each launch. A window that fails to open names this file</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">~/.vaibify/vaibify.log</span></code></p></td>
 <td><p>A rotating log (10 MB per file, five backups); each line is tagged <code class="docutils literal notranslate"><span class="pre">[cid:&lt;container-id&gt;]</span></code>. Look here first when something misbehaves</p></td>
 </tr>
 </tbody>

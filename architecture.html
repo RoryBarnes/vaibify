@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Architecture &mdash; Vaibify 0.4.2.dev18 documentation</title>
+  <title>Architecture &mdash; Vaibify 0.4.2.dev23 documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="_static/custom.css?v=2e918de1" />
@@ -14,7 +14,7 @@
   
       <script src="_static/jquery.js?v=5d32c60e"></script>
       <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="_static/documentation_options.js?v=6940a9bc"></script>
+      <script src="_static/documentation_options.js?v=d07b6015"></script>
       <script src="_static/doctools.js?v=fd6eb6e6"></script>
       <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/js/theme.js"></script>
@@ -4115,7 +4115,7 @@ by the container’s lifecycle, never by anything inside it. Each has a
 pure module and a host-state module, split the way the Agent Council’s
 egress is split, so the part that composes arguments can be tested
 without a daemon and the part that touches the daemon is one place.</p>
-<ul class="simple">
+<ul>
 <li><p><strong>The egress boundary</strong> (<code class="docutils literal notranslate"><span class="pre">networkMode:</span> <span class="pre">web</span></code> and <code class="docutils literal notranslate"><span class="pre">allowlist</span></code>).
 <code class="docutils literal notranslate"><span class="pre">vaibify/docker/egressProxy.py</span></code> is the proxy script and its argv and
 environment composition, shared with the council;
@@ -4131,7 +4131,27 @@ address, and releases it when the stopped container is removed;
 <code class="docutils literal notranslate"><span class="pre">vaibify/gui/projectEgressLifecycle.py</span></code> reconciles at the hub’s start
 and on the remnant reaper’s cadence. There is no fallback to a
 gatewayed network: an engine that leaves the bridge an address is
-refused by name.</p></li>
+refused by name.</p>
+<p>The one host destination the proxy serves is the hub, and the hub
+that owns a container can change while the container runs: a second
+hub may take it over, and its agent is then told that hub’s port.
+The launch therefore pins no port. Whichever hub connects pins its
+own port, by rewriting <code class="docutils literal notranslate"><span class="pre">~/.vaibify/egress/&lt;identity&gt;/vaibifyEgressGateway/hubPort</span></code>,
+and only then writes the agent’s session file, from the same value
+(<code class="docutils literal notranslate"><span class="pre">agentSessionBridge.fiAgentHubPort</span></code>). The proxy re-reads that file
+on every request to the hub’s host. As with the X authorization, the
+directory is mounted, not the file, so a replaced file reaches the
+running sidecar. Recreating the sidecar is not an alternative: the
+container’s proxy variables name the sidecar’s address, which the
+sealed network gives no way to keep. Two measured traps shaped the
+proxy’s half. Through colima’s file sharing, a replaced file reads
+as missing for about 0.3 s, so a missing file is waited for rather
+than read as “no hub”. And the launch used to pin the per-user
+<em>preferred</em> hub port from <code class="docutils literal notranslate"><span class="pre">~/.vaibify/hub-port.json</span></code>, which is not
+the launching hub’s port when several hubs run. A sidecar started
+before the file existed keeps the port fixed in its argv; the Network
+row names both ports and asks for a restart.</p>
+</li>
 <li><p><strong>The X authorization</strong> (<code class="docutils literal notranslate"><span class="pre">x11Forwarding:</span> <span class="pre">true</span></code>).
 <code class="docutils literal notranslate"><span class="pre">vaibify/host/x11Authority.py</span></code> is the helper process that makes every
 X call (an Xlib I/O error ends the process it happens in, so never the

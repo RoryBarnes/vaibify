@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Security Model &mdash; Vaibify 0.4.2.dev18 documentation</title>
+  <title>Security Model &mdash; Vaibify 0.4.2.dev23 documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="_static/custom.css?v=2e918de1" />
@@ -14,7 +14,7 @@
   
       <script src="_static/jquery.js?v=5d32c60e"></script>
       <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="_static/documentation_options.js?v=6940a9bc"></script>
+      <script src="_static/documentation_options.js?v=d07b6015"></script>
       <script src="_static/doctools.js?v=fd6eb6e6"></script>
       <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/js/theme.js"></script>
@@ -476,18 +476,27 @@ clones, arXiv (so an agent can read papers), and <code class="docutils literal n
 those operations run on the host.</p></li>
 <li><p><strong>The hub.</strong> <code class="docutils literal notranslate"><span class="pre">vaibify-do</span></code> reaches the hub through the proxy, which
 pins exactly <code class="docutils literal notranslate"><span class="pre">host.docker.internal:&lt;hub</span> <span class="pre">port&gt;</span></code>: no other port on that
-name, no raw address, and the port is the one the hub recorded when
-it launched. The container’s published ports (<code class="docutils literal notranslate"><span class="pre">ports</span></code>, Jupyter) are
+name, and no raw address. The port is the one of the hub that
+connected to the container most recently. That hub writes it into a
+host file the proxy mounts read-only, before it tells the agent which
+hub to dial, so a container taken over by a second hub serves that
+hub without a restart. A freshly launched proxy serves no hub until
+one connects. The container’s published ports (<code class="docutils literal notranslate"><span class="pre">ports</span></code>, Jupyter) are
 published on the sidecar and relayed to the container.</p></li>
 <li><p><strong>The dashboard</strong> shows the Network row only when there is something
 to act on or to know: a proxy that is down (said in so many words,
 never silent), the destinations the proxy refused recently with their
-counts, an open container, a container whose network disagrees with
-its file, or a file that names no mode. A sealed project whose proxy
-is running with nothing refused shows no row at all. The
-researcher-only <strong>Allow host</strong> action adds one to <code class="docutils literal notranslate"><span class="pre">allowedHosts</span></code>
-(also <code class="docutils literal notranslate"><span class="pre">vaibify</span> <span class="pre">do</span> <span class="pre">allow-network-host</span></code>); it takes effect when the
-container is created again. Agents cannot extend the allowlist.</p></li>
+counts, a proxy serving a different hub than the dashboard you are
+using (named with both ports, and the remedy), an open container, a
+container whose network disagrees with its file, or a file that names
+no mode. A sealed project whose proxy is running with nothing refused
+shows no row at all. The researcher-only <strong>Allow host</strong> action adds
+one to <code class="docutils literal notranslate"><span class="pre">allowedHosts</span></code> (also <code class="docutils literal notranslate"><span class="pre">vaibify</span> <span class="pre">do</span> <span class="pre">allow-network-host</span></code>); it takes
+effect when the container is created again. It is not offered for a
+refusal of <code class="docutils literal notranslate"><span class="pre">host.docker.internal</span></code>, which the allowlist never judges.
+Agents cannot extend the allowlist. When the proxy refuses a call
+<code class="docutils literal notranslate"><span class="pre">vaibify-do</span></code> makes, <code class="docutils literal notranslate"><span class="pre">vaibify-do</span></code> exits with code 6 and the proxy’s
+reason, and does not tell its agent to reconnect.</p></li>
 <li><p><strong>What it does not close.</strong> Allowed hosts are multi-tenant: an agent
 can push to its own GitHub fork, or send data to the model API it is
 allowed to use.</p></li>
