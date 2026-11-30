@@ -2150,28 +2150,40 @@ var VaibifyContainerManager = (function () {
             await fbStartContainer(sName);
             return true;
         }
+        /* The record carries the sentence the build route answers
+           with, so a tab that re-attached says what the one that
+           started the build would have said. */
         _fnShowBuildFailureModal(
-            bObtaining
+            dictProgress.sFailureMessage || (bObtaining
                 ? "Obtaining the author’s environment for '" + sName +
                   "' failed."
-                : "The build of '" + sName + "' failed.",
+                : "The build of '" + sName + "' failed."),
             (dictProgress.saTailLines || []).join("\n")
             || "The hub kept no output of it.",
-            bObtaining ? "Obtaining failed" : null);
+            bObtaining ? "Obtaining failed" : null,
+            dictProgress.bOfferDiagnosis);
         return false;
     }
 
     function _fnReportBuildFailure(error) {
-        var sTail = (error.dictDetail && error.dictDetail.sStderrTail)
-            || "";
+        var dictDetail = error.dictDetail || {};
+        var sTail = dictDetail.sStderrTail || "";
         if (!sTail) {
             VaibifyDiagnosis.fnReportFailureFromError(error);
             return;
         }
-        _fnShowBuildFailureModal(error.message, sTail);
+        _fnShowBuildFailureModal(
+            error.message, sTail, null, dictDetail.bOfferDiagnosis);
     }
 
-    function _fnShowBuildFailureModal(sMessage, sTail, sHeading) {
+    function _fnShowBuildFailureModal(
+        sMessage, sTail, sHeading, bOfferDiagnosis
+    ) {
+        /* The server decides whether this host's checks can find the
+           cause (bOfferDiagnosis); only its explicit false hides the
+           button, so a payload that predates the flag still offers
+           it. A cause on another machine is the server's sentence,
+           and that sentence names what to do. */
         var elModal = document.getElementById("modalBuildFailure");
         var elMessage = document.getElementById("buildFailureMessage");
         var elTail = document.getElementById("buildFailureTail");
@@ -2186,6 +2198,8 @@ var VaibifyContainerManager = (function () {
         };
         var elDiagnose = document.getElementById("buttonBuildFailureDiagnose");
         if (elDiagnose) {
+            elDiagnose.style.display =
+                bOfferDiagnosis === false ? "none" : "";
             elDiagnose.onclick = function () {
                 elModal.style.display = "none";
                 VaibifyDiagnosis.fnShowDoctorReport();

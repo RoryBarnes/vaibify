@@ -16,7 +16,7 @@ from vaibify.docker.dockerContext import (
 )
 from vaibify.docker.dockerErrorDiagnosis import (
     fdictDiagnoseContainerOperationError, fdictDiagnoseDockerError,
-    flistDecisiveBuildLines, fsExplainBuildFailure,
+    fdictExplainBuildFailure, flistDecisiveBuildLines, fsExplainBuildFailure,
     fsExplainContainerOperationFailure,
 )
 
@@ -733,3 +733,97 @@ def testTheLegacyBuildersRefusalOfBuildKitSyntaxNamesBuildx(sStderrTail):
     sSentence = fsExplainBuildFailure("projectAlpha", "", sStderrTail)
     assert "needs docker buildx" in sSentence
     assert "vaibify setup-docker" in sSentence
+
+
+# apt's own words, captured from an arm64 image build on 2026-11-30
+# while snapshot.ubuntu.com answered 503 for one index and served the
+# rest; the vaibify lines are the Dockerfile's own banner.
+S_ARCHIVE_SERVER_FAILURE_TAIL = (
+    "#7 418.7 Err:5 https://snapshot.ubuntu.com/ubuntu/20261130T000000Z "
+    "noble/main arm64 Packages\n"
+    "#7 418.7   503  Service Unavailable [IP: 185.125.189.69 443]\n"
+    "#7 419.1 W: https://snapshot.ubuntu.com/ubuntu/20261130T000000Z/dists/"
+    "noble/InRelease: No system certificates available. Try installing "
+    "ca-certificates.\n"
+    "#7 419.1 E: Failed to fetch https://snapshot.ubuntu.com/ubuntu/"
+    "20261130T000000Z/dists/noble/main/binary-arm64/Packages  503  "
+    "Service Unavailable [IP: 185.125.189.69 443]\n"
+    "#7 419.1 E: Some index files failed to download. They have been "
+    "ignored, or old ones used instead.\n"
+    "#7 419.1 vaibify: could not read Ubuntu's archive as of\n"
+    "#7 419.1 20261130T000000Z from snapshot.ubuntu.com. This build reads "
+    "one\n"
+    "#7 419.1 archive state and does not fall back to the live mirrors;\n"
+    "#7 419.1 check that snapshot.ubuntu.com is reachable, then rebuild.\n"
+    '#7 ERROR: process "/bin/bash -o pipefail -c set -eu;" did not '
+    "complete successfully: exit code: 1\n"
+)
+
+
+def _fsExtractHint(dictExplanation):
+    """Return the sentence's own words, without Docker's evidence."""
+    return dictExplanation["sMessage"].split("(Docker said:", 1)[0]
+
+
+@pytest.mark.falsification
+def testAnArchiveServerFailureIsTheServicesFaultNotTheNetwork():
+    """A server that answered 503 was reached; the daemon's network is fine.
+
+    The generic "failed to fetch" reading told a researcher that the
+    daemon's resolver had failed and to restart Colima, while apt's own
+    line carried the server's answer and its address. The expected host
+    and status are read off that line, not off the classifier.
+
+    Kills: In dockerErrorDiagnosis.fdictDiagnoseBuildFailure, skip the
+    archive-answer branch, so the 503 reaches the network reading.
+    """
+    dictExplanation = fdictExplainBuildFailure(
+        "projectAlpha", "", S_ARCHIVE_SERVER_FAILURE_TAIL)
+    sHint = _fsExtractHint(dictExplanation)
+    assert "snapshot.ubuntu.com" in sHint
+    assert "HTTP 503 Service Unavailable" in sHint
+    assert "Rebuild later" in sHint
+    assert "name resolution" not in sHint
+    assert "Colima" not in sHint
+    assert "Command:" not in sHint
+    assert dictExplanation["bOfferDiagnosis"] is False
+
+
+def testAServerFailureOutranksTheMissingPackageItCaused():
+    """apt goes on with the index it could not read, then misses a name."""
+    sTail = S_ARCHIVE_SERVER_FAILURE_TAIL + (
+        "#8 0.512 E: Unable to locate package gfortran\n")
+    dictExplanation = fdictExplainBuildFailure("projectAlpha", "", sTail)
+    assert "HTTP 503" in _fsExtractHint(dictExplanation)
+    assert "systemPackages" not in _fsExtractHint(dictExplanation)
+
+
+def testAMissingArchiveFileIsNotANetworkFailureButKeepsTheDiagnosis():
+    sTail = (
+        "#7 3.20 E: Failed to fetch https://archive.example.org/ubuntu/"
+        "dists/noble/main/binary-arm64/Packages  404  Not Found "
+        "[IP: 192.0.2.10 443]\n"
+    )
+    dictExplanation = fdictExplainBuildFailure("projectAlpha", "", sTail)
+    sHint = _fsExtractHint(dictExplanation)
+    assert "archive.example.org" in sHint
+    assert "HTTP 404 Not Found" in sHint
+    assert "not a network failure" in sHint
+    assert dictExplanation["bOfferDiagnosis"] is True
+
+
+@pytest.mark.parametrize("sFetchLine", [
+    # No status: the request never got an answer.
+    "E: Failed to fetch http://archive.example.org/ubuntu/dists/noble/"
+    "InRelease  Temporary failure resolving 'archive.example.org'",
+    # A status this catalog does not read: a proxy asking for login
+    # is this side's, so the reading stays the network's.
+    "E: Failed to fetch https://archive.example.org/ubuntu/dists/noble/"
+    "InRelease  407  Proxy Authentication Required [IP: 192.0.2.10 3128]",
+])
+def testAFetchWithNoServerVerdictKeepsTheNetworkReading(sFetchLine):
+    dictExplanation = fdictExplainBuildFailure(
+        "projectAlpha", "", "#7 1.00 " + sFetchLine + "\n")
+    assert "name resolution or the network failed" in _fsExtractHint(
+        dictExplanation)
+    assert dictExplanation["bOfferDiagnosis"] is True
