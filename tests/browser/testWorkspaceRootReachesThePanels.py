@@ -13,59 +13,49 @@ directory, and the URL it produces is read off the wire.
 """
 
 import json
+from urllib.parse import unquote, urlsplit
 
 import pytest
+
+from tests.browser.filesLane import (
+    fixtureDropClaimsBetweenJourneys,  # noqa: F401  (autouse fixture)
+    fnEnterTheContainerFilesPanel,
+    fnEnterTheHostFilesPanel,
+    fsHostProjectDirectory,
+)
+from tests.browser.fakeDockerAdapter import S_WORKSPACE_ROOT
 
 
 pytestmark = pytest.mark.browser
 
-S_FILES_ROUTE_GLOB = "**/api/files/**"
-S_HOST_ROOT = "/Users/somebody/science/myProject"
-
-
+S_FILES_ROUTE_PREFIX = "/api/files/"
 S_CONNECT_ROUTE_GLOB = "**/api/connect/*"
 
 
-def _fsCapturedFilesRequestPath(page, serverHub, sWorkspaceRoot):
-    """Return the URLs the file panel requests for its default view.
+def _flistCaptureFilesRequestPaths(page, serverHub, bHostProject):
+    """Observe real file requests from a genuinely claimed project.
 
-    The root is delivered the way it is delivered in production — on
-    the connect handshake, through the real entry function — rather
-    than poked into the applier, so what is proven includes the
-    handshake field actually being read.
+    Only the older-server case changes a reply: its real connect
+    response loses the root field, retaining the resource and lease.
     """
-    page.goto(serverHub.fsBootstrapUrl(), wait_until="load")
-    page.wait_for_selector(".container-tile", timeout=10000)
-    page.route(
-        S_CONNECT_ROUTE_GLOB,
-        lambda routeIntercepted: routeIntercepted.fulfill(
-            status=200,
-            content_type="application/json",
-            body=json.dumps({
-                "sContainerId": "fake-resource",
-                "sWorkflowPath": None,
-                "dictWorkflow": None,
-                "sLeaseId": "",
-                "sProjectMode": "host" if sWorkspaceRoot else "container",
-                "sWorkspaceRoot": sWorkspaceRoot,
-            }),
-        ),
-    )
     listRequested = []
-    page.route(
-        S_FILES_ROUTE_GLOB,
-        lambda routeIntercepted: (
-            listRequested.append(routeIntercepted.request.url),
-            routeIntercepted.fulfill(
-                status=200,
-                content_type="application/json",
-                body="[]",
-            ),
-        )[-1],
-    )
-    page.evaluate(
-        "async () => { await VaibifyApp.fnEnterNoWorkflow('fake-resource'); }",
-    )
+    page.on("request", lambda request: (
+        listRequested.append(request.url)
+        if urlsplit(request.url).path.startswith(S_FILES_ROUTE_PREFIX)
+        else None
+    ))
+    if bHostProject:
+        fnEnterTheHostFilesPanel(page, serverHub)
+    else:
+        def fnOmitWorkspaceRoot(routeConnect):
+            responseConnect = routeConnect.fetch()
+            dictConnect = responseConnect.json()
+            dictConnect.pop("sWorkspaceRoot")
+            routeConnect.fulfill(
+                response=responseConnect, body=json.dumps(dictConnect))
+
+        page.route(S_CONNECT_ROUTE_GLOB, fnOmitWorkspaceRoot)
+        fnEnterTheContainerFilesPanel(page, serverHub)
     page.evaluate(
         "async () => { await VaibifyFiles.fnLoadDirectory(); }",
     )
@@ -79,11 +69,12 @@ def testTheFilePanelBrowsesTheRootTheServerSent(pageDashboard, serverHub):
     default, which browses a path a host machine does not have and
     reports the project empty.
     """
-    listRequested = _fsCapturedFilesRequestPath(
-        pageDashboard, serverHub, S_HOST_ROOT,
+    sHostRoot = fsHostProjectDirectory(serverHub)
+    listRequested = _flistCaptureFilesRequestPaths(
+        pageDashboard, serverHub, bHostProject=True,
     )
     assert listRequested, "the file panel issued no request at all"
-    assert S_HOST_ROOT in listRequested[-1], (
+    assert unquote(urlsplit(listRequested[-1]).path).endswith(sHostRoot), (
         f"the file panel ignored the root the server sent: {listRequested}"
     )
     assert pageDashboard.listPageErrors == []
@@ -96,11 +87,11 @@ def testTheContainerRootStillReachesThePanel(pageDashboard, serverHub):
     that keeps an older server — one that sends no root at all —
     behaving exactly as it did.
     """
-    listRequested = _fsCapturedFilesRequestPath(
-        pageDashboard, serverHub, "",
+    listRequested = _flistCaptureFilesRequestPaths(
+        pageDashboard, serverHub, bHostProject=False,
     )
     assert listRequested, "the file panel issued no request at all"
-    assert "/workspace" in listRequested[-1], (
-        f"a container project stopped browsing /workspace: {listRequested}"
-    )
+    assert unquote(urlsplit(listRequested[-1]).path).endswith(
+        S_WORKSPACE_ROOT
+    ), f"a container project stopped browsing /workspace: {listRequested}"
     assert pageDashboard.listPageErrors == []
