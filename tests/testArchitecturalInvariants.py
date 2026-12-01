@@ -5450,7 +5450,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # and published-copy states and the withheld-comparison flag
     # (levelGates holds the authorities).
     # 4384 -> 4386 (2026-10-31): the poll carries the Zenodo row's PROOF receipt verdict (proof-receipt plan, A11).
-    "routes/pipelineRoutes.py": 4386,
+    # 4386 -> 4388 (2026-11-30): the reproduce row carries the server's note when a reproduction file is an accepted earlier version (levelGates holds the reading).
+    "routes/pipelineRoutes.py": 4388,
     # NEW at 820 (2026-10-28): systemRoutes.py crossed the cap with the
     # bind-mount mode drift finding beside the X11 and limit findings it
     # already renders; one more comparison of the running container

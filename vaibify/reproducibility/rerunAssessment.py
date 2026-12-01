@@ -20,9 +20,18 @@ import, and it is matched against a strict pattern first.
 Reproduction and eligibility are separate questions: a reproduction
 grades under the recorded policy, while the Level 3 rebuild requirement
 accepts only an attestation made under :data:`S_CURRENT_COMPARISON_POLICY`.
+
+The procedure is VERSIONED, not frozen. A published assessor embeds the
+procedure of the vaibify that wrote it, and an upgrade that changes how
+the procedure reads a processor must not take a published project's
+level away when nothing it runs or grades has changed. So every
+released procedure is in :data:`DICT_RERUN_PROCEDURES`, accepted or
+revoked, and :func:`ftJudgeEmbeddedProcedure` recognizes an accepted
+one inside an otherwise current file.
 """
 
 import functools
+import hashlib
 import json
 import posixpath
 import re
@@ -58,6 +67,12 @@ __all__ = [
     "fsDescribeUnknownPolicy",
     "fsReadRecordedComparisonPolicy",
     "fsRenderRerunAssessmentScript",
+    "ftJudgeEmbeddedProcedure",
+    "DICT_RERUN_PROCEDURES",
+    "S_FILE_STALE",
+    "S_VERSION_ACCEPTED",
+    "S_VERSION_CURRENT",
+    "S_VERSION_REVOKED",
 ]
 
 
@@ -76,6 +91,40 @@ S_CURRENT_COMPARISON_POLICY = comparisonPolicyV1.S_COMPARISON_POLICY
 S_COMPARISON_POLICY_V1_SHA256 = (
     "b78115dfc36cf4cb47fe2b613b5d95bd018d2744d416dcffe104cba936bfbbc4"
 )
+
+# What a project may keep of the files vaibify writes for a reproduction.
+# CURRENT is what this vaibify writes. ACCEPTED is an earlier version
+# that still runs and grades a reproduction as the current one does
+# wherever it runs, so a project that published it keeps its level.
+# REVOKED is an earlier version that cannot honestly check a
+# reproduction; its reason names the defect. A version in no ledger is
+# treated as revoked: nothing is assumed sound because it is unlisted.
+S_VERSION_CURRENT = "current"
+S_VERSION_ACCEPTED = "accepted"
+S_VERSION_REVOKED = "revoked"
+# A file whose version is revoked, unknown, or that differs from its
+# version's render in anything else. Never a version's status.
+S_FILE_STALE = "stale"
+
+# Every procedure (rerunProcedure.py) an assessor may embed, by the
+# sha256 of its bytes. Exactly one is current, and
+# tests/testReproductionFileVersions.py pins it to the module, so no
+# edit lands without a decision here: the version it replaces becomes
+# ACCEPTED, with why, or REVOKED, with the defect.
+DICT_RERUN_PROCEDURES = {
+    "53dbdf62de88abebc5793c5f59c5f8bb92689c4531f0f2f01a0d37b480d5633b": (
+        S_VERSION_CURRENT, ""),
+    "6064ab63372428ac14d5aa2c936195d8e4adebd64b3294cd0ab27bc984be3855": (
+        S_VERSION_ACCEPTED,
+        "superseded on 2026-11-05 by reading a Mac host's processor "
+        "through sysctl; an assessor in a repository runs only inside "
+        "a Linux container, where the reading is unchanged"),
+    "242876cee6eb0d891dba55d2d0c7015fe0d3a8af904f3766b29227dd3bcc24d6": (
+        S_VERSION_ACCEPTED,
+        "superseded on 2026-11-04 by recording an x86-64 instruction "
+        "floor as not applicable on an arm64 processor; the settings "
+        "a run drops and the verdict it reaches are unchanged"),
+}
 
 S_RERUN_ASSESSMENT_REPO_PATH = ".vaibify/rerunAssessment.py"
 I_PLAN_SCHEMA_VERSION = 1
@@ -360,6 +409,32 @@ def fsRenderRerunAssessmentScript(dictWorkflow, sComparisonPolicy):
         'if __name__ == "__main__":',
         "    sys.exit(fiRunMain(sys.argv[1:], DICT_ASSESSMENT_PLAN))",
     ]) + "\n"
+
+
+def ftJudgeEmbeddedProcedure(sOnDisk, sCurrent):
+    """Return ``(sStatus, sReason)`` for an assessor that is not today's.
+
+    ACCEPTED only when ``sOnDisk`` is ``sCurrent`` with exactly one
+    difference: the procedure section holds an earlier procedure the
+    ledger accepts. The section is found by cutting today's procedure
+    out of today's render; every byte around it -- header, policy, the
+    plan -- must still agree, so an accepted procedure excuses nothing
+    else. Anything else is ``S_FILE_STALE``.
+    """
+    sPrefix, sFound, sSuffix = sCurrent.partition(
+        fsReadModuleSource(rerunProcedure))
+    iEmbeddedEnd = len(sOnDisk) - len(sSuffix)
+    if (not sFound or iEmbeddedEnd < len(sPrefix)
+            or not sOnDisk.startswith(sPrefix)
+            or not sOnDisk.endswith(sSuffix)):
+        return (S_FILE_STALE, "")
+    sEmbedded = sOnDisk[len(sPrefix):iEmbeddedEnd]
+    sDigest = hashlib.sha256(sEmbedded.encode("utf-8")).hexdigest()
+    sStatus, sReason = DICT_RERUN_PROCEDURES.get(
+        sDigest, (S_VERSION_REVOKED, ""))
+    if sStatus != S_VERSION_ACCEPTED:
+        return (S_FILE_STALE, "")
+    return (S_VERSION_ACCEPTED, sReason)
 
 
 # ----------------------------------------------------------------------

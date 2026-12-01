@@ -66,6 +66,10 @@ class _FakeDockerConnection:
     def fnWriteFile(self, sContainerId, sFilePath, baContent):
         self.dictWritten[(sContainerId, sFilePath)] = baContent
 
+    def fbaFetchFile(self, sContainerId, sFilePath):
+        """Nothing is on disk yet, as in a project generating its first script."""
+        raise FileNotFoundError(sFilePath)
+
     def ftResultExecuteCommand(self, sContainerId, sCommand):
         self.listCommands.append((sContainerId, sCommand))
         return (0, "")
