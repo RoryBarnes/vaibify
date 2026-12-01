@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CLI Reference &mdash; Vaibify 0.4.2.dev27 documentation</title>
+  <title>CLI Reference &mdash; Vaibify 0.4.2.dev31 documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="_static/custom.css?v=2e918de1" />
@@ -14,7 +14,7 @@
   
       <script src="_static/jquery.js?v=5d32c60e"></script>
       <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="_static/documentation_options.js?v=2c0a7ab2"></script>
+      <script src="_static/documentation_options.js?v=2734be22"></script>
       <script src="_static/doctools.js?v=fd6eb6e6"></script>
       <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/js/theme.js"></script>
@@ -420,7 +420,10 @@ and proxy your project would use, without authenticating.</p>
 <p>Clears a container’s stale name-resolution state by restarting it.
 <code class="docutils literal notranslate"><span class="pre">--recreate</span></code> instead recreates the container from the image it is
 running, which is required when DNS servers were baked into the
-container from outside vaibify. <code class="docutils literal notranslate"><span class="pre">--yes</span></code> skips the confirmation prompt.</p>
+container from outside vaibify. <code class="docutils literal notranslate"><span class="pre">--yes</span></code> skips the confirmation prompt.
+A container in <code class="docutils literal notranslate"><span class="pre">web</span></code> or <code class="docutils literal notranslate"><span class="pre">allowlist</span></code> network mode is refused and left
+alone: vaibify disables its resolver on purpose and its proxy resolves
+every name, so a failed lookup inside it is the seal working.</p>
 </section>
 </section>
 <section id="environment-lifecycle">

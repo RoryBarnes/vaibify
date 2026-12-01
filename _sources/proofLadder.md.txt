@@ -300,7 +300,7 @@ compared".
 | Environment snapshot | Project | The exact container image digest and system toolchain are recorded. |
 | Dockerfile pinned | Project | The Dockerfile builds from an exact base-image digest. |
 | Reproduce script | Project | `reproduce.sh` at the repository root reruns and assesses the project, and its hash is in the manifest, beside the hash of the rerun assessor (`.vaibify/rerunAssessment.py`) it runs. |
-| Reproduce script is current | Project | `reproduce.sh` and its rerun assessor match what vaibify would generate for the workflow, under the current comparison policy. |
+| Reproduce script is current | Project | `reproduce.sh` and its rerun assessor match what vaibify would generate for the workflow, under the current comparison policy, or what an earlier version vaibify still accepts would generate. |
 | Determinism declared | Project | The researcher has answered how much speed vaibify should trade for repeatable files. The answer chooses the execution settings every rerun replays; either answer passes. |
 | Software declared | Project | Standalone binaries are declared with version and hash captured, or explicitly waived. |
 | Envelope published | Project | The envelope files (reproduce script, rerun assessor, manifest, lock, snapshot, Dockerfile, and whichever of `requirements.txt`, `environment.yml`, and `pyproject.toml` the project has) match the copies on GitHub. |

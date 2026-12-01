@@ -164,6 +164,19 @@ used as given. The **Reproduce script is current** row warns you if the
 script or its assessor is older than what vaibify would generate today,
 or if the assessor was edited.
 
+An older file still counts as current when vaibify records its version
+as sound. `reproduce.sh` names, on its second line, the version of the
+generator that wrote it (a script with no such line is version 0), and
+the assessor carries the rerun procedure of the vaibify that wrote it.
+Each later vaibify lists the versions it still accepts, each with the
+reason, and the versions it has revoked, each with the defect that
+means it cannot honestly check a reproduction. An accepted file passes
+the row exactly as that version writes it for your workflow, and the
+row's detail names the file and the reason. **Generate reproduce.sh**
+keeps an accepted file rather than replacing it, so a vaibify upgrade
+never makes you publish new copies of files that are still sound. A
+revoked version, or any other difference, still fails the row.
+
 ## Archiving the environment
 
 Why archive the whole environment instead of just listing its software?

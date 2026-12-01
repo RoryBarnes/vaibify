@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Reproducibility &mdash; Vaibify 0.4.2.dev27 documentation</title>
+  <title>Reproducibility &mdash; Vaibify 0.4.2.dev31 documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="_static/custom.css?v=2e918de1" />
@@ -14,7 +14,7 @@
   
       <script src="_static/jquery.js?v=5d32c60e"></script>
       <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="_static/documentation_options.js?v=2c0a7ab2"></script>
+      <script src="_static/documentation_options.js?v=2734be22"></script>
       <script src="_static/doctools.js?v=fd6eb6e6"></script>
       <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/js/theme.js"></script>
@@ -291,6 +291,18 @@ such as the AI Declaration, are not rerun; their committed files are
 used as given. The <strong>Reproduce script is current</strong> row warns you if the
 script or its assessor is older than what vaibify would generate today,
 or if the assessor was edited.</p>
+<p>An older file still counts as current when vaibify records its version
+as sound. <code class="docutils literal notranslate"><span class="pre">reproduce.sh</span></code> names, on its second line, the version of the
+generator that wrote it (a script with no such line is version 0), and
+the assessor carries the rerun procedure of the vaibify that wrote it.
+Each later vaibify lists the versions it still accepts, each with the
+reason, and the versions it has revoked, each with the defect that
+means it cannot honestly check a reproduction. An accepted file passes
+the row exactly as that version writes it for your workflow, and the
+row’s detail names the file and the reason. <strong>Generate reproduce.sh</strong>
+keeps an accepted file rather than replacing it, so a vaibify upgrade
+never makes you publish new copies of files that are still sound. A
+revoked version, or any other difference, still fails the row.</p>
 </section>
 </section>
 <section id="archiving-the-environment">
