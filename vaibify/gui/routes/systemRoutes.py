@@ -673,6 +673,8 @@ def _fdictReadinessWithSecretWarnings(connectionDocker, sContainerId, iHubPort=0
     dictReadiness["dictNetwork"] = _fdictDescribeNetwork(
         connectionDocker, sContainerId, iHubPort,
     )
+    from vaibify.gui.startupObservations import fnReadReadinessUnderTheSeal
+    fnReadReadinessUnderTheSeal(dictReadiness, dictReadiness["dictNetwork"])
     listSecretWarnings = _flistDescribeUnresolvableSecrets(
         connectionDocker, sContainerId,
     ) + listX11HostLines

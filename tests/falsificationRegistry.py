@@ -19652,6 +19652,7 @@ LIST_FALSIFICATIONS = [
             'flistReportStartupObservations(\n'
             '        connectionDocker, sContainerName, '
             'config.sWorkspaceRoot,\n'
+            '        _fbContainerIsSealedQuietly(sContainerName),\n'
             '    ))\n'
         ),
         new='',
@@ -41322,5 +41323,51 @@ LIST_FALSIFICATIONS = [
         source='vaibify/gui/static/scriptApplication.js',
         old='        _fnReportExpiryWarningEvent("displayed", fBand);\n',
         new='',
+    ),
+    # --- 2026-11-30: a sealed container's failed name lookup is the
+    # seal working, never a start warning or a resolver to repair ---
+    Falsification(
+        nodeid=(
+            'tests/testSealedResolverIsNotAWarning.py::'
+            'testASealedContainerRecordsItsLookupAsProxiedNotFailed'
+        ),
+        # the entrypoint probes a web/allowlist container's black-holed resolver
+        source='vaibify/containerImage/entrypoint.sh',
+        old='        web|allowlist)\n',
+        new='        no-sealed-mode)\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testSealedResolverIsNotAWarning.py::'
+            'testTheHubDoesNotShowASealedContainersLookupAsAStartWarning'
+        ),
+        # an old image's resolver failure reaches the start toast unread
+        source='vaibify/gui/routes/systemRoutes.py',
+        old='    fnReadReadinessUnderTheSeal(dictReadiness, dictReadiness["dictNetwork"])\n',
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testSealedResolverIsNotAWarning.py::'
+            'testAnOpenContainerKeepsItsResolverWarning'
+        ),
+        # every container is read as sealed, hiding a real resolver failure
+        source='vaibify/gui/startupObservations.py',
+        old=(
+            '    if (dictNetwork or {}).get("sContainerState") '
+            '!= S_NETWORK_STATE_SEALED:\n'
+            '        return\n'
+        ),
+        new='    if False:\n        return\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testSealedResolverIsNotAWarning.py::'
+            'testRepairRefusesASealedContainerAndChangesNothing'
+        ),
+        # repair dns restarts or recreates a sealed container
+        source='vaibify/cli/commandRepair.py',
+        old='    if fbContainerIsSealed(jsonInspect):\n',
+        new='    if False:\n',
     ),
 ]

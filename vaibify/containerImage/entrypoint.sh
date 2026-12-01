@@ -145,6 +145,15 @@ fnObserveNameResolution() {
         fnRecordStartupObservation "dns-not-applicable" "${sHostname}" "info"
         return 0
     fi
+    # A web or allowlist container's own resolver is black-holed by
+    # design and its proxy resolves every name, so a local lookup here
+    # can only fail, and that failure is the seal working.
+    case "${VAIBIFY_NETWORK_MODE:-}" in
+        web|allowlist)
+            fnRecordStartupObservation "dns-proxied" "${sHostname}" "info"
+            return 0
+            ;;
+    esac
     # BOUNDED, and the bound is the point. `getent hosts` against a
     # resolver that accepts the query and never answers blocks for the
     # C library's own retry schedule -- tens of seconds -- and this runs
@@ -418,8 +427,8 @@ fnParseReposConf() {
 # ---------------------------------------------------------------------------
 # fnObserveFirstRepositoryHost: Probe the resolver against a name this project
 # already depends on. No new third party is introduced: the host is one the
-# repo sync below is about to contact anyway, and an isolated container is
-# recorded as not-applicable rather than probed.
+# repo sync below is about to contact anyway, and an isolated or sealed (web,
+# allowlist) container is recorded as such rather than probed.
 # ---------------------------------------------------------------------------
 fnObserveFirstRepositoryHost() {
     local iCount=${#saRepoUrls[@]}

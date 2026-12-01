@@ -5462,7 +5462,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 858 -> 859 (2026-11-02): the Network row covers both sealed modes, web and allowlist (web network mode plan, A5).
     # 859 -> 874 (2026-11-03): GET /api/system/about, the version both hubs' help shows (follow-up-after-210 plan, A2, A8).
     # 874 -> 913 (2026-11-04): the Network row reports a file that names no mode as unstated, never open, and carries the container's assessed network state and whether the file agrees (ruling D1 revised; merged with main, re-measured).
-    "routes/systemRoutes.py": 913,
+    # 913 -> 915 (2026-11-30): the readiness payload reads an old image's resolver failure as the seal for a sealed container (startupObservations holds the reading).
+    "routes/systemRoutes.py": 915,
     # NEW at 870 (2026-09-14): the environment archive gains its
     # PROMOTION lane beside its deposit lane. Not a second concern:
     # both produce and publish this project's image archive and record

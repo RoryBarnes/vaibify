@@ -53,12 +53,11 @@ def _fconnectionOpenDockerOrExit(sContainerName):
         sys.exit(1)
 
 
-def _fsReadResolverKind(connectionDocker, sContainerName):
+def _fsReadResolverKind(connectionDocker, sContainerName, jsonInspect):
     """Return the container's resolver configuration classification."""
-    from vaibify.docker.containerManager import fjsonInspectContainer
     from .doctorNetwork import fsReadContainerResolvConf
     return fsClassifyResolverConfiguration(
-        fjsonInspectContainer(sContainerName),
+        jsonInspect,
         fsReadContainerResolvConf(connectionDocker, sContainerName),
     )
 
@@ -175,11 +174,32 @@ def _fnExplainExplicitDnsRefusal(sContainerName):
     )
 
 
+def _fnExplainSealedResolverRefusal(sContainerName):
+    """Say why a sealed container's resolver is not broken."""
+    click.echo(
+        f"Refused: '{sContainerName}' reaches the network only through "
+        "vaibify's proxy (networkMode web or allowlist). Its own resolver "
+        "is disabled on purpose and the proxy resolves every name, so a "
+        "lookup failing inside it is the seal working; a restart or a "
+        "recreate would bring back the same resolver. Nothing was "
+        "changed. `vaibify doctor --container` shows the proxy's state "
+        "and any destination it refused.",
+        err=True,
+    )
+
+
 def _fiRepairDnsForProject(config, bRecreate, bAssumeYes):
-    """Read the resolver configuration first, then act on what it says."""
+    """Read the network and resolver configuration first, then act on them."""
+    from vaibify.docker.containerManager import fjsonInspectContainer
+    from vaibify.docker.networkAssessment import fbContainerIsSealed
     sContainerName = config.sProjectName
     connectionDocker = _fconnectionOpenDockerOrExit(sContainerName)
-    sResolverKind = _fsReadResolverKind(connectionDocker, sContainerName)
+    jsonInspect = fjsonInspectContainer(sContainerName)
+    if fbContainerIsSealed(jsonInspect):
+        _fnExplainSealedResolverRefusal(sContainerName)
+        return 1
+    sResolverKind = _fsReadResolverKind(
+        connectionDocker, sContainerName, jsonInspect)
     if sResolverKind == S_RESOLVER_EXPLICIT_DNS and not bRecreate:
         _fnExplainExplicitDnsRefusal(sContainerName)
         return 1

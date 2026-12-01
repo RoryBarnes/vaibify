@@ -488,7 +488,7 @@ def _fpreflightRootOwned(dictAnswer, listRootOwned):
 
 
 def flistReportStartupObservations(
-    connectionDocker, sContainerName, sWorkspaceRoot,
+    connectionDocker, sContainerName, sWorkspaceRoot, bSealedNetwork=False,
 ):
     """Report what the entrypoint observed at the LAST container start.
 
@@ -497,7 +497,9 @@ def flistReportStartupObservations(
     changes network -- a container that has been up for a week has an
     observation from a week ago, and reading it as current state is
     exactly the mistake this check exists to prevent. Every live probe
-    in this report supersedes it.
+    in this report supersedes it. ``bSealedNetwork`` is the daemon's
+    assessment of the container; under it a resolver failure is read
+    as the seal (``startupObservations``).
     """
     import json
     import posixpath
@@ -520,7 +522,7 @@ def flistReportStartupObservations(
             ),
         )]
     listDescribed = flistDescribeStartupObservations(
-        (jsonMarker or {}).get("listObservations"),
+        (jsonMarker or {}).get("listObservations"), bSealedNetwork,
     )
     return [_fpreflightStartupObservations(listDescribed)]
 
