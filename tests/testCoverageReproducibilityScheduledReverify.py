@@ -151,9 +151,13 @@ def _flistObserveRecords(*listRecordIds):
 def testNoDeclaredRecordServingAnAttestationAnswersNone(monkeypatch):
     """Records without the attestation file yield None, never a guess."""
     fnServeRecords(monkeypatch, {"101": {"data.csv": b"x"}, "102": {}})
-    assert scheduledReverify._fjsonFetchArchivedAttestation(
+    listAttestations = scheduledReverify._flistReadArchivedAttestations(
         _flistObserveRecords("101", "102"), "sandbox",
-    ) is None
+    )
+    assert listAttestations == [None, None]
+    assert scheduledReverify._fdictJudgeArchivedAttestation(
+        listAttestations, {},
+    )["sReason"] == "no-attestation-in-archive"
 
 
 def testTheFirstRecordServingAnAttestationWins(monkeypatch):
@@ -162,9 +166,19 @@ def testTheFirstRecordServingAnAttestationWins(monkeypatch):
         "101": {"data.csv": b"x"},
         "102": {"l3_attestation.json": b'{"sStatus": "passed"}'},
     })
-    assert scheduledReverify._fjsonFetchArchivedAttestation(
-        _flistObserveRecords("101", "102"), "sandbox",
+    assert scheduledReverify._fjsonDecodeFirstAttestation(
+        scheduledReverify._flistReadArchivedAttestations(
+            _flistObserveRecords("101", "102"), "sandbox",
+        ),
     ) == {"sStatus": "passed"}
+
+
+def testAnAttestationNoRecordDecodesIsUnreadableNotAbsent():
+    """Bytes that are not JSON are an unreadable attestation, not a missing one."""
+    assert scheduledReverify._fdictJudgeArchivedAttestation(
+        [None, b"\xff not json"], {},
+    ) == {"bCoversArchivedManifest": False,
+          "sReason": "attestation-unreadable"}
 
 
 # ── one verify attempt ───────────────────────────────────────────

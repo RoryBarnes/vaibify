@@ -6688,7 +6688,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # notice and orphan line say terminal work stops. Each is the record
     # of the view or the expiry beside it, homed here for the reason the
     # view is: so what is logged and what is enforced cannot drift.
-    "sessionLifecycle.py": 2003,
+    # 2003 -> 2006 (2026-12-01): a granted claim points a sealed container's proxy at the claiming hub, beside the keep-alive it already starts (projectEgressLifecycle holds the pin).
+    "sessionLifecycle.py": 2006,
     # NEW at 963 (2026-08-20, review fixes): the controller crossed the
     # default cap when the enabled launch path became real — the
     # once-per-campaign runner-access provisioner (egress boundary +

@@ -38870,21 +38870,17 @@ LIST_FALSIFICATIONS = [
             'tests/testReaderAccessIsObservedAnonymously.py::'
             'test_each_record_is_fetched_once_so_a_404_cannot_abort_the_verdict'
         ),
-        # The attestation read fetches every record again through the client.
+        # The attestation read fetches every record again.
         source='vaibify/reproducibility/scheduledReverify.py',
         old=(
-            '        jsonFound = zenodoClient.fjsonReadRecordFile(\n'
+            '        zenodoClient.fbaReadRecordFile(\n'
             '            dictObservation, l3Attestation.S_ATTESTATION_FILENAME,\n'
-            '            sService=sService,\n'
-            '        )\n'
         ),
         new=(
-            '        jsonFound = zenodoClient.ZenodoClient(\n'
-            '            sService=sService,\n'
-            '        ).fjsonFetchRecordFile(\n'
-            '            dictObservation["sRecordId"],\n'
+            '        zenodoClient.fbaReadRecordFile(\n'
+            '            zenodoClient.fdictObserveRecord(\n'
+            '                dictObservation["sRecordId"], sService),\n'
             '            l3Attestation.S_ATTESTATION_FILENAME,\n'
-            '        )\n'
         ),
     ),
     # --- 2026-10-30: Level 2 requires the copies to be public and current ---
@@ -41536,5 +41532,68 @@ LIST_FALSIFICATIONS = [
         source='vaibify/gui/static/scriptWorkflowRequirements.js',
         old='        if (dictArtifact.sNote) {\n',
         new='        if (false) {\n',
+    ),
+    # --- 2026-12-01: a Zenodo download that fails is not an archive
+    # without an attestation, and the attestation is read once ---
+    Falsification(
+        nodeid=(
+            'tests/testAnUnreadAttestationIsNotAMissingOne.py::'
+            'test_a_failed_attestation_download_keeps_the_previous_verdict'
+        ),
+        # the attestation read answers None for a failed download
+        source='vaibify/reproducibility/zenodoClient.py',
+        old=(
+            '    return _fbaFetchBoundedContentOrRaise(\n'
+            '        _fclientAnonymous(sService), sFileUrl)\n'
+        ),
+        new=(
+            '    return _fbaFetchBoundedContent(\n'
+            '        _fclientAnonymous(sService), sFileUrl)\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testAnUnreadAttestationIsNotAMissingOne.py::'
+            'test_the_attestation_is_downloaded_once_per_verify'
+        ),
+        # the hash pass downloads the attestation the verdict already read
+        source='vaibify/reproducibility/scheduledReverify.py',
+        old=(
+            '        set(dictKeyByPath.values()) - '
+            '{l3Attestation.S_ATTESTATION_FILENAME})\n'
+        ),
+        new='        set(dictKeyByPath.values()))\n',
+    ),
+    # --- 2026-12-01: the hub that claims a sealed container points its
+    # proxy at itself before the page reads the network state ---
+    Falsification(
+        nodeid=(
+            'tests/testAClaimingHubPinsTheProxy.py::'
+            'test_a_claim_points_a_fresh_proxy_at_the_claiming_hub'
+        ),
+        # the claim leaves the pin to the project being opened
+        source='vaibify/gui/sessionLifecycle.py',
+        old=(
+            '            await asyncio.to_thread(\n'
+            '                projectEgressLifecycle.fnPinProjectEgressForClaim, '
+            'sName, iPort)\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testAClaimingHubPinsTheProxy.py::'
+            'test_a_refused_claim_leaves_the_proxy_where_it_was'
+        ),
+        # the claim's post-commit work runs on every verdict
+        source='vaibify/gui/sessionLifecycle.py',
+        old=(
+            '        if tClaimVerdict[0] == 200:\n'
+            '            # Under the container-mutation lock still, so two concurrent\n'
+        ),
+        new=(
+            '        if True:\n'
+            '            # Under the container-mutation lock still, so two concurrent\n'
+        ),
     ),
 ]
