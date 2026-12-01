@@ -183,7 +183,11 @@ A diagnosis is offered where a problem is reported: an error message
 in the dashboard ends with **Click to run a diagnosis**, and the window
 that reports a failed build or a failed download has a **Run a diagnosis** button. Click either and a report opens. It checks this
 machine and gives you the exact command
-to run to fix the issue.
+to run to fix the issue. One failed build offers no diagnosis: when a
+package archive refuses the build with a server error (an HTTP status
+of 500 or above), the fault is on the archive's machine, where these
+checks cannot look, so the window names the archive and tells you to
+rebuild later. An image the project already has still starts.
 
 When nothing is reporting an error but the dashboard reports
 something you did not expect, you can run the same checks from a terminal on the host machine:

@@ -91,7 +91,11 @@ inside the dashboard, **Admin > Environments** returns here.
 
 When something fails on this page, the error message ends with *Click
 to run a diagnosis*. The click runs vaibify's checks of this computer
-and shows each finding with its remedy.
+and shows each finding with its remedy. One failure offers none: a
+build that a package archive refused with a server error (an HTTP
+status of 500 or above) failed on the archive's machine, where those
+checks cannot look, so its message names the archive and says to
+rebuild later.
 
 ### Adding an environment
 

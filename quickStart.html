@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>QuickStart &mdash; Vaibify 0.4.2.dev23 documentation</title>
+  <title>QuickStart &mdash; Vaibify 0.4.2.dev27 documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="_static/custom.css?v=2e918de1" />
@@ -14,7 +14,7 @@
   
       <script src="_static/jquery.js?v=5d32c60e"></script>
       <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="_static/documentation_options.js?v=d07b6015"></script>
+      <script src="_static/documentation_options.js?v=2c0a7ab2"></script>
       <script src="_static/doctools.js?v=fd6eb6e6"></script>
       <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/js/theme.js"></script>
@@ -287,7 +287,11 @@ changed, 4 could not run, 5 not enough evidence).</p>
 in the dashboard ends with <strong>Click to run a diagnosis</strong>, and the window
 that reports a failed build or a failed download has a <strong>Run a diagnosis</strong> button. Click either and a report opens. It checks this
 machine and gives you the exact command
-to run to fix the issue.</p>
+to run to fix the issue. One failed build offers no diagnosis: when a
+package archive refuses the build with a server error (an HTTP status
+of 500 or above), the fault is on the archive’s machine, where these
+checks cannot look, so the window names the archive and tells you to
+rebuild later. An image the project already has still starts.</p>
 <p>When nothing is reporting an error but the dashboard reports
 something you did not expect, you can run the same checks from a terminal on the host machine:</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>vaibify<span class="w"> </span>doctor
