@@ -167,8 +167,8 @@ __all__ = [
     "fsZenodoTokenName",
     "fdictFetchRemoteHashes",
     "fdictHashRecordFiles",
+    "fbaReadRecordFile",
     "fdictObserveRecord",
-    "fjsonReadRecordFile",
     "S_RECORD_NOT_PUBLIC",
     "S_RECORD_PUBLIC",
     "S_RECORD_UNCHECKED",
@@ -1306,17 +1306,22 @@ def fdictHashRecordFiles(dictObservation, listRelPaths=None, sService="sandbox")
     return _fdictHashSelectedFiles(clientAnonymous, listFiles, listRelPaths)
 
 
-def fjsonReadRecordFile(dictObservation, sFileName, sService="sandbox"):
-    """Return one file of an OBSERVED record decoded as JSON, or ``None``.
+def fbaReadRecordFile(dictObservation, sFileName, sService="sandbox"):
+    """Return one file of an OBSERVED record, or ``None`` when it serves none.
 
-    :meth:`ZenodoClient.fjsonFetchRecordFile` over a record already in
-    hand, so a record a reader cannot open raises nothing here: it was
-    judged when it was observed.
+    ``None`` means only that the record lists no file by that name. A
+    download that fails, or a file over the byte cap, RAISES
+    :class:`ZenodoError`: a file vaibify could not read is not a file
+    the record lacks. Answering ``None`` for both once recorded a
+    Zenodo gateway timeout as "this archive carries no attestation",
+    which dropped a published project from Level 3.
     """
-    return _fjsonDecodeRecordFile(
-        _fclientAnonymous(sService),
-        dictObservation.get("dictRecord") or {}, sFileName,
-    )
+    sFileUrl = _fsFindFileUrlOrNone(
+        dictObservation.get("dictRecord") or {}, sFileName)
+    if not sFileUrl:
+        return None
+    return _fbaFetchBoundedContentOrRaise(
+        _fclientAnonymous(sService), sFileUrl)
 
 
 def _fjsonDecodeRecordFile(clientZenodo, dictRecord, sFileName):
@@ -1381,11 +1386,21 @@ def _fsFindFileUrlOrNone(dictRecord, sFileName):
 
 
 def _fbaFetchBoundedContent(clientZenodo, sFileUrl):
-    """Stream up to the byte cap; ``None`` on any transport failure.
+    """Stream up to the byte cap; ``None`` on any transport failure."""
+    try:
+        return _fbaFetchBoundedContentOrRaise(clientZenodo, sFileUrl)
+    except ZenodoError:
+        return None
+
+
+def _fbaFetchBoundedContentOrRaise(clientZenodo, sFileUrl):
+    """Stream up to the byte cap; raise :class:`ZenodoError` on any failure.
 
     A bounded read is the one download path where the caller must be
     able to see the ceiling, so the cap is a module constant beside
-    the chunk sizes rather than a parameter.
+    the chunk sizes rather than a parameter. A file over the cap
+    raises too: the bytes were not read, so nothing may be said about
+    what they hold.
     """
     try:
         responseHttp = fresponseGetWithinAllowlist(
@@ -1394,13 +1409,18 @@ def _fbaFetchBoundedContent(clientZenodo, sFileUrl):
             bStream=True, tTimeout=_TUPLE_REQUEST_TIMEOUT_SECONDS,
         )
         _fnCheckResponse(responseHttp)
-    except (requests.RequestException, ZenodoError):
-        return None
-    baBuffer = bytearray()
-    for baChunk in responseHttp.iter_content(_HASH_CHUNK_SIZE):
-        baBuffer.extend(baChunk)
-        if len(baBuffer) > _I_JSON_FETCH_BYTE_CAP:
-            return None
+        baBuffer = bytearray()
+        for baChunk in responseHttp.iter_content(_HASH_CHUNK_SIZE):
+            baBuffer.extend(baChunk)
+            if len(baBuffer) > _I_JSON_FETCH_BYTE_CAP:
+                raise ZenodoError(
+                    f"a Zenodo file is larger than the "
+                    f"{_I_JSON_FETCH_BYTE_CAP} bytes vaibify reads whole")
+    except requests.RequestException as errorCaught:
+        raise ZenodoError(
+            f"Network error fetching Zenodo file: "
+            f"{_fsRedactToken(str(errorCaught))}"
+        ) from None
     return bytes(baBuffer)
 
 

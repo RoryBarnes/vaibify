@@ -329,6 +329,18 @@ regeneration writes files these and the Level 2 criteria compare,
 `tests/testAdvancingALevelNeverLowersOne.py` guards that an action
 offered to reach one rung never moves the bytes another rung compares.
 
+**A failed read of the archive is never an absent attestation
+(2026-12-01).** The archive's attestation is read ONCE per declared
+record (`scheduledReverify._flistReadArchivedAttestations`), and the
+comparison hashes those same bytes rather than downloading the file
+again. A download that fails RAISES (`zenodoClient.fbaReadRecordFile`),
+so the verify fails, writes nothing, and the previous verdict stands;
+only a record that lists no such file is `no-attestation-in-archive`.
+The read it replaced answered `None` for both, and one Zenodo gateway
+timeout on the second of two downloads dropped a published project from
+Level 3 overnight. `tests/testAnUnreadAttestationIsNotAMissingOne.py`
+holds both halves.
+
 **Reproduction files are versioned, never silently superseded
 (2026-11-30).** The first project to reach Level 3 dropped to Level 2
 when an upgrade changed how the assessor's procedure READ a processor,
