@@ -1796,7 +1796,17 @@ def testATurnTheKernelStoppedForMemorySaysSo(daemonFake, dictGatewayState):
 
 def fdictCollectATurnCutShortByTheLogin(daemonFake, dictGatewayState,
                                         tmp_path, fconnectionBuild):
-    iExpiresAt = int((time.time() + 0.3) * 1000)
+    """Drive one turn whose login outlives setup but not the turn.
+
+    The login's life is fixed HERE, before the connection is built and
+    the snapshot staged, and the turn's budget is what is left of it at
+    the start; the snapshot copy shares that deadline. At 0.3 s a loaded
+    runner spent the whole life on setup, so the copy timed out before
+    the turn ran (CI, 2026-11-30). Three seconds is ten times the life
+    that failed and still far below the 3600 s wall clock, so the login
+    remains the bound that ends the turn.
+    """
+    iExpiresAt = int((time.time() + 3.0) * 1000)
     ftStage, _ = ftupleStagerWritingFile(
         tmp_path, b'{"token": {"access_token": "t"}}', iExpiresAt=iExpiresAt)
     return fdictCollectOneTurn(

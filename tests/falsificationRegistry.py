@@ -2672,11 +2672,10 @@ LIST_FALSIFICATIONS = [
     Falsification(
         nodeid='tests/testBuildProgressRoutes.py::test_failed_build_closes_the_record_as_failed',
         source='vaibify/gui/buildRoutes.py',
-        old="""    except BaseException:
-        if dictProgress is not None:
+        old="""            _fnRecordBuildFailureExplanation(dictProgress, error, dictProject)
             _fnCloseBuildProgress(dictProgress, "failed")
         raise""",
-        new="""    except BaseException:
+        new="""            _fnRecordBuildFailureExplanation(dictProgress, error, dictProject)
         raise""",
     ),
     Falsification(
@@ -41323,6 +41322,61 @@ LIST_FALSIFICATIONS = [
         source='vaibify/gui/static/scriptApplication.js',
         old='        _fnReportExpiryWarningEvent("displayed", fBand);\n',
         new='',
+    ),
+    # --- 2026-11-30: a build the package archive refused with a 5xx is
+    # the service's fault, says so, and offers no diagnosis of this host;
+    # both ways to the failure window carry the one verdict ---
+    Falsification(
+        nodeid=(
+            'tests/testDockerErrorDiagnosis.py::'
+            'testAnArchiveServerFailureIsTheServicesFaultNotTheNetwork'
+        ),
+        # the 503 falls through to the "daemon's network failed" reading
+        source='vaibify/docker/dockerErrorDiagnosis.py',
+        old=(
+            '    if dictArchiveAnswer is not None:\n'
+            '        return dictArchiveAnswer\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testBuildProgressRoutes.py::'
+            'test_both_routes_to_the_failure_window_carry_one_verdict'
+        ),
+        # the record closes with no sentence and the default verdict
+        source='vaibify/gui/buildRoutes.py',
+        old=(
+            '            _fnRecordBuildFailureExplanation('
+            'dictProgress, error, dictProject)\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testAnArchiveRefusalOffersNoDiagnosis.py::'
+            'test_a_build_the_archive_refused_offers_no_diagnosis'
+        ),
+        # the window ignores the server's verdict and always offers it
+        source='vaibify/gui/static/scriptContainerManager.js',
+        old=(
+            '            elDiagnose.style.display =\n'
+            '                bOfferDiagnosis === false ? "none" : "";\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testAnArchiveRefusalOffersNoDiagnosis.py::'
+            'test_a_reattached_tab_renders_the_records_verdict'
+        ),
+        # the re-attached tab drops the record's verdict
+        source='vaibify/gui/static/scriptContainerManager.js',
+        old=(
+            '            bObtaining ? "Obtaining failed" : null,\n'
+            '            dictProgress.bOfferDiagnosis);\n'
+        ),
+        new='            bObtaining ? "Obtaining failed" : null);\n',
     ),
     # --- 2026-11-30: a sealed container's failed name lookup is the
     # seal working, never a start warning or a resolver to repair ---

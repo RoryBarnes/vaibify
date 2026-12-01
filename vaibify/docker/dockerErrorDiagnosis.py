@@ -30,13 +30,15 @@ in the daemon's words before they are bounded.
 
 
 import re
+from urllib.parse import urlsplit
 
 
 __all__ = [
     "fdictDiagnoseDockerError", "fdictDiagnoseContainerOperationError",
     "fsExplainContainerOperationFailure", "fsExplainArchiveReadFailure",
     "flistDecisiveBuildLines",
-    "fdictDiagnoseBuildFailure", "fsExplainBuildFailure",
+    "fdictDiagnoseBuildFailure", "fdictExplainBuildFailure",
+    "fsExplainBuildFailure",
     "fbErrorIsDiskFull", "fdictDiagnoseDaemonDiskFull",
 ]
 
@@ -536,9 +538,71 @@ def _fbLegacyBuilderMetBuildKitSyntax(sLower):
         'failed to parse platform : ""' in sLower)
 
 
+# apt's words for a request the server ANSWERED with an error status:
+# "Failed to fetch https://host/path  503  Service Unavailable [IP: ...]".
+_REGEX_APT_FETCH_ANSWERED = re.compile(
+    r"Failed to fetch\s+(?P<sUrl>\S+)\s+(?P<sStatus>\d{3})\s+"
+    r"(?P<sReason>[^\[\r\n]*)",
+    re.IGNORECASE,
+)
+
+
+def _ftDescribeArchiveAnswer(matchAnswer):
+    """Return ``(sHost, sStatusText)`` for one answered fetch."""
+    sUrl = matchAnswer.group("sUrl")
+    sHost = urlsplit(sUrl).hostname or sUrl
+    sStatusText = " ".join(
+        [matchAnswer.group("sStatus")] + matchAnswer.group("sReason").split())
+    return sHost, sStatusText
+
+
+def _fdictDiagnoseArchiveAnswer(listDecisive):
+    """Return the hint for a fetch the archive server answered, or None.
+
+    A "failed to fetch" that carries an HTTP status reached the server,
+    so the generic reading -- the daemon's resolver or network failed --
+    is false. It sent a researcher to restart Colima while
+    snapshot.ubuntu.com answered 503 for one index (2026-11-30). A 5xx
+    is the service failing: nothing on this side fixes it, so no
+    diagnosis is offered. A 404 or 410 says the address does not exist
+    there. Any other status keeps the generic reading.
+    """
+    listAnswers = [
+        matchAnswer for matchAnswer in
+        (_REGEX_APT_FETCH_ANSWERED.search(sLine) for sLine in listDecisive)
+        if matchAnswer is not None
+    ]
+    for matchAnswer in listAnswers:
+        if matchAnswer.group("sStatus").startswith("5"):
+            sHost, sStatusText = _ftDescribeArchiveAnswer(matchAnswer)
+            return {"sHint": (
+                f"The package archive at {sHost} was reached and refused "
+                f"part of what the build asked for (HTTP {sStatusText}), "
+                "so the fault is that service's: nothing on this "
+                "computer, its network or this project will fix it. "
+                f"Rebuild later, when {sHost} serves it again; an image "
+                "this project already has is untouched and still starts."
+            ), "sCommand": "", "bOfferDiagnosis": False}
+    for matchAnswer in listAnswers:
+        if matchAnswer.group("sStatus") in ("404", "410"):
+            sHost, sStatusText = _ftDescribeArchiveAnswer(matchAnswer)
+            return {"sHint": (
+                f"The package archive at {sHost} was reached and answered "
+                f"that it has no such file (HTTP {sStatusText}), so this "
+                "is not a network failure: the address in Docker's words "
+                "below does not exist on that server."
+            ), "sCommand": ""}
+    return None
+
+
 def fdictDiagnoseBuildFailure(sStderrTail, sProjectName, dictRuntime=None):
-    """Return ``{sHint, sCommand}`` for a failed image build, or None."""
-    sLower = "\n".join(flistDecisiveBuildLines(sStderrTail, 200)).lower()
+    """Return ``{sHint, sCommand}`` for a failed image build, or None.
+
+    A cause that lies on another machine adds ``bOfferDiagnosis: False``:
+    the diagnosis runs this host's checks, which cannot find it.
+    """
+    listDecisive = flistDecisiveBuildLines(sStderrTail, 200)
+    sLower = "\n".join(listDecisive).lower()
     if not sLower:
         return None
     if fbErrorIsDiskFull(sLower):
@@ -558,6 +622,11 @@ def fdictDiagnoseBuildFailure(sStderrTail, sProjectName, dictRuntime=None):
             ),
             "sCommand": "vaibify setup-docker",
         }
+    # Before the steps' own banners: an index the server refused is
+    # what a later "unable to locate package" or toolchain stop follows.
+    dictArchiveAnswer = _fdictDiagnoseArchiveAnswer(listDecisive)
+    if dictArchiveAnswer is not None:
+        return dictArchiveAnswer
     if "this build stopped on purpose" in sLower or "toolchain" in sLower:
         return {
             "sHint": (
@@ -609,21 +678,31 @@ def fdictDiagnoseBuildFailure(sStderrTail, sProjectName, dictRuntime=None):
     return None
 
 
-def fsExplainBuildFailure(sProjectName, sRawError, sStderrTail):
-    """Return the sentence a researcher reads for a failed image build.
+def fdictExplainBuildFailure(sProjectName, sRawError, sStderrTail):
+    """Return ``{sMessage, bOfferDiagnosis}`` for a failed image build.
 
     Leads with the translated cause when the output is recognised,
     otherwise with the decisive lines of the output itself; the bare
     "Docker command failed (exit 1): docker buildx build ..." that used
     to be the whole message names the command and never the reason.
+    ``bOfferDiagnosis`` is the classifier's word on whether this host's
+    checks can find the cause, so the page never decides it.
     """
     listDecisive = flistDecisiveBuildLines(sStderrTail, 3)
     sEvidence = " | ".join(listDecisive) or " ".join(
         (sRawError or "").split())[:240]
     dictDiagnosis = fdictDiagnoseBuildFailure(sStderrTail, sProjectName)
     if dictDiagnosis is None:
-        return f"Build of '{sProjectName}' failed: {sEvidence}"
+        return {"sMessage": f"Build of '{sProjectName}' failed: {sEvidence}",
+                "bOfferDiagnosis": True}
     sSentence = f"Build of '{sProjectName}' failed. {dictDiagnosis['sHint']}"
     if dictDiagnosis["sCommand"]:
         sSentence += f" Command: {dictDiagnosis['sCommand']}"
-    return f"{sSentence} (Docker said: {sEvidence})"
+    return {"sMessage": f"{sSentence} (Docker said: {sEvidence})",
+            "bOfferDiagnosis": dictDiagnosis.get("bOfferDiagnosis", True)}
+
+
+def fsExplainBuildFailure(sProjectName, sRawError, sStderrTail):
+    """Return the sentence a researcher reads for a failed image build."""
+    return fdictExplainBuildFailure(
+        sProjectName, sRawError, sStderrTail)["sMessage"]
