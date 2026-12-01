@@ -83,7 +83,12 @@ verification indicator. If you add a new render path, call it.
   `fsExplainBuildFailure`) and keeps the daemon's words after
   "Docker said:" as evidence, so `fsSanitizeErrorForUser` must pass
   such a sentence through -- its substring rewrites match exactly
-  that evidence and would replace the remedy with the symptom.
+  that evidence and would replace the remedy with the symptom. The
+  one exception is the server's to make: a build failure whose detail
+  or progress record carries `bOfferDiagnosis: false` (a package
+  archive's 5xx, a fault on another machine) hides the build-failure
+  window's diagnosis button, because its sentence already names the
+  next step. The page renders that flag and never decides it.
 - **HTTP goes through `VaibifyApi`.** Do not call `fetch()` directly
   from feature modules; route through `scriptApiClient.js`. This
   centralizes error handling, auth, and response sanitization.

@@ -144,6 +144,72 @@ def test_failed_build_closes_the_record_as_failed(fixtureClient):
     assert dictProgress["sOutcome"] == "failed"
 
 
+class _BuildFailureWithTail(RuntimeError):
+    """A build error carrying Docker's output, as imageBuilder raises it."""
+
+    def __init__(self, sStderrTail):
+        super().__init__("Docker command failed (exit 1)")
+        self.sStderrTail = sStderrTail
+
+
+S_ARCHIVE_REFUSAL_TAIL = (
+    "#7 419.1 E: Failed to fetch https://archive.example.org/ubuntu/dists/"
+    "noble/main/binary-arm64/Packages  503  Service Unavailable "
+    "[IP: 192.0.2.10 443]\n"
+)
+
+
+@pytest.mark.falsification
+def test_both_routes_to_the_failure_window_carry_one_verdict(fixtureClient):
+    """A tab that re-attached says what the requesting tab was told.
+
+    A build outlives its request, so the failure window is reached
+    either from the POST's answer or from this record. The record used
+    to carry no sentence, so a re-attached tab showed a generic one and
+    offered the host diagnosis for a fault on another machine.
+
+    Kills: In buildRoutes._fnExecuteBuild, drop the
+    _fnRecordBuildFailureExplanation call, so the record keeps no
+    sentence and still offers the diagnosis.
+    """
+
+    def fnRefusedBuild(*taArguments, **dictArguments):
+        raise _BuildFailureWithTail(S_ARCHIVE_REFUSAL_TAIL)
+
+    listPatches = _fdictPatchedBuildDependencies(fnRefusedBuild)
+    listPatches[0] = patch(
+        "vaibify.gui.registryRoutes._fdictRequireProject",
+        return_value={"sName": "proj",
+                      "sConfigPath": "/tmp/unused/vaibify.yml"},
+    )
+    for managerPatch in listPatches:
+        managerPatch.start()
+    try:
+        response = fixtureClient.post("/api/containers/proj/build")
+    finally:
+        for managerPatch in listPatches:
+            managerPatch.stop()
+    assert response.status_code == 500
+    dictDetail = response.json()["detail"]
+    assert "archive.example.org" in dictDetail["sMessage"]
+    assert dictDetail["bOfferDiagnosis"] is False
+    dictProgress = fixtureClient.get(
+        "/api/containers/proj/build/progress"
+    ).json()
+    assert dictProgress["sOutcome"] == "failed"
+    assert dictProgress["sFailureMessage"] == dictDetail["sMessage"]
+    assert dictProgress["bOfferDiagnosis"] is False
+
+
+def test_a_fault_in_explaining_keeps_the_defaults():
+    """The record must close even when its sentence cannot be built."""
+    dictProgress = buildRoutes._fdictOpenBuildProgress("proj")
+    buildRoutes._fnRecordBuildFailureExplanation(
+        dictProgress, RuntimeError("boom"), {})
+    assert dictProgress["sFailureMessage"] == ""
+    assert dictProgress["bOfferDiagnosis"] is True
+
+
 def test_config_load_failure_also_closes_the_record(fixtureClient):
     """A failure before the build starts must close the record too."""
     listPatches = [
