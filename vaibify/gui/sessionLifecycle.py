@@ -110,6 +110,7 @@ from vaibify.config import mutationAdmission
 from vaibify.config import operationJournal
 from vaibify.config import preferencesStore
 from . import browserSession
+from . import projectEgressLifecycle
 from . import sleepPrevention
 from . import containerOwnership
 from .backgroundTasks import fnKeepTaskReferenced
@@ -439,6 +440,8 @@ async def ftClaimWithCardinality(
                 sleepPrevention.fnEnsureSessionLaneForClaim,
                 sName, sContainerId,
             )
+            await asyncio.to_thread(
+                projectEgressLifecycle.fnPinProjectEgressForClaim, sName, iPort)
         return _ftAnnotateBusyRefusalDuringReaperPass(
             appState, tClaimVerdict)
 

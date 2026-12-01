@@ -12,16 +12,18 @@ released the proxy of a researcher's running container, because
 council's own sweep never touches these: they carry the project label,
 not the council's.
 
-The hub that connects to a sealed container also points its proxy at
-itself (:func:`fnPinProjectEgressToHub`) before the agent is told which
-hub to dial, so a container launched by one hub and taken over by
-another can still reach the hub that now owns it.
+The hub that claims a sealed container points its proxy at itself
+(:func:`fnPinProjectEgressForClaim`), and so does the hub that connects
+(:func:`fnPinProjectEgressToHub`) before the agent is told which hub to
+dial, so a container launched by one hub and taken over by another can
+still reach the hub that now owns it.
 """
 
 __all__ = [
     "fdictDescribeProjectEgress",
     "fdictReconcileProjectEgress",
     "fdictReapOrphanedProjectEgress",
+    "fnPinProjectEgressForClaim",
     "fnPinProjectEgressToHub",
     "fnRegisterProjectEgressLifecycle",
     "fsDescribeHubPinMismatch",
@@ -71,11 +73,32 @@ def fnPinProjectEgressToHub(connectionDocker, sContainerId, iHubPort):
     the agent's session file is still written, and the dashboard's
     network banner reports the port the proxy actually serves.
     """
-    from vaibify.config.registryManager import fdictGetProject
     from .pipelineServer import fsContainerNameForId
-    sContainerName = fsContainerNameForId(connectionDocker, sContainerId)
-    sProjectUuid = (fdictGetProject(sContainerName) or {}).get("sProjectUuid") or ""
-    if not sProjectUuid:
+    _fnPinProjectEgressOfNameToHub(
+        fsContainerNameForId(connectionDocker, sContainerId), iHubPort)
+
+
+def fnPinProjectEgressForClaim(sContainerName, iHubPort):
+    """Point a claimed container's proxy at the hub that claimed it.
+
+    The page asks whether a container is ready, and draws the network
+    banner from that answer, BEFORE it opens a project -- the step whose
+    session push pins the proxy. A freshly started proxy serves no hub,
+    and one another hub last opened serves that hub, so the banner named
+    the wrong port and kept it after the push had fixed it. A claim
+    makes this hub the owner, whose port is the one the push will name,
+    so it is pinned here first and the push then changes nothing.
+    """
+    from .agentSessionBridge import fiAgentHubPort
+    _fnPinProjectEgressOfNameToHub(sContainerName, fiAgentHubPort(iHubPort))
+
+
+def _fnPinProjectEgressOfNameToHub(sContainerName, iHubPort):
+    """Pin the named container's proxy; a host project has none to pin."""
+    from vaibify.config.registryManager import fdictGetProject
+    dictProject = fdictGetProject(sContainerName) or {}
+    sProjectUuid = dictProject.get("sProjectUuid") or ""
+    if not sProjectUuid or dictProject.get("sMode") == "host":
         return
     try:
         sPin = projectEgress.fsPinProjectEgressHub(sProjectUuid, iHubPort)

@@ -41564,4 +41564,36 @@ LIST_FALSIFICATIONS = [
         ),
         new='        set(dictKeyByPath.values()))\n',
     ),
+    # --- 2026-12-01: the hub that claims a sealed container points its
+    # proxy at itself before the page reads the network state ---
+    Falsification(
+        nodeid=(
+            'tests/testAClaimingHubPinsTheProxy.py::'
+            'test_a_claim_points_a_fresh_proxy_at_the_claiming_hub'
+        ),
+        # the claim leaves the pin to the project being opened
+        source='vaibify/gui/sessionLifecycle.py',
+        old=(
+            '            await asyncio.to_thread(\n'
+            '                projectEgressLifecycle.fnPinProjectEgressForClaim, '
+            'sName, iPort)\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testAClaimingHubPinsTheProxy.py::'
+            'test_a_refused_claim_leaves_the_proxy_where_it_was'
+        ),
+        # the claim's post-commit work runs on every verdict
+        source='vaibify/gui/sessionLifecycle.py',
+        old=(
+            '        if tClaimVerdict[0] == 200:\n'
+            '            # Under the container-mutation lock still, so two concurrent\n'
+        ),
+        new=(
+            '        if True:\n'
+            '            # Under the container-mutation lock still, so two concurrent\n'
+        ),
+    ),
 ]
