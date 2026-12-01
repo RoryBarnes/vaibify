@@ -43,6 +43,7 @@ __all__ = [
     "S_NETWORK_STATE_SEALED",
     "S_NETWORK_STATE_UNKNOWN",
     "T_BUILT_IN_NETWORK_MODES",
+    "fbContainerIsSealed",
     "fbFileModeAgreesWithContainerState",
     "fdictAssessContainerNetwork",
     "ftDescribeIsolation",
@@ -174,6 +175,11 @@ def fdictAssessContainerNetwork(jsonInspect):
             "created isolated")}
     return {"sState": S_NETWORK_STATE_OPEN,
             "sEvidence": _fsDescribeOpenAttachments(dictNetworks)}
+
+
+def fbContainerIsSealed(jsonInspect):
+    """True only when the inspect record assesses as sealed (flag AND attachment)."""
+    return fdictAssessContainerNetwork(jsonInspect)["sState"] == S_NETWORK_STATE_SEALED
 
 
 def fbFileModeAgreesWithContainerState(sFileMode, sContainerState):

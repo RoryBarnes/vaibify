@@ -490,6 +490,13 @@ var VaibifyWorkflowRequirements = (function () {
             sKey, dictImageCurrency || {}) +
             '<div class="requirement-row-howto">' +
             fnEscapeHtml(sHowto) + '</div>';
+        // The server's own sentence, verbatim: why a file kept at an
+        // earlier vaibify's version still counts as current.
+        if (dictArtifact.sNote) {
+            sActions += '<div class="requirement-row-howto ' +
+                'envelope-artifact-note">' +
+                fnEscapeHtml(dictArtifact.sNote) + '</div>';
+        }
         if (_SET_REGENERABLE_ARTIFACTS[sKey] === true) {
             sActions += _fsRenderRegenerateButton(dictImageCurrency || {});
         }

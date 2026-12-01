@@ -105,6 +105,9 @@ __all__ = [
     "fbVerifyManifestMatchesTheFiles",
     "flistManifestEntriesContradictingTheFiles",
     "fbVerifyReproduceScript",
+    "fbVerifyReproduceScriptCurrent",
+    "flistJudgeReproductionFiles",
+    "fsDescribeAcceptedReproductionFiles",
     "fbWorkflowDeclaresBinaries",
     "fbWorkflowFullySyncedWithArxiv",
     "flistStepDependedBinaryPaths",
@@ -1871,29 +1874,64 @@ def fbVerifyReproduceScriptCurrent(filesRepo, dictWorkflow):
     held to the same rule, against its render under the CURRENT
     comparison policy: a project assessed under an older policy, or
     with a hand-edited assessor, is regenerated to move forward.
+
+    "What vaibify would write" includes an earlier version vaibify
+    still ACCEPTS, exactly as that version writes it for this workflow
+    (``reproduceScriptGenerator.ftJudgeReproductionFile``): an upgrade
+    that changes nothing a reproduction runs or grades must not take a
+    published project's level, and one that does is recorded as
+    revoking the earlier version, which then reads stale here.
+    """
+    from vaibify.reproducibility.rerunAssessment import S_FILE_STALE
+    return all(
+        tJudged[1] != S_FILE_STALE
+        for tJudged in flistJudgeReproductionFiles(filesRepo, dictWorkflow))
+
+
+def flistJudgeReproductionFiles(filesRepo, dictWorkflow):
+    """Return ``[(sRelativePath, sStatus, sReason)]`` for the files on disk.
+
+    Empty when ``reproduce.sh`` is absent or the workflow cannot
+    render, and stopping at a file that cannot be read: none of those
+    is staleness, and each is owned by another criterion. What was
+    judged before an unreadable file stands.
     """
     from vaibify.reproducibility.reproduceScriptGenerator import (
-        ftRenderReproductionFiles,
+        ftJudgeReproductionFile, ftRenderReproductionFiles,
     )
     filesRepo = ffilesEnsureRepoFiles(filesRepo)
     if not filesRepo.fbIsFile(S_REPRODUCE_SCRIPT_FILENAME):
-        return True
+        return []
+    listJudged = []
     try:
         tRendered = ftRenderReproductionFiles(dictWorkflow)
+        for sRelativePath, sCurrent in tRendered:
+            if filesRepo.fbIsFile(sRelativePath):
+                listJudged.append((sRelativePath,) + ftJudgeReproductionFile(
+                    sRelativePath, filesRepo.fsReadText(sRelativePath),
+                    sCurrent, dictWorkflow))
     except (OSError, ValueError) as error:
         fnReRaiseControlPlaneRefusal(error)
-        return True
-    for sRelativePath, sCurrent in tRendered:
-        if not filesRepo.fbIsFile(sRelativePath):
-            continue
-        try:
-            sOnDisk = filesRepo.fsReadText(sRelativePath)
-        except (OSError, ValueError) as error:
-            fnReRaiseControlPlaneRefusal(error)
-            return True
-        if sOnDisk != sCurrent:
-            return False
-    return True
+    return listJudged
+
+
+def fsDescribeAcceptedReproductionFiles(filesRepo, dictWorkflow):
+    """Return the sentence the dashboard shows for accepted earlier files.
+
+    Empty when every file is today's (or one is stale, which the row's
+    own mark already says). A file kept at an accepted earlier version
+    counts as current, and the researcher is told which and why.
+    """
+    from vaibify.reproducibility.rerunAssessment import S_VERSION_ACCEPTED
+    listAccepted = [
+        f"{tJudged[0]} ({tJudged[2]})"
+        for tJudged in flistJudgeReproductionFiles(filesRepo, dictWorkflow)
+        if tJudged[1] == S_VERSION_ACCEPTED]
+    if not listAccepted:
+        return ""
+    return ("Written by an earlier vaibify whose version is recorded as "
+            "still sound, so counted as current: " + "; ".join(listAccepted)
+            + ". Generate reproduce.sh keeps them.")
 
 
 def fbVerifyDeterminismDeclared(filesRepo, dictWorkflow):
@@ -4348,9 +4386,11 @@ _DICT_L3_REMEDIATION_HINTS = {
     "reproduce-script-stale":
         "reproduce.sh, or the rerun assessor beside it "
         "(.vaibify/rerunAssessment.py), is not what vaibify would "
-        "generate for this workflow now, so it predates the machinery "
-        "it needs. A script written before the environment archive "
-        "existed opens with a bare 'docker pull' and stops -- and for "
+        "generate for this workflow now, nor what an earlier version "
+        "vaibify still accepts would generate, so it predates the "
+        "machinery it needs. A script written before the environment "
+        "archive existed opens with a bare 'docker pull' and stops -- "
+        "and for "
         "a locally built image no registry serves that digest, so a "
         "stranger's reproduction dies on its first line while your own "
         "Zenodo deposit holds the image it wanted. A script written "
