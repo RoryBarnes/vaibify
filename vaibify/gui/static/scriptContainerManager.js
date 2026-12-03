@@ -340,6 +340,7 @@ var VaibifyContainerManager = (function () {
             '" data-quarantined="' + (bQuarantined ? "true" : "false") +
             '" data-renaming="' +
             (dictContainer.dictPendingRename ? "true" : "false") +
+            _fsRenderNameDisagreementData(dictContainer) +
             '" data-image-source="' +
             (_fbImageObtained(dictContainer) ? "archive" : "build") +
             '" data-allow-emulation="' +
@@ -356,11 +357,13 @@ var VaibifyContainerManager = (function () {
             '<span class="container-tile-name">' +
             VaibifyUtilities.fnEscapeHtml(dictContainer.sName) + "</span>" +
             _fsRenderLifecycleProgress(dictContainer) +
+            _fsRenderNameDisagreementChip(dictContainer) +
             _fsRenderContainmentChip(dictContainer, bHost) +
             _fsRenderContainerizingChip(dictContainer, bHost) +
             _fsRenderHeldChip(dictContainer) +
             _fsRenderHostTileNote(dictContainer, bHost) +
             _fsRenderRenameFailureNote(dictContainer) +
+            _fsRenderRenameOutcomeNote(dictContainer) +
             "</div>" +
             '<button class="btn-icon container-tile-actions" ' +
             'title="Actions">&#8942;</button>' +
@@ -421,6 +424,39 @@ var VaibifyContainerManager = (function () {
             dictContainer.sRenameFailure);
         return '<span class="container-tile-note" title="' + sFailure +
             '">' + sFailure + "</span>";
+    }
+
+    function _fsRenderRenameOutcomeNote(dictContainer) {
+        /* The server's sentence about the rename's one commit: what was
+           committed and where to push it, or why nothing was and the
+           command that would. Rendered as written, never composed here. */
+        if (!dictContainer.sRenameOutcome) return "";
+        var sOutcome = VaibifyUtilities.fnEscapeHtml(
+            dictContainer.sRenameOutcome);
+        return '<span class="container-tile-note container-tile-note--rename' +
+            '-outcome" title="' + sOutcome + '">' + sOutcome + "</span>";
+    }
+
+    function _fsRenderNameDisagreementData(dictContainer) {
+        var dictDisagreement = dictContainer.dictNameDisagreement;
+        if (!dictDisagreement) return '" data-name-disagreement="false';
+        return '" data-name-disagreement="true" data-file-name="' +
+            VaibifyUtilities.fnEscapeHtml(dictDisagreement.sFileName) +
+            '" data-name-message="' +
+            VaibifyUtilities.fnEscapeHtml(dictDisagreement.sMessage);
+    }
+
+    function _fsRenderNameDisagreementChip(dictContainer) {
+        /* The file and the registry name this environment differently,
+           so nothing can start until they agree. The chip is the
+           affordance: it opens the two remedies, as the quarantined
+           chip opens its explanation. */
+        if (!dictContainer.dictNameDisagreement) return "";
+        return '<button type="button" class="containment-chip ' +
+            'containment-chip--name-differs" title="' +
+            VaibifyUtilities.fnEscapeHtml(
+                dictContainer.dictNameDisagreement.sMessage) +
+            '">name differs</button>';
     }
 
     function _fsRenderRenameMenuItem(dictContainer) {
@@ -978,6 +1014,15 @@ var VaibifyContainerManager = (function () {
                 _fnShowQuarantineExplanation(sName);
             });
         }
+        var elNameDiffers = elTile.querySelector(
+            ".containment-chip--name-differs");
+        if (elNameDiffers) {
+            elNameDiffers.addEventListener("click", function (event) {
+                event.stopPropagation();
+                _fnCloseAllActionsMenus();
+                _fnShowNameDisagreement(sName, elTile);
+            });
+        }
         var elContainerizing = elTile.querySelector(
             ".containment-chip--containerizing");
         if (elContainerizing) {
@@ -1029,6 +1074,12 @@ var VaibifyContainerManager = (function () {
         );
         if (elTile && elTile.dataset.quarantined === "true") {
             await _fnShowQuarantineExplanation(sName);
+            return;
+        }
+        if (elTile && elTile.dataset.nameDisagreement === "true") {
+            /* A start would be refused until the names agree, so the
+               click opens the remedies instead of a refusal. */
+            _fnShowNameDisagreement(sName, elTile);
             return;
         }
         if (elTile && elTile.dataset.locked === "true") {
@@ -2895,6 +2946,47 @@ var VaibifyContainerManager = (function () {
                 _fnRequestEnvironmentDeletion(sName);
             },
         });
+    }
+
+    function _fnShowNameDisagreement(sName, elTile) {
+        /* The two remedies for a vaibify.yml that names this environment
+           otherwise. Renaming goes straight to the server's dry run for
+           the file's name, the confirmation every rename shows. */
+        var sFileName = elTile.dataset.fileName || "";
+        VaibifyModals.fnShowChoiceModal(
+            "vaibify.yml names '" + sName + "' differently",
+            (elTile.dataset.nameMessage || "") + "\n\n" +
+            "If it was renamed on another computer (a pull brought the " +
+            "new name in), rename it here to match. If the name in the " +
+            "file was changed here by mistake (a checkout or a reset), " +
+            "put '" + sName + "' back; that change is not committed.",
+            [
+                {sLabel: "Rename to '" + sFileName + "'",
+                 sStyleClass: "btn-primary",
+                 fnCallback: function () {
+                     _fnPreviewRename(sName, sFileName);
+                 }},
+                {sLabel: "Put '" + sName + "' back in vaibify.yml",
+                 fnCallback: function () {
+                     _fnRestoreEnvironmentName(sName);
+                 }},
+                {sLabel: "Cancel"},
+            ]);
+    }
+
+    async function _fnRestoreEnvironmentName(sName) {
+        try {
+            await VaibifyApi.fdictPost(
+                "/api/registry/" + encodeURIComponent(sName) +
+                "/restore-environment-name", {});
+        } catch (error) {
+            VaibifyDiagnosis.fnReportFailureFromError(error);
+            return;
+        }
+        VaibifyApp.fnShowToast(
+            "vaibify.yml names '" + sName + "' again. The change is not " +
+            "committed.", "success");
+        await fnRefreshContainerHub();
     }
 
     function fnRenameEnvironment(sOldName) {

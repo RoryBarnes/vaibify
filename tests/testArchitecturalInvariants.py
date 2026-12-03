@@ -4402,7 +4402,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # registered beside the rename recovery.
     # 803 -> 804 (2026-10-29): the project egress lifecycle is registered beside the X11 one.
     # 804 -> 805 (2026-11-04): the reach-approval routes are mounted beside the image-trust ones.
-    "appFactory.py": 805,
+    # 805 -> 807 (2026-12-03): the environment-name route module is mounted beside the reach-approval one.
+    "appFactory.py": 807,
     # 892 -> 897 (2026-10-28): a live environment rename vetoes the idle
     # watchdog, on the conversion's terms.
     # 897 -> 929 (2026-10-28): the idle watchdog's work vetoes become
@@ -7658,7 +7659,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 1627 -> 1633 (2026-11-04): the reach-approval route is researcher-only, with its reason; merged with main, re-measured.
     # 1633 -> 1644 (2026-11-07): the saved dashboard layout's routes are researcher-only, reads included, with why.
     # 1644 -> 1649 (2026-11-25): the expiry-warning report is excluded from the agent lane, with why.
-    "actionCatalog.py": 1649,
+    # 1649 -> 1651 (2026-12-03): restoring an environment's name in vaibify.yml is excluded from the agent lane, with why.
+    "actionCatalog.py": 1651,
     # +105 (2026-07-26): reconcile-remote-state — the one action that
     # repairs the dashboard after a push vaibify did not make (an
     # agent or a terminal 'git push'). It is fetch + verify-cache
@@ -8229,7 +8231,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 1265 -> 1266 (2026-11-04): the reach-approval route's scope.
     # 1266 -> 1277 (2026-11-07): the saved dashboard layout's three reads and the council's earlier-events read, with what each reads.
     # 1277 -> 1281 (2026-11-25): the expiry-warning report's browser-hub scope.
-    "routeScope.py": 1281,
+    # 1281 -> 1284 (2026-12-03): the environment-name restore route's container-lifecycle scope, with why.
+    "routeScope.py": 1284,
 }
 
 

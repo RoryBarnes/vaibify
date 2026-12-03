@@ -41702,4 +41702,31 @@ LIST_FALSIFICATIONS = [
             '    S_ATTESTATION_REPO_PATH,\n'
         ),
     ),
+    Falsification(
+        nodeid=(
+            'tests/testEnvironmentNameRoutes.py::'
+            'testTheInContainerAgentCannotRestoreTheName'
+        ),
+        # the restore route accepts the in-container agent's lane
+        source='vaibify/gui/routes/environmentNameRoutes.py',
+        old='        fnRejectAgentTokenLane(requestHttp)\n',
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testANameDisagreementOffersItsRemedies.py::'
+            'test_clicking_a_tile_whose_names_disagree_opens_the_remedies'
+        ),
+        # the tile click goes on to a start despite the disagreement
+        source='vaibify/gui/static/scriptContainerManager.js',
+        old=(
+            '        if (elTile && elTile.dataset.nameDisagreement === "true") {\n'
+            '            /* A start would be refused until the names agree, so the\n'
+            '               click opens the remedies instead of a refusal. */\n'
+            '            _fnShowNameDisagreement(sName, elTile);\n'
+            '            return;\n'
+            '        }\n'
+        ),
+        new='',
+    ),
 ]

@@ -13,11 +13,15 @@ with the refusal's own sentence.
 """
 
 __all__ = [
+    "fdictRestoreRegisteredName",
     "fnAnnotateListingWithNameDisagreements",
     "fsDescribeConfigLoadFailure",
 ]
 
-from vaibify.config import projectConfig
+import os
+
+from vaibify.config import containerLock, projectConfig
+from vaibify.config.durableFile import fnWriteFileDurably
 
 
 def fnAnnotateListingWithNameDisagreements(listContainers):
@@ -54,6 +58,31 @@ def _fdictNameDisagreementFor(dictContainer):
             "or build until they agree."
         ),
     }
+
+
+def fdictRestoreRegisteredName(dictProject):
+    """Write the registered name back over the file's ``projectName`` line.
+
+    The second remedy for a disagreement, for a file whose name was
+    reverted here (a checkout, a reset) rather than renamed elsewhere.
+    One line, like a rename, so it merges; never committed, because the
+    name in the file may be a rename someone meant, and committing over
+    it would spread the revert. Held under the name's lifecycle lock so
+    it cannot interleave with a rename or a start of the same name.
+    Raises ``LifecycleLockedError`` while another operation holds the
+    name and ``ValueError`` for a file the one-line rewrite refuses.
+    """
+    sName, sConfigPath = dictProject["sName"], dictProject["sConfigPath"]
+    with containerLock.fcontextHoldLifecycleLock(sName, "renamed"):
+        with open(sConfigPath, "rb") as fileConfig:
+            baConfig = fileConfig.read()
+        baRestored = projectConfig.fbaRenderConfigWithProjectName(
+            baConfig, sName)
+        if baRestored != baConfig:
+            fnWriteFileDurably(sConfigPath, baRestored,
+                               iMode=os.stat(sConfigPath).st_mode & 0o777)
+    return {"bSuccess": True, "sName": sName,
+            "bChanged": baRestored != baConfig}
 
 
 def fsDescribeConfigLoadFailure(dictProject, error):

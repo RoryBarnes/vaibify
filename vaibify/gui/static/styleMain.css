@@ -812,6 +812,37 @@ a:where([href]) {
     appearance: none;
 }
 
+/* The vaibify.yml names this environment differently from the registry:
+   nothing can start until they agree, which is the researcher's choice
+   to make, not a failure. Orange, like a conversion waiting on them; the
+   chip opens the two remedies. Dark text: white on this orange reads at
+   under 3:1. */
+.containment-chip--name-differs {
+    background: var(--color-orange, #d08a2a);
+    border: 1px solid var(--color-orange, #d08a2a);
+    color: var(--bg-primary);
+    font-family: inherit;
+    letter-spacing: 0.04em;
+    cursor: pointer;
+    font-size: 0.75em;
+    font-weight: 600;
+    white-space: nowrap;
+    -webkit-appearance: none;
+    appearance: none;
+}
+
+.containment-chip--name-differs:hover,
+.containment-chip--name-differs:focus-visible {
+    filter: brightness(1.1);
+    text-decoration: underline;
+}
+
+/* What the rename's commit did. Information, not a failure: the muted
+   tone rather than the failure note's red. */
+.container-tile-note--rename-outcome {
+    color: var(--text-secondary);
+}
+
 .containment-chip--containerizing[data-pending-conversion-state="waiting"],
 .containment-chip--containerizing[data-pending-conversion-state="interrupted"],
 .containment-chip--containerizing[data-pending-conversion-state="ready"] {
