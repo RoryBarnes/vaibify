@@ -57,6 +57,166 @@ class Falsification:
 # Each entry below is confirmed by tools/reconfirmFalsification.py to
 # actually kill its falsification test.
 LIST_FALSIFICATIONS = [
+    Falsification(
+        nodeid='tests/testRerunVerifiesWhatItRan.py::testFakeArchivePreservesExistingAncestorMetadata',
+        source='tests/testRerunVerifiesWhatItRan.py',
+        old='            _fnExtractShadowArchive(fTar, sPath)\n',
+        new='            fTar.extractall(sPath)\n',
+    ),
+    Falsification(
+        nodeid='tests/testRerunVerifiesWhatItRan.py::testFakeArchiveRefusesAnOutsideMemberBeforeAnyWrite',
+        source='tests/testRerunVerifiesWhatItRan.py',
+        old='            _fnExtractShadowArchive(fTar, sPath)\n',
+        new='            fTar.extractall(sPath)\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testFileListingFreshness.py::'
+            'testAnOlderNavigationCannotReplaceTheCurrentDirectory'
+        ),
+        source='vaibify/gui/static/scriptFiles.js',
+        old=(
+            '        return dictRead.sContainerId === VaibifyApp.fsGetContainerId() &&\n'
+            '            dictRead.sDirectory === sCurrentPath &&\n'
+            '            dictRead.iViewGeneration === VaibifyApp.fiGetViewGeneration() &&\n'
+            '            dictRead.iDirectoryGeneration === _iDirectoryGeneration &&\n'
+            '            dictRead.iRead >= _iAppliedListingRead;\n'
+        ),
+        new=(
+            '        return true;\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testFileListingFreshness.py::'
+            'testAnOlderRefreshCannotReplaceTheCurrentDirectory'
+        ),
+        source='vaibify/gui/static/scriptFiles.js',
+        old=(
+            '        return dictRead.sContainerId === VaibifyApp.fsGetContainerId() &&\n'
+            '            dictRead.sDirectory === sCurrentPath &&\n'
+            '            dictRead.iViewGeneration === VaibifyApp.fiGetViewGeneration() &&\n'
+            '            dictRead.iDirectoryGeneration === _iDirectoryGeneration &&\n'
+            '            dictRead.iRead >= _iAppliedListingRead;\n'
+        ),
+        new=(
+            '        return true;\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testFileListingFreshness.py::'
+            'testAnOlderReadCannotUndoANewerRefresh'
+        ),
+        source='vaibify/gui/static/scriptFiles.js',
+        old=(
+            '            dictRead.iRead >= _iAppliedListingRead;\n'
+        ),
+        new=(
+            '            dictRead.iRead >= 0;\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testFileListingFreshness.py::'
+            'testAnUnchangedRefreshStillRetiresAnOlderReply'
+        ),
+        source='vaibify/gui/static/scriptFiles.js',
+        old=(
+            '            if (!_fbListingReadStillApplies(dictRead)) return;\n'
+            '            _iAppliedListingRead = dictRead.iRead;\n'
+            '            var sFingerprint = _fsListingFingerprint(listEntries);\n'
+            '            if (sFingerprint !== _sRenderedFingerprint) {\n'
+        ),
+        new=(
+            '            if (!_fbListingReadStillApplies(dictRead)) return;\n'
+            '            var sFingerprint = _fsListingFingerprint(listEntries);\n'
+            '            if (sFingerprint !== _sRenderedFingerprint) {\n'
+            '                _iAppliedListingRead = dictRead.iRead;\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testFileListingFreshness.py::'
+            'testAnOldDirectoryErrorCannotClearTheNewDirectory'
+        ),
+        source='vaibify/gui/static/scriptFiles.js',
+        old=(
+            '        return dictRead.sContainerId === VaibifyApp.fsGetContainerId() &&\n'
+            '            dictRead.sDirectory === sCurrentPath &&\n'
+            '            dictRead.iViewGeneration === VaibifyApp.fiGetViewGeneration() &&\n'
+            '            dictRead.iDirectoryGeneration === _iDirectoryGeneration &&\n'
+            '            dictRead.iRead >= _iAppliedListingRead;\n'
+        ),
+        new=(
+            '        return true;\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testFileListingFreshness.py::'
+            'testAReplyFromThePreviousViewCannotReplaceTheList'
+        ),
+        source='vaibify/gui/static/scriptFiles.js',
+        old=(
+            '            dictRead.iViewGeneration === VaibifyApp.fiGetViewGeneration() &&\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testViewersBelongToTheirProject.py::'
+            'testALateSavedLayoutCannotUndoBackNavigation'
+        ),
+        source='vaibify/gui/static/scriptFigureViewer.js',
+        old=(
+            '        if (fdictGetCurrentEntry(dictViewerA) ||\n'
+            '                fdictGetCurrentEntry(dictViewerB)) return;\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testCoverageRoutesBReplay.py::'
+            'testRedactionReadsEveryValueInTheSessionEnv'
+        ),
+        source='vaibify/gui/routes/replayRoutes.py',
+        old='            sLane=S_EXEC_LANE_HUB_INTERNAL,\n',
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testHostCancel.py::'
+            'testAnUnreadableStartClockNeverAuthorizesCancellation'
+        ),
+        source='vaibify/config/operationJournal.py',
+        old='        and datetimeStart is not None\n',
+        new='        and True\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testHostCancel.py::'
+            'testAClaimWithoutAReadableTimestampNeverProvesIdentity'
+        ),
+        source='vaibify/config/operationJournal.py',
+        old='        and fdatetimeParseClaimIso(sInFlightIso) is not None\n',
+        new='        and True\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testHostCancel.py::'
+            'testADeniedSignalNeverReportsTheGroupTerminated'
+        ),
+        source='vaibify/host/hostCancellation.py',
+        old=(
+            '        if fbProcessGroupProvedEmpty(iProcessGroup):\n'
+            '            dictOutcome["listTerminated"].append({\n'
+        ),
+        new=(
+            '        if True:\n'
+            '            dictOutcome["listTerminated"].append({\n'
+        ),
+    ),
     # --- 2026-08-27: the per-file Zenodo action opens the archive
     # flow instead of publishing a single-file deposit version ---
     Falsification(
@@ -10756,11 +10916,11 @@ LIST_FALSIFICATIONS = [
         ),
         source='vaibify/host/hostCancellation.py',
         old=(
-            '    if fbProcessGroupProvedEmpty(iProcessGroup):\n'
+            '    elif fbProcessGroupProvedEmpty(iProcessGroup):\n'
             '        dictOutcome["listAlreadyExited"].append({\n'
         ),
         new=(
-            '    if False:\n'
+            '    elif False:\n'
             '        dictOutcome["listAlreadyExited"].append({\n'
         ),
     ),
@@ -10800,21 +10960,14 @@ LIST_FALSIFICATIONS = [
             'testTheListingMarksARecycledIdentityUnproven'
         ),
         source='vaibify/config/operationJournal.py',
-        # The bare existence check -- the shortcut taken when reading a
-        # start clock looks like overhead. It also fails the
-        # recycled-identity test above, because one implementation has
-        # two observers; that one proves the consequence, this one
-        # proves the property.
+        # Remove the readable start-clock/claim comparison, allowing a
+        # recycled identity to count as proven. The live-process test
+        # above separately checks that an unproven process survives.
         old=(
-            '        and fbIsProcessAliveSince(\n'
-            '            iHolderPid, dictRecord.get("sInFlightIso"),\n'
-            '        )\n'
+            '        and fbStartClockIsConsistentWithClaim('
+            'datetimeStart, sInFlightIso)\n'
         ),
-        new=(
-            '        and fbIsProcessAliveSince(\n'
-            '            iHolderPid, None,\n'
-            '        )\n'
-        ),
+        new='        and True\n',
     ),
     Falsification(
         nodeid=(
@@ -41321,112 +41474,6 @@ LIST_FALSIFICATIONS = [
         # the page draws the warning and tells the hub nothing
         source='vaibify/gui/static/scriptApplication.js',
         old='        _fnReportExpiryWarningEvent("displayed", fBand);\n',
-        new='',
-    ),
-    Falsification(
-        nodeid=(
-            'tests/browser/testFileListingFreshness.py::'
-            'testAnOlderNavigationCannotReplaceTheCurrentDirectory'
-        ),
-        source='vaibify/gui/static/scriptFiles.js',
-        old=(
-            '        return dictRead.sContainerId === VaibifyApp.fsGetContainerId() &&\n'
-            '            dictRead.sDirectory === sCurrentPath &&\n'
-            '            dictRead.iViewGeneration === VaibifyApp.fiGetViewGeneration() &&\n'
-            '            dictRead.iDirectoryGeneration === _iDirectoryGeneration &&\n'
-            '            dictRead.iRead >= _iAppliedListingRead;\n'
-        ),
-        new=(
-            '        return true;\n'
-        ),
-    ),
-    Falsification(
-        nodeid=(
-            'tests/browser/testFileListingFreshness.py::'
-            'testAnOlderRefreshCannotReplaceTheCurrentDirectory'
-        ),
-        source='vaibify/gui/static/scriptFiles.js',
-        old=(
-            '        return dictRead.sContainerId === VaibifyApp.fsGetContainerId() &&\n'
-            '            dictRead.sDirectory === sCurrentPath &&\n'
-            '            dictRead.iViewGeneration === VaibifyApp.fiGetViewGeneration() &&\n'
-            '            dictRead.iDirectoryGeneration === _iDirectoryGeneration &&\n'
-            '            dictRead.iRead >= _iAppliedListingRead;\n'
-        ),
-        new=(
-            '        return true;\n'
-        ),
-    ),
-    Falsification(
-        nodeid=(
-            'tests/browser/testFileListingFreshness.py::'
-            'testAnOlderReadCannotUndoANewerRefresh'
-        ),
-        source='vaibify/gui/static/scriptFiles.js',
-        old=(
-            '            dictRead.iRead >= _iAppliedListingRead;\n'
-        ),
-        new=(
-            '            dictRead.iRead >= 0;\n'
-        ),
-    ),
-    Falsification(
-        nodeid=(
-            'tests/browser/testFileListingFreshness.py::'
-            'testAnUnchangedRefreshStillRetiresAnOlderReply'
-        ),
-        source='vaibify/gui/static/scriptFiles.js',
-        old=(
-            '            if (!_fbListingReadStillApplies(dictRead)) return;\n'
-            '            _iAppliedListingRead = dictRead.iRead;\n'
-            '            var sFingerprint = _fsListingFingerprint(listEntries);\n'
-            '            if (sFingerprint !== _sRenderedFingerprint) {\n'
-        ),
-        new=(
-            '            if (!_fbListingReadStillApplies(dictRead)) return;\n'
-            '            var sFingerprint = _fsListingFingerprint(listEntries);\n'
-            '            if (sFingerprint !== _sRenderedFingerprint) {\n'
-            '                _iAppliedListingRead = dictRead.iRead;\n'
-        ),
-    ),
-    Falsification(
-        nodeid=(
-            'tests/browser/testFileListingFreshness.py::'
-            'testAnOldDirectoryErrorCannotClearTheNewDirectory'
-        ),
-        source='vaibify/gui/static/scriptFiles.js',
-        old=(
-            '        return dictRead.sContainerId === VaibifyApp.fsGetContainerId() &&\n'
-            '            dictRead.sDirectory === sCurrentPath &&\n'
-            '            dictRead.iViewGeneration === VaibifyApp.fiGetViewGeneration() &&\n'
-            '            dictRead.iDirectoryGeneration === _iDirectoryGeneration &&\n'
-            '            dictRead.iRead >= _iAppliedListingRead;\n'
-        ),
-        new=(
-            '        return true;\n'
-        ),
-    ),
-    Falsification(
-        nodeid=(
-            'tests/browser/testFileListingFreshness.py::'
-            'testAReplyFromThePreviousViewCannotReplaceTheList'
-        ),
-        source='vaibify/gui/static/scriptFiles.js',
-        old=(
-            '            dictRead.iViewGeneration === VaibifyApp.fiGetViewGeneration() &&\n'
-        ),
-        new='',
-    ),
-    Falsification(
-        nodeid=(
-            'tests/browser/testViewersBelongToTheirProject.py::'
-            'testALateSavedLayoutCannotUndoBackNavigation'
-        ),
-        source='vaibify/gui/static/scriptFigureViewer.js',
-        old=(
-            '        if (fdictGetCurrentEntry(dictViewerA) ||\n'
-            '                fdictGetCurrentEntry(dictViewerB)) return;\n'
-        ),
         new='',
     ),
 ]

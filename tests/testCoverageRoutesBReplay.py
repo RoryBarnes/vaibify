@@ -3,8 +3,9 @@
 The Replay axis records what governed AI-assisted work, so its
 refusals must name their cause without echoing a host path, a capture
 that fails after its requester left must be logged rather than lost,
-and redaction must never fail open when the session env file is
-absent. The container file surface is an in-memory double; host files
+and redaction may omit session-env values only when the file is absent.
+Every other private-file read failure must stop capture before landing.
+The container file surface is an in-memory double; host files
 are real files under ``tmp_path`` with HOME pointed there.
 """
 
@@ -21,9 +22,13 @@ from fastapi.testclient import TestClient
 
 from tests.carrierStandDown import fnStandCarrierDown
 from vaibify.config import registryManager
+from vaibify.docker.execLane import (
+    S_EXEC_LANE_HUB_INTERNAL, S_EXEC_LANE_INTEGRITY_READ,
+)
 from vaibify.gui.actionCatalog import S_SESSION_ENV_PATH
 from vaibify.gui.promptRecordManager import S_PROMPT_RECORD_SESSIONS_DIRECTORY
 from vaibify.gui.routes import replayRoutes
+from vaibify.host.hostConnection import HostConnection
 from vaibify.reproducibility.repoFiles import HostRepoFiles
 
 
@@ -40,12 +45,20 @@ class ContainerFilesDouble:
 
     def __init__(self, tExecAnswer=None):
         self.dictFiles = {}
+        self.dictReadErrors = {}
         self.listCommands = []
+        self.listFileReads = []
         self.tExecAnswer = tExecAnswer or StreamedResult(0, "", "")
 
-    def fbaFetchFile(self, sContainerId, sFilePath):
+    def fbaFetchFile(self, sContainerId, sFilePath, sLane=None):
+        self.listFileReads.append((sContainerId, sFilePath, sLane))
         if sFilePath not in self.dictFiles:
             raise FileNotFoundError(sFilePath)
+        if sFilePath in self.dictReadErrors:
+            raise self.dictReadErrors[sFilePath]
+        if (sFilePath == S_SESSION_ENV_PATH
+                and sLane != S_EXEC_LANE_HUB_INTERNAL):
+            raise PermissionError("Private session file requires its owner")
         return self.dictFiles[sFilePath]
 
     def fnWriteFile(self, sContainerId, sFilePath, baContent):
@@ -169,14 +182,24 @@ def testAFailedSymlinkReplacementIsSurfacedNotIgnored(
 
 
 def testRedactionKeepsTheHubTokenWhenTheSessionEnvIsAbsent():
+    connectionDocker = ContainerFilesDouble()
     listSecrets = replayRoutes._flistGatherSessionSecrets(
-        {"sSessionToken": S_HUB_TOKEN, "docker": ContainerFilesDouble()},
+        {"sSessionToken": S_HUB_TOKEN, "docker": connectionDocker},
         S_CONTAINER_ID,
     )
     assert listSecrets == [S_HUB_TOKEN]
+    assert connectionDocker.listFileReads == [
+        (S_CONTAINER_ID, S_SESSION_ENV_PATH, S_EXEC_LANE_HUB_INTERNAL),
+    ]
 
 
+@pytest.mark.falsification
 def testRedactionReadsEveryValueInTheSessionEnv():
+    """Model an owner-only file independently of the secret gatherer.
+
+    Kills: removing the private session-env read's explicit hub lane.
+    This models the permission boundary; live Docker DAC is separate.
+    """
     connectionDocker = ContainerFilesDouble()
     connectionDocker.dictFiles[S_SESSION_ENV_PATH] = (
         f"VAIBIFY_AGENT_TOKEN={S_AGENT_TOKEN}\nnot a pair\n".encode()
@@ -184,6 +207,137 @@ def testRedactionReadsEveryValueInTheSessionEnv():
     assert replayRoutes._flistGatherSessionSecrets(
         {"sSessionToken": "", "docker": connectionDocker}, S_CONTAINER_ID,
     ) == [S_AGENT_TOKEN]
+    assert connectionDocker.listFileReads == [
+        (S_CONTAINER_ID, S_SESSION_ENV_PATH, S_EXEC_LANE_HUB_INTERNAL),
+    ]
+
+
+@pytest.mark.parametrize("sLane", [None, S_EXEC_LANE_INTEGRITY_READ])
+def testOrdinaryPrivateSessionFileReadRemainsRefused(sLane):
+    connectionDocker = ContainerFilesDouble()
+    connectionDocker.dictFiles[S_SESSION_ENV_PATH] = b"PUBLIC_VALUE=value\n"
+    with pytest.raises(PermissionError, match="requires its owner"):
+        connectionDocker.fbaFetchFile(
+            S_CONTAINER_ID, S_SESSION_ENV_PATH, sLane=sLane,
+        )
+
+
+@pytest.mark.parametrize("errorRead", [
+    PermissionError("session env unreadable"),
+    OSError("session env read failed"),
+    TypeError("session env reader contract failed"),
+])
+def testSessionEnvReadFailureRefusesSecretCollection(errorRead):
+    connectionDocker = ContainerFilesDouble()
+    connectionDocker.dictFiles[S_SESSION_ENV_PATH] = b"PUBLIC_VALUE=value\n"
+    connectionDocker.dictReadErrors[S_SESSION_ENV_PATH] = errorRead
+    with pytest.raises(type(errorRead), match=str(errorRead)):
+        replayRoutes._flistGatherSessionSecrets(
+            {"sSessionToken": S_HUB_TOKEN, "docker": connectionDocker},
+            S_CONTAINER_ID,
+        )
+
+
+def testUnreadableSessionEnvStopsCaptureBeforeLanding(tmp_path, monkeypatch):
+    from vaibify.gui import promptRecordManager, routeContext
+
+    connectionDocker = ContainerFilesDouble()
+    connectionDocker.dictFiles[S_SESSION_ENV_PATH] = b"PUBLIC_VALUE=value\n"
+    connectionDocker.dictReadErrors[S_SESSION_ENV_PATH] = PermissionError(
+        "session env unreadable",
+    )
+    listPhases = []
+    pathUnexpectedRecord = tmp_path / "unexpectedCapture.json"
+
+    async def fgenericRunPhase(sContainerId, requestHttp, sTarget, fnWorker):
+        listPhases.append(sTarget)
+        return fnWorker()
+
+    def fdictLandUnexpectedRecord(*args):
+        pathUnexpectedRecord.write_text("unexpected capture")
+        return {}
+
+    monkeypatch.setattr(
+        routeContext, "ffilesForWorkflow",
+        lambda *args: HostRepoFiles(str(tmp_path)),
+    )
+    monkeypatch.setattr(
+        replayRoutes, "_fgenericRunCapturePhaseUnderTheDrain", fgenericRunPhase,
+    )
+    monkeypatch.setattr(
+        promptRecordManager, "fdictListContainerTranscripts", lambda *args: {},
+    )
+    monkeypatch.setattr(
+        promptRecordManager, "fdictSanitizeNewTranscriptLines", lambda *args: {},
+    )
+    monkeypatch.setattr(
+        promptRecordManager, "fdictLandSanitizedSessions",
+        fdictLandUnexpectedRecord,
+    )
+    with pytest.raises(PermissionError, match="session env unreadable"):
+        asyncio.run(replayRoutes._fdictRunTheCapturePhases(
+            {"sSessionToken": S_HUB_TOKEN, "docker": connectionDocker},
+            S_CONTAINER_ID, {"sProjectRepoPath": str(tmp_path)}, None,
+        ))
+    assert listPhases == ["prompt-record-list"]
+    assert not pathUnexpectedRecord.exists()
+
+
+def testHostCaptureUsesOnlyHubTokenWithoutContainerEnvRead(tmp_path, monkeypatch):
+    from vaibify.gui import promptRecordManager, routeContext
+
+    sHostId = "hostReplayAlpha"
+    registryManager.fnSaveRegistry({"listProjects": [{
+        "sName": sHostId, "sDirectory": str(tmp_path),
+        "sConfigPath": "", "sContainerName": "", "sMode": "host",
+    }]})
+    connectionHost = HostConnection(lambda sResourceId: str(tmp_path))
+    listHostReads = []
+    listPhases = []
+    listSanitizerSecrets = []
+
+    def fbaObserveHostRead(sContainerId, sFilePath, sLane=None):
+        listHostReads.append((sContainerId, sFilePath, sLane))
+        pytest.fail("Host capture attempted a container session-env read")
+
+    async def fgenericRunPhase(sContainerId, requestHttp, sTarget, fnWorker):
+        listPhases.append(sTarget)
+        return fnWorker()
+
+    def fdictObserveSanitization(
+        connectionDocker, sContainerId, filesRepo, dictListing,
+        sProjectRepoPath, listExactSecrets,
+    ):
+        listSanitizerSecrets.append(listExactSecrets)
+        return {}
+
+    monkeypatch.setattr(connectionHost, "fbaFetchFile", fbaObserveHostRead)
+    monkeypatch.setattr(
+        routeContext, "ffilesForWorkflow",
+        lambda *args: HostRepoFiles(str(tmp_path)),
+    )
+    monkeypatch.setattr(
+        replayRoutes, "_fgenericRunCapturePhaseUnderTheDrain", fgenericRunPhase,
+    )
+    monkeypatch.setattr(
+        promptRecordManager, "fdictListContainerTranscripts", lambda *args: {},
+    )
+    monkeypatch.setattr(
+        promptRecordManager, "fdictSanitizeNewTranscriptLines",
+        fdictObserveSanitization,
+    )
+    monkeypatch.setattr(
+        promptRecordManager, "fdictLandSanitizedSessions",
+        lambda *args: {"iSessionCount": 0},
+    )
+    dictSummary = asyncio.run(replayRoutes._fdictRunTheCapturePhases(
+        {"sSessionToken": S_HUB_TOKEN, "docker": connectionHost},
+        sHostId, {"sProjectRepoPath": str(tmp_path)}, None,
+    ))
+    assert listHostReads == []
+    assert listSanitizerSecrets == [[S_HUB_TOKEN]]
+    assert listPhases == ["prompt-record-list", "prompt-record-capture"]
+    assert dictSummary == {"iSessionCount": 0, "bPaused": False}
 
 
 def testACaptureThatFailsAfterItsRequesterLeftIsLogged(caplog):

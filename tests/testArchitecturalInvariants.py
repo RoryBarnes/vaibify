@@ -7867,7 +7867,11 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # +63 (2026-09-25): edit a declared AI model in place. Declaring a
     # corrected model id used to add a second entry beside the wrong
     # one; the route beside declare and remove is where it belongs.
-    "routes/replayRoutes.py": 1275,
+    # +6: private-session redaction selects the host token before a
+    # container-only confined environment read; unreadable or refused
+    # container reads propagate. This is the existing Replay capture
+    # responsibility, so a separate module would add no useful seam.
+    "routes/replayRoutes.py": 1281,
     # NEW at 923 (2026-08-06): reproducibilityRoutes.py crossed the cap
     # when its eight remaining routes were migrated (phase 2, under the
     # 2026-08-05 ruling above and its 2026-08-06 clarification about a

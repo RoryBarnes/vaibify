@@ -197,6 +197,58 @@ class LocalShellContainer:
         DockerConnection.fdictFetchWorktreeIdentities)
 
 
+def _fnExtractShadowArchive(fileArchive, sDestination):
+    """Land only shadow descendants; synthetic ancestors are not host writes."""
+    from copy import copy
+    from vaibify.reproducibility import shadowRerun
+
+    sDestination = os.path.abspath(sDestination)
+    sShadowRoot = shadowRerun.S_SHADOW_WORKSPACE_ROOT
+    if (not os.path.isdir(sDestination)
+            or os.path.realpath(sDestination) != sDestination
+            or not os.path.isabs(sShadowRoot)
+            or os.path.realpath(sShadowRoot) != sShadowRoot
+            or not os.path.isdir(sShadowRoot)
+            or sShadowRoot == sDestination
+            or os.path.commonpath((sDestination, sShadowRoot)) != sDestination):
+        raise ValueError("Fake archive requires the actual test-owned shadow root")
+    listMembers = []
+    dictKinds = {}
+    for infoMember in fileArchive.getmembers():
+        listParts = infoMember.name.rstrip("/").split("/")
+        if (not listParts or infoMember.name.startswith("/")
+                or any(sPart in ("", ".", "..") for sPart in listParts)
+                or not (infoMember.isdir() or infoMember.isreg())):
+            raise ValueError("Fake archive member is not a plain relative entry")
+        sTarget = os.path.join(sDestination, *listParts)
+        if sTarget == sShadowRoot or sShadowRoot.startswith(sTarget + os.sep):
+            if not infoMember.isdir():
+                raise ValueError("Fake archive ancestor must be a directory")
+            continue
+        if os.path.commonpath((sShadowRoot, sTarget)) != sShadowRoot:
+            raise ValueError("Fake archive member is outside its shadow root")
+        sRelative = os.path.relpath(sTarget, sShadowRoot)
+        if sRelative in dictKinds:
+            raise ValueError("Fake archive has a duplicate target")
+        sCurrent = sShadowRoot
+        for sPart in sRelative.split(os.sep):
+            sCurrent = os.path.join(sCurrent, sPart)
+            if os.path.lexists(sCurrent) and os.path.realpath(sCurrent) != sCurrent:
+                raise ValueError("Fake archive target has a path alias")
+        infoRebased = copy(infoMember)
+        infoRebased.name = sRelative
+        listMembers.append(infoRebased)
+        dictKinds[sRelative] = infoMember.isdir()
+    for sRelative in dictKinds:
+        sParent = os.path.dirname(sRelative)
+        while sParent:
+            if sParent in dictKinds and not dictKinds[sParent]:
+                raise ValueError("Fake archive puts a file above another member")
+            sParent = os.path.dirname(sParent)
+    fileArchive.extractall(sShadowRoot, members=listMembers)
+
+
+
 class FakeDisposableDaemon:
     """A daemon whose containers are real directories on this machine.
 
@@ -236,7 +288,7 @@ class FakeDisposableDaemon:
     def put_archive(self, sContainerId, sPath, baArchive):
         del sContainerId
         with tarfile.open(fileobj=io.BytesIO(baArchive), mode="r") as fTar:
-            fTar.extractall(sPath)
+            _fnExtractShadowArchive(fTar, sPath)
         return True
 
     def inspect_container(self, sContainerId):
@@ -1040,3 +1092,65 @@ def test_dashboard_verify_reruns_the_workflow_it_was_given(
     assert (pathContainerRepo / S_OUTPUT_FILENAME).read_text() == (
         "answer = 42\n"
     ), "the dashboard rerun wrote into the researcher's own repository"
+
+
+def _fbaBuildShadowArchive(listEntries):
+    bufferArchive = io.BytesIO()
+    with tarfile.open(fileobj=bufferArchive, mode="w") as fileArchive:
+        for sName, baContent in listEntries:
+            infoMember = tarfile.TarInfo(sName)
+            infoMember.mode = 0o755 if baContent is None else 0o644
+            infoMember.mtime = 0
+            if baContent is None:
+                infoMember.type = tarfile.DIRTYPE
+                fileArchive.addfile(infoMember)
+            else:
+                infoMember.size = len(baContent)
+                fileArchive.addfile(infoMember, io.BytesIO(baContent))
+    return bufferArchive.getvalue()
+
+
+@pytest.mark.falsification
+def testFakeArchivePreservesExistingAncestorMetadata(tmp_path, monkeypatch):
+    """Kills: fake archive extracts synthesized ancestors into its host root."""
+    from vaibify.reproducibility import shadowRerun
+
+    pathDestination = tmp_path / "virtualContainer"
+    pathAncestor = pathDestination / "ownedAncestor"
+    pathShadow = pathAncestor / "shadowRoot"
+    pathRepository = pathShadow / "ProjectRepo"
+    pathRepository.mkdir(parents=True)
+    os.chmod(pathAncestor, 0o700)
+    os.chmod(pathShadow, 0o700)
+    os.utime(pathAncestor, ns=(1234567890000000000,) * 2)
+    tBefore = pathAncestor.stat()
+    monkeypatch.setattr(shadowRerun, "S_SHADOW_WORKSPACE_ROOT", str(pathShadow))
+    baArchive = _fbaBuildShadowArchive([
+        ("ownedAncestor", None), ("ownedAncestor/shadowRoot", None),
+        ("ownedAncestor/shadowRoot/ProjectRepo/result.txt", b"independent payload\n"),
+    ])
+    assert FakeDisposableDaemon().put_archive("distinct-container-id", str(pathDestination), baArchive)
+    tAfter = pathAncestor.stat()
+    assert (tAfter.st_dev, tAfter.st_ino, tAfter.st_mode, tAfter.st_mtime_ns) == (
+        tBefore.st_dev, tBefore.st_ino, tBefore.st_mode, tBefore.st_mtime_ns)
+    assert pathShadow.stat().st_mode & 0o777 == 0o700
+    assert (pathRepository / "result.txt").read_bytes() == b"independent payload\n"
+
+
+@pytest.mark.falsification
+def testFakeArchiveRefusesAnOutsideMemberBeforeAnyWrite(tmp_path, monkeypatch):
+    """Kills: fake archive extracts synthesized ancestors into its host root."""
+    from vaibify.reproducibility import shadowRerun
+
+    pathDestination = tmp_path / "virtualContainer"
+    pathShadow = pathDestination / "shadowRoot"
+    pathShadow.mkdir(parents=True)
+    monkeypatch.setattr(shadowRerun, "S_SHADOW_WORKSPACE_ROOT", str(pathShadow))
+    baArchive = _fbaBuildShadowArchive([
+        ("shadowRoot/first.txt", b"must not land\n"),
+        ("outside.txt", b"outside must not land\n"),
+    ])
+    with pytest.raises(ValueError, match="outside its shadow root"):
+        FakeDisposableDaemon().put_archive("distinct-container-id", str(pathDestination), baArchive)
+    assert not (pathShadow / "first.txt").exists()
+    assert not (pathDestination / "outside.txt").exists()
