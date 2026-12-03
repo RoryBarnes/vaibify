@@ -22,15 +22,15 @@ def fixtureNoNetworkForTheArchivedAttestation(monkeypatch):
     """Keep these tests off zenodo.org.
 
     Their workflows declare Zenodo records, so a verify reaches
-    ``_fjsonFetchArchivedAttestation`` and, unpatched, asks the real
+    ``_flistReadArchivedAttestations`` and, unpatched, asks the real
     API. It answers 404 (no attestation) when it is up and a 503 when
     it is not, and the second turned eight assertions red on one
     runner. "The record serves no attestation" is the answer these
     tests have always relied on, so it is stated here.
     """
     monkeypatch.setattr(
-        scheduledReverify, "_fjsonFetchArchivedAttestation",
-        lambda *listArgs, **dictKwargs: None,
+        scheduledReverify, "_flistReadArchivedAttestations",
+        lambda listObservations, sService: [None] * len(listObservations),
     )
 
 

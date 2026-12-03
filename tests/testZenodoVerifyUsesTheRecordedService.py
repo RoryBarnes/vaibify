@@ -51,8 +51,9 @@ def _fdictVerify(sRepo, dictWorkflow):
         "vaibify.reproducibility.zenodoClient.fdictHashRecordFiles",
         mockFetch,
     ), patch.object(
-        scheduledReverify, "_fjsonFetchArchivedAttestation",
-        return_value=None,
+        scheduledReverify, "_flistReadArchivedAttestations",
+        side_effect=lambda listObservations, sService: (
+            [None] * len(listObservations)),
     ):
         dictStatus = scheduledReverify.fdictVerifyRemoteService(
             sRepo, dictWorkflow, "zenodo",

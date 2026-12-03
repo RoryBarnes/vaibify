@@ -29,23 +29,52 @@ from vaibify.reproducibility import zenodoClient
 from vaibify.reproducibility.imageArchive import (
     S_LOADED_FROM_ARCHIVE_MARKER,
 )
+from vaibify.config.mutationAdmission import fnReRaiseControlPlaneRefusal
 from vaibify.reproducibility.repoFiles import fsShellQuotePosix
 from vaibify.reproducibility.rerunAssessment import (
+    S_FILE_STALE,
     S_RERUN_ASSESSMENT_REPO_PATH,
+    S_VERSION_ACCEPTED,
+    S_VERSION_CURRENT,
+    S_VERSION_REVOKED,
+    ftJudgeEmbeddedProcedure,
 )
 
 
 __all__ = [
+    "DICT_GENERATOR_VERSIONS",
+    "I_CURRENT_GENERATOR_VERSION",
     "S_REPRODUCE_SCRIPT_FILENAME",
     "S_REPRODUCTION_REPO_ROOT",
+    "fiReadGeneratorVersion",
     "fsGenerateReproduceScript",
     "fsRenderReproduceScript",
     "flistRenderStepCommands",
+    "ftJudgeReproductionFile",
     "ftRenderReproductionFiles",
 ]
 
 
 S_REPRODUCE_SCRIPT_FILENAME = "reproduce.sh"
+
+# Every script records, on line 2, the version of this generator that
+# wrote it; a script with no such line is version 0 (written before the
+# line existed). The generator renders every version still in
+# DICT_GENERATOR_VERSIONS, and tests/testReproductionFileVersions.py
+# pins each version's output for fixed workflows, so a change to the
+# renderer either keeps an earlier version's bytes (it stays ACCEPTED)
+# or marks it REVOKED with the defect, and every script it wrote reads
+# stale. Version 0 is version 1 without the line: nothing else changed.
+I_CURRENT_GENERATOR_VERSION = 1
+S_GENERATOR_HEADER_PREFIX = "# vaibify-reproduce-generator: "
+_RE_GENERATOR_HEADER = re.compile(
+    r"^# vaibify-reproduce-generator: ([0-9]{1,4})$")
+DICT_GENERATOR_VERSIONS = {
+    0: (S_VERSION_ACCEPTED,
+        "written before scripts recorded their generator version; "
+        "otherwise identical to version 1"),
+    1: (S_VERSION_CURRENT, ""),
+}
 
 # The repo root AS THE REPRODUCER SEES IT. The generated script runs
 # ``docker run -v "$PWD":/work -w /work``, so every step command must
@@ -690,10 +719,13 @@ def fsGenerateReproduceScript(
             "the container because sProjectRepo is a container path."
         )
     for sRelativePath, sContent in ftRenderReproductionFiles(dictWorkflow):
+        sFilePath = posixpath.join(sProjectRepo, sRelativePath)
+        if _fbKeepsTheFileOnDisk(
+                connectionDocker, sContainerId, sFilePath, sRelativePath,
+                sContent, dictWorkflow):
+            continue
         connectionDocker.fnWriteFile(
-            sContainerId, posixpath.join(sProjectRepo, sRelativePath),
-            sContent.encode("utf-8"),
-        )
+            sContainerId, sFilePath, sContent.encode("utf-8"))
     sContainerPath = posixpath.join(
         sProjectRepo, S_REPRODUCE_SCRIPT_FILENAME,
     )
@@ -701,6 +733,81 @@ def fsGenerateReproduceScript(
         connectionDocker, sContainerId, sContainerPath,
     )
     return sContainerPath
+
+
+def _fbKeepsTheFileOnDisk(
+    connectionDocker, sContainerId, sFilePath, sRelativePath, sContent,
+    dictWorkflow,
+):
+    """True when the file on disk is an ACCEPTED earlier version.
+
+    Generating is offered on a project already at Level 3, where both
+    files are pinned and published; replacing an accepted earlier
+    version with today's would move those bytes for no change in the
+    project and drop the level. A file that cannot be read is written.
+    """
+    try:
+        sOnDisk = connectionDocker.fbaFetchFile(
+            sContainerId, sFilePath).decode("utf-8")
+    except (OSError, ValueError) as error:
+        fnReRaiseControlPlaneRefusal(error)
+        return False
+    sStatus, _sReason = ftJudgeReproductionFile(
+        sRelativePath, sOnDisk, sContent, dictWorkflow)
+    return sStatus == S_VERSION_ACCEPTED
+
+
+def ftJudgeReproductionFile(sRelativePath, sOnDisk, sCurrent, dictWorkflow):
+    """Return ``(sStatus, sReason)`` for one reproduction file on disk.
+
+    ``sCurrent`` is today's render of that file. CURRENT when they
+    agree; ACCEPTED, with why, when the file is exactly what an
+    accepted earlier version writes for this workflow; otherwise
+    ``S_FILE_STALE``.
+    """
+    if sOnDisk == sCurrent:
+        return (S_VERSION_CURRENT, "")
+    if sRelativePath == S_REPRODUCE_SCRIPT_FILENAME:
+        return _ftJudgeEarlierScript(sOnDisk, dictWorkflow)
+    return ftJudgeEmbeddedProcedure(sOnDisk, sCurrent)
+
+
+def _ftJudgeEarlierScript(sOnDisk, dictWorkflow):
+    """Return the status of a script that is not today's render."""
+    try:
+        iVersion = fiReadGeneratorVersion(sOnDisk)
+    except ValueError:
+        return (S_FILE_STALE, "")
+    sStatus, sReason = DICT_GENERATOR_VERSIONS.get(
+        iVersion, (S_VERSION_REVOKED, ""))
+    if sStatus != S_VERSION_ACCEPTED:
+        return (S_FILE_STALE, "")
+    try:
+        sEarlier = fsRenderReproduceScript(dictWorkflow, iVersion)
+    except ValueError:
+        return (S_FILE_STALE, "")
+    if sOnDisk != sEarlier:
+        return (S_FILE_STALE, "")
+    return (S_VERSION_ACCEPTED, sReason)
+
+
+def fiReadGeneratorVersion(sScript):
+    """Return the generator version line 2 records, 0 for none, or raise.
+
+    A line that begins as the header but does not match it raises
+    ``ValueError`` rather than reading as version 0: a garbled record
+    is not an absent one.
+    """
+    listLines = (sScript or "").splitlines()
+    if len(listLines) < 2 or not listLines[1].startswith(
+            S_GENERATOR_HEADER_PREFIX.rstrip()):
+        return 0
+    matchHeader = _RE_GENERATOR_HEADER.match(listLines[1])
+    if matchHeader is None:
+        raise ValueError(
+            "reproduce.sh's generator line is malformed: "
+            f"{listLines[1][:80]!r}")
+    return int(matchHeader.group(1))
 
 
 def ftRenderReproductionFiles(dictWorkflow):
@@ -732,12 +839,16 @@ def _fnMarkExecutableInContainer(
     connectionDocker.ftResultExecuteCommand(sContainerId, sCommand)
 
 
-def fsRenderReproduceScript(dictWorkflow):
+def fsRenderReproduceScript(
+    dictWorkflow, iGeneratorVersion=I_CURRENT_GENERATOR_VERSION,
+):
     """Return the full ``reproduce.sh`` body as a string.
 
     Pure function so tests can compare against a fixture without
     touching the filesystem. Step commands are rendered as lines of
     the container heredoc body; the host shell never interprets them.
+    ``iGeneratorVersion`` selects a version in
+    :data:`DICT_GENERATOR_VERSIONS`; any other raises ``ValueError``.
 
     The assessment plan is built FIRST, so a classification the shadow
     would refuse -- an ambiguous or unsafe output -- refuses to render
@@ -761,12 +872,29 @@ def fsRenderReproduceScript(dictWorkflow):
                       + _flistRenderExecutionStages() + listStepLines)
     if sBody:
         sBody = sBody + "\n"
-    sScript = (
+    sScript = _fsStampGeneratorVersion(
         _S_HOST_PREAMBLE + _fsBuildContainerPreamble()
-        + sBody + _S_SCRIPT_EPILOGUE
-    )
+        + sBody + _S_SCRIPT_EPILOGUE, iGeneratorVersion)
     _fnRejectDelimiterForgery(sScript)
     return sScript
+
+
+def _fsStampGeneratorVersion(sScript, iGeneratorVersion):
+    """Return the script with its generator version on line 2.
+
+    Version 0 carries no line; it is how every script read before
+    versions were recorded. Whether a version may still COUNT is the
+    judge's question (``ftJudgeReproductionFile``), not the renderer's.
+    """
+    if iGeneratorVersion not in DICT_GENERATOR_VERSIONS:
+        raise ValueError(
+            f"reproduce.sh generator version {iGeneratorVersion!r} "
+            "cannot be rendered by this vaibify")
+    if iGeneratorVersion == 0:
+        return sScript
+    sShebang, _sNewline, sRest = sScript.partition("\n")
+    return (sShebang + "\n" + S_GENERATOR_HEADER_PREFIX
+            + str(iGeneratorVersion) + "\n" + sRest)
 
 
 def _fnRejectDelimiterForgery(sScript):

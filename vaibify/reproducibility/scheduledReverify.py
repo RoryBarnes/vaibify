@@ -516,29 +516,48 @@ def _fdictBuildArchiveAccess(sState, listExplaining, listObservations):
 
 def _fdictHashZenodoObservations(
     listObservations, listRelPaths, dictExpected, sService,
+    listAttestations,
 ):
     """Hash every declared record's files from its observation.
 
     A file agrees with Zenodo when ANY declared record serves its
     bytes — the archive is the set of declared records, not one
     deposit. Reached only once every record is public, so a record
-    with no files really has none.
+    with no files really has none. ``listAttestations`` holds each
+    record's attestation bytes, already read, so the attestation is
+    hashed from them rather than downloaded a second time.
     """
     dictKeyByPath = _fdictUniqueBasenameByPath(listRelPaths)
-    listDepositKeys = sorted(set(dictKeyByPath.values()))
+    listDepositKeys = sorted(
+        set(dictKeyByPath.values()) - {l3Attestation.S_ATTESTATION_FILENAME})
     listFetched = [
         _fdictMapDepositKeysBack(
-            zenodoClient.fdictHashRecordFiles(
-                dictObservation, listRelPaths=listDepositKeys,
-                sService=sService,
+            _fdictAddAttestationHash(
+                zenodoClient.fdictHashRecordFiles(
+                    dictObservation, listRelPaths=listDepositKeys,
+                    sService=sService,
+                ),
+                baAttestation,
             ),
             listRelPaths, dictKeyByPath,
         )
-        for dictObservation in listObservations
+        for dictObservation, baAttestation in zip(
+            listObservations, listAttestations)
     ]
     return _fdictMergeRecordHashes(
         listRelPaths, listFetched, dictExpected,
     )
+
+
+def _fdictAddAttestationHash(dictByDepositKey, baAttestation):
+    """Return one record's deposit-key hashes with its attestation's added."""
+    if baAttestation is None:
+        return dictByDepositKey
+    return {
+        **dictByDepositKey,
+        l3Attestation.S_ATTESTATION_FILENAME:
+            hashlib.sha256(baAttestation).hexdigest(),
+    }
 
 
 def _fdictUniqueBasenameByPath(listRelPaths):
@@ -828,21 +847,47 @@ def _fdictCompareOpenZenodoArchive(
 ):
     """Hash and compare an archive whose every record a reader can open."""
     sService = dictConfig.get("sService") or "sandbox"
+    listAttestations = _flistReadArchivedAttestations(
+        listObservations, sService)
     dictActual = _fdictHashZenodoObservations(
         listObservations, sorted(dictExpected.keys()), dictExpected,
-        sService,
+        sService, listAttestations,
     )
     dictStatus = _fdictBuildComparisonStatus(
         "zenodo", sNowIso, dictExpected, dictActual,
     )
     dictStatus["bComparisonWithheld"] = False
     dictStatus["dictArchivedAttestation"] = _fdictJudgeArchivedAttestation(
-        listObservations, dictActual, sService,
+        listAttestations, dictActual,
     )
     return dictStatus
 
 
-def _fdictJudgeArchivedAttestation(listObservations, dictActual, sService):
+def _flistReadArchivedAttestations(listObservations, sService):
+    """Return each declared record's attestation bytes, ``None`` where it has none.
+
+    One download per record, shared by the comparison and the verdict.
+    The deposit key is the bare filename because a Zenodo deposit is
+    flat -- the bucket API refuses path-containing keys -- so the
+    repo's ``.vaibify/l3_attestation.json`` is archived as
+    ``l3_attestation.json``.
+
+    Read from the records already OBSERVED, never re-fetched: a second
+    fetch through the client re-raised 401, 403 and 404 and would have
+    aborted the verify before its verdict was saved. A download that
+    FAILS raises, so the verify fails and the previous verdict stands:
+    a gateway timeout is not an archive without an attestation.
+    """
+    return [
+        zenodoClient.fbaReadRecordFile(
+            dictObservation, l3Attestation.S_ATTESTATION_FILENAME,
+            sService=sService,
+        )
+        for dictObservation in listObservations
+    ]
+
+
+def _fdictJudgeArchivedAttestation(listAttestations, dictActual):
     """Return the archive's own attestation verdict for this verify.
 
     Level 3 asserts a stranger can re-fetch and re-execute, so the
@@ -858,39 +903,37 @@ def _fdictJudgeArchivedAttestation(listObservations, dictActual, sService):
 
     A record that serves no attestation returns the ABSENT verdict
     rather than raising -- an archive published before any rerun is an
-    ordinary state with a clear remediation, not a broken verify.
+    ordinary state with a clear remediation, not a broken verify. One
+    that serves bytes no record's copy decodes is UNREADABLE, a
+    different remedy.
     """
     sArchivedManifestSha = (dictActual or {}).get(
         l3Attestation._S_MANIFEST_FILENAME) or ""
-    jsonArchived = _fjsonFetchArchivedAttestation(listObservations, sService)
+    jsonArchived = _fjsonDecodeFirstAttestation(listAttestations)
+    if jsonArchived is None and any(
+            baAttestation is not None for baAttestation in listAttestations):
+        return {"bCoversArchivedManifest": False,
+                "sReason": l3Attestation.S_ARCHIVED_ATTESTATION_UNREADABLE}
     bCovers, sReason = l3Attestation.ftJudgeArchivedAttestation(
         jsonArchived, sArchivedManifestSha,
     )
     return {"bCoversArchivedManifest": bCovers, "sReason": sReason}
 
 
-def _fjsonFetchArchivedAttestation(listObservations, sService):
-    """Return the first declared record's attestation, or ``None``.
+def _fjsonDecodeFirstAttestation(listAttestations):
+    """Return the first declared record's attestation decoded, or ``None``.
 
-    Declared records are consulted in order and the FIRST readable
-    attestation wins, matching how the hash comparison treats the
+    Declared records are consulted in order and the FIRST one whose
+    copy decodes wins, matching how the hash comparison treats the
     archive as the set of declared records rather than one deposit.
-    The deposit key is the bare filename because a Zenodo deposit is
-    flat -- the bucket API refuses path-containing keys -- so the
-    repo's ``.vaibify/l3_attestation.json`` is archived as
-    ``l3_attestation.json``.
-
-    Read from the records already OBSERVED, never re-fetched: a second
-    fetch through the client re-raised 401, 403 and 404 and would have
-    aborted the verify before its verdict was saved.
     """
-    for dictObservation in listObservations:
-        jsonFound = zenodoClient.fjsonReadRecordFile(
-            dictObservation, l3Attestation.S_ATTESTATION_FILENAME,
-            sService=sService,
-        )
-        if jsonFound is not None:
-            return jsonFound
+    for baAttestation in listAttestations:
+        if baAttestation is None:
+            continue
+        try:
+            return json.loads(baAttestation.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError):
+            continue
     return None
 
 

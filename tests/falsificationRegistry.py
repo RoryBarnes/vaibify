@@ -2832,11 +2832,10 @@ LIST_FALSIFICATIONS = [
     Falsification(
         nodeid='tests/testBuildProgressRoutes.py::test_failed_build_closes_the_record_as_failed',
         source='vaibify/gui/buildRoutes.py',
-        old="""    except BaseException:
-        if dictProgress is not None:
+        old="""            _fnRecordBuildFailureExplanation(dictProgress, error, dictProject)
             _fnCloseBuildProgress(dictProgress, "failed")
         raise""",
-        new="""    except BaseException:
+        new="""            _fnRecordBuildFailureExplanation(dictProgress, error, dictProject)
         raise""",
     ),
     Falsification(
@@ -19805,6 +19804,7 @@ LIST_FALSIFICATIONS = [
             'flistReportStartupObservations(\n'
             '        connectionDocker, sContainerName, '
             'config.sWorkspaceRoot,\n'
+            '        _fbContainerIsSealedQuietly(sContainerName),\n'
             '    ))\n'
         ),
         new='',
@@ -21355,11 +21355,11 @@ LIST_FALSIFICATIONS = [
             'tests/testStaleReproduceScriptIsNotRunnable.py::'
             'test_a_script_that_predates_its_generator_is_caught'
         ),
-        source='vaibify/reproducibility/levelGates.py',
+        source='vaibify/reproducibility/reproduceScriptGenerator.py',
         # The comparison weakened to "there is some text in the file",
         # which the 29-line stale script satisfies.
-        old='        if sOnDisk != sCurrent:\n',
-        new='        if not sOnDisk:\n',
+        old='    if sOnDisk == sCurrent:\n',
+        new='    if sOnDisk:\n',
     ),
     Falsification(
         nodeid=(
@@ -39023,21 +39023,17 @@ LIST_FALSIFICATIONS = [
             'tests/testReaderAccessIsObservedAnonymously.py::'
             'test_each_record_is_fetched_once_so_a_404_cannot_abort_the_verdict'
         ),
-        # The attestation read fetches every record again through the client.
+        # The attestation read fetches every record again.
         source='vaibify/reproducibility/scheduledReverify.py',
         old=(
-            '        jsonFound = zenodoClient.fjsonReadRecordFile(\n'
+            '        zenodoClient.fbaReadRecordFile(\n'
             '            dictObservation, l3Attestation.S_ATTESTATION_FILENAME,\n'
-            '            sService=sService,\n'
-            '        )\n'
         ),
         new=(
-            '        jsonFound = zenodoClient.ZenodoClient(\n'
-            '            sService=sService,\n'
-            '        ).fjsonFetchRecordFile(\n'
-            '            dictObservation["sRecordId"],\n'
+            '        zenodoClient.fbaReadRecordFile(\n'
+            '            zenodoClient.fdictObserveRecord(\n'
+            '                dictObservation["sRecordId"], sService),\n'
             '            l3Attestation.S_ATTESTATION_FILENAME,\n'
-            '        )\n'
         ),
     ),
     # --- 2026-10-30: Level 2 requires the copies to be public and current ---
@@ -41475,5 +41471,282 @@ LIST_FALSIFICATIONS = [
         source='vaibify/gui/static/scriptApplication.js',
         old='        _fnReportExpiryWarningEvent("displayed", fBand);\n',
         new='',
+    ),
+    # --- 2026-11-30: a build the package archive refused with a 5xx is
+    # the service's fault, says so, and offers no diagnosis of this host;
+    # both ways to the failure window carry the one verdict ---
+    Falsification(
+        nodeid=(
+            'tests/testDockerErrorDiagnosis.py::'
+            'testAnArchiveServerFailureIsTheServicesFaultNotTheNetwork'
+        ),
+        # the 503 falls through to the "daemon's network failed" reading
+        source='vaibify/docker/dockerErrorDiagnosis.py',
+        old=(
+            '    if dictArchiveAnswer is not None:\n'
+            '        return dictArchiveAnswer\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testBuildProgressRoutes.py::'
+            'test_both_routes_to_the_failure_window_carry_one_verdict'
+        ),
+        # the record closes with no sentence and the default verdict
+        source='vaibify/gui/buildRoutes.py',
+        old=(
+            '            _fnRecordBuildFailureExplanation('
+            'dictProgress, error, dictProject)\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testAnArchiveRefusalOffersNoDiagnosis.py::'
+            'test_a_build_the_archive_refused_offers_no_diagnosis'
+        ),
+        # the window ignores the server's verdict and always offers it
+        source='vaibify/gui/static/scriptContainerManager.js',
+        old=(
+            '            elDiagnose.style.display =\n'
+            '                bOfferDiagnosis === false ? "none" : "";\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testAnArchiveRefusalOffersNoDiagnosis.py::'
+            'test_a_reattached_tab_renders_the_records_verdict'
+        ),
+        # the re-attached tab drops the record's verdict
+        source='vaibify/gui/static/scriptContainerManager.js',
+        old=(
+            '            bObtaining ? "Obtaining failed" : null,\n'
+            '            dictProgress.bOfferDiagnosis);\n'
+        ),
+        new='            bObtaining ? "Obtaining failed" : null);\n',
+    ),
+    # --- 2026-11-30: a sealed container's failed name lookup is the
+    # seal working, never a start warning or a resolver to repair ---
+    Falsification(
+        nodeid=(
+            'tests/testSealedResolverIsNotAWarning.py::'
+            'testASealedContainerRecordsItsLookupAsProxiedNotFailed'
+        ),
+        # the entrypoint probes a web/allowlist container's black-holed resolver
+        source='vaibify/containerImage/entrypoint.sh',
+        old='        web|allowlist)\n',
+        new='        no-sealed-mode)\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testSealedResolverIsNotAWarning.py::'
+            'testTheHubDoesNotShowASealedContainersLookupAsAStartWarning'
+        ),
+        # an old image's resolver failure reaches the start toast unread
+        source='vaibify/gui/routes/systemRoutes.py',
+        old='    fnReadReadinessUnderTheSeal(dictReadiness, dictReadiness["dictNetwork"])\n',
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testSealedResolverIsNotAWarning.py::'
+            'testAnOpenContainerKeepsItsResolverWarning'
+        ),
+        # every container is read as sealed, hiding a real resolver failure
+        source='vaibify/gui/startupObservations.py',
+        old=(
+            '    if (dictNetwork or {}).get("sContainerState") '
+            '!= S_NETWORK_STATE_SEALED:\n'
+            '        return\n'
+        ),
+        new='    if False:\n        return\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testSealedResolverIsNotAWarning.py::'
+            'testRepairRefusesASealedContainerAndChangesNothing'
+        ),
+        # repair dns restarts or recreates a sealed container
+        source='vaibify/cli/commandRepair.py',
+        old='    if fbContainerIsSealed(jsonInspect):\n',
+        new='    if False:\n',
+    ),
+    # --- 2026-11-30: a published project keeps Level 3 when vaibify
+    # changes nothing its reproduction files run or grade ---
+    Falsification(
+        nodeid=(
+            'tests/testReproductionFileVersions.py::'
+            'testTheProcedureLedgerNamesTheModuleAsCurrent'
+        ),
+        # the procedure changes with no decision recorded in the ledger
+        source='vaibify/reproducibility/rerunProcedure.py',
+        old='S_FLOOR_NOT_APPLICABLE = "not applicable"\n',
+        new='S_FLOOR_NOT_APPLICABLE = "not applicable here"\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testReproductionFileVersions.py::'
+            'testEveryRenderableGeneratorVersionWritesItsPinnedBytes'
+        ),
+        # text every generator version writes changes with no new version
+        source='vaibify/reproducibility/reproduceScriptGenerator.py',
+        old='# Auto-generated by vaibify. Reproduces this workflow on a stock host.\n',
+        new='# Generated by vaibify. Reproduces this workflow on a stock host.\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testReproductionFileVersions.py::'
+            'testAnAssessorWithAnAcceptedEarlierProcedureIsCurrent'
+        ),
+        # the ledger's acceptance of an earlier procedure goes unread
+        source='vaibify/reproducibility/rerunAssessment.py',
+        old=(
+            '    sStatus, sReason = DICT_RERUN_PROCEDURES.get(\n'
+            '        sDigest, (S_VERSION_REVOKED, ""))\n'
+        ),
+        new='    sStatus, sReason = (S_VERSION_REVOKED, "")\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testReproductionFileVersions.py::'
+            'testAnAssessorWithARevokedOrUnlistedProcedureIsStale'
+        ),
+        # any embedded procedure is accepted, revoked and unlisted alike
+        source='vaibify/reproducibility/rerunAssessment.py',
+        old=(
+            '    if sStatus != S_VERSION_ACCEPTED:\n'
+            '        return (S_FILE_STALE, "")\n'
+            '    return (S_VERSION_ACCEPTED, sReason)\n'
+        ),
+        new='    return (S_VERSION_ACCEPTED, sReason)\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testReproductionFileVersions.py::'
+            'testAnAcceptedProcedureExcusesNoOtherDifference'
+        ),
+        # the procedure is located by position, the bytes before it unread
+        source='vaibify/reproducibility/rerunAssessment.py',
+        old='            or not sOnDisk.startswith(sPrefix)\n',
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testReproductionFileVersions.py::'
+            'testAnUnversionedScriptOfThisWorkflowIsCurrent'
+        ),
+        # every script published before versions existed reads stale
+        source='vaibify/reproducibility/reproduceScriptGenerator.py',
+        old='    0: (S_VERSION_ACCEPTED,\n',
+        new='    0: (S_VERSION_REVOKED,\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testReproductionFileVersions.py::'
+            'testARevokedOrUnknownGeneratorVersionIsStale'
+        ),
+        # an earlier script's version is read without asking the ledger
+        source='vaibify/reproducibility/reproduceScriptGenerator.py',
+        old=(
+            '    if sStatus != S_VERSION_ACCEPTED:\n'
+            '        return (S_FILE_STALE, "")\n'
+            '    try:\n'
+        ),
+        new='    try:\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testReproductionFileVersions.py::'
+            'testGeneratingKeepsAcceptedEarlierFiles'
+        ),
+        # Generate overwrites an accepted earlier file with today's render
+        source='vaibify/reproducibility/reproduceScriptGenerator.py',
+        old='        if _fbKeepsTheFileOnDisk(\n',
+        new='        if False and _fbKeepsTheFileOnDisk(\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testReproductionFileVersions.py::'
+            'testTheReproduceRowCarriesTheServersNote'
+        ),
+        # the row's payload drops the server's note
+        source='vaibify/gui/routes/pipelineRoutes.py',
+        old='            "sNote": sScriptNote if sName == "reproduceScript" else "",\n',
+        new='            "sNote": "",\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testAKeptReproductionFileSaysWhy.py::'
+            'test_a_kept_reproduction_file_says_why_it_counts'
+        ),
+        # the page drops the server's note from the reproduce row
+        source='vaibify/gui/static/scriptWorkflowRequirements.js',
+        old='        if (dictArtifact.sNote) {\n',
+        new='        if (false) {\n',
+    ),
+    # --- 2026-12-01: a Zenodo download that fails is not an archive
+    # without an attestation, and the attestation is read once ---
+    Falsification(
+        nodeid=(
+            'tests/testAnUnreadAttestationIsNotAMissingOne.py::'
+            'test_a_failed_attestation_download_keeps_the_previous_verdict'
+        ),
+        # the attestation read answers None for a failed download
+        source='vaibify/reproducibility/zenodoClient.py',
+        old=(
+            '    return _fbaFetchBoundedContentOrRaise(\n'
+            '        _fclientAnonymous(sService), sFileUrl)\n'
+        ),
+        new=(
+            '    return _fbaFetchBoundedContent(\n'
+            '        _fclientAnonymous(sService), sFileUrl)\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testAnUnreadAttestationIsNotAMissingOne.py::'
+            'test_the_attestation_is_downloaded_once_per_verify'
+        ),
+        # the hash pass downloads the attestation the verdict already read
+        source='vaibify/reproducibility/scheduledReverify.py',
+        old=(
+            '        set(dictKeyByPath.values()) - '
+            '{l3Attestation.S_ATTESTATION_FILENAME})\n'
+        ),
+        new='        set(dictKeyByPath.values()))\n',
+    ),
+    # --- 2026-12-01: the hub that claims a sealed container points its
+    # proxy at itself before the page reads the network state ---
+    Falsification(
+        nodeid=(
+            'tests/testAClaimingHubPinsTheProxy.py::'
+            'test_a_claim_points_a_fresh_proxy_at_the_claiming_hub'
+        ),
+        # the claim leaves the pin to the project being opened
+        source='vaibify/gui/sessionLifecycle.py',
+        old=(
+            '            await asyncio.to_thread(\n'
+            '                projectEgressLifecycle.fnPinProjectEgressForClaim, '
+            'sName, iPort)\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testAClaimingHubPinsTheProxy.py::'
+            'test_a_refused_claim_leaves_the_proxy_where_it_was'
+        ),
+        # the claim's post-commit work runs on every verdict
+        source='vaibify/gui/sessionLifecycle.py',
+        old=(
+            '        if tClaimVerdict[0] == 200:\n'
+            '            # Under the container-mutation lock still, so two concurrent\n'
+        ),
+        new=(
+            '        if True:\n'
+            '            # Under the container-mutation lock still, so two concurrent\n'
+        ),
     ),
 ]

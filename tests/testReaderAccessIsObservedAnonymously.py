@@ -610,8 +610,8 @@ def test_each_record_is_fetched_once_so_a_404_cannot_abort_the_verdict(
     Reading from the observations, each record is asked exactly once,
     and a 404 record's verdict is a result like any other.
 
-    Kills: _fjsonFetchArchivedAttestation re-fetching each record
-    through ZenodoClient.fjsonFetchRecordFile.
+    Kills: _flistReadArchivedAttestations observing each record again
+    before reading its attestation.
     """
     fixtureZenodoOnLoopback.fnServeZenodoRecord("1", "open", {"data.csv": BA_DATA})
     fixtureZenodoOnLoopback.fnServeZenodoRecord(

@@ -43,10 +43,12 @@ S_VERIFIED_SHA = "cafe" * 16
 
 def _fdictHashDeclaredRecords(dictConfig, listRelPaths, dictExpected):
     """Hash every declared record as the verify does once all are open."""
+    sService = dictConfig.get("sService") or "sandbox"
+    listObservations = scheduledReverify._flistObserveZenodoRecords(dictConfig)
     return scheduledReverify._fdictHashZenodoObservations(
-        scheduledReverify._flistObserveZenodoRecords(dictConfig),
-        listRelPaths, dictExpected,
-        dictConfig.get("sService") or "sandbox",
+        listObservations, listRelPaths, dictExpected, sService,
+        scheduledReverify._flistReadArchivedAttestations(
+            listObservations, sService),
     )
 
 

@@ -321,6 +321,20 @@ def _fconnectionOpenDockerQuietly():
         return None
 
 
+def _fbContainerIsSealedQuietly(sContainerName):
+    """Return True when the daemon assesses the container as sealed.
+
+    An inspect that fails claims nothing, so it reads as not sealed and
+    a recorded resolver failure keeps its warning.
+    """
+    from vaibify.docker.containerManager import fjsonInspectContainer
+    from vaibify.docker.networkAssessment import fbContainerIsSealed
+    try:
+        return fbContainerIsSealed(fjsonInspectContainer(sContainerName))
+    except Exception:
+        return False
+
+
 def _flistUnassessedContainerScope(sReason):
     """Return the container-scope checks as unassessed, with the reason.
 
@@ -401,6 +415,7 @@ def _flistProjectScopeChecks(config):
     # ownership assessment, and no explanation for either.
     listResults.extend(doctorProjectChecks.flistReportStartupObservations(
         connectionDocker, sContainerName, config.sWorkspaceRoot,
+        _fbContainerIsSealedQuietly(sContainerName),
     ))
     listResults.extend(doctorProjectChecks.flistCheckOrphanedWriteTemporaries(
         connectionDocker, sContainerName, config.sWorkspaceRoot,

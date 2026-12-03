@@ -19,11 +19,27 @@ up.
 ``docker start``, so a laptop that changed networks an hour ago has an
 observation saying resolution worked. A live probe supersedes every
 row here, and any surface showing them must say when they were taken.
+
+**A sealed container's resolver failure is the seal, not a fault.** A
+web or allowlist container's own resolver is black-holed by vaibify
+and its proxy resolves every name, so a lookup inside it can only
+fail. Images built before the entrypoint knew that recorded the
+failure as a warning. The caller says whether the container IS sealed
+(from the daemon's inspect record, never the file, which may have
+changed since the start), and under that reading the old code is
+described as the new images record it, with its own code kept as the
+evidence of what the image wrote.
 """
 
 __all__ = [
     "flistDescribeStartupObservations", "DICT_OBSERVATION_MEANINGS",
+    "flistDropWarningsExplainedBySeal", "fnReadReadinessUnderTheSeal",
 ]
+
+from vaibify.docker.networkAssessment import S_NETWORK_STATE_SEALED
+
+S_CODE_DNS_RESOLUTION_FAILED = "dns-resolution-failed"
+S_CODE_DNS_PROXIED = "dns-proxied"
 
 
 DICT_OBSERVATION_MEANINGS = {
@@ -45,6 +61,12 @@ DICT_OBSERVATION_MEANINGS = {
     "dns-not-applicable": (
         "networking is disabled for this project, so no name was "
         "resolved",
+        "",
+    ),
+    S_CODE_DNS_PROXIED: (
+        "this container reaches the network only through vaibify's "
+        "proxy, which resolves every name; the container's own resolver "
+        "is disabled by design, so no name was looked up inside it",
         "",
     ),
     "clone-auth": (
@@ -95,22 +117,59 @@ DICT_OBSERVATION_MEANINGS = {
 }
 
 
-def flistDescribeStartupObservations(listObservations):
-    """Return each observation with its host-side meaning attached."""
+def flistDescribeStartupObservations(listObservations, bSealedNetwork=False):
+    """Return each observation with its host-side meaning attached.
+
+    A described observation carries every field this reads, so a list
+    already described may be described again under the sealed reading.
+    """
     listDescribed = []
     for dictObservation in listObservations or []:
         if not isinstance(dictObservation, dict):
             continue
         listDescribed.append(
-            _fdictDescribeOneObservation(dictObservation),
+            _fdictDescribeOneObservation(dictObservation, bSealedNetwork),
         )
     return listDescribed
 
 
-def _fdictDescribeOneObservation(dictObservation):
+def flistDropWarningsExplainedBySeal(listWarnings):
+    """Return the start's warning lines, less the resolver failure a seal makes.
+
+    A line is ``<subject>: <code>: <reason>``, as the entrypoint's
+    ``fnAppendStartupWarning`` writes it.
+    """
+    return [
+        sLine for sLine in listWarnings or []
+        if str(sLine).split(": ", 2)[1:2] != [S_CODE_DNS_RESOLUTION_FAILED]
+    ]
+
+
+def fnReadReadinessUnderTheSeal(dictReadiness, dictNetwork):
+    """Read an old image's resolver failure as the seal, by the DAEMON's state.
+
+    ``dictNetwork`` is the readiness payload's Network row, whose
+    ``sContainerState`` is the daemon's assessment -- never the file's,
+    which may describe a container that does not exist yet. The row
+    still reports any destination the proxy refused.
+    """
+    if (dictNetwork or {}).get("sContainerState") != S_NETWORK_STATE_SEALED:
+        return
+    listWarnings = flistDropWarningsExplainedBySeal(dictReadiness.get("saWarnings"))
+    dictReadiness.update(saWarnings=listWarnings, iWarningCount=len(listWarnings))
+    if "listStartupObservations" in dictReadiness:
+        dictReadiness["listStartupObservations"] = flistDescribeStartupObservations(
+            dictReadiness["listStartupObservations"], bSealedNetwork=True)
+
+
+def _fdictDescribeOneObservation(dictObservation, bSealedNetwork=False):
     """Attach the current meaning of one code, or say it is unknown."""
     sCode = str(dictObservation.get("sCode") or "")
-    tMeaning = DICT_OBSERVATION_MEANINGS.get(sCode)
+    sVerdict = str(dictObservation.get("sVerdict") or "")
+    sMeaningCode = sCode
+    if bSealedNetwork and sCode == S_CODE_DNS_RESOLUTION_FAILED:
+        sMeaningCode, sVerdict = S_CODE_DNS_PROXIED, "info"
+    tMeaning = DICT_OBSERVATION_MEANINGS.get(sMeaningCode)
     if tMeaning is None:
         sSummary = (
             f"an observation this vaibify does not recognise ({sCode!r}); "
@@ -123,7 +182,7 @@ def _fdictDescribeOneObservation(dictObservation):
         "sCode": sCode,
         "sSubject": str(dictObservation.get("sSubject") or ""),
         "sIso": str(dictObservation.get("sIso") or ""),
-        "sVerdict": str(dictObservation.get("sVerdict") or ""),
+        "sVerdict": sVerdict,
         "sProbeVersion": str(dictObservation.get("sProbeVersion") or ""),
         "sSummary": sSummary,
         "sRemedy": sRemedy,

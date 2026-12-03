@@ -179,6 +179,9 @@ Clears a container's stale name-resolution state by restarting it.
 `--recreate` instead recreates the container from the image it is
 running, which is required when DNS servers were baked into the
 container from outside vaibify. `--yes` skips the confirmation prompt.
+A container in `web` or `allowlist` network mode is refused and left
+alone: vaibify disables its resolver on purpose and its proxy resolves
+every name, so a failed lookup inside it is the seal working.
 
 ## Environment lifecycle
 

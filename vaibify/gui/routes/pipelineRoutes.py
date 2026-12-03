@@ -3464,15 +3464,19 @@ def _fdictEnvelopeArtifacts(
     dictWorkflow, filesRepo, dictLockSatisfaction=None,
     dictImageCurrency=None,
 ):
-    """Pair on-disk presence with the L3 verdict for each artifact."""
+    """Return each artifact's presence, L3 verdict and server note."""
+    from vaibify.reproducibility import levelGates
     dictPresence = _fdictEnvelopeArtifactPresence(filesRepo)
     dictSatisfaction = _fdictEnvelopeArtifactSatisfaction(
         dictWorkflow, filesRepo, dictLockSatisfaction, dictImageCurrency,
     )
+    sScriptNote = levelGates.fsDescribeAcceptedReproductionFiles(
+        filesRepo, dictWorkflow)
     return {
         sName: {
             "bPresent": bool(dictPresence[sName]),
             "bSatisfied": bool(dictSatisfaction[sName]),
+            "sNote": sScriptNote if sName == "reproduceScript" else "",
         }
         for sName in dictPresence
     }

@@ -72,6 +72,8 @@ def _fdictOpenBuildProgress(sName):
         "dequeTail": deque(maxlen=_I_BUILD_PROGRESS_TAIL_LINES),
         "iLineCount": 0,
         "sOutcome": "",
+        "sFailureMessage": "",
+        "bOfferDiagnosis": True,
     }
     _DICT_BUILD_PROGRESS[sName] = dictProgress
     return dictProgress
@@ -87,6 +89,26 @@ def _fnCloseBuildProgress(dictProgress, sOutcome):
     """Mark the build finished; outcome lands before the live flag drops."""
     dictProgress["sOutcome"] = sOutcome
     dictProgress["bLive"] = False
+
+
+def _fnRecordBuildFailureExplanation(dictProgress, error, dictProject):
+    """Give the record the sentence the build route answers with.
+
+    A page that re-attached to the build reads it from here, so both
+    ways to the failure window say the same thing and offer the same
+    diagnosis. A fault in the explaining keeps the defaults (no
+    sentence, diagnosis offered) and is logged: it must never keep the
+    record from closing, or a watching page would poll forever.
+    """
+    try:
+        dictDetail = _fdictBuildFailureDetail(
+            error, getattr(error, "sStderrTail", "") or "",
+            dictProject["sName"])
+    except Exception:
+        logger.exception("Could not explain a failed build")
+        return
+    dictProgress["sFailureMessage"] = dictDetail["sMessage"]
+    dictProgress["bOfferDiagnosis"] = dictDetail["bOfferDiagnosis"]
 
 
 def _fnRegisterBuildContainer(app, dictCtx):
@@ -520,6 +542,7 @@ def _fnRegisterBuildProgress(app, dictCtx):
             return {
                 "bKnown": False, "bLive": False, "saTailLines": [],
                 "iLineCount": 0, "sOutcome": "",
+                "sFailureMessage": "", "bOfferDiagnosis": True,
             }
         return {
             "bKnown": True,
@@ -527,6 +550,8 @@ def _fnRegisterBuildProgress(app, dictCtx):
             "saTailLines": list(dictProgress["dequeTail"]),
             "iLineCount": dictProgress["iLineCount"],
             "sOutcome": dictProgress["sOutcome"],
+            "sFailureMessage": dictProgress["sFailureMessage"],
+            "bOfferDiagnosis": dictProgress["bOfferDiagnosis"],
         }
 
 
@@ -567,8 +592,9 @@ def _fnExecuteBuild(dictProject, bNoCache=False, dictProgress=None):
         finally:
             if dictProgress is not None:
                 fnSetThreadBuildLineSink(None)
-    except BaseException:
+    except BaseException as error:
         if dictProgress is not None:
+            _fnRecordBuildFailureExplanation(dictProgress, error, dictProject)
             _fnCloseBuildProgress(dictProgress, "failed")
         raise
     if dictProgress is not None:
@@ -585,9 +611,11 @@ def _fdictBuildFailureDetail(error, sStderrTail, sName):
     ``sError``, which nothing rendered; the reason now rides in the
     message, translated where the catalog knows the daemon's text.
     """
-    from vaibify.docker.dockerErrorDiagnosis import fsExplainBuildFailure
+    from vaibify.docker.dockerErrorDiagnosis import fdictExplainBuildFailure
+    dictExplanation = fdictExplainBuildFailure(sName, str(error), sStderrTail)
     return {
-        "sMessage": fsExplainBuildFailure(sName, str(error), sStderrTail),
+        "sMessage": dictExplanation["sMessage"],
+        "bOfferDiagnosis": dictExplanation["bOfferDiagnosis"],
         "sError": str(error),
         "sStderrTail": sStderrTail,
         # The one recovery a refusal offers, when it offers one (an

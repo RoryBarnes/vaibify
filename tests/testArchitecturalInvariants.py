@@ -5450,7 +5450,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # and published-copy states and the withheld-comparison flag
     # (levelGates holds the authorities).
     # 4384 -> 4386 (2026-10-31): the poll carries the Zenodo row's PROOF receipt verdict (proof-receipt plan, A11).
-    "routes/pipelineRoutes.py": 4386,
+    # 4386 -> 4388 (2026-11-30): the reproduce row carries the server's note when a reproduction file is an accepted earlier version (levelGates holds the reading).
+    "routes/pipelineRoutes.py": 4388,
     # NEW at 820 (2026-10-28): systemRoutes.py crossed the cap with the
     # bind-mount mode drift finding beside the X11 and limit findings it
     # already renders; one more comparison of the running container
@@ -5462,7 +5463,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 858 -> 859 (2026-11-02): the Network row covers both sealed modes, web and allowlist (web network mode plan, A5).
     # 859 -> 874 (2026-11-03): GET /api/system/about, the version both hubs' help shows (follow-up-after-210 plan, A2, A8).
     # 874 -> 913 (2026-11-04): the Network row reports a file that names no mode as unstated, never open, and carries the container's assessed network state and whether the file agrees (ruling D1 revised; merged with main, re-measured).
-    "routes/systemRoutes.py": 913,
+    # 913 -> 915 (2026-11-30): the readiness payload reads an old image's resolver failure as the seal for a sealed container (startupObservations holds the reading).
+    "routes/systemRoutes.py": 915,
     # NEW at 870 (2026-09-14): the environment archive gains its
     # PROMOTION lane beside its deposit lane. Not a second concern:
     # both produce and publish this project's image archive and record
@@ -6686,7 +6688,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # notice and orphan line say terminal work stops. Each is the record
     # of the view or the expiry beside it, homed here for the reason the
     # view is: so what is logged and what is enforced cannot drift.
-    "sessionLifecycle.py": 2003,
+    # 2003 -> 2006 (2026-12-01): a granted claim points a sealed container's proxy at the claiming hub, beside the keep-alive it already starts (projectEgressLifecycle holds the pin).
+    "sessionLifecycle.py": 2006,
     # NEW at 963 (2026-08-20, review fixes): the controller crossed the
     # default cap when the enabled launch path became real — the
     # once-per-campaign runner-access provisioner (egress boundary +

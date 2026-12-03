@@ -30,8 +30,8 @@ from vaibify.reproducibility import scheduledReverify
 def fixtureNoNetworkForTheArchivedAttestation(monkeypatch):
     """Keep these tests off zenodo.org (a 503 there reddened a runner)."""
     monkeypatch.setattr(
-        scheduledReverify, "_fjsonFetchArchivedAttestation",
-        lambda *listArgs, **dictKwargs: None,
+        scheduledReverify, "_flistReadArchivedAttestations",
+        lambda listObservations, sService: [None] * len(listObservations),
     )
 
 DICT_MIRROR_MODULE_BY_SERVICE = {

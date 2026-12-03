@@ -322,11 +322,53 @@ attestation that truthfully describes the archived manifest
 equality with the local file); no archive may be KNOWN to be a Zenodo
 sandbox deposit (`an-archive-is-a-sandbox-deposit`, where unknown
 passes); and `reproduce.sh` with its assessor must be exactly what
-vaibify would render now (`reproduce-script-stale`, apart from
+vaibify would render now, or exactly what an earlier version it still
+ACCEPTS renders for this workflow (`reproduce-script-stale`, apart from
 `reproduce-script-missing`, which owns absence). Because a deposit or a
 regeneration writes files these and the Level 2 criteria compare,
 `tests/testAdvancingALevelNeverLowersOne.py` guards that an action
 offered to reach one rung never moves the bytes another rung compares.
+
+**A failed read of the archive is never an absent attestation
+(2026-12-01).** The archive's attestation is read ONCE per declared
+record (`scheduledReverify._flistReadArchivedAttestations`), and the
+comparison hashes those same bytes rather than downloading the file
+again. A download that fails RAISES (`zenodoClient.fbaReadRecordFile`),
+so the verify fails, writes nothing, and the previous verdict stands;
+only a record that lists no such file is `no-attestation-in-archive`.
+The read it replaced answered `None` for both, and one Zenodo gateway
+timeout on the second of two downloads dropped a published project from
+Level 3 overnight. `tests/testAnUnreadAttestationIsNotAMissingOne.py`
+holds both halves.
+
+**Reproduction files are versioned, never silently superseded
+(2026-11-30).** The first project to reach Level 3 dropped to Level 2
+when an upgrade changed how the assessor's procedure READ a processor,
+though the settings a run drops and its verdict were unchanged. Every
+released procedure is in `rerunAssessment.DICT_RERUN_PROCEDURES` and
+every generator version in
+`reproduceScriptGenerator.DICT_GENERATOR_VERSIONS` (line 2 of a script
+names its version; none is version 0), each current, ACCEPTED with why,
+or REVOKED with the defect; an unlisted version counts as revoked. Four
+things not to undo, each kill-confirmed in
+`tests/testReproductionFileVersions.py`:
+
+- **Every edit forces a decision.** The procedure's digest is pinned,
+  and so is each renderable generator version's output for fixed
+  workflows. Changing either means recording whether the version it
+  replaces is accepted or revoked; a version found unable to honestly
+  check a reproduction is marked REVOKED with its defect, never
+  quietly kept.
+- **An accepted version excuses only itself.** The assessor must match
+  today's render byte for byte outside its procedure section, and a
+  script must be exactly what its version renders for this workflow.
+- **The renderer keeps every accepted version's bytes.** An accepted
+  version is checked by rendering it, so a change to shared text is a
+  new version, with the old output preserved or the old version
+  revoked.
+- **Generate keeps an accepted earlier file.** It is offered at Level
+  3, where both files are pinned and published, so replacing a sound
+  file with today's render would take the level for nothing.
 
 **"Reproduce a published project" is an input adapter to the shadow
 lane, and its honest boundary is the source table.** `vaibify

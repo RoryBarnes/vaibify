@@ -171,6 +171,12 @@ LIST_SWALLOWING_GATES = [
         ),
     ),
     (
+        "flistJudgeReproductionFiles",
+        lambda files: levelGates.flistJudgeReproductionFiles(
+            files, DICT_WORKFLOW,
+        ),
+    ),
+    (
         "_fdictLiveHashesOrNone",
         lambda files: levelGates._fdictLiveHashesOrNone(
             files, ["stepA/run.py"],

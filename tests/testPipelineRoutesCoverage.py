@@ -2262,10 +2262,10 @@ class TestBuildWorkflowEnvelopeDetail:
             "dockerfile", "reproduceScript",
         }
         assert dictArtifacts["dependencyLock"] == {
-            "bPresent": True, "bSatisfied": False,
+            "bPresent": True, "bSatisfied": False, "sNote": "",
         }
         assert dictArtifacts["manifest"] == {
-            "bPresent": False, "bSatisfied": False,
+            "bPresent": False, "bSatisfied": False, "sNote": "",
         }
 
     def test_determinism_declaration_passes_through(self, tmp_path):
