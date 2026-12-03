@@ -41729,4 +41729,14 @@ LIST_FALSIFICATIONS = [
         ),
         new='',
     ),
+    Falsification(
+        nodeid=(
+            'tests/testRenameTravelsThroughPull.py::'
+            'testTheContainerClonePullsTheRenameAsAFastForward'
+        ),
+        # the rename leaves its vaibify.yml change uncommitted
+        source='vaibify/gui/environmentRename.py',
+        old='    _fnCommitTheRenamedConfig(dictJournal)\n',
+        new='',
+    ),
 ]

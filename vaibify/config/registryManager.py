@@ -913,6 +913,8 @@ def fdictFindProjectByConfigPath(sConfigPath):
         return None
     sResolved = os.path.realpath(sConfigPath)
     for dictProject in flistGetAllProjects():
+        if not isinstance(dictProject, dict):
+            continue
         sRegistered = dictProject.get("sConfigPath") or ""
         if sRegistered and os.path.realpath(sRegistered) == sResolved:
             return dictProject

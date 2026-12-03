@@ -343,9 +343,9 @@ def _fnRequireNameAgreesWithRegistry(sFileName, sFilePath, sExpectedName):
             fdictFindProjectByConfigPath,
         )
         dictProject = fdictFindProjectByConfigPath(sFilePath)
-        if dictProject is None:
+        sExpectedName = (dictProject or {}).get("sName") or ""
+        if not sExpectedName:
             return
-        sExpectedName = dictProject["sName"]
     if sFileName != sExpectedName:
         raise EnvironmentNameDisagreementError(
             sExpectedName, sFileName, sFilePath)
