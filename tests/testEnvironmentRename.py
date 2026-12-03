@@ -751,3 +751,246 @@ def testAWorkerRunsTheRenameAndTheListingFollowsIt(world, monkeypatch):
     listContainers = [{"sName": S_NEW}]
     environmentRename.fnAnnotateListingWithPendingRenames(listContainers)
     assert listContainers == [{"sName": S_NEW}]
+
+
+# ---------------------------------------------------------------------
+# The one commit: vaibify.yml under git, committed once, and only the
+# rename's own line.
+# ---------------------------------------------------------------------
+
+S_RENAME_SUBJECT = f"[vaibify] Rename environment {S_OLD} to {S_NEW}"
+
+
+def _fprocessGit(sDirectory, *saArguments):
+    return subprocess.run(
+        ["git", "-C", sDirectory, *saArguments],
+        capture_output=True, text=True, check=False)
+
+
+def _fnIsolateGitIdentity(monkeypatch):
+    """No global or system git config; identity from the environment."""
+    for sKey, sValue in (
+        ("GIT_CONFIG_GLOBAL", os.devnull), ("GIT_CONFIG_NOSYSTEM", "1"),
+        ("GIT_AUTHOR_NAME", "Researcher"),
+        ("GIT_AUTHOR_EMAIL", "researcher@example.org"),
+        ("GIT_COMMITTER_NAME", "Researcher"),
+        ("GIT_COMMITTER_EMAIL", "researcher@example.org"),
+    ):
+        monkeypatch.setenv(sKey, sValue)
+
+
+class GitWorld(World):
+    """The world, with vaibify.yml tracked and committed in a repository."""
+
+    def __init__(self, sRoot, monkeypatch):
+        super().__init__(sRoot, monkeypatch)
+        _fnIsolateGitIdentity(monkeypatch)
+        monkeypatch.setattr(environmentRename, "_DICT_LAST_OUTCOME", {})
+        _fprocessGit(self.sDirectory, "init", "-q", "-b", "main")
+        _fprocessGit(self.sDirectory, "add", "vaibify.yml")
+        _fprocessGit(self.sDirectory, "commit", "-q", "-m", "recipe")
+
+    def flistSubjects(self):
+        return _fprocessGit(
+            self.sDirectory, "log", "--format=%s").stdout.splitlines()
+
+    def fsStatus(self):
+        return _fprocessGit(self.sDirectory, "status", "--porcelain").stdout
+
+
+@pytest.fixture
+def gitWorld(tmp_path, monkeypatch):
+    return GitWorld(str(tmp_path), monkeypatch)
+
+
+def _fsOutcomeOnTheTile(sName):
+    listContainers = [{"sName": sName}]
+    environmentRename.fnAnnotateListingWithPendingRenames(listContainers)
+    return listContainers[0].get("sRenameOutcome", "")
+
+
+def testARenameCommitsTheOneLineChangeOnce(gitWorld):
+    _fnRename()
+    _fnAssertCompleteUnder(gitWorld, S_NEW)
+    assert gitWorld.flistSubjects() == [S_RENAME_SUBJECT, "recipe"]
+    assert gitWorld.fsStatus() == ""
+    sDiff = _fprocessGit(gitWorld.sDirectory, "show", "--format=",
+                         "--unified=0", "HEAD").stdout
+    listChanged = [s for s in sDiff.splitlines()
+                   if s[:1] in "+-" and not s.startswith(("+++", "---"))]
+    assert listChanged == [f"-projectName: {S_OLD}", f"+projectName: {S_NEW}"]
+    assert _fsOutcomeOnTheTile(S_NEW).startswith("Committed the new name as ")
+    assert "takes it with Pull" in _fsOutcomeOnTheTile(S_NEW)
+
+
+def _fnPlantSentinelScript(sPath, sSentinel):
+    with open(sPath, "w", encoding="utf-8") as fileScript:
+        fileScript.write(f"#!/bin/sh\necho ran >> '{sSentinel}'\nexit 0\n")
+    os.chmod(sPath, 0o755)
+
+
+@pytest.mark.falsification
+def testTheRenameCommitRunsNoHookAndNoSigningProgram(gitWorld, tmp_path):
+    """Kills: the commit consulting the repository's hooks again.
+
+    A post-commit hook runs even under ``--no-verify``, so only the
+    hooks path turned off keeps it from running.
+    """
+    sSentinel = str(tmp_path / "sentinel")
+    sHooks = os.path.join(gitWorld.sDirectory, ".git", "hooks")
+    for sHook in ("pre-commit", "commit-msg", "post-commit"):
+        _fnPlantSentinelScript(os.path.join(sHooks, sHook), sSentinel)
+    sSigner = str(tmp_path / "signer.sh")
+    _fnPlantSentinelScript(sSigner, sSentinel)
+    _fprocessGit(gitWorld.sDirectory, "config", "commit.gpgSign", "true")
+    _fprocessGit(gitWorld.sDirectory, "config", "gpg.program", sSigner)
+    _fnRename()
+    assert gitWorld.flistSubjects()[0] == S_RENAME_SUBJECT
+    assert not os.path.exists(sSentinel)
+
+
+def _fnAppendToConfig(world, sText):
+    with open(world.sConfigPath, "a", encoding="utf-8") as fileConfig:
+        fileConfig.write(sText)
+
+
+def testAFileWithItsOwnUncommittedChangeIsWrittenNotCommitted(gitWorld):
+    _fnAppendToConfig(gitWorld, "# an edit in progress\n")
+    _fnRename()
+    assert gitWorld.flistSubjects() == ["recipe"]
+    sConfig = gitWorld.fsConfigBytes()
+    assert f"projectName: {S_NEW}" in sConfig
+    assert "# an edit in progress" in sConfig
+    sOutcome = _fsOutcomeOnTheTile(S_NEW)
+    assert "because it already had uncommitted changes" in sOutcome
+    assert "Commit it with: git -C " in sOutcome
+
+
+def testAnUntrackedFileIsWrittenAndNothingIsSaid(gitWorld):
+    _fprocessGit(gitWorld.sDirectory, "rm", "-q", "--cached", "vaibify.yml")
+    _fprocessGit(gitWorld.sDirectory, "commit", "-q", "-m", "untrack")
+    _fnRename()
+    assert gitWorld.flistSubjects() == ["untrack", "recipe"]
+    assert f"projectName: {S_NEW}" in gitWorld.fsConfigBytes()
+    assert _fsOutcomeOnTheTile(S_NEW) == ""
+
+
+def testACommitGitRefusesLeavesTheRenameCompleteAndSaysWhy(
+    gitWorld, monkeypatch,
+):
+    for sKey in ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL",
+                 "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL"):
+        monkeypatch.delenv(sKey)
+    _fprocessGit(gitWorld.sDirectory, "config", "user.useConfigOnly", "true")
+    _fnRename()
+    _fnAssertCompleteUnder(gitWorld, S_NEW)
+    assert gitWorld.flistSubjects() == ["recipe"]
+    assert "because git refused the commit: " in _fsOutcomeOnTheTile(S_NEW)
+
+
+LIST_COMMIT_CRASH_POINTS = [
+    (environmentRename, "_fnCommitTheRenamedConfig", False),
+    (environmentRename, "_fnCommitTheRenamedConfig", True),
+    (pendingRenames, "fnRemoveRenameJournal", False),
+]
+
+
+@pytest.mark.parametrize(
+    "objModule,sAttribute,bAfter", LIST_COMMIT_CRASH_POINTS,
+    ids=["before the commit", "after the commit", "before the journal goes"])
+def testACrashAroundTheCommitEndsWithExactlyOneRenameCommit(
+    tmp_path, monkeypatch, objModule, sAttribute, bAfter,
+):
+    world = GitWorld(str(tmp_path), monkeypatch)
+    with monkeypatch.context() as patchCrash:
+        _fnCrashOnCall(patchCrash, objModule, sAttribute, 1, bAfter)
+        with pytest.raises(SimulatedCrash):
+            _fnRename()
+    environmentRename.fnRecoverPendingRenamesAtStartup()
+    _fnAssertCompleteUnder(world, S_NEW)
+    assert world.flistSubjects() == [S_RENAME_SUBJECT, "recipe"]
+    assert world.fsStatus() == ""
+    assert _fsOutcomeOnTheTile(S_NEW).startswith("Committed the new name as ")
+
+
+def testACrashInsideTheGitCommitIsNotCommittedTwice(tmp_path, monkeypatch):
+    """Process death after git wrote the commit, before vaibify heard."""
+    from vaibify.gui import environmentRenameCommit
+    world = GitWorld(str(tmp_path), monkeypatch)
+    ftRealRun = environmentRenameCommit._ftRunGit
+
+    def ftCrashAfterTheCommit(sConfigPath, listArguments):
+        tResult = ftRealRun(sConfigPath, listArguments)
+        if "commit" in listArguments:
+            raise SimulatedCrash("git commit")
+        return tResult
+    with monkeypatch.context() as patchCrash:
+        patchCrash.setattr(environmentRenameCommit, "_ftRunGit",
+                           ftCrashAfterTheCommit)
+        patchCrash.setattr(environmentRename, "_fnRollBack", lambda *a: None)
+        with pytest.raises(SimulatedCrash):
+            _fnRename()
+    environmentRename.fnRecoverPendingRenamesAtStartup()
+    _fnAssertCompleteUnder(world, S_NEW)
+    assert world.flistSubjects() == [S_RENAME_SUBJECT, "recipe"]
+
+
+@pytest.mark.falsification
+def testAnEditMadeAfterACrashIsNeverSweptIntoTheCommit(tmp_path, monkeypatch):
+    """Kills: committing without checking the file is the rename's own write.
+
+    The crash lands after the registry switch and before the commit;
+    the researcher then edits another line. Recovery finishes the
+    rename but must not commit their edit under vaibify's name.
+    """
+    world = GitWorld(str(tmp_path), monkeypatch)
+    with monkeypatch.context() as patchCrash:
+        _fnCrashOnCall(patchCrash, environmentRename,
+                       "_fnCommitTheRenamedConfig", 1, False)
+        with pytest.raises(SimulatedCrash):
+            _fnRename()
+    _fnAppendToConfig(world, "# typed after the crash\n")
+    environmentRename.fnRecoverPendingRenamesAtStartup()
+    assert world.flistSubjects() == ["recipe"]
+    assert "# typed after the crash" in world.fsConfigBytes()
+    assert "edited after the rename wrote it" in _fsOutcomeOnTheTile(S_NEW)
+
+
+S_THIRD = "third-environment"
+
+
+def _fnRenameAgain():
+    environmentRename.fnRunRenameTransaction(S_NEW, S_THIRD, I_PORT)
+
+
+def testConsecutiveRenamesMakeOneCommitEach(gitWorld):
+    _fnRename()
+    _fnRenameAgain()
+    assert gitWorld.flistSubjects() == [
+        f"[vaibify] Rename environment {S_NEW} to {S_THIRD}",
+        S_RENAME_SUBJECT, "recipe"]
+    assert f"projectName: {S_THIRD}" in gitWorld.fsConfigBytes()
+    assert gitWorld.fsStatus() == ""
+    assert _fsOutcomeOnTheTile(S_THIRD).startswith("Committed the new name")
+
+
+def testAnUncommittedFirstRenameLeavesTheSecondUncommittedToo(gitWorld):
+    _fnAppendToConfig(gitWorld, "# an edit in progress\n")
+    _fnRename()
+    _fnRenameAgain()
+    assert gitWorld.flistSubjects() == ["recipe"]
+    assert f"projectName: {S_THIRD}" in gitWorld.fsConfigBytes()
+    sOutcome = _fsOutcomeOnTheTile(S_THIRD)
+    assert "because it already had uncommitted changes" in sOutcome
+    assert gitWorld.sConfigPath in sOutcome
+
+
+def testAPulledRenameIsAdoptedWithoutAnotherCommit(gitWorld):
+    """The second computer: HEAD already names the new name."""
+    with open(gitWorld.sConfigPath, "w", encoding="utf-8") as fileConfig:
+        fileConfig.write(S_CONFIG.replace(S_OLD, S_NEW))
+    _fprocessGit(gitWorld.sDirectory, "commit", "-q", "-am", "pulled rename")
+    _fnRename()
+    _fnAssertCompleteUnder(gitWorld, S_NEW)
+    assert gitWorld.flistSubjects() == ["pulled rename", "recipe"]
+    assert "already names it" in _fsOutcomeOnTheTile(S_NEW)

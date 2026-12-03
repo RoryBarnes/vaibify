@@ -41661,4 +41661,45 @@ LIST_FALSIFICATIONS = [
         ),
         new='',
     ),
+    Falsification(
+        nodeid=(
+            'tests/testEnvironmentRename.py::'
+            'testTheRenameCommitRunsNoHookAndNoSigningProgram'
+        ),
+        # the rename's commit consults the repository's hooks again
+        source='vaibify/gui/environmentRenameCommit.py',
+        old='    "-c", "core.hooksPath=" + os.devnull,\n',
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testEnvironmentRename.py::'
+            'testAnEditMadeAfterACrashIsNeverSweptIntoTheCommit'
+        ),
+        # the commit no longer checks the file is the rename's own write
+        source='vaibify/gui/environmentRenameCommit.py',
+        old=(
+            '    if not _fbConfigHoldsTheRewrite(dictJournal):\n'
+            '        return _fsNotCommitted(\n'
+            '            dictJournal, "it was edited after the rename wrote it")\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testRenameCommitMovesNoLevel.py::'
+            'testNoRemoteVerifyComparesVaibifyYml'
+        ),
+        # vaibify.yml joins the files every remote verify compares
+        source='vaibify/reproducibility/publicationScope.py',
+        old=(
+            'TUPLE_COMPARED_NOT_REQUIRED_PATHS = (\n'
+            '    S_ATTESTATION_REPO_PATH,\n'
+        ),
+        new=(
+            'TUPLE_COMPARED_NOT_REQUIRED_PATHS = (\n'
+            '    "vaibify.yml",\n'
+            '    S_ATTESTATION_REPO_PATH,\n'
+        ),
+    ),
 ]
