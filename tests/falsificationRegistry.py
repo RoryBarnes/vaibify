@@ -41648,4 +41648,17 @@ LIST_FALSIFICATIONS = [
             '    return fconfigResolveProject(sProjectName).sProjectName\n'
         ),
     ),
+    Falsification(
+        nodeid=(
+            'tests/testEnvironmentNameAgreement.py::'
+            'testARegisteredFileNamingAnotherEnvironmentIsRefused'
+        ),
+        # the loader no longer checks the file's name against the registry
+        source='vaibify/config/projectConfig.py',
+        old=(
+            '    _fnRequireNameAgreesWithRegistry(\n'
+            '        dictMerged.get("projectName", ""), sFilePath, sExpectedName)\n'
+        ),
+        new='',
+    ),
 ]

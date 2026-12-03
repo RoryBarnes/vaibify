@@ -225,10 +225,21 @@ def fnAddProject(sDirectory, sMode="container"):
 
 
 def _fsProjectNameFromConfig(sConfigPath):
-    """Load config and return the project name."""
-    from vaibify.config.projectConfig import fconfigLoadFromFile
-    configProject = fconfigLoadFromFile(sConfigPath)
-    return configProject.sProjectName
+    """Load config and return the project name the file declares.
+
+    Registration is the one reader that asks the file for its name. A
+    file already registered under another name is refused by the
+    loader's name check; registering it again is the duplicate the
+    caller refuses next, so the file's own name is answered and that
+    refusal -- "already registered" -- is the one the researcher reads.
+    """
+    from vaibify.config.projectConfig import (
+        EnvironmentNameDisagreementError, fconfigLoadFromFile,
+    )
+    try:
+        return fconfigLoadFromFile(sConfigPath).sProjectName
+    except EnvironmentNameDisagreementError as error:
+        return error.sFileName
 
 
 def _fnCheckNotDuplicate(dictRegistry, sName, sDirectory):

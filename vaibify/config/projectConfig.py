@@ -247,13 +247,19 @@ def fdictLoadDefaults():
     return _fdictConfigToYamlDict(configDefault)
 
 
-def fconfigLoadFromFile(sFilePath):
+def fconfigLoadFromFile(sFilePath, sExpectedName=None):
     """Read YAML config, merge with defaults, validate, return ProjectConfig.
 
     Parameters
     ----------
     sFilePath : str
         Path to the YAML configuration file.
+    sExpectedName : str, optional
+        The name the file must declare. Omitted, it is the registry's
+        name for the environment registered at this path (an
+        unregistered file declares its own). A transaction that
+        rewrote the name BEFORE switching the registry -- a
+        containerization -- states the name it wrote instead.
 
     Returns
     -------
@@ -274,7 +280,75 @@ def fconfigLoadFromFile(sFilePath):
         raise ValueError(
             f"Configuration validation failed for '{sFilePath}'."
         )
+    _fnRequireNameAgreesWithRegistry(
+        dictMerged.get("projectName", ""), sFilePath, sExpectedName)
     return _fconfigFromYamlDict(dictMerged)
+
+
+class EnvironmentNameDisagreementError(ValueError):
+    """A registered vaibify.yml names its environment differently.
+
+    The registry is the authority on an environment's NAME and the file
+    on its SETTINGS. Everything Docker knows the environment by -- the
+    container, its volumes, its image tag -- is named from the file's
+    ``projectName`` when it is created, so a file that a ``git pull``
+    changed would otherwise start, build or repair the environment
+    under another name's resources. A ``ValueError``, so every handler
+    of an unloadable configuration already catches it.
+    """
+
+    def __init__(self, sEnvironmentName, sFileName, sConfigPath):
+        super().__init__(
+            fsDescribeNameDisagreement(sEnvironmentName, sFileName))
+        self.sEnvironmentName = sEnvironmentName
+        self.sFileName = sFileName
+        self.sConfigPath = sConfigPath
+
+
+def fsDescribeNameDisagreement(sEnvironmentName, sFileName):
+    """Return the one sentence every refusal of a disagreeing file shows."""
+    import shlex
+    sProject = shlex.quote(sEnvironmentName)
+    return (
+        f"This vaibify.yml names the environment '{sFileName}', but this "
+        f"computer has it registered as '{sEnvironmentName}'. If it was "
+        "renamed on another computer, rename it here to match: vaibify do "
+        f"rename-environment -p {sProject} "
+        f"{shlex.quote('sNewName=' + sFileName)} bDryRun=false. Otherwise "
+        f"put '{sEnvironmentName}' back in the file: vaibify do "
+        f"restore-environment-name -p {sProject}."
+    )
+
+
+def fsReadDeclaredProjectName(sFilePath):
+    """Return the ``projectName`` a vaibify.yml declares, or "" when unreadable.
+
+    For a reader that must SHOW a disagreement rather than refuse on it
+    (the environments listing): it reads the one key, validates
+    nothing, and never raises, so a file that cannot be read is
+    reported by the surfaces that load it, never as a disagreement.
+    """
+    try:
+        dictRaw = _fdictReadYaml(sFilePath)
+    except (OSError, ValueError, TypeError, yaml.YAMLError):
+        return ""
+    jsonName = dictRaw.get("projectName", "")
+    return jsonName if isinstance(jsonName, str) else str(jsonName)
+
+
+def _fnRequireNameAgreesWithRegistry(sFileName, sFilePath, sExpectedName):
+    """Refuse a vaibify.yml whose projectName is not the environment's name."""
+    if sExpectedName is None:
+        from vaibify.config.registryManager import (
+            fdictFindProjectByConfigPath,
+        )
+        dictProject = fdictFindProjectByConfigPath(sFilePath)
+        if dictProject is None:
+            return
+        sExpectedName = dictProject["sName"]
+    if sFileName != sExpectedName:
+        raise EnvironmentNameDisagreementError(
+            sExpectedName, sFileName, sFilePath)
 
 
 def _fnValidateBindMountsForFile(dictMerged, sFilePath):
