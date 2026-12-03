@@ -889,6 +889,25 @@ def flistGetAllProjects():
     return dictRegistry["listProjects"]
 
 
+def fdictFindProjectByConfigPath(sConfigPath):
+    """Return the entry registered at this ``vaibify.yml``, or None.
+
+    Two spellings of one file -- a symlinked directory, a relative path
+    -- belong to one environment, so resolved paths are compared, never
+    strings. This is how a ``vaibify.yml`` reached by path (the current
+    directory, ``--config``) learns which environment it belongs to
+    without trusting the ``projectName`` written inside it.
+    """
+    if not sConfigPath:
+        return None
+    sResolved = os.path.realpath(sConfigPath)
+    for dictProject in flistGetAllProjects():
+        sRegistered = dictProject.get("sConfigPath") or ""
+        if sRegistered and os.path.realpath(sRegistered) == sResolved:
+            return dictProject
+    return None
+
+
 def flistGetAllProjectsWithStatus():
     """Return all projects enriched with container status.
 

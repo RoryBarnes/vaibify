@@ -41632,4 +41632,20 @@ LIST_FALSIFICATIONS = [
         old=_S_RENAME_LINE_REWRITE_CALL,
         new=_S_RENAME_WHOLE_FILE_RENDER,
     ),
+    Falsification(
+        nodeid=(
+            'tests/testEnvironmentIdentityFromRegistry.py::'
+            'testVaibifyDoReachesTheRegisteredEnvironment'
+        ),
+        # `vaibify do` takes the environment's name from the file again
+        source='vaibify/cli/actionCommands.py',
+        old=(
+            '    from .configLoader import fsResolveEnvironmentName\n'
+            '    return fsResolveEnvironmentName(sProjectName)\n'
+        ),
+        new=(
+            '    from .configLoader import fconfigResolveProject\n'
+            '    return fconfigResolveProject(sProjectName).sProjectName\n'
+        ),
+    ),
 ]

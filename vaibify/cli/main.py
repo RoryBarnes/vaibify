@@ -159,7 +159,7 @@ from .commandStatus import fnStatusCommand
 from .commandTest import fnTestCommand
 from .commandVerifyStep import fnVerifyStepCommand
 from .commandWorkflow import fnWorkflowCommand
-from .configLoader import fconfigResolveProject
+from .configLoader import fconfigResolveProject, fsResolveEnvironmentName
 
 
 def _fnEnsureFirstTimeSetup():
@@ -384,12 +384,11 @@ main.add_command(fnSetupDockerCommand)
 )
 def fnStopCommand(sProjectName):
     """Stop the running Vaibify environment."""
-    configProject = fconfigResolveProject(sProjectName)
+    sName = fsResolveEnvironmentName(sProjectName)
     from vaibify.docker.containerManager import fnStopContainer
     from .commandStart import (
         fdictTakeLifecycleLockOrExit, fnReleaseHeldLifecycleLock,
     )
-    sName = configProject.sProjectName
     dictHeld = fdictTakeLifecycleLockOrExit(sName, "stopped")
     try:
         click.echo(f"Stopping container {sName} ...")
