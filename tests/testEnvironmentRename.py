@@ -40,8 +40,9 @@ I_PORT = 8050
 S_IMAGE_LATEST = "sha256:" + "1" * 64
 S_IMAGE_BASE = "sha256:" + "2" * 64
 S_OTHER_IMAGE = "sha256:" + "9" * 64
-# A comment and an unusual key order: a re-rendered file loses both, so
-# only a restore of the journaled BYTES can bring them back.
+# A comment and an unusual key order, which the one-line rewrite keeps
+# and a rollback must keep too: only a restore of the journaled BYTES
+# brings back exactly what the researcher wrote.
 S_CONFIG = "# my own note about this environment\nprojectName: " + S_OLD + "\n"
 
 
@@ -445,8 +446,8 @@ def testACrashWhileHostFilesMoveRollsBackToTheOldName(world, monkeypatch):
 def testARollbackRestoresTheExactConfigBytes(world, monkeypatch):
     """Kills: a rollback that skips restoring vaibify.yml.
 
-    The original carries a comment the re-render drops, so only the
-    journaled bytes bring it back.
+    The crash lands after the rename rewrote the name line, so only the
+    journaled bytes bring the original back.
     """
     with monkeypatch.context() as patchCrash:
         _fnCrashOnCall(patchCrash, environmentRename,

@@ -321,25 +321,77 @@ def fnSaveToFile(config, sFilePath):
         )
 
 
-def fbaRenderConfigWithProjectName(baConfig, sNewName):
-    """Return a vaibify.yml's bytes with only ``projectName`` changed.
+# The one top-level line a rename rewrites. Column 0 is what makes it
+# top-level in a block mapping; the trailing comment and the line ending
+# are kept so every other byte of the file survives.
+_REGEX_PROJECT_NAME_LINE = re.compile(
+    r"^projectName[ \t]*:[^\r\n]*?(?P<sComment>[ \t]+#[^\r\n]*)?"
+    r"(?P<sEnding>\r?\n|\Z)",
+    re.MULTILINE,
+)
 
-    Every other field the researcher wrote is preserved by loading the
-    file and overlaying the one key, and the result is VALIDATED before
-    it is rendered, so an already-broken file cannot be stranded under
-    a new name: ``ValueError`` when the merged configuration is
-    invalid. The bytes are exactly what :func:`fnSaveToFile` would
-    write, so a caller can record them before writing them.
+
+def fbaRenderConfigWithProjectName(baConfig, sNewName):
+    """Return a vaibify.yml's bytes with only its ``projectName`` line changed.
+
+    A tracked ``vaibify.yml`` is shared through git, so a rename must be
+    a ONE-LINE change: re-rendering the whole file (what this function
+    did until 2026-12-03) rewrote every line of a hand-written file and
+    conflicted with any edit another clone made to it. Every other byte
+    -- comments, quoting, blank lines, key order -- is kept. The result
+    is VALIDATED, so an already-broken file cannot be stranded under a
+    new name, and it must parse to the original mapping with only
+    ``projectName`` replaced: ``ValueError`` otherwise.
     """
-    dictMerged = dict(yaml.safe_load(baConfig.decode("utf-8")) or {})
-    dictMerged["projectName"] = sNewName
-    if not fbValidateConfig(dictMerged):
+    sConfig = baConfig.decode("utf-8")
+    sRewritten = _fsReplaceProjectNameLine(sConfig, sNewName)
+    _fnRequireOnlyProjectNameChanged(sConfig, sRewritten, sNewName)
+    return sRewritten.encode("utf-8")
+
+
+def _fsReplaceProjectNameLine(sConfig, sNewName):
+    """Return ``sConfig`` with its single top-level projectName line rewritten."""
+    listMatches = list(_REGEX_PROJECT_NAME_LINE.finditer(sConfig))
+    if len(listMatches) != 1:
+        raise ValueError(
+            "vaibify.yml must name projectName on exactly one top-level "
+            "line to be renamed")
+    matchLine = listMatches[0]
+    sLine = (
+        "projectName: " + _fsRenderProjectNameValue(sNewName)
+        + (matchLine.group("sComment") or "") + matchLine.group("sEnding")
+    )
+    return sConfig[:matchLine.start()] + sLine + sConfig[matchLine.end():]
+
+
+def _fsRenderProjectNameValue(sNewName):
+    """Return the name as YAML writes it, quoted only where YAML must quote.
+
+    A name YAML would otherwise read as another type (``yes``, ``null``,
+    ``123``) comes back quoted, because the emitter quotes exactly what
+    would not round-trip as a string.
+    """
+    sRendered = yaml.safe_dump(
+        {"projectName": str(sNewName)},
+        default_flow_style=False, width=float("inf"),
+    )
+    return sRendered.split(":", 1)[1].strip()
+
+
+def _fnRequireOnlyProjectNameChanged(sConfig, sRewritten, sNewName):
+    """Refuse a rewrite that changed anything but projectName, or is invalid."""
+    dictOriginal = yaml.safe_load(sConfig)
+    if not isinstance(dictOriginal, dict):
+        raise ValueError("vaibify.yml is not a mapping, so it cannot be renamed")
+    dictExpected = dict(dictOriginal)
+    dictExpected["projectName"] = sNewName
+    if yaml.safe_load(sRewritten) != dictExpected:
+        raise ValueError(
+            "rewriting the projectName line would change more than the "
+            "name; edit vaibify.yml by hand")
+    if not fbValidateConfig(dictExpected):
         raise ValueError(
             f"the configuration is invalid under the name {sNewName!r}")
-    return yaml.safe_dump(
-        _fdictConfigToYamlDict(fconfigFromYamlDict(dictMerged)),
-        default_flow_style=False, sort_keys=False,
-    ).encode("utf-8")
 
 
 def fconfigFromYamlDict(dictRaw):

@@ -54,6 +54,21 @@ class Falsification:
     iExpectedOccurrences: int = 1
 
 
+# The rename's one-line rewrite, and the whole-file render it replaced;
+# two tests kill the same mutation through different observables (the
+# bytes, and a git merge with another clone's edit).
+_S_RENAME_LINE_REWRITE_CALL = (
+    '    sRewritten = _fsReplaceProjectNameLine(sConfig, sNewName)\n'
+)
+_S_RENAME_WHOLE_FILE_RENDER = (
+    '    dictRendered = dict(yaml.safe_load(sConfig) or {})\n'
+    '    dictRendered["projectName"] = sNewName\n'
+    '    sRewritten = yaml.safe_dump(\n'
+    '        _fdictConfigToYamlDict(fconfigFromYamlDict(dictRendered)),\n'
+    '        default_flow_style=False, sort_keys=False)\n'
+)
+
+
 # Each entry below is confirmed by tools/reconfirmFalsification.py to
 # actually kill its falsification test.
 LIST_FALSIFICATIONS = [
@@ -41595,5 +41610,26 @@ LIST_FALSIFICATIONS = [
             '        if True:\n'
             '            # Under the container-mutation lock still, so two concurrent\n'
         ),
+    ),
+    # --- 2026-12-03: a rename changes exactly one line of vaibify.yml ---
+    Falsification(
+        nodeid=(
+            'tests/testProjectNameLineRewrite.py::'
+            'testARenameChangesOnlyTheProjectNameLine'
+        ),
+        # the rename re-renders the whole file, as it did before
+        source='vaibify/config/projectConfig.py',
+        old=_S_RENAME_LINE_REWRITE_CALL,
+        new=_S_RENAME_WHOLE_FILE_RENDER,
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testProjectNameLineRewrite.py::'
+            'testARenameCommitMergesWithAnEditAnotherCloneMade'
+        ),
+        # the rename re-renders the whole file, as it did before
+        source='vaibify/config/projectConfig.py',
+        old=_S_RENAME_LINE_REWRITE_CALL,
+        new=_S_RENAME_WHOLE_FILE_RENDER,
     ),
 ]
