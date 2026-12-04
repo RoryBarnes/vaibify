@@ -2636,7 +2636,8 @@ def testOwnedGuideSelectionCommitsNewRoundBeforeFreshReviewAndContextBinding(tmp
     assert not (Path(dictController["sEffectRoot"]) / "counter.txt").exists()
     baJournal = Path(dictController["sJournalPath"]).read_bytes()
     baSelection = Path(dictSelectionPin["sPath"]).read_bytes()
-    Path(dictSelectionPin["sPath"]).write_bytes(baSelection + b" ")
+    assert baSelection.endswith(b"\n")
+    Path(dictSelectionPin["sPath"]).write_bytes(baSelection[:-1] + b" ")
     with pytest.raises(ValueError, match="authority pin does not match actual bytes"):
         campaignCoordinatorBridge.fdictReadControllerState(dictController, dictAdapters)
     assert Path(dictController["sJournalPath"]).read_bytes() == baJournal

@@ -50,14 +50,14 @@
       "sSha256": "ccee0536100f10a1cce0a0d61d632d9ef87746cae35d16ccb856bf5be6b7419f"
     },
     "testCampaignCoordinator.py": {
-      "iBytes": 169848,
+      "iBytes": 169892,
       "sRepositoryPath": "tests/testCampaignCoordinator.py",
-      "sSha256": "2cbb6a6cfb4fd55cfa587d3960a2596fa5ad2fa0119d73aa667e8a09f65fc4b7"
+      "sSha256": "02c0306d58e6e3e3c1ba7fbec4ab9a03ff3f9ae989082f19b0549d0055829b1a"
     },
     "w2Harness.py": {
-      "iBytes": 72142,
+      "iBytes": 72186,
       "sRepositoryPath": "tools/w2FunctionalHarness.py",
-      "sSha256": "a1796fcb680e41be70596375dfe6eecd84a8d2e9bdb606ec2c2bba89f7838588"
+      "sSha256": "dd71beca9f2635483bf793423863792eb9e8438ba0d02edf445ec2cd3c643d9a"
     }
   },
   "dictExecutionContract": {
@@ -70,6 +70,8 @@
     "iTlcWorkers": 1,
     "iWholeOperationSeconds": 600,
     "sCompletion": "Only actual baseline zero plus exhaustion banner and state counts supports finite completion. Four fixed negatives require actual12 plus named invariant traces. Timeout, setup error, missing raw or unexplored bound remains INDETERMINATE; no speedup/completion is inferred from the quotient.",
+    "sLocalGcEvidenceLimit": "The predecessor local TLC run parsed and explored but reached its 300-second baseline deadline without exhaustion; its retained warning recommends this flag. This source successor has not run and any speedup remains unmeasured. Remote CI records its own JVM configuration; no local same-flag or performance claim transfers to CI.",
+    "sLocalJvmGarbageCollector": "Both the local five-variant JVM command and the same-configuration proof-tool canary base explicitly select -XX:+UseParallelGC. All existing heap, processor, worker, model, property and deadline bounds are retained.",
     "sMode": "DFID_FINITE_SAFETY_ONLY"
   },
   "dictExecutionStatus": {

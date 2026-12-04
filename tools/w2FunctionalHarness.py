@@ -321,7 +321,7 @@ def _fdictRunProof(pathRole, pathOutput, dictSources, iDeadlineEpoch):
         _fnRequire(_fbaRead(pathRun / "Coordinator.tla") == baModel
                    and _fbaRead(pathRun / "Coordinator.cfg") == dictSources["coordinatorModel.cfg"],
                    "materialized model/config bytes differ")
-        saCommand = [str(pathJava), "-Xmx256m", "-XX:ActiveProcessorCount=2", "-Djava.awt.headless=true",
+        saCommand = [str(pathJava), "-Xmx256m", "-XX:+UseParallelGC", "-XX:ActiveProcessorCount=2", "-Djava.awt.headless=true",
             "-Duser.home=" + os.environ["HOME"], "-Djava.io.tmpdir=" + str(pathRun),
             "-cp", str(pathJar), "tlc2.TLC", "-workers", "1", "-dfid", "1000", "-metadir", str(pathRun / "states"),
             "-config", "Coordinator.cfg", "Coordinator"]
@@ -896,7 +896,7 @@ def _fdictObserveW2ProofToolUsability(dictInput, pathOwnedRoot, dictProgress):
     pathStatistics = pathWorking / '.tlaplus'
     _fnMakeW2OwnedDirectory(pathStatistics)
     _fnWriteW2New(pathStatistics / 'esc.txt', b'NO_STATISTICS\n')
-    listBase = [str(pathToolRoot / 'jdk/Contents/Home/bin/java'), '-Xmx256m', '-XX:ActiveProcessorCount=2',
+    listBase = [str(pathToolRoot / 'jdk/Contents/Home/bin/java'), '-Xmx256m', '-XX:+UseParallelGC', '-XX:ActiveProcessorCount=2',
         '-Djava.awt.headless=true', '-Duser.home=' + str(pathWorking), '-Djava.io.tmpdir=' + str(pathWorking)]
     dictVersion = _fdictRunW2FixedProofTool(listBase + ['-version'], pathWorking, dictInput,
         dictProgress, 'java-version', 10)
