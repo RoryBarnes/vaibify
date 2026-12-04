@@ -64,7 +64,7 @@ def fdictRunVariant(dictHarness, dictVariant, baModel, baConfiguration, pathJava
         return {'sVariant': sVariant, 'sStatus': 'INDETERMINATE', 'sReason': 'whole-model-check-deadline'}
     saCommand = [str(pathJava), '-Xmx256m', '-XX:ActiveProcessorCount=2', '-Djava.awt.headless=true',
         '-Duser.home=' + str(pathRun), '-Djava.io.tmpdir=' + str(pathRun), '-cp', str(pathJar),
-        'tlc2.TLC', '-workers', '1', '-dfid', '1000', '-metadir', str(pathRun / 'states'),
+        'tlc2.TLC', '-workers', '1', '-metadir', str(pathRun / 'states'),
         '-config', 'Coordinator.cfg', 'Coordinator']
     dictCapture = dictHarness['_fdictCaptureTool'](
         saCommand, pathRun, time.monotonic() + min(iSeconds, fRemaining))
@@ -86,7 +86,7 @@ def fdictRunVariant(dictHarness, dictVariant, baModel, baConfiguration, pathJava
         'sModelSha256': hashlib.sha256(baModel).hexdigest(),
         'sConfigurationSha256': hashlib.sha256(baConfiguration).hexdigest(),
         'listStateCounts': listCounts, 'iMaximumCaptureSeconds': iSeconds,
-        'sExplorationMode': 'DFID_FINITE_SAFETY_ONLY', 'iMaximumDepth': 1000,
+        'sExplorationMode': 'BFS_FINITE_SAFETY_ONLY', 'bDepthLimitApplied': False,
         'bSuccessRequiresExhaustionBanner': True, 'bLivenessChecked': False}
     dictHarness['_fnSaveNew'](pathRun / 'result.json', dictHarness['_fbaJson'](dictResult))
     return dictResult
