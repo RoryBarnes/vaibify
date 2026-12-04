@@ -54,8 +54,8 @@ class Falsification:
     iExpectedOccurrences: int = 1
 
 
-# Each entry below is confirmed by tools/reconfirmFalsification.py to
-# actually kill its falsification test.
+# The standing harness reconfirms the exact source mutation for each entry.
+# New mappings do not themselves establish a completed kill result.
 LIST_FALSIFICATIONS = [
     Falsification(
         nodeid='tests/testRerunVerifiesWhatItRan.py::testFakeArchivePreservesExistingAncestorMetadata',
@@ -41749,4 +41749,82 @@ LIST_FALSIFICATIONS = [
             '            # Under the container-mutation lock still, so two concurrent\n'
         ),
     ),
+    Falsification(
+        nodeid='tests/testCampaignCoordinator.py::testPublishedOrUncertainRequestNeverAuthorizesReplay',
+        source='tools/campaignCoordinator.py',
+        old='        if not (dictStored["sStage"] == "INTENT" and sOutcome == "absent"):',
+        new='        if False:',
+        iExpectedOccurrences=1,
+    ),
+    Falsification(
+        nodeid='tests/testCampaignCoordinator.py::testPublicationRequiresDurableIntentAndPositiveAbsence',
+        source='tools/campaignCoordinator.py',
+        old='    if dictStored is None:\n        return _fdictMakeDecision("REFUSE", "INTENT_MISSING", sEffectId)',
+        new='    if dictStored is None:\n        return _fdictMakeDecision("ALLOW", "PUBLISH_ONCE", sEffectId, sAction)',
+        iExpectedOccurrences=1,
+    ),
+    Falsification(
+        nodeid='tests/testCampaignCoordinator.py::testLeaseExclusionAndUnsettledEffectBlockNextGeneration',
+        source='tools/campaignCoordinator.py',
+        old='        if dictLease is not None and dictLease["iExpiresAt"] > dictState["iNow"]:',
+        new='        if False:',
+        iExpectedOccurrences=1,
+    ),
+    Falsification(
+        nodeid='tests/testCampaignCoordinator.py::testOwnedBridgeRefusesEffectWithoutPersistedPreparedIntent',
+        source='tools/campaignCoordinator.py',
+        old='    if dictStored is None:\n        return _fdictMakeDecision("REFUSE", "INTENT_MISSING", sEffectId)',
+        new='    if dictStored is None:\n        return _fdictMakeDecision("ALLOW", "PUBLISH_ONCE", sEffectId, sAction)',
+        iExpectedOccurrences=1,
+    ),
+    Falsification(
+        nodeid='tests/testCampaignCoordinator.py::testOwnedBridgeLostAcknowledgementDoesNotRepeatActualChildEffect',
+        source='tools/campaignCoordinator.py',
+        old='        if not (dictStored["sStage"] == "INTENT" and sOutcome == "absent"):',
+        new='        if False:',
+        iExpectedOccurrences=1,
+    ),
+    Falsification(
+        nodeid='tests/testCampaignCoordinator.py::testOwnedBridgeOccupiedLeaseCannotReachASecondWorkerEffect',
+        source='tools/campaignCoordinator.py',
+        old='        if dictLease is not None and dictLease["iExpiresAt"] > dictState["iNow"]:',
+        new='        if False:',
+        iExpectedOccurrences=1,
+    ),
+    Falsification(
+        nodeid='tests/testCampaignCoordinator.py::testOwnedBridgeForeignAcceptedReportCannotReachActualEffect',
+        source='tools/campaignCoordinator.py',
+        old='    if dictFact["dictSubject"] != dictExpectedSubject:',
+        new='    if False:',
+        iExpectedOccurrences=1,
+    ),
+    Falsification(
+        nodeid='tests/testCampaignCoordinator.py::testOwnedBridgeRejectsStaleAcceptedExitBeforeJournalOrEffect',
+        source='tools/campaignCoordinator.py',
+        old='    if bExit and dictFact["dictSubject"] != dictState["dictSubject"]:',
+        new='    if False and dictFact["dictSubject"] != dictState["dictSubject"]:',
+        iExpectedOccurrences=1,
+    ),
+    Falsification(
+        nodeid='tests/testCampaignCoordinator.py::testOwnedBridgeCannotDispatchOnUncarriedEarlierGuideAcceptance',
+        source='tools/campaignCoordinator.py',
+        old='    if not bExit and not _fbHasPhaseAuthority(dictState, dictFact):',
+        new='    if False and not _fbHasPhaseAuthority(dictState, dictFact):',
+        iExpectedOccurrences=1,
+    ),
+    Falsification(
+        nodeid='tests/testCampaignCoordinator.py::testOwnedBridgeRejectsWriterSerializedLineageRemovalOnReload',
+        source='tools/campaignCoordinatorBridge.py',
+        old='            _fnRequireCommittedSubjectLineage(dictController, dictState, dictData, baInitial, dictAdapters)',
+        new='            pass  # isolated exact negative control',
+        iExpectedOccurrences=1,
+    ),
+    Falsification(
+        nodeid='tests/testCampaignCoordinator.py::testCampaignProvenanceRejectsProjectedDocumentAxesWithoutNewAdoption',
+        source='tools/campaignCoordinatorBridge.py',
+        old='    _fnRequireDocumentSubjectAdoption(dictController, dictRecord)',
+        new='    pass  # isolated exact negative control',
+        iExpectedOccurrences=1,
+    ),
+
 ]

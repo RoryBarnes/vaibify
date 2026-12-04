@@ -1,0 +1,82 @@
+name: coordinator-proof
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/coordinatorProof.yml'
+      - 'tools/**'
+      - 'tests/**'
+      - 'verification/campaignCoordinator/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  coordinator:
+    name: coordinator exact source, finite model and standing negatives
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-package: jre
+          java-version: '21.0.13.1+2'
+          architecture: x64
+          check-latest: false
+      - name: Install existing development dependencies
+        run: python -m pip install -e ".[dev]"
+      - name: Acquire the pinned TLC artifact
+        run: |
+          mkdir -p "$RUNNER_TEMP/vaibify-coordinator-proof/tool"
+          curl --fail --location --retry 2 --max-time 180 \
+            --output "$RUNNER_TEMP/vaibify-coordinator-proof/tool/tla2tools.jar" \
+            https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
+          printf '936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88  %s\n' \
+            "$RUNNER_TEMP/vaibify-coordinator-proof/tool/tla2tools.jar" | sha256sum --check --strict
+          git rev-parse HEAD > "$RUNNER_TEMP/vaibify-coordinator-proof/checkout-commit.txt"
+      - name: Finite safety baseline and four named counterexamples
+        timeout-minutes: 15
+        run: python tools/checkCoordinatorModel.py
+      - name: Exact coordinator and writer tests
+        if: always()
+        timeout-minutes: 20
+        run: python -m pytest tests/testCampaignCoordinator.py -q --junitxml="$RUNNER_TEMP/vaibify-coordinator-proof/coordinator-tests.xml"
+      - name: Reconfirm all eleven coordinator standing mutations
+        if: always()
+        timeout-minutes: 45
+        run: python tools/reconfirmFalsification.py --only CampaignCoordinator --summary-json "$RUNNER_TEMP/vaibify-coordinator-proof/coordinator-kills.json"
+      - name: Standing registry completeness
+        if: always()
+        timeout-minutes: 5
+        run: python tools/reconfirmFalsification.py --completeness-only
+      - name: Retain literal proof and test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coordinator-proof-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            ${{ runner.temp }}/vaibify-coordinator-proof/results/*.json
+            ${{ runner.temp }}/vaibify-coordinator-proof/results/*/result.json
+            ${{ runner.temp }}/vaibify-coordinator-proof/results/*/Coordinator.tla
+            ${{ runner.temp }}/vaibify-coordinator-proof/results/*/Coordinator.cfg
+            ${{ runner.temp }}/vaibify-coordinator-proof/results/*/stdout.bin
+            ${{ runner.temp }}/vaibify-coordinator-proof/results/*/stderr.bin
+            ${{ runner.temp }}/vaibify-coordinator-proof/coordinator-tests.xml
+            ${{ runner.temp }}/vaibify-coordinator-proof/coordinator-kills.json
+            ${{ runner.temp }}/vaibify-coordinator-proof/checkout-commit.txt
+          include-hidden-files: true
+          if-no-files-found: error

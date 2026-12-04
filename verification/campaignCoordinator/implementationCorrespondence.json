@@ -1,0 +1,116 @@
+{
+  "bAnyCandidateTestTlcJavaOrCoreExecuted": false,
+  "bCorrespondenceProved": false,
+  "bOperationalPromotionAuthorized": false,
+  "dictConcreteAuthority": {
+    "sActivation": "Exact current quality EXIT carries to settlement; an exact accepted harmless activation scope binds one instruction payload SHA and one Native task payload SHA. Every durable effect stage consumes its same-permit/kind slot, including indeterminate and reconciled effects. Dispatch-intent replay preserves the actual request/slot; same effect only observes/reconciles. A receipt-only instruction is not another substantive review or an ordinary dispatch bypass. Permit ID is deterministically bound to its exact quality agreement SHA, so new arbitrary IDs cannot reset the same agreement slots.",
+    "sChairTechnical": "Source preparation, controls, runtime, implementation and settlement use actual chair-owned signed decision/evidence DATA, never invented Council reports. Literal FAIL, REFUSED, UNAVAILABLE, INCOMPLETE and INDETERMINATE observations stay literal; completion classification is separate from operation success. Missing required evidence/conditions stays indeterminate; required formal completion cannot be satisfied by a classified timeout.",
+    "sCouncil": "Only genuine Strategy, Guide and quality acceptance use every current member and every applicable independent/cross/report/receipt/instruction/packet chain. Historical agreements remain bound to their original membership and session bytes. Three-member fixtures are synthetic and cannot confer campaign authority.",
+    "sExecutionBinding": "Signed bounded native/context and runtime subject edges after epoch reset bind actual protected observations plus immutable retained installation evidence. Historical replay retains the original observation and can read past lease replacement; stale new dispatch must refuse. The appended owned installation-replacement vector authors this full file lifecycle and explicit rebinding; it remains unrun and does not claim actual Root-owned service renewal.",
+    "sHeldWriter": "Existing journal descriptor remains held across reconstruct/intent/adapter/observation; new fiAppendJournalLocked exposes that registered descriptor without reentrant flock. Owned callback vector is authored; private501 facade/activation remain separate.",
+    "sSelection": "Explicit signed whitelist selects code/Strategy/Guide for review, advances only round by1 plus its allowed document axis, clears current facts/lease/permit and preserves all original history. Same-document new round is valid, but new current EXIT needs genuine fresh full-subject acceptance, not old vote adoption."
+  },
+  "dictCurrentConcreteVectors": {
+    "sCycle": "Source preparation technical EXIT under accepted Strategy ENTRY; Guide, controls, real retained installation/context edge, runtime edge, implementation, exact quality/CI/cross reaffirmations, bounded task and instruction counter slots, missingACK and late reconciliation after current permit removal, settlement and one Strategy review followed by epoch reset. These are source-authored vectors, not observed results.",
+    "sDurableGuideSelection": "Authored testOwnedGuideSelectionCommitsNewRoundBeforeFreshReviewAndContextBinding commits readable signed selection/document/provenance bytes, expects round advancement and cleared current facts, requires fresh selected Guide acceptance, reuses the same Strategy reports only through explicit ENTRY adoption, binds actual context, reloads ordered lineage and expects tampered selection bytes to refuse. No execution is claimed.",
+    "sHeldDescriptor": "Actual registered held journal descriptor callback appends through fiAppendJournalLocked, counter changes once, reload/lostACK no replay; unregistered descriptor refuses. The private Root publication facade and real activation are separate actual evidence.",
+    "sInstallationReplacement": "Authored testOwnedInstallationReplacementKeepsHistoryButRequiresActualContextRebinding physically replaces an owned installation file, preserves retained historical evidence, expects stale acquisition to refuse before journal/counter mutation, explicitly binds the actual replacement with Guide ENTRY adoption, and expects one owned counter publication plus reload. No execution is claimed.",
+    "sPhysicalProvenance": "Physically owned synthetic original reports/receipts/instructions and v4 fixture promotion, not campaign501 authority. Technical records independently bind readable owner/pins/literal outcomes; required formal timeout stays indeterminate.",
+    "sSyntheticCI": "Owned CI-shaped files are explicitly synthetic behind disjoint fixture authority. They do not claim a real provider run; campaign quality still requires exact real CI and final post-CI acceptance."
+  },
+  "dictCurrentSourceContentIdentities": {
+    "Coordinator.cfg": {
+      "iBytes": 529,
+      "sRepositoryPath": "verification/campaignCoordinator/Coordinator.cfg",
+      "sSha256": "22303a5903a7c27bfcf55493f8a4248e03d2cf0596d5fb6b371549bb1f740e59"
+    },
+    "Coordinator.tla": {
+      "iBytes": 29606,
+      "sRepositoryPath": "verification/campaignCoordinator/Coordinator.tla",
+      "sSha256": "09dd8d5ca83b15d94f8fca31c443913946d0775a921c3a9e6453e8580ea957f8"
+    },
+    "campaignCoordinator.py": {
+      "iBytes": 43692,
+      "sRepositoryPath": "tools/campaignCoordinator.py",
+      "sSha256": "256e1ea99bf30257127987559212f3ec4423366f98dea309342f3a6af018bc74"
+    },
+    "campaignCoordinatorBridge.py": {
+      "iBytes": 94684,
+      "sRepositoryPath": "tools/campaignCoordinatorBridge.py",
+      "sSha256": "7703060b0312123206eda8582948fa921377c9a64fc1126eb6aaede56d4c8c61"
+    },
+    "campaignJournalWriter.py": {
+      "iBytes": 14354,
+      "sRepositoryPath": "tools/campaignJournalWriter.py",
+      "sSha256": "6f798f88b328d6c4f2c339752449afdf3ddf9ebcda3e228c39fdace5f858ee2f"
+    },
+    "expectedTraces.json": {
+      "iBytes": 25470,
+      "sRepositoryPath": "verification/campaignCoordinator/expectedTraces.json",
+      "sSha256": "ccee0536100f10a1cce0a0d61d632d9ef87746cae35d16ccb856bf5be6b7419f"
+    },
+    "testCampaignCoordinator.py": {
+      "iBytes": 165336,
+      "sRepositoryPath": "tests/testCampaignCoordinator.py",
+      "sSha256": "c7fe7e84e5057f7d259c9654301d0bb268fcae9a81f3ef77e8a890622c969b8a"
+    },
+    "w2Harness.py": {
+      "iBytes": 72142,
+      "sRepositoryPath": "tools/w2FunctionalHarness.py",
+      "sSha256": "a1796fcb680e41be70596375dfe6eecd84a8d2e9bdb606ec2c2bba89f7838588"
+    }
+  },
+  "dictExecutionContract": {
+    "iBaselineMaximumSeconds": 300,
+    "iEachNegativeMaximumSeconds": 45,
+    "iHeapMiB": 256,
+    "iMaximumDepth": 1000,
+    "iNominalFiveVariantSeconds": 480,
+    "iRemainingReserveSeconds": 20,
+    "iTlcWorkers": 1,
+    "iWholeOperationSeconds": 600,
+    "sCompletion": "Only actual baseline zero plus exhaustion banner and state counts supports finite completion. Four fixed negatives require actual12 plus named invariant traces. Timeout, setup error, missing raw or unexplored bound remains INDETERMINATE; no speedup/completion is inferred from the quotient.",
+    "sMode": "DFID_FINITE_SAFETY_ONLY"
+  },
+  "dictExecutionStatus": {
+    "sCurrentTests": "The exact successor test source is authored and unrun. Its entire prior test source remains an unchanged prefix; the two new owned vectors are not runtime evidence or mutation kills.",
+    "sExactSubject": "The listed repository-relative content identities identify this source snapshot. A later public assembly must refresh any identity it changes and retain its own exact-source and CI evidence.",
+    "sPriorSubject": "The prior subject was refused before task publication by the unchanged constructor budget check. No candidate run, request, acknowledgement or test result follows from that refused attempt.",
+    "sProposedCiRoute": "A separate additive model/test/standing-registry CI route is proposed and unexecuted. No future workflow pin, public commit, provider result, model completion or mutation confirmation is asserted by this correspondence."
+  },
+  "dictFiniteModel": {
+    "sActivationScope": "One fixed task-kind activation permit in phase7, current quality carry, exact positive promotion/harmless-scope/task input gates and durable consumed intent slot. Instruction-kind slot and exact physical approved scope/capsule are concrete-only.",
+    "sActualProofStatus": "No current schema3 model execution or completed proof is supplied by this source-authored correspondence. Earlier operational capture findings are retained separately in private campaign evidence. Actual exact-public CI evidence must be assessed separately; source preparation is not runtime or operational proof.",
+    "sInitialStrategyAssumption": "AcceptedStrategyEntry=TRUE is an explicit authenticated accepted Strategy ENTRY precondition for the fixed selected horizon. It is not a fresh phase1 Strategy vote, proof of prior reports, or an automatic missing-evidence fallback. Phase1 EXIT is a separately supplied source-preparation-complete technical input.",
+    "sPhaseScope": "One selected source/context, one nonwrapping eight-phase horizon, two workers, two effects, two generations, one crash, clock2. Phase8 real Strategy review/wrap, document selection, execution-context rebinding and three-member provenance are not proved by this model; their real owned-file code vectors are separate.",
+    "sPositiveTechnicalInputs": "Each modeled SATISFIED technical gate requires explicit authenticated decision/evidence booleans and exact subject. Foreign/stale/unauthenticated/unsatisfied/indeterminate alternatives cannot advance. Bridge physical signer/pin/report authenticity is concrete-only.",
+    "sSafetyProperties": "Existing TypeOK, LeaseExclusive, IntentBeforeEffect, NoBlindReplay, ExactPhaseBarrier, PhaseLineageSound and HasEntryAuthority retained, plus task ActivationOneShot and FreshDecision publication witness. No liveness or power-loss/system isolation claim.",
+    "sSymmetry": "Independent worker/task permutations and permutations of Members excluding designated Chair. Chair is fixed, no role swapping or cross-domain permutation. With configured two members, the nondesignated member component is identity-only; total generated group order4.",
+    "saChairTechnicalExitPhases": [
+      1,
+      3,
+      4,
+      5,
+      7
+    ],
+    "saCouncilExitPhases": [
+      2,
+      6
+    ]
+  },
+  "dictRevisionQuotient": {
+    "sBoundArgument": "For this exact finite horizon, monotone action counts yield at most38 positive increments (2lease+2intent+4publish+2receipt+2ACK+2reconcile+6hold+1observation+7advance+4Council+5technical+1permit). Original MaxRevision40 is retained as the nonbinding declared bound; no arbitrary bound was lowered. This is a separately reviewed source induction/simulation argument, not a number independently computed by the outcome grader or a machine theorem.",
+    "sDigestLimit": "The earlier finite model exposed numeric revision equality only. Concrete revision-plus-journal-SHA comparison and malformed immutable payloads remain separate real bridge tests; the model does not prove arbitrary digest authenticity.",
+    "sInvalidationObligation": "Any added bump/reset/selection/wrap transition invalidates the finite count and requires a fresh proof. No modulo counter or stale-to-fresh ABA reuse is allowed.",
+    "sMap": "Keep current/stale for every outstanding proposal independently from current/stale for the checked held lock. All external positive revision increments invalidate both; first PersistIntent invalidates proposals but refreshes only the internally committed held validation. Prepare/Validate are the only ordinary fresh creation points. Tick/evidence/Restart do not create freshness; Crash clears volatile state without a revision bump.",
+    "sStatus": "SOURCE_IMPLEMENTED_NOT_EXECUTED_OR_MACHINE_PROVED"
+  },
+  "iSchemaVersion": 3,
+  "sState": "SOURCE_ONLY_SCHEMA3_AUTHORITY_CORRESPONDENCE_NO_EXECUTION_OR_PROMOTION",
+  "saPending": [
+    "Actual authorized execution and literal raw evidence for these exact tests/model/harness; all current authority and appended lifecycle vectors remain unrun",
+    "The two owned installation-replacement and durable Guide-selection vectors are authored but unrun. Activation-specific OS after-effect crash coverage remains absent; prior ordinary owned crash tests and lost-acknowledgement/reload vectors do not prove that variant. The private campaign501 publication facade and genuine accepted activation remain unexecuted by these fixtures.",
+    "Standing exact-public registry reconfirmation/completeness for all11 claimed kills and required style/CI remain pending. Four custom harness mutations alone are insufficient; a proposed additive CI route is not an observed check.",
+    "Genuine current-roster quality/Strategy/Guide and exact operational promotion/activation remain separate later obligations; no live effect authorization follows from this source"
+  ]
+}
