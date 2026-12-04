@@ -24,6 +24,7 @@ POST .../{sName}/start/cancel  part  marks    ambient    adopted
 POST .../{sName}/settings      none  none     ambient    n/a (host)
 POST .../{sName}/delete-envi.  none  reads    ambient    invisible
 POST .../{sName}/reconcile     part  clears   ambient    refused
+POST .../{sName}/restore-env.  none  none     ambient    n/a (host)
 DELETE /api/registry/{sName}   none  none     ambient    n/a (list)
 =============================  ====  =======  =========  ==========
 
@@ -180,6 +181,25 @@ DICT_LIFECYCLE_AUDIT = {
             "removable."
         ),
     },
+    ("POST", "/api/registry/{sName}/restore-environment-name"): {
+        "sHandler": "fdictRestoreEnvironmentName",
+        "bHoldsMutationLock": False,
+        "bWritesJournalRecord": False,
+        "sTransfer": "not-applicable",
+        "sFinding": (
+            "Classified container-lifecycle for AUTHORIZATION, on the "
+            "rename's terms: it is the other remedy for a vaibify.yml "
+            "that names the environment differently, and one session "
+            "must not rewrite a file another session's environment is "
+            "built from. It rewrites one line of vaibify.yml on the "
+            "HOST and reaches no container, so there is no container "
+            "mutation lock, no journal record and no transfer question. "
+            "The arbitration is the per-name lifecycle lock, taken "
+            "non-blocking around the read and the write, so a rename, "
+            "start or containerization of the same name refuses it, or "
+            "is refused, by name."
+        ),
+    },
     ("POST", "/api/registry/{sName}/rename"): {
         "sHandler": "fdictRenameEnvironment",
         "bHoldsMutationLock": False,
@@ -266,8 +286,8 @@ def _flistCallablesBehind(tRoute):
     """Return the functions each audited handler delegates its work to."""
     from vaibify.config import reconciliation, registryManager
     from vaibify.gui import (
-        environmentDeletion, environmentRename, hostControlChannel,
-        registryRoutes, startReservation,
+        environmentDeletion, environmentNameAgreement, environmentRename,
+        hostControlChannel, registryRoutes, startReservation,
     )
     dictBehind = {
         ("POST", "/api/containers/{sName}/stop"): [
@@ -308,6 +328,9 @@ def _flistCallablesBehind(tRoute):
             registryRoutes._fnReleaseCallerOwnedSession,
             environmentRename.fnRunRenameTransaction,
             environmentRename._ftReserve,
+        ],
+        ("POST", "/api/registry/{sName}/restore-environment-name"): [
+            environmentNameAgreement.fdictRestoreRegisteredName,
         ],
         ("POST", "/api/registry/{sName}/reconcile"): [
             hostControlChannel.fdictReconcileHeldContainer,
