@@ -27,7 +27,7 @@
     "Coordinator.tla": {
       "iBytes": 29612,
       "sRepositoryPath": "verification/campaignCoordinator/Coordinator.tla",
-      "sSha256": "0e442ea85835a6dd5fb8e6c49d73c1ce3cdd673e6113283d146fd366c8f9c7e8"
+      "sSha256": "7e096338cfb5d3f20b9e5861c43edd92c2fc9fd2fdebc732917ef1c2dc9f4cf5"
     },
     "campaignCoordinator.py": {
       "iBytes": 43692,
@@ -91,9 +91,11 @@
   "dictFiniteModel": {
     "sActivationScope": "One fixed task-kind activation permit in phase7, current quality carry, exact positive promotion/harmless-scope/task input gates and durable consumed intent slot. Instruction-kind slot and exact physical approved scope/capsule are concrete-only.",
     "sActualProofStatus": "No current schema3 model execution or completed proof is supplied by this source-authored correspondence. Earlier operational capture findings are retained separately in private campaign evidence. Actual exact-public CI evidence must be assessed separately; source preparation is not runtime or operational proof.",
+    "sGuardOrderingEvidenceLimit": "The guard-order equivalence is an assessed source argument, not a machine proof, measured speedup or completed model check. The changed model must actually parse and exhaust the baseline, and each original negative must produce its named counterexample under the recorded unchanged limits. Earlier-model completion, timeout, state counts or counterexamples do not automatically prove this exact model.",
     "sInitialStrategyAssumption": "AcceptedStrategyEntry=TRUE is an explicit authenticated accepted Strategy ENTRY precondition for the fixed selected horizon. It is not a fresh phase1 Strategy vote, proof of prior reports, or an automatic missing-evidence fallback. Phase1 EXIT is a separately supplied source-preparation-complete technical input.",
     "sPhaseScope": "One selected source/context, one nonwrapping eight-phase horizon, two workers, two effects, two generations, one crash, clock2. Phase8 real Strategy review/wrap, document selection, execution-context rebinding and three-member provenance are not proved by this model; their real owned-file code vectors are separate.",
     "sPositiveTechnicalInputs": "Each modeled SATISFIED technical gate requires explicit authenticated decision/evidence booleans and exact subject. Foreign/stale/unauthenticated/unsatisfied/indeterminate alternatives cannot advance. Bridge physical signer/pin/report authenticity is concrete-only.",
+    "sPureGuardEvaluationOrder": "AcquireLease, PrepareProposal, ValidateDecision and PublishRequest reorder only existing complete pure Boolean guard conjuncts. On the stated TypeOK domain and valid action parameters, explicit optional-value gates keep those predicates total. Exact guard multisets, all assignments and every fixed mutation predicate are retained; the identity-state source argument preserves each action relation and reachable graph for the baseline and four fixed mutants.",
     "sSafetyProperties": "Existing TypeOK, LeaseExclusive, IntentBeforeEffect, NoBlindReplay, ExactPhaseBarrier, PhaseLineageSound and HasEntryAuthority retained, plus task ActivationOneShot and FreshDecision publication witness. No liveness or power-loss/system isolation claim.",
     "sSymmetry": "Independent worker/task permutations and permutations of Members excluding designated Chair. Chair is fixed, no role swapping or cross-domain permutation. With configured two members, the nondesignated member component is identity-only; total generated group order4.",
     "saChairTechnicalExitPhases": [

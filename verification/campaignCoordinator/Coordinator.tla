@@ -237,14 +237,14 @@ Init ==
 
 AcquireLease(sWorker) ==
     /\ dictState.bRunning
-    /\ HasEntryAuthority
     /\ dictState.iPhase \in {5, 7}
-    /\ (dictState.iPhase = 5 \/ ExactActivationPermit)
     /\ dictState.sLockStage = "idle"
     /\ dictState.iClock < MaxClock
     /\ dictState.iLastGeneration < 2
     /\ AllEffectsSettled
     /\ ~\E sOther \in Workers : ActiveLease(sOther)
+    /\ HasEntryAuthority
+    /\ (dictState.iPhase = 5 \/ ExactActivationPermit)
     /\ dictState' = [dictState EXCEPT
          !.iLastGeneration = @ + 1,
          !.dictProposal = InvalidateProposals(dictState.dictProposal),
@@ -254,13 +254,13 @@ AcquireLease(sWorker) ==
 
 PrepareProposal(sWorker, sTask) ==
     /\ dictState.bRunning
-    /\ HasEntryAuthority
     /\ dictState.iPhase \in {5, 7}
-    /\ RequestPhaseAuthority(sTask)
     /\ ActiveLease(sWorker)
     /\ OtherEffectsSettled(sTask)
     /\ ~dictState.dictReconciled[sTask]
     /\ dictState.dictProposal[sWorker] = NoValue
+    /\ HasEntryAuthority
+    /\ RequestPhaseAuthority(sTask)
     /\ LET dictRequest == Request(sTask, sWorker,
                  dictState.dictLeaseGeneration[sWorker], CurrentSubject)
        IN /\ dictState.dictIntent[sTask] \in {NoValue, dictRequest}
@@ -281,9 +281,9 @@ AcquireSerialization(sWorker) ==
 ValidateDecision ==
     IF HasLockRequest THEN (
     /\ dictState.bRunning
+    /\ dictState.sLockStage = "locked"
     /\ HasEntryAuthority
     /\ RequestPhaseAuthority(dictState.sLockTask)
-    /\ dictState.sLockStage = "locked"
     /\ LET dictProposal == dictState.dictProposal[dictState.sLockWorker]
        IN /\ dictProposal.bSnapshotCurrent
           /\ dictProposal.dictRequest.dictSubject = CurrentSubject
@@ -333,11 +333,11 @@ ReadExternalEvidence(sTask) ==
 PublishRequest ==
     IF HasLockRequest THEN (
     /\ dictState.bRunning
-    /\ HasEntryAuthority
-    /\ RequestPhaseAuthority(dictState.sLockTask)
     /\ dictState.sLockStage \in {"checked", "intent-written", "intent"}
     /\ dictState.bValidationCurrent
     /\ ActiveLease(dictState.sLockWorker)
+    /\ HasEntryAuthority
+    /\ RequestPhaseAuthority(dictState.sLockTask)
     /\ LET sTask == dictState.sLockTask
            dictRequest == dictState.dictProposal[dictState.sLockWorker].dictRequest
        IN /\ dictState.dictIntent[sTask] # NoValue
