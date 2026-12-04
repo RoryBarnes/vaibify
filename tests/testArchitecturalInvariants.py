@@ -4403,7 +4403,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 803 -> 804 (2026-10-29): the project egress lifecycle is registered beside the X11 one.
     # 804 -> 805 (2026-11-04): the reach-approval routes are mounted beside the image-trust ones.
     # 805 -> 807 (2026-12-03): the environment-name route module is mounted beside the reach-approval one.
-    "appFactory.py": 807,
+    # 807 -> 809 (2026-12-04): FastAPI's native request telemetry is switched off (nativeTelemetry.py).
+    "appFactory.py": 809,
     # 892 -> 897 (2026-10-28): a live environment rename vetoes the idle
     # watchdog, on the conversion's terms.
     # 897 -> 929 (2026-10-28): the idle watchdog's work vetoes become

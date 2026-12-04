@@ -24,6 +24,7 @@ from . import commitCarrier
 from . import containerMemorySampler
 from . import containerMemoryWatch
 from . import containerOwnership
+from . import nativeTelemetry
 from . import remnantReapers
 from . import remnantScanner
 from . import serverLifespan
@@ -289,6 +290,7 @@ def _fappBuildApplication(dictConfig):
     app = FastAPI(
         title=dictConfig["sTitle"],
         lifespan=serverLifespan._fcontextLifespanShared,
+        **nativeTelemetry.fdictBuildTelemetryOptOutKeywords(),
     )
     # Install the container-owner route class BEFORE any route registers:
     # route_class only governs routes added after the assignment, so an

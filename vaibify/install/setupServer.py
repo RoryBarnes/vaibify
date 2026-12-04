@@ -40,7 +40,7 @@ from vaibify.config.projectConfig import (
     fconfigLoadFromFile,
     fdictLoadDefaults,
 )
-from vaibify.gui import browserSession, serverMiddleware
+from vaibify.gui import browserSession, nativeTelemetry, serverMiddleware
 
 
 _STATIC_DIR = os.path.join(
@@ -102,7 +102,10 @@ def fappCreateSetupWizard(sOutputDirectory=".", iExpectedPort=0):
     real bind port enables the strict loopback Host check, and 0 (the
     in-process test default) skips it.
     """
-    app = FastAPI(title="Vaibify Setup Wizard")
+    app = FastAPI(
+        title="Vaibify Setup Wizard",
+        **nativeTelemetry.fdictBuildTelemetryOptOutKeywords(),
+    )
     app.state.iExpectedPort = iExpectedPort
     app.state.dictBrowserSessions = (
         browserSession.fdictCreateBrowserSessionStore()
