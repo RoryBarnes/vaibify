@@ -837,12 +837,6 @@ a:where([href]) {
     text-decoration: underline;
 }
 
-/* What the rename's commit did. Information, not a failure: the muted
-   tone rather than the failure note's red. */
-.container-tile-note--rename-outcome {
-    color: var(--text-secondary);
-}
-
 .containment-chip--containerizing[data-pending-conversion-state="waiting"],
 .containment-chip--containerizing[data-pending-conversion-state="interrupted"],
 .containment-chip--containerizing[data-pending-conversion-state="ready"] {

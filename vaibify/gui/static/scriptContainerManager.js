@@ -20,6 +20,9 @@ var VaibifyContainerManager = (function () {
     /* Names whose deletion this tab requested and has not heard back
        about; every render reads it, so mutate it, never reassign it. */
     var _setNamesBeingDeleted = new Set();
+    /* New names of the renames this tab started or saw under way, whose
+       outcome it has not yet announced; mutate it, never reassign it. */
+    var _setNamesAwaitingRenameOutcome = new Set();
     /* The container whose start the readiness banners describe. They
        are drawn only when a start is checked, so entering any other
        project -- or the same project after its container was removed,
@@ -45,6 +48,7 @@ var VaibifyContainerManager = (function () {
         await _fnRefreshDockerStatusBanner();
         var dictResult = await VaibifyApi.fdictGet(_fsRegistryUrl());
         fnRenderContainerList(dictResult.listContainers || []);
+        _fnAnnounceFinishedRenames(dictResult.listContainers || []);
         fnRenderUnrecognizedList(dictResult.listUnrecognized || []);
         VaibifyRemnants.fnRenderSummary(dictResult.dictRemnantSummary || null);
     }
@@ -363,7 +367,6 @@ var VaibifyContainerManager = (function () {
             _fsRenderHeldChip(dictContainer) +
             _fsRenderHostTileNote(dictContainer, bHost) +
             _fsRenderRenameFailureNote(dictContainer) +
-            _fsRenderRenameOutcomeNote(dictContainer) +
             "</div>" +
             '<button class="btn-icon container-tile-actions" ' +
             'title="Actions">&#8942;</button>' +
@@ -426,15 +429,28 @@ var VaibifyContainerManager = (function () {
             '">' + sFailure + "</span>";
     }
 
-    function _fsRenderRenameOutcomeNote(dictContainer) {
+    function _fnAnnounceFinishedRenames(listContainers) {
         /* The server's sentence about the rename's one commit: what was
            committed and where to push it, or why nothing was and the
-           command that would. Rendered as written, never composed here. */
-        if (!dictContainer.sRenameOutcome) return "";
-        var sOutcome = VaibifyUtilities.fnEscapeHtml(
-            dictContainer.sRenameOutcome);
-        return '<span class="container-tile-note container-tile-note--rename' +
-            '-outcome" title="' + sOutcome + '">' + sOutcome + "</span>";
+           command that would. Shown as written, once, and only in a tab
+           that saw the rename under way: the listing keeps carrying it,
+           and a tab opened later would repeat news already read. It
+           stays until closed because it tells the researcher what to do
+           next. */
+        listContainers.forEach(function (dictContainer) {
+            var dictRename = dictContainer.dictPendingRename;
+            if (dictRename) {
+                _setNamesAwaitingRenameOutcome.add(dictRename.sNewName);
+                return;
+            }
+            if (!_setNamesAwaitingRenameOutcome.delete(dictContainer.sName)) {
+                return;
+            }
+            if (dictContainer.sRenameOutcome) {
+                VaibifyApp.fnShowToast(dictContainer.sRenameOutcome, "info",
+                    null, "", null, true);
+            }
+        });
     }
 
     function _fsRenderNameDisagreementData(dictContainer) {
@@ -3026,8 +3042,8 @@ var VaibifyContainerManager = (function () {
                 dictMove.sTo + (sSize ? " (" + sSize + ")" : "");
         });
         return listLines.join("\n") + "\n\n" + (dictPlan.sTimeNote || "") +
-            " The container banner shows the new name the next time the " +
-            "environment starts.";
+            " The tile takes the new name when the rename finishes; the " +
+            "container starts under it next time, with no rebuild.";
     }
 
     async function _fnApplyRename(sOldName, sNewName) {
@@ -3038,6 +3054,7 @@ var VaibifyContainerManager = (function () {
             VaibifyDiagnosis.fnReportFailureFromError(error);
             return;
         }
+        _setNamesAwaitingRenameOutcome.add(sNewName);
         _fnForgetStoredStateUnder(sOldName);
         await fnRefreshContainerHub();
     }

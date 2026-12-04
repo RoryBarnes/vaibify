@@ -432,7 +432,7 @@ def _fbIsHostJournal(dictJournal):
 
 
 def _fnCommitTheRenamedConfig(dictJournal):
-    """Make the rename's one commit and keep its sentence for the tile."""
+    """Make the rename's one commit and keep its sentence for the listing."""
     sOutcome = environmentRenameCommit.fsCommitRenamedConfig(dictJournal)
     if not sOutcome:
         return

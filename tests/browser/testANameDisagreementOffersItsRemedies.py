@@ -10,7 +10,9 @@ never reach. What is asserted:
   remedies instead of sending a start the server would refuse;
 - "Rename to …" goes to the server's dry run for the file's name;
 - "Put … back" posts the restore and nothing else;
-- the rename's outcome sentence is shown as the server wrote it.
+- the rename's outcome sentence is a toast, as the server wrote it,
+  shown once and kept until closed in a tab that watched the rename,
+  never on the tile, and not repeated by a tab opened afterwards.
 
 WHAT THIS DOES NOT COVER: the refusal, the restore and the commit
 themselves, which are ``tests/testEnvironmentNameAgreement.py``,
@@ -45,12 +47,16 @@ def fixtureStopIntercepting(pageDashboard):
 
 
 def _fnRewriteTheListing(page, dictExtra):
+    _fnRewriteTheListingWith(page, lambda: dictExtra)
+
+
+def _fnRewriteTheListingWith(page, fdictExtra):
     def fnHandle(routeListing):
         responseListing = routeListing.fetch()
         dictBody = responseListing.json()
         for dictTile in dictBody.get("listContainers", []):
             if dictTile.get("sName") == S_CONTAINER_NAME:
-                dictTile.update(dictExtra)
+                dictTile.update(fdictExtra())
         routeListing.fulfill(
             response=responseListing, body=json.dumps(dictBody),
             headers={"content-type": "application/json"})
@@ -131,12 +137,76 @@ def test_put_back_posts_the_restore_and_nothing_else(pageDashboard, serverHub):
     assert pageDashboard.listPageErrors == []
 
 
-def test_the_renames_outcome_is_shown_as_the_server_wrote_it(
+def _fiCountOutcomeToasts(page):
+    return page.evaluate(
+        """s => Array.from(document.querySelectorAll('#toastContainer .toast'))
+            .filter(el => el.textContent.includes(s)).length""", S_OUTCOME)
+
+
+def _fnRefreshTheHub(page):
+    page.evaluate("VaibifyContainerManager.fnRefreshContainerHub()")
+
+
+def test_a_tab_that_watched_the_rename_announces_its_outcome_until_closed(
+    pageDashboard, serverHub,
+):
+    dictPhase = {"bFinished": False}
+    dictPendingRename = {
+        "sOldName": S_CONTAINER_NAME, "sNewName": S_FILE_NAME,
+        "sStage": "copying", "bLive": True, "listCopySizes": []}
+    _fnRewriteTheListingWith(pageDashboard, lambda: (
+        {"sName": S_FILE_NAME, "sRenameOutcome": S_OUTCOME}
+        if dictPhase["bFinished"] else {"dictPendingRename": dictPendingRename}))
+    pageDashboard.goto(serverHub.fsBootstrapUrl(), wait_until="load")
+    pageDashboard.wait_for_selector(f'{S_TILE}[data-renaming="true"]',
+                                    timeout=15000)
+    dictPhase["bFinished"] = True
+    _fnRefreshTheHub(pageDashboard)
+    sRenamedTile = f'.container-tile[data-name="{S_FILE_NAME}"]'
+    pageDashboard.wait_for_selector(sRenamedTile, timeout=5000)
+    assert _fiCountOutcomeToasts(pageDashboard) == 1
+    assert S_OUTCOME not in pageDashboard.text_content(sRenamedTile)
+    pageDashboard.wait_for_timeout(4500)
+    _fnRefreshTheHub(pageDashboard)
+    assert _fiCountOutcomeToasts(pageDashboard) == 1
+    assert pageDashboard.listPageErrors == []
+
+
+def test_a_tab_opened_after_the_rename_does_not_repeat_its_outcome(
     pageDashboard, serverHub,
 ):
     _fnRewriteTheListing(pageDashboard, {"sRenameOutcome": S_OUTCOME})
     pageDashboard.goto(serverHub.fsBootstrapUrl(), wait_until="load")
-    sNote = f"{S_TILE} .container-tile-note--rename-outcome"
-    pageDashboard.wait_for_selector(sNote, timeout=15000)
-    assert pageDashboard.text_content(sNote) == S_OUTCOME
+    pageDashboard.wait_for_selector(S_TILE, timeout=15000)
+    _fnRefreshTheHub(pageDashboard)
+    pageDashboard.wait_for_timeout(300)
+    assert _fiCountOutcomeToasts(pageDashboard) == 0
+    assert S_OUTCOME not in pageDashboard.text_content(S_TILE)
+    assert pageDashboard.listPageErrors == []
+
+
+def test_the_tab_that_starts_a_rename_announces_it_however_soon_it_ends(
+    pageDashboard, serverHub,
+):
+    listApplied = []
+
+    def fnAnswerTheRename(routeRequest):
+        if routeRequest.request.post_data_json.get("bDryRun") is False:
+            listApplied.append(True)
+        routeRequest.fulfill(status=200, content_type="application/json",
+                             body=json.dumps({"listMoves": [], "sTimeNote": ""}))
+    pageDashboard.route("**/api/registry/*/rename", fnAnswerTheRename)
+    _fnRewriteTheListingWith(pageDashboard, lambda: (
+        {"sName": S_FILE_NAME, "sRenameOutcome": S_OUTCOME} if listApplied
+        else {"dictNameDisagreement": {
+            "sEnvironmentName": S_CONTAINER_NAME, "sFileName": S_FILE_NAME,
+            "sMessage": S_MESSAGE}}))
+    pageDashboard.goto(serverHub.fsBootstrapUrl(), wait_until="load")
+    pageDashboard.click(f"{S_TILE} .containment-chip--name-differs")
+    pageDashboard.click(f"#modalChoice >> text=Rename to '{S_FILE_NAME}'")
+    pageDashboard.click("#btnConfirmOk")
+    pageDashboard.wait_for_selector(
+        f'.container-tile[data-name="{S_FILE_NAME}"]', timeout=5000)
+    assert listApplied == [True]
+    assert _fiCountOutcomeToasts(pageDashboard) == 1
     assert pageDashboard.listPageErrors == []
