@@ -303,8 +303,8 @@ def _fdictRunProof(pathRole, pathOutput, dictSources, iDeadlineEpoch):
     pathJava = pathTools / "jdk/Contents/Home/bin/java"
     pathJar = pathTools / "tlc/tla2tools.jar"
     dictTraces = _fdictDecode(dictSources["expectedTraces.json"])
-    listVariants = [{"sId": "baseline", "sOld": "", "sNew": "", "sInvariant": ""}]
-    listVariants.extend(dictTraces["listBrokenVariants"])
+    listVariants = list(dictTraces["listBrokenVariants"])
+    listVariants.append({"sId": "baseline", "sOld": "", "sNew": "", "sInvariant": ""})
     _fnRequire(len(listVariants) == 5, "proof requires baseline and four exact guard mutants")
     listResults = []
     for dictVariant in listVariants:
@@ -329,7 +329,7 @@ def _fdictRunProof(pathRole, pathOutput, dictSources, iDeadlineEpoch):
         if fRemaining <= 0:
             listResults.append({"sVariant": dictVariant["sId"], "sStatus": "INDETERMINATE", "sReason": "task-deadline"})
             continue
-        iVariantTimeoutSeconds = 300 if dictVariant["sId"] == "baseline" else 45
+        iVariantTimeoutSeconds = 500 if dictVariant["sId"] == "baseline" else 45
         dictCapture = _fdictCaptureTool(saCommand, pathRun, time.monotonic() + min(iVariantTimeoutSeconds, fRemaining))
         sOutput = dictCapture.pop("sStdout") + dictCapture.pop("sStderr")
         bComplete = (not dictCapture["sStop"] and dictCapture["iExitCode"] == 0

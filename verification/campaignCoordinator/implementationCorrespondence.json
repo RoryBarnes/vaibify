@@ -55,24 +55,32 @@
       "sSha256": "02c0306d58e6e3e3c1ba7fbec4ab9a03ff3f9ae989082f19b0549d0055829b1a"
     },
     "w2Harness.py": {
-      "iBytes": 72186,
+      "iBytes": 72190,
       "sRepositoryPath": "tools/w2FunctionalHarness.py",
-      "sSha256": "dd71beca9f2635483bf793423863792eb9e8438ba0d02edf445ec2cd3c643d9a"
+      "sSha256": "80545ab269ff47d0bb37134bfc4ef21b2a7e61799289ee39aa2360309b0fe39d"
     }
   },
   "dictExecutionContract": {
-    "iBaselineMaximumSeconds": 300,
+    "iBaselineMaximumSeconds": 500,
     "iEachNegativeMaximumSeconds": 45,
     "iHeapMiB": 256,
     "iMaximumDepth": 1000,
-    "iNominalFiveVariantSeconds": 480,
     "iRemainingReserveSeconds": 20,
+    "iSumOfIndividualVariantCeilingsSeconds": 680,
     "iTlcWorkers": 1,
     "iWholeOperationSeconds": 600,
     "sCompletion": "Only actual baseline zero plus exhaustion banner and state counts supports finite completion. Four fixed negatives require actual12 plus named invariant traces. Timeout, setup error, missing raw or unexplored bound remains INDETERMINATE; no speedup/completion is inferred from the quotient.",
     "sLocalGcEvidenceLimit": "The predecessor local TLC run parsed and explored but reached its 300-second baseline deadline without exhaustion; its retained warning recommends this flag. This source successor has not run and any speedup remains unmeasured. Remote CI records its own JVM configuration; no local same-flag or performance claim transfers to CI.",
     "sLocalJvmGarbageCollector": "Both the local five-variant JVM command and the same-configuration proof-tool canary base explicitly select -XX:+UseParallelGC. All existing heap, processor, worker, model, property and deadline bounds are retained.",
-    "sMode": "DFID_FINITE_SAFETY_ONLY"
+    "sMode": "DFID_FINITE_SAFETY_ONLY",
+    "sTimeAllocation": "Execute the four fixed negative variants in expectedTraces order, then the baseline; listVariants records this actual execution order. The sum of individual ceilings is680 seconds, not a whole-operation allowance. Every tool capture remains clipped by the current trusted Native deadline minus the existing20-second reserve, within the unchanged600-second operation. A slower prerequisite or clipped/missing variant remains INDETERMINATE; all five must actually satisfy their original complete-baseline or named-counterexample checks. No fit, exhaustion, speedup or timeout-as-pass is promised.",
+    "saProofExecutionOrder": [
+      "lease-exclusion-removed",
+      "durable-intent-guard-removed",
+      "indeterminate-replay-guard-removed",
+      "exact-phase-exit-guard-removed",
+      "baseline"
+    ]
   },
   "dictExecutionStatus": {
     "sCurrentTests": "These exact repaired sources are authored and unrun. The added owned writer vector checks that committed request-list metadata cannot authorize a distinct unselected request. Prior positive and negative assertions remain; source review is not runtime evidence or a mutation kill.",
