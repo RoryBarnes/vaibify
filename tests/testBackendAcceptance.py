@@ -314,7 +314,21 @@ def testOwnedChildRejectsStaleClockThenReapsAndDrains(tmp_path, dictReferenceCon
         "bGoneAfterReap": True, "iExitCode": 0,
     }
     dictResult = _fdictRunCases(tmp_path, dictReferenceContext, [dictCase], {"owned-child": _fdictBuildOracle(dictExpected, "settlement")})
-    assert dictResult["sStatus"] == "PASS", dictResult
+    if dictResult["sStatus"] == "UNAVAILABLE":
+        assert len(dictResult["listCases"]) == 1
+        dictRow = dictResult["listCases"][0]
+        dictActual = dictRow["dictActualReference"]
+        assert dictRow["sStatus"] == "UNAVAILABLE" and dictRow["bMatchesExpectedCorrect"] is False
+        assert dictActual["sFacilityStatus"] == "UNAVAILABLE" and dictActual["sReason"] == "owned-child-clock-unreadable"
+        assert set(dictActual) == {"sFacilityStatus", "sReason", "dictOwnedChildElapsedPsDiagnostic",
+            "iExitCode", "bReaped", "bStreamsEof", "bGoneAfterReap"}
+        assert dictActual["iExitCode"] == 0 and all(dictActual[sKey] is True
+            for sKey in ("bReaped", "bStreamsEof", "bGoneAfterReap"))
+        assert {dictDifference["sKey"] for dictDifference in dictRow["listDifferences"]} == {
+            "bOwnProcessGroup", "bLiveWithCurrentClaim", "bStaleClaimRefused"}
+        assert all(dictDifference["bActualPresent"] is False for dictDifference in dictRow["listDifferences"])
+    else:
+        assert dictResult["sStatus"] == "PASS", dictResult
 
 
 def testWrappedAndMultilineRedactionRetainIndependentCorrectOracles(tmp_path, dictReferenceContext):

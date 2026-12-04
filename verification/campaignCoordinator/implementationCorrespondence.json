@@ -25,9 +25,9 @@
       "sSha256": "22303a5903a7c27bfcf55493f8a4248e03d2cf0596d5fb6b371549bb1f740e59"
     },
     "Coordinator.tla": {
-      "iBytes": 29606,
+      "iBytes": 29612,
       "sRepositoryPath": "verification/campaignCoordinator/Coordinator.tla",
-      "sSha256": "09dd8d5ca83b15d94f8fca31c443913946d0775a921c3a9e6453e8580ea957f8"
+      "sSha256": "0e442ea85835a6dd5fb8e6c49d73c1ce3cdd673e6113283d146fd366c8f9c7e8"
     },
     "campaignCoordinator.py": {
       "iBytes": 43692,
@@ -35,9 +35,9 @@
       "sSha256": "256e1ea99bf30257127987559212f3ec4423366f98dea309342f3a6af018bc74"
     },
     "campaignCoordinatorBridge.py": {
-      "iBytes": 94684,
+      "iBytes": 94931,
       "sRepositoryPath": "tools/campaignCoordinatorBridge.py",
-      "sSha256": "7703060b0312123206eda8582948fa921377c9a64fc1126eb6aaede56d4c8c61"
+      "sSha256": "3187aeae07b1cbce449e19f86150235bd40a57dfafccabe2ca1aabf44e7b5fae"
     },
     "campaignJournalWriter.py": {
       "iBytes": 14354,
@@ -50,9 +50,9 @@
       "sSha256": "ccee0536100f10a1cce0a0d61d632d9ef87746cae35d16ccb856bf5be6b7419f"
     },
     "testCampaignCoordinator.py": {
-      "iBytes": 165336,
+      "iBytes": 169848,
       "sRepositoryPath": "tests/testCampaignCoordinator.py",
-      "sSha256": "c7fe7e84e5057f7d259c9654301d0bb268fcae9a81f3ef77e8a890622c969b8a"
+      "sSha256": "2cbb6a6cfb4fd55cfa587d3960a2596fa5ad2fa0119d73aa667e8a09f65fc4b7"
     },
     "w2Harness.py": {
       "iBytes": 72142,
@@ -73,9 +73,9 @@
     "sMode": "DFID_FINITE_SAFETY_ONLY"
   },
   "dictExecutionStatus": {
-    "sCurrentTests": "The exact successor test source is authored and unrun. Its entire prior test source remains an unchanged prefix; the two new owned vectors are not runtime evidence or mutation kills.",
+    "sCurrentTests": "These exact repaired sources are authored and unrun. The added owned writer vector checks that committed request-list metadata cannot authorize a distinct unselected request. Prior positive and negative assertions remain; source review is not runtime evidence or a mutation kill.",
     "sExactSubject": "The listed repository-relative content identities identify this source snapshot. A later public assembly must refresh any identity it changes and retain its own exact-source and CI evidence.",
-    "sPriorSubject": "The prior subject was refused before task publication by the unchanged constructor budget check. No candidate run, request, acknowledgement or test result follows from that refused attempt.",
+    "sPriorSubject": "The predecessor source and its observed failures are retained separately. Its observations are not assigned to this repaired snapshot; current tests and formal completion must actually run.",
     "sProposedCiRoute": "A separate additive model/test/standing-registry CI route is proposed and unexecuted. No future workflow pin, public commit, provider result, model completion or mutation confirmation is asserted by this correspondence."
   },
   "dictFiniteModel": {

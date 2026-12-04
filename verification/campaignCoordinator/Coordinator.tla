@@ -355,7 +355,7 @@ PublishRequest ==
                   dictCurrentSubject |-> CurrentSubject,
                   iGeneration |-> dictState.dictLeaseGeneration[dictState.sLockWorker]],
                !.dictProposal = InvalidateProposals(dictState.dictProposal),
-         !.bValidationCurrent = FALSE, !.bValidationFromFreshProposal = FALSE,
+               !.bValidationCurrent = FALSE, !.bValidationFromFreshProposal = FALSE,
                !.sLockStage = "published"]
     ) ELSE FALSE
 

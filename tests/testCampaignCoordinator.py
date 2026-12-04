@@ -2641,3 +2641,61 @@ def testOwnedGuideSelectionCommitsNewRoundBeforeFreshReviewAndContextBinding(tmp
         campaignCoordinatorBridge.fdictReadControllerState(dictController, dictAdapters)
     assert Path(dictController["sJournalPath"]).read_bytes() == baJournal
     assert not (Path(dictController["sEffectRoot"]) / "counter.txt").exists()
+
+
+
+def testCommittedAdmissionListCannotAuthorizeAnUnselectedActualRequest(tmp_path):
+    """Current pinned catalog selection owns admission authority, never replay metadata."""
+    dictController, dictCatalog, dictAdapters, dictMembership = _ftBuildOwnedProvenanceFixture(tmp_path)
+    dictState = campaignCoordinatorBridge.fdictReadControllerState(dictController, dictAdapters)
+    dictStrategy = _fdictCreateMemberBarrierFixture(dictController, tmp_path,
+        dictCatalog["dictMembershipPin"], dictMembership, dictState["dictSubject"],
+        "catalog-strategy-entry", "strategy-accepted")
+    dictGuide = _fdictCreateMemberBarrierFixture(dictController, tmp_path,
+        dictCatalog["dictMembershipPin"], dictMembership, dictState["dictSubject"],
+        "catalog-guide-exit", "guide-accepted", False)
+    _fnSetOwnedCurrentRecords(dictController, dictCatalog, [dictStrategy, dictGuide])
+    assert _fdictCommitOwnedControl(dictController, dictAdapters, "advance-phase",
+        sNextPhase="admission-controls")["sDecision"] == "ALLOW"
+    dictState = campaignCoordinatorBridge.fdictReadControllerState(dictController, dictAdapters)
+    dictBinding = _fdictPrepareOwnedBinding(dictController, dictCatalog, dictState,
+        "native-context", "catalog-context")
+    assert _fdictCommitOwnedControl(dictController, dictAdapters, "bind-execution-context",
+        dictBinding=dictBinding)["sDecision"] == "ALLOW"
+    _fnInstallOwnedBindingCatalog(dictController, dictCatalog, dictBinding)
+    dictState = campaignCoordinatorBridge.fdictReadControllerState(dictController, dictAdapters)
+    dictGuideEntry = _fdictAdoptOwnedDocumentEntry(tmp_path, dictGuide,
+        dictState["dictSubject"], "catalog-bound-guide-entry")
+    _fnSetOwnedCurrentRecords(dictController, dictCatalog, [dictGuideEntry])
+    dictRequests = {}
+    for sName in ("selected", "unselected"):
+        dictPayload = {"sKind": "task", "sIdentity": "native-catalog-" + sName,
+            "sWorkerId": "worker-gamma", "sTaskClass": "admission", "iLeaseGeneration": dictState["iLeaseGeneration"] + 1,
+            "dictPayload": {"sFixtureAction": "increment-counter"}}
+        dictPin = _fdictWriteProvenanceFixture(Path(dictController["sRequestRoot"]) / ("catalog-" + sName + ".json"), dictPayload)
+        dictRequest = {sKey: jsonValue for sKey, jsonValue in dictPayload.items() if sKey != "dictPayload"}
+        dictRequest.update(sEffectId="catalog-" + sName, sRequestSha256=dictPin["sSha256"])
+        dictRequests[sName] = {"dictPin": dictPin, "dictRequest": dictRequest}
+    dictCatalog["saAdmissionRequestPins"] = [dictRequests["selected"]["dictPin"]]
+    _fdictWriteProvenanceFixture(Path(dictController["sEvidencePath"]), dictCatalog)
+    dictState = campaignCoordinatorBridge.fdictReadControllerState(dictController, dictAdapters)
+    dictProposal = {"sAction": "acquire-lease", "dictSubject": deepcopy(dictState["dictSubject"]),
+        "iExpectedRevision": dictState["iRevision"], "sExpectedSnapshotSha256": dictState["sSnapshotSha256"],
+        "dictRequest": dictRequests["selected"]["dictRequest"], "iExpiresAt": int(time.time()) + 120}
+    dictDecision = fdictCheckDecision(dictState, dictProposal)
+    assert dictDecision["sDecision"] == "ALLOW"
+    dictPoisoned = deepcopy(dictDecision["dictNextState"])
+    dictPoisoned["saAdmissionRequestSha256"] = [dictRequests["unselected"]["dictPin"]["sSha256"]]
+    with campaignJournalWriter.contextLockJournal(dictController["sJournalPath"]) as (fileJournal, dictSnapshot):
+        campaignJournalWriter.fdictAppendLockedEvent(fileJournal, dictSnapshot, {
+            "sActorId": "chair", "sEventKind": "coordinator-transition", "dictData": {
+                "dictProposal": dictProposal, "dictNextState": dictPoisoned,
+                "sDecision": "ALLOW", "sReason": "OWNED_METADATA_POISON_NEGATIVE"}})
+    dictReloaded = campaignCoordinatorBridge.fdictReadControllerState(dictController, dictAdapters)
+    assert dictReloaded["saAdmissionRequestSha256"] == [dictRequests["selected"]["dictPin"]["sSha256"]]
+    baJournal = Path(dictController["sJournalPath"]).read_bytes()
+    dictRefused = _fdictOwnedRequestAction(dictController, dictAdapters,
+        dictRequests["unselected"]["dictRequest"], "persist-intent")
+    assert (dictRefused["sDecision"], dictRefused["sReason"]) == ("REFUSE", "CONTROL_PAYLOAD_NOT_ACCEPTED")
+    assert Path(dictController["sJournalPath"]).read_bytes() == baJournal
+    assert not (Path(dictController["sEffectRoot"]) / "counter.txt").exists()

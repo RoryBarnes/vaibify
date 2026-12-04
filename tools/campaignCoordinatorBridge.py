@@ -969,7 +969,7 @@ def _fnRequireCommittedSubjectLineage(dictController, dictPrevious, dictData, ba
         campaignCoordinator._fdictMakeDecision("ALLOW", "REPLAY"))["dictNextState"]
     if sAction == "publish" and dictNext["dictEffects"][dictProposal["dictRequest"]["sEffectId"]]["sStage"] == "INDETERMINATE":
         dictExpected["dictEffects"][dictProposal["dictRequest"]["sEffectId"]]["sStage"] = "INDETERMINATE"
-    setObservedFields = {"iRevision", "sSnapshotSha256", "iNow", "listBarrierFacts", "dictBarrierSubjects", "dictEvidence", "dictActivationPermit"}
+    setObservedFields = {"iRevision", "sSnapshotSha256", "iNow", "listBarrierFacts", "dictBarrierSubjects", "dictEvidence", "dictActivationPermit", "saAdmissionRequestSha256"}
     _fnRequire(all(dictNext[sKey] == dictExpected[sKey] for sKey in dictNext if sKey not in setObservedFields),
                "committed state contains changes not derived from its exact durable proposal")
 
@@ -981,6 +981,7 @@ def _fdictReconstructState(dictController, dictSnapshot, dictAdapters=None):
                and os.getuid() == os.geteuid() == dictState["iChairUid"]
                and (dictController["sMode"] != "campaign" or dictState["iChairUid"] == 501),
                "initial schema3 state or actual disjoint chair identity is invalid")
+    dictState["saAdmissionRequestSha256"] = []
     for dictEvent in dictSnapshot["listEvents"]:
         sKind = dictEvent.get("sEventKind")
         if sKind == "coordinator-transition":
@@ -989,6 +990,7 @@ def _fdictReconstructState(dictController, dictSnapshot, dictAdapters=None):
                        and dictData["sDecision"] == "ALLOW", "invalid committed coordinator transition")
             _fnRequireCommittedSubjectLineage(dictController, dictState, dictData, baInitial, dictAdapters)
             dictState = deepcopy(dictData["dictNextState"])
+            dictState["saAdmissionRequestSha256"] = []
         elif sKind == "coordinator-dispatch-intent":
             dictData = dictEvent["dictData"]
             _fnRequire(set(dictData) == {"dictProposal", "dictProposedNextState"}
@@ -1012,7 +1014,10 @@ def _fdictReconstructState(dictController, dictSnapshot, dictAdapters=None):
     else:
         dictState["listBarrierFacts"], listHistoricalFacts = _ftLoadCampaignBarriers(
             dictController, dictCatalog, dictState, baInitial, dictAdapters)
-    listVerifiedFacts = dictState["listBarrierFacts"] + listHistoricalFacts
+    listVerifiedFacts = []
+    for dictFact in dictState["listBarrierFacts"] + listHistoricalFacts:
+        if dictFact not in listVerifiedFacts:
+            listVerifiedFacts.append(dictFact)
     _fnRequire(all(dictEdge["dictExitBarrierFact"] in listVerifiedFacts
         for dictEdge in dictState["listSubjectTransitions"] if dictEdge["sTransitionKind"] == "phase-advance"),
         "committed phase exit has no immutable genuine authority provenance")
