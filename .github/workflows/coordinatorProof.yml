@@ -34,7 +34,7 @@ jobs:
         with:
           distribution: temurin
           java-package: jre
-          java-version: '21.0.13.1+2'
+          java-version: '21.0.13+100000002.0.LTS'
           architecture: x64
           check-latest: false
       - name: Install existing development dependencies
