@@ -99,6 +99,7 @@ from vaibify.config.processLiveness import (
     fbIsProcessAliveSince,
     fbIsUsablePid,
     fbStartClockIsConsistentWithClaim,
+    fdatetimeParseClaimIso,
     fdatetimeReadProcessStartClock,
     fsNowClaimIso,
     ftEnumerateSessionMembers,
@@ -871,12 +872,10 @@ def flistDescribeHostExecHolders(sContainerName):
     view that offers to terminate what it names. Read-only; nothing is
     settled, persisted, or signalled here.
 
-    ``bHolderProven`` uses the record's own recycle-proof prover, so a
-    caller signalling on it agrees with the busy oracle by construction
-    rather than by a second, drifting judgement. It is the caller's job
-    to refuse to signal when the flag is False — a PID that vanished
-    may have been handed to an unrelated process, and its process group
-    with it.
+    ``bHolderProven`` requires a readable start clock and a valid claim.
+    An unreadable identity can keep the busy oracle conservatively live,
+    but cannot authorize signalling. A PID that vanished may have been
+    handed to an unrelated process, and its process group with it.
 
     Unlike the fail-safe predicate, an unreadable journal RAISES here.
     A veto can honestly answer "assume busy" without knowing anything;
@@ -907,12 +906,14 @@ def _fdictDescribeHostExecHolder(sOperationId, dictRecord):
     """Return one host-exec record's identity plus its proven flag."""
     iHolderPid = dictRecord.get("iHolderPid")
     iHolderProcessGroup = dictRecord.get("iHolderProcessGroup")
+    sInFlightIso = dictRecord.get("sInFlightIso")
+    datetimeStart = fdatetimeReadProcessStartClock(iHolderPid)
     bHolderProven = (
         fbIsUsablePid(iHolderPid)
         and fbIsUsablePid(iHolderProcessGroup)
-        and fbIsProcessAliveSince(
-            iHolderPid, dictRecord.get("sInFlightIso"),
-        )
+        and datetimeStart is not None
+        and fdatetimeParseClaimIso(sInFlightIso) is not None
+        and fbStartClockIsConsistentWithClaim(datetimeStart, sInFlightIso)
     )
     return {
         "sOperationId": sOperationId,

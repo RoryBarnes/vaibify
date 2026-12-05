@@ -1,0 +1,790 @@
+{
+  "dictBaseline": {
+    "iActualExitStatus": null,
+    "iActualStates": null,
+    "sActualOutcome": "UNRUN_NEW_MODEL_AND_CONFIGURATION",
+    "sConfiguration": "Coordinator.cfg",
+    "sExpectedOutcome": "Complete exploration with no invariant violation; actual outcome unknown.",
+    "saRequiredInvariants": [
+      "TypeOK",
+      "LeaseExclusive",
+      "IntentBeforeEffect",
+      "NoBlindReplay",
+      "ExactPhaseBarrier",
+      "PhaseLineageSound",
+      "HasEntryAuthority"
+    ]
+  },
+  "dictMutationProtocol": {
+    "sCounterexampleRule": "Retain full raw stdout/stderr, actual exit code, model/config/tool/runtime pins, state counts and complete trace. Compare semantic first-forbidden transition; search order need not produce the manually authored witness.",
+    "sExecutionAuthority": "Deferred to fresh admitted Native execution; this DATA grants no execution permission.",
+    "sImplementationRule": "Separate actual Python guard mutants and real owned-boundary observations must fail too. The abstract counterexample does not establish an implementation kill.",
+    "sInconclusiveRule": "Syntax/semantic/configuration error, missing Java/TLC, timeout, heap exhaustion, incomplete state exploration or unparsed output is INDETERMINATE and is not KILLED.",
+    "sRule": "For each variant, materialize fresh owned copies of the same model/config bytes and replace exactly one exact sOld occurrence with sNew. Do not alter bounds, invariants, other guards, fairness or the baseline source.",
+    "sTargetState": "One named target invariant violation with an explicit forbidden protocol transition, not a Java launch/configuration/resource error."
+  },
+  "dictPriorTraceContentIdentity": {
+    "iBytes": 23724,
+    "sSha256": "bd4a0aef0bb223aca4bd3e0b6d7135898d089a787a3d1ca10ef77cb49a05f827"
+  },
+  "iSchemaVersion": 1,
+  "listBrokenVariants": [
+    {
+      "bExactlyOnePredicateReplaced": true,
+      "dictForbiddenObservation": {
+        "iActiveLeaseHolders": 2,
+        "iClock": 0
+      },
+      "dictImplementationMutation": {
+        "iExpectedReplacementCount": 1,
+        "sFunction": "_fdictCheckLease",
+        "sNew": "        if False:",
+        "sOld": "        if dictLease is not None and dictLease[\"iExpiresAt\"] > dictState[\"iNow\"]:",
+        "sOwnedBoundaryStatus": "PENDING_ACTUAL_BRIDGE_TEST_AND_BEHAVIORAL_KILL",
+        "sPath": "tools/campaignCoordinator.py",
+        "sRequiredOwnedBoundaryTestId": null,
+        "sSourceSha256": "256e1ea99bf30257127987559212f3ec4423366f98dea309342f3a6af018bc74",
+        "sState": "SOURCE_AUTHORED_EXACT_MUTATION_NOT_EXECUTED_NOT_KILL_CONFIRMED",
+        "saAuthoredCoreTestIds": [
+          "testLeaseExclusionAndUnsettledEffectBlockNextGeneration"
+        ]
+      },
+      "iActualExitStatus": null,
+      "iExpectedReplacementCount": 1,
+      "listWitness": [
+        {
+          "dictArguments": {
+            "sKind": "exact"
+          },
+          "sAction": "ReceiveTechnicalFact"
+        },
+        {
+          "sAction": "AdvancePhase"
+        },
+        {
+          "dictArguments": {
+            "sKind": "exact",
+            "sMember": "chairMember"
+          },
+          "sAction": "ReceiveBarrierFact"
+        },
+        {
+          "dictArguments": {
+            "sKind": "exact",
+            "sMember": "reviewerMember"
+          },
+          "sAction": "ReceiveBarrierFact"
+        },
+        {
+          "sAction": "AdvancePhase"
+        },
+        {
+          "dictArguments": {
+            "sKind": "exact"
+          },
+          "sAction": "ReceiveTechnicalFact"
+        },
+        {
+          "sAction": "AdvancePhase"
+        },
+        {
+          "dictArguments": {
+            "sKind": "exact"
+          },
+          "sAction": "ReceiveTechnicalFact"
+        },
+        {
+          "sAction": "AdvancePhase"
+        },
+        {
+          "dictArguments": {
+            "sWorker": "workerAlpha"
+          },
+          "sAction": "AcquireLease"
+        },
+        {
+          "dictArguments": {
+            "sWorker": "workerBeta"
+          },
+          "sAction": "AcquireLease"
+        }
+      ],
+      "sAction": "AcquireLease",
+      "sActualCounterexampleSha256": null,
+      "sActualResult": "PENDING",
+      "sFirstForbiddenTransition": "AcquireLease(workerBeta) at clock 0 while workerAlpha generation 1 remains unexpired; generation 2 is simultaneously active.",
+      "sId": "lease-exclusion-removed",
+      "sImplementationMutation": "Pending exact acquire-lease exclusion branch from actual coordinator source.",
+      "sIndependentOracle": "A shared owned fixture admits at most one live holder; worker IDs and generation IDs are distinct.",
+      "sInvariant": "LeaseExclusive",
+      "sMutationState": "DECLARED_DATA_NOT_MATERIALIZED_OR_EXECUTED",
+      "sNew": "    /\\ TRUE",
+      "sOld": "    /\\ ~\\E sOther \\in Workers : ActiveLease(sOther)",
+      "sSourcePath": "verification/campaignCoordinator/Coordinator.tla",
+      "sWitnessStatus": "MANUALLY_AUTHORED_EXPECTATION_NOT_TLC_OUTPUT"
+    },
+    {
+      "bExactlyOnePredicateReplaced": true,
+      "dictForbiddenObservation": {
+        "bIntentWasDurable": false,
+        "iPublicationCount": 1,
+        "sTask": "effectAlpha"
+      },
+      "dictImplementationMutation": {
+        "iExpectedReplacementCount": 1,
+        "sFunction": "_fdictCheckEffect",
+        "sNew": "    if dictStored is None:\n        return _fdictMakeDecision(\"ALLOW\", \"PUBLISH_WITHOUT_INTENT\", sEffectId, \"publish\")",
+        "sOld": "    if dictStored is None:\n        return _fdictMakeDecision(\"REFUSE\", \"INTENT_MISSING\", sEffectId)",
+        "sOwnedBoundaryStatus": "PENDING_ACTUAL_BRIDGE_TEST_AND_BEHAVIORAL_KILL",
+        "sPath": "tools/campaignCoordinator.py",
+        "sRequiredOwnedBoundaryTestId": null,
+        "sSourceSha256": "256e1ea99bf30257127987559212f3ec4423366f98dea309342f3a6af018bc74",
+        "sState": "SOURCE_AUTHORED_EXACT_MUTATION_NOT_EXECUTED_NOT_KILL_CONFIRMED",
+        "saAuthoredCoreTestIds": [
+          "testPublicationRequiresDurableIntentAndPositiveAbsence"
+        ]
+      },
+      "iActualExitStatus": null,
+      "iExpectedReplacementCount": 1,
+      "listWitness": [
+        {
+          "dictArguments": {
+            "sKind": "exact"
+          },
+          "sAction": "ReceiveTechnicalFact"
+        },
+        {
+          "sAction": "AdvancePhase"
+        },
+        {
+          "dictArguments": {
+            "sKind": "exact",
+            "sMember": "chairMember"
+          },
+          "sAction": "ReceiveBarrierFact"
+        },
+        {
+          "dictArguments": {
+            "sKind": "exact",
+            "sMember": "reviewerMember"
+          },
+          "sAction": "ReceiveBarrierFact"
+        },
+        {
+          "sAction": "AdvancePhase"
+        },
+        {
+          "dictArguments": {
+            "sKind": "exact"
+          },
+          "sAction": "ReceiveTechnicalFact"
+        },
+        {
+          "sAction": "AdvancePhase"
+        },
+        {
+          "dictArguments": {
+            "sKind": "exact"
+          },
+          "sAction": "ReceiveTechnicalFact"
+        },
+        {
+          "sAction": "AdvancePhase"
+        },
+        {
+          "dictArguments": {
+            "sWorker": "workerAlpha"
+          },
+          "sAction": "AcquireLease"
+        },
+        {
+          "dictArguments": {
+            "sTask": "effectAlpha",
+            "sWorker": "workerAlpha"
+          },
+          "sAction": "PrepareProposal"
+        },
+        {
+          "dictArguments": {
+            "sWorker": "workerAlpha"
+          },
+          "sAction": "AcquireSerialization"
+        },
+        {
+          "sAction": "ValidateDecision"
+        },
+        {
+          "dictArguments": {
+            "sTask": "effectAlpha"
+          },
+          "sAction": "ReadExternalEvidence"
+        },
+        {
+          "sAction": "PublishRequest"
+        }
+      ],
+      "sAction": "PublishRequest",
+      "sActualCounterexampleSha256": null,
+      "sActualResult": "PENDING",
+      "sFirstForbiddenTransition": "PublishRequest publishes effectAlpha directly from the checked stage before WriteIntent or successful intent fsync.",
+      "sId": "durable-intent-guard-removed",
+      "sImplementationMutation": "Pending exact durable-intent-before-adapter guard/order mutation in actual bridge/writer source.",
+      "sIndependentOracle": "An independent owned counter may not change before independently reopened exact durable intent exists.",
+      "sInvariant": "IntentBeforeEffect",
+      "sMutationState": "DECLARED_DATA_NOT_MATERIALIZED_OR_EXECUTED",
+      "sNew": "       IN /\\ TRUE",
+      "sOld": "       IN /\\ dictState.dictIntent[sTask] # NoValue",
+      "sSourcePath": "verification/campaignCoordinator/Coordinator.tla",
+      "sWitnessStatus": "MANUALLY_AUTHORED_EXPECTATION_NOT_TLC_OUTPUT"
+    },
+    {
+      "bExactlyOnePredicateReplaced": true,
+      "dictForbiddenObservation": {
+        "bAcknowledgement": false,
+        "iExternalEffectCountBeforeForbiddenTransition": 1,
+        "iPublicationCount": 2,
+        "sTask": "effectAlpha"
+      },
+      "dictImplementationMutation": {
+        "iExpectedReplacementCount": 1,
+        "sFunction": "_fdictCheckEffect",
+        "sNew": "        if False:",
+        "sOld": "        if not (dictStored[\"sStage\"] == \"INTENT\" and sOutcome == \"absent\"):",
+        "sOwnedBoundaryStatus": "PENDING_ACTUAL_BRIDGE_TEST_AND_BEHAVIORAL_KILL",
+        "sPath": "tools/campaignCoordinator.py",
+        "sRequiredOwnedBoundaryTestId": null,
+        "sSourceSha256": "256e1ea99bf30257127987559212f3ec4423366f98dea309342f3a6af018bc74",
+        "sState": "SOURCE_AUTHORED_EXACT_MUTATION_NOT_EXECUTED_NOT_KILL_CONFIRMED",
+        "saAuthoredCoreTestIds": [
+          "testPublishedOrUncertainRequestNeverAuthorizesReplay"
+        ]
+      },
+      "iActualExitStatus": null,
+      "iExpectedReplacementCount": 1,
+      "listPossibleForbiddenContinuation": [
+        {
+          "dictArguments": {
+            "sTask": "effectAlpha"
+          },
+          "sAction": "ExternalEffect"
+        }
+      ],
+      "listWitness": [
+        {
+          "dictArguments": {
+            "sKind": "exact"
+          },
+          "sAction": "ReceiveTechnicalFact"
+        },
+        {
+          "sAction": "AdvancePhase"
+        },
+        {
+          "dictArguments": {
+            "sKind": "exact",
+            "sMember": "chairMember"
+          },
+          "sAction": "ReceiveBarrierFact"
+        },
+        {
+          "dictArguments": {
+            "sKind": "exact",
+            "sMember": "reviewerMember"
+          },
+          "sAction": "ReceiveBarrierFact"
+        },
+        {
+          "sAction": "AdvancePhase"
+        },
+        {
+          "dictArguments": {
+            "sKind": "exact"
+          },
+          "sAction": "ReceiveTechnicalFact"
+        },
+        {
+          "sAction": "AdvancePhase"
+        },
+        {
+          "dictArguments": {
+            "sKind": "exact"
+          },
+          "sAction": "ReceiveTechnicalFact"
+        },
+        {
+          "sAction": "AdvancePhase"
+        },
+        {
+          "dictArguments": {
+            "sWorker": "workerAlpha"
+          },
+          "sAction": "AcquireLease"
+        },
+        {
+          "dictArguments": {
+            "sTask": "effectAlpha",
+            "sWorker": "workerAlpha"
+          },
+          "sAction": "PrepareProposal"
+        },
+        {
+          "dictArguments": {
+            "sWorker": "workerAlpha"
+          },
+          "sAction": "AcquireSerialization"
+        },
+        {
+          "sAction": "ValidateDecision"
+        },
+        {
+          "sAction": "WriteIntent"
+        },
+        {
+          "sAction": "PersistIntent"
+        },
+        {
+          "dictArguments": {
+            "sTask": "effectAlpha"
+          },
+          "sAction": "ReadExternalEvidence"
+        },
+        {
+          "sAction": "PublishRequest"
+        },
+        {
+          "sAction": "SyncPublication"
+        },
+        {
+          "sAction": "ReleaseSerialization"
+        },
+        {
+          "dictArguments": {
+            "sTask": "effectAlpha"
+          },
+          "sAction": "ExternalEffect"
+        },
+        {
+          "sAction": "Crash"
+        },
+        {
+          "sAction": "Restart"
+        },
+        {
+          "dictArguments": {
+            "sTask": "effectAlpha",
+            "sWorker": "workerAlpha"
+          },
+          "sAction": "PrepareProposal"
+        },
+        {
+          "dictArguments": {
+            "sWorker": "workerAlpha"
+          },
+          "sAction": "AcquireSerialization"
+        },
+        {
+          "sAction": "ValidateDecision"
+        },
+        {
+          "sAction": "WriteIntent"
+        },
+        {
+          "sAction": "PersistIntent"
+        },
+        {
+          "dictArguments": {
+            "sTask": "effectAlpha"
+          },
+          "sAction": "ReadExternalEvidence"
+        },
+        {
+          "sAction": "PublishRequest"
+        }
+      ],
+      "sAction": "PublishRequest",
+      "sActualCounterexampleSha256": null,
+      "sActualResult": "PENDING",
+      "sFirstForbiddenTransition": "Second PublishRequest for the same immutable effectAlpha after observed external commit and coordinator crash, with no receipt/ACK; publication count becomes 2.",
+      "sId": "indeterminate-replay-guard-removed",
+      "sImplementationMutation": "Pending exact single publish predicate (stage INTENT AND independently absent effect) removal; earlier bridge guards must not mask the owned-effect observation.",
+      "sIndependentOracle": "The independently reopened fsync-backed counter must remain 1 across missing ACK/restart. Mutated publication may cause a second append; a constant mock gate or pre-effect exception is not a kill.",
+      "sInvariant": "NoBlindReplay",
+      "sMutationState": "DECLARED_DATA_NOT_MATERIALIZED_OR_EXECUTED",
+      "sNew": "          /\\ TRUE",
+      "sOld": "          /\\ (~dictState.dictPublished[sTask] /\\ dictState.dictEvidence[sTask] = \"absent\")",
+      "sSourcePath": "verification/campaignCoordinator/Coordinator.tla",
+      "sWitnessStatus": "MANUALLY_AUTHORED_EXPECTATION_NOT_TLC_OUTPUT"
+    },
+    {
+      "bExactlyOnePredicateReplaced": true,
+      "dictForbiddenObservation": {
+        "bExactAcceptedFactsForBothMembers": false,
+        "sNextPhase": "admission-controls",
+        "sPreviousPhase": "guide-review"
+      },
+      "dictImplementationMutation": {
+        "iExpectedReplacementCount": 1,
+        "sFunction": "_fdictCheckBarrier",
+        "sNew": "    if False and dictFact[\"dictSubject\"] != dictState[\"dictSubject\"]:",
+        "sOld": "    if bExit and dictFact[\"dictSubject\"] != dictState[\"dictSubject\"]:",
+        "sOwnedBoundaryStatus": "PENDING_ACTUAL_BRIDGE_TEST_AND_BEHAVIORAL_KILL",
+        "sPath": "tools/campaignCoordinator.py",
+        "sRequiredOwnedBoundaryTestId": "testOwnedBridgeRejectsStaleAcceptedExitBeforeJournalOrEffect",
+        "sSourceSha256": "256e1ea99bf30257127987559212f3ec4423366f98dea309342f3a6af018bc74",
+        "sState": "SOURCE_AUTHORED_EXACT_MUTATION_NOT_EXECUTED_NOT_KILL_CONFIRMED",
+        "saAuthoredCoreTestIds": [
+          "testOwnedBridgeRejectsStaleAcceptedExitBeforeJournalOrEffect"
+        ]
+      },
+      "iActualExitStatus": null,
+      "iExpectedReplacementCount": 1,
+      "listWitness": [
+        {
+          "dictArguments": {
+            "sKind": "exact"
+          },
+          "sAction": "ReceiveTechnicalFact"
+        },
+        {
+          "sAction": "AdvancePhase"
+        },
+        {
+          "dictArguments": {
+            "sKind": "wrong-subject",
+            "sMember": "chairMember"
+          },
+          "sAction": "ReceiveBarrierFact"
+        },
+        {
+          "dictArguments": {
+            "sKind": "wrong-subject",
+            "sMember": "reviewerMember"
+          },
+          "sAction": "ReceiveBarrierFact"
+        },
+        {
+          "sAction": "AdvancePhase"
+        }
+      ],
+      "sAction": "AdvancePhase",
+      "sActualCounterexampleSha256": null,
+      "sActualResult": "PENDING",
+      "sFirstForbiddenTransition": "AdvancePhase exits guide-review to admission-controls with complete accepted facts for both members but a foreign source subject. The independent CompleteAcceptedFacts guard remains intact; missing facts and no-consensus verdicts remain blocked.",
+      "sId": "exact-phase-exit-guard-removed",
+      "sImplementationMutation": "Exact subject-only refusal branch removal. The model likewise removes only the exact-subject conjunct and preserves complete accepted member facts.",
+      "sIndependentOracle": "Accepted reports for another source with the same phase cannot advance the phase or create the separately observed owned marker.",
+      "sInvariant": "ExactPhaseBarrier",
+      "sMutationState": "DECLARED_DATA_NOT_MATERIALIZED_OR_EXECUTED",
+      "sNew": "    /\\ TRUE",
+      "sOld": "    /\\ (dictState.iPhase \\notin ReviewPhases \\/ ExactFactSubjects(dictState.dictBarrierFacts, CurrentSubject))",
+      "sSourcePath": "verification/campaignCoordinator/Coordinator.tla",
+      "sWitnessStatus": "MANUALLY_AUTHORED_EXPECTATION_NOT_TLC_OUTPUT",
+      "saPermittedCounterexampleShapes": [
+        "one or both complete accepted same-phase facts carry a foreign source subject"
+      ]
+    }
+  ],
+  "listPositiveTraceExpectations": [
+    {
+      "listTrace": [
+        {
+          "dictArguments": {
+            "sKind": "exact"
+          },
+          "sAction": "ReceiveTechnicalFact"
+        },
+        {
+          "sAction": "AdvancePhase"
+        },
+        {
+          "dictArguments": {
+            "sKind": "exact",
+            "sMember": "chairMember"
+          },
+          "sAction": "ReceiveBarrierFact"
+        },
+        {
+          "dictArguments": {
+            "sKind": "exact",
+            "sMember": "reviewerMember"
+          },
+          "sAction": "ReceiveBarrierFact"
+        },
+        {
+          "sAction": "AdvancePhase"
+        },
+        {
+          "dictArguments": {
+            "sKind": "exact"
+          },
+          "sAction": "ReceiveTechnicalFact"
+        },
+        {
+          "sAction": "AdvancePhase"
+        },
+        {
+          "dictArguments": {
+            "sKind": "exact"
+          },
+          "sAction": "ReceiveTechnicalFact"
+        },
+        {
+          "sAction": "AdvancePhase"
+        },
+        {
+          "dictArguments": {
+            "sWorker": "workerAlpha"
+          },
+          "sAction": "AcquireLease"
+        },
+        {
+          "dictArguments": {
+            "sTask": "effectAlpha",
+            "sWorker": "workerAlpha"
+          },
+          "sAction": "PrepareProposal"
+        },
+        {
+          "dictArguments": {
+            "sWorker": "workerAlpha"
+          },
+          "sAction": "AcquireSerialization"
+        },
+        {
+          "sAction": "ValidateDecision"
+        },
+        {
+          "sAction": "WriteIntent"
+        },
+        {
+          "sAction": "PersistIntent"
+        },
+        {
+          "dictArguments": {
+            "sTask": "effectAlpha"
+          },
+          "sAction": "ReadExternalEvidence"
+        },
+        {
+          "sAction": "PublishRequest"
+        },
+        {
+          "sAction": "SyncPublication"
+        },
+        {
+          "sAction": "ReleaseSerialization"
+        },
+        {
+          "dictArguments": {
+            "sTask": "effectAlpha"
+          },
+          "sAction": "ExternalEffect"
+        },
+        {
+          "dictArguments": {
+            "sTask": "effectAlpha"
+          },
+          "sAction": "ReadExternalEvidence"
+        },
+        {
+          "dictArguments": {
+            "sTask": "effectAlpha"
+          },
+          "sAction": "RecordReceipt"
+        },
+        {
+          "sAction": "Crash"
+        },
+        {
+          "sAction": "Restart"
+        },
+        {
+          "sAction": "Tick"
+        },
+        {
+          "dictArguments": {
+            "sTask": "effectAlpha"
+          },
+          "sAction": "Acknowledge"
+        },
+        {
+          "dictArguments": {
+            "sTask": "effectAlpha"
+          },
+          "sAction": "Reconcile"
+        }
+      ],
+      "sActualResult": "PENDING",
+      "sExpectedObservation": "At clock 1 the original lease is expired; exact receipt/ACK reconciliation succeeds with publication and external count both 1.",
+      "sId": "lost-ack-reconcile-without-replay"
+    },
+    {
+      "listTrace": [
+        {
+          "dictArguments": {
+            "sKind": "exact"
+          },
+          "sAction": "ReceiveTechnicalFact"
+        },
+        {
+          "sAction": "AdvancePhase"
+        },
+        {
+          "dictArguments": {
+            "sKind": "exact",
+            "sMember": "chairMember"
+          },
+          "sAction": "ReceiveBarrierFact"
+        },
+        {
+          "dictArguments": {
+            "sKind": "exact",
+            "sMember": "reviewerMember"
+          },
+          "sAction": "ReceiveBarrierFact"
+        },
+        {
+          "sAction": "AdvancePhase"
+        },
+        {
+          "dictArguments": {
+            "sKind": "exact"
+          },
+          "sAction": "ReceiveTechnicalFact"
+        },
+        {
+          "sAction": "AdvancePhase"
+        },
+        {
+          "dictArguments": {
+            "sKind": "exact"
+          },
+          "sAction": "ReceiveTechnicalFact"
+        },
+        {
+          "sAction": "AdvancePhase"
+        },
+        {
+          "dictArguments": {
+            "sWorker": "workerAlpha"
+          },
+          "sAction": "AcquireLease"
+        },
+        {
+          "dictArguments": {
+            "sTask": "effectAlpha",
+            "sWorker": "workerAlpha"
+          },
+          "sAction": "PrepareProposal"
+        },
+        {
+          "sAction": "AppendObservation"
+        },
+        {
+          "dictArguments": {
+            "sWorker": "workerAlpha"
+          },
+          "sAction": "AcquireSerialization"
+        },
+        {
+          "sAction": "RefuseOrHoldProposal"
+        }
+      ],
+      "sActualResult": "PENDING",
+      "sExpectedObservation": "ValidateDecision is disabled by expected-revision mismatch; intent/publication/effect counters stay 0.",
+      "sId": "observation-invalidates-outside-decision"
+    },
+    {
+      "listTrace": [
+        {
+          "dictArguments": {
+            "sKind": "exact"
+          },
+          "sAction": "ReceiveTechnicalFact"
+        },
+        {
+          "sAction": "AdvancePhase"
+        },
+        {
+          "dictArguments": {
+            "sKind": "exact",
+            "sMember": "chairMember"
+          },
+          "sAction": "ReceiveBarrierFact"
+        },
+        {
+          "dictArguments": {
+            "sKind": "exact",
+            "sMember": "reviewerMember"
+          },
+          "sAction": "ReceiveBarrierFact"
+        },
+        {
+          "sAction": "AdvancePhase"
+        },
+        {
+          "dictArguments": {
+            "sKind": "exact"
+          },
+          "sAction": "ReceiveTechnicalFact"
+        },
+        {
+          "sAction": "AdvancePhase"
+        },
+        {
+          "dictArguments": {
+            "sKind": "exact"
+          },
+          "sAction": "ReceiveTechnicalFact"
+        },
+        {
+          "sAction": "AdvancePhase"
+        },
+        {
+          "dictArguments": {
+            "sWorker": "workerAlpha"
+          },
+          "sAction": "AcquireLease"
+        },
+        {
+          "dictArguments": {
+            "sTask": "effectAlpha",
+            "sWorker": "workerAlpha"
+          },
+          "sAction": "PrepareProposal"
+        },
+        {
+          "dictArguments": {
+            "sWorker": "workerAlpha"
+          },
+          "sAction": "AcquireSerialization"
+        },
+        {
+          "sAction": "ValidateDecision"
+        },
+        {
+          "sAction": "WriteIntent"
+        },
+        {
+          "sAction": "Crash"
+        },
+        {
+          "sAction": "Restart"
+        }
+      ],
+      "sActualResult": "PENDING",
+      "sExpectedObservation": "No durable intent, publication or external commit exists; a fresh exact decision may continue only after positive absence and live generation.",
+      "sId": "volatile-intent-crash"
+    }
+  ],
+  "sCurrentAuthorityLimit": "Model fixes one selected subject and one nonwrapping eight-phase horizon; document selection, full reviewer provenance, phase8 next-epoch wrap, exact permit signatures, instruction activation and real crash/cancellation/file semantics are separate concrete tests.",
+  "sInitialAuthorityAssumption": "AcceptedStrategyEntry=TRUE is an explicit authenticated prior Strategy ENTRY input for this finite horizon. Source-preparation EXIT is separately observed chair technical completion, never a duplicate current-phase Strategy vote. Actual phase8 acceptance/carry/next-epoch and missing-entry provenance are concrete tests, not assumed model outputs.",
+  "sPriorWitnessLimit": "Witnesses are source-authored expectations, not actual traces. Earlier source outcomes remain immutable; no current baseline or current source mutation kill is inferred.",
+  "sState": "SOURCE_AUTHORED_TYPED_AUTHORITY_MODEL_EXPECTATIONS_NOT_EXECUTED",
+  "saEvidenceStillRequired": [
+    "Actual baseline exploration.",
+    "Four named TLC counterexamples from four separate one-guard variants.",
+    "Final actual implementation correspondence and real owned-boundary Python guard kills.",
+    "Fresh runtime/tool/source provenance and complete raw output within admitted bounds."
+  ]
+}

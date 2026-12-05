@@ -68,6 +68,7 @@ from ..projectContextManager import (
     S_PROJECT_CONTEXT_RELATIVE_PATH,
     fsReadHostImportFile,
 )
+from ...docker.execLane import S_EXEC_LANE_HUB_INTERNAL
 from ...reproducibility.replayGate import (
     S_AI_PROVENANCE_KEY,
     S_DECLARED_MODELS_KEY,
@@ -591,16 +592,21 @@ def _flistGatherSessionSecrets(dictCtx, sContainerId):
 
     The hub session token plus every value in the container's session
     env file (which carries the per-container agent token). A missing
-    env file yields just the hub token — capture must not fail open
-    by skipping redaction entirely.
+    env file yields just the hub token; every other read failure refuses
+    capture rather than omitting exact-value redaction. A host project
+    has no container session file and uses only the hub token.
     """
     listSecrets = [str(dictCtx.get("sSessionToken") or "")]
+    from vaibify.config.registryManager import fbIsHostProject
+    if fbIsHostProject(sContainerId):
+        return [sSecret for sSecret in listSecrets if sSecret]
     from ..actionCatalog import S_SESSION_ENV_PATH
     try:
         baEnv = dictCtx["docker"].fbaFetchFile(
             sContainerId, S_SESSION_ENV_PATH,
+            sLane=S_EXEC_LANE_HUB_INTERNAL,
         )
-    except Exception:  # noqa: BLE001 — env absent when disconnected
+    except FileNotFoundError:  # env absent when disconnected
         return [sSecret for sSecret in listSecrets if sSecret]
     for sLine in baEnv.decode("utf-8", errors="replace").splitlines():
         if "=" in sLine:
