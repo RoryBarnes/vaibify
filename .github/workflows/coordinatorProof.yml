@@ -55,7 +55,7 @@ jobs:
         if: always()
         timeout-minutes: 20
         run: python -m pytest tests/testCampaignCoordinator.py -q --junitxml="$RUNNER_TEMP/vaibify-coordinator-proof/coordinator-tests.xml"
-      - name: Reconfirm all eleven coordinator standing mutations
+      - name: Reconfirm coordinator standing mutations
         if: always()
         timeout-minutes: 45
         run: python tools/reconfirmFalsification.py --only CampaignCoordinator --summary-json "$RUNNER_TEMP/vaibify-coordinator-proof/coordinator-kills.json"
