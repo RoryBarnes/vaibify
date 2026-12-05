@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Lessons from past sessions &mdash; Vaibify 0.4.3.dev3 documentation</title>
+  <title>Lessons from past sessions &mdash; Vaibify 0.4.3.dev14 documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="_static/custom.css?v=2e918de1" />
@@ -14,7 +14,7 @@
   
       <script src="_static/jquery.js?v=5d32c60e"></script>
       <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="_static/documentation_options.js?v=8f9e9b47"></script>
+      <script src="_static/documentation_options.js?v=a6e7b8da"></script>
       <script src="_static/doctools.js?v=fd6eb6e6"></script>
       <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/js/theme.js"></script>
@@ -827,6 +827,28 @@ deleted managed secret, but only on positive evidence. The general
 form: a test double that answers “nothing is in use” turns any sweep
 it feeds into a deletion, so a test that runs a real sweep must also
 redirect what that sweep can reach.</p></li>
+<li><p><strong>A rename renamed one of two copies, and “update both” was the
+wrong fix.</strong> A researcher renamed an environment on one computer and
+pushed, and the new name never reached GitHub. The rename rewrote the
+<code class="docutils literal notranslate"><span class="pre">vaibify.yml</span></code> the registry names, the host copy. The build had cloned
+the same repository into the container, and that clone was pushed
+with the old name. The natural fix is to write and commit the new
+name in both copies. Measured in scratch repositories (git 2.50.1),
+that fails both ways. An uncommitted identical change blocks every
+pull that touches the file; staging it survives only a
+fast-forward. Two independent rename commits leave the clones
+diverged, which the dashboard’s fast-forward Pull refuses. The
+rename now commits once, in the copy vaibify reads, and the other
+copies receive it through the remote like any other commit. The
+rewrite had also re-rendered the whole file (168 changed lines on a
+hand-written one), which conflicted with any edit made elsewhere; it
+is now one line. Behind it was a worse gap: Docker took the
+container and volume names from the file while the hub checked the
+registry’s name, so a pulled rename silently started the
+environment on new, empty volumes. The general form: a shared file
+that carries a per-computer identity needs one authority for the
+identity (the registry), a refusal when the file disagrees, and
+changes that travel through git as single commits.</p></li>
 </ul>
 </section>
 

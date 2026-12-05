@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Environments and Projects &mdash; Vaibify 0.4.3.dev3 documentation</title>
+  <title>Environments and Projects &mdash; Vaibify 0.4.3.dev14 documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="_static/custom.css?v=2e918de1" />
@@ -14,7 +14,7 @@
   
       <script src="_static/jquery.js?v=5d32c60e"></script>
       <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="_static/documentation_options.js?v=8f9e9b47"></script>
+      <script src="_static/documentation_options.js?v=a6e7b8da"></script>
       <script src="_static/doctools.js?v=fd6eb6e6"></script>
       <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/js/theme.js"></script>
@@ -60,6 +60,7 @@
 <li class="toctree-l3"><a class="reference internal" href="#containerizing-a-host-environment">Containerizing a host environment</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#tile-actions">Tile actions</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#renaming-an-environment">Renaming an environment</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#renamed-on-another-computer">Renamed on another computer</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#multiple-projects-in-one-environment">Multiple projects in one environment</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#sessions">Sessions</a></li>
 </ul>
@@ -406,9 +407,8 @@ confirmation lists every move and the size of each volume; the copy
 and its check take time in proportion to that size.</p></li>
 <li><p><strong>The tile reads “Renaming to &lt;new&gt;… (copying N)”, then
 “Finishing rename…”.</strong> Every action is disabled until the rename is
-done. The new name appears only once everything has moved, and the
-container’s banner shows it the next time the environment starts,
-without a rebuild.</p></li>
+done. The tile takes the new name only once everything has moved,
+and the container starts under it the next time, without a rebuild.</p></li>
 <li><p><strong>The rename survives a closed tab, and a crash.</strong> It runs in the
 hub, not the browser. If vaibify stops partway through, the next
 start of vaibify, or <code class="docutils literal notranslate"><span class="pre">vaibify</span> <span class="pre">reconcile</span> <span class="pre">&lt;name&gt;</span></code>, finishes or undoes
@@ -422,7 +422,49 @@ another session has the environment open; and when Docker runs on
 another machine (another vaibify there may be using the same
 environment). The stopped container is removed rather than renamed:
 the next start creates it under the new name, as every start does.</p></li>
+<li><p><strong>One line of <code class="docutils literal notranslate"><span class="pre">vaibify.yml</span></code> changes, and it is committed once.</strong> The
+rename rewrites only the <code class="docutils literal notranslate"><span class="pre">projectName</span></code> line and keeps the rest of the
+file byte for byte, so the change merges with edits made to the file
+anywhere else. When git tracks <code class="docutils literal notranslate"><span class="pre">vaibify.yml</span></code> and it had no other
+uncommitted change, vaibify commits that one line on its own
+(<code class="docutils literal notranslate"><span class="pre">[vaibify]</span> <span class="pre">Rename</span> <span class="pre">environment</span> <span class="pre">&lt;old&gt;</span> <span class="pre">to</span> <span class="pre">&lt;new&gt;</span></code>), with hooks and
+signing turned off, and a notice in the dashboard that watched the
+rename says where; it stays until you close it. <strong>Push that
+repository to share the rename.</strong> The container’s clone of the same
+repository is not changed by the rename: it takes the new name with
+<strong>Pull</strong>, like any other commit. If the file had changes of its own,
+or git refused the commit, the line is written and the notice gives
+the command that commits it. A dashboard opened after the rename
+finished shows no notice: the commit message is the record, and
+<code class="docutils literal notranslate"><span class="pre">git</span> <span class="pre">status</span></code> shows a line that still needs committing. A file git
+does not track is renamed and nothing more is said.</p></li>
 </ul>
+</section>
+<section id="renamed-on-another-computer">
+<h3>Renamed on another computer<a class="headerlink" href="#renamed-on-another-computer" title="Link to this heading"></a></h3>
+<p>This computer knows an environment by the name vaibify registered it
+under; <code class="docutils literal notranslate"><span class="pre">vaibify.yml</span></code> holds its settings. Docker names the container,
+its volumes and its image from the file’s <code class="docutils literal notranslate"><span class="pre">projectName</span></code>, so when the
+file names the environment differently, vaibify starts, builds and
+repairs nothing until the two agree. That happens when a pull brings
+in a rename made on another computer, or a checkout or reset puts an
+old name back.</p>
+<p>The tile then shows <strong>name differs</strong>. Clicking it, or the tile, offers
+two remedies:</p>
+<ul class="simple">
+<li><p><strong>Rename to “&lt;the file’s name&gt;”</strong> runs the rename above with that
+name, starting from its confirmation. Stop the environment first.
+The file already names it, so nothing in the file changes and there
+is nothing to commit.</p></li>
+<li><p><strong>Put “&lt;this name&gt;” back in vaibify.yml</strong> rewrites that one line.
+It is not committed, because the name in the file may be a rename
+someone meant.</p></li>
+</ul>
+<p>From the command line, the refusal names both:
+<code class="docutils literal notranslate"><span class="pre">vaibify</span> <span class="pre">do</span> <span class="pre">rename-environment</span> <span class="pre">-p</span> <span class="pre">NAME</span> <span class="pre">sNewName=NEW</span> <span class="pre">bDryRun=false</span></code>, or
+<code class="docutils literal notranslate"><span class="pre">vaibify</span> <span class="pre">do</span> <span class="pre">restore-environment-name</span> <span class="pre">-p</span> <span class="pre">NAME</span></code>. <code class="docutils literal notranslate"><span class="pre">vaibify</span> <span class="pre">stop</span></code>,
+<code class="docutils literal notranslate"><span class="pre">vaibify</span> <span class="pre">destroy</span></code> and <code class="docutils literal notranslate"><span class="pre">vaibify</span> <span class="pre">do</span></code> always act on the registered name,
+whatever the file says.</p>
 </section>
 <section id="multiple-projects-in-one-environment">
 <h3>Multiple projects in one environment<a class="headerlink" href="#multiple-projects-in-one-environment" title="Link to this heading"></a></h3>

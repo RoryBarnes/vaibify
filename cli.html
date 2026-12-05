@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CLI Reference &mdash; Vaibify 0.4.3.dev3 documentation</title>
+  <title>CLI Reference &mdash; Vaibify 0.4.3.dev14 documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="_static/custom.css?v=2e918de1" />
@@ -14,7 +14,7 @@
   
       <script src="_static/jquery.js?v=5d32c60e"></script>
       <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="_static/documentation_options.js?v=8f9e9b47"></script>
+      <script src="_static/documentation_options.js?v=a6e7b8da"></script>
       <script src="_static/doctools.js?v=fd6eb6e6"></script>
       <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/js/theme.js"></script>
@@ -891,6 +891,13 @@ nothing. <code class="docutils literal notranslate"><span class="pre">vaibify</s
 stopped environment; it is a dry run that lists every move unless
 <code class="docutils literal notranslate"><span class="pre">bDryRun=false</span></code> is given (see <a class="reference internal" href="environmentsAndProjects.html#renaming-an-environment"><span class="std std-ref">Renaming an
 environment</span></a>).
+<code class="docutils literal notranslate"><span class="pre">vaibify</span> <span class="pre">do</span> <span class="pre">restore-environment-name</span> <span class="pre">-p</span> <span class="pre">NAME</span></code> writes the registered
+name back over the <code class="docutils literal notranslate"><span class="pre">projectName</span></code> line of a <code class="docutils literal notranslate"><span class="pre">vaibify.yml</span></code> that names
+the environment otherwise, without committing it (see <a class="reference internal" href="environmentsAndProjects.html#renamed-on-another-computer"><span class="std std-ref">Renamed on
+another computer</span></a>).
+<code class="docutils literal notranslate"><span class="pre">vaibify</span> <span class="pre">do</span></code>, <code class="docutils literal notranslate"><span class="pre">vaibify</span> <span class="pre">stop</span></code> and <code class="docutils literal notranslate"><span class="pre">vaibify</span> <span class="pre">destroy</span></code> act on the name the
+environment is registered under, never the name inside its file, so
+both remedies reach an environment while its file disagrees.
 <code class="docutils literal notranslate"><span class="pre">vaibify</span> <span class="pre">do</span> <span class="pre">rename-project</span> <span class="pre">sWorkflowPath=PATH</span> <span class="pre">sNewName=NAME</span></code> renames a
 Project, also a dry run first; an in-container agent is refused both. <code class="docutils literal notranslate"><span class="pre">upload-file-stream</span></code> takes <code class="docutils literal notranslate"><span class="pre">sLocalPath=&lt;file&gt;</span></code> and streams
 that host file as the request body, filling in its size and name.</p>
