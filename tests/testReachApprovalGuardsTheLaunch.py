@@ -342,7 +342,12 @@ def testConversionCarriesTheRewrittenFilesApprovalIntoTheEntry(tmp_path):
     with open(sConfigPath, "w", encoding="utf-8") as fileYaml:
         fileYaml.write("projectName: hostProject\nnetworkMode: open\n")
     registryManager.fnAddProject(sHostDirectory, sMode="host")
-    dictApproval = conversionLifecycle._fdictReachApprovalForRewrittenConfig(sConfigPath)
+    # The conversion's rewrite names the new environment before the
+    # registry switches to it, as fnCommitConversion does.
+    with open(sConfigPath, "w", encoding="utf-8") as fileYaml:
+        fileYaml.write("projectName: convertedProject\nnetworkMode: open\n")
+    dictApproval = conversionLifecycle._fdictReachApprovalForRewrittenConfig(
+        sConfigPath, "convertedProject")
     assert dictApproval["dictReachSettings"]["sNetworkMode"] == "open"
     registryManager.fnConvertProjectToContainer(
         "hostProject", "convertedProject", dictReachApproval=dictApproval)
@@ -350,7 +355,8 @@ def testConversionCarriesTheRewrittenFilesApprovalIntoTheEntry(tmp_path):
         registryManager.S_REACH_APPROVAL_KEY] == dictApproval
     with open(sConfigPath, "w", encoding="utf-8") as fileYaml:
         fileYaml.write("projectName: hostProject\nnetworkMode: web\n")
-    assert conversionLifecycle._fdictReachApprovalForRewrittenConfig(sConfigPath) is None
+    assert conversionLifecycle._fdictReachApprovalForRewrittenConfig(
+        sConfigPath, "hostProject") is None
     registryManager.fsReturnProjectToHost("convertedProject")
     assert registryManager.S_REACH_APPROVAL_KEY not in registryManager.fdictGetProject(
         "hostProject")

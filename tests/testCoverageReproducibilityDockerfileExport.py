@@ -17,13 +17,18 @@ S_CONTAINER_ALPHA = "containerAlpha"
 S_CONTAINER_BETA = "containerBeta"
 
 
-def fnWriteConfig(pathConfig, listEnabledFeatures):
-    """Write a minimal vaibify.yml enabling the named features."""
+def fnWriteConfig(pathConfig, listEnabledFeatures,
+                  sProjectName="projectAlpha"):
+    """Write a minimal vaibify.yml enabling the named features.
+
+    Its projectName is the registry entry's name, as the loader now
+    requires of a registered file; the CONTAINER names still differ.
+    """
     sFeatures = "".join(
         f"  {sFeature}: true\n" for sFeature in listEnabledFeatures
     )
     pathConfig.write_text(
-        "projectName: projectAlpha\nfeatures:\n" + sFeatures,
+        f"projectName: {sProjectName}\nfeatures:\n" + sFeatures,
         encoding="utf-8",
     )
 
@@ -42,7 +47,7 @@ def testOverlaysComeFromTheConfigOfTheMatchingContainer(
     pathAlpha = tmp_path / "alpha.yml"
     pathBeta = tmp_path / "beta.yml"
     fnWriteConfig(pathAlpha, ["jupyter", "julia"])
-    fnWriteConfig(pathBeta, ["rLanguage"])
+    fnWriteConfig(pathBeta, ["rLanguage"], sProjectName=S_CONTAINER_ALPHA)
     fnRegisterProjects(monkeypatch, [
         None,
         {"sName": S_CONTAINER_ALPHA, "sContainerName": S_CONTAINER_BETA,

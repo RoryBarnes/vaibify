@@ -110,7 +110,7 @@ def test_the_rename_shows_the_dry_run_before_it_sends_the_apply(
     pageDashboard.wait_for_selector("#modalConfirm", timeout=5000)
     sConfirm = pageDashboard.text_content("#modalConfirm")
     assert "old-workspace → new-workspace (4.7GB)" in sConfirm
-    assert "next time the environment starts" in sConfirm
+    assert "The tile takes the new name when the rename finishes" in sConfirm
     assert listBodies == [{"sNewName": S_NEW_NAME, "bDryRun": True}]
     pageDashboard.click("#btnConfirmOk")
     pageDashboard.wait_for_function(

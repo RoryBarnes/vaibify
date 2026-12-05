@@ -70,7 +70,7 @@ from vaibify.docker import (
     containerManager, disposableContainer, dockerContext, imageBuilder,
     volumeCopy, volumeManager,
 )
-from vaibify.gui import environmentResources
+from vaibify.gui import environmentRenameCommit, environmentResources
 
 logger = logging.getLogger("vaibify")
 
@@ -82,6 +82,9 @@ _S_VOLUME_DESCRIPTIONS = ("workspace", "credentials")
 _LOCK_LIVE = threading.Lock()
 _DICT_LIVE = {}
 _DICT_LAST_FAILURE = {}
+# The vaibify.yml commit's sentence, keyed by the NEW name: what was
+# committed and where to push it, or why nothing was and how to.
+_DICT_LAST_OUTCOME = {}
 
 
 class RenameRefusedError(Exception):
@@ -307,7 +310,10 @@ def _fdictWriteJournal(dictProject, sNewName, dockerClient):
     dictJournal = pendingRenames.fdictBuildRenameJournal(
         dictProject["sName"], sNewName, dictProject["sConfigPath"], baConfig,
         hashlib.sha256(baRewritten).hexdigest(), dictProject,
-        _fdictCollectDockerIdentities(dictProject, sNewName, dockerClient))
+        _fdictCollectDockerIdentities(dictProject, sNewName, dockerClient),
+        sConfigUncommittableReason=(
+            environmentRenameCommit.fsDescribeWhyNotCommittable(
+                dictProject["sConfigPath"])))
     pendingRenames.fnWriteRenameJournal(dictJournal)
     return dictJournal
 
@@ -407,8 +413,13 @@ def _fnRemoveTagIfStillOurs(dockerClient, sRepository, dictTag):
 
 
 def _fnFinish(dictJournal, dockerClient):
-    """Steps 8-9, which a roll-forward repeats safely."""
+    """Steps 8-9, which a roll-forward repeats safely.
+
+    The vaibify.yml commit comes first: it must happen while the journal
+    still exists, so a crash before it is finished by the roll-forward.
+    """
     pendingRenames.fnRecordStage(dictJournal, S_STAGE_FINISHING)
+    _fnCommitTheRenamedConfig(dictJournal)
     if not _fbIsHostJournal(dictJournal):
         _fnRemoveOldDockerObjects(dictJournal, dockerClient)
     pendingRenames.fnRemoveRenameJournal(dictJournal["sOldName"])
@@ -418,6 +429,17 @@ def _fnFinish(dictJournal, dockerClient):
 
 def _fbIsHostJournal(dictJournal):
     return dictJournal["dictRegistryEntry"].get("sMode") == "host"
+
+
+def _fnCommitTheRenamedConfig(dictJournal):
+    """Make the rename's one commit and keep its sentence for the listing."""
+    sOutcome = environmentRenameCommit.fsCommitRenamedConfig(dictJournal)
+    if not sOutcome:
+        return
+    logger.info("Rename of %r to %r: %s", dictJournal["sOldName"],
+                dictJournal["sNewName"], sOutcome)
+    with _LOCK_LIVE:
+        _DICT_LAST_OUTCOME[dictJournal["sNewName"]] = sOutcome
 
 
 class RenameCleanupIncompleteError(Exception):
@@ -645,6 +667,7 @@ def fdictBeginRename(sOldName, sNewName, iPort):
     with _LOCK_LIVE:
         _DICT_LIVE[sOldName] = {"sNewName": sNewName}
         _DICT_LAST_FAILURE.pop(sOldName, None)
+        _DICT_LAST_OUTCOME.pop(sOldName, None)
     threading.Thread(
         target=_fnRunRenameWorker, args=(sOldName, sNewName, iPort),
         name=f"vaibifyRename-{sOldName}", daemon=True,
@@ -709,6 +732,7 @@ def fnAnnotateListingWithPendingRenames(listContainers):
     dictViews = _fdictPendingRenameViews()
     with _LOCK_LIVE:
         dictFailures = dict(_DICT_LAST_FAILURE)
+        dictOutcomes = dict(_DICT_LAST_OUTCOME)
         dictStarting = {sOld: dict(d) for sOld, d in _DICT_LIVE.items()}
     for dictProject in listContainers:
         sName = dictProject.get("sName") or ""
@@ -720,6 +744,8 @@ def fnAnnotateListingWithPendingRenames(listContainers):
                 "sStage": "starting", "bLive": True}
         if sName in dictFailures:
             dictProject["sRenameFailure"] = dictFailures[sName]
+        if sName in dictOutcomes and sName not in dictViews:
+            dictProject["sRenameOutcome"] = dictOutcomes[sName]
 
 
 def fnRegisterHubStartup(app, dictCtx):

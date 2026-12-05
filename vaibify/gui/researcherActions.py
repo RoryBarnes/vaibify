@@ -258,6 +258,12 @@ LIST_RESEARCHER_ACTIONS = [
         "registry entry all move. Args: {sNewName, bDryRun} -- bDryRun "
         "true (the default) only lists what would move."),
     _fdictHubEntry(
+        "restore-environment-name", "container", "POST",
+        "/api/registry/{sName}/restore-environment-name",
+        "Write the environment's registered name back over the "
+        "projectName line of its vaibify.yml, when the file names it "
+        "otherwise. One line; nothing is committed."),
+    _fdictHubEntry(
         "scan-host-dependencies", "containerize", "POST",
         "/api/registry/{sName}/scan-dependencies",
         "Suggest packages from a host project's own imports before "
