@@ -247,13 +247,19 @@ def fdictLoadDefaults():
     return _fdictConfigToYamlDict(configDefault)
 
 
-def fconfigLoadFromFile(sFilePath):
+def fconfigLoadFromFile(sFilePath, sExpectedName=None):
     """Read YAML config, merge with defaults, validate, return ProjectConfig.
 
     Parameters
     ----------
     sFilePath : str
         Path to the YAML configuration file.
+    sExpectedName : str, optional
+        The name the file must declare. Omitted, it is the registry's
+        name for the environment registered at this path (an
+        unregistered file declares its own). A transaction that
+        rewrote the name BEFORE switching the registry -- a
+        containerization -- states the name it wrote instead.
 
     Returns
     -------
@@ -274,7 +280,75 @@ def fconfigLoadFromFile(sFilePath):
         raise ValueError(
             f"Configuration validation failed for '{sFilePath}'."
         )
+    _fnRequireNameAgreesWithRegistry(
+        dictMerged.get("projectName", ""), sFilePath, sExpectedName)
     return _fconfigFromYamlDict(dictMerged)
+
+
+class EnvironmentNameDisagreementError(ValueError):
+    """A registered vaibify.yml names its environment differently.
+
+    The registry is the authority on an environment's NAME and the file
+    on its SETTINGS. Everything Docker knows the environment by -- the
+    container, its volumes, its image tag -- is named from the file's
+    ``projectName`` when it is created, so a file that a ``git pull``
+    changed would otherwise start, build or repair the environment
+    under another name's resources. A ``ValueError``, so every handler
+    of an unloadable configuration already catches it.
+    """
+
+    def __init__(self, sEnvironmentName, sFileName, sConfigPath):
+        super().__init__(
+            fsDescribeNameDisagreement(sEnvironmentName, sFileName))
+        self.sEnvironmentName = sEnvironmentName
+        self.sFileName = sFileName
+        self.sConfigPath = sConfigPath
+
+
+def fsDescribeNameDisagreement(sEnvironmentName, sFileName):
+    """Return the one sentence every refusal of a disagreeing file shows."""
+    import shlex
+    sProject = shlex.quote(sEnvironmentName)
+    return (
+        f"This vaibify.yml names the environment '{sFileName}', but this "
+        f"computer has it registered as '{sEnvironmentName}'. If it was "
+        "renamed on another computer, rename it here to match: vaibify do "
+        f"rename-environment -p {sProject} "
+        f"{shlex.quote('sNewName=' + sFileName)} bDryRun=false. Otherwise "
+        f"put '{sEnvironmentName}' back in the file: vaibify do "
+        f"restore-environment-name -p {sProject}."
+    )
+
+
+def fsReadDeclaredProjectName(sFilePath):
+    """Return the ``projectName`` a vaibify.yml declares, or "" when unreadable.
+
+    For a reader that must SHOW a disagreement rather than refuse on it
+    (the environments listing): it reads the one key, validates
+    nothing, and never raises, so a file that cannot be read is
+    reported by the surfaces that load it, never as a disagreement.
+    """
+    try:
+        dictRaw = _fdictReadYaml(sFilePath)
+    except (OSError, ValueError, TypeError, yaml.YAMLError):
+        return ""
+    jsonName = dictRaw.get("projectName", "")
+    return jsonName if isinstance(jsonName, str) else str(jsonName)
+
+
+def _fnRequireNameAgreesWithRegistry(sFileName, sFilePath, sExpectedName):
+    """Refuse a vaibify.yml whose projectName is not the environment's name."""
+    if sExpectedName is None:
+        from vaibify.config.registryManager import (
+            fdictFindProjectByConfigPath,
+        )
+        dictProject = fdictFindProjectByConfigPath(sFilePath)
+        sExpectedName = (dictProject or {}).get("sName") or ""
+        if not sExpectedName:
+            return
+    if sFileName != sExpectedName:
+        raise EnvironmentNameDisagreementError(
+            sExpectedName, sFileName, sFilePath)
 
 
 def _fnValidateBindMountsForFile(dictMerged, sFilePath):
@@ -321,25 +395,77 @@ def fnSaveToFile(config, sFilePath):
         )
 
 
-def fbaRenderConfigWithProjectName(baConfig, sNewName):
-    """Return a vaibify.yml's bytes with only ``projectName`` changed.
+# The one top-level line a rename rewrites. Column 0 is what makes it
+# top-level in a block mapping; the trailing comment and the line ending
+# are kept so every other byte of the file survives.
+_REGEX_PROJECT_NAME_LINE = re.compile(
+    r"^projectName[ \t]*:[^\r\n]*?(?P<sComment>[ \t]+#[^\r\n]*)?"
+    r"(?P<sEnding>\r?\n|\Z)",
+    re.MULTILINE,
+)
 
-    Every other field the researcher wrote is preserved by loading the
-    file and overlaying the one key, and the result is VALIDATED before
-    it is rendered, so an already-broken file cannot be stranded under
-    a new name: ``ValueError`` when the merged configuration is
-    invalid. The bytes are exactly what :func:`fnSaveToFile` would
-    write, so a caller can record them before writing them.
+
+def fbaRenderConfigWithProjectName(baConfig, sNewName):
+    """Return a vaibify.yml's bytes with only its ``projectName`` line changed.
+
+    A tracked ``vaibify.yml`` is shared through git, so a rename must be
+    a ONE-LINE change: re-rendering the whole file (what this function
+    did until 2026-12-03) rewrote every line of a hand-written file and
+    conflicted with any edit another clone made to it. Every other byte
+    -- comments, quoting, blank lines, key order -- is kept. The result
+    is VALIDATED, so an already-broken file cannot be stranded under a
+    new name, and it must parse to the original mapping with only
+    ``projectName`` replaced: ``ValueError`` otherwise.
     """
-    dictMerged = dict(yaml.safe_load(baConfig.decode("utf-8")) or {})
-    dictMerged["projectName"] = sNewName
-    if not fbValidateConfig(dictMerged):
+    sConfig = baConfig.decode("utf-8")
+    sRewritten = _fsReplaceProjectNameLine(sConfig, sNewName)
+    _fnRequireOnlyProjectNameChanged(sConfig, sRewritten, sNewName)
+    return sRewritten.encode("utf-8")
+
+
+def _fsReplaceProjectNameLine(sConfig, sNewName):
+    """Return ``sConfig`` with its single top-level projectName line rewritten."""
+    listMatches = list(_REGEX_PROJECT_NAME_LINE.finditer(sConfig))
+    if len(listMatches) != 1:
+        raise ValueError(
+            "vaibify.yml must name projectName on exactly one top-level "
+            "line to be renamed")
+    matchLine = listMatches[0]
+    sLine = (
+        "projectName: " + _fsRenderProjectNameValue(sNewName)
+        + (matchLine.group("sComment") or "") + matchLine.group("sEnding")
+    )
+    return sConfig[:matchLine.start()] + sLine + sConfig[matchLine.end():]
+
+
+def _fsRenderProjectNameValue(sNewName):
+    """Return the name as YAML writes it, quoted only where YAML must quote.
+
+    A name YAML would otherwise read as another type (``yes``, ``null``,
+    ``123``) comes back quoted, because the emitter quotes exactly what
+    would not round-trip as a string.
+    """
+    sRendered = yaml.safe_dump(
+        {"projectName": str(sNewName)},
+        default_flow_style=False, width=float("inf"),
+    )
+    return sRendered.split(":", 1)[1].strip()
+
+
+def _fnRequireOnlyProjectNameChanged(sConfig, sRewritten, sNewName):
+    """Refuse a rewrite that changed anything but projectName, or is invalid."""
+    dictOriginal = yaml.safe_load(sConfig)
+    if not isinstance(dictOriginal, dict):
+        raise ValueError("vaibify.yml is not a mapping, so it cannot be renamed")
+    dictExpected = dict(dictOriginal)
+    dictExpected["projectName"] = sNewName
+    if yaml.safe_load(sRewritten) != dictExpected:
+        raise ValueError(
+            "rewriting the projectName line would change more than the "
+            "name; edit vaibify.yml by hand")
+    if not fbValidateConfig(dictExpected):
         raise ValueError(
             f"the configuration is invalid under the name {sNewName!r}")
-    return yaml.safe_dump(
-        _fdictConfigToYamlDict(fconfigFromYamlDict(dictMerged)),
-        default_flow_style=False, sort_keys=False,
-    ).encode("utf-8")
 
 
 def fconfigFromYamlDict(dictRaw):

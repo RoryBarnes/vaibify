@@ -54,6 +54,21 @@ class Falsification:
     iExpectedOccurrences: int = 1
 
 
+# The rename's one-line rewrite, and the whole-file render it replaced;
+# two tests kill the same mutation through different observables (the
+# bytes, and a git merge with another clone's edit).
+_S_RENAME_LINE_REWRITE_CALL = (
+    '    sRewritten = _fsReplaceProjectNameLine(sConfig, sNewName)\n'
+)
+_S_RENAME_WHOLE_FILE_RENDER = (
+    '    dictRendered = dict(yaml.safe_load(sConfig) or {})\n'
+    '    dictRendered["projectName"] = sNewName\n'
+    '    sRewritten = yaml.safe_dump(\n'
+    '        _fdictConfigToYamlDict(fconfigFromYamlDict(dictRendered)),\n'
+    '        default_flow_style=False, sort_keys=False)\n'
+)
+
+
 # The standing harness reconfirms the exact source mutation for each entry.
 # New mappings do not themselves establish a completed kill result.
 LIST_FALSIFICATIONS = [
@@ -41827,4 +41842,132 @@ LIST_FALSIFICATIONS = [
         iExpectedOccurrences=1,
     ),
 
+    # --- 2026-12-03: a rename changes exactly one line of vaibify.yml ---
+    Falsification(
+        nodeid=(
+            'tests/testProjectNameLineRewrite.py::'
+            'testARenameChangesOnlyTheProjectNameLine'
+        ),
+        # the rename re-renders the whole file, as it did before
+        source='vaibify/config/projectConfig.py',
+        old=_S_RENAME_LINE_REWRITE_CALL,
+        new=_S_RENAME_WHOLE_FILE_RENDER,
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testProjectNameLineRewrite.py::'
+            'testARenameCommitMergesWithAnEditAnotherCloneMade'
+        ),
+        # the rename re-renders the whole file, as it did before
+        source='vaibify/config/projectConfig.py',
+        old=_S_RENAME_LINE_REWRITE_CALL,
+        new=_S_RENAME_WHOLE_FILE_RENDER,
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testEnvironmentIdentityFromRegistry.py::'
+            'testVaibifyDoReachesTheRegisteredEnvironment'
+        ),
+        # `vaibify do` takes the environment's name from the file again
+        source='vaibify/cli/actionCommands.py',
+        old=(
+            '    from .configLoader import fsResolveEnvironmentName\n'
+            '    return fsResolveEnvironmentName(sProjectName)\n'
+        ),
+        new=(
+            '    from .configLoader import fconfigResolveProject\n'
+            '    return fconfigResolveProject(sProjectName).sProjectName\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testEnvironmentNameAgreement.py::'
+            'testARegisteredFileNamingAnotherEnvironmentIsRefused'
+        ),
+        # the loader no longer checks the file's name against the registry
+        source='vaibify/config/projectConfig.py',
+        old=(
+            '    _fnRequireNameAgreesWithRegistry(\n'
+            '        dictMerged.get("projectName", ""), sFilePath, sExpectedName)\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testEnvironmentRename.py::'
+            'testTheRenameCommitRunsNoHookAndNoSigningProgram'
+        ),
+        # the rename's commit consults the repository's hooks again
+        source='vaibify/gui/environmentRenameCommit.py',
+        old='    "-c", "core.hooksPath=" + os.devnull,\n',
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testEnvironmentRename.py::'
+            'testAnEditMadeAfterACrashIsNeverSweptIntoTheCommit'
+        ),
+        # the commit no longer checks the file is the rename's own write
+        source='vaibify/gui/environmentRenameCommit.py',
+        old=(
+            '    if not _fbConfigHoldsTheRewrite(dictJournal):\n'
+            '        return _fsNotCommitted(\n'
+            '            dictJournal, "it was edited after the rename wrote it")\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testRenameCommitMovesNoLevel.py::'
+            'testNoRemoteVerifyComparesVaibifyYml'
+        ),
+        # vaibify.yml joins the files every remote verify compares
+        source='vaibify/reproducibility/publicationScope.py',
+        old=(
+            'TUPLE_COMPARED_NOT_REQUIRED_PATHS = (\n'
+            '    S_ATTESTATION_REPO_PATH,\n'
+        ),
+        new=(
+            'TUPLE_COMPARED_NOT_REQUIRED_PATHS = (\n'
+            '    "vaibify.yml",\n'
+            '    S_ATTESTATION_REPO_PATH,\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testEnvironmentNameRoutes.py::'
+            'testTheInContainerAgentCannotRestoreTheName'
+        ),
+        # the restore route accepts the in-container agent's lane
+        source='vaibify/gui/routes/environmentNameRoutes.py',
+        old='        fnRejectAgentTokenLane(requestHttp)\n',
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testANameDisagreementOffersItsRemedies.py::'
+            'test_clicking_a_tile_whose_names_disagree_opens_the_remedies'
+        ),
+        # the tile click goes on to a start despite the disagreement
+        source='vaibify/gui/static/scriptContainerManager.js',
+        old=(
+            '        if (elTile && elTile.dataset.nameDisagreement === "true") {\n'
+            '            /* A start would be refused until the names agree, so the\n'
+            '               click opens the remedies instead of a refusal. */\n'
+            '            _fnShowNameDisagreement(sName, elTile);\n'
+            '            return;\n'
+            '        }\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testRenameTravelsThroughPull.py::'
+            'testTheContainerClonePullsTheRenameAsAFastForward'
+        ),
+        # the rename leaves its vaibify.yml change uncommitted
+        source='vaibify/gui/environmentRename.py',
+        old='    _fnCommitTheRenamedConfig(dictJournal)\n',
+        new='',
+    ),
 ]

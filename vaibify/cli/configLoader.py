@@ -78,6 +78,25 @@ def fsResolveProjectConfigPath(sProjectName=None):
     return _fsResolveRegistryConfigPath()
 
 
+def fsResolveEnvironmentName(sProjectName=None):
+    """Return the registered name of the environment a command acts on.
+
+    Resolution follows :func:`fconfigResolveProject` exactly, but the
+    NAME comes from the registry entry, never from the ``projectName``
+    written inside the file: a ``vaibify.yml`` changed by a ``git pull``
+    must not redirect a stop or a destroy to another name's container
+    and volumes, and the commands that repair a disagreement must reach
+    the environment while it lasts. Only an unregistered file -- a
+    project not yet added -- is asked for its own name.
+    """
+    from vaibify.config.registryManager import fdictFindProjectByConfigPath
+    sConfigPath = fsResolveProjectConfigPath(sProjectName)
+    dictProject = fdictFindProjectByConfigPath(sConfigPath)
+    if dictProject is not None:
+        return dictProject["sName"]
+    return _fconfigParse(sConfigPath).sProjectName
+
+
 def _fsLookupRegistryConfigPath(sProjectName):
     """Return the registry's stored path for sProjectName, or exit."""
     from vaibify.config.registryManager import fdictLoadRegistry

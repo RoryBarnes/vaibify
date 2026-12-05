@@ -557,6 +557,13 @@ nothing. `vaibify do rename-environment -p OLD sNewName=NEW` renames a
 stopped environment; it is a dry run that lists every move unless
 `bDryRun=false` is given (see [Renaming an
 environment](environmentsAndProjects.md#renaming-an-environment)).
+`vaibify do restore-environment-name -p NAME` writes the registered
+name back over the `projectName` line of a `vaibify.yml` that names
+the environment otherwise, without committing it (see [Renamed on
+another computer](environmentsAndProjects.md#renamed-on-another-computer)).
+`vaibify do`, `vaibify stop` and `vaibify destroy` act on the name the
+environment is registered under, never the name inside its file, so
+both remedies reach an environment while its file disagrees.
 `vaibify do rename-project sWorkflowPath=PATH sNewName=NAME` renames a
 Project, also a dry run first; an in-container agent is refused both. `upload-file-stream` takes `sLocalPath=<file>` and streams
 that host file as the request body, filling in its size and name.

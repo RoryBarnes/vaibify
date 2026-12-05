@@ -440,9 +440,15 @@ def fbaReadLocalFileBody(dictEntry, dictFields):
 
 
 def _fsResolveContainerName(sProjectName):
-    """Return the container name for the requested (or resolved) project."""
-    from .configLoader import fconfigResolveProject
-    return fconfigResolveProject(sProjectName).sProjectName
+    """Return the registered name of the requested (or resolved) environment.
+
+    From the registry, never from the file: the repairs for a file whose
+    projectName disagrees with the registry -- rename-environment and
+    restore-environment-name -- are dispatched through here and must
+    reach the environment while the disagreement lasts.
+    """
+    from .configLoader import fsResolveEnvironmentName
+    return fsResolveEnvironmentName(sProjectName)
 
 
 def fnRunCatalogAction(dictEntry, dictParams):

@@ -209,12 +209,10 @@ def testCliStartRefusesWhileAnotherProcessHoldsTheName(monkeypatch, tmp_path):
 
 
 def testCliStopRefusesWhileAnotherProcessHoldsTheName(monkeypatch):
-    from types import SimpleNamespace
     from vaibify.cli import main
     from vaibify.docker import containerManager
     monkeypatch.setattr(
-        main, "fconfigResolveProject",
-        lambda sName: SimpleNamespace(sProjectName=S_NAME))
+        main, "fsResolveEnvironmentName", lambda sName: S_NAME)
     listStopped = _flistRecordCalls(
         monkeypatch, containerManager, "fnStopContainer")
     with fcontextHoldLifecycleLockInAnotherProcess(S_NAME, "renamed"):
@@ -225,12 +223,10 @@ def testCliStopRefusesWhileAnotherProcessHoldsTheName(monkeypatch):
 
 
 def testCliDestroyRefusesWhileAnotherProcessHoldsTheName(monkeypatch):
-    from types import SimpleNamespace
     from vaibify.cli import commandDestroy
     monkeypatch.setattr(commandDestroy, "fnRequireDocker", lambda: None)
     monkeypatch.setattr(
-        commandDestroy, "fconfigResolveProject",
-        lambda sName: SimpleNamespace(sProjectName=S_NAME))
+        commandDestroy, "fsResolveEnvironmentName", lambda sName: S_NAME)
     listRemoved = _flistRecordCalls(monkeypatch, commandDestroy, "fnRemoveVolume")
     with fcontextHoldLifecycleLockInAnotherProcess(S_NAME, "renamed"):
         result = CliRunner().invoke(

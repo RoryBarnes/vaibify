@@ -70,14 +70,16 @@ def _fsJournalPath(sOldName):
 
 def fdictBuildRenameJournal(
     sOldName, sNewName, sConfigPath, baConfig, sRewrittenSha256,
-    dictRegistryEntry, dictDocker,
+    dictRegistryEntry, dictDocker, sConfigUncommittableReason=None,
 ):
     """Return a fresh journal; ``dictDocker`` holds every Docker identity.
 
     ``dictDocker`` is ``{"sContainerId", "sImageId", "listVolumes",
     "listTags"}``: the old container (or ``""``), the image the copier
     runs, each volume pair as ``{sFrom, sTo, sCreatedAt}`` and each tag
-    as ``{sTag, sImageId}``.
+    as ``{sTag, sImageId}``. ``sConfigUncommittableReason`` is ``""``
+    when the rename may commit ``vaibify.yml`` and otherwise says why
+    not; it is asked before the rewrite, which makes the file dirty.
     """
     return {
         "sSchemaVersion": S_SCHEMA_VERSION,
@@ -87,6 +89,7 @@ def fdictBuildRenameJournal(
         "sConfigPath": str(sConfigPath),
         "sConfigBase64": base64.b64encode(baConfig).decode("ascii"),
         "sRewrittenConfigSha256": sRewrittenSha256,
+        "sConfigUncommittableReason": sConfigUncommittableReason,
         "dictRegistryEntry": dict(dictRegistryEntry),
         "sContainerId": str(dictDocker.get("sContainerId") or ""),
         "sImageId": str(dictDocker.get("sImageId") or ""),
