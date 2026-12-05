@@ -4,16 +4,21 @@
   "bOperationalPromotionAuthorized": false,
   "dictConcreteAuthority": {
     "sActivation": "Exact current quality EXIT carries to settlement; an exact accepted harmless activation scope binds one instruction payload SHA and one Native task payload SHA. Every durable effect stage consumes its same-permit/kind slot, including indeterminate and reconciled effects. Dispatch-intent replay preserves the actual request/slot; same effect only observes/reconciles. A receipt-only instruction is not another substantive review or an ordinary dispatch bypass. Permit ID is deterministically bound to its exact quality agreement SHA, so new arbitrary IDs cannot reset the same agreement slots.",
+    "sCaptureSettlement": "Campaign evidence requires empty actual sFailure and saEvidenceWriteFailures, with saCleanupFailures absent or empty, in addition to the existing settlement, stream, timeout, identity and receipt checks. A clean child nonzero exit can remain a known failed receipt; capture or evidence failure is not known-clean settlement or success.",
     "sChairTechnical": "Source preparation, controls, runtime, implementation and settlement use actual chair-owned signed decision/evidence DATA, never invented Council reports. Literal FAIL, REFUSED, UNAVAILABLE, INCOMPLETE and INDETERMINATE observations stay literal; completion classification is separate from operation success. Missing required evidence/conditions stays indeterminate; required formal completion cannot be satisfied by a classified timeout.",
     "sCouncil": "Only genuine Strategy, Guide and quality acceptance use every current member and every applicable independent/cross/report/receipt/instruction/packet chain. Historical agreements remain bound to their original membership and session bytes. Three-member fixtures are synthetic and cannot confer campaign authority.",
     "sExecutionBinding": "Signed bounded native/context and runtime subject edges after epoch reset bind actual protected observations plus immutable retained installation evidence. Historical replay retains the original observation and can read past lease replacement; stale new dispatch must refuse. The appended owned installation-replacement vector authors this full file lifecycle and explicit rebinding; it remains unrun and does not claim actual Root-owned service renewal.",
     "sHeldWriter": "Existing journal descriptor remains held across reconstruct/intent/adapter/observation; new fiAppendJournalLocked exposes that registered descriptor without reentrant flock. Owned callback vector is authored; private501 facade/activation remain separate.",
+    "sHistoricalInstructions": "Writer _fiRequireHistoricalPrefix accepts historical shape only for the exact LF-terminated raw prefix matching its frozen digest, typed decoded events and actual cutoff. Bridge _fdictReadHistoricalPrefix derives that carrier from the immutable initial revision/snapshot digest and the actual held journal. flistProjectVisibleInstructions preserves original visible fields plus event sequence; chair attribution, unique valid identifiers and compact instruction digests remain required. New publication and every effective supersession retain the strict modern contract; valid repair may hide an immutable malformed predecessor, never rewrite it.",
     "sSelection": "Explicit signed whitelist selects code/Strategy/Guide for review, advances only round by1 plus its allowed document axis, clears current facts/lease/permit and preserves all original history. Same-document new round is valid, but new current EXIT needs genuine fresh full-subject acceptance, not old vote adoption."
   },
   "dictCurrentConcreteVectors": {
+    "sActualHistoricalClone": "When explicitly selected as an additional protected capsule input, bounded private coordinatorBootstrapHistory.json DATA supplies actual snapshot/prefix bytes without entering the fourteen source files or nineteen payload files. _ftReadDeclaredHistoricalControl and _fdictRunActualHistoricalControl check the protected declaration and drive separate owned original/tampered clones: original fields retained, one counter effect/no replay, changed noninstruction prefix malformed/no effect. These source-authored controls remain unrun; no live journal, Parent, IDE, reviewer or promotion authority is exercised or inferred.",
+    "sCaptureFailures": "Owned synthetic Native-shaped request/receipt/capture files cover clean emitted fields and poisoned or missing failure/evidence/cleanup fields through the campaign evidence reader. They are parser/evidence-boundary vectors, not actual Parent execution or campaign authority.",
     "sCycle": "Source preparation technical EXIT under accepted Strategy ENTRY; Guide, controls, real retained installation/context edge, runtime edge, implementation, exact quality/CI/cross reaffirmations, bounded task and instruction counter slots, missingACK and late reconciliation after current permit removal, settlement and one Strategy review followed by epoch reset. These are source-authored vectors, not observed results.",
     "sDurableGuideSelection": "Authored testOwnedGuideSelectionCommitsNewRoundBeforeFreshReviewAndContextBinding commits readable signed selection/document/provenance bytes, expects round advancement and cleared current facts, requires fresh selected Guide acceptance, reuses the same Strategy reports only through explicit ENTRY adoption, binds actual context, reloads ordered lineage and expects tampered selection bytes to refuse. No execution is claimed.",
     "sHeldDescriptor": "Actual registered held journal descriptor callback appends through fiAppendJournalLocked, counter changes once, reload/lostACK no replay; unregistered descriptor refuses. The private Root publication facade and real activation are separate actual evidence.",
+    "sHistoricalPrefix": "Authored held-file cases preserve six generic historical instruction shapes, refuse default-strict and malformed/tampered prefix carriers, keep new legacy-shaped records strict, and require valid same-task repair. Owned Bridge vectors anchor the initial prefix, expect one counter effect/no replay, and refuse changed instruction or noninstruction bytes before effect. Six added standing mutation mappings are proposed and unconfirmed.",
     "sInstallationReplacement": "Authored testOwnedInstallationReplacementKeepsHistoryButRequiresActualContextRebinding physically replaces an owned installation file, preserves retained historical evidence, expects stale acquisition to refuse before journal/counter mutation, explicitly binds the actual replacement with Guide ENTRY adoption, and expects one owned counter publication plus reload. No execution is claimed.",
     "sPhysicalProvenance": "Physically owned synthetic original reports/receipts/instructions and v4 fixture promotion, not campaign501 authority. Technical records independently bind readable owner/pins/literal outcomes; required formal timeout stays indeterminate.",
     "sSyntheticCI": "Owned CI-shaped files are explicitly synthetic behind disjoint fixture authority. They do not claim a real provider run; campaign quality still requires exact real CI and final post-CI acceptance."
@@ -35,29 +40,34 @@
       "sSha256": "256e1ea99bf30257127987559212f3ec4423366f98dea309342f3a6af018bc74"
     },
     "campaignCoordinatorBridge.py": {
-      "iBytes": 94931,
+      "iBytes": 96060,
       "sRepositoryPath": "tools/campaignCoordinatorBridge.py",
-      "sSha256": "3187aeae07b1cbce449e19f86150235bd40a57dfafccabe2ca1aabf44e7b5fae"
+      "sSha256": "9b4f46a9f019905a673e46ca3c9dc62af5e6340200a2e8a100ad9faea9dc59ac"
     },
     "campaignJournalWriter.py": {
-      "iBytes": 14354,
+      "iBytes": 16728,
       "sRepositoryPath": "tools/campaignJournalWriter.py",
-      "sSha256": "6f798f88b328d6c4f2c339752449afdf3ddf9ebcda3e228c39fdace5f858ee2f"
+      "sSha256": "cd864cd90c1b14f28d6aca2a1aef2485e9cac41f263fa8597b60e4449a8b9d36"
     },
     "expectedTraces.json": {
       "iBytes": 25470,
       "sRepositoryPath": "verification/campaignCoordinator/expectedTraces.json",
       "sSha256": "ccee0536100f10a1cce0a0d61d632d9ef87746cae35d16ccb856bf5be6b7419f"
     },
+    "falsificationRegistry.py": {
+      "iBytes": 1850945,
+      "sRepositoryPath": "tests/falsificationRegistry.py",
+      "sSha256": "dfd4e2ad506cc0a04ef87bc3064e6064f92fb25009afe7ac09331bd60c8f6b3e"
+    },
     "testCampaignCoordinator.py": {
-      "iBytes": 169892,
+      "iBytes": 198343,
       "sRepositoryPath": "tests/testCampaignCoordinator.py",
-      "sSha256": "02c0306d58e6e3e3c1ba7fbec4ab9a03ff3f9ae989082f19b0549d0055829b1a"
+      "sSha256": "0a9c653984dc572100f853c5e01c39fcaa34e66f3a2f6b3226f5d435c1719342"
     },
     "w2Harness.py": {
-      "iBytes": 72190,
+      "iBytes": 81790,
       "sRepositoryPath": "tools/w2FunctionalHarness.py",
-      "sSha256": "80545ab269ff47d0bb37134bfc4ef21b2a7e61799289ee39aa2360309b0fe39d"
+      "sSha256": "07893a48ef69616743d50e14069ce850ab915e8aee6d496ed39462f1e440ad99"
     }
   },
   "dictExecutionContract": {
@@ -83,10 +93,10 @@
     ]
   },
   "dictExecutionStatus": {
-    "sCurrentTests": "These exact repaired sources are authored and unrun. The added owned writer vector checks that committed request-list metadata cannot authorize a distinct unselected request. Prior positive and negative assertions remain; source review is not runtime evidence or a mutation kill.",
+    "sCurrentTests": "These exact repaired sources and new historical-prefix/capture regressions are authored and unrun. Prior owned-boundary assertions remain, with the empty owned journal fixture now anchored to its actual revision and bytes. Proposed standing mappings require actual clean baseline and behavioral call-phase kills; source inspection is not execution, collection or kill confirmation.",
     "sExactSubject": "The listed repository-relative content identities identify this source snapshot. A later public assembly must refresh any identity it changes and retain its own exact-source and CI evidence.",
     "sPriorSubject": "The predecessor source and its observed failures are retained separately. Its observations are not assigned to this repaired snapshot; current tests and formal completion must actually run.",
-    "sProposedCiRoute": "A separate additive model/test/standing-registry CI route is proposed and unexecuted. No future workflow pin, public commit, provider result, model completion or mutation confirmation is asserted by this correspondence."
+    "sProposedCiRoute": "The existing hosted route records its own checkout, tool, JVM and evidence scope. This revised public subject has no new CI result supplied here. Prior exact-source observations are retained separately; unchanged model bytes do not transfer a whole-subject test, registry, quality or operational verdict."
   },
   "dictFiniteModel": {
     "sActivationScope": "One fixed task-kind activation permit in phase7, current quality carry, exact positive promotion/harmless-scope/task input gates and durable consumed intent slot. Instruction-kind slot and exact physical approved scope/capsule are concrete-only.",
@@ -112,7 +122,7 @@
   },
   "dictRevisionQuotient": {
     "sBoundArgument": "For this exact finite horizon, monotone action counts yield at most38 positive increments (2lease+2intent+4publish+2receipt+2ACK+2reconcile+6hold+1observation+7advance+4Council+5technical+1permit). Original MaxRevision40 is retained as the nonbinding declared bound; no arbitrary bound was lowered. This is a separately reviewed source induction/simulation argument, not a number independently computed by the outcome grader or a machine theorem.",
-    "sDigestLimit": "The earlier finite model exposed numeric revision equality only. Concrete revision-plus-journal-SHA comparison and malformed immutable payloads remain separate real bridge tests; the model does not prove arbitrary digest authenticity.",
+    "sDigestLimit": "The earlier finite model exposed numeric revision equality only. Concrete revision-plus-journal-SHA comparison and malformed immutable payloads remain separate real bridge tests; the model does not prove arbitrary digest authenticity. Authenticated historical-prefix bytes, modern instruction schemas and capture-failure classification are concrete-only and add no finite-model provenance guarantee.",
     "sInvalidationObligation": "Any added bump/reset/selection/wrap transition invalidates the finite count and requires a fresh proof. No modulo counter or stale-to-fresh ABA reuse is allowed.",
     "sMap": "Keep current/stale for every outstanding proposal independently from current/stale for the checked held lock. All external positive revision increments invalidate both; first PersistIntent invalidates proposals but refreshes only the internally committed held validation. Prepare/Validate are the only ordinary fresh creation points. Tick/evidence/Restart do not create freshness; Crash clears volatile state without a revision bump.",
     "sStatus": "SOURCE_IMPLEMENTED_NOT_EXECUTED_OR_MACHINE_PROVED"
@@ -120,9 +130,9 @@
   "iSchemaVersion": 3,
   "sState": "SOURCE_ONLY_SCHEMA3_AUTHORITY_CORRESPONDENCE_NO_EXECUTION_OR_PROMOTION",
   "saPending": [
-    "Actual authorized execution and literal raw evidence for these exact tests/model/harness; all current authority and appended lifecycle vectors remain unrun",
+    "Actual authorized execution and literal raw evidence for this exact revised subject, including the authored historical-prefix/capture vectors and selected private actual-history clone control; no new pass count or runtime result is supplied here",
     "The two owned installation-replacement and durable Guide-selection vectors are authored but unrun. Activation-specific OS after-effect crash coverage remains absent; prior ordinary owned crash tests and lost-acknowledgement/reload vectors do not prove that variant. The private campaign501 publication facade and genuine accepted activation remain unexecuted by these fixtures.",
-    "Standing exact-public registry reconfirmation/completeness for all11 claimed kills and required style/CI remain pending. Four custom harness mutations alone are insufficient; a proposed additive CI route is not an observed check.",
+    "Standing exact-public reconfirmation for the current registry, including six newly proposed mappings, full marked/browser collection, official completeness and required style/CI remain pending for this revision. Custom harness mutations and earlier-subject evidence do not satisfy these obligations.",
     "Genuine current-roster quality/Strategy/Guide and exact operational promotion/activation remain separate later obligations; no live effect authorization follows from this source"
   ]
 }

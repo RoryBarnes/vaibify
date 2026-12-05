@@ -202,6 +202,135 @@ def _fdictLoadFlatModules(pathRole, dictSources):
     return dictOrigins
 
 
+def _ftReadDeclaredHistoricalControl(pathRole):
+    pathData = pathRole / "coordinatorBootstrapHistory.json"
+    dictCapsule = _fdictDecode(_fbaRead(pathRole / "capsule.json", 1048576))
+    listPins = [dictPin for dictPin in dictCapsule["listInputs"]
+        if Path(dictPin["sPath"]).name == pathData.name]
+    if not listPins:
+        _fnRequire(not os.path.lexists(pathData), "undeclared historical control DATA is present")
+        return None
+    _fnRequire(len(listPins) == 1, "historical control DATA declaration is ambiguous")
+    dictPin = listPins[0]
+    _fnRequire(set(dictPin) == {"sPath", "sSha256", "iBytes", "iOwner", "iGroup", "iMode"}
+        and dictPin["sPath"] == str(pathData) and type(dictPin["iBytes"]) is int
+        and 0 < dictPin["iBytes"] <= 8388608
+        and (dictPin["iOwner"], dictPin["iGroup"], dictPin["iMode"])
+            == (I_W2_PROTECTED_UID, I_W2_PROTECTED_GID, 0o640), "historical control DATA is not a fixed protected role input")
+    baData = _fbaRead(pathData, 8388608)
+    recordData = pathData.lstat()
+    _fnRequire((recordData.st_uid, recordData.st_gid, stat.S_IMODE(recordData.st_mode))
+        == (I_W2_PROTECTED_UID, I_W2_PROTECTED_GID, 0o640)
+        and len(baData) == dictPin["iBytes"] and _fsHash(baData) == dictPin["sSha256"],
+        "historical control DATA bytes or ownership differ from the protected declaration")
+    dictData = _fdictDecode(baData)
+    _fnRequire(set(dictData) == {"sState", "iSchemaVersion", "dictSnapshot", "dictHistoricalPrefix",
+        "sSnapshotBase64", "dictProvenancePin", "iExpectedHistoricalInstructions"}
+        and dictData["sState"] == "ROOT_CURATED_ACTUAL_CANONICAL_HISTORY_CONTROL_DATA_NOT_AUTHORITY"
+        and type(dictData["iSchemaVersion"]) is int and dictData["iSchemaVersion"] == 1
+        and type(dictData["sSnapshotBase64"]) is str
+        and type(dictData["iExpectedHistoricalInstructions"]) is int
+        and dictData["iExpectedHistoricalInstructions"] > 0, "historical control DATA is not closed")
+    for sName in ("dictSnapshot", "dictHistoricalPrefix"):
+        dictRecord = dictData[sName]
+        _fnRequire(type(dictRecord) is dict and set(dictRecord) == {"iSequence", "sSha256", "iBytes"}
+            and all(type(dictRecord[sKey]) is int and dictRecord[sKey] > 0 for sKey in ("iSequence", "iBytes"))
+            and dictRecord["iBytes"] <= 8388608 and re.fullmatch(r"[0-9a-f]{64}", dictRecord["sSha256"]),
+            "historical snapshot or prefix declaration is malformed")
+    baSnapshot = base64.b64decode(dictData["sSnapshotBase64"], validate=True)
+    _fnRequire(len(baSnapshot) == dictData["dictSnapshot"]["iBytes"]
+        and _fsHash(baSnapshot) == dictData["dictSnapshot"]["sSha256"] and baSnapshot.endswith(b"\n"),
+        "actual historical snapshot bytes differ")
+    listLines = baSnapshot.splitlines(keepends=True)
+    listEvents = [_fdictDecode(baLine) for baLine in listLines]
+    _fnRequire(all(baLine.endswith(b"\n") for baLine in listLines)
+        and all(type(dictEvent.get("iSequence")) is int and dictEvent["iSequence"] > 0 for dictEvent in listEvents)
+        and all(dictBefore["iSequence"] < dictAfter["iSequence"]
+            for dictBefore, dictAfter in zip(listEvents, listEvents[1:]))
+        and listEvents[-1]["iSequence"] == dictData["dictSnapshot"]["iSequence"]
+        and not any(dictEvent.get("sEventKind") in ("coordinator-transition", "coordinator-dispatch-intent")
+                    for dictEvent in listEvents), "historical control cannot reset an existing coordinator")
+    iCutoff = dictData["dictHistoricalPrefix"]["iSequence"]
+    iLines = sum(dictEvent["iSequence"] <= iCutoff for dictEvent in listEvents)
+    baPrefix = b"".join(listLines[:iLines])
+    _fnRequire(iLines > 0 and listEvents[iLines - 1]["iSequence"] == iCutoff
+        and len(baPrefix) == dictData["dictHistoricalPrefix"]["iBytes"]
+        and _fsHash(baPrefix) == dictData["dictHistoricalPrefix"]["sSha256"],
+        "actual historical prefix is not the declared exact snapshot prefix")
+    return dictPin, dictData, baSnapshot, listLines, listEvents, iLines
+
+
+def _fdictRunActualHistoricalControl(pathRole, pathOutput, moduleTest):
+    tInput = _ftReadDeclaredHistoricalControl(pathRole)
+    if tInput is None:
+        return {"sState": "ACTUAL_HISTORY_DATA_NOT_DECLARED", "sStatus": "NOTRUN", "bActualHistoryProofClaimed": False}
+    dictPin, dictData, baSnapshot, listLines, listEvents, iPrefixLines = tInput
+    moduleWriter = sys.modules["tools.campaignJournalWriter"]
+    moduleBridge = sys.modules["tools.campaignCoordinatorBridge"]
+    pathControl = pathOutput / "actual-history-owned-control"
+    pathControl.mkdir(mode=0o700)
+    listLegacy = [dictEvent for dictEvent in listEvents[:iPrefixLines]
+        if dictEvent.get("sEventKind") == "council-instruction-published"]
+    _fnRequire(len(listLegacy) == dictData["iExpectedHistoricalInstructions"], "historical instruction count differs from Root DATA")
+    dictResults = {}
+    for sCase in ("original", "changed-noninstruction-prefix"):
+        pathCase = pathControl / sCase
+        pathCase.mkdir(mode=0o700)
+        dictController, dictTemplate = moduleTest._ftBuildOwnedBridgeFixture(pathCase)
+        baJournal = baSnapshot
+        if sCase != "original":
+            listChanged = list(listLines)
+            iChange = next(iIndex for iIndex, dictEvent in enumerate(listEvents[:iPrefixLines])
+                if dictEvent.get("sEventKind") != "council-instruction-published")
+            dictChanged = dict(listEvents[iChange], sOwnedHistoryTamperWitness="changed only inside the owned clone")
+            listChanged[iChange] = (json.dumps(dictChanged, sort_keys=True,
+                separators=(",", ":"), allow_nan=False) + "\n").encode("utf-8")
+            baJournal = b"".join(listChanged)
+            _fnRequire(baJournal != baSnapshot, "historical negative did not change actual bytes")
+        pathJournal = Path(dictController["sJournalPath"])
+        pathJournal.write_bytes(baJournal)
+        dictInitial = _fdictDecode(_fbaRead(Path(dictController["sStatePath"])))
+        dictInitial.update(iRevision=dictData["dictHistoricalPrefix"]["iSequence"],
+            sSnapshotSha256=dictData["dictHistoricalPrefix"]["sSha256"])
+        moduleTest._fnWriteOwnedAuthority(dictController, dictInitial)
+        dictState = moduleBridge.fdictReadControllerState(dictController, moduleTest._fdictBuildOwnedAdapters())
+        if sCase == "original":
+            _fnRequire(dictState["sIntegrity"] == "VALID", "actual historical clone did not reconstruct valid integrity")
+            with moduleWriter.contextLockJournal(pathJournal) as tLocked:
+                _, dictSnapshot = tLocked
+                listVisible = moduleWriter.flistProjectVisibleInstructions(dictSnapshot["listEvents"], {
+                    "iSequence": dictData["dictHistoricalPrefix"]["iSequence"],
+                    "sSha256": dictData["dictHistoricalPrefix"]["sSha256"], "baPrefix": b"".join(listLines[:iPrefixLines])})
+            listOldVisible = [dictRow for dictRow in listVisible
+                if dictRow["iSequence"] <= dictData["dictHistoricalPrefix"]["iSequence"]]
+            _fnRequire(listOldVisible == [dict(dictEvent["dictInstruction"], iSequence=dictEvent["iSequence"])
+                for dictEvent in listLegacy], "actual historical objects were normalized, lost or relabeled")
+        listDecisions = [moduleTest._fdictCommitOwnedAction(dictController, dictTemplate, sAction)
+                         for sAction in ("persist-intent", "publish")]
+        pathCounter = pathCase / "effects/counter.txt"
+        if sCase == "original":
+            _fnRequire(all(dictDecision["sDecision"] == "ALLOW" for dictDecision in listDecisions)
+                and pathCounter.read_bytes() == b"1", "actual historical clone did not reach exactly one owned effect")
+            dictReplay = moduleTest._fdictCommitOwnedAction(dictController, dictTemplate, "publish")
+            _fnRequire((dictReplay["sDecision"], dictReplay["sReason"]) == ("HOLD", "NO_BLIND_REPLAY")
+                and pathCounter.read_bytes() == b"1" and pathJournal.read_bytes().startswith(baSnapshot),
+                "actual historical clone allowed publication replay or changed original history")
+        else:
+            _fnRequire(dictState["sIntegrity"] == "MALFORMED"
+                and all((dictDecision["sDecision"], dictDecision["sReason"]) == ("HOLD", "JOURNAL_MALFORMED")
+                    for dictDecision in listDecisions)
+                and not pathCounter.exists() and pathJournal.read_bytes() == baJournal,
+                "changed actual historical prefix authorized an owned effect")
+        dictResults[sCase] = {"sIntegrity": dictState["sIntegrity"],
+            "iOwnedEffects": 1 if pathCounter.exists() else 0, "sStatus": "PASS"}
+    return {"sState": "ACTUAL_PRIVATE_HISTORY_OWNED_CLONE_CONTROL_NOT_OPERATIONAL", "sStatus": "PASS",
+        "dictDeclaredInputPin": dictPin, "dictSnapshot": dictData["dictSnapshot"],
+        "dictHistoricalPrefix": dictData["dictHistoricalPrefix"], "dictProvenancePin": dictData["dictProvenancePin"],
+        "iHistoricalObjectsPreserved": len(listLegacy), "dictResults": dictResults,
+        "bOriginalHistoryRewritten": False, "bLiveCanonicalParentOrIdeEffectPerformed": False,
+        "bOriginalReviewerAuthorityOrOperationalPromotionClaimed": False, "bStandingKillCreditClaimed": False}
+
+
 def _fdictRunTests(pathRole, pathOutput, dictSources, dictReferenceContext, bCoordinator):
     import pytest
     sLeaf = "testCampaignCoordinator" if bCoordinator else "testBackendAcceptance"
@@ -227,8 +356,11 @@ def _fdictRunTests(pathRole, pathOutput, dictSources, dictReferenceContext, bCoo
     finally:
         sys.path.remove(str(pathRole))
     _fnRequire(_fbaRead(pathTest) == dictSources[pathTest.name], "real staged test source changed")
-    return {"sStatus": "PASS" if iExit == 0 else "FAIL", "iExitCode": iExit,
-            "sTestPath": str(pathTest), "sTestSha256": _fsHash(dictSources[pathTest.name])}
+    dictResult = {"sStatus": "PASS" if iExit == 0 else "FAIL", "iExitCode": iExit,
+                  "sTestPath": str(pathTest), "sTestSha256": _fsHash(dictSources[pathTest.name])}
+    if bCoordinator:
+        dictResult["dictActualHistoricalPrefixControl"] = _fdictRunActualHistoricalControl(pathRole, pathOutput, moduleTest)
+    return dictResult
 
 
 def _fdictCaptureTool(saCommand, pathRun, fDeadline):

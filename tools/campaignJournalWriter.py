@@ -206,8 +206,35 @@ def fdictPrepareInstruction(dictInstruction, listEvents):
     return dictPrepared
 
 
-def flistProjectVisibleInstructions(listEvents):
-    """Project valid explicit supersessions without resurrecting hidden IDs."""
+def _fiRequireHistoricalPrefix(listEvents, dictHistoricalPrefix):
+    if dictHistoricalPrefix is None:
+        return 1
+    _fnRequire(type(dictHistoricalPrefix) is dict and set(dictHistoricalPrefix) == {
+        "iSequence", "sSha256", "baPrefix"}, "historical instruction prefix carrier is not closed")
+    iSequence = dictHistoricalPrefix["iSequence"]
+    baPrefix = dictHistoricalPrefix["baPrefix"]
+    _fnRequire(type(iSequence) is int and iSequence > 0
+        and type(baPrefix) is bytes and 0 < len(baPrefix) <= 33554432
+        and baPrefix.endswith(b"\n")
+        and type(dictHistoricalPrefix["sSha256"]) is str
+        and hashlib.sha256(baPrefix).hexdigest() == dictHistoricalPrefix["sSha256"],
+        "historical instruction prefix bytes or frozen digest differ")
+    listPrefix = [json.loads(baLine, object_pairs_hook=_fdictRejectDuplicateKeys,
+        parse_constant=_fnRejectNonfinite) for baLine in baPrefix.splitlines()]
+    _fnRequire(all(type(dictEvent) is dict and type(dictEvent.get("iSequence")) is int
+        and dictEvent["iSequence"] > 0 for dictEvent in listPrefix)
+        and all(dictBefore["iSequence"] < dictAfter["iSequence"]
+            for dictBefore, dictAfter in zip(listPrefix, listPrefix[1:]))
+        and listPrefix[-1]["iSequence"] == iSequence
+        and _fbaEncodeJson(listPrefix) == _fbaEncodeJson(listEvents[:len(listPrefix)])
+        and (len(listEvents) == len(listPrefix) or listEvents[len(listPrefix)]["iSequence"] > iSequence),
+        "historical instruction prefix is not the exact canonical event prefix")
+    return iSequence + 1
+
+
+def flistProjectVisibleInstructions(listEvents, dictHistoricalPrefix=None):
+    """Preserve authenticated old views; new publication and supersession stay strict."""
+    iFirstModernSequence = _fiRequireHistoricalPrefix(listEvents, dictHistoricalPrefix)
     setSuperseded = set()
     setIdentifiers = set()
     for iIndex, dictEvent in enumerate(listEvents):
@@ -231,9 +258,19 @@ def flistProjectVisibleInstructions(listEvents):
                 or dictEvent["dictInstruction"]["sInstructionId"] in setSuperseded):
             continue
         dictInstruction = dictEvent["dictInstruction"]
-        dictPrepared = fdictPrepareInstruction(dictInstruction, listEvents[:iIndex])
-        _fnRequire(dictEvent.get("sActorId") == "chair" and dictPrepared == dictInstruction,
-                   "visible canonical instruction is malformed")
+        if dictEvent["iSequence"] < iFirstModernSequence:
+            _fnCheckPlainData(dictInstruction)
+            sDigest = hashlib.sha256(_fbaEncodeJson({sKey: jsonValue
+                for sKey, jsonValue in dictInstruction.items()
+                if sKey not in ("iSequence", "sInstructionDigest")}, True)).hexdigest()
+            _fnRequire(dictEvent.get("sActorId") == "chair"
+                and re.fullmatch(r"[a-z][a-z0-9-]{0,127}", dictInstruction["sInstructionId"])
+                and dictInstruction.get("sInstructionDigest") == sDigest,
+                "historical visible instruction ID, digest or actor is invalid")
+        else:
+            dictPrepared = fdictPrepareInstruction(dictInstruction, listEvents[:iIndex])
+            _fnRequire(dictEvent.get("sActorId") == "chair" and dictPrepared == dictInstruction,
+                       "visible canonical instruction is malformed")
         listVisible.append(dict(dictInstruction, iSequence=dictEvent["iSequence"]))
     return listVisible
 

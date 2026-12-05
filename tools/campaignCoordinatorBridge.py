@@ -974,6 +974,23 @@ def _fnRequireCommittedSubjectLineage(dictController, dictPrevious, dictData, ba
                "committed state contains changes not derived from its exact durable proposal")
 
 
+def _fdictReadHistoricalPrefix(dictController, dictSnapshot, dictInitial):
+    iSequence = dictInitial["iRevision"]
+    if iSequence == 0:
+        return None
+    baJournal = _fbaRead(dictController, dictController["sJournalPath"])
+    _fnRequire(len(baJournal) == dictSnapshot["iBytes"]
+        and _fsHash(baJournal) == dictSnapshot["sJournalSha256"],
+        "historical prefix must come from the actual held canonical snapshot")
+    listLines = baJournal.splitlines(keepends=True)
+    _fnRequire(len(listLines) == len(dictSnapshot["listEvents"])
+        and all(baLine.endswith(b"\n") for baLine in listLines),
+        "historical canonical prefix has an incomplete line")
+    iLines = sum(dictEvent["iSequence"] <= iSequence for dictEvent in dictSnapshot["listEvents"])
+    return {"iSequence": iSequence, "sSha256": dictInitial["sSnapshotSha256"],
+            "baPrefix": b"".join(listLines[:iLines])}
+
+
 def _fdictReconstructState(dictController, dictSnapshot, dictAdapters=None):
     baInitial = _fbaRead(dictController, dictController["sStatePath"])
     dictState = _fdictDecode(baInitial)
@@ -1041,7 +1058,8 @@ def _fdictReconstructState(dictController, dictSnapshot, dictAdapters=None):
     dictState["iNow"] = int(time.time())
     dictState["dictEvidence"] = {}
     try:
-        campaignJournalWriter.flistProjectVisibleInstructions(dictSnapshot["listEvents"])
+        dictHistoricalPrefix = _fdictReadHistoricalPrefix(dictController, dictSnapshot, _fdictDecode(baInitial))
+        campaignJournalWriter.flistProjectVisibleInstructions(dictSnapshot["listEvents"], dictHistoricalPrefix)
     except (ValueError, KeyError, TypeError):
         dictState["sIntegrity"] = "MALFORMED"
     return dictState
@@ -1226,7 +1244,9 @@ def _fdictVerifyCampaignEvidence(dictController, dictRequest):
                    and all(dictCapture.get(sKey) is True for sKey in (
                        "bLeaderReaped", "bPreReapSettled", "bGroupSettled", "bStreamsDrained"))
                    and dictCapture.get("bTimedOut") is False and dictCapture.get("bOutputExceeded") is False
-                   and not dictCapture.get("saCleanupFailures") and not dictCapture.get("saEvidenceWriteFailures")
+                   and dictCapture.get("sFailure") == ""
+                   and dictCapture.get("saCleanupFailures", []) == []
+                   and dictCapture.get("saEvidenceWriteFailures") == []
                    and dictCapture.get("iDiscardedObservedBytes") == 0,
                    "actual task capture is not known settled with intact streams")
         if dictPins["dictFailurePin"] is None:

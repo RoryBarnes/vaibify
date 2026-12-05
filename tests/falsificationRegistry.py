@@ -41970,4 +41970,40 @@ LIST_FALSIFICATIONS = [
         old='    _fnCommitTheRenamedConfig(dictJournal)\n',
         new='',
     ),
+    Falsification(
+        nodeid='tests/testCampaignCoordinator.py::testOwnedHistoricalPrefixRejectsMalformedOrUnboundCarrier',
+        source='tools/campaignJournalWriter.py',
+        old='        and hashlib.sha256(baPrefix).hexdigest() == dictHistoricalPrefix["sSha256"],\n',
+        new='        and True,\n',
+    ),
+    Falsification(
+        nodeid='tests/testCampaignCoordinator.py::testOwnedHistoricalCutoffNeverAdmitsANewLegacyShapedInstruction',
+        source='tools/campaignJournalWriter.py',
+        old='        if dictEvent["iSequence"] < iFirstModernSequence:\n',
+        new='        if dictHistoricalPrefix is not None:\n',
+    ),
+    Falsification(
+        nodeid='tests/testCampaignCoordinator.py::testOwnedBridgeInitialPrefixPinRefusesChangedHistoryBeforeEffect',
+        source='tools/campaignCoordinatorBridge.py',
+        old='    return {"iSequence": iSequence, "sSha256": dictInitial["sSnapshotSha256"],\n',
+        new='    return {"iSequence": iSequence, "sSha256": _fsHash(b"".join(listLines[:iLines])),\n',
+    ),
+    Falsification(
+        nodeid='tests/testCampaignCoordinator.py::testOwnedHistoricalPrefixRejectsInvalidIdentifiersDespiteValidDigests',
+        source='tools/campaignJournalWriter.py',
+        old='                and re.fullmatch(r"[a-z][a-z0-9-]{0,127}", dictInstruction["sInstructionId"])\n',
+        new='                and True\n',
+    ),
+    Falsification(
+        nodeid='tests/testCampaignCoordinator.py::testOwnedCampaignCaptureReaderRefusesReportedCaptureFailure',
+        source='tools/campaignCoordinatorBridge.py',
+        old='                   and dictCapture.get("sFailure") == ""\n',
+        new='                   and True\n',
+    ),
+    Falsification(
+        nodeid='tests/testCampaignCoordinator.py::testOwnedCampaignCaptureReaderRefusesReportedEvidenceWriteFailure',
+        source='tools/campaignCoordinatorBridge.py',
+        old='                   and dictCapture.get("saEvidenceWriteFailures") == []\n',
+        new='                   and True\n',
+    ),
 ]

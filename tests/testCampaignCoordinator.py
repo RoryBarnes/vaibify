@@ -666,6 +666,8 @@ def _ftBuildOwnedBridgeFixture(pathRoot, iRequestGeneration=4):
     pathEffects.mkdir()
     dictState, dictProposal = _ftBuildDecisionFixture()
     dictState["iChairUid"] = os.getuid()
+    dictState["iRevision"] = 0
+    dictState["sSnapshotSha256"] = hashlib.sha256(pathJournal.read_bytes()).hexdigest()
     dictState["listBarrierFacts"][0]["dictSigner"]["iUid"] = os.getuid()
     dictState["iNow"] = int(time.time())
     dictState["dictLease"]["iExpiresAt"] = dictState["iNow"] + 120
@@ -2700,3 +2702,589 @@ def testCommittedAdmissionListCannotAuthorizeAnUnselectedActualRequest(tmp_path)
     assert (dictRefused["sDecision"], dictRefused["sReason"]) == ("REFUSE", "CONTROL_PAYLOAD_NOT_ACCEPTED")
     assert Path(dictController["sJournalPath"]).read_bytes() == baJournal
     assert not (Path(dictController["sEffectRoot"]) / "counter.txt").exists()
+
+
+S_HISTORICAL_INSTRUCTION_FIXTURE = r'''
+{
+  "dictLegacyShapeAboveBoundaryEvent": {
+    "dictData": {},
+    "dictInstruction": {
+      "sAuthority": "fixture-authority",
+      "sInstruction": "Acknowledge the generic notice.",
+      "sInstructionDigest": "a22f3181ec4f5a7cf77ae980e58c3afb458b39090c285cfbb781cc1920596fab",
+      "sInstructionId": "legacy-shape-new-publication",
+      "sInstructionType": "notice",
+      "saTargetRoles": [
+        "reviewer-a"
+      ]
+    },
+    "iSequence": 10,
+    "sActorId": "chair",
+    "sEventKind": "council-instruction-published",
+    "sTimestamp": "2000-01-01T00:00:00+00:00"
+  },
+  "dictMalformedModernEvent": {
+    "dictData": {},
+    "dictInstruction": {
+      "dictAssignments": {
+        "reviewer-a": {
+          "sExpectedConversationId": "session-a",
+          "sOutputPath": "/fixture/reports/current.json",
+          "sPacketDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "sPacketPath": "/fixture/packets/current.json"
+        }
+      },
+      "sInstruction": "Assess the assigned generic source packet.",
+      "sInstructionDigest": "0000000000000000000000000000000000000000000000000000000000000000",
+      "sInstructionId": "modern-bad",
+      "sInstructionType": "review",
+      "sPhase": "quality-review",
+      "sRound": "round-current",
+      "sScope": "source assessment",
+      "sTaskId": "task-repair",
+      "saTargetRoles": [
+        "reviewer-a"
+      ]
+    },
+    "iSequence": 10,
+    "sActorId": "chair",
+    "sEventKind": "council-instruction-published",
+    "sTimestamp": "2000-01-01T00:00:00+00:00"
+  },
+  "dictModernInstructionEvent": {
+    "dictData": {},
+    "dictInstruction": {
+      "dictAssignments": {
+        "reviewer-a": {
+          "sExpectedConversationId": "session-a",
+          "sOutputPath": "/fixture/reports/current.json",
+          "sPacketDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "sPacketPath": "/fixture/packets/current.json"
+        }
+      },
+      "sInstruction": "Assess the assigned generic source packet.",
+      "sInstructionDigest": "57e0e9d0dec736aceb34ec64770627ba537d8bd2ebbe6a60f3ba111fecd3cabf",
+      "sInstructionId": "modern-current",
+      "sInstructionType": "review",
+      "sPhase": "quality-review",
+      "sRound": "round-current",
+      "sScope": "source assessment",
+      "sTaskId": "task-current",
+      "saTargetRoles": [
+        "reviewer-a"
+      ]
+    },
+    "iSequence": 10,
+    "sActorId": "chair",
+    "sEventKind": "council-instruction-published",
+    "sTimestamp": "2000-01-01T00:00:00+00:00"
+  },
+  "dictStrictRepairEvent": {
+    "dictData": {},
+    "dictInstruction": {
+      "dictAssignments": {
+        "reviewer-a": {
+          "sExpectedConversationId": "session-a",
+          "sOutputPath": "/fixture/reports/current.json",
+          "sPacketDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "sPacketPath": "/fixture/packets/current.json"
+        }
+      },
+      "sInstruction": "Assess the assigned generic source packet.",
+      "sInstructionDigest": "e2cdbaafe2013bce802c630d0720fda7f698ccd84e6eed801912e38d1ae5a452",
+      "sInstructionId": "modern-repair",
+      "sInstructionType": "review",
+      "sPhase": "quality-review",
+      "sRound": "round-current",
+      "sScope": "source assessment",
+      "sSupersedesInstructionId": "modern-bad",
+      "sTaskId": "task-repair",
+      "saTargetRoles": [
+        "reviewer-a"
+      ]
+    },
+    "iSequence": 11,
+    "sActorId": "chair",
+    "sEventKind": "council-instruction-published",
+    "sTimestamp": "2000-01-01T00:00:00+00:00"
+  },
+  "listHistoricalEvents": [
+    {
+      "dictData": {},
+      "dictInstruction": {
+        "sAuthority": "fixture-authority",
+        "sInstruction": "Acknowledge the generic notice.",
+        "sInstructionDigest": "909b740c8e6556e132fb5a4bc5a40884e686a6ea6ee390f3e26211976075cc6b",
+        "sInstructionId": "legacy-sparse",
+        "sInstructionType": "notice",
+        "saTargetRoles": [
+          "reviewer-a"
+        ]
+      },
+      "iSequence": 2,
+      "sActorId": "chair",
+      "sEventKind": "council-instruction-published",
+      "sTimestamp": "2000-01-01T00:00:00+00:00"
+    },
+    {
+      "dictData": {},
+      "dictInstruction": {
+        "dictAssignments": {
+          "reviewer-b": {
+            "sExpectedConversationId": "session-b",
+            "sOutputPath": "/fixture/reports/beta.json",
+            "sPacketDigest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "sPacketPath": "/fixture/packets/beta.json"
+          }
+        },
+        "sInstruction": "Assess the first generic packet.",
+        "sInstructionDigest": "a1f001c2c01371001010e07a01085a1af2b0e986c9ba602f5832bccd77e8745b",
+        "sInstructionId": "legacy-no-task",
+        "sInstructionType": "review",
+        "sScope": "fixture scope",
+        "saTargetRoles": [
+          "reviewer-b"
+        ]
+      },
+      "iSequence": 3,
+      "sActorId": "chair",
+      "sEventKind": "council-instruction-published",
+      "sTimestamp": "2000-01-01T00:00:00+00:00"
+    },
+    {
+      "dictData": {},
+      "dictInstruction": {
+        "dictAssignments": {
+          "reviewer-a": {
+            "sExpectedConversationId": "session-a",
+            "sOutputPath": "/fixture/reports/gamma.json",
+            "sPacketDigest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "sPacketPath": "/fixture/packets/gamma.json"
+          }
+        },
+        "sInstruction": "Assess the second generic packet.",
+        "sInstructionDigest": "3ff87e4ce288749a9b1f9b36687a8fa239b62adcf86d9e54372b42f0feaf677d",
+        "sInstructionId": "legacy-no-phase-round",
+        "sInstructionType": "review",
+        "sScope": "second fixture scope",
+        "sTaskId": "task-legacy-gamma",
+        "saTargetRoles": [
+          "reviewer-a"
+        ]
+      },
+      "iSequence": 4,
+      "sActorId": "chair",
+      "sEventKind": "council-instruction-published",
+      "sTimestamp": "2000-01-01T00:00:00+00:00"
+    },
+    {
+      "dictData": {},
+      "dictInstruction": {
+        "sInstruction": "Acknowledge the second generic notice.",
+        "sInstructionDigest": "ec1a1e01cf1dcdd49ba51c14ccbfc3a1b750c5babfd53c75669eae5f107a2a8a",
+        "sInstructionId": "legacy-no-assignments",
+        "sInstructionType": "notice",
+        "sPhase": "source-preparation",
+        "sRound": "round-legacy-delta",
+        "sScope": "notice scope",
+        "sTaskId": "task-legacy-delta",
+        "saTargetRoles": [
+          "reviewer-b"
+        ]
+      },
+      "iSequence": 6,
+      "sActorId": "chair",
+      "sEventKind": "council-instruction-published",
+      "sTimestamp": "2000-01-01T00:00:00+00:00"
+    },
+    {
+      "dictData": {},
+      "dictInstruction": {
+        "dictAssignments": {
+          "reviewer-a": {
+            "sBaselineSourceRoot": "/fixture/source",
+            "sExpectedConversationId": "session-a",
+            "sOutputPath": "/fixture/reports/epsilon.json",
+            "sPacketDigest": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+            "sPacketPath": "/fixture/packets/epsilon.json"
+          }
+        },
+        "sInstruction": "Assess the third generic packet.",
+        "sInstructionDigest": "e05f4f8d7b6c8699d3cccd3a431f9a7f32e2d5f0ff727b825eb1595f88eb62a6",
+        "sInstructionId": "legacy-extra-assignment",
+        "sInstructionType": "review",
+        "sPhase": "guide-review",
+        "sRound": "round-legacy-epsilon",
+        "sScope": "third fixture scope",
+        "sTaskId": "task-legacy-epsilon",
+        "saTargetRoles": [
+          "reviewer-a"
+        ]
+      },
+      "iSequence": 7,
+      "sActorId": "chair",
+      "sEventKind": "council-instruction-published",
+      "sTimestamp": "2000-01-01T00:00:00+00:00"
+    },
+    {
+      "dictData": {},
+      "dictInstruction": {
+        "dictAssignments": {
+          "reviewer-b": {
+            "sExpectedConversationId": "session-b",
+            "sFailurePath": "/fixture/failures/zeta.json",
+            "sFailureSha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "sOutputPath": "/fixture/reports/zeta.json",
+            "sReceiptPath": "/fixture/receipts/zeta.json"
+          }
+        },
+        "sInstruction": "Assess the fourth generic packet.",
+        "sInstructionDigest": "456a8d2c377d38db6246d9519753e256310c30c5b68cb01f90d2f53daf412e56",
+        "sInstructionId": "legacy-receipt-assignment",
+        "sInstructionType": "review",
+        "sPhase": "quality-review",
+        "sRound": "round-legacy-zeta",
+        "sScope": "fourth fixture scope",
+        "sTaskId": "task-legacy-zeta",
+        "saTargetRoles": [
+          "reviewer-b"
+        ]
+      },
+      "iSequence": 9,
+      "sActorId": "chair",
+      "sEventKind": "council-instruction-published",
+      "sTimestamp": "2000-01-01T00:00:00+00:00"
+    }
+  ],
+  "saExpectedRepairedVisibleIds": [
+    "legacy-sparse",
+    "legacy-no-task",
+    "legacy-no-phase-round",
+    "legacy-no-assignments",
+    "legacy-extra-assignment",
+    "legacy-receipt-assignment",
+    "modern-repair"
+  ]
+}
+'''
+
+
+def _ftBuildHistoricalInstructionPrefix(pathRoot):
+    dictFixture = json.loads(S_HISTORICAL_INSTRUCTION_FIXTURE)
+    baPrefix = b"".join((json.dumps(dictEvent, sort_keys=True,
+        separators=(",", ":")) + "\n").encode("utf-8")
+        for dictEvent in dictFixture["listHistoricalEvents"])
+    assert hashlib.sha256(baPrefix).hexdigest() == "f5755f4a2364f5027a4e78e58ee39255ea1c5d7da805348e799e688f64c56ba4"
+    pathJournal = _fpathCreateOwnedJournal(pathRoot)
+    pathJournal.write_bytes(baPrefix)
+    return pathJournal, {"iSequence": 9,
+        "sSha256": "f5755f4a2364f5027a4e78e58ee39255ea1c5d7da805348e799e688f64c56ba4",
+        "baPrefix": baPrefix}
+
+
+def _fnAnchorOwnedHistoricalPrefix(dictController, dictPrefix):
+    pathInitial = Path(dictController["sStatePath"])
+    dictInitial = json.loads(pathInitial.read_bytes())
+    dictInitial["iRevision"] = dictPrefix["iSequence"]
+    dictInitial["sSnapshotSha256"] = dictPrefix["sSha256"]
+    _fnWriteOwnedAuthority(dictController, dictInitial)
+
+
+def testOwnedAuthenticatedHistoricalPrefixKeepsExactOriginalFields(tmp_path):
+    """An authenticated old prefix is displayed unchanged, never normalized."""
+    pathJournal, dictPrefix = _ftBuildHistoricalInstructionPrefix(tmp_path)
+    baOriginal = pathJournal.read_bytes()
+    dictFixture = json.loads(S_HISTORICAL_INSTRUCTION_FIXTURE)
+    with campaignJournalWriter.contextLockJournal(pathJournal) as tLocked:
+        fileJournal, dictSnapshot = tLocked
+        with pytest.raises(ValueError):
+            campaignJournalWriter.flistProjectVisibleInstructions(dictSnapshot["listEvents"])
+        listVisible = campaignJournalWriter.flistProjectVisibleInstructions(
+            dictSnapshot["listEvents"], dictPrefix)
+        assert listVisible == [dict(dictEvent["dictInstruction"], iSequence=dictEvent["iSequence"])
+            for dictEvent in dictFixture["listHistoricalEvents"]]
+        assert [dictRow["sInstructionId"] for dictRow in listVisible] == [
+            "legacy-sparse", "legacy-no-task", "legacy-no-phase-round",
+            "legacy-no-assignments", "legacy-extra-assignment", "legacy-receipt-assignment"]
+        assert "sTaskId" not in listVisible[0] and "dictAssignments" not in listVisible[0]
+        dictSnapshot = campaignJournalWriter.fdictAppendLockedEvent(fileJournal, dictSnapshot, {
+            "sActorId": "chair", "sEventKind": "council-instruction-published", "dictData": {},
+            "dictInstruction": dictFixture["dictModernInstructionEvent"]["dictInstruction"]})
+        listCurrent = campaignJournalWriter.flistProjectVisibleInstructions(
+            dictSnapshot["listEvents"], dictPrefix)
+        assert listCurrent[:-1] == listVisible and listCurrent[-1]["iSequence"] == 10
+        assert listCurrent[-1]["sInstructionId"] == "modern-current"
+    assert pathJournal.read_bytes().startswith(baOriginal)
+
+
+@pytest.mark.falsification
+@pytest.mark.parametrize("sDamage", [
+    "digest",
+    "missing-cutoff", "boolean-cutoff", "bytearray", "unterminated", "extra-field",
+])
+def testOwnedHistoricalPrefixRejectsMalformedOrUnboundCarrier(tmp_path, sDamage):
+    """Kills: accepting a prefix when its bytes do not match the frozen digest."""
+    pathJournal, dictPrefix = _ftBuildHistoricalInstructionPrefix(tmp_path)
+    baOriginal = pathJournal.read_bytes()
+    if sDamage == "digest":
+        dictPrefix["sSha256"] = "0" * 64
+    elif sDamage == "missing-cutoff":
+        dictPrefix["iSequence"] = 8
+    elif sDamage == "boolean-cutoff":
+        dictPrefix["iSequence"] = True
+    elif sDamage == "bytearray":
+        dictPrefix["baPrefix"] = bytearray(dictPrefix["baPrefix"])
+    elif sDamage == "unterminated":
+        dictPrefix["baPrefix"] = dictPrefix["baPrefix"][:-1]
+        dictPrefix["sSha256"] = hashlib.sha256(dictPrefix["baPrefix"]).hexdigest()
+    else:
+        dictPrefix["iUntrustedCutoff"] = 99
+    with campaignJournalWriter.contextLockJournal(pathJournal) as tLocked:
+        _, dictSnapshot = tLocked
+        with pytest.raises(ValueError):
+            campaignJournalWriter.flistProjectVisibleInstructions(dictSnapshot["listEvents"], dictPrefix)
+    assert pathJournal.read_bytes() == baOriginal
+
+
+@pytest.mark.parametrize("sDamage", ["different-prefix-object", "duplicate-id", "nonchair", "bad-digest"])
+def testOwnedHistoricalPrefixDoesNotBlessChangedOrInvalidHistory(tmp_path, sDamage):
+    pathJournal, dictPrefix = _ftBuildHistoricalInstructionPrefix(tmp_path)
+    listEvents = json.loads(S_HISTORICAL_INSTRUCTION_FIXTURE)["listHistoricalEvents"]
+    if sDamage == "duplicate-id":
+        listEvents[1]["dictInstruction"] = deepcopy(listEvents[0]["dictInstruction"])
+    elif sDamage == "nonchair":
+        listEvents[0]["sActorId"] = "reviewer-a"
+    elif sDamage == "bad-digest":
+        listEvents[0]["dictInstruction"]["sInstructionDigest"] = "0" * 64
+    else:
+        listEvents[0]["dictInstruction"]["sInstruction"] = "Different generic notice."
+    baChanged = b"".join((json.dumps(dictEvent, sort_keys=True,
+        separators=(",", ":")) + "\n").encode() for dictEvent in listEvents)
+    pathJournal.write_bytes(baChanged)
+    if sDamage != "different-prefix-object":
+        dictPrefix["baPrefix"] = baChanged
+        dictPrefix["sSha256"] = hashlib.sha256(baChanged).hexdigest()
+    with campaignJournalWriter.contextLockJournal(pathJournal) as tLocked:
+        _, dictSnapshot = tLocked
+        with pytest.raises(ValueError):
+            campaignJournalWriter.flistProjectVisibleInstructions(dictSnapshot["listEvents"], dictPrefix)
+    assert pathJournal.read_bytes() == baChanged
+
+
+@pytest.mark.falsification
+def testOwnedHistoricalCutoffNeverAdmitsANewLegacyShapedInstruction(tmp_path):
+    """Kills: applying legacy validation to an instruction above the authenticated cutoff."""
+    pathJournal, dictPrefix = _ftBuildHistoricalInstructionPrefix(tmp_path)
+    dictEvent = json.loads(S_HISTORICAL_INSTRUCTION_FIXTURE)["dictLegacyShapeAboveBoundaryEvent"]
+    baOriginal = pathJournal.read_bytes()
+    with pathJournal.open("ab") as fileOutput:
+        fileOutput.write((json.dumps(dictEvent, sort_keys=True, separators=(",", ":")) + "\n").encode())
+    baWithInvalidNew = pathJournal.read_bytes()
+    with campaignJournalWriter.contextLockJournal(pathJournal) as tLocked:
+        fileJournal, dictSnapshot = tLocked
+        with pytest.raises(ValueError):
+            campaignJournalWriter.flistProjectVisibleInstructions(dictSnapshot["listEvents"], dictPrefix)
+        dictNew = deepcopy(dictEvent["dictInstruction"])
+        dictNew["sInstructionId"] = "legacy-shaped-new-attempt"
+        with pytest.raises(ValueError):
+            campaignJournalWriter.fdictAppendLockedEvent(fileJournal, dictSnapshot, {
+                "sActorId": "chair", "sEventKind": "council-instruction-published",
+                "dictData": {}, "dictInstruction": dictNew})
+    assert pathJournal.read_bytes() == baWithInvalidNew
+    assert baWithInvalidNew.startswith(baOriginal)
+
+
+def testOwnedHistoricalPrefixStillNeedsStrictValidSameTaskRepair(tmp_path):
+    """The malformed-modern/valid-repair pair retains the existing repair contract."""
+    pathJournal, dictPrefix = _ftBuildHistoricalInstructionPrefix(tmp_path)
+    dictFixture = json.loads(S_HISTORICAL_INSTRUCTION_FIXTURE)
+    with pathJournal.open("ab") as fileOutput:
+        fileOutput.write((json.dumps(dictFixture["dictMalformedModernEvent"], sort_keys=True,
+            separators=(",", ":")) + "\n").encode())
+    baMalformed = pathJournal.read_bytes()
+    with campaignJournalWriter.contextLockJournal(pathJournal) as tLocked:
+        fileJournal, dictSnapshot = tLocked
+        with pytest.raises(ValueError):
+            campaignJournalWriter.flistProjectVisibleInstructions(dictSnapshot["listEvents"], dictPrefix)
+        dictRepair = dictFixture["dictStrictRepairEvent"]["dictInstruction"]
+        dictWrongTask = deepcopy(dictRepair)
+        dictWrongTask["sTaskId"] = "different-repair-task"
+        dictWrongTask.pop("sInstructionDigest")
+        with pytest.raises(ValueError):
+            campaignJournalWriter.fdictAppendLockedEvent(fileJournal, dictSnapshot, {
+                "sActorId": "chair", "sEventKind": "council-instruction-published",
+                "dictData": {}, "dictInstruction": dictWrongTask})
+        assert pathJournal.read_bytes() == baMalformed
+        dictSnapshot = campaignJournalWriter.fdictAppendLockedEvent(fileJournal, dictSnapshot, {
+            "sActorId": "chair", "sEventKind": "council-instruction-published",
+            "dictData": {}, "dictInstruction": dictRepair})
+        listVisible = campaignJournalWriter.flistProjectVisibleInstructions(
+            dictSnapshot["listEvents"], dictPrefix)
+    assert [dictRow["sInstructionId"] for dictRow in listVisible] == [
+        "legacy-sparse", "legacy-no-task", "legacy-no-phase-round", "legacy-no-assignments",
+        "legacy-extra-assignment", "legacy-receipt-assignment", "modern-repair"]
+    assert listVisible[-1]["iSequence"] == 11 and pathJournal.read_bytes().startswith(baMalformed)
+
+
+def testOwnedBridgeAuthenticatedHistoricalPrefixReachesOneActualEffect(tmp_path):
+    pathHistory = tmp_path / "history-input"
+    pathHistory.mkdir()
+    _, dictPrefix = _ftBuildHistoricalInstructionPrefix(pathHistory)
+    dictController, dictTemplate = _ftBuildOwnedBridgeFixture(tmp_path)
+    pathJournal = Path(dictController["sJournalPath"])
+    pathJournal.write_bytes(dictPrefix["baPrefix"])
+    _fnAnchorOwnedHistoricalPrefix(dictController, dictPrefix)
+    dictState = campaignCoordinatorBridge.fdictReadControllerState(dictController, _fdictBuildOwnedAdapters())
+    assert dictState["sIntegrity"] == "VALID" and dictState["iRevision"] == 9
+    assert _fdictCommitOwnedAction(dictController, dictTemplate, "persist-intent")["sDecision"] == "ALLOW"
+    assert _fdictCommitOwnedAction(dictController, dictTemplate, "publish")["sDecision"] == "ALLOW"
+    assert (tmp_path / "effects" / "counter.txt").read_text(encoding="ascii") == "1"
+    assert pathJournal.read_bytes().startswith(dictPrefix["baPrefix"])
+    dictReplay = _fdictCommitOwnedAction(dictController, dictTemplate, "publish")
+    assert (dictReplay["sDecision"], dictReplay["sReason"]) == ("HOLD", "NO_BLIND_REPLAY")
+    assert (tmp_path / "effects" / "counter.txt").read_text(encoding="ascii") == "1"
+
+
+@pytest.mark.falsification
+@pytest.mark.parametrize("sDamage", [
+    "instruction", "noninstruction", "cutoff-missing",
+])
+def testOwnedBridgeInitialPrefixPinRefusesChangedHistoryBeforeEffect(tmp_path, sDamage):
+    """Kills: deriving trusted history authority from the changed current journal itself."""
+    pathHistory = tmp_path / "history-input"
+    pathHistory.mkdir()
+    _, dictPrefix = _ftBuildHistoricalInstructionPrefix(pathHistory)
+    dictController, dictTemplate = _ftBuildOwnedBridgeFixture(tmp_path)
+    pathJournal = Path(dictController["sJournalPath"])
+    pathJournal.write_bytes(dictPrefix["baPrefix"])
+    _fnAnchorOwnedHistoricalPrefix(dictController, dictPrefix)
+    listEvents = json.loads(S_HISTORICAL_INSTRUCTION_FIXTURE)["listHistoricalEvents"]
+    if sDamage == "instruction":
+        dictInstruction = listEvents[0]["dictInstruction"]
+        dictInstruction["sInstruction"] = "A different authenticated-looking notice."
+        dictInstruction["sInstructionDigest"] = hashlib.sha256(json.dumps({
+            sKey: jsonValue for sKey, jsonValue in dictInstruction.items()
+            if sKey not in ("iSequence", "sInstructionDigest")}, sort_keys=True,
+            separators=(",", ":")).encode()).hexdigest()
+    elif sDamage == "noninstruction":
+        listEvents.insert(3, {"iSequence": 5, "sActorId": "chair", "sEventKind": "owned-audit",
+            "sTimestamp": "2000-01-01T00:00:00+00:00", "dictData": {"sNote": "different prefix"}})
+    else:
+        listEvents[-1]["iSequence"] = 8
+    baChanged = b"".join((json.dumps(dictEvent, sort_keys=True,
+        separators=(",", ":")) + "\n").encode() for dictEvent in listEvents)
+    pathJournal.write_bytes(baChanged)
+    listResults = [_fdictCommitOwnedAction(dictController, dictTemplate, sAction)
+        for sAction in ("persist-intent", "publish")]
+    assert [(dictResult["sDecision"], dictResult["sReason"]) for dictResult in listResults] == [
+        ("HOLD", "JOURNAL_MALFORMED"), ("HOLD", "JOURNAL_MALFORMED")]
+    assert not (tmp_path / "effects" / "counter.txt").exists()
+    assert pathJournal.read_bytes() == baChanged
+
+
+def _ftBuildOwnedCaptureReaderFixture(pathRoot, dictCapture):
+    """Synthetic Native-shaped DATA; no Parent, publisher or process is invoked."""
+    dictController, _ = _ftBuildOwnedBridgeFixture(pathRoot)
+    dictController["sMode"] = "campaign"
+    dictNative = {"iSequence": 17, "sTaskId": "owned-capture-task", "sNonce": "a" * 32,
+        "sRoleId": "post-w0-validation-001", "sRoleSha256": "b" * 64, "sRegistrySha256": "c" * 64}
+    dictInputPin = _fdictWriteProvenanceFixture(pathRoot / "publication-input.json",
+        {"sRoleId": "post-w0-validation-001"})
+    dictPayload = {"sKind": "task", "sIdentity": "owned-capture-task", "sWorkerId": "worker-capture",
+        "sTaskClass": "application", "iLeaseGeneration": 3,
+        "dictPayload": {"dictPublicationInputPin": dictInputPin, "dictNativeRequest": dictNative}}
+    dictRequest = {sKey: deepcopy(jsonValue) for sKey, jsonValue in dictPayload.items() if sKey != "dictPayload"}
+    dictRequest.update(sEffectId="owned-capture-effect")
+    dictRequestPin = _fdictWriteProvenanceFixture(
+        Path(dictController["sRequestRoot"]) / "owned-capture-effect.json", dictPayload)
+    dictRequest["sRequestSha256"] = dictRequestPin["sSha256"]
+    dictEffectPin = _fdictWriteProvenanceFixture(pathRoot / "published-request.json", dictNative)
+    dictReceiptPin = _fdictWriteProvenanceFixture(pathRoot / "parent-receipt.json", {
+        "sState": "LOCAL_CAPTURE_FINISHED_REQUIRES_CHAIR_ACTUAL_EVIDENCE_REVIEW", "dictRequest": dictNative})
+    dictCapturePin = _fdictWriteProvenanceFixture(pathRoot / "capture.json", dictCapture)
+    _fdictWriteProvenanceFixture(Path(dictController["sEffectRoot"]) / "owned-capture-effect.observation.json", {
+        "dictEffectPin": dictEffectPin, "dictReceiptPin": dictReceiptPin, "dictCapturePin": dictCapturePin,
+        "dictFailurePin": None, "dictAcknowledgementPin": None, "dictNextRequestPin": None})
+    return dictController, dictRequest, dictReceiptPin
+
+
+def _fdictBuildCleanCaptureReaderData():
+    return {"iExitCode": 0, "bPassed": True, "bLeaderReaped": True, "bPreReapSettled": True,
+        "bGroupSettled": True, "bStreamsDrained": True, "bTimedOut": False, "bOutputExceeded": False,
+        "iDiscardedObservedBytes": 0, "sFailure": "", "saEvidenceWriteFailures": []}
+
+
+@pytest.mark.parametrize("bExplicitEmptyCleanup", [False, True])
+def testOwnedCampaignCaptureReaderAcceptsActualCleanFieldShape(tmp_path, bExplicitEmptyCleanup):
+    dictCapture = _fdictBuildCleanCaptureReaderData()
+    if bExplicitEmptyCleanup:
+        dictCapture["saCleanupFailures"] = []
+    dictController, dictRequest, dictReceiptPin = _ftBuildOwnedCaptureReaderFixture(tmp_path, dictCapture)
+    dictEvidence = campaignCoordinatorBridge._fdictVerifyCampaignEvidence(dictController, dictRequest)
+    assert dictEvidence == {"sRequestSha256": dictRequest["sRequestSha256"], "sOutcome": "present",
+        "sReceiptSha256": dictReceiptPin["sSha256"], "sReceiptRequestSha256": dictRequest["sRequestSha256"],
+        "sAcknowledgementSha256": "", "sAcknowledgementRequestSha256": ""}
+
+
+@pytest.mark.parametrize("sKey,jsonValue,bMissing", [
+    pytest.param("sFailure", "capture failed after apparent exit", False,
+        id="capture-failure"),
+    pytest.param("sFailure", None, True, id="missing-failure"),
+    pytest.param("saEvidenceWriteFailures", ["raw stream copy failed"], False,
+        id="evidence-failure"),
+    pytest.param("saEvidenceWriteFailures", None, False, id="null-evidence"),
+    pytest.param("saEvidenceWriteFailures", None, True, id="missing-evidence"),
+    pytest.param("saCleanupFailures", ["process group not settled"], False, id="cleanup-failure"),
+    pytest.param("saCleanupFailures", None, False, id="null-cleanup"),
+])
+def testOwnedCampaignCaptureReaderRefusesPoisonedFailureEvidence(tmp_path, sKey, jsonValue, bMissing):
+    _fnRequireOwnedPoisonedCaptureRefusal(tmp_path, sKey, jsonValue, bMissing)
+
+
+@pytest.mark.falsification
+def testOwnedHistoricalPrefixRejectsInvalidIdentifiersDespiteValidDigests(tmp_path):
+    """Kills: omitting the identifier-shape check for authenticated legacy instructions."""
+    for sCaseName, sIdentifier in (("empty", ""), ("invalid", "Legacy/invalid")):
+        pathCase = tmp_path / sCaseName
+        pathCase.mkdir()
+        pathJournal, dictPrefix = _ftBuildHistoricalInstructionPrefix(pathCase)
+        listEvents = json.loads(S_HISTORICAL_INSTRUCTION_FIXTURE)["listHistoricalEvents"]
+        dictInstruction = listEvents[0]["dictInstruction"]
+        dictInstruction["sInstructionId"] = sIdentifier
+        dictInstruction["sInstructionDigest"] = hashlib.sha256(json.dumps({
+            sKey: jsonValue for sKey, jsonValue in dictInstruction.items()
+            if sKey not in ("iSequence", "sInstructionDigest")}, sort_keys=True,
+            separators=(",", ":")).encode()).hexdigest()
+        baChanged = b"".join((json.dumps(dictEvent, sort_keys=True,
+            separators=(",", ":")) + "\n").encode() for dictEvent in listEvents)
+        pathJournal.write_bytes(baChanged)
+        dictPrefix.update(baPrefix=baChanged, sSha256=hashlib.sha256(baChanged).hexdigest())
+        with campaignJournalWriter.contextLockJournal(pathJournal) as tLocked:
+            _, dictSnapshot = tLocked
+            with pytest.raises(ValueError, match="historical visible instruction ID, digest or actor is invalid"):
+                campaignJournalWriter.flistProjectVisibleInstructions(dictSnapshot["listEvents"], dictPrefix)
+        assert pathJournal.read_bytes() == baChanged
+
+
+def _fnRequireOwnedPoisonedCaptureRefusal(pathRoot, sKey, jsonValue, bMissing=False):
+    dictCapture = _fdictBuildCleanCaptureReaderData()
+    if bMissing:
+        dictCapture.pop(sKey, None)
+    else:
+        dictCapture[sKey] = jsonValue
+    dictController, dictRequest, _ = _ftBuildOwnedCaptureReaderFixture(pathRoot, dictCapture)
+    with pytest.raises(ValueError, match="actual task capture is not known settled with intact streams"):
+        campaignCoordinatorBridge._fdictVerifyCampaignEvidence(dictController, dictRequest)
+    assert not (pathRoot / "effects" / "counter.txt").exists()
+
+
+@pytest.mark.falsification
+def testOwnedCampaignCaptureReaderRefusesReportedCaptureFailure(tmp_path):
+    """Kills: accepting a capture that reports a failure after an apparent zero exit."""
+    _fnRequireOwnedPoisonedCaptureRefusal(tmp_path, "sFailure", "capture failed after apparent exit")
+
+
+@pytest.mark.falsification
+def testOwnedCampaignCaptureReaderRefusesReportedEvidenceWriteFailure(tmp_path):
+    """Kills: accepting a capture whose evidence-write failure list is nonempty."""
+    _fnRequireOwnedPoisonedCaptureRefusal(tmp_path, "saEvidenceWriteFailures", ["raw stream copy failed"])
