@@ -60,12 +60,16 @@ __all__ = [
     "S_RESOLUTION_BUSY",
     "S_RESOLUTION_QUARANTINED",
     "DICT_OPERATION_PROBE_CATALOG",
+    "OperationJournalBackendError",
+    "OperationJournalBackendInputError",
     "OperationJournalError",
     "OperationJournalUnreadableError",
     "OperationJournalRecordError",
     "fsJournalPathFor",
     "flistJournaledContainerNames",
     "fdictReadJournalOutcome",
+    "ftReadJournalSnapshot",
+    "contextHoldJournalSnapshot",
     "fbAnyHostExecHolderLive",
     "flistDescribeHostExecHolders",
     "fsPrepareOperation",
@@ -81,6 +85,7 @@ __all__ = [
     "fdictResolveContainerJournal",
 ]
 
+import contextlib
 import hashlib
 import json
 import logging
@@ -88,6 +93,11 @@ import os
 import secrets
 import shlex
 import threading
+
+from vaibify.config import journalRustBridge
+from vaibify.config.journalRustBridge import (
+    OperationJournalBackendError, OperationJournalBackendInputError,
+)
 
 from vaibify.config.connectionAvailability import fbDockerReachable
 from vaibify.config.pidFileRegistry import (
@@ -224,116 +234,98 @@ def _fdictReadOutcome(sReadState, dictOperations=None, sDetail=""):
 
 
 def fdictReadJournalOutcome(sContainerName):
-    """Read and validate a container's journal file, failing closed.
+    """Return the original read outcome through the shared native semantics."""
+    return _ftReadJournalSnapshotUnlocked(sContainerName)[0]
 
-    ``sReadState`` is one of ``absent`` (no file — the only empty state
-    that is not quarantined), ``valid``, ``malformed`` (unreadable,
-    oversized, torn, wrong shape, or non-allowlisted content), or
-    ``requiresUpgrade`` (a NEWER schema version this build does not
-    understand). Everything except ``absent`` and ``valid`` must be
-    treated as quarantined by callers.
-    """
+
+def _ftReadJournalSnapshotUnlocked(sContainerName):
     sPath = fsJournalPathFor(sContainerName)
     try:
         iDescriptor = os.open(sPath, os.O_RDONLY | os.O_NOFOLLOW)
     except FileNotFoundError:
-        return _fdictReadOutcome("absent")
+        return _fdictReadOutcome("absent"), None
     except OSError as error:
         return _fdictReadOutcome(
             "malformed", sDetail=f"journal file unreadable: {error}",
-        )
+        ), ""
     try:
         with os.fdopen(iDescriptor, "rb") as fileHandle:
             if os.fstat(fileHandle.fileno()).st_size > _I_MAXIMUM_JOURNAL_BYTES:
                 return _fdictReadOutcome(
                     "malformed",
                     sDetail="journal file exceeds the bounded size",
-                )
+                ), ""
             byteContent = fileHandle.read()
     except OSError as error:
         return _fdictReadOutcome(
             "malformed", sDetail=f"journal file unreadable: {error}",
-        )
-    return _fdictValidateJournalBytes(byteContent)
+        ), ""
+    return _fdictValidateJournalBytes(byteContent), hashlib.sha256(byteContent).hexdigest()
+
+
+
+
+def ftReadJournalSnapshot(sContainerName):
+    """Read/classify and bind the exact captured bytes under the writer mutex."""
+    with _LOCK_JOURNAL_WRITE:
+        return _ftReadJournalSnapshotUnlocked(sContainerName)
+
+
+def _fsReadBoundedSnapshotSha256(sContainerName):
+    try:
+        iDescriptor = os.open(fsJournalPathFor(sContainerName), os.O_RDONLY | os.O_NOFOLLOW)
+        with os.fdopen(iDescriptor, "rb") as fileJournal:
+            baContent = fileJournal.read(_I_MAXIMUM_JOURNAL_BYTES + 1)
+        if len(baContent) <= _I_MAXIMUM_JOURNAL_BYTES:
+            return hashlib.sha256(baContent).hexdigest()
+    except OSError:
+        pass
+    return ""
+
+
+@contextlib.contextmanager
+def contextHoldJournalSnapshot(sContainerName, sExpectedSha256):
+    """Try the exact local consume guard without waiting for a wedged writer.
+
+    No classification, callback into lock-taking APIs or await belongs here.
+    The consumer performs its immediate local poison/fence while held; the
+    later journal mirror must run only after this guard releases the mutex.
+    """
+    bAcquired = _LOCK_JOURNAL_WRITE.acquire(blocking=False)
+    try:
+        bCurrent = False
+        if bAcquired:
+            if sExpectedSha256 is None:
+                try:
+                    os.lstat(fsJournalPathFor(sContainerName))
+                except FileNotFoundError:
+                    bCurrent = True
+                except OSError:
+                    pass
+            elif sExpectedSha256:
+                bCurrent = _fsReadBoundedSnapshotSha256(sContainerName) == sExpectedSha256
+        yield bCurrent
+    finally:
+        if bAcquired:
+            _LOCK_JOURNAL_WRITE.release()
 
 
 def _fdictValidateJournalBytes(byteContent):
-    """Validate raw journal bytes against the bounded schema."""
+    """Parse journal bytes lexically, then use the shared native semantics."""
     try:
-        dictPayload = json.loads(byteContent.decode("utf-8"))
+        jsonPayload = json.loads(byteContent.decode("utf-8"))
     except (ValueError, UnicodeDecodeError) as error:
         return _fdictReadOutcome(
             "malformed", sDetail=f"journal is not valid JSON: {error}",
         )
-    if not isinstance(dictPayload, dict):
-        return _fdictReadOutcome(
-            "malformed", sDetail="journal top level is not an object",
-        )
-    iSchemaVersion = dictPayload.get("iSchemaVersion")
-    if not isinstance(iSchemaVersion, int) or isinstance(iSchemaVersion, bool):
-        return _fdictReadOutcome(
-            "malformed", sDetail="journal has no integer iSchemaVersion",
-        )
-    if iSchemaVersion > _I_JOURNAL_SCHEMA_VERSION:
-        return _fdictReadOutcome(
-            "requiresUpgrade",
-            sDetail=(
-                f"journal schema version {iSchemaVersion} is newer than "
-                f"this build understands ({_I_JOURNAL_SCHEMA_VERSION}); "
-                "upgrade vaibify before reconciling this container"
-            ),
-        )
-    if iSchemaVersion < _I_JOURNAL_SCHEMA_VERSION:
-        return _fdictReadOutcome(
-            "malformed",
-            sDetail=f"journal schema version {iSchemaVersion} is unknown",
-        )
-    return _fdictValidateJournalShape(dictPayload)
+    _, listValues = journalRustBridge.ftCallBackend("classify", [jsonPayload])
+    return _fdictReadOutcome(listValues[0], listValues[1], listValues[2])
 
 
-def _fdictValidateJournalShape(dictPayload):
-    """Validate the top-level keys and every operation record."""
-    if not set(dictPayload) <= _SET_ALLOWED_TOP_LEVEL_KEYS:
-        return _fdictReadOutcome(
-            "malformed", sDetail="journal carries non-allowlisted keys",
-        )
-    dictOperations = dictPayload.get("dictOperations")
-    if not isinstance(dictOperations, dict):
-        return _fdictReadOutcome(
-            "malformed", sDetail="journal has no dictOperations object",
-        )
-    if len(dictOperations) > _I_MAXIMUM_OPERATION_RECORDS:
-        return _fdictReadOutcome(
-            "malformed", sDetail="journal exceeds the bounded record count",
-        )
-    for sOperationId, dictRecord in dictOperations.items():
-        sProblem = _fsValidateOperationRecord(sOperationId, dictRecord)
-        if sProblem:
-            return _fdictReadOutcome("malformed", sDetail=sProblem)
-    return _fdictReadOutcome("valid", dictOperations=dictOperations)
 
 
-def _fsValidateOperationRecord(sOperationId, dictRecord):
-    """Return '' for a valid record, or the problem description."""
-    if not isinstance(sOperationId, str) or not (
-        0 < len(sOperationId) <= _I_MAXIMUM_STRING_FIELD_LENGTH
-    ):
-        return "journal record has an invalid operation id"
-    if not isinstance(dictRecord, dict):
-        return f"record {sOperationId} is not an object"
-    sProblem = _fsValidateRecordFieldTypes(sOperationId, dictRecord)
-    if sProblem:
-        return sProblem
-    for sRequiredKey in ("sState", "sKind", "sTarget", "sPreparedIso"):
-        if sRequiredKey not in dictRecord:
-            return f"record {sOperationId} is missing {sRequiredKey}"
-    if dictRecord["sState"] not in _TUPLE_OPERATION_STATES:
-        return f"record {sOperationId} has an unknown state"
-    if dictRecord["sState"] in (
-        S_OPERATION_STATE_IN_FLIGHT, S_OPERATION_STATE_CANCEL_REQUESTED,
-    ) and "sInFlightIso" not in dictRecord:
-        return f"record {sOperationId} is in flight without sInFlightIso"
-    return ""
+
+
 
 
 def _fsValidateRecordFieldTypes(sOperationId, dictRecord):
@@ -539,92 +531,90 @@ def _fdictRequireOperationRecord(dictPayload, sContainerName, sOperationId):
 def fnAmendInFlightHolderIdentity(
     sContainerName, sOperationId, dictIdentityFields,
 ):
-    """Add missing holder-identity fields to an IN_FLIGHT record.
-
-    A terminal execution learns its in-container process group only
-    after ``exec_start`` runs the group-reporting wrapper (design v13
-    §6.1), so its record is promoted with the exec id first and the
-    group is amended here once discovered. Only allowlisted identity
-    fields may be added, and an already-recorded identity value is
-    never rewritten — an amendment that disagrees with the record is a
-    different holder and is refused.
-    """
+    """Add holder fields through a native decision and one Python commit."""
     _fnValidateHolderIdentity(dictIdentityFields)
     with _LOCK_JOURNAL_WRITE:
         dictPayload = _fdictLoadPayloadForWrite(sContainerName)
-        dictRecord = _fdictRequireOperationRecord(
-            dictPayload, sContainerName, sOperationId,
+        _fdictRequireOperationRecord(dictPayload, sContainerName, sOperationId)
+        _fnCommitNativeDecision(
+            sContainerName, "amend", [dictPayload, sOperationId, dictIdentityFields],
         )
-        if dictRecord["sState"] != S_OPERATION_STATE_IN_FLIGHT:
-            raise OperationJournalRecordError(
-                f"Operation {sOperationId} is {dictRecord['sState']}; only "
-                "an in-flight operation can have identity fields amended"
-            )
-        for sIdentityKey, valueIdentity in dictIdentityFields.items():
-            if sIdentityKey in dictRecord and (
-                dictRecord[sIdentityKey] != valueIdentity
-            ):
-                raise OperationJournalRecordError(
-                    f"Operation {sOperationId} already records "
-                    f"{sIdentityKey}; an amendment may add identity, "
-                    "never rewrite it"
-                )
-        dictRecord.update(dictIdentityFields)
-        _fnStoreJournalPayload(sContainerName, dictPayload)
 
 
 def fnRequestOperationCancel(sContainerName, sOperationId):
-    """Mark an IN_FLIGHT record CANCEL_REQUESTED (cancellation pending)."""
+    """Request cancellation through a native decision and one Python commit."""
     with _LOCK_JOURNAL_WRITE:
         dictPayload = _fdictLoadPayloadForWrite(sContainerName)
-        dictRecord = _fdictRequireOperationRecord(
-            dictPayload, sContainerName, sOperationId,
-        )
-        if dictRecord["sState"] != S_OPERATION_STATE_IN_FLIGHT:
-            raise OperationJournalRecordError(
-                f"Operation {sOperationId} is {dictRecord['sState']}; only "
-                "an in-flight operation can have cancellation requested"
-            )
-        dictRecord["sState"] = S_OPERATION_STATE_CANCEL_REQUESTED
-        _fnStoreJournalPayload(sContainerName, dictPayload)
+        _fdictRequireOperationRecord(dictPayload, sContainerName, sOperationId)
+        _fnCommitNativeDecision(sContainerName, "cancel", [dictPayload, sOperationId])
 
 
 def fnMarkOperationNeedsReconciliation(sContainerName, sOperationId, sNote=""):
-    """Poison one record so the container quarantines until reconciled."""
+    """Poison a record without accepting nonstring note corruption."""
     with _LOCK_JOURNAL_WRITE:
         dictPayload = _fdictLoadPayloadForWrite(sContainerName)
-        dictRecord = _fdictRequireOperationRecord(
-            dictPayload, sContainerName, sOperationId,
+        _fdictRequireOperationRecord(dictPayload, sContainerName, sOperationId)
+        if type(sNote) not in (type(None), bool, int, float, str, list, dict):
+            raise OperationJournalBackendInputError(journalRustBridge._S_INPUT_ERROR)
+        if sNote and type(sNote) is not str:
+            raise OperationJournalRecordError(
+                "A nonempty reconciliation note must be a string"
+            )
+        sBoundedNote = sNote[:_I_MAXIMUM_STRING_FIELD_LENGTH] if sNote else None
+        _fnCommitNativeDecision(
+            sContainerName, "poison", [dictPayload, sOperationId, sBoundedNote],
         )
-        dictRecord["sState"] = S_OPERATION_STATE_NEEDS_RECONCILIATION
-        if sNote:
-            dictRecord["sNote"] = sNote[:_I_MAXIMUM_STRING_FIELD_LENGTH]
-        _fnStoreJournalPayload(sContainerName, dictPayload)
 
 
 def fnSettleOperation(sContainerName, sOperationId):
-    """Remove one record after its worker died and its effect settled.
+    """Settle an admissible record; Python alone persists or unlinks it.
 
-    The normal-completion clear. Callers must hold the container flock
-    while settling so acquisition (which also examines the journal
-    under the flock) can never race this removal. A record marked
-    ``NEEDS_RECONCILIATION`` refuses this ordinary clear: only the
-    reconciliation transaction may release a poisoned record. The
-    journal file is unlinked once its last record settles.
+    The caller still holds its original container flock. A native remove
+    disposition is a state decision, never authority over a filesystem path.
     """
     with _LOCK_JOURNAL_WRITE:
         dictPayload = _fdictLoadPayloadForWrite(sContainerName)
-        dictRecord = _fdictRequireOperationRecord(
-            dictPayload, sContainerName, sOperationId,
+        _fdictRequireOperationRecord(dictPayload, sContainerName, sOperationId)
+        _fnCommitNativeDecision(sContainerName, "settle", [dictPayload, sOperationId])
+
+
+
+def _fnCommitNativeDecision(sContainerName, sOperation, listArguments):
+    sDisposition, listValues = journalRustBridge.ftCallBackend(sOperation, listArguments)
+    if sDisposition == "refuse":
+        _fnRaiseNativeRefusal(sOperation, listValues[0], listValues[1])
+    dictSuccessor = listValues[0] if sDisposition == "write" else {
+        "iSchemaVersion": _I_JOURNAL_SCHEMA_VERSION,
+        "sContainerName": sContainerName,
+        "dictOperations": {},
+    }
+    _fnStoreJournalPayload(sContainerName, dictSuccessor)
+
+
+def _fnRaiseNativeRefusal(sOperation, sReason, dictContext):
+    sOperationId = dictContext.get("sOperationId", "")
+    if sReason == "not-in-flight":
+        sAction = (
+            "have identity fields amended" if sOperation == "amend"
+            else "have cancellation requested"
         )
-        if dictRecord["sState"] == S_OPERATION_STATE_NEEDS_RECONCILIATION:
-            raise OperationJournalRecordError(
-                f"Operation {sOperationId} needs reconciliation and cannot "
-                "be settled by the ordinary completion path; run the "
-                "reconciliation transaction instead"
-            )
-        del dictPayload["dictOperations"][sOperationId]
-        _fnStoreJournalPayload(sContainerName, dictPayload)
+        raise OperationJournalRecordError(
+            f"Operation {sOperationId} is {dictContext['sState']}; only "
+            f"an in-flight operation can {sAction}"
+        )
+    if sReason == "holder-identity-changed":
+        raise OperationJournalRecordError(
+            f"Operation {sOperationId} already records "
+            f"{dictContext['sIdentityKey']}; an amendment may add identity, "
+            "never rewrite it"
+        )
+    if sReason == "needs-reconciliation":
+        raise OperationJournalRecordError(
+            f"Operation {sOperationId} needs reconciliation and cannot "
+            "be settled by the ordinary completion path; run the "
+            "reconciliation transaction instead"
+        )
+    raise OperationJournalBackendError(journalRustBridge._S_PROTOCOL_ERROR)
 
 
 def fnClearOperationsReconciled(sContainerName, listOperationIds):

@@ -4410,7 +4410,9 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 897 -> 929 (2026-10-28): the idle watchdog's work vetoes become
     # flistHubBusyReasons, the one predicate Quit asks too, naming every
     # in-flight carrier mutation; both end the hub through one signal.
-    "serverLifespan.py": 929,
+    # Idle reap prepares journal/terminal evidence off-loop, then consumes
+    # the same owner/generation/snapshot before its local lifecycle commit.
+    "serverLifespan.py": 1000,
     # NEW at 823 (2026-10-09): the orphan terminator, which rebuilds a
     # dead hub's terminal records from the journal and ends them, and
     # the record-free group terminate-and-prove the CLI-shell lane
@@ -6476,7 +6478,9 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 1359 -> 1385 (2026-11-07): modes (a) and (b) settle the record of
     # a request the identity gate refused before its effect existed;
     # it stayed IN_FLIGHT, a phantom operation per refused request.
-    "commitCarrier.py": 1385,
+    # The original supervisor retains journal IO and committed results
+    # across backend settlement failures; synchronous mode-A stays here.
+    "commitCarrier.py": 1407,
     # NEW at 810 (2026-08-01): ORPHANED_SESSION slice 8 added the fifth
     # allowlisted operation, `mint-bootstrap` (the headless `vaibify do`
     # credential, §6b), to hostControlChannel.py. The module IS the
@@ -6541,7 +6545,9 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # lifecycle lock, so it cannot interleave with a rename or a start.
     # 1078 -> 1146 (2026-10-28): describe-busy, close-admissions and
     # reopen-admissions, a parent's Quit reaching the hubs it spawned.
-    "hostControlChannel.py": 1146,
+    # The same host-control operations consume exact journal/owner
+    # snapshots locally; fallback/mirror IO stays outside the event loop.
+    "hostControlChannel.py": 1164,
     # NEW at 823 (2026-08-01): sessionLifecycle.py is the single
     # state-transition authority (design §3) — claim, release,
     # transfer, and now the slice-6 orphan transition commit in one
@@ -6691,7 +6697,9 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # of the view or the expiry beside it, homed here for the reason the
     # view is: so what is logged and what is enforced cannot drift.
     # 2003 -> 2006 (2026-12-01): a granted claim points a sealed container's proxy at the claiming hub, beside the keep-alive it already starts (projectEgressLifecycle holds the pin).
-    "sessionLifecycle.py": 2006,
+    # Awaited journal preparation/read precedes the same locked owner
+    # commit, with post-await identity checks before mint or release.
+    "sessionLifecycle.py": 2024,
     # NEW at 963 (2026-08-20, review fixes): the controller crossed the
     # default cap when the enabled launch path became real — the
     # once-per-campaign runner-access provisioner (egress boundary +
@@ -6890,7 +6898,9 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # name's lifecycle lock, so a rename or a CLI start cannot land
     # between the clear, the create and the start.
     # 1141 -> 1174 (2026-11-04): the start route asks, before reserving, to approve what the container may reach (ruling D2).
-    "startReservation.py": 1175,
+    # The existing start controller records FAILED/quarantine on journal
+    # failure while preserving actual physical cleanup and created-ID facts.
+    "startReservation.py": 1240,
     # +5 (2026-07-02): push-staged guards the commit on "anything
     # staged?" so an already-committed repo still pushes.
     # +13 (2026-07-10): the host ls-remote validation resets ambient
@@ -7427,7 +7437,9 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 2807 -> 2840 (2026-11-04): the X11 refusal names a file with no mode (ruling D1 revised), and the settings, allow-host and creation routes record the reach approval for the file they wrote (ruling D2); merged with main, re-measured.
     # 2840 -> 2853 (2026-11-05): the listing attributes a held record bound to the caller's own browser session to the caller, so a tab's in-flight start is not "another session".
     # 2853 -> 2857 (2026-11-07): removing a registry entry removes the dashboard layout its name owned.
-    "registryRoutes.py": 2857,
+    # Existing listing/quarantine journal IO leaves the event loop;
+    # its bounded settle wait and 503 remedy remain route responsibilities.
+    "registryRoutes.py": 2874,
     # Grandfathered at 807 (2026-07-18): the catalog grows by design —
     # one block per new agent action (create-project in this lane;
     # project-context actions in the concurrent lane). It remains one

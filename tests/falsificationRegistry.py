@@ -5257,15 +5257,11 @@ LIST_FALSIFICATIONS = [
     ),
     Falsification(
         nodeid='tests/testTerminalContainmentLive.py::test_two_real_terminals_and_a_pipeline_record_settle_independently',
-        source='vaibify/config/operationJournal.py',
-        old='''                "reconciliation transaction instead"
-            )
-        del dictPayload["dictOperations"][sOperationId]
-        _fnStoreJournalPayload(sContainerName, dictPayload)''',
-        new='''                "reconciliation transaction instead"
-            )
-        dictPayload["dictOperations"] = {}
-        _fnStoreJournalPayload(sContainerName, dictPayload)''',
+        source='rust/vaibify-domain/src/operationJournal/journalTransitions.rs',
+        old='''        self.listOperations.retain(|recordOperation| recordOperation.identityOperation != *identityOperation);
+''',
+        new='''        self.listOperations.clear();
+''',
     ),
 
     # --- Slice 5: the host-authorized transfer transaction (design
@@ -5353,7 +5349,9 @@ LIST_FALSIFICATIONS = [
                         "cancellation is in progress; retry once it has "
                         "settled.",
         })
-    sJournalReason = _fsUnadoptableJournalReason(appState, sName, recordTask)''',
+    sJournalReason = _fsUnadoptableJournalReason(
+        appState, sName, recordTask, dictJournalOutcome,
+    ) if bCheckJournal else ""''',
         new='''    recordTask = _frecordLiveDurableTask(appState, sName)
     if recordTask is not None:
         return (S_TRANSFER_REFUSED, {
@@ -5361,7 +5359,9 @@ LIST_FALSIFICATIONS = [
                         "cancellation is in progress; retry once it has "
                         "settled.",
         })
-    sJournalReason = _fsUnadoptableJournalReason(appState, sName, recordTask)''',
+    sJournalReason = _fsUnadoptableJournalReason(
+        appState, sName, recordTask, dictJournalOutcome,
+    ) if bCheckJournal else ""''',
     ),
     # Case 5 (the preserved task is retagged in place, not left stale):
     Falsification(
@@ -5573,7 +5573,7 @@ LIST_FALSIFICATIONS = [
             sTaskHandleId=sTaskHandleId,
             fAbandonedMonotonic=time.monotonic(),
         ),
-        getattr(app.state, "dictSessionSockets", None),
+        getattr(appState, "dictSessionSockets", None),
     )
     sessionLifecycle.fnScheduleConnectionFencing(listFenced)''',
         new='''    listFenced = []
@@ -5890,17 +5890,15 @@ LIST_FALSIFICATIONS = [
     Falsification(
         nodeid='tests/testStartReservationFalsification.py::testCancelAfterPartialCreationRemovesItBeforeClearingTheRecord',
         source='vaibify/gui/startReservation.py',
-        old="""    dictSettlement = await asyncio.to_thread(
+        old='''    dictSettlement = await asyncio.to_thread(
         containerManager.fdictSettleReservationContainers,
         reservation.sReservationId,
         reservation.recordStartTask.bProcessWasSignalled,
-    )
-    await sessionLifecycle.ftSettleFailedStartOwnership(""",
-        new="""    dictSettlement = {
+    )''',
+        new='''    dictSettlement = {
         "bConclusive": True, "listRemovedContainerIds": [],
         "sDetail": "cleanup deferred",
-    }
-    await sessionLifecycle.ftSettleFailedStartOwnership(""",
+    }''',
     ),
     Falsification(
         nodeid='tests/testStartReservationFalsification.py::testAStaleSettlementCannotDeleteANewerReservation',
@@ -5915,16 +5913,12 @@ LIST_FALSIFICATIONS = [
     Falsification(
         nodeid='tests/testStartReservationFalsification.py::testAnInconclusiveSettlementQuarantinesInsteadOfReleasing',
         source='vaibify/gui/startReservation.py',
-        old="""    if dictSettlement["bConclusive"]:
-        _fnSettleJournalQuietly(
-            sName, reservation.recordStartTask.sJournalOperationId,
-        )
-    else:""",
-        new="""    if True:
-        _fnSettleJournalQuietly(
-            sName, reservation.recordStartTask.sJournalOperationId,
-        )
-    else:""",
+        old='''    if dictSettlement["bConclusive"] and dictTermination["bExited"]:
+        _fnSettleJournalQuietly(sName, sOperationId)
+        return''',
+        new='''    if True:
+        _fnSettleJournalQuietly(sName, sOperationId)
+        return''',
     ),
     Falsification(
         nodeid='tests/testStartReservationFalsification.py::testAFailedStartIsRetrievableAfterOwnershipIsReleased',
@@ -26477,14 +26471,16 @@ LIST_FALSIFICATIONS = [
         nodeid='tests/testIdleWatchdogOffLoop.py::testTheOwnedPipelineProbeRunsOffTheEventLoop',
         source='vaibify/gui/serverLifespan.py',
         old=(
-            '            dictPipelineRunning = await asyncio.to_thread(\n'
-            '                _fdictSnapshotPipelineRunningByOwnedName, app, dictCtx,\n'
-            '            )\n'
+            '''            dictPipelineRunning = await fgenericAwaitJournalIo(
+                _fdictSnapshotPipelineRunningByOwnedName, app, dictCtx,
+            )
+'''
         ),
         new=(
-            '            dictPipelineRunning = (\n'
-            '                _fdictSnapshotPipelineRunningByOwnedName(app, dictCtx)\n'
-            '            )\n'
+            '''            dictPipelineRunning = (
+                _fdictSnapshotPipelineRunningByOwnedName(app, dictCtx)
+            )
+'''
         ),
     ),
     Falsification(
@@ -33568,8 +33564,14 @@ LIST_FALSIFICATIONS = [
         ),
         # Any batch failure re-checks every entry and times the lane out.
         source='tools/reconfirmFalsification.py',
-        old='    return setSuspects\n',
-        new='    return set(listNodeIds)\n',
+        old='''    for sNodeId in sorted(setSuspects):
+        print(f"  {sNodeId}", flush=True)
+    return setSuspects
+''',
+        new='''    for sNodeId in sorted(setSuspects):
+        print(f"  {sNodeId}", flush=True)
+    return set(listNodeIds)
+''',
     ),
     Falsification(
         nodeid=(
@@ -33579,12 +33581,31 @@ LIST_FALSIFICATIONS = [
         # An unplaceable failure is skipped, trusting what it hid.
         source='tools/reconfirmFalsification.py',
         old=(
-            '        if tCase not in dictNodeIdByCase:\n'
-            '            return set()\n'
+            '''    for genericCase in genericRoot.iter("testcase"):
+        tCase = (genericCase.get("classname", ""), genericCase.get("name", ""))
+        if tCase not in setExpected or tCase in setSeen:
+            return set()
+        setSeen.add(tCase)
+        if not any(genericChild.tag in ("failure", "error", "skipped") for genericChild in genericCase):
+            setClean.add(tCase)
+    if any(genericError.tag == "error" for genericError in genericRoot.iter()):
+        return set()
+'''
         ),
         new=(
-            '        if tCase not in dictNodeIdByCase:\n'
-            '            continue\n'
+            '''    for genericCase in genericRoot.iter("testcase"):
+        tCase = (genericCase.get("classname", ""), genericCase.get("name", ""))
+        if tCase not in setExpected or tCase in setSeen:
+            continue
+        setSeen.add(tCase)
+        if not any(genericChild.tag in ("failure", "error", "skipped") for genericChild in genericCase):
+            setClean.add(tCase)
+    if any(genericError.tag == "error"
+           for genericCase in genericRoot.iter("testcase")
+           if (genericCase.get("classname", ""), genericCase.get("name", "")) in setExpected
+           for genericError in genericCase):
+        return set()
+'''
         ),
     ),
     Falsification(
@@ -42005,5 +42026,47 @@ LIST_FALSIFICATIONS = [
         source='tools/campaignCoordinatorBridge.py',
         old='                   and dictCapture.get("saEvidenceWriteFailures") == []\n',
         new='                   and True\n',
+    ),
+    Falsification(
+        nodeid='tests/testJournalRustBridge.py::testBadClassifyRecordIsRejectedBeforeJournalDecision',
+        source='vaibify/config/journalRustBridge.py',
+        old='                    _fnRequireOperationsShape(dictOperations)\n',
+        new='                    pass\n',
+    ),
+    Falsification(
+        nodeid='tests/testJournalRustBridge.py::testBadWriteRecordIsRejectedBeforePythonStore',
+        source='vaibify/config/journalRustBridge.py',
+        old='                _fnRequireOperationsShape(dictPayload["dictOperations"])\n',
+        new='                pass\n',
+    ),
+    Falsification(
+        nodeid='tests/testJournalAsyncBoundaries.py::testForceAbandonCannotPoisonOsThreadJournalSuccessor',
+        source='vaibify/gui/hostControlChannel.py',
+        old='if not bCurrent or app.state.dictContainerOwners.get(sName) is not recordOwner',
+        new='if False or app.state.dictContainerOwners.get(sName) is not recordOwner',
+    ),
+    Falsification(
+        nodeid='tests/testJournalAsyncBoundaries.py::testSnapshotConsumeRefusesBusyMutexWithoutWaitingForItsOwner',
+        source='vaibify/config/operationJournal.py',
+        old='bAcquired = _LOCK_JOURNAL_WRITE.acquire(blocking=False)',
+        new='bAcquired = _LOCK_JOURNAL_WRITE.acquire()',
+    ),
+    Falsification(
+        nodeid='tests/testJournalAsyncBoundaries.py::testCancelledJournalAwaitRetainsSubmittedThreadUntilItsActualEnd',
+        source='vaibify/config/journalRustBridge.py',
+        old='            await asyncio.shield(taskJournal)\n',
+        new='            await taskJournal\n',
+    ),
+    Falsification(
+        nodeid='tests/testRustStyleInvariants.py::testRustHouseStyleDoesNotIgnoreRenamedStructArmBinding',
+        source='tools/checkRustStyle.py',
+        old='        if sToken[0].isupper() or sPrior == "::" or sNext in {"::", ":"}:\n',
+        new='        if True:\n',
+    ),
+    Falsification(
+        nodeid='tests/testRustCrateDependencies.py::testIndependentUpwardEdgeCounterexampleIsRejected',
+        source='tests/testRustCrateDependencies.py',
+        old='        for sDependency in sorted(setDependencies - DICT_ALLOWED_LOCAL_EDGES[sCrate]):\n',
+        new='        for sDependency in []:\n',
     ),
 ]

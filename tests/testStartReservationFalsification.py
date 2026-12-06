@@ -441,14 +441,13 @@ async def testAnInconclusiveSettlementQuarantinesInsteadOfReleasing():
     release, or reap can touch it in this one, and the researcher is
     told to run ``vaibify reconcile``.
 
-    Kills: in startReservation._fbCommitFailedStart, take the
-    journal-settling branch unconditionally (``if True:`` in place of
-    ``if dictSettlement["bConclusive"]:``) — an uncertain container then
-    settles its write-ahead record and is left unpoisoned, so both this
-    hub and the next treat it as clean while the daemon may still be
-    creating it. (The neighbouring release predicate is a second layer:
-    a poisoned record refuses release anyway, so mutating it alone is
-    not observable — this test is honest about which guard it proves.)
+    Kills: in startReservation._fnPrepareFailedStartJournal, take the
+    journal-settling branch unconditionally instead of requiring both
+    conclusive cleanup and an exited launch process. The uncertain
+    start then loses its persistent write-ahead quarantine. The local
+    owner poison and release predicate remain separate protections;
+    this mutation is judged by the original journal ID and its
+    NEEDS_RECONCILIATION state, not by claiming those guards vanished.
     """
     stateApp = _fstateBuildAppState()
     sSessionId = _fsRedeemSession(stateApp)

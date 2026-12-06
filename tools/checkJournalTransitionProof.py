@@ -1,0 +1,444 @@
+"""Check one fixed, finite Kani journal property and its exact guard mutant.
+
+The reader follows tagged Kani 0.68 frontend/schema_utils.rs. Printed concrete
+playback supplies the three symbolic bytes absent from that exported schema.
+Setup, unknown settlement and insufficient bounds never earn proof or kill credit.
+"""
+from pathlib import Path
+import hashlib
+import json
+import os
+import re
+import signal
+import stat
+import subprocess
+import sys
+import tarfile
+import time
+
+S_HARNESS = "operationJournal::journalProof::fnCancelPreservesBoundedJournal"
+S_PROOF = "rust/vaibify-domain/src/operationJournal/journalProof.rs"
+S_TRANSITIONS = "rust/vaibify-domain/src/operationJournal/journalTransitions.rs"
+S_BUNDLE_SHA256 = "32e2b484d73ede0bbf64a2cf0879c4259422497d8aec4ee67d448de9ae7843d3"
+S_GUARD = "        if recordOperation.recordState != RecordState::InFlight { return Err(JournalMutationRefusal::NotInFlight); }"
+S_MUTANT = "        if false { return Err(JournalMutationRefusal::NotInFlight); }"
+DICT_FIXED_SOURCE = {
+    S_PROOF: "8cbd882c5571a2e341b62ae7c7dd17ee7afbdef2b5eff89a2e93ad7f35e42e61",
+    S_TRANSITIONS: "d870506c766fc5a3fe17eaabd2960e35b7a67fa8f785dbb6c94752d7800ea70c",
+    "rust/vaibify-domain/src/operationJournal/journalDecisions.rs": "ccf767792a8e1e74bedbce35f8dce081561ea8260660b56a45f424989788b14c",
+}
+SA_REQUIRED_ASSERTIONS = (
+    "cancel-preserves-field-value", "cancel-preserves-whole-field-set",
+    "cancel-preserves-field-order", "cancel-preserves-holder-identity",
+    "cancel-preserves-header-field-set", "cancel-preserves-header-order",
+    "cancel-preserves-schema-value", "cancel-preserves-record-count",
+    "cancel-preserves-selected-identity", "cancel-preserves-sibling-identity",
+    "cancel-requires-in-flight", "cancel-refusal-context-matches-input",
+)
+DICT_STATUS_COUNTS = {
+    "Success": "passed", "Failure": "failed", "Unreachable": "unreachable",
+    "Undetermined": "undetermined", "Unknown": "undetermined", "Error": "solver_error",
+    "Satisfied": "satisfied", "Unsatisfiable": "unsatisfiable",
+    "Covered": "covered", "Uncovered": "uncovered",
+}
+I_MAXIMUM_FILE_BYTES = 67108864
+I_MAXIMUM_SOURCE_BYTES = 134217728
+I_MAXIMUM_FILES = 10000
+I_TIMEOUT_SECONDS = 300
+
+
+class JournalProofError(RuntimeError):
+    """Proof evidence is missing, incompatible, or not known settled."""
+
+
+def fnRequire(bCondition, sReason):
+    if not bCondition:
+        raise JournalProofError(sReason)
+
+
+def fbaRead(pathFile, iMaximum=I_MAXIMUM_FILE_BYTES):
+    fnRequire(not pathFile.is_symlink(), "Symlink input is outside this fixed proof copy")
+    with os.fdopen(os.open(pathFile, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as fileInput:
+        tBefore = os.fstat(fileInput.fileno())
+        fnRequire(stat.S_ISREG(tBefore.st_mode) and tBefore.st_nlink == 1
+                  and tBefore.st_size <= iMaximum, "Proof input must be bounded regular bytes")
+        baContent = fileInput.read(iMaximum + 1)
+        tAfter = os.fstat(fileInput.fileno())
+    fnRequire(len(baContent) <= iMaximum and all(getattr(tBefore, sField) == getattr(tAfter, sField)
+              for sField in ("st_dev", "st_ino", "st_size", "st_mtime_ns", "st_ctime_ns")), "Proof input changed")
+    return baContent
+
+
+def fnWrite(pathFile, baContent):
+    with os.fdopen(os.open(pathFile, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600), "wb") as fileOutput:
+        fileOutput.write(baContent)
+        fileOutput.flush()
+        os.fsync(fileOutput.fileno())
+
+
+def fnWriteJson(pathFile, dictContent):
+    fnWrite(pathFile, (json.dumps(dictContent, indent=2, sort_keys=True) + "\n").encode("utf-8"))
+
+
+def fdictPin(pathFile):
+    fnRequire(not pathFile.is_symlink(), "Pinned tool/source is not a symlink")
+    genericDigest = hashlib.sha256()
+    iBytes = 0
+    with os.fdopen(os.open(pathFile, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as fileInput:
+        tBefore = os.fstat(fileInput.fileno())
+        fnRequire(stat.S_ISREG(tBefore.st_mode) and tBefore.st_nlink == 1
+                  and tBefore.st_size <= 536870912, "Bounded regular tool/source required")
+        while True:
+            baBlock = fileInput.read(65536)
+            if not baBlock:
+                break
+            iBytes += len(baBlock)
+            fnRequire(iBytes <= 536870912, "Tool/source grew past fixed bound")
+            genericDigest.update(baBlock)
+        tAfter = os.fstat(fileInput.fileno())
+    fnRequire(iBytes == tBefore.st_size and all(getattr(tBefore, sField) == getattr(tAfter, sField)
+              for sField in ("st_dev", "st_ino", "st_size", "st_mtime_ns", "st_ctime_ns")), "Pinned bytes changed")
+    return {"sPath": str(pathFile), "iBytes": iBytes, "sSha256": genericDigest.hexdigest()}
+
+
+def fdictSnapshot(pathRoot):
+    listFiles = [pathRoot / sName for sName in ("Cargo.toml", "Cargo.lock", "rust-toolchain.toml", ".cargo/config.toml")]
+    for sDirectory in ("rust", "vendor"):
+        pathDirectory = pathRoot / sDirectory
+        fnRequire(pathDirectory.is_dir() and not pathDirectory.is_symlink(), "Missing real proof source/vendor directory")
+        for pathEntry in sorted(pathDirectory.rglob("*")):
+            fnRequire(not pathEntry.is_symlink(), "No symlink traversal in proof source")
+            if pathEntry.is_dir():
+                continue
+            fnRequire(pathEntry.is_file(), "No special file in proof source")
+            listFiles.append(pathEntry)
+    fnRequire(len(listFiles) <= I_MAXIMUM_FILES, "Proof source file count exceeds fixed bound")
+    dictFiles = {str(pathFile.relative_to(pathRoot)): fdictPin(pathFile) for pathFile in listFiles}
+    fnRequire(sum(dictPin["iBytes"] for dictPin in dictFiles.values()) <= I_MAXIMUM_SOURCE_BYTES, "Proof source bytes exceed fixed bound")
+    return dictFiles
+
+
+def fnCopySource(pathRoot, pathCopy, dictFiles):
+    pathCopy.mkdir(mode=0o700)
+    for sName, dictPin in dictFiles.items():
+        pathTarget = pathCopy / sName
+        pathTarget.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        baContent = fbaRead(pathRoot / sName)
+        fnRequire(hashlib.sha256(baContent).hexdigest() == dictPin["sSha256"], "Source changed before exclusive copy")
+        fnWrite(pathTarget, baContent)
+
+
+def fsMutateCancelGuard(sSource):
+    iStart = sSource.index("    pub fn fnRequestCancel(")
+    iEnd = sSource.index("\n    pub fn ", iStart + 1)
+    sFunction = sSource[iStart:iEnd]
+    fnRequire(sFunction.count(S_GUARD) == 1, "Exact cancel guard must occur once in its shipped function")
+    return sSource[:iStart] + sFunction.replace(S_GUARD, S_MUTANT) + sSource[iEnd:]
+
+
+def fbGroupAbsent(iProcessGroup):
+    try:
+        os.killpg(iProcessGroup, 0)
+    except ProcessLookupError:
+        return True
+    except OSError:
+        return False
+    return False
+
+
+def fdictCapture(listArguments, pathCwd, dictEnvironment, pathEvidence, sLabel):
+    pathStdout = pathEvidence / (sLabel + ".stdout.bin")
+    pathStderr = pathEvidence / (sLabel + ".stderr.bin")
+    dictResult = {"listArguments": listArguments, "sCwd": str(pathCwd), "iTimeoutSeconds": I_TIMEOUT_SECONDS,
+                  "iExitCode": None, "bTimedOut": False, "bDirectChildReaped": False,
+                  "bOwnedProcessGroupAbsent": False, "sCaptureError": "", "saCleanupErrors": []}
+    fnWriteJson(pathEvidence / (sLabel + ".intent.json"), dictResult)
+    fStarted = time.monotonic()
+    processProof = None
+    errorStop = None
+    with os.fdopen(os.open(pathStdout, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as fileStdout, \
+            os.fdopen(os.open(pathStderr, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as fileStderr:
+        try:
+            processProof = subprocess.Popen(listArguments, cwd=pathCwd, env=dictEnvironment,
+                stdin=subprocess.DEVNULL, stdout=fileStdout, stderr=fileStderr, start_new_session=True)
+            dictResult["iPid"] = processProof.pid
+            dictResult["iExitCode"] = processProof.wait(timeout=I_TIMEOUT_SECONDS)
+        except BaseException as errorCapture:
+            dictResult["bTimedOut"] = isinstance(errorCapture, subprocess.TimeoutExpired)
+            dictResult["sCaptureError"] = type(errorCapture).__name__ + ": " + str(errorCapture)
+            if processProof is not None:
+                for iSignal in (signal.SIGTERM, signal.SIGKILL):
+                    try:
+                        if not fbGroupAbsent(processProof.pid):
+                            os.killpg(processProof.pid, iSignal)
+                        processProof.wait(timeout=3)
+                    except (OSError, subprocess.TimeoutExpired) as errorCleanup:
+                        dictResult["saCleanupErrors"].append(type(errorCleanup).__name__ + ": " + str(errorCleanup))
+                dictResult["iExitCode"] = processProof.poll()
+            if isinstance(errorCapture, (KeyboardInterrupt, SystemExit, GeneratorExit)):
+                dictResult["sStopType"] = type(errorCapture).__name__
+                errorStop = errorCapture
+        if processProof is not None:
+            dictResult["bDirectChildReaped"] = processProof.poll() is not None
+            dictResult["bOwnedProcessGroupAbsent"] = fbGroupAbsent(processProof.pid)
+    dictResult["fElapsedSeconds"] = time.monotonic() - fStarted
+    dictResult["dictStdoutPin"] = fdictPin(pathStdout)
+    dictResult["dictStderrPin"] = fdictPin(pathStderr)
+    fnWriteJson(pathEvidence / (sLabel + ".capture.json"), dictResult)
+    fnRequire(dictResult["bDirectChildReaped"] and dictResult["bOwnedProcessGroupAbsent"],
+              "Unknown proof-process settlement; preserve all source and stop")
+    if errorStop is not None:
+        raise errorStop
+    return dictResult
+
+
+def fdictCheckTools(pathTool, pathEvidence):
+    pathBundle = pathTool / "kani-0.68.0-x86_64-unknown-linux-gnu.tar.gz"
+    fnRequire(fdictPin(pathBundle)["sSha256"] == S_BUNDLE_SHA256, "Exact published Kani release bundle checksum required")
+    pathRelease = pathTool / "data/kani-0.68.0"
+    dictTools = {"dictSetupExitPins": {}}
+    pathSetupEvidence = pathEvidence.parent
+    fnRequire(fbaRead(pathSetupEvidence / "setup-status.txt", 128) == b"SETUP_FINISHED_NOT_A_PROOF_RESULT\n",
+              "Incomplete setup cannot earn proof or mutation credit")
+    dictTools["dictSetupStatusPin"] = fdictPin(pathSetupEvidence / "setup-status.txt")
+    for sName in ("runtime-tool-install", "kani-install", "bundle-download", "kani-setup", "tool-versions"):
+        pathExit = pathSetupEvidence / (sName + ".exit.txt")
+        fnRequire(fbaRead(pathExit, 16) == b"0\n", "A failed setup/provenance command is inconclusive")
+        dictTools["dictSetupExitPins"][sName] = fdictPin(pathExit)
+    with tarfile.open(pathBundle, "r:gz") as fileArchive:
+        listMembers = fileArchive.getmembers()
+        for sName in ("kani-driver", "kani-compiler", "cbmc", "goto-cc", "goto-instrument"):
+            listMatches = [genericMember for genericMember in listMembers if genericMember.isfile() and genericMember.name.endswith("/bin/" + sName)]
+            fnRequire(len(listMatches) == 1 and listMatches[0].size <= 536870912, "One bounded release tool member required")
+            genericExpectedDigest = hashlib.sha256()
+            iExpectedBytes = 0
+            with fileArchive.extractfile(listMatches[0]) as fileTool:
+                while True:
+                    baBlock = fileTool.read(65536)
+                    if not baBlock:
+                        break
+                    genericExpectedDigest.update(baBlock)
+                    iExpectedBytes += len(baBlock)
+            dictActual = fdictPin(pathRelease / "bin" / sName)
+            fnRequire(iExpectedBytes == dictActual["iBytes"] and genericExpectedDigest.hexdigest() == dictActual["sSha256"], "Installed Kani/CBMC binary differs from verified release")
+            dictTools[sName] = dictActual
+    sToolchain = fbaRead(pathRelease / "rust-toolchain-version", 4096).decode("ascii").strip()
+    fnRequire(sToolchain in ("nightly-2026-08-21", "nightly-2026-08-21-x86_64-unknown-linux-gnu"), "Exact Kani-specific compiler profile required")
+    dictTools["sExpectedRustcVersion"] = fbaRead(pathRelease / "rustc-version", 4096).decode("utf-8").strip()
+    dictTools["dictProxyPin"] = fdictPin(pathTool / "bin/cargo-kani")
+    dictTools["dictToolchainVersionPin"] = fdictPin(pathRelease / "rust-toolchain-version")
+    dictTools["dictProofRustcPin"] = fdictPin((pathRelease / "toolchain/bin/rustc").resolve(strict=True))
+    dictTools["dictProofCargoPin"] = fdictPin((pathRelease / "toolchain/bin/cargo").resolve(strict=True))
+    dictTools["dictBundlePin"] = fdictPin(pathBundle)
+    return dictTools
+
+
+def flistReadPlaybackInputs(baStdout):
+    sOutput = baStdout.decode("utf-8", "strict")
+    sMarker = "Concrete playback unit test for `" + S_HARNESS + "`:\n```\n"
+    listBlocks = []
+    for sTail in sOutput.split(sMarker)[1:]:
+        sCode = sTail.split("\n```", 1)[0]
+        listDescriptions = re.findall(r'^/// Check for `assertion`: "([^"\n]+)"\s*$', sCode, re.MULTILINE)
+        if len(listDescriptions) != 1 or fsReadAssertionName(listDescriptions[0]) != "cancel-requires-in-flight":
+            continue
+        listRows = re.findall(r"^\s*vec!\[(\d+)\],\s*$", sCode, re.MULTILINE)
+        fnRequire(len(listRows) == 3 and "kani::concrete_playback_run(concrete_vals, fnCancelPreservesBoundedJournal);" in sCode,
+                  "Counterexample must contain the three fixed symbolic inputs")
+        listValues = [int(sValue) for sValue in listRows]
+        fnRequire(listValues[0] in (0, 2, 3) and listValues[1] in range(4) and listValues[2] in (0, 1),
+                  "Counterexample must violate cancel's non-IN_FLIGHT case within exact finite assumptions")
+        listBlocks.append(listValues)
+    fnRequire(bool(listBlocks), "Missing attributable concrete non-IN_FLIGHT counterexample")
+    return listBlocks
+
+
+def fsReadAssertionName(sDescription):
+    return sDescription.removeprefix("assertion failed: ")
+
+
+def fdictReadProof(dictExport, dictCapture, sVariant, baStdout, sExpectedRustc):
+    fnRequire(type(dictCapture["iExitCode"]) is int and dictCapture["bTimedOut"] is False
+              and dictCapture["sCaptureError"] == "" and dictCapture["bDirectChildReaped"] is True
+              and dictCapture["bOwnedProcessGroupAbsent"] is True, "Incomplete capture is inconclusive")
+    fnRequire(set(dictExport) == {"metadata", "project", "tools", "harness_metadata", "error_details",
+              "property_details", "cbmc", "verification_results", "coverage"}, "Unrecognized tagged Kani export schema")
+    fnRequire(dictExport["metadata"]["version"] == "1.0" and dictExport["metadata"]["kani_version"] == "0.68.0"
+              and dictExport["metadata"]["target"] == "x86_64-unknown-linux-gnu", "Exact Kani release/target export required")
+    dictTools = dictExport["tools"]
+    fnRequire(dictTools["kani"] == "0.68.0" and dictTools["rustc"] == sExpectedRustc
+              and dictTools["cbmc"].split()[0] == "6.11.0", "Actual proof compiler and CBMC versions differ")
+    fnRequire(len(dictExport["harness_metadata"]) == 1, "Exactly one selected harness required")
+    dictHarness = dictExport["harness_metadata"][0]
+    fnRequire(dictHarness["pretty_name"] == S_HARNESS and dictHarness["crate_name"] == "vaibify_domain"
+              and dictHarness["attributes"]["kind"] == "Proof" and dictHarness["attributes"]["should_panic"] is False
+              and dictHarness["source"]["file"].endswith("src/operationJournal/journalProof.rs"), "Wrong harness/source or should-panic shortcut")
+    dictVerification = dictExport["verification_results"]
+    dictSummary = dictVerification["summary"]
+    fnRequire(all(type(dictSummary[sKey]) is int and dictSummary[sKey] >= 0
+              for sKey in ("total_harnesses", "executed", "successful", "failed", "duration_ms")), "Typed measured summary counts required")
+    fnRequire(dictExport["coverage"]["enabled"] is False, "Unexpected coverage proof mode")
+    fnRequire(dictSummary["status"] == "completed" and dictSummary["total_harnesses"] == dictSummary["executed"] == 1
+              and len(dictVerification["results"]) == 1, "Partial, empty or interrupted verification is inconclusive")
+    dictResult = dictVerification["results"][0]
+    fnRequire(dictResult["harness_id"] == S_HARNESS and bool(dictResult["checks"]), "Missing actual property results")
+    fnRequire(type(dictResult["duration_ms"]) is int and dictResult["duration_ms"] == dictSummary["duration_ms"], "Single-harness duration mismatch")
+    listChecks = dictResult["checks"]
+    dictCounts = {sName: 0 for sName in set(DICT_STATUS_COUNTS.values())}
+    setIdentifiers = set()
+    for dictCheck in listChecks:
+        fnRequire(type(dictCheck["id"]) is int and dictCheck["id"] not in setIdentifiers
+                  and dictCheck["status"] in DICT_STATUS_COUNTS, "Duplicate or unknown property status")
+        setIdentifiers.add(dictCheck["id"])
+        dictCounts[DICT_STATUS_COUNTS[dictCheck["status"]]] += 1
+    fnRequire(len(dictExport["property_details"]) == len(dictExport["error_details"]) == len(dictExport["cbmc"]) == 1,
+              "Missing attributable per-harness result details")
+    for sKey in ("property_details", "error_details", "cbmc"):
+        fnRequire(dictExport[sKey][0]["harness_id"] == S_HARNESS, "Per-harness evidence cannot be joined by unrelated position")
+    fnRequire(all(type(iCount) is int and iCount >= 0 for iCount in dictExport["property_details"][0]["property_details"].values()), "Typed measured property counts required")
+    fnRequire(dictExport["property_details"][0]["property_details"] == {"total_properties": len(listChecks), **dictCounts},
+              "Property counts disagree with complete actual checks")
+    fnRequire(not any(dictCounts[sName] for sName in ("undetermined", "solver_error", "unsatisfiable", "uncovered")),
+              "Unknown, unsupported or incomplete checks are inconclusive")
+    dictCbmc = dictExport["cbmc"][0]
+    fnRequire(dictCbmc["cbmc_metadata"]["version"] == "6.11.0" and dictCbmc["configuration"] == {"object_bits": 16, "solver": "cadical"},
+              "Unexpected CBMC version/configuration")
+    listFailed = [dictCheck for dictCheck in listChecks if dictCheck["status"] == "Failure"]
+    dictError = dictExport["error_details"][0]
+    if sVariant == "baseline":
+        fnRequire(dictCapture["iExitCode"] == 0 and dictResult["status"] == "Success" and not listFailed
+                  and dictSummary["successful"] == 1 and dictSummary["failed"] == 0 and dictError == {"harness_id": S_HARNESS, "has_errors": False},
+                  "Baseline did not complete a successful proof")
+        setReached = {fsReadAssertionName(dictCheck["description"]) for dictCheck in listChecks
+                      if dictCheck["category"] == "assertion" and dictCheck["status"] == "Success"
+                      and dictCheck["location"]["file"].endswith("src/operationJournal/journalProof.rs")}
+        fnRequire(set(SA_REQUIRED_ASSERTIONS) <= setReached, "Required independent preservation/assertion branches were unreachable or missing")
+        return {"sOutcome": "PASS", "bFiniteBaselineProved": True, "iProperties": len(listChecks), "listConcreteInputs": []}
+    fnRequire(sVariant == "mutant", "Only the fixed baseline/mutant pair is supported")
+    if dictCapture["iExitCode"] == 0 and dictResult["status"] == "Success" and not listFailed \
+            and dictSummary["successful"] == 1 and dictSummary["failed"] == 0 \
+            and dictError == {"harness_id": S_HARNESS, "has_errors": False}:
+        return {"sOutcome": "FAIL", "sDisposition": "SURVIVED", "bNamedGuardMutationKilled": False,
+                "iProperties": len(listChecks), "listConcreteInputs": []}
+    fnRequire(dictCapture["iExitCode"] == 1 and dictResult["status"] == "Failure" and bool(listFailed)
+              and dictSummary["successful"] == 0 and dictSummary["failed"] == 1
+              and dictError.get("has_errors") is True and dictError.get("exit_status") == "properties_failed"
+              and dictError.get("failed_properties_type") == "PanicsOnly", "Mutant did not fail through completed assertion evidence")
+    fnRequire(all(dictCheck["category"] == "assertion" and fsReadAssertionName(dictCheck["description"]) == "cancel-requires-in-flight"
+              and dictCheck["location"]["file"].endswith("src/operationJournal/journalProof.rs") for dictCheck in listFailed),
+              "Unrelated panic, memory, arithmetic or unwind failure is not the named guard counterexample")
+    return {"sOutcome": "PASS", "bNamedGuardMutationKilled": True, "iProperties": len(listChecks),
+            "listConcreteInputs": flistReadPlaybackInputs(baStdout)}
+
+
+def flistProofArguments(pathTool, pathCopy, pathTarget, pathExport):
+    return [str(pathTool / "bin/cargo-kani"), "--manifest-path", str(pathCopy / "rust/vaibify-domain/Cargo.toml"),
+            "--package", "vaibify-domain", "--lib", "--harness", S_HARNESS, "--exact", "--default-unwind", "32",
+            "--target-dir", str(pathTarget), "-Z", "unstable-options", "--export-json", str(pathExport),
+            "--harness-timeout", "300s", "--output-format", "regular", "--concrete-playback", "print"]
+
+
+def fdictRequireUniqueJsonKeys(listPairs):
+    dictValues = {}
+    for sKey, jsonValue in listPairs:
+        fnRequire(sKey not in dictValues, "Duplicate JSON evidence key")
+        dictValues[sKey] = jsonValue
+    return dictValues
+
+
+def fdictRunVariant(pathTool, pathCopy, pathTarget, pathEvidence, sVariant, dictTools):
+    pathExport = pathEvidence / (sVariant + ".kani.json")
+    fnRequire(not pathExport.exists(), "Stale proof JSON cannot be reused")
+    dictEnvironment = dict(os.environ)
+    for sName in ("RUSTUP_TOOLCHAIN", "RUSTC", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER", "RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "CARGO_BUILD_RUSTC", "CARGO_BUILD_RUSTC_WRAPPER"):
+        dictEnvironment.pop(sName, None)
+    dictEnvironment.update(CARGO_NET_OFFLINE="true", CARGO_TARGET_DIR=str(pathTarget), KANI_HOME=str(pathTool / "data"))
+    dictCapture = fdictCapture(flistProofArguments(pathTool, pathCopy, pathTarget, pathExport), pathCopy, dictEnvironment, pathEvidence, sVariant)
+    try:
+        dictExport = json.loads(fbaRead(pathExport, 16777216), object_pairs_hook=fdictRequireUniqueJsonKeys)
+        dictAssessment = fdictReadProof(dictExport, dictCapture, sVariant,
+            fbaRead(Path(dictCapture["dictStdoutPin"]["sPath"]), 16777216), dictTools["sExpectedRustcVersion"])
+    except (JournalProofError, OSError, ValueError, KeyError, TypeError, AttributeError) as errorEvidence:
+        dictAssessment = {"sOutcome": "INCONCLUSIVE", "sReason": type(errorEvidence).__name__ + ": " + str(errorEvidence),
+                          "bFiniteBaselineProved": False, "bNamedGuardMutationKilled": False}
+    dictAssessment["dictCapture"] = dictCapture
+    if pathExport.is_file():
+        dictAssessment["dictExportPin"] = fdictPin(pathExport)
+    fnWriteJson(pathEvidence / (sVariant + ".assessment.json"), dictAssessment)
+    return dictAssessment
+
+
+def fnRequireReviewedVendorConfig(baConfig):
+    fnRequire(len(baConfig) == 123 and hashlib.sha256(baConfig).hexdigest() ==
+              "8b2e27d7d132cce27fe0ff11f7d827576f97cc3d3bbf976cde777122508d297d",
+              "Exact reviewed offline/source-replacement config required; raw generated config is provenance only")
+
+
+def fnMain():
+    fnRequire(sys.argv[1:] == [], "This driver has one fixed proof contract and no arbitrary selectors")
+    pathRoot = Path(__file__).resolve().parents[1]
+    pathTemporary = Path(os.environ["RUNNER_TEMP"]).resolve(strict=True) / "vaibify-journal-proof"
+    pathEvidence = pathTemporary / "evidence/transition-proof"
+    pathEvidence.mkdir(mode=0o700)
+    dictFinal = {"sOutcome": "INCONCLUSIVE", "bFiniteBaselineProved": False, "bNamedGuardMutationKilled": False,
+                 "sHarness": S_HARNESS, "iUnwind": 32, "iHarnessTimeoutSeconds": 300,
+                 "sScope": "Two fixed distinct IDs, one/two records and four states; no parser/wire/FS/concurrency/native-authority proof"}
+    try:
+        pathCheckout = pathTemporary.parent / "vaibify-coordinator-proof/checkout-commit.txt"
+        sCheckout = fbaRead(pathCheckout, 128).decode("ascii").strip()
+        fnRequire(re.fullmatch("[0-9a-f]{40}", sCheckout) is not None, "Missing actual checked-out Git identity")
+        dictFinal["sActualCheckoutCommit"] = sCheckout
+        dictFinal["dictCheckoutCapturePin"] = fdictPin(pathCheckout)
+        dictSource = fdictSnapshot(pathRoot)
+        for sName, sHash in DICT_FIXED_SOURCE.items():
+            fnRequire(dictSource[sName]["sSha256"] == sHash, "Proof source differs from reviewed finite contract")
+        fnRequireReviewedVendorConfig(fbaRead(pathRoot / ".cargo/config.toml"))
+        dictTools = fdictCheckTools(pathTemporary / "tool", pathEvidence)
+        fnWriteJson(pathEvidence / "actual-proof-tools.json", dictTools)
+        fnWriteJson(pathEvidence / "source-before.json", dictSource)
+        pathWork = pathTemporary / "transition-work"
+        pathWork.mkdir(mode=0o700)
+        pathBaseline = pathWork / "baseline"
+        pathMutant = pathWork / "mutant"
+        fnCopySource(pathRoot, pathBaseline, dictSource)
+        fnCopySource(pathRoot, pathMutant, dictSource)
+        pathMutation = pathMutant / S_TRANSITIONS
+        sOriginal = fbaRead(pathMutation).decode("utf-8")
+        sMutated = fsMutateCancelGuard(sOriginal)
+        fnWrite(pathEvidence / "journalProof.rs", fbaRead(pathRoot / S_PROOF))
+        fnWrite(pathEvidence / "journalTransitions.original.rs", sOriginal.encode("utf-8"))
+        fnWrite(pathEvidence / "journalTransitions.mutant.rs", sMutated.encode("utf-8"))
+        with pathMutation.open("wb") as fileMutation:
+            fileMutation.write(sMutated.encode("utf-8"))
+        fnWriteJson(pathEvidence / "exact-mutation.json", {"sSource": S_TRANSITIONS, "sFunction": "fnRequestCancel", "sOld": S_GUARD, "sNew": S_MUTANT,
+            "sOriginalSha256": hashlib.sha256(sOriginal.encode()).hexdigest(), "sMutantSha256": hashlib.sha256(sMutated.encode()).hexdigest()})
+        dictFinal["dictBaseline"] = fdictRunVariant(pathTemporary / "tool", pathBaseline, pathWork / "baseline-target", pathEvidence, "baseline", dictTools)
+        if dictFinal["dictBaseline"]["sOutcome"] == "PASS":
+            dictFinal["dictMutant"] = fdictRunVariant(pathTemporary / "tool", pathMutant, pathWork / "mutant-target", pathEvidence, "mutant", dictTools)
+        fnRequire(fdictCheckTools(pathTemporary / "tool", pathEvidence) == dictTools, "Proof tools changed during baseline/mutant pair")
+        dictAfter = fdictSnapshot(pathRoot)
+        fnWriteJson(pathEvidence / "source-after.json", dictAfter)
+        fnRequire(dictAfter == dictSource, "Original source/lock/vendor changed during proof")
+        for pathCopy, bMutated in ((pathBaseline, False), (pathMutant, True)):
+            dictCopy = fdictSnapshot(pathCopy)
+            fnRequire(set(dictCopy) == set(dictSource), "Copied proof source roster changed")
+            for sName, dictPin in dictCopy.items():
+                sExpectedHash = hashlib.sha256(sMutated.encode()).hexdigest() if bMutated and sName == S_TRANSITIONS else dictSource[sName]["sSha256"]
+                fnRequire(dictPin["sSha256"] == sExpectedHash, "Copied source/lock/vendor changed beyond exact mutant")
+        dictFinal["bFiniteBaselineProved"] = dictFinal["dictBaseline"]["sOutcome"] == "PASS"
+        dictFinal["bNamedGuardMutationKilled"] = dictFinal.get("dictMutant", {}).get("sOutcome") == "PASS"
+        if dictFinal["bFiniteBaselineProved"] and dictFinal["bNamedGuardMutationKilled"]:
+            dictFinal["sOutcome"] = "PASS"
+        elif dictFinal.get("dictMutant", {}).get("sOutcome") == "FAIL":
+            dictFinal["sOutcome"] = "FAIL"
+    except (JournalProofError, OSError, ValueError, KeyError, TypeError) as errorProof:
+        dictFinal["sReason"] = type(errorProof).__name__ + ": " + str(errorProof)
+    finally:
+        fnWriteJson(pathEvidence / "assessment.json", dictFinal)
+    print(json.dumps(dictFinal, sort_keys=True))
+    if dictFinal["sOutcome"] != "PASS":
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    fnMain()

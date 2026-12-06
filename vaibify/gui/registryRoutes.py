@@ -13,6 +13,8 @@ __all__ = [
 ]
 
 import asyncio
+
+from vaibify.config.journalRustBridge import fgenericAwaitJournalIo
 import json
 import logging
 import math
@@ -286,7 +288,7 @@ def _fnRegisterGetRegistry(app, dictCtx):
         # param, which would leak into logs); it is used only to grey tiles
         # another session holds, never as authorization.
         sLeaseId = fsLeaseFromRequest(request)
-        _fnReapStaleContainerClaims(dictCtx)
+        await fgenericAwaitJournalIo(_fnReapStaleContainerClaims, dictCtx)
         listRegistered = flistGetAllProjectsWithStatus()
         listVaibify, listUnrecognized = (
             _ftDiscoverAllContainers(dictCtx)
@@ -294,7 +296,7 @@ def _fnRegisterGetRegistry(app, dictCtx):
         listContainers = _flistMergeProjectsAndContainers(
             listRegistered, listVaibify,
         )
-        _fnAnnotateLockState(listContainers, dictCtx)
+        await fgenericAwaitJournalIo(_fnAnnotateLockState, listContainers, dictCtx)
         _fnAnnotateOwnershipState(
             listContainers, app.state.dictContainerOwners, sLeaseId,
             _fsBrowserSessionFor(app, request),
@@ -447,35 +449,49 @@ def _fnRegisterQuarantineDetail(app, dictCtx):
     async def fdictExplainQuarantine(sName: str):
         from vaibify.config.registryManager import fbIsHostProject
         _fnRejectInvalidProjectName(sName)
-        dictResolution = operationJournal.fdictResolveContainerJournal(
-            sName, dictCtx.get("docker"), bPersistResolution=False,
-        )
-        sResolution = dictResolution["sResolution"]
         try:
-            listRecords = flistDescribeJournalRecords(sName)
-            sReadState = "valid"
-        except ReconciliationRefusedError as errorRefused:
-            listRecords = []
-            sReadState = errorRefused.sReadState or "malformed"
-        return {
-            "sName": sName,
-            "sJournalState": sResolution,
-            "bQuarantined": (
-                sResolution == operationJournal.S_RESOLUTION_QUARANTINED
-            ),
-            "sReadState": sReadState,
-            "listRecords": listRecords,
-            "sRemedy": f"vaibify reconcile {sName}",
-            # A VALID journal with records can be reconciled from the
-            # modal; a malformed one cannot — its exits (break-glass,
-            # abandon) are destructive judgements that stay on the
-            # host CLI. The host flag decides whether the modal may
-            # offer the container-only stop-and-certify escalation.
-            "bReconcilableHere": (
-                sReadState == "valid" and bool(listRecords)
-            ),
-            "bHostProject": fbIsHostProject(sName),
-        }
+            return await fgenericAwaitJournalIo(
+                _fdictReadQuarantineExplanation, sName, dictCtx.get("docker"),
+            )
+        except operationJournal.OperationJournalBackendError as errorBackend:
+            raise HTTPException(503, str(errorBackend)) from errorBackend
+
+
+def _fdictReadQuarantineExplanation(sName, connectionDocker):
+    from vaibify.config import operationJournal
+    from vaibify.config.registryManager import fbIsHostProject
+    from vaibify.config.reconciliation import (
+        ReconciliationRefusedError, flistDescribeJournalRecords,
+    )
+    dictResolution = operationJournal.fdictResolveContainerJournal(
+        sName, connectionDocker, bPersistResolution=False,
+    )
+    sResolution = dictResolution["sResolution"]
+    try:
+        listRecords = flistDescribeJournalRecords(sName)
+        sReadState = "valid"
+    except ReconciliationRefusedError as errorRefused:
+        listRecords = []
+        sReadState = errorRefused.sReadState or "malformed"
+    return {
+        "sName": sName,
+        "sJournalState": sResolution,
+        "bQuarantined": (
+            sResolution == operationJournal.S_RESOLUTION_QUARANTINED
+        ),
+        "sReadState": sReadState,
+        "listRecords": listRecords,
+        "sRemedy": f"vaibify reconcile {sName}",
+        # A VALID journal with records can be reconciled from the
+        # modal; a malformed one cannot — its exits (break-glass,
+        # abandon) are destructive judgements that stay on the
+        # host CLI. The host flag decides whether the modal may
+        # offer the container-only stop-and-certify escalation.
+        "bReconcilableHere": (
+            sReadState == "valid" and bool(listRecords)
+        ),
+        "bHostProject": fbIsHostProject(sName),
+    }
 
 
 class ReconcileQuarantineRequest(BaseModel):
@@ -537,7 +553,7 @@ def _fnRegisterReconcileQuarantine(app, dictCtx):
                 "listRecordNotes": dictOutcome.get("listRecordNotes", []),
             }
         try:
-            dictProven = await asyncio.to_thread(
+            dictProven = await fgenericAwaitJournalIo(
                 reconciliation.fdictReconcileCrashTimeJournal,
                 sName, dictCtx.get("docker"), set(listExpectedIds),
             )
@@ -2328,7 +2344,8 @@ async def _fbWaitForJournalToSettle(sName, dictCtx):
     from vaibify.config import operationJournal
     fDeadline = time.monotonic() + F_JOURNAL_SETTLE_DEADLINE_SECONDS
     while True:
-        dictResolution = operationJournal.fdictResolveContainerJournal(
+        dictResolution = await fgenericAwaitJournalIo(
+            operationJournal.fdictResolveContainerJournal,
             sName, dictCtx.get("docker"), bPersistResolution=False,
         )
         if dictResolution["sResolution"] == (

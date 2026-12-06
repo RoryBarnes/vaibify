@@ -65,6 +65,8 @@ __all__ = [
 ]
 
 import asyncio
+
+from vaibify.config.journalRustBridge import fgenericAwaitJournalIo
 import functools
 import json
 import logging
@@ -482,7 +484,7 @@ def fbHubHoldsContainerFlockForName(appState, sName):
 
 async def _fdictProveAndClearOnHub(app, dictCtx, sName, listExpectedIds):
     """Prove under the held drain, then clear poison, then marker last."""
-    dictProven = await asyncio.to_thread(
+    dictProven = await fgenericAwaitJournalIo(
         reconciliation.fdictProveJournalRecordsSettled,
         sName, dictCtx.get("docker"), set(listExpectedIds),
         lambda: not commitCarrier.fbContainerHasLiveMutationWork(
@@ -494,7 +496,7 @@ async def _fdictProveAndClearOnHub(app, dictCtx, sName, listExpectedIds):
     recordOwner = app.state.dictContainerOwners.get(sName)
     containerOwnership.fnClearPoison(recordOwner)
     try:
-        await asyncio.to_thread(
+        await fgenericAwaitJournalIo(
             reconciliation.fnCleanupAndClearProvenRecords,
             sName, dictProven["listClearableOperationIds"],
             dictCtx.get("docker"),
@@ -542,29 +544,22 @@ async def _fdictHandleForceAbandon(app, dictCtx, dictRequest):
         return _fdictRefusal(
             f"this hub holds no owner record for container '{sName}'"
         )
-    sTaskHandleId = _fsMatchAbandonTarget(
-        app.state, sName, sExpectedOperationId,
-    )
+    iExpectedGeneration = recordOwner.iOwnerGeneration
+    sTaskHandleId = _fsMatchLiveAbandonTarget(app.state, sName, sExpectedOperationId)
     if sTaskHandleId is None:
-        return _fdictRefusal(
-            f"no operation {sExpectedOperationId!r} is live or "
-            f"journaled in container '{sName}'; a stale force-abandon "
-            "may not poison a successor operation"
+        dictOutcomeRead, sSnapshotSha256 = await fgenericAwaitJournalIo(
+            operationJournal.ftReadJournalSnapshot, sName,
         )
-    listFenced = containerOwnership.flistPoisonAndFenceConnections(
-        recordOwner,
-        containerOwnership.PoisonRecord(
-            sGuardedOperationId=sExpectedOperationId,
-            sContainerId=recordOwner.sContainerId,
-            sTaskHandleId=sTaskHandleId,
-            fAbandonedMonotonic=time.monotonic(),
-        ),
-        getattr(app.state, "dictSessionSockets", None),
-    )
-    sessionLifecycle.fnScheduleConnectionFencing(listFenced)
-    _fnSignalWedgedSupervisors(app.state, sName, sExpectedOperationId)
-    bDurableMirrorWritten = _fbMirrorPoisonIntoJournal(
-        sName, sExpectedOperationId,
+        with operationJournal.contextHoldJournalSnapshot(sName, sSnapshotSha256) as bCurrent:
+            if not bCurrent or app.state.dictContainerOwners.get(sName) is not recordOwner or recordOwner.iOwnerGeneration != iExpectedGeneration or sExpectedOperationId not in dictOutcomeRead["dictOperations"]:
+                return _fdictRefusal(
+                    "the named operation or its owner changed before force-abandon; retry from current evidence"
+                )
+            _fnPoisonMatchedAbandon(app.state, recordOwner, sName, sExpectedOperationId, "")
+    else:
+        _fnPoisonMatchedAbandon(app.state, recordOwner, sName, sExpectedOperationId, sTaskHandleId)
+    bDurableMirrorWritten = await fgenericAwaitJournalIo(
+        _fbMirrorPoisonIntoJournal, sName, sExpectedOperationId,
     )
     return {
         "bAccepted": True,
@@ -584,7 +579,7 @@ def _fbIsStringList(listValue):
     )
 
 
-def _fsMatchAbandonTarget(appState, sName, sExpectedOperationId):
+def _fsMatchLiveAbandonTarget(appState, sName, sExpectedOperationId):
     """Return the matched task handle id, or None when the id is stale.
 
     The id matches a live mode-(b) supervisor's journal operation, a
@@ -604,6 +599,13 @@ def _fsMatchAbandonTarget(appState, sName, sExpectedOperationId):
         recordTask.sTaskId == sExpectedOperationId
     ):
         return recordTask.sTaskId
+    return None
+
+
+def _fsMatchAbandonTarget(appState, sName, sExpectedOperationId):
+    sTaskHandleId = _fsMatchLiveAbandonTarget(appState, sName, sExpectedOperationId)
+    if sTaskHandleId is not None:
+        return sTaskHandleId
     dictOutcomeRead = operationJournal.fdictReadJournalOutcome(sName)
     if sExpectedOperationId in dictOutcomeRead["dictOperations"]:
         return ""
@@ -622,6 +624,22 @@ def _fnSignalWedgedSupervisors(appState, sName, sExpectedOperationId):
         supervisor.eventCancelRequested.set()
         if supervisor.fnTerminateWorker is not None:
             supervisor.fnTerminateWorker()
+
+
+
+def _fnPoisonMatchedAbandon(appState, recordOwner, sName, sExpectedOperationId, sTaskHandleId):
+    listFenced = containerOwnership.flistPoisonAndFenceConnections(
+        recordOwner,
+        containerOwnership.PoisonRecord(
+            sGuardedOperationId=sExpectedOperationId,
+            sContainerId=recordOwner.sContainerId,
+            sTaskHandleId=sTaskHandleId,
+            fAbandonedMonotonic=time.monotonic(),
+        ),
+        getattr(appState, "dictSessionSockets", None),
+    )
+    sessionLifecycle.fnScheduleConnectionFencing(listFenced)
+    _fnSignalWedgedSupervisors(appState, sName, sExpectedOperationId)
 
 
 def _fbMirrorPoisonIntoJournal(sName, sExpectedOperationId):
@@ -666,7 +684,7 @@ async def _fdictHandleBreakGlass(app, dictCtx, dictRequest):
             f"a guarded mutation still holds container '{sName}'s drain"
         )
     try:
-        dictOutcome = await asyncio.to_thread(
+        dictOutcome = await fgenericAwaitJournalIo(
             reconciliation.fdictExecuteBreakGlass,
             sName, sMarkerSha256, _fbStopContainerByNameProven,
             0, False,
@@ -714,7 +732,7 @@ async def _fdictHandleAbandonHostJournal(app, dictCtx, dictRequest):
             f"a guarded mutation still holds container '{sName}'s drain"
         )
     try:
-        dictOutcome = await asyncio.to_thread(
+        dictOutcome = await fgenericAwaitJournalIo(
             reconciliation.fdictAbandonHostJournal,
             sName, sMarkerSha256, 0, False,
         )
@@ -968,7 +986,7 @@ async def _fdictRepairHeldContainer(app, dictCtx, sName, sOperation):
         )
     listAnnouncements = []
     try:
-        dictOutcome = await asyncio.to_thread(
+        dictOutcome = await fgenericAwaitJournalIo(
             _fdictRunRepairOffLoop, dictCtx, sName, sOperation,
             listAnnouncements.append,
         )
