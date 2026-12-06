@@ -19,6 +19,12 @@ SA_ASSERTIONS = (
 
 
 def _fdictBuildSyntheticExport():
+    listCaseChecks = [{"id": 12 + iCase, "status": "Success", "description": "cancel-case-" + str(iCase).zfill(2) + "-preserved",
+        "category": "assertion", "location": {"file": "rust/vaibify-domain/src/operationJournal/journalProof.rs", "line": "99", "column": "5"}}
+        for iCase in range(20)]
+    listCovers = [{"id": 32 + iCase, "status": "Satisfied", "description": "cancel-case-" + str(iCase).zfill(2) + "-entered",
+        "category": "cover", "location": {"file": "rust/vaibify-domain/src/operationJournal/journalProof.rs", "line": "99", "column": "5"}}
+        for iCase in range(20)]
     return {
         "metadata": {"version": "1.0", "kani_version": "0.68.0", "target": "x86_64-unknown-linux-gnu"},
         "project": {"crate_name": ["vaibify_domain"], "workspace_root": "/owned/fixture"},
@@ -28,8 +34,8 @@ def _fdictBuildSyntheticExport():
             "source": {"file": "rust/vaibify-domain/src/operationJournal/journalProof.rs"}}],
         "error_details": [{"harness_id": S_HARNESS, "has_errors": False}],
         "property_details": [{"harness_id": S_HARNESS, "property_details": {
-            "total_properties": 11, "passed": 11, "failed": 0, "unreachable": 0,
-            "undetermined": 0, "solver_error": 0, "satisfied": 0, "unsatisfiable": 0,
+            "total_properties": 51, "passed": 31, "failed": 0, "unreachable": 0,
+            "undetermined": 0, "solver_error": 0, "satisfied": 20, "unsatisfiable": 0,
             "covered": 0, "uncovered": 0}}],
         "cbmc": [{"harness_id": S_HARNESS, "cbmc_metadata": {"version": "6.11.0"},
             "configuration": {"object_bits": 16, "solver": "cadical"}}],
@@ -40,7 +46,7 @@ def _fdictBuildSyntheticExport():
                 "checks": [{"id": iIndex, "status": "Success", "description": sName,
                     "category": "assertion", "location": {
                         "file": "rust/vaibify-domain/src/operationJournal/journalProof.rs", "line": "99", "column": "5"}}
-                    for iIndex, sName in enumerate(SA_ASSERTIONS, 1)]}]},
+                    for iIndex, sName in enumerate(SA_ASSERTIONS, 1)] + listCaseChecks + listCovers}]},
         "coverage": {"enabled": False},
     }
 
@@ -56,13 +62,13 @@ def _fdictBuildSyntheticMutant():
     dictResult = dictExport["verification_results"]["results"][0]
     dictResult["status"] = "Failure"
     dictResult["checks"][10]["status"] = "Failure"
-    dictExport["property_details"][0]["property_details"].update(passed=10, failed=1)
+    dictExport["property_details"][0]["property_details"].update(passed=30, failed=1)
     dictExport["error_details"][0] = {"harness_id": S_HARNESS, "has_errors": True,
         "exit_status": "properties_failed", "failed_properties_type": "PanicsOnly", "error_type": "assertion_failure"}
     return dictExport
 
 
-def _fbaBuildSyntheticPlayback(sValues="0, 2, 1"):
+def _fbaBuildSyntheticPlayback(sValues="0"):
     saValues = sValues.split(", ")
     sRows = "\n".join("        vec![" + sValue + "]," for sValue in saValues)
     return ("Concrete playback unit test for `" + S_HARNESS + "`:\n```\n"
@@ -77,7 +83,7 @@ def test_complete_synthetic_baseline_requires_each_named_reached_assertion():
     dictActual = checkJournalTransitionProof.fdictReadProof(_fdictBuildSyntheticExport(),
         _fdictBuildSyntheticCapture(), "baseline", b"", S_SYNTHETIC_RUSTC)
     assert dictActual == {"sOutcome": "PASS", "bFiniteBaselineProved": True,
-                          "iProperties": 11, "listConcreteInputs": []}
+                          "iProperties": 51, "listConcreteInputs": []}
 
 
 @pytest.mark.parametrize("sPoison", ["empty-selection", "incomplete", "wrong-harness", "should-panic",
@@ -109,17 +115,17 @@ def test_synthetic_baseline_refuses_incomplete_vacuous_and_unrelated_results(sPo
         listChecks[1]["id"] = 1
     elif sPoison == "unreachable-property":
         listChecks[10]["status"] = "Unreachable"
-        dictExport["property_details"][0]["property_details"].update(passed=10, unreachable=1)
+        dictExport["property_details"][0]["property_details"].update(passed=30, unreachable=1)
     elif sPoison == "unwind-failure":
         listChecks[10].update(status="Failure", category="unwind", description="unwinding assertion loop 0")
-        dictExport["property_details"][0]["property_details"].update(passed=10, failed=1)
+        dictExport["property_details"][0]["property_details"].update(passed=30, failed=1)
     elif sPoison == "unknown-property":
         listChecks[10]["status"] = "Unknown"
-        dictExport["property_details"][0]["property_details"].update(passed=10, undetermined=1)
+        dictExport["property_details"][0]["property_details"].update(passed=30, undetermined=1)
     elif sPoison == "missing-checks":
         listChecks.clear()
     elif sPoison == "count-mismatch":
-        dictExport["property_details"][0]["property_details"]["passed"] = 10
+        dictExport["property_details"][0]["property_details"]["passed"] = 30
     else:
         dictVerification["summary"]["executed"] = True
     with pytest.raises(checkJournalTransitionProof.JournalProofError):
@@ -132,11 +138,12 @@ def test_synthetic_named_guard_counterexample_requires_concrete_non_inflight_inp
     dictActual = checkJournalTransitionProof.fdictReadProof(_fdictBuildSyntheticMutant(),
         dictCapture, "mutant", _fbaBuildSyntheticPlayback(), S_SYNTHETIC_RUSTC)
     assert dictActual == {"sOutcome": "PASS", "bNamedGuardMutationKilled": True,
-                          "iProperties": 11, "listConcreteInputs": [[0, 2, 1]]}
+                          "iProperties": 51, "listConcreteInputs": [[0]], "listConcreteCases": [
+        {"iCase": 0, "iSelectedState": 0, "iSiblingState": None, "bIncludeSibling": False, "iRecords": 1}]}
 
 
 @pytest.mark.parametrize("sPoison", ["exit-only", "timeout", "unreaped", "group-live", "no-concrete",
-    "selected-inflight", "sibling-outside-profile", "bad-bool", "unrelated-panic", "unwind", "wrong-property"])
+    "selected-inflight", "case-outside-profile", "multiple-inputs", "unrelated-panic", "unwind", "wrong-property"])
 def test_synthetic_mutant_does_not_credit_setup_panic_unwind_or_missing_counterexample(sPoison):
     dictExport = _fdictBuildSyntheticMutant()
     dictCapture = _fdictBuildSyntheticCapture()
@@ -153,11 +160,11 @@ def test_synthetic_mutant_does_not_credit_setup_panic_unwind_or_missing_countere
     elif sPoison == "no-concrete":
         baPlayback = b"verification failed, but no concrete inputs retained"
     elif sPoison == "selected-inflight":
-        baPlayback = _fbaBuildSyntheticPlayback("1, 0, 0")
-    elif sPoison == "sibling-outside-profile":
-        baPlayback = _fbaBuildSyntheticPlayback("0, 4, 0")
-    elif sPoison == "bad-bool":
-        baPlayback = _fbaBuildSyntheticPlayback("0, 0, 2")
+        baPlayback = _fbaBuildSyntheticPlayback("1")
+    elif sPoison == "case-outside-profile":
+        baPlayback = _fbaBuildSyntheticPlayback("20")
+    elif sPoison == "multiple-inputs":
+        baPlayback = _fbaBuildSyntheticPlayback("0, 0")
     else:
         dictCheck = dictExport["verification_results"]["results"][0]["checks"][10]
         dictCheck["description"] = {"unrelated-panic": "allocation or indexing panic",
@@ -187,7 +194,7 @@ def test_complete_successful_mutant_is_literal_survived_failure():
     dictActual = checkJournalTransitionProof.fdictReadProof(_fdictBuildSyntheticExport(),
         _fdictBuildSyntheticCapture(), "mutant", b"", S_SYNTHETIC_RUSTC)
     assert dictActual == {"sOutcome": "FAIL", "sDisposition": "SURVIVED",
-        "bNamedGuardMutationKilled": False, "iProperties": 11, "listConcreteInputs": []}
+        "bNamedGuardMutationKilled": False, "iProperties": 51, "listConcreteInputs": []}
 
 
 def test_final_reviewed_offline_config_is_required_instead_of_raw_generated_provenance():
@@ -277,3 +284,80 @@ def test_controlled_clock_waits_for_group_after_direct_child_reap(tmp_path, monk
     dictSettlement = json.loads((tmp_path / "controlled.process-settlement.json").read_bytes())
     assert dictSettlement["iPid"] == 777777
     assert dictSettlement["bRawHashesRecorded"] is False
+
+
+def test_finite_case_contexts_match_the_independent_literal_twenty_journals():
+    listExpected = [
+        (0, None), (1, None), (2, None), (3, None),
+        (0, 0), (0, 1), (0, 2), (0, 3),
+        (1, 0), (1, 1), (1, 2), (1, 3),
+        (2, 0), (2, 1), (2, 2), (2, 3),
+        (3, 0), (3, 1), (3, 2), (3, 3),
+    ]
+    listActual = [checkJournalTransitionProof.fdictReadCaseContext(iCase) for iCase in range(20)]
+    assert [(dictCase["iSelectedState"], dictCase["iSiblingState"]) for dictCase in listActual] == listExpected
+    assert [dictCase["iCase"] for dictCase in listActual] == list(range(20))
+    assert [dictCase["iRecords"] for dictCase in listActual] == [1, 1, 1, 1] + [2] * 16
+    assert [dictCase["bIncludeSibling"] for dictCase in listActual] == [False] * 4 + [True] * 16
+
+
+@pytest.mark.parametrize("iCase", [0, 2, 3, 4, 5, 6, 7, 12, 13, 14, 15, 16, 17, 18, 19])
+def test_each_literal_non_inflight_case_is_an_attributable_single_byte_counterexample(iCase):
+    assert checkJournalTransitionProof.flistReadPlaybackInputs(_fbaBuildSyntheticPlayback(str(iCase))) == [[iCase]]
+
+
+@pytest.mark.parametrize("sByte", ["1", "8", "9", "10", "11", "20", "255", "-1", "true", "0, 0"])
+def test_inflight_outside_profile_and_extra_playback_inputs_never_count_as_guard_kills(sByte):
+    with pytest.raises(checkJournalTransitionProof.JournalProofError):
+        checkJournalTransitionProof.flistReadPlaybackInputs(_fbaBuildSyntheticPlayback(sByte))
+
+
+@pytest.mark.parametrize("sPoison", ["missing-cover", "duplicate-cover", "extra-cover", "wrong-cover-class",
+    "unsatisfied-cover", "unreachable-cover", "wrong-cover-source", "missing-case-assertion",
+    "unreachable-case-assertion", "wrong-case-source", "wrong-case-label"])
+def test_complete_case_evidence_refuses_missing_vacuous_or_misattributed_cases(sPoison):
+    dictExport = _fdictBuildSyntheticExport()
+    listChecks = dictExport["verification_results"]["results"][0]["checks"]
+    dictCounts = dictExport["property_details"][0]["property_details"]
+    dictCover = listChecks[31]
+    dictCase = listChecks[11]
+    if sPoison == "missing-cover":
+        listChecks.remove(dictCover)
+        dictCounts.update(total_properties=50, satisfied=19)
+    elif sPoison == "duplicate-cover":
+        listChecks[32]["description"] = dictCover["description"]
+    elif sPoison == "extra-cover":
+        listChecks.append({**dictCover, "id": 100, "description": "cancel-case-20-entered"})
+        dictCounts.update(total_properties=52, satisfied=21)
+    elif sPoison == "wrong-cover-class":
+        dictCover["category"] = "assertion"
+    elif sPoison == "unsatisfied-cover":
+        dictCover["status"] = "Unsatisfiable"
+        dictCounts.update(satisfied=19, unsatisfiable=1)
+    elif sPoison == "unreachable-cover":
+        dictCover["status"] = "Unreachable"
+        dictCounts.update(satisfied=19, unreachable=1)
+    elif sPoison == "wrong-cover-source":
+        dictCover["location"]["file"] = "unrelated.rs"
+    elif sPoison == "missing-case-assertion":
+        listChecks.remove(dictCase)
+        dictCounts.update(total_properties=50, passed=30)
+    elif sPoison == "unreachable-case-assertion":
+        dictCase["status"] = "Unreachable"
+        dictCounts.update(passed=30, unreachable=1)
+    elif sPoison == "wrong-case-source":
+        dictCase["location"]["file"] = "unrelated.rs"
+    else:
+        dictCase["description"] = "cancel-case-20-preserved"
+    with pytest.raises(checkJournalTransitionProof.JournalProofError):
+        checkJournalTransitionProof.fdictReadProof(dictExport, _fdictBuildSyntheticCapture(), "baseline", b"", S_SYNTHETIC_RUSTC)
+
+
+def test_mutant_also_requires_all_twenty_entry_cases_reachable():
+    dictExport = _fdictBuildSyntheticMutant()
+    dictExport["verification_results"]["results"][0]["checks"][31]["status"] = "Unreachable"
+    dictExport["property_details"][0]["property_details"].update(satisfied=19, unreachable=1)
+    dictCapture = _fdictBuildSyntheticCapture()
+    dictCapture["iExitCode"] = 1
+    with pytest.raises(checkJournalTransitionProof.JournalProofError):
+        checkJournalTransitionProof.fdictReadProof(dictExport, dictCapture, "mutant", _fbaBuildSyntheticPlayback(), S_SYNTHETIC_RUSTC)

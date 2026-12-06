@@ -28,6 +28,11 @@ on:
         type: boolean
         required: false
         default: false
+      diagnostic_linux_only:
+        description: 'Run only the existing Linux diagnostic corners; full_matrix takes precedence'
+        type: boolean
+        required: false
+        default: false
 
 jobs:
 
@@ -37,7 +42,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, macos-15]
+        os: ${{ (github.event_name == 'workflow_dispatch' && !inputs.full_matrix && inputs.diagnostic_linux_only)
+          && fromJSON('["ubuntu-22.04"]') || fromJSON('["ubuntu-22.04","macos-15"]') }}
         python: ${{ (github.event_name == 'release' || inputs.full_matrix)
           && fromJSON('["3.9","3.10","3.11","3.12","3.13","3.14"]')
           || fromJSON('["3.9","3.14"]') }}
@@ -316,7 +322,8 @@ jobs:
       matrix:
         os: ${{ (github.event_name == 'release' || inputs.full_matrix)
           && fromJSON('["macos-15","macos-26","ubuntu-22.04","ubuntu-24.04"]')
-          || fromJSON('["ubuntu-24.04","macos-26"]') }}
+          || (github.event_name == 'workflow_dispatch' && !inputs.full_matrix && inputs.diagnostic_linux_only)
+          && fromJSON('["ubuntu-24.04"]') || fromJSON('["ubuntu-24.04","macos-26"]') }}
         python: ${{ (github.event_name == 'release' || inputs.full_matrix)
           && fromJSON('["3.9","3.10","3.11","3.12","3.13","3.14"]')
           || fromJSON('["3.9","3.14"]') }}

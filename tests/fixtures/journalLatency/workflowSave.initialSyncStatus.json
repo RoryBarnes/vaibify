@@ -1,1 +1,7 @@
-{}
+{
+  "dictProjectBookkeeping": {
+    ".vaibify/projects/workflow.json": {
+      "dictSyncStatus": {}
+    }
+  }
+}

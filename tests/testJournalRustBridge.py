@@ -6,6 +6,7 @@ constant backend stands in for the installed helper in these tests.
 """
 
 import copy
+import hashlib
 import json
 import pathlib
 import struct
@@ -271,8 +272,10 @@ def testMissingTargetStillWinsBeforeUnsupportedNoteProfile(pathJournalRoot):
     assert pathJournal.read_bytes() == baBefore
 
 
+@pytest.mark.falsification
 @pytest.mark.parametrize("jsonNote", [None, False, 0, 0.0, -0.0, "", [], {}])
 def testExactBuiltinFalseyNotesPreserveThePriorNote(jsonNote, pathJournalRoot):
+    """Kills: overwriting a prior note when the native new note is empty."""
     pathJournal = pathlib.Path(operationJournal.fsJournalPathFor("container-literal"))
     pathJournal.write_bytes(_fbaInitialJournal({"sFixture": "two-distinct-records"}))
     operationJournal.fnMarkOperationNeedsReconciliation(
@@ -397,3 +400,157 @@ def testBadWriteRecordIsRejectedBeforePythonStore(pathJournalRoot, monkeypatch):
     """
     testMalformedCompleteResponseCannotBecomeAValidOutcomeOrStore(
         "write", "extra-record-field", pathJournalRoot, monkeypatch)
+
+
+@pytest.mark.falsification
+def testNativeHolderConflictRefusesBeforeAnyPartialFileUpdate(pathJournalRoot):
+    """Kills: removing the native holder-conflict refusal.
+
+    The independently frozen late-conflict case requires exact prior bytes.
+    """
+    dictCase = next(dictCase for dictCase in DICT_DECISIONS["listCases"]
+        if dictCase["sId"] == "amend-late-conflict-no-partial-update")
+    testPublicDecisionMatchesIndependentLiteralBytes(dictCase, pathJournalRoot)
+
+
+@pytest.mark.falsification
+def testNativeCancelRefusesAnAlreadyCancelledRecord(pathJournalRoot):
+    """Kills: removing only the native cancel IN_FLIGHT requirement."""
+    dictCase = next(dictCase for dictCase in DICT_DECISIONS["listCases"]
+        if dictCase["sId"] == "cancel-second-refuses")
+    testPublicDecisionMatchesIndependentLiteralBytes(dictCase, pathJournalRoot)
+
+
+@pytest.mark.falsification
+def testNativeSettleRefusesThePoisonedRecordWithoutWriting(pathJournalRoot):
+    """Kills: removing the native ordinary-settlement poison refusal."""
+    dictCase = next(dictCase for dictCase in DICT_DECISIONS["listCases"]
+        if dictCase["sId"] == "settle-poison-refuses")
+    testPublicDecisionMatchesIndependentLiteralBytes(dictCase, pathJournalRoot)
+
+
+@pytest.mark.falsification
+def testNativeTransportRetainsTheFrozenLoneSurrogateNote(pathJournalRoot):
+    """Kills: replacing the transported high surrogate with U+FFFD.
+
+    The frozen direct note ends at codepoint D83D after its 512-item slice.
+    """
+    dictCase = next(dictCase for dictCase in DICT_DECISIONS["listCases"]
+        if dictCase["sId"] == "poison-adjacent-surrogate-prefix")
+    testPublicDecisionMatchesIndependentLiteralBytes(dictCase, pathJournalRoot)
+
+
+@pytest.mark.falsification
+def testNativePublicReaderKeepsNewerVersionAheadOfBodyShape(pathJournalRoot):
+    """Kills: bypassing the native newer-schema refusal before body checks."""
+    pathJournal = pathlib.Path(operationJournal.fsJournalPathFor("container-literal"))
+    baBefore = b'{"iSchemaVersion":2,"foreign":true}'
+    pathJournal.write_bytes(baBefore)
+    assert operationJournal.fdictReadJournalOutcome("container-literal") == {
+        "sReadState": "requiresUpgrade", "dictOperations": {},
+        "sDetail": "journal schema version 2 is newer than this build "
+            "understands (1); upgrade vaibify before reconciling this container",
+    }
+    assert pathJournal.read_bytes() == baBefore
+
+
+def _fbaBuildIndependentNativeRequest(sOperation, listWireValues, sClaimedDigest=None):
+    """Encode the fixed public wire grammar without the production codec."""
+    dictBody = {"iProtocolVersion": 1, "sOperation": sOperation,
+        "listValues": listWireValues}
+    baBody = (json.dumps(dictBody, sort_keys=True, separators=(",", ":")) + "\n").encode("ascii")
+    sDigest = hashlib.sha256(baBody).hexdigest()
+    dictRequest = dict(dictBody, sRequestSha256=(
+        sDigest if sClaimedDigest is None else sClaimedDigest))
+    return (json.dumps(dictRequest, sort_keys=True, separators=(",", ":")) + "\n").encode("ascii")
+
+
+def _ftExerciseNativeDecodedPreservation():
+    """Use the actual owned helper with an independent flat-token fixture.
+
+    Raw helper input preserves ignored headers; public journal mutations
+    separately normalize that header to their caller's container name.
+    """
+    dictOperations = DICT_DECISIONS["dictFixtures"]["two-distinct-records"]["dictOperations"]
+    listHeader = [["a", 1] for _ in range(2048)] + [
+        ["o", 2], ["s", [122]], ["f", "8000000000000000"],
+        ["s", [97]], ["a", 3], ["f", "7ff8000000000001"],
+        ["i", False, [709_551_616, 446_744_073, 18]],
+        ["s", [55357, 56832, 128512, 57343]],
+    ]
+    listPayload = [["o", 3], ["s", [ord(sCharacter) for sCharacter in "iSchemaVersion"]],
+        ["i", False, [1]], ["s", [ord(sCharacter) for sCharacter in "sContainerName"]]]
+    listPayload += listHeader + [["s", [ord(sCharacter) for sCharacter in "dictOperations"]]]
+    listPayload += _flistEncodeIndependentResponseLiteral(dictOperations)
+    listExpected = copy.deepcopy(listPayload)
+    listOldState = ["s", [ord(sCharacter) for sCharacter in "IN_FLIGHT"]]
+    assert listExpected.count(listOldState) == 1
+    listExpected[listExpected.index(listOldState)] = [
+        "s", [ord(sCharacter) for sCharacter in "CANCEL_REQUESTED"]]
+    baRequest = _fbaBuildIndependentNativeRequest("cancel", [
+        listPayload, _flistEncodeIndependentResponseLiteral("alpha-operation")])
+    baReply = journalRustBridge._fbaExchangeFrames(
+        journalRustBridge.fdictDescribeInstalledBackend(), baRequest)
+    dictReply = json.loads(baReply)
+    assert set(dictReply) == {"iProtocolVersion", "sRequestSha256", "sDisposition", "listValues"}
+    assert type(dictReply["iProtocolVersion"]) is int and dictReply["iProtocolVersion"] == 1
+    assert dictReply["sRequestSha256"] == json.loads(baRequest)["sRequestSha256"]
+    assert dictReply["sDisposition"] == "write"
+    return dictReply["listValues"], [listExpected]
+
+
+@pytest.mark.falsification
+def testNativeDecisionPreservesDeepIgnoredHeaderAndSiblingValues():
+    """Kills: replacing the cloned decoded header with null.
+
+    Real helper output must retain the literal bits, wide integer,
+    codepoints, depth, sibling fields and every unselected field.
+    """
+    listActual, listExpected = _ftExerciseNativeDecodedPreservation()
+    assert listActual == listExpected
+
+
+@pytest.mark.falsification
+def testNativeDecisionPreservesDecodedObjectFieldOrder():
+    """Kills: reversing decoded object entries during the actual clone.
+
+    Exact wire arrays compare order without Python dictionary equality
+    or the public file writer's deliberate sorted-key serialization.
+    """
+    listActual, listExpected = _ftExerciseNativeDecodedPreservation()
+    assert listActual == listExpected
+
+
+@pytest.mark.falsification
+def testNativeWireRefusesAnOverBudgetIgnoredString():
+    """Kills: omitting the native decoder's aggregate codepoint charge.
+
+    Raw framing intentionally bypasses Python's earlier budget check;
+    the installed native receiver must enforce its own fixed profile.
+    """
+    listPayload = [["o", 3], ["s", [ord(sCharacter) for sCharacter in "iSchemaVersion"]],
+        ["i", False, [1]], ["s", [ord(sCharacter) for sCharacter in "sContainerName"]],
+        ["s", [0] * 1_048_577],
+        ["s", [ord(sCharacter) for sCharacter in "dictOperations"]], ["o", 0]]
+    baRequest = _fbaBuildIndependentNativeRequest("classify", [listPayload])
+    assert len(baRequest) < 16 * 1024 * 1024
+    dictBackend = journalRustBridge.fdictDescribeInstalledBackend()
+    with pytest.raises(journalRustBridge.OperationJournalBackendError) as errorCaught:
+        journalRustBridge._fbaExchangeFrames(dictBackend, baRequest)
+    assert str(errorCaught.value) == (
+        "The operation journal backend returned an invalid or incomplete "
+        "response; this journal step was not committed.")
+
+
+@pytest.mark.falsification
+def testNativeWireAuthenticatesTheClaimedRequestDigest():
+    """Kills: bypassing the native recomputed-body digest comparison."""
+    listPayload = _flistEncodeIndependentResponseLiteral({
+        "iSchemaVersion": 1, "dictOperations": {}})
+    baRequest = _fbaBuildIndependentNativeRequest("classify", [listPayload], "0" * 64)
+    dictBackend = journalRustBridge.fdictDescribeInstalledBackend()
+    with pytest.raises(journalRustBridge.OperationJournalBackendError) as errorCaught:
+        journalRustBridge._fbaExchangeFrames(dictBackend, baRequest)
+    assert str(errorCaught.value) == (
+        "The operation journal backend returned an invalid or incomplete "
+        "response; this journal step was not committed.")

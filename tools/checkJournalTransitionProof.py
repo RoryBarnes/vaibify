@@ -23,7 +23,7 @@ S_BUNDLE_SHA256 = "32e2b484d73ede0bbf64a2cf0879c4259422497d8aec4ee67d448de9ae784
 S_GUARD = "        if recordOperation.recordState != RecordState::InFlight { return Err(JournalMutationRefusal::NotInFlight); }"
 S_MUTANT = "        if false { return Err(JournalMutationRefusal::NotInFlight); }"
 DICT_FIXED_SOURCE = {
-    S_PROOF: "7c2aeddb77981a4e87f7073d33ee2aeccd11044b1f095fb50c6f3c493e021047",
+    S_PROOF: "8ae5bd78f94cc84ab976b8cc7bcce02f21a9b747b276cb4be47931a7cca75837",
     S_TRANSITIONS: "d870506c766fc5a3fe17eaabd2960e35b7a67fa8f785dbb6c94752d7800ea70c",
     "rust/vaibify-domain/src/operationJournal/journalDecisions.rs": "ccf767792a8e1e74bedbce35f8dce081561ea8260660b56a45f424989788b14c",
 }
@@ -35,6 +35,15 @@ SA_REQUIRED_ASSERTIONS = (
     "cancel-preserves-record-count", "cancel-preserves-write-intent",
     "cancel-requires-in-flight",
 )
+TA_CASE_CONTEXTS = (
+    (0, None), (1, None), (2, None), (3, None),
+    (0, 0), (0, 1), (0, 2), (0, 3),
+    (1, 0), (1, 1), (1, 2), (1, 3),
+    (2, 0), (2, 1), (2, 2), (2, 3),
+    (3, 0), (3, 1), (3, 2), (3, 3),
+)
+SA_CASE_COVERS = tuple("cancel-case-" + str(iCase).zfill(2) + "-entered" for iCase in range(20))
+SA_CASE_ASSERTIONS = tuple("cancel-case-" + str(iCase).zfill(2) + "-preserved" for iCase in range(20))
 DICT_STATUS_COUNTS = {
     "Success": "passed", "Failure": "failed", "Unreachable": "unreachable",
     "Undetermined": "undetermined", "Unknown": "undetermined", "Error": "solver_error",
@@ -240,23 +249,48 @@ def fdictCheckTools(pathTool, pathEvidence):
 
 
 def flistReadPlaybackInputs(baStdout):
-    sOutput = baStdout.decode("utf-8", "strict")
-    sMarker = "Concrete playback unit test for `" + S_HARNESS + "`:\n```\n"
+    sStdout = baStdout.decode("utf-8")
     listBlocks = []
-    for sTail in sOutput.split(sMarker)[1:]:
-        sCode = sTail.split("\n```", 1)[0]
+    for sHarness, sCode in re.findall(r"Concrete playback unit test for `([^`]+)`:\s*```(?:rust)?\n(.*?)```", sStdout, re.DOTALL):
+        if sHarness != S_HARNESS:
+            continue
         listDescriptions = re.findall(r'^/// Check for `assertion`: "([^"\n]+)"\s*$', sCode, re.MULTILINE)
         if len(listDescriptions) != 1 or fsReadAssertionName(listDescriptions[0]) != "cancel-requires-in-flight":
             continue
         listRows = re.findall(r"^\s*vec!\[(\d+)\],\s*$", sCode, re.MULTILINE)
-        fnRequire(len(listRows) == 3 and "kani::concrete_playback_run(concrete_vals, fnCancelPreservesBoundedJournal);" in sCode,
-                  "Counterexample must contain the three fixed symbolic inputs")
-        listValues = [int(sValue) for sValue in listRows]
-        fnRequire(listValues[0] in (0, 2, 3) and listValues[1] in range(4) and listValues[2] in (0, 1),
-                  "Counterexample must violate cancel's non-IN_FLIGHT case within exact finite assumptions")
-        listBlocks.append(listValues)
+        fnRequire(len(listRows) == 1 and "kani::concrete_playback_run(concrete_vals, fnCancelPreservesBoundedJournal);" in sCode,
+                  "Counterexample must contain exactly one finite-case byte")
+        iCase = int(listRows[0])
+        dictCase = fdictReadCaseContext(iCase)
+        fnRequire(dictCase["iSelectedState"] != 1,
+                  "Counterexample must name a proved baseline case whose selected state is not IN_FLIGHT")
+        listBlocks.append([iCase])
     fnRequire(bool(listBlocks), "Missing attributable concrete non-IN_FLIGHT counterexample")
     return listBlocks
+
+
+def fdictReadCaseContext(iCase):
+    fnRequire(type(iCase) is int and 0 <= iCase < 20, "Case byte is outside the exact20-case contract")
+    tCase = TA_CASE_CONTEXTS[iCase]
+    return {"iCase": iCase, "iSelectedState": tCase[0], "iSiblingState": tCase[1],
+            "bIncludeSibling": tCase[1] is not None, "iRecords": 1 if tCase[1] is None else 2}
+
+
+def fnRequireCompleteCaseEvidence(listChecks, bBaseline):
+    listCovers = [dictCheck for dictCheck in listChecks if dictCheck["category"] == "cover"]
+    fnRequire(len(listCovers) == 20 and {dictCheck["description"] for dictCheck in listCovers} == set(SA_CASE_COVERS)
+              and all(dictCheck["status"] == "Satisfied"
+                      and dictCheck["location"]["file"].endswith("src/operationJournal/journalProof.rs")
+                      for dictCheck in listCovers), "All20 unique finite cases must be actually reachable")
+    if bBaseline:
+        listCaseChecks = [dictCheck for dictCheck in listChecks
+                         if fsReadAssertionName(dictCheck["description"]).startswith("cancel-case-")
+                         and dictCheck["category"] == "assertion"]
+        fnRequire(len(listCaseChecks) == 20
+                  and {fsReadAssertionName(dictCheck["description"]) for dictCheck in listCaseChecks} == set(SA_CASE_ASSERTIONS)
+                  and all(dictCheck["status"] == "Success"
+                          and dictCheck["location"]["file"].endswith("src/operationJournal/journalProof.rs")
+                          for dictCheck in listCaseChecks), "All20 actual result-preservation cases must complete nonvacuously")
 
 
 def fsReadAssertionName(sDescription):
@@ -311,6 +345,7 @@ def fdictReadProof(dictExport, dictCapture, sVariant, baStdout, sExpectedRustc):
               "Unexpected CBMC version/configuration")
     listFailed = [dictCheck for dictCheck in listChecks if dictCheck["status"] == "Failure"]
     dictError = dictExport["error_details"][0]
+    fnRequireCompleteCaseEvidence(listChecks, sVariant == "baseline")
     if sVariant == "baseline":
         fnRequire(dictCapture["iExitCode"] == 0 and dictResult["status"] == "Success" and not listFailed
                   and dictSummary["successful"] == 1 and dictSummary["failed"] == 0 and dictError == {"harness_id": S_HARNESS, "has_errors": False},
@@ -333,8 +368,10 @@ def fdictReadProof(dictExport, dictCapture, sVariant, baStdout, sExpectedRustc):
     fnRequire(all(dictCheck["category"] == "assertion" and fsReadAssertionName(dictCheck["description"]) == "cancel-requires-in-flight"
               and dictCheck["location"]["file"].endswith("src/operationJournal/journalProof.rs") for dictCheck in listFailed),
               "Unrelated panic, memory, arithmetic or unwind failure is not the named guard counterexample")
+    listConcreteInputs = flistReadPlaybackInputs(baStdout)
     return {"sOutcome": "PASS", "bNamedGuardMutationKilled": True, "iProperties": len(listChecks),
-            "listConcreteInputs": flistReadPlaybackInputs(baStdout)}
+            "listConcreteInputs": listConcreteInputs,
+            "listConcreteCases": [fdictReadCaseContext(listInput[0]) for listInput in listConcreteInputs]}
 
 
 def flistProofArguments(pathTool, pathCopy, pathTarget, pathExport):
@@ -388,7 +425,7 @@ def fnMain():
     pathEvidence.mkdir(mode=0o700)
     dictFinal = {"sOutcome": "INCONCLUSIVE", "bFiniteBaselineProved": False, "bNamedGuardMutationKilled": False,
                  "sHarness": S_HARNESS, "iUnwind": 32, "iHarnessTimeoutSeconds": 300,
-                 "sScope": "Two fixed distinct IDs, one/two records and four states; no parser/wire/FS/concurrency/native-authority proof"}
+                 "sScope": "All20 fixed distinct-ID typed cases (4singles+16doubles), four states; no parser/wire/FS/concurrency/native-authority proof"}
     try:
         pathCheckout = pathTemporary.parent / "vaibify-coordinator-proof/checkout-commit.txt"
         sCheckout = fbaRead(pathCheckout, 128).decode("ascii").strip()

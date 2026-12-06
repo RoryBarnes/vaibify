@@ -528,7 +528,7 @@ def _ftBuildListing(pathCase, pathFixtures, dictCase):
     return app, genericPatches, listHandles, listNames
 
 
-def _ftBuildHostSave(pathCase, pathFixtures):
+def _ftBuildHostSave(pathCase, pathFixtures, bInitializeBookkeeping=False):
     import asyncio
     from contextlib import ExitStack
     from unittest.mock import patch
@@ -540,6 +540,7 @@ def _ftBuildHostSave(pathCase, pathFixtures):
         routeScope, sessionLifecycle, workflowManager, workflowReloadDetector)
     from vaibify.gui.routes import stepRoutes
     from vaibify.gui.serverMiddleware import SessionTokenMiddleware
+    assert type(bInitializeBookkeeping) is bool
     sName = "c2-owned-host-project"
     pathProject = pathCase / "project"
     pathProject.mkdir(parents=True)
@@ -559,7 +560,8 @@ def _ftBuildHostSave(pathCase, pathFixtures):
     for sRelative, sFixture in dictFiles.items():
         pathFile = pathProject / sRelative
         pathFile.parent.mkdir(parents=True, exist_ok=True)
-        pathFile.write_bytes((pathFixtures / sFixture).read_bytes())
+        pathFile.write_bytes(b"{}\n" if bInitializeBookkeeping
+            and sRelative == ".vaibify/syncStatus.json" else (pathFixtures / sFixture).read_bytes())
     (pathProject / "InitialOutput").mkdir()
     connectionHost = HostConnection()
     connectionRouter = ConnectionRouter(None, connectionHost)
@@ -622,7 +624,10 @@ def _ftObserveHttp(pathCase, pathFixtures, dictCase):
             genericPatches.close()
             for fileHandle in listHandles:
                 containerLock.fnReleaseContainerLock(fileHandle)
-    app, dictCtx, recordOwner, pathProject, sCredential = _ftBuildHostSave(pathCase, pathFixtures)
+    bInitializeBookkeeping = dictCase.get("bInitializeBookkeeping", False)
+    assert type(bInitializeBookkeeping) is bool
+    app, dictCtx, recordOwner, pathProject, sCredential = _ftBuildHostSave(
+        pathCase, pathFixtures, bInitializeBookkeeping)
     sName = "c2-owned-host-project"
     pathWorkflow = pathProject / ".vaibify/projects/workflow.json"
     baOldState = (pathProject / ".vaibify/state.json").read_bytes()
@@ -662,9 +667,11 @@ def _ftObserveHttp(pathCase, pathFixtures, dictCase):
     fnExecute = connectionHost.ftResultExecuteCommand
     def ftObserveCommand(*args, **kwargs):
         iBefore = time.perf_counter_ns()
+        iFirstChild = len(listHostChildren)
         resultCommand = fnExecute(*args, **kwargs)
         listCommands.append({"iBeforeNs": iBefore, "iAfterNs": time.perf_counter_ns(),
             "iExitCode": resultCommand[0],
+            "iaPhysicalPids": [dictChild["process"].pid for dictChild in listHostChildren[iFirstChild:]],
             "sCommandSha256": hashlib.sha256(str(args[1]).encode()).hexdigest()})
         return resultCommand
     try:
@@ -705,14 +712,28 @@ def _ftObserveHttp(pathCase, pathFixtures, dictCase):
         assert dictSaved["listSteps"][1]["sDirectory"] == "AdditionalOutput"
         assert len({dictRow["sStepId"] for dictRow in dictSaved["listSteps"]}) == 2
         assert (pathProject / ".vaibify/state.json.bak").read_bytes() == baOldState
-        assert (pathProject / ".vaibify/syncStatus.json").read_bytes() == baOldSync
+        if bInitializeBookkeeping:
+            assert baOldSync == b"{}\n"
+            baExpectedSync = json.dumps({"dictProjectBookkeeping": {
+                ".vaibify/projects/workflow.json": {"dictSyncStatus": {}}}},
+                indent=2, sort_keys=True).encode("utf-8")
+            assert (pathProject / ".vaibify/syncStatus.json").read_bytes() == baExpectedSync
+        else:
+            assert (pathProject / ".vaibify/syncStatus.json").read_bytes() == baOldSync
         assert (pathProject / ".vaibify/.gitignore").read_bytes() == baOldIgnore
         assert (pathProject / ".vaibify/state.json").read_bytes() != baOldState
         assert not pathlib.Path(operationJournal.fsJournalPathFor(sName)).exists()
-        assert len(listRecords) == 4 and len({dictRow["sOperationId"] for dictRow in listRecords}) == 4
+        iExpectedRecords = 6 if bInitializeBookkeeping else 4
+        iExpectedChildren = 5 if bInitializeBookkeeping else 3
+        assert len(listRecords) == iExpectedRecords
+        assert len({dictRow["sOperationId"] for dictRow in listRecords}) == iExpectedRecords
         assert all(dictRow["bSettled"] for dictRow in listRecords)
         assert len(listCommands) == 3 and all(dictRow["iExitCode"] == 0 for dictRow in listCommands)
-        assert len(listHostChildren) == 3
+        assert len(listHostChildren) == iExpectedChildren
+        assert all(len(dictCommand["iaPhysicalPids"]) == 1 for dictCommand in listCommands)
+        iaResultPids = [iPid for dictCommand in listCommands for iPid in dictCommand["iaPhysicalPids"]]
+        assert len(set(iaResultPids)) == 3
+        assert set(iaResultPids) <= {dictChild["process"].pid for dictChild in listHostChildren}
         listHostResults = [{"iPid": dictChild["process"].pid, "listArgv": dictChild["listArgv"],
             "iBeforeNs": dictChild["iBeforeNs"], "iExitCode": dictChild["process"].poll(),
             "bReaped": dictChild["process"].returncode is not None,
@@ -722,6 +743,11 @@ def _ftObserveHttp(pathCase, pathFixtures, dictCase):
         assert recordOwner.fileHandleLock is not None and not recordOwner.fileHandleLock.closed
         return iBefore, iAfter, {"listJournalRecords": listRecords, "listHostCommands": listCommands,
             "listHostChildren": listHostResults,
+            "listStreamedOnlyHostChildren": [dictChild for dictChild in listHostResults
+                if dictChild["iPid"] not in iaResultPids],
+            "sHostCommandObservationScope": "THREE_FT_RESULT_WRAPPER_CALLS_WITH_ACTUAL_CHILD_PIDS_AND_ALL_PHYSICAL_HOST_CHILDREN",
+            "bInitializedBookkeeping": bInitializeBookkeeping,
+            "dictInitialSidecar": {"iBytes": len(baOldSync), "sSha256": hashlib.sha256(baOldSync).hexdigest()},
             "dictFinalFiles": _fdictReadFileClosure(pathProject),
             "bActualSynchronousSave": True, "bLifetimeFlockRetained": True}
     finally:
@@ -735,11 +761,15 @@ def _fdictObserveLatency(pathCase, pathFixtures, dictCase, sMode, iOrdinal, bRef
     if not bReference:
         from vaibify.config import journalRustBridge
         genericObserverContext = ForwardingJournalObserver(journalRustBridge)
-    dictResult = {"sRecord": "journal-latency-observation", "sCase": dictCase["sCase"],
-        "sMode": sMode, "iOrdinal": iOrdinal,
+    bInitializeBookkeeping = dictCase.get("bInitializeBookkeeping", False)
+    assert type(bInitializeBookkeeping) is bool
+    dictResult = {"sRecord": ("journal-save-initialization-observation" if bInitializeBookkeeping
+            else "journal-latency-observation"), "sCase": dictCase["sCase"],
+        "sMode": "semantic" if bInitializeBookkeeping else sMode, "iOrdinal": iOrdinal,
         "sImplementation": "reference" if bReference else "candidate",
         "bTimingBudgetAssessed": False,
-        "sAssessmentScope": "ACTUAL_RESULT_FILE_CHILD_CLOSURE_ONLY_TIMING_GRADED_BY_FIXED_CASE_ASSESSMENT",
+        "sAssessmentScope": ("SUPPLEMENTARY_FIRST_SAVE_SEMANTICS_EXCLUDED_FROM_FIXED22_TIMING_POOL_AND_SLO"
+            if bInitializeBookkeeping else "ACTUAL_RESULT_FILE_CHILD_CLOSURE_ONLY_TIMING_GRADED_BY_FIXED_CASE_ASSESSMENT"),
         "bFirstKnownSelectedInstallationInvocationByThisWitness": (not bReference and sMode == "fresh" and iOrdinal == 0 and dictCase["sCase"] == "read-one"),
         "sFixtureSha256": hashlib.sha256((pathFixtures / dictCase["sFixture"]).read_bytes()).hexdigest()
             if dictCase["sFixture"] and not dictCase["sCase"].startswith("workflow-") else None}
@@ -824,9 +854,13 @@ def _fdictRunLatencyWorker(pathScratch, pathFixtures, pathReference, dictCase, i
         "sFixtures": str(pathFixtures), "sRoot": str(pathObservation),
         "sReference": str(pathReference) if bReference else None}))
     baOutput = _fbaRun([sys.executable, pathlib.Path(__file__).resolve(), "--latency-worker", pathInput],
-        pathScratch, os.environ.copy(), "fresh-owned-latency-caller", iTimeout=600, bMetadataOutput=True)
+        pathScratch, os.environ.copy(), "supplementary-first-save-semantic-caller"
+            if dictCase.get("bInitializeBookkeeping", False) else "fresh-owned-latency-caller",
+        iTimeout=600, bMetadataOutput=True)
     listRows = [json.loads(sValue) for sValue in baOutput.splitlines() if sValue.startswith(b'{"')]
-    return next(dictRow for dictRow in listRows if dictRow.get("sRecord") == "journal-latency-observation")
+    sRecord = "journal-save-initialization-observation" if dictCase.get(
+        "bInitializeBookkeeping", False) else "journal-latency-observation"
+    return next(dictRow for dictRow in listRows if dictRow.get("sRecord") == sRecord)
 
 
 
@@ -945,6 +979,16 @@ def fnCheckJournalLatency(pathScratch, pathSourceRoot, pathWheel):
                             "warmup" if iOrdinal == -1 else "warm", iOrdinal, False))
     _fnEmitHostObservation("after-warm-block")
     _fnRequireLatencyBudgets(listRows, listCases)
+    dictInitializationCase = dict(next(dictCase for dictCase in listCases
+        if dictCase["sCase"] == "workflow-save-http-host-absent"))
+    dictInitializationCase.update({"sCase": "workflow-save-http-host-first-save",
+        "bInitializeBookkeeping": True, "iExpectedHelperCalls": 29})
+    for bReference in (True, False):
+        dictInitialization = _fdictRunLatencyWorker(pathLatency, pathFixtures, pathReference,
+            dictInitializationCase, 0, bReference)
+        assert dictInitialization["sState"] == "PASS"
+        assert dictInitialization["sRecord"] == "journal-save-initialization-observation"
+        assert dictInitialization["bTimingBudgetAssessed"] is False
 
 
 

@@ -26,9 +26,9 @@
       "sSha256": "1adaa7afe117afdfb7370fcedbe2ed83a84a31000db3978a8ee64b6d5f1bcb20"
     },
     ".vaibify/syncStatus.json": {
-      "iBytes": 3,
+      "iBytes": 111,
       "sPath": "workflowSave.initialSyncStatus.json",
-      "sSha256": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356"
+      "sSha256": "d8678803ed6ec4e7f5c92249da2e516cb0b22015a1a423afe660433314189eba"
     }
   },
   "dictRequest": {
@@ -75,7 +75,7 @@
     },
     {
       "sPhase": "proof-and-bookkeeping-project-write",
-      "sReason": "Lowest-level fixture uses typed host reads, empty bookkeeping skips sidecar store, project write is real confined host atomic IO without its own exec.",
+      "sReason": "Lowest-level fixture uses typed host reads, the preseeded logical-empty bookkeeping section compares equal and skips sidecar rewrite, project write is real confined host atomic IO without its own exec.",
       "sSource": "workflowManager1685/1369/1669; HostConnection570",
       "saRustOrdinals": []
     },
@@ -157,7 +157,7 @@
   "saPositiveIndependentPostconditions": [
     "HTTP200, iIndex1, bShouldWarnHundredStepsFalse, exactly2 resulting steps with distinct stable step ids; preserve original step definition and add exactly the requested second step. The unchanged initial directory is InitialOutput and the new directory is AdditionalOutput.",
     "Actual owned canonical workflow file is replaced with the saved declaration and correct self-write fingerprint; it is not a dictCtx.save stub or memory-only change.",
-    "Actual state temp write, prior-state byte-exact backup and installed new state are observed. Empty sync bookkeeping and exact managed gitignore remain unchanged; no unplanned sidecar branch.",
+    "Actual state temp write, prior-state byte-exact backup and installed new state are observed. Logical-empty namespaced sync bookkeeping and exact managed gitignore remain unchanged; no unplanned sidecar branch.",
     "One outer file-write record and3 distinct nested host-exec records are observed at production journal boundaries, all settled normally; final selected operation journal absent and no partial temporary write remains.",
     "All19 real installed Rust helpers and3 owned gated host commands have actual PID/argv/profile or command-label/status/EOF/reap evidence. Do not confuse3host commands with19Rust child calls or count the same-child preamble twice.",
     "Real owner/lane remains current; no unexpected child survives. A preexisting lifetime owner flock remains owned rather than being wrongly treated as a leak; per-operation journal lock is released."
