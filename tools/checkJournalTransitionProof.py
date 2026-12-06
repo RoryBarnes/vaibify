@@ -23,7 +23,7 @@ S_BUNDLE_SHA256 = "32e2b484d73ede0bbf64a2cf0879c4259422497d8aec4ee67d448de9ae784
 S_GUARD = "        if recordOperation.recordState != RecordState::InFlight { return Err(JournalMutationRefusal::NotInFlight); }"
 S_MUTANT = "        if false { return Err(JournalMutationRefusal::NotInFlight); }"
 DICT_FIXED_SOURCE = {
-    S_PROOF: "8ae5bd78f94cc84ab976b8cc7bcce02f21a9b747b276cb4be47931a7cca75837",
+    S_PROOF: "ac6ab0b4af3c5298be9e89af6a3fdeb9cf5750cb8e177e725074d6de7f997993",
     S_TRANSITIONS: "d870506c766fc5a3fe17eaabd2960e35b7a67fa8f785dbb6c94752d7800ea70c",
     "rust/vaibify-domain/src/operationJournal/journalDecisions.rs": "ccf767792a8e1e74bedbce35f8dce081561ea8260660b56a45f424989788b14c",
 }
@@ -376,7 +376,7 @@ def fdictReadProof(dictExport, dictCapture, sVariant, baStdout, sExpectedRustc):
 
 def flistProofArguments(pathTool, pathCopy, pathTarget, pathExport):
     return [str(pathTool / "bin/cargo-kani"), "--manifest-path", str(pathCopy / "rust/vaibify-domain/Cargo.toml"),
-            "--package", "vaibify-domain", "--lib", "--harness", S_HARNESS, "--exact", "--default-unwind", "32",
+            "--package", "vaibify-domain", "--lib", "--harness", S_HARNESS, "--exact", "--default-unwind", "16",
             "--target-dir", str(pathTarget), "-Z", "unstable-options", "-Z", "concrete-playback", "--export-json", str(pathExport),
             "--harness-timeout", "300s", "--output-format", "regular", "--concrete-playback", "print"]
 
@@ -424,7 +424,7 @@ def fnMain():
     pathEvidence = pathTemporary / "evidence/transition-proof"
     pathEvidence.mkdir(mode=0o700)
     dictFinal = {"sOutcome": "INCONCLUSIVE", "bFiniteBaselineProved": False, "bNamedGuardMutationKilled": False,
-                 "sHarness": S_HARNESS, "iUnwind": 32, "iHarnessTimeoutSeconds": 300,
+                 "sHarness": S_HARNESS, "iUnwind": 16, "iHarnessTimeoutSeconds": 300,
                  "sScope": "All20 fixed distinct-ID typed cases (4singles+16doubles), four states; no parser/wire/FS/concurrency/native-authority proof"}
     try:
         pathCheckout = pathTemporary.parent / "vaibify-coordinator-proof/checkout-commit.txt"

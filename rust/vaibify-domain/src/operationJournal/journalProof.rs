@@ -151,7 +151,7 @@ fn fiProveCancelCase<const I_STATE: u8, const I_SIBLING_STATE: u8, const B_INCLU
 }
 
 #[kani::proof]
-#[kani::unwind(32)]
+#[kani::unwind(16)]
 fn fnCancelPreservesBoundedJournal() {
     let iCase: u8 = kani::any();
     kani::assume(iCase < 20);

@@ -22,6 +22,8 @@ from vaibify.gui import (browserSession, commitCarrier, containerOwnership,
     hostControlChannel, sessionLifecycle)
 from tests.testHostControlChannel import _fappBuildFakeHubApplication, _fdictDriveOneRequest
 
+pytestmark = pytest.mark.exclusive
+
 S_NAME = "async-owned-project"
 S_CONTAINER_ID = "incarnation-distinct-17"
 S_BACKEND_ERROR = (

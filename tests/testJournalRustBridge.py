@@ -554,3 +554,21 @@ def testNativeWireAuthenticatesTheClaimedRequestDigest():
     assert str(errorCaught.value) == (
         "The operation journal backend returned an invalid or incomplete "
         "response; this journal step was not committed.")
+
+
+@pytest.mark.falsification
+def testDuplicateProtocolKeysAreRejectedByTheActualJsonCallback():
+    """Kills: allowing a repeated key through the protocol object-pairs callback.
+
+    Canonical framing also rejects duplicated text. The real JSON callback
+    assertion isolates this guard's own refusal rather than borrowing that
+    independent protection. This is parser evidence, not native transport I/O.
+    """
+    baDuplicate = b'{"sOperation":"classify","sOperation":"settle"}'
+    with pytest.raises(journalRustBridge.OperationJournalBackendError):
+        journalRustBridge._fdictParseFrame(baDuplicate)
+    with pytest.raises(ValueError, match="duplicate protocol key"):
+        json.loads(baDuplicate, object_pairs_hook=journalRustBridge._fdictRejectDuplicateKeys)
+    assert json.loads(b'{"sOperation":"classify","sProtocol":"journal-v1"}',
+        object_pairs_hook=journalRustBridge._fdictRejectDuplicateKeys) == {
+            "sOperation": "classify", "sProtocol": "journal-v1"}

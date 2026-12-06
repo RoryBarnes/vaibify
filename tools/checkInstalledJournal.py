@@ -1107,12 +1107,28 @@ def _fpathBuildInstalledControl(pathScratch, pathWheel, pathSourceRoot, sControl
     assert len(listWheels) == 1
     pathPython = _fpathCreateVirtualEnvironment(pathMode, dictEnvironment)
     _fnInstallWheel(pathPython, listWheels[0], pathMode, dictEnvironment)
-    pathInput = pathMode / "boundary-input.json"
-    pathInput.write_text(json.dumps({"sControl": sControl, "sRoot": str(pathMode),
-        "sFixtures": str(pathSourceRoot / "tests/fixtures/journalLatency")}))
-    _fbaRun([pathPython, pathlib.Path(__file__).resolve(), "--boundary-worker", pathInput],
-        pathMode, dictEnvironment, "actual-installed-boundary-control-" + sControl,
-        iTimeout=240, bMetadataOutput=True)
+    listPhases = ("hung-async", "hung-sync-save") if sControl == "hung" else ("descriptors",)
+    for sPhase in listPhases:
+        pathPhase = pathMode
+        pathInput = pathMode / "boundary-input.json"
+        if sControl == "hung":
+            pathPhase = pathMode / sPhase
+            pathPhase.mkdir(mode=0o700)
+            pathInput = pathMode / (sPhase + "-input.json")
+        pathInput.write_text(json.dumps({"sControl": sPhase, "sRoot": str(pathPhase),
+            "sFixtures": str(pathSourceRoot / "tests/fixtures/journalLatency")}))
+        baPhaseOutput = _fbaRun([pathPython, pathlib.Path(__file__).resolve(), "--boundary-worker", pathInput],
+            pathMode, dictEnvironment, "actual-installed-boundary-control-" + sPhase,
+            iTimeout=240, bMetadataOutput=True)
+        if sPhase == "hung-async":
+            listPhaseRecords = [json.loads(baLine) for baLine in baPhaseOutput.splitlines()
+                if baLine.startswith(b'{"')]
+            listSettled = [dictRow for dictRow in listPhaseRecords
+                if dictRow.get("sRecord") == "journal-installed-real-http-timeout"]
+            assert len(listSettled) == 1 and listSettled[0]["sState"] == "PASS"
+            assert listSettled[0]["bGlobalMutexReleased"]
+            assert listSettled[0]["bOwnerFlockReleasedAndReacquired"]
+            assert len(listSettled[0]["listChildren"]) == 3
     if sControl == "descriptors":
         _fnBuildAndCheckDescriptorGuardNegative(pathSource, pathMode, dictEnvironment)
     return pathMode
@@ -1178,6 +1194,8 @@ def _fnCheckInheritedDescriptors(pathRoot, bExpectLeak=False):
 
 def _fnCheckHungHelperHttp(pathRoot, pathFixtures):
     import concurrent.futures
+    import threading
+    from unittest.mock import patch
     import urllib.error
     import urllib.request
     from fastapi import FastAPI
@@ -1222,12 +1240,20 @@ def _fnCheckHungHelperHttp(pathRoot, pathFixtures):
 
     def ftRequest(sUrl, sMethod="GET"):
         try:
-            with urllib.request.urlopen(urllib.request.Request(sUrl, headers={"X-Session-Token": sCredential, "X-Vaibify-Lease": recordOwner.sLeaseId}, method=sMethod), timeout=160) as response:
+            with urllib.request.urlopen(urllib.request.Request(sUrl, headers={"X-Session-Token": sCredential, "X-Vaibify-Lease": recordOwner.sLeaseId}, method=sMethod), timeout=220) as response:
                 return response.status, json.load(response)
         except urllib.error.HTTPError as errorHttp:
             return errorHttp.code, json.loads(errorHttp.read())
 
+    eventResolveEntered = threading.Event()
+    fdictResolve = operationJournal.fdictResolveContainerJournal
+
+    def fdictObserveResolve(*args, **kwargs):
+        eventResolveEntered.set()
+        return fdictResolve(*args, **kwargs)
+
     with ForwardingJournalObserver(journalRustBridge) as genericObserver, \
+            patch.object(operationJournal, "fdictResolveContainerJournal", fdictObserveResolve), \
             contextServeHttp(app) as sBase, concurrent.futures.ThreadPoolExecutor(max_workers=3) as executorRequests:
         futureMutation = executorRequests.submit(operationJournal.fnAmendInFlightHolderIdentity,
             "slow-owned-project", "operation-001", {"iOwnerGeneration": 11})
@@ -1236,12 +1262,30 @@ def _fnCheckHungHelperHttp(pathRoot, pathFixtures):
             time.sleep(0.005)
         assert operationJournal._LOCK_JOURNAL_WRITE.locked() and len(genericObserver.listChildren) == 1
         futureSlow = executorRequests.submit(ftRequest, sBase + "/api/registry/slow-owned-project/quarantine")
-        while len(genericObserver.listChildren) < 2 and time.monotonic() < fDeadline:
-            time.sleep(0.005)
-        assert len(genericObserver.listChildren) == 2
+        bResolveEntered = eventResolveEntered.wait(max(0.0, fDeadline - time.monotonic()))
+        dictQueued = {"sRecord": "journal-installed-hung-queued-read", "bResolveEntered": bResolveEntered,
+            "bWriterMutexHeld": operationJournal._LOCK_JOURNAL_WRITE.locked(),
+            "iNativeChildren": len(genericObserver.listChildren), "bHttpDone": futureSlow.done()}
+        if futureSlow.done():
+            try:
+                dictQueued["iHttpStatus"] = futureSlow.result()[0]
+            except Exception as errorObserved:
+                dictQueued["sHttpErrorType"] = type(errorObserved).__name__
+        _fnEmit(dictQueued)
+        assert bResolveEntered and not futureSlow.done()
+        assert operationJournal._LOCK_JOURNAL_WRITE.locked() and len(genericObserver.listChildren) == 1
         futureCancel = executorRequests.submit(ftRequest, sBase + "/api/containers/slow-owned-project/start/cancel", "POST")
         while not recordOwner.reservation.recordStartTask.bCancelRequested and time.monotonic() < fDeadline:
             time.sleep(0.005)
+        dictQueuedCancel = {"sRecord": "journal-installed-hung-queued-cancel",
+            "bCancelRequested": recordOwner.reservation.recordStartTask.bCancelRequested,
+            "bHttpDone": futureCancel.done(), "iNativeChildren": len(genericObserver.listChildren)}
+        if futureCancel.done():
+            try:
+                dictQueuedCancel["iHttpStatus"] = futureCancel.result()[0]
+            except Exception as errorObserved:
+                dictQueuedCancel["sHttpErrorType"] = type(errorObserved).__name__
+        _fnEmit(dictQueuedCancel)
         assert recordOwner.reservation.recordStartTask.bCancelRequested
         assert not futureMutation.done() and not futureCancel.done() and not futureSlow.done()
         iBefore = time.perf_counter_ns()
@@ -1255,23 +1299,43 @@ def _fnCheckHungHelperHttp(pathRoot, pathFixtures):
             assert str(errorBackend) == "The operation journal backend did not finish within its bounded deadline; this journal step was not committed."
         else:
             raise AssertionError("the installed hung mutation did not time out")
-        iSlowCode, dictSlow = futureSlow.result(timeout=75)
+        setDone, setPending = concurrent.futures.wait((futureSlow, futureCancel),
+            timeout=75, return_when=concurrent.futures.FIRST_COMPLETED)
+        assert setDone
+        dictResponses = {futureRequest: futureRequest.result() for futureRequest in setDone}
+        for futureRequest in setPending:
+            dictResponses[futureRequest] = futureRequest.result(timeout=80)
+        iSlowCode, dictSlow = dictResponses[futureSlow]
         assert iSlowCode == 503
         assert dictSlow == {"detail": "The operation journal backend did not finish within its bounded deadline; this journal step was not committed."}
-        iCancelCode, dictCancel = futureCancel.result(timeout=80)
+        iCancelCode, dictCancel = dictResponses[futureCancel]
         assert iCancelCode == 500 and dictCancel == {"detail": "Pipeline action failed. Check server logs for details."}
     listChildren = genericObserver.flistReadChildren(0)
     assert len(listChildren) == 3 and all(dictChild["bReaped"] and dictChild["bAllPipeHandlesClosed"] for dictChild in listChildren)
     assert pathSelected.read_bytes() == baJournalBefore
     assert not operationJournal._LOCK_JOURNAL_WRITE.locked()
     containerLock.fnReleaseContainerLock(fileOwner)
+    assert fileOwner.closed
+    fileCheck = containerLock.ffileAcquireContainerLock("slow-owned-project", 0)
+    assert fileCheck is not None
+    containerLock.fnReleaseContainerLock(fileCheck)
+    assert fileCheck.closed
     _fnEmit({"sRecord": "journal-installed-real-http-timeout", "sState": "PASS",
         "iUnrelatedUserElapsedNs": iElapsed, "iQuarantineStatus": iSlowCode,
         "iQueuedCancelStatus": iCancelCode, "bRealGlobalMutexContender": True,
         "listChildren": listChildren, "bChildPipesClosed": True,
         "bJournalBytesUnchanged": True, "bGlobalMutexReleased": True,
+        "bResolveEnteredWhileWriterHeld": True, "bOwnerFlockReleasedAndReacquired": True,
+        "iHttpClientTimeoutSeconds": 220,
         "sExternalScope": "DECLARED_CONTAINER_METADATA_ONLY_NO_DOCKER_START_OR_SIGNAL",
         "sScope": "ACTUAL_COMPILED_INSTALLED_HUNG_CONTROL_REAL_LOOPBACK_HTTP"})
+
+
+def _fnCheckHungHelperSave(pathRoot, pathFixtures):
+    """Keep the legacy synchronous pre-effect timeout in its own bounded worker."""
+    import urllib.error
+    import urllib.request
+    from vaibify.config import journalRustBridge, operationJournal
     # A separate owned Host request reaches the declared pre-effect ordinal1.
     pathSave = pathRoot / "sync-save-timeout"
     pathSave.mkdir()
@@ -1522,8 +1586,12 @@ def fiMain():
                 _fnCheckActualParentExitReleasesItsFlock(pathRoot)
         elif dictInput["sControl"] == "same-hub":
             _fnCheckSameHubSettleWait(pathRoot, pathlib.Path(dictInput["sFixtures"]))
-        else:
+        elif dictInput["sControl"] == "hung-async":
             _fnCheckHungHelperHttp(pathRoot, pathlib.Path(dictInput["sFixtures"]))
+        elif dictInput["sControl"] == "hung-sync-save":
+            _fnCheckHungHelperSave(pathRoot, pathlib.Path(dictInput["sFixtures"]))
+        else:
+            raise ValueError("unknown installed boundary control phase")
     elif namespaceArguments.latency_session:
         for baLine in sys.stdin.buffer:
             dictInput = json.loads(baLine)

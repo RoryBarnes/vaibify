@@ -221,7 +221,7 @@ def fjsonDecodeValue(listTokens):
         raise OperationJournalBackendError(_S_PROTOCOL_ERROR) from errorCaught
 
 
-def _flistReadRecord(genericDistribution):
+def _flistReadRecord(genericDistribution: importlib.metadata.Distribution):
     sRecord = genericDistribution.read_text("RECORD")
     if sRecord is None:
         raise OperationJournalBackendError(_S_INSTALLATION_ERROR)
@@ -234,7 +234,7 @@ def _flistReadRecord(genericDistribution):
     return listRows
 
 
-def _fbOwnsImportedPackage(genericDistribution, listRows, sImported):
+def _fbOwnsImportedPackage(genericDistribution: importlib.metadata.Distribution, listRows, sImported):
     listPackageRows = [listRow for listRow in listRows if listRow[0] == "vaibify/__init__.py"]
     if len(listPackageRows) == 1 and os.path.realpath(genericDistribution.locate_file(
         listPackageRows[0][0],
@@ -287,6 +287,7 @@ def _ftStatIdentity(tStat):
 
 def fdictDescribeInstalledBackend():
     """Bind the imported package to exactly one RECORD-owned executable."""
+    genericDistribution: importlib.metadata.Distribution
     try:
         sImported = os.path.realpath(vaibify.__file__)
         dictOwners = {}

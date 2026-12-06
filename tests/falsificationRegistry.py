@@ -42129,4 +42129,10 @@ LIST_FALSIFICATIONS = [
         old='    if sActualDigest != sDigest { return Err(JournalBridgeError); }\n',
         new='    if false { return Err(JournalBridgeError); }\n',
     ),
+    Falsification(
+        nodeid='tests/testJournalRustBridge.py::testDuplicateProtocolKeysAreRejectedByTheActualJsonCallback',
+        source='vaibify/config/journalRustBridge.py',
+        old='        if sKey in dictValue:\n',
+        new='        if False:\n',
+    ),
 ]

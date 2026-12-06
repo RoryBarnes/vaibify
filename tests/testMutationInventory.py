@@ -2203,7 +2203,7 @@ _SET_GATEWAY_NAMES_OUT_OF_SCOPE = {
 def _fsReadReviewedJournalTransport():
     sSource = (PATH_REPOSITORY / "vaibify" / "config" / "journalRustBridge.py").read_bytes().decode("utf-8")
     assert hashlib.sha256(sSource.encode("utf-8")).hexdigest() == (
-        "b896a76cea31af7c7555f82daaf65f730eb0b41f2515845c99983ccb4de4ca54")
+        "a82fb780c8bb98891dee9a0f000215e7b11b22dc274e6d50c9c006ccdc403807")
     return sSource
 
 
@@ -2220,7 +2220,7 @@ def testOnlyTheReviewedJournalTransportIsKnownNoncontainer(moduleGenerator):
     assert {(dictAcquisition["sCapabilityName"], dictAcquisition["sCapability"]) for dictAcquisition in listAcquisitions} == {
         ("subprocess", "process-launch"), ("importlib", "reflection")}
     assert all(dictAcquisition["sDisposition"] == "separate-authority" for dictAcquisition in listAcquisitions)
-    assert all(dictAcquisition["sScopeFingerprint"] == "b896a76cea31af7c" for dictAcquisition in listAcquisitions)
+    assert all(dictAcquisition["sScopeFingerprint"] == "a82fb780c8bb9889" for dictAcquisition in listAcquisitions)
     assert all(dictAcquisition["sDispositionRationale"] for dictAcquisition in listAcquisitions)
 
 
@@ -2256,7 +2256,7 @@ def testChangedJournalTransportSourceIsNeverSilentlyReviewed(moduleGenerator, sO
     else:
         assert len(listRows) == len(listOpaque) == 1
     assert all(dictAcquisition["sDisposition"] == "UNCLASSIFIED" for dictAcquisition in listAcquisitions)
-    assert all(dictAcquisition["sScopeFingerprint"] != "b896a76cea31af7c" for dictAcquisition in listAcquisitions)
+    assert all(dictAcquisition["sScopeFingerprint"] != "a82fb780c8bb9889" for dictAcquisition in listAcquisitions)
 
 
 def testExtraDynamicCallOrChangedBytesCannotBorrowJournalContract(moduleGenerator):

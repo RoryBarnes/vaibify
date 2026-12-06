@@ -136,6 +136,27 @@ jobs:
         if: always()
         timeout-minutes: 45
         run: python tools/reconfirmFalsification.py --only CampaignCoordinator --summary-json "$RUNNER_TEMP/vaibify-coordinator-proof/coordinator-kills.json"
+      - name: Reconfirm selected journal native and diagnostic mutations
+        if: always()
+        timeout-minutes: 45
+        run: |
+          sEvidence="$RUNNER_TEMP/vaibify-journal-proof/evidence/native-journal-negatives"
+          mkdir -p "$sEvidence"
+          git rev-parse HEAD > "$sEvidence/checkout-commit.txt"
+          printf 'Targeted clean baselines and mutations; not the whole-registry standing matrix or completeness proof.\n' \
+            > "$sEvidence/scope.txt"
+          set +e
+          python tools/reconfirmFalsification.py \
+            --only testJournalRustBridge.py \
+            --only testOldTupleLockHeldMutationIsRefusedAfterTransfer \
+            --only testACheckpointWhoseUploadFailsLeavesTheRepositoryReceiptAlone \
+            --only test_passes_from_runs_at_one_data_state_accumulate_but_not_across_data \
+            --only testAHungReadIsATimeoutNeverASize \
+            --summary-json "$sEvidence/summary.json" \
+            > "$sEvidence/stdout.bin" 2> "$sEvidence/stderr.bin"
+          iExit=$?
+          printf '%s\n' "$iExit" > "$sEvidence/exit.txt"
+          exit "$iExit"
       - name: Standing registry completeness
         if: always()
         timeout-minutes: 5

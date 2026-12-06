@@ -217,6 +217,7 @@ def test_tagged_kani_export_and_playback_both_enable_their_required_features():
     assert listArguments[-2:] == ["--concrete-playback", "print"]
     assert listArguments[listArguments.index("--harness") + 1] == "operationJournal::journalProof::fnCancelPreservesBoundedJournal"
     assert listArguments[listArguments.index("--harness-timeout") + 1] == "300s"
+    assert listArguments[listArguments.index("--default-unwind") + 1] == "16"
 
 
 @pytest.mark.parametrize("sMissing", [

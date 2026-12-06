@@ -654,7 +654,7 @@ _DICT_EMPTY_BINDINGS = {
 # a pinned noncontainer classification, not general argv analysis or runtime
 # authorization. Every changed/foreign source remains UNKNOWN below.
 _S_JOURNAL_TRANSPORT_MODULE = "config/journalRustBridge.py"
-_S_JOURNAL_TRANSPORT_SOURCE_SHA256 = "b896a76cea31af7c7555f82daaf65f730eb0b41f2515845c99983ccb4de4ca54"
+_S_JOURNAL_TRANSPORT_SOURCE_SHA256 = "a82fb780c8bb98891dee9a0f000215e7b11b22dc274e6d50c9c006ccdc403807"
 _S_JOURNAL_ORIGIN_CALL = "_fbaExchangeFrames(fdictDescribeInstalledBackend(), baRequest)"
 _S_JOURNAL_PROCESS_CALL = """subprocess.Popen(
     [dictBackend["sExecutablePath"], "--journal-v1"],

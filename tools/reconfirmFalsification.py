@@ -611,9 +611,11 @@ def _fsRunMutatedTestAndJudge(sNodeId, fTimeoutSeconds):
         return "SURVIVED: test did NOT catch the mutation"
     if iCode == 1 and sVerdict == S_VERDICT_CALL_FAILED:
         return "KILLED"
+    sFailureSummary = _fsSummarizePytestFailure(sOutput)
     return (
         f"ERROR: not a kill: INCONCLUSIVE pytest exit {iCode} with JUnit verdict "
         f"{sVerdict!r}; the test did not fail in its call phase"
+        + (f"; pytest stdout summary: {sFailureSummary}" if sFailureSummary else "")
     )
 
 
