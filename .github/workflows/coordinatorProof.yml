@@ -37,6 +37,73 @@ jobs:
           java-version: '21.0.13+100000002.0.LTS'
           architecture: x64
           check-latest: false
+      - name: Prepare journal dependency DATA without compiling candidates
+        timeout-minutes: 20
+        env:
+          CARGO_HOME: ${{ runner.temp }}/vaibify-journal-dependency-preparation/cargo-home
+        run: |
+          set -euo pipefail
+          pathPreparation="$RUNNER_TEMP/vaibify-journal-dependency-preparation"
+          pathEvidence="$RUNNER_TEMP/vaibify-journal-proof/evidence/dependency-preparation"
+          test ! -e "$pathPreparation/source"
+          mkdir -p "$pathPreparation/source" "$pathEvidence" "$CARGO_HOME"
+          fnCapture() {
+            sName="$1"
+            shift
+            if "$@" > "$pathEvidence/$sName.stdout.txt" 2> "$pathEvidence/$sName.stderr.txt"; then
+              iExitCode=0
+            else
+              iExitCode=$?
+            fi
+            printf '%s\n' "$iExitCode" > "$pathEvidence/$sName.exit.txt"
+            return "$iExitCode"
+          }
+          fnCapture tool-install rustup toolchain install 1.92.0 --profile minimal
+          fnCapture rustc-version rustc +1.92.0 -vV
+          fnCapture cargo-version cargo +1.92.0 -V
+          git rev-parse HEAD > "$pathEvidence/checkout-commit.txt"
+          git rev-parse 'HEAD^{tree}' > "$pathEvidence/checkout-tree.txt"
+          cp "$GITHUB_WORKSPACE/Cargo.toml" "$pathPreparation/source/"
+          cp -R "$GITHUB_WORKSPACE/rust" "$pathPreparation/source/"
+          cd "$pathPreparation/source"
+          python - "$pathEvidence/source-before.json" <<'PYTHON'
+          import hashlib
+          import json
+          from pathlib import Path
+          import sys
+          listPaths = [Path('Cargo.toml')] + sorted(Path('rust').rglob('*'))
+          dictPins = {}
+          for pathSource in listPaths:
+              if pathSource.is_symlink():
+                  raise SystemExit('Dependency preparation refuses source symlinks')
+              if pathSource.is_file():
+                  baSource = pathSource.read_bytes()
+                  dictPins[str(pathSource)] = {'iBytes': len(baSource), 'sSha256': hashlib.sha256(baSource).hexdigest()}
+          Path(sys.argv[1]).write_text(json.dumps(dictPins, sort_keys=True, indent=2) + '\n')
+          PYTHON
+          fnCapture generate-lock cargo +1.92.0 generate-lockfile --manifest-path Cargo.toml
+          fnCapture vendor cargo +1.92.0 vendor --manifest-path Cargo.toml --locked --versioned-dirs vendor
+          mkdir .cargo
+          cp "$pathEvidence/vendor.stdout.txt" .cargo/config.toml
+          fnCapture locked-offline-metadata cargo +1.92.0 metadata --manifest-path Cargo.toml --locked --offline --format-version 1
+          python - "$pathEvidence/source-before.json" <<'PYTHON'
+          import hashlib
+          import json
+          from pathlib import Path
+          import sys
+          dictPins = json.loads(Path(sys.argv[1]).read_text())
+          for sPath, dictExpected in dictPins.items():
+              pathSource = Path(sPath)
+              if pathSource.is_symlink():
+                  raise SystemExit('Dependency preparation changed source posture')
+              baSource = pathSource.read_bytes()
+              if len(baSource) != dictExpected['iBytes'] or hashlib.sha256(baSource).hexdigest() != dictExpected['sSha256']:
+                  raise SystemExit('Dependency preparation changed candidate source')
+          Path(sys.argv[1]).with_name('source-after.json').write_text(json.dumps(dictPins, sort_keys=True, indent=2) + '\n')
+          PYTHON
+          cp Cargo.lock "$pathEvidence/Cargo.lock"
+          cp -R .cargo vendor "$pathEvidence/"
+          printf '%s\n' 'DEPENDENCY_DATA_PREPARED_NOT_A_BUILD_PROOF_OR_PRODUCTION_PASS' > "$pathEvidence/disposition.txt"
       - name: Install existing development dependencies
         run: python -m pip install -e ".[dev]"
       - name: Acquire the pinned TLC artifact
@@ -78,5 +145,6 @@ jobs:
             ${{ runner.temp }}/vaibify-coordinator-proof/coordinator-tests.xml
             ${{ runner.temp }}/vaibify-coordinator-proof/coordinator-kills.json
             ${{ runner.temp }}/vaibify-coordinator-proof/checkout-commit.txt
+            ${{ runner.temp }}/vaibify-journal-proof/evidence/dependency-preparation/**
           include-hidden-files: true
           if-no-files-found: error

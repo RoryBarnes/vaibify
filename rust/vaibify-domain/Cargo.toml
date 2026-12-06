@@ -1,0 +1,29 @@
+[package]
+name = "vaibify-domain"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license-file = "../LICENSE"
+build = false
+autobins = false
+autotests = false
+autoexamples = false
+autobenches = false
+
+[lib]
+doctest = false
+
+[[test]]
+name = "operationJournal"
+path = "tests/operationJournal.rs"
+
+[[test]]
+name = "truthDerivation"
+path = "tests/truthDerivation.rs"
+
+[[test]]
+name = "journalOwnership"
+path = "tests/journalOwnership.rs"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
