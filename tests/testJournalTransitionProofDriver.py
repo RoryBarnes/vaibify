@@ -313,7 +313,9 @@ def test_tagged_kani_export_and_playback_enable_exact_twenty_sequential_harnesse
     assert listArguments[listArguments.index("--jobs") + 1] == "1"
     assert listArguments[listArguments.index("--default-unwind") + 1] == "16"
     assert listArguments[listArguments.index("--harness-timeout") + 1] == "300s"
-    assert listArguments[-2:] == ["--concrete-playback", "print"]
+    iForwardingIndex = listArguments.index("--cbmc-args")
+    assert listArguments[iForwardingIndex - 2:iForwardingIndex] == ["--concrete-playback", "print"]
+    assert listArguments[iForwardingIndex:] == ["--cbmc-args", "--symex-cache-dereferences"]
     assert checkJournalTransitionProof.I_TIMEOUT_SECONDS == 300
     assert "--fail-fast" not in listArguments
     assert not any(sArgument.startswith("--no-") or sArgument == "--prove-safety-only" for sArgument in listArguments)
@@ -322,6 +324,7 @@ def test_tagged_kani_export_and_playback_enable_exact_twenty_sequential_harnesse
     assert [listMutant[iIndex + 1] for iIndex, sArgument in enumerate(listMutant[:-1]) if sArgument == "--harness"] == [SA_HARNESSES[0]]
     assert listMutant[listMutant.index("--jobs") + 1] == "1"
     assert listMutant[listMutant.index("--harness-timeout") + 1] == "300s"
+    assert listMutant[listMutant.index("--cbmc-args"):] == ["--cbmc-args", "--symex-cache-dereferences"]
 
 
 @pytest.mark.parametrize("sMissing", SA_ALL_ASSERTIONS)

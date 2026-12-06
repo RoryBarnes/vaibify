@@ -65,6 +65,10 @@ def fnRequire(bCondition, sReason):
         raise JournalProofError(sReason)
 
 
+def fnReportPhase(sPhase, sEvent):
+    print(json.dumps({"sJournalProofPhase": sPhase, "sEvent": sEvent}, sort_keys=True), flush=True)
+
+
 def fbaRead(pathFile, iMaximum=I_MAXIMUM_FILE_BYTES):
     fnRequire(not pathFile.is_symlink(), "Symlink input is outside this fixed proof copy")
     with os.fdopen(os.open(pathFile, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as fileInput:
@@ -423,7 +427,8 @@ def flistProofArguments(pathTool, pathCopy, pathTarget, pathExport, sVariant="ba
             *[sArgument for sHarness in saSelected for sArgument in ("--harness", sHarness)],
             "--exact", "--jobs", "1", "--default-unwind", "16",
             "--target-dir", str(pathTarget), "-Z", "unstable-options", "-Z", "concrete-playback", "--export-json", str(pathExport),
-            "--harness-timeout", "300s", "--output-format", "regular", "--concrete-playback", "print"]
+            "--harness-timeout", "300s", "--output-format", "regular", "--concrete-playback", "print",
+            "--cbmc-args", "--symex-cache-dereferences"]
 
 
 def fdictRequireUniqueJsonKeys(listPairs):
@@ -483,13 +488,16 @@ def fnMain():
         for sName, sHash in DICT_FIXED_SOURCE.items():
             fnRequire(dictSource[sName]["sSha256"] == sHash, "Proof source differs from reviewed finite contract")
         fnRequireReviewedVendorConfig(fbaRead(pathRoot / ".cargo/config.toml"))
+        fnReportPhase("tool-verification", "begin")
         dictTools = fdictCheckTools(pathTemporary / "tool", pathEvidence)
         fnWriteJson(pathEvidence / "actual-proof-tools.json", dictTools)
+        fnReportPhase("tool-verification", "end")
         fnWriteJson(pathEvidence / "source-before.json", dictSource)
         pathWork = pathTemporary / "transition-work"
         pathWork.mkdir(mode=0o700)
         pathBaseline = pathWork / "baseline"
         pathMutant = pathWork / "mutant"
+        fnReportPhase("source-copy", "begin")
         fnCopySource(pathRoot, pathBaseline, dictSource)
         fnCopySource(pathRoot, pathMutant, dictSource)
         pathMutation = pathMutant / S_TRANSITIONS
@@ -502,9 +510,17 @@ def fnMain():
             fileMutation.write(sMutated.encode("utf-8"))
         fnWriteJson(pathEvidence / "exact-mutation.json", {"sSource": S_TRANSITIONS, "sFunction": "fnRequestCancel", "sOld": S_GUARD, "sNew": S_MUTANT,
             "sOriginalSha256": hashlib.sha256(sOriginal.encode()).hexdigest(), "sMutantSha256": hashlib.sha256(sMutated.encode()).hexdigest()})
+        fnReportPhase("source-copy", "end")
+        fnReportPhase("baseline", "begin")
         dictFinal["dictBaseline"] = fdictRunVariant(pathTemporary / "tool", pathBaseline, pathWork / "baseline-target", pathEvidence, "baseline", dictTools)
+        fnReportPhase("baseline", "end")
         if dictFinal["dictBaseline"]["sOutcome"] == "PASS":
+            fnReportPhase("mutant", "begin")
             dictFinal["dictMutant"] = fdictRunVariant(pathTemporary / "tool", pathMutant, pathWork / "mutant-target", pathEvidence, "mutant", dictTools)
+            fnReportPhase("mutant", "end")
+        else:
+            fnReportPhase("mutant", "not-run")
+        fnReportPhase("final-reverification", "begin")
         fnRequire(fdictCheckTools(pathTemporary / "tool", pathEvidence) == dictTools, "Proof tools changed during baseline/mutant pair")
         dictAfter = fdictSnapshot(pathRoot)
         fnWriteJson(pathEvidence / "source-after.json", dictAfter)
@@ -515,6 +531,7 @@ def fnMain():
             for sName, dictPin in dictCopy.items():
                 sExpectedHash = hashlib.sha256(sMutated.encode()).hexdigest() if bMutated and sName == S_TRANSITIONS else dictSource[sName]["sSha256"]
                 fnRequire(dictPin["sSha256"] == sExpectedHash, "Copied source/lock/vendor changed beyond exact mutant")
+        fnReportPhase("final-reverification", "end")
         dictFinal["bFiniteBaselineProved"] = dictFinal["dictBaseline"]["sOutcome"] == "PASS"
         dictFinal["bNamedGuardMutationKilled"] = dictFinal.get("dictMutant", {}).get("sOutcome") == "PASS"
         if dictFinal["bFiniteBaselineProved"] and dictFinal["bNamedGuardMutationKilled"]:
