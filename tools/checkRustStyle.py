@@ -16,14 +16,14 @@ import sys
 
 DICT_RUST_TYPE_FAMILIES = {
     "b": {"bool"},
-    "i": {"i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize", "JournalInteger"},
+    "i": {"i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize", "JournalInteger", "TruthInteger", "LeaseGeneration"},
     "f": {"f32"}, "d": {"f64"},
-    "s": {"str", "String", "PythonString", "OsStr", "OsString"},
-    "json": {"DecodedJournalValue", "Value"},
-    "dict": {"DecodedJournalObject", "HashMap", "BTreeMap", "Map"},
+    "s": {"str", "String", "PythonString", "OsStr", "OsString", "TruthString", "ResourceName"},
+    "json": {"DecodedJournalValue", "Value", "TruthValue"},
+    "dict": {"DecodedJournalObject", "HashMap", "BTreeMap", "Map", "TruthObject"},
     "list": {"Vec", "VecDeque"}, "set": {"HashSet", "BTreeSet"},
-    "record": {"RecordState", "JournalCommitIntent", "HolderUpdate", "HolderField", "JournalRecord", "JournalDecision", "DecodedCloneFrame", "WireBudget", "PendingValue", "PureJournalTransition", "PureJournalTransitionResult", "CanonicalFrame"},
-    "identity": {"OperationIdentity", "JournalHolderIdentity"},
+    "record": {"RecordState", "JournalCommitIntent", "HolderUpdate", "HolderField", "JournalRecord", "JournalDecision", "DecodedCloneFrame", "WireBudget", "PendingValue", "PureJournalTransition", "PureJournalTransitionResult", "CanonicalFrame", "KnownOperationKind", "TestAxes", "LiteralValue"},
+    "identity": {"OperationIdentity", "JournalHolderIdentity", "ResourceId", "LeaseIdentity", "BrowserSessionIdentity"},
     "journal": {"JournalV1"},
     "error": {"JournalReadError", "JournalReadRefusal", "JournalDecisionRefusal", "JournalMutationRefusal", "JournalBridgeError", "Error"},
     "formatter": {"Formatter"}, "serializer": {"Serializer"},
@@ -435,6 +435,9 @@ def flistCheckRustSource(sSource):
                 iDepth = 0
                 while iStart >= 0:
                     sPrior = listTokens[iStart][0]
+                    if (sPrior == "}" and not iDepth and iStart < iPosition - 1
+                            and listTokens[iStart + 1][0] not in {"|", "@", "if"}):
+                        break
                     if sPrior in {")", "]", "}"}:
                         iDepth += 1
                     elif sPrior in {"(", "[", "{"}:

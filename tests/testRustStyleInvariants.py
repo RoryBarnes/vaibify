@@ -14,14 +14,14 @@ import pytest
 PATH_TOOL = pathlib.Path(__file__).resolve().parent.parent / "tools" / "checkRustStyle.py"
 DICT_EXPECTED_TYPE_FAMILIES = {
     "b": {"bool"},
-    "i": {"i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize", "JournalInteger"},
+    "i": {"i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize", "JournalInteger", "LeaseGeneration", "TruthInteger"},
     "f": {"f32"}, "d": {"f64"},
-    "s": {"str", "String", "PythonString", "OsStr", "OsString"},
-    "json": {"DecodedJournalValue", "Value"},
-    "dict": {"DecodedJournalObject", "HashMap", "BTreeMap", "Map"},
+    "s": {"str", "String", "PythonString", "OsStr", "OsString", "ResourceName", "TruthString"},
+    "json": {"DecodedJournalValue", "Value", "TruthValue"},
+    "dict": {"DecodedJournalObject", "HashMap", "BTreeMap", "Map", "TruthObject"},
     "list": {"Vec", "VecDeque"}, "set": {"HashSet", "BTreeSet"},
-    "record": {"RecordState", "JournalCommitIntent", "HolderUpdate", "HolderField", "JournalRecord", "JournalDecision", "DecodedCloneFrame", "WireBudget", "PendingValue", "PureJournalTransition", "PureJournalTransitionResult", "CanonicalFrame"},
-    "identity": {"OperationIdentity", "JournalHolderIdentity"},
+    "record": {"RecordState", "JournalCommitIntent", "HolderUpdate", "HolderField", "JournalRecord", "JournalDecision", "DecodedCloneFrame", "WireBudget", "PendingValue", "PureJournalTransition", "PureJournalTransitionResult", "CanonicalFrame", "KnownOperationKind", "LiteralValue", "TestAxes"},
+    "identity": {"OperationIdentity", "JournalHolderIdentity", "BrowserSessionIdentity", "LeaseIdentity", "ResourceId"},
     "journal": {"JournalV1"},
     "error": {"JournalReadError", "JournalReadRefusal", "JournalDecisionRefusal", "JournalMutationRefusal", "JournalBridgeError", "Error"},
     "formatter": {"Formatter"}, "serializer": {"Serializer"},
@@ -75,6 +75,9 @@ def testRustTypeDefinitionsHaveIndependentExactAgreement(moduleChecker):
     "/* outer /* fn wrong(flag:bool) {} */ end */ fn fnUse() {}",
     "fn fnUse() { let sCharacter = '\\''; let iCount = 1; }",
     "fn fnUse(fnCallback: fn()) {}",
+    "fn fnUse() { match jsonValue { Some(jsonChild) => { listValues.push(jsonChild); for iIndex in 0..1 { listOther.push(iIndex); } } None => { let iCount = 0; } } }",
+    "fn fnUse() { match jsonValue { Some(jsonChild) => match jsonChild { None => {} Some(jsonValue) => { listValues.push(jsonValue); } } None => {} } }",
+    "fn fnUse() { match jsonValue { First { sName: sLeft } | Second { sName: sRight } => {} _ => {} } }",
 ])
 def testRustScannerAcceptsIndependentConformingExamples(sSource, moduleChecker):
     assert moduleChecker.flistCheckRustSource(sSource) == []
@@ -88,6 +91,11 @@ def testRustScannerAcceptsIndependentConformingExamples(sSource, moduleChecker):
     ("fn fnUse(iReady: bool) {}", "iReady"),
     ("fn fnUse(iReady: UnknownHeap) {}", "iReady"),
     ("fn fnUse() { let ready = true; }", "ready"),
+    ("fn fnUse() { match jsonValue { None => { listValues.push(jsonValue); } Some(value) => {} } }", "value"),
+    ("fn fnUse() { match jsonValue { None => { listValues.push(jsonValue); } Other { sName: value } => {} } }", "value"),
+    ("fn fnUse() { match jsonValue { First { sName: value } | Second { sName: sRight } => {} } }", "value"),
+    ("fn fnUse() { match jsonValue { Other { sName: value } if bReady => {} } }", "value"),
+    ("fn fnUse() { match jsonValue { None => { let value = 0; } Some(jsonChild) => {} } }", "value"),
     ("fn fnUse() { if let Some(value) = optionalValue {} }", "value"),
     ("fn fnUse() { for (iIndex, value) in listValues {} }", "value"),
     ("fn fnUse() { listValues.map(|value| value); }", "value"),
@@ -147,3 +155,21 @@ def testRustHouseStyleDoesNotIgnoreRenamedStructArmBinding(moduleChecker):
     sSource = "fn fnUse() { match errorRefusal { OperationMissing { sOperationId: value } => {}, _ => {} } }"
     assert any(dictProblem["sName"] == "value"
         for dictProblem in moduleChecker.flistCheckRustSource(sSource))
+
+
+@pytest.mark.parametrize("sSource,bAccepted", [
+    ("fn fnUse(iValue: TruthInteger, sValue: TruthString, jsonValue: TruthValue, dictValue: TruthObject) {}", True),
+    ("fn fnUse(recordKind: KnownOperationKind, recordAxes: TestAxes, recordExpected: LiteralValue) {}", True),
+    ("fn fnUse(identityResource: ResourceId, identityLease: LeaseIdentity, identitySession: BrowserSessionIdentity, iGeneration: LeaseGeneration) {}", True),
+    ("impl ResourceName { fn fsCreate(sName: String) -> Self { Self(sName) } }", True),
+    ("impl ResourceId { fn fidentityCreate(sId: String) -> Self { Self(sId) } }", True),
+    ("fn fjsonEncode() -> Result<Value, JournalBridgeError> { todo!() }", True),
+    ("fn fnUse(iValue: TruthString) {}", False),
+    ("fn fnUse(jsonValue: TruthObject) {}", False),
+    ("fn fnUse(recordLease: LeaseIdentity) {}", False),
+    ("fn fnUse(recordUnknown: UnregisteredConcreteType) {}", False),
+    ("impl ResourceId { fn fsCreate(sId: String) -> Self { Self(sId) } }", False),
+    ("fn flistEncode() -> Result<Value, JournalBridgeError> { todo!() }", False),
+])
+def testConcreteDomainRegistrationsPreserveSpecificTypeAgreement(sSource, bAccepted, moduleChecker):
+    assert (moduleChecker.flistCheckRustSource(sSource) == []) is bAccepted

@@ -104,10 +104,10 @@ fn fnPreserveFloatBitsAndSurrogatesWhenCloning() {
     for iBits in listBits {
         let jsonOriginal = DecodedJournalValue::Float(f64::from_bits(iBits));
         let jsonCloned = jsonOriginal.clone();
-        let DecodedJournalValue::Float(fValue) = &jsonCloned else {
+        let DecodedJournalValue::Float(dValue) = &jsonCloned else {
             panic!("float clone must remain a float");
         };
-        assert_eq!(fValue.to_bits(), iBits);
+        assert_eq!(dValue.to_bits(), iBits);
     }
     let sOriginal = PythonString::fsCreateFromCodepoints(vec![0xd800, 0x61, 0xdfff]).unwrap();
     let jsonCloned = DecodedJournalValue::String(sOriginal).clone();

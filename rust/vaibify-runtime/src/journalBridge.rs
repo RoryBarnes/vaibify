@@ -123,7 +123,7 @@ fn fjsonDecodeValue(jsonTokens: &Value, recordBudget: &mut WireBudget) -> Result
     listValues.pop().ok_or(JournalBridgeError)
 }
 
-fn flistEncodeInteger(iValue: &JournalInteger, recordBudget: &mut WireBudget) -> Result<Value, JournalBridgeError> {
+fn fjsonEncodeInteger(iValue: &JournalInteger, recordBudget: &mut WireBudget) -> Result<Value, JournalBridgeError> {
     let sDecimal = iValue.fsBorrowCanonicalDecimal();
     let bNegative = sDecimal.starts_with('-');
     let sMagnitude = sDecimal.strip_prefix('-').unwrap_or(sDecimal);
@@ -140,28 +140,28 @@ fn flistEncodeInteger(iValue: &JournalInteger, recordBudget: &mut WireBudget) ->
     Ok(Value::Array(vec![Value::from("i"), Value::from(bNegative), Value::Array(listLimbs)]))
 }
 
-fn flistEncodeString(sValue: &PythonString, recordBudget: &mut WireBudget) -> Result<Value, JournalBridgeError> {
+fn fjsonEncodeString(sValue: &PythonString, recordBudget: &mut WireBudget) -> Result<Value, JournalBridgeError> {
     fnCharge(&mut recordBudget.iCodepoints, sValue.fiReadLength(), I_MAXIMUM_CODEPOINTS)?;
     Ok(Value::Array(vec![Value::from("s"), Value::Array(sValue.flistBorrowCodepoints().iter().map(|iCodepoint| Value::from(*iCodepoint)).collect())]))
 }
 
 enum PendingValue<'a> { Value(&'a DecodedJournalValue), Key(&'a PythonString) }
 
-fn flistEncodeValue(jsonValue: &DecodedJournalValue, recordBudget: &mut WireBudget) -> Result<Value, JournalBridgeError> {
+fn fjsonEncodeValue(jsonValue: &DecodedJournalValue, recordBudget: &mut WireBudget) -> Result<Value, JournalBridgeError> {
     let mut listPending = vec![PendingValue::Value(jsonValue)];
     let mut listTokens = Vec::new();
     while let Some(recordPending) = listPending.pop() {
         fnCharge(&mut recordBudget.iTokens, 1, I_MAXIMUM_TOKENS)?;
         let jsonCurrent = match recordPending {
-            PendingValue::Key(sKey) => { listTokens.push(flistEncodeString(sKey, recordBudget)?); continue; }
+            PendingValue::Key(sKey) => { listTokens.push(fjsonEncodeString(sKey, recordBudget)?); continue; }
             PendingValue::Value(jsonCurrent) => jsonCurrent,
         };
         let listToken = match jsonCurrent {
             DecodedJournalValue::Null => Value::Array(vec![Value::from("n")]),
             DecodedJournalValue::Boolean(bValue) => Value::Array(vec![Value::from("b"), Value::from(*bValue)]),
-            DecodedJournalValue::Integer(iValue) => flistEncodeInteger(iValue, recordBudget)?,
-            DecodedJournalValue::Float(fValue) => Value::Array(vec![Value::from("f"), Value::from(format!("{:016x}", fValue.to_bits()))]),
-            DecodedJournalValue::String(sValue) => flistEncodeString(sValue, recordBudget)?,
+            DecodedJournalValue::Integer(iValue) => fjsonEncodeInteger(iValue, recordBudget)?,
+            DecodedJournalValue::Float(dValue) => Value::Array(vec![Value::from("f"), Value::from(format!("{:016x}", dValue.to_bits()))]),
+            DecodedJournalValue::String(sValue) => fjsonEncodeString(sValue, recordBudget)?,
             DecodedJournalValue::Array(listChildren) => {
                 fnCharge(&mut recordBudget.iContainers, 1, I_MAXIMUM_CONTAINERS)?;
                 if listChildren.len() > I_MAXIMUM_TOKENS { return Err(JournalBridgeError); }
@@ -348,7 +348,7 @@ pub fn fnRunJournal() -> Result<(), JournalBridgeError> {
     let (sDisposition, listResult) = ftDecide(&sOperation, &listValues)?;
     let mut recordBudget = WireBudget::default();
     let mut listTokens = Vec::with_capacity(listResult.len());
-    for jsonValue in &listResult { listTokens.push(flistEncodeValue(jsonValue, &mut recordBudget)?); }
+    for jsonValue in &listResult { listTokens.push(fjsonEncodeValue(jsonValue, &mut recordBudget)?); }
     let mut dictResponse = Map::new();
     let _ = dictResponse.insert("iProtocolVersion".to_owned(), Value::from(1));
     let _ = dictResponse.insert("sRequestSha256".to_owned(), Value::from(sDigest));

@@ -39671,7 +39671,7 @@ LIST_FALSIFICATIONS = [
         # The repository receipt written before publication.
         source='vaibify/gui/routes/syncRoutes.py',
         old='        dictCheckpoint.update(dictReceipt=dictReceipt, baReceipt=baReceipt)\n',
-        new='        dictCheckpoint.update(dictReceipt=dictReceipt, baReceipt=baReceipt)\n        syncDispatcher.fnWriteProofReceiptIntoProject(dictCtx["docker"], sContainerId, dictWorkflow.get("sProjectRepoPath") or "", baReceipt)\n',
+        new='        dictCheckpoint.update(dictReceipt=dictReceipt, baReceipt=baReceipt)\n        moduleSyncDispatcher.fnWriteProofReceiptIntoProject(dictCtx["docker"], sContainerId, dictWorkflow.get("sProjectRepoPath") or "", baReceipt)\n',
     ),
     Falsification(
         nodeid=(

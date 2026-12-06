@@ -12,7 +12,7 @@ impl ResourceName {
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ResourceId(String);
 impl ResourceId {
-    pub fn fresourceCreateId(sId: String) -> Self { Self(sId) }
+    pub fn fidentityCreateId(sId: String) -> Self { Self(sId) }
     pub fn fsBorrowId(&self) -> &str { &self.0 }
 }
 
@@ -20,20 +20,20 @@ impl ResourceId {
 #[derive(Clone, PartialEq, Eq)]
 pub struct LeaseIdentity(String);
 impl LeaseIdentity {
-    pub fn fleaseCreate(sLease: String) -> Self { Self(sLease) }
+    pub fn fidentityCreateLease(sLease: String) -> Self { Self(sLease) }
     pub fn fbIsEmpty(&self) -> bool { self.0.is_empty() }
 }
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct BrowserSessionIdentity(String);
 impl BrowserSessionIdentity {
-    pub fn fsessionCreate(sSession: String) -> Self { Self(sSession) }
+    pub fn fidentityCreateSession(sSession: String) -> Self { Self(sSession) }
     pub fn fbIsEmpty(&self) -> bool { self.0.is_empty() }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LeaseGeneration(JournalInteger);
 impl LeaseGeneration {
-    pub fn fgenerationCreate(iGeneration: JournalInteger) -> Self { Self(iGeneration) }
+    pub fn fiCreateGeneration(iGeneration: JournalInteger) -> Self { Self(iGeneration) }
     pub fn fiBorrowGeneration(&self) -> &JournalInteger { &self.0 }
 }

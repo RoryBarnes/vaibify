@@ -19,7 +19,7 @@ impl Clone for DecodedJournalValue {
                     Self::Null => listCloned.push(Self::Null),
                     Self::Boolean(bValue) => listCloned.push(Self::Boolean(*bValue)),
                     Self::Integer(iValue) => listCloned.push(Self::Integer(iValue.clone())),
-                    Self::Float(fValue) => listCloned.push(Self::Float(f64::from_bits(fValue.to_bits()))),
+                    Self::Float(dValue) => listCloned.push(Self::Float(f64::from_bits(dValue.to_bits()))),
                     Self::String(sValue) => listCloned.push(Self::String(sValue.clone())),
                     Self::Array(listValues) => {
                         listPending.push(DecodedCloneFrame::CompleteArray(listValues.len()));

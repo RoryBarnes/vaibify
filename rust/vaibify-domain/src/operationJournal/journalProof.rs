@@ -152,90 +152,181 @@ fn fiProveCancelCase<const I_STATE: u8, const I_SIBLING_STATE: u8, const B_INCLU
 
 #[kani::proof]
 #[kani::unwind(16)]
-fn fnCancelPreservesBoundedJournal() {
+fn fnCancelCase00() {
+    kani::cover!(true, "cancel-case-00-entered");
     let iCase: u8 = kani::any();
-    kani::assume(iCase < 20);
-    match iCase {
-        0 => {
-            kani::cover!(true, "cancel-case-00-entered");
-            assert!(fiProveCancelCase::<0, 0, false>() == 1, "cancel-case-00-preserved");
-        },
-        1 => {
-            kani::cover!(true, "cancel-case-01-entered");
-            assert!(fiProveCancelCase::<1, 0, false>() == 1, "cancel-case-01-preserved");
-        },
-        2 => {
-            kani::cover!(true, "cancel-case-02-entered");
-            assert!(fiProveCancelCase::<2, 0, false>() == 1, "cancel-case-02-preserved");
-        },
-        3 => {
-            kani::cover!(true, "cancel-case-03-entered");
-            assert!(fiProveCancelCase::<3, 0, false>() == 1, "cancel-case-03-preserved");
-        },
-        4 => {
-            kani::cover!(true, "cancel-case-04-entered");
-            assert!(fiProveCancelCase::<0, 0, true>() == 2, "cancel-case-04-preserved");
-        },
-        5 => {
-            kani::cover!(true, "cancel-case-05-entered");
-            assert!(fiProveCancelCase::<0, 1, true>() == 2, "cancel-case-05-preserved");
-        },
-        6 => {
-            kani::cover!(true, "cancel-case-06-entered");
-            assert!(fiProveCancelCase::<0, 2, true>() == 2, "cancel-case-06-preserved");
-        },
-        7 => {
-            kani::cover!(true, "cancel-case-07-entered");
-            assert!(fiProveCancelCase::<0, 3, true>() == 2, "cancel-case-07-preserved");
-        },
-        8 => {
-            kani::cover!(true, "cancel-case-08-entered");
-            assert!(fiProveCancelCase::<1, 0, true>() == 2, "cancel-case-08-preserved");
-        },
-        9 => {
-            kani::cover!(true, "cancel-case-09-entered");
-            assert!(fiProveCancelCase::<1, 1, true>() == 2, "cancel-case-09-preserved");
-        },
-        10 => {
-            kani::cover!(true, "cancel-case-10-entered");
-            assert!(fiProveCancelCase::<1, 2, true>() == 2, "cancel-case-10-preserved");
-        },
-        11 => {
-            kani::cover!(true, "cancel-case-11-entered");
-            assert!(fiProveCancelCase::<1, 3, true>() == 2, "cancel-case-11-preserved");
-        },
-        12 => {
-            kani::cover!(true, "cancel-case-12-entered");
-            assert!(fiProveCancelCase::<2, 0, true>() == 2, "cancel-case-12-preserved");
-        },
-        13 => {
-            kani::cover!(true, "cancel-case-13-entered");
-            assert!(fiProveCancelCase::<2, 1, true>() == 2, "cancel-case-13-preserved");
-        },
-        14 => {
-            kani::cover!(true, "cancel-case-14-entered");
-            assert!(fiProveCancelCase::<2, 2, true>() == 2, "cancel-case-14-preserved");
-        },
-        15 => {
-            kani::cover!(true, "cancel-case-15-entered");
-            assert!(fiProveCancelCase::<2, 3, true>() == 2, "cancel-case-15-preserved");
-        },
-        16 => {
-            kani::cover!(true, "cancel-case-16-entered");
-            assert!(fiProveCancelCase::<3, 0, true>() == 2, "cancel-case-16-preserved");
-        },
-        17 => {
-            kani::cover!(true, "cancel-case-17-entered");
-            assert!(fiProveCancelCase::<3, 1, true>() == 2, "cancel-case-17-preserved");
-        },
-        18 => {
-            kani::cover!(true, "cancel-case-18-entered");
-            assert!(fiProveCancelCase::<3, 2, true>() == 2, "cancel-case-18-preserved");
-        },
-        19 => {
-            kani::cover!(true, "cancel-case-19-entered");
-            assert!(fiProveCancelCase::<3, 3, true>() == 2, "cancel-case-19-preserved");
-        },
-        _ => unreachable!(),
-    }
+    kani::assume(iCase == 0);
+    assert!(fiProveCancelCase::<0, 0, false>() == 1, "cancel-case-00-preserved");
 }
+
+#[kani::proof]
+#[kani::unwind(16)]
+fn fnCancelCase01() {
+    kani::cover!(true, "cancel-case-01-entered");
+    let iCase: u8 = kani::any();
+    kani::assume(iCase == 1);
+    assert!(fiProveCancelCase::<1, 0, false>() == 1, "cancel-case-01-preserved");
+}
+
+#[kani::proof]
+#[kani::unwind(16)]
+fn fnCancelCase02() {
+    kani::cover!(true, "cancel-case-02-entered");
+    let iCase: u8 = kani::any();
+    kani::assume(iCase == 2);
+    assert!(fiProveCancelCase::<2, 0, false>() == 1, "cancel-case-02-preserved");
+}
+
+#[kani::proof]
+#[kani::unwind(16)]
+fn fnCancelCase03() {
+    kani::cover!(true, "cancel-case-03-entered");
+    let iCase: u8 = kani::any();
+    kani::assume(iCase == 3);
+    assert!(fiProveCancelCase::<3, 0, false>() == 1, "cancel-case-03-preserved");
+}
+
+#[kani::proof]
+#[kani::unwind(16)]
+fn fnCancelCase04() {
+    kani::cover!(true, "cancel-case-04-entered");
+    let iCase: u8 = kani::any();
+    kani::assume(iCase == 4);
+    assert!(fiProveCancelCase::<0, 0, true>() == 2, "cancel-case-04-preserved");
+}
+
+#[kani::proof]
+#[kani::unwind(16)]
+fn fnCancelCase05() {
+    kani::cover!(true, "cancel-case-05-entered");
+    let iCase: u8 = kani::any();
+    kani::assume(iCase == 5);
+    assert!(fiProveCancelCase::<0, 1, true>() == 2, "cancel-case-05-preserved");
+}
+
+#[kani::proof]
+#[kani::unwind(16)]
+fn fnCancelCase06() {
+    kani::cover!(true, "cancel-case-06-entered");
+    let iCase: u8 = kani::any();
+    kani::assume(iCase == 6);
+    assert!(fiProveCancelCase::<0, 2, true>() == 2, "cancel-case-06-preserved");
+}
+
+#[kani::proof]
+#[kani::unwind(16)]
+fn fnCancelCase07() {
+    kani::cover!(true, "cancel-case-07-entered");
+    let iCase: u8 = kani::any();
+    kani::assume(iCase == 7);
+    assert!(fiProveCancelCase::<0, 3, true>() == 2, "cancel-case-07-preserved");
+}
+
+#[kani::proof]
+#[kani::unwind(16)]
+fn fnCancelCase08() {
+    kani::cover!(true, "cancel-case-08-entered");
+    let iCase: u8 = kani::any();
+    kani::assume(iCase == 8);
+    assert!(fiProveCancelCase::<1, 0, true>() == 2, "cancel-case-08-preserved");
+}
+
+#[kani::proof]
+#[kani::unwind(16)]
+fn fnCancelCase09() {
+    kani::cover!(true, "cancel-case-09-entered");
+    let iCase: u8 = kani::any();
+    kani::assume(iCase == 9);
+    assert!(fiProveCancelCase::<1, 1, true>() == 2, "cancel-case-09-preserved");
+}
+
+#[kani::proof]
+#[kani::unwind(16)]
+fn fnCancelCase10() {
+    kani::cover!(true, "cancel-case-10-entered");
+    let iCase: u8 = kani::any();
+    kani::assume(iCase == 10);
+    assert!(fiProveCancelCase::<1, 2, true>() == 2, "cancel-case-10-preserved");
+}
+
+#[kani::proof]
+#[kani::unwind(16)]
+fn fnCancelCase11() {
+    kani::cover!(true, "cancel-case-11-entered");
+    let iCase: u8 = kani::any();
+    kani::assume(iCase == 11);
+    assert!(fiProveCancelCase::<1, 3, true>() == 2, "cancel-case-11-preserved");
+}
+
+#[kani::proof]
+#[kani::unwind(16)]
+fn fnCancelCase12() {
+    kani::cover!(true, "cancel-case-12-entered");
+    let iCase: u8 = kani::any();
+    kani::assume(iCase == 12);
+    assert!(fiProveCancelCase::<2, 0, true>() == 2, "cancel-case-12-preserved");
+}
+
+#[kani::proof]
+#[kani::unwind(16)]
+fn fnCancelCase13() {
+    kani::cover!(true, "cancel-case-13-entered");
+    let iCase: u8 = kani::any();
+    kani::assume(iCase == 13);
+    assert!(fiProveCancelCase::<2, 1, true>() == 2, "cancel-case-13-preserved");
+}
+
+#[kani::proof]
+#[kani::unwind(16)]
+fn fnCancelCase14() {
+    kani::cover!(true, "cancel-case-14-entered");
+    let iCase: u8 = kani::any();
+    kani::assume(iCase == 14);
+    assert!(fiProveCancelCase::<2, 2, true>() == 2, "cancel-case-14-preserved");
+}
+
+#[kani::proof]
+#[kani::unwind(16)]
+fn fnCancelCase15() {
+    kani::cover!(true, "cancel-case-15-entered");
+    let iCase: u8 = kani::any();
+    kani::assume(iCase == 15);
+    assert!(fiProveCancelCase::<2, 3, true>() == 2, "cancel-case-15-preserved");
+}
+
+#[kani::proof]
+#[kani::unwind(16)]
+fn fnCancelCase16() {
+    kani::cover!(true, "cancel-case-16-entered");
+    let iCase: u8 = kani::any();
+    kani::assume(iCase == 16);
+    assert!(fiProveCancelCase::<3, 0, true>() == 2, "cancel-case-16-preserved");
+}
+
+#[kani::proof]
+#[kani::unwind(16)]
+fn fnCancelCase17() {
+    kani::cover!(true, "cancel-case-17-entered");
+    let iCase: u8 = kani::any();
+    kani::assume(iCase == 17);
+    assert!(fiProveCancelCase::<3, 1, true>() == 2, "cancel-case-17-preserved");
+}
+
+#[kani::proof]
+#[kani::unwind(16)]
+fn fnCancelCase18() {
+    kani::cover!(true, "cancel-case-18-entered");
+    let iCase: u8 = kani::any();
+    kani::assume(iCase == 18);
+    assert!(fiProveCancelCase::<3, 2, true>() == 2, "cancel-case-18-preserved");
+}
+
+#[kani::proof]
+#[kani::unwind(16)]
+fn fnCancelCase19() {
+    kani::cover!(true, "cancel-case-19-entered");
+    let iCase: u8 = kani::any();
+    kani::assume(iCase == 19);
+    assert!(fiProveCancelCase::<3, 3, true>() == 2, "cancel-case-19-preserved");
+}
+

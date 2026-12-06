@@ -34,21 +34,21 @@ fn fbMatchesObject(
         return false;
     }
     if bKeepOrder {
-        return listActual.iter().zip(listExpected).all(|((sKey, jsonValue), (sExpectedKey, literalExpected))| {
-            fbMatchesString(sKey, sExpectedKey) && fbMatchesLiteral(jsonValue, literalExpected, true)
+        return listActual.iter().zip(listExpected).all(|((sKey, jsonValue), (sExpectedKey, recordExpected))| {
+            fbMatchesString(sKey, sExpectedKey) && fbMatchesLiteral(jsonValue, recordExpected, true)
         });
     }
-    listExpected.iter().all(|(sExpectedKey, literalExpected)| {
+    listExpected.iter().all(|(sExpectedKey, recordExpected)| {
         listActual.iter().find(|(sKey, _)| fbMatchesString(sKey, sExpectedKey))
-            .map(|(_, jsonValue)| fbMatchesLiteral(jsonValue, literalExpected, false))
+            .map(|(_, jsonValue)| fbMatchesLiteral(jsonValue, recordExpected, false))
             .unwrap_or(false)
     })
 }
 
 fn fbMatchesLiteral(
-    jsonActual: &TruthValue, literalExpected: &LiteralValue, bKeepObjectOrder: bool,
+    jsonActual: &TruthValue, recordExpected: &LiteralValue, bKeepObjectOrder: bool,
 ) -> bool {
-    match (jsonActual, literalExpected) {
+    match (jsonActual, recordExpected) {
         (TruthValue::Null, LiteralValue::Null) => true,
         (TruthValue::Boolean(bActual), LiteralValue::Boolean(bExpected)) => bActual == bExpected,
         (TruthValue::Integer(iActual), LiteralValue::Integer(sExpected)) =>
@@ -59,8 +59,8 @@ fn fbMatchesLiteral(
             fbMatchesString(sActual, sExpected),
         (TruthValue::List(listActual), LiteralValue::List(listExpected)) =>
             listActual.len() == listExpected.len()
-                && listActual.iter().zip(listExpected).all(|(jsonValue, literalValue)| {
-                    fbMatchesLiteral(jsonValue, literalValue, bKeepObjectOrder)
+                && listActual.iter().zip(listExpected).all(|(jsonValue, recordValue)| {
+                    fbMatchesLiteral(jsonValue, recordValue, bKeepObjectOrder)
                 }),
         (TruthValue::Object(dictActual), LiteralValue::Object(listExpected)) =>
             fbMatchesObject(dictActual, listExpected, bKeepObjectOrder),
@@ -68,8 +68,8 @@ fn fbMatchesLiteral(
     }
 }
 
-fn fjsonBuildInput(literalValue: &LiteralValue) -> Result<TruthValue, String> {
-    let jsonValue = match literalValue {
+fn fjsonBuildInput(recordValue: &LiteralValue) -> Result<TruthValue, String> {
+    let jsonValue = match recordValue {
         LiteralValue::Null => TruthValue::Null,
         LiteralValue::Boolean(bValue) => TruthValue::Boolean(*bValue),
         LiteralValue::Integer(sDecimal) => TruthValue::Integer(
@@ -81,27 +81,27 @@ fn fjsonBuildInput(literalValue: &LiteralValue) -> Result<TruthValue, String> {
             TruthValue::String(TruthString::fsCreateFromUnicode(sValue)),
         LiteralValue::List(listValues) => {
             let mut listActual = Vec::new();
-            for literalChild in listValues {
-                listActual.push(fjsonBuildInput(literalChild)?);
+            for recordChild in listValues {
+                listActual.push(fjsonBuildInput(recordChild)?);
             }
             TruthValue::List(listActual)
         }
         LiteralValue::Object(listEntries) => {
             let mut dictActual = TruthObject::fdictCreateEmpty();
-            for (sKey, literalChild) in listEntries {
-                dictActual.fnInsert(TruthString::fsCreateFromUnicode(sKey), fjsonBuildInput(literalChild)?);
+            for (sKey, recordChild) in listEntries {
+                dictActual.fnInsert(TruthString::fsCreateFromUnicode(sKey), fjsonBuildInput(recordChild)?);
             }
             TruthValue::Object(dictActual)
         }
     };
-    if !fbMatchesLiteral(&jsonValue, literalValue, true) {
+    if !fbMatchesLiteral(&jsonValue, recordValue, true) {
         return Err("fixture changed literal type/value/codepoints/map order before target call".into());
     }
     Ok(jsonValue)
 }
 
-fn fnAssertAxes(recordActual: &TestAxes, literalExpected: &LiteralValue, sCaseId: &str) {
-    if let LiteralValue::Object(listExpected) = literalExpected {
+fn fnAssertAxes(recordActual: &TestAxes, recordExpected: &LiteralValue, sCaseId: &str) {
+    if let LiteralValue::Object(listExpected) = recordExpected {
         assert!(
             fbMatchesObject(recordActual.fdictBorrowFields(), listExpected, false),
             "{}: exact fields/values or ordered modified-file list differ", sCaseId,
@@ -306,7 +306,7 @@ fn fnCheckA01NullLatestIgnoresOtherEvidence() -> Result<(), String> {
     ]))?;
     let resultActual = fdictComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
     let recordActual = resultActual.map_err(|_| "A01-null-latest-ignores-other-evidence: unexpected error category".to_string())?;
-    let literalExpected = LiteralValue::Object(vec![
+    let recordExpected = LiteralValue::Object(vec![
         ("sUser", LiteralValue::String("")),
         ("sLastTestRun", LiteralValue::String("")),
         ("listModifiedFiles", LiteralValue::List(vec![])),
@@ -315,7 +315,7 @@ fn fnCheckA01NullLatestIgnoresOtherEvidence() -> Result<(), String> {
         ("sQualitative", LiteralValue::String("untested")),
         ("sQuantitative", LiteralValue::String("untested")),
     ]);
-    fnAssertAxes(&recordActual, &literalExpected, "A01-null-latest-ignores-other-evidence");
+    fnAssertAxes(&recordActual, &recordExpected, "A01-null-latest-ignores-other-evidence");
     Ok(())
 }
 
@@ -327,7 +327,7 @@ fn fnCheckA02EmptyLatestFixedShape() -> Result<(), String> {
     let jsonDictCategoryStates = fjsonBuildInput(&LiteralValue::Null)?;
     let resultActual = fdictComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
     let recordActual = resultActual.map_err(|_| "A02-empty-latest-fixed-shape: unexpected error category".to_string())?;
-    let literalExpected = LiteralValue::Object(vec![
+    let recordExpected = LiteralValue::Object(vec![
         ("sUser", LiteralValue::String("")),
         ("sLastTestRun", LiteralValue::String("")),
         ("listModifiedFiles", LiteralValue::List(vec![])),
@@ -336,7 +336,7 @@ fn fnCheckA02EmptyLatestFixedShape() -> Result<(), String> {
         ("sQualitative", LiteralValue::String("untested")),
         ("sQuantitative", LiteralValue::String("untested")),
     ]);
-    fnAssertAxes(&recordActual, &literalExpected, "A02-empty-latest-fixed-shape");
+    fnAssertAxes(&recordActual, &recordExpected, "A02-empty-latest-fixed-shape");
     Ok(())
 }
 
@@ -350,13 +350,13 @@ fn fnCheckA03NonemptyLatestNoCategories() -> Result<(), String> {
     let jsonDictCategoryStates = fjsonBuildInput(&LiteralValue::Null)?;
     let resultActual = fdictComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
     let recordActual = resultActual.map_err(|_| "A03-nonempty-latest-no-categories: unexpected error category".to_string())?;
-    let literalExpected = LiteralValue::Object(vec![
+    let recordExpected = LiteralValue::Object(vec![
         ("sUser", LiteralValue::String("")),
         ("sLastTestRun", LiteralValue::String("2030-01-02T03:04:05Z")),
         ("listModifiedFiles", LiteralValue::List(vec![])),
         ("sUnitTest", LiteralValue::String("untested")),
     ]);
-    fnAssertAxes(&recordActual, &literalExpected, "A03-nonempty-latest-no-categories");
+    fnAssertAxes(&recordActual, &recordExpected, "A03-nonempty-latest-no-categories");
     Ok(())
 }
 
@@ -375,7 +375,7 @@ fn fnCheckA04NullTimestampAndOutputHashes() -> Result<(), String> {
     let jsonDictCategoryStates = fjsonBuildInput(&LiteralValue::Null)?;
     let resultActual = fdictComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
     let recordActual = resultActual.map_err(|_| "A04-null-timestamp-and-output-hashes: unexpected error category".to_string())?;
-    let literalExpected = LiteralValue::Object(vec![
+    let recordExpected = LiteralValue::Object(vec![
         ("sUser", LiteralValue::String("")),
         ("sLastTestRun", LiteralValue::Null),
         ("listModifiedFiles", LiteralValue::List(vec![])),
@@ -384,7 +384,7 @@ fn fnCheckA04NullTimestampAndOutputHashes() -> Result<(), String> {
         ("sQuantitative", LiteralValue::String("untested")),
         ("sUnitTest", LiteralValue::String("untested")),
     ]);
-    fnAssertAxes(&recordActual, &literalExpected, "A04-null-timestamp-and-output-hashes");
+    fnAssertAxes(&recordActual, &recordExpected, "A04-null-timestamp-and-output-hashes");
     Ok(())
 }
 
@@ -409,7 +409,7 @@ fn fnCheckA05UnmarkedStatesDoNotSpeak() -> Result<(), String> {
     ]))?;
     let resultActual = fdictComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
     let recordActual = resultActual.map_err(|_| "A05-unmarked-states-do-not-speak: unexpected error category".to_string())?;
-    let literalExpected = LiteralValue::Object(vec![
+    let recordExpected = LiteralValue::Object(vec![
         ("sUser", LiteralValue::String("")),
         ("sLastTestRun", LiteralValue::String("")),
         ("listModifiedFiles", LiteralValue::List(vec![])),
@@ -417,7 +417,7 @@ fn fnCheckA05UnmarkedStatesDoNotSpeak() -> Result<(), String> {
         ("sQualitative", LiteralValue::String("untested")),
         ("sUnitTest", LiteralValue::String("untested")),
     ]);
-    fnAssertAxes(&recordActual, &literalExpected, "A05-unmarked-states-do-not-speak");
+    fnAssertAxes(&recordActual, &recordExpected, "A05-unmarked-states-do-not-speak");
     Ok(())
 }
 
@@ -440,7 +440,7 @@ fn fnCheckA06MarkerAggregateExcludesUnmarkedAvailableAxis() -> Result<(), String
     ]))?;
     let resultActual = fdictComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
     let recordActual = resultActual.map_err(|_| "A06-marker-aggregate-excludes-unmarked-available-axis: unexpected error category".to_string())?;
-    let literalExpected = LiteralValue::Object(vec![
+    let recordExpected = LiteralValue::Object(vec![
         ("sUser", LiteralValue::String("")),
         ("sLastTestRun", LiteralValue::String("2030-02-03T04:05:06Z")),
         ("listModifiedFiles", LiteralValue::List(vec![])),
@@ -449,7 +449,7 @@ fn fnCheckA06MarkerAggregateExcludesUnmarkedAvailableAxis() -> Result<(), String
         ("sQuantitative", LiteralValue::String("untested")),
         ("sUnitTest", LiteralValue::String("passed-from-marker")),
     ]);
-    fnAssertAxes(&recordActual, &literalExpected, "A06-marker-aggregate-excludes-unmarked-available-axis");
+    fnAssertAxes(&recordActual, &recordExpected, "A06-marker-aggregate-excludes-unmarked-available-axis");
     Ok(())
 }
 
@@ -475,7 +475,7 @@ fn fnCheckA07MarkerFailureOutranksPass() -> Result<(), String> {
     ]))?;
     let resultActual = fdictComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
     let recordActual = resultActual.map_err(|_| "A07-marker-failure-outranks-pass: unexpected error category".to_string())?;
-    let literalExpected = LiteralValue::Object(vec![
+    let recordExpected = LiteralValue::Object(vec![
         ("sUser", LiteralValue::String("")),
         ("sLastTestRun", LiteralValue::String("")),
         ("listModifiedFiles", LiteralValue::List(vec![])),
@@ -483,7 +483,7 @@ fn fnCheckA07MarkerFailureOutranksPass() -> Result<(), String> {
         ("sQualitative", LiteralValue::String("passed-from-marker")),
         ("sUnitTest", LiteralValue::String("failed")),
     ]);
-    fnAssertAxes(&recordActual, &literalExpected, "A07-marker-failure-outranks-pass");
+    fnAssertAxes(&recordActual, &recordExpected, "A07-marker-failure-outranks-pass");
     Ok(())
 }
 
@@ -505,14 +505,14 @@ fn fnCheckA08MarkedUnknownWithChangedReason() -> Result<(), String> {
     ]))?;
     let resultActual = fdictComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
     let recordActual = resultActual.map_err(|_| "A08-marked-unknown-with-changed-reason: unexpected error category".to_string())?;
-    let literalExpected = LiteralValue::Object(vec![
+    let recordExpected = LiteralValue::Object(vec![
         ("sUser", LiteralValue::String("")),
         ("sLastTestRun", LiteralValue::String("2030-03-04T05:06:07Z")),
         ("listModifiedFiles", LiteralValue::List(vec![])),
         ("sIntegrity", LiteralValue::String("outputs-changed")),
         ("sUnitTest", LiteralValue::String("outputs-changed")),
     ]);
-    fnAssertAxes(&recordActual, &literalExpected, "A08-marked-unknown-with-changed-reason");
+    fnAssertAxes(&recordActual, &recordExpected, "A08-marked-unknown-with-changed-reason");
     Ok(())
 }
 
@@ -542,7 +542,7 @@ fn fnCheckA09UniformMarkedMissingReason() -> Result<(), String> {
     ]))?;
     let resultActual = fdictComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
     let recordActual = resultActual.map_err(|_| "A09-uniform-marked-missing-reason: unexpected error category".to_string())?;
-    let literalExpected = LiteralValue::Object(vec![
+    let recordExpected = LiteralValue::Object(vec![
         ("sUser", LiteralValue::String("")),
         ("sLastTestRun", LiteralValue::String("")),
         ("listModifiedFiles", LiteralValue::List(vec![])),
@@ -550,7 +550,7 @@ fn fnCheckA09UniformMarkedMissingReason() -> Result<(), String> {
         ("sQuantitative", LiteralValue::String("outputs-missing")),
         ("sUnitTest", LiteralValue::String("outputs-missing")),
     ]);
-    fnAssertAxes(&recordActual, &literalExpected, "A09-uniform-marked-missing-reason");
+    fnAssertAxes(&recordActual, &recordExpected, "A09-uniform-marked-missing-reason");
     Ok(())
 }
 
@@ -577,7 +577,7 @@ fn fnCheckA10MixedMarkerStatesAreUntested() -> Result<(), String> {
     ]))?;
     let resultActual = fdictComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
     let recordActual = resultActual.map_err(|_| "A10-mixed-marker-states-are-untested: unexpected error category".to_string())?;
-    let literalExpected = LiteralValue::Object(vec![
+    let recordExpected = LiteralValue::Object(vec![
         ("sUser", LiteralValue::String("")),
         ("sLastTestRun", LiteralValue::String("")),
         ("listModifiedFiles", LiteralValue::List(vec![])),
@@ -585,7 +585,7 @@ fn fnCheckA10MixedMarkerStatesAreUntested() -> Result<(), String> {
         ("sQualitative", LiteralValue::String("outputs-changed")),
         ("sUnitTest", LiteralValue::String("untested")),
     ]);
-    fnAssertAxes(&recordActual, &literalExpected, "A10-mixed-marker-states-are-untested");
+    fnAssertAxes(&recordActual, &recordExpected, "A10-mixed-marker-states-are-untested");
     Ok(())
 }
 
@@ -607,14 +607,14 @@ fn fnCheckA11StaleUnknownNotGreen() -> Result<(), String> {
     ]))?;
     let resultActual = fdictComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
     let recordActual = resultActual.map_err(|_| "A11-stale-unknown-not-green: unexpected error category".to_string())?;
-    let literalExpected = LiteralValue::Object(vec![
+    let recordExpected = LiteralValue::Object(vec![
         ("sUser", LiteralValue::String("")),
         ("sLastTestRun", LiteralValue::String("")),
         ("listModifiedFiles", LiteralValue::List(vec![])),
         ("sIntegrity", LiteralValue::String("untested")),
         ("sUnitTest", LiteralValue::String("untested")),
     ]);
-    fnAssertAxes(&recordActual, &literalExpected, "A11-stale-unknown-not-green");
+    fnAssertAxes(&recordActual, &recordExpected, "A11-stale-unknown-not-green");
     Ok(())
 }
 
@@ -641,7 +641,7 @@ fn fnCheckA12SuppliedPassIsNotRederivedFromRawRun() -> Result<(), String> {
     ]))?;
     let resultActual = fdictComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
     let recordActual = resultActual.map_err(|_| "A12-supplied-pass-is-not-rederived-from-raw-run: unexpected error category".to_string())?;
-    let literalExpected = LiteralValue::Object(vec![
+    let recordExpected = LiteralValue::Object(vec![
         ("sUser", LiteralValue::String("")),
         ("sLastTestRun", LiteralValue::String("")),
         ("listModifiedFiles", LiteralValue::List(vec![
@@ -650,7 +650,7 @@ fn fnCheckA12SuppliedPassIsNotRederivedFromRawRun() -> Result<(), String> {
         ("sIntegrity", LiteralValue::String("passed-from-marker")),
         ("sUnitTest", LiteralValue::String("passed-from-marker")),
     ]);
-    fnAssertAxes(&recordActual, &literalExpected, "A12-supplied-pass-is-not-rederived-from-raw-run");
+    fnAssertAxes(&recordActual, &recordExpected, "A12-supplied-pass-is-not-rederived-from-raw-run");
     Ok(())
 }
 
@@ -672,14 +672,14 @@ fn fnCheckA13SuppliedFailureWinsReason() -> Result<(), String> {
     ]))?;
     let resultActual = fdictComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
     let recordActual = resultActual.map_err(|_| "A13-supplied-failure-wins-reason: unexpected error category".to_string())?;
-    let literalExpected = LiteralValue::Object(vec![
+    let recordExpected = LiteralValue::Object(vec![
         ("sUser", LiteralValue::String("")),
         ("sLastTestRun", LiteralValue::String("")),
         ("listModifiedFiles", LiteralValue::List(vec![])),
         ("sIntegrity", LiteralValue::String("failed")),
         ("sUnitTest", LiteralValue::String("failed")),
     ]);
-    fnAssertAxes(&recordActual, &literalExpected, "A13-supplied-failure-wins-reason");
+    fnAssertAxes(&recordActual, &recordExpected, "A13-supplied-failure-wins-reason");
     Ok(())
 }
 
@@ -700,14 +700,14 @@ fn fnCheckA14UnnecessaryMarkerStateIsNotLiveGreen() -> Result<(), String> {
     ]))?;
     let resultActual = fdictComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
     let recordActual = resultActual.map_err(|_| "A14-unnecessary-marker-state-is-not-live-green: unexpected error category".to_string())?;
-    let literalExpected = LiteralValue::Object(vec![
+    let recordExpected = LiteralValue::Object(vec![
         ("sUser", LiteralValue::String("")),
         ("sLastTestRun", LiteralValue::String("")),
         ("listModifiedFiles", LiteralValue::List(vec![])),
         ("sIntegrity", LiteralValue::String("untested")),
         ("sUnitTest", LiteralValue::String("untested")),
     ]);
-    fnAssertAxes(&recordActual, &literalExpected, "A14-unnecessary-marker-state-is-not-live-green");
+    fnAssertAxes(&recordActual, &recordExpected, "A14-unnecessary-marker-state-is-not-live-green");
     Ok(())
 }
 
@@ -726,14 +726,14 @@ fn fnCheckA15ExtraCategoryKeepsDerivedKey() -> Result<(), String> {
     ]))?;
     let resultActual = fdictComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
     let recordActual = resultActual.map_err(|_| "A15-extra-category-keeps-derived-key: unexpected error category".to_string())?;
-    let literalExpected = LiteralValue::Object(vec![
+    let recordExpected = LiteralValue::Object(vec![
         ("sUser", LiteralValue::String("")),
         ("sLastTestRun", LiteralValue::String("")),
         ("listModifiedFiles", LiteralValue::List(vec![])),
         ("sAdditional", LiteralValue::String("passed-from-marker")),
         ("sUnitTest", LiteralValue::String("passed-from-marker")),
     ]);
-    fnAssertAxes(&recordActual, &literalExpected, "A15-extra-category-keeps-derived-key");
+    fnAssertAxes(&recordActual, &recordExpected, "A15-extra-category-keeps-derived-key");
     Ok(())
 }
 
@@ -752,14 +752,14 @@ fn fnCheckA16EmptyCategoryNameProducesSKey() -> Result<(), String> {
     ]))?;
     let resultActual = fdictComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
     let recordActual = resultActual.map_err(|_| "A16-empty-category-name-produces-s-key: unexpected error category".to_string())?;
-    let literalExpected = LiteralValue::Object(vec![
+    let recordExpected = LiteralValue::Object(vec![
         ("sUser", LiteralValue::String("")),
         ("sLastTestRun", LiteralValue::String("")),
         ("listModifiedFiles", LiteralValue::List(vec![])),
         ("s", LiteralValue::String("failed")),
         ("sUnitTest", LiteralValue::String("failed")),
     ]);
-    fnAssertAxes(&recordActual, &literalExpected, "A16-empty-category-name-produces-s-key");
+    fnAssertAxes(&recordActual, &recordExpected, "A16-empty-category-name-produces-s-key");
     Ok(())
 }
 
@@ -783,7 +783,7 @@ fn fnCheckA17ModifiedListSortedExcludesMissingAndExtra() -> Result<(), String> {
     let jsonDictCategoryStates = fjsonBuildInput(&LiteralValue::Object(vec![]))?;
     let resultActual = fdictComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
     let recordActual = resultActual.map_err(|_| "A17-modified-list-sorted-excludes-missing-and-extra: unexpected error category".to_string())?;
-    let literalExpected = LiteralValue::Object(vec![
+    let recordExpected = LiteralValue::Object(vec![
         ("sUser", LiteralValue::String("")),
         ("sLastTestRun", LiteralValue::String("")),
         ("listModifiedFiles", LiteralValue::List(vec![
@@ -793,7 +793,7 @@ fn fnCheckA17ModifiedListSortedExcludesMissingAndExtra() -> Result<(), String> {
         ("sIntegrity", LiteralValue::String("untested")),
         ("sUnitTest", LiteralValue::String("untested")),
     ]);
-    fnAssertAxes(&recordActual, &literalExpected, "A17-modified-list-sorted-excludes-missing-and-extra");
+    fnAssertAxes(&recordActual, &recordExpected, "A17-modified-list-sorted-excludes-missing-and-extra");
     Ok(())
 }
 
@@ -814,14 +814,14 @@ fn fnCheckA18TruthyNonbooleanMarkerFlag() -> Result<(), String> {
     ]))?;
     let resultActual = fdictComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
     let recordActual = resultActual.map_err(|_| "A18-truthy-nonboolean-marker-flag: unexpected error category".to_string())?;
-    let literalExpected = LiteralValue::Object(vec![
+    let recordExpected = LiteralValue::Object(vec![
         ("sUser", LiteralValue::String("")),
         ("sLastTestRun", LiteralValue::String("")),
         ("listModifiedFiles", LiteralValue::List(vec![])),
         ("sIntegrity", LiteralValue::String("passed-from-marker")),
         ("sUnitTest", LiteralValue::String("passed-from-marker")),
     ]);
-    fnAssertAxes(&recordActual, &literalExpected, "A18-truthy-nonboolean-marker-flag");
+    fnAssertAxes(&recordActual, &recordExpected, "A18-truthy-nonboolean-marker-flag");
     Ok(())
 }
 
@@ -844,14 +844,14 @@ fn fnCheckA19CaseCollidingCategoryOrder() -> Result<(), String> {
     ]))?;
     let resultActual = fdictComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
     let recordActual = resultActual.map_err(|_| "A19-case-colliding-category-order: unexpected error category".to_string())?;
-    let literalExpected = LiteralValue::Object(vec![
+    let recordExpected = LiteralValue::Object(vec![
         ("sUser", LiteralValue::String("")),
         ("sLastTestRun", LiteralValue::String("")),
         ("listModifiedFiles", LiteralValue::List(vec![])),
         ("sIntegrity", LiteralValue::String("passed-from-marker")),
         ("sUnitTest", LiteralValue::String("passed-from-marker")),
     ]);
-    fnAssertAxes(&recordActual, &literalExpected, "A19-case-colliding-category-order");
+    fnAssertAxes(&recordActual, &recordExpected, "A19-case-colliding-category-order");
     Ok(())
 }
 
@@ -870,13 +870,13 @@ fn fnCheckA20ReservedCategoryKeyCollision() -> Result<(), String> {
     ]))?;
     let resultActual = fdictComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
     let recordActual = resultActual.map_err(|_| "A20-reserved-category-key-collision: unexpected error category".to_string())?;
-    let literalExpected = LiteralValue::Object(vec![
+    let recordExpected = LiteralValue::Object(vec![
         ("sUser", LiteralValue::String("passed-from-marker")),
         ("sLastTestRun", LiteralValue::String("")),
         ("listModifiedFiles", LiteralValue::List(vec![])),
         ("sUnitTest", LiteralValue::String("passed-from-marker")),
     ]);
-    fnAssertAxes(&recordActual, &literalExpected, "A20-reserved-category-key-collision");
+    fnAssertAxes(&recordActual, &recordExpected, "A20-reserved-category-key-collision");
     Ok(())
 }
 
@@ -904,14 +904,14 @@ fn fnCheckA21QuiescencePersonalLayerIgnored() -> Result<(), String> {
     ]))?;
     let resultActual = fdictComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
     let recordActual = resultActual.map_err(|_| "A21-quiescence-personal-layer-ignored: unexpected error category".to_string())?;
-    let literalExpected = LiteralValue::Object(vec![
+    let recordExpected = LiteralValue::Object(vec![
         ("sUser", LiteralValue::String("")),
         ("sLastTestRun", LiteralValue::String("2030-04-05T06:07:08Z")),
         ("listModifiedFiles", LiteralValue::List(vec![])),
         ("sIntegrity", LiteralValue::String("passed-from-marker")),
         ("sUnitTest", LiteralValue::String("passed-from-marker")),
     ]);
-    fnAssertAxes(&recordActual, &literalExpected, "A21-quiescence-personal-layer-ignored");
+    fnAssertAxes(&recordActual, &recordExpected, "A21-quiescence-personal-layer-ignored");
     Ok(())
 }
 
@@ -960,14 +960,14 @@ fn fnCheckA24UnicodeFirstCharacterExpands() -> Result<(), String> {
     ]))?;
     let resultActual = fdictComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
     let recordActual = resultActual.map_err(|_| "A24-unicode-first-character-expands: unexpected error category".to_string())?;
-    let literalExpected = LiteralValue::Object(vec![
+    let recordExpected = LiteralValue::Object(vec![
         ("sUser", LiteralValue::String("")),
         ("sLastTestRun", LiteralValue::String("")),
         ("listModifiedFiles", LiteralValue::List(vec![])),
         ("sSSignal", LiteralValue::String("passed-from-marker")),
         ("sUnitTest", LiteralValue::String("passed-from-marker")),
     ]);
-    fnAssertAxes(&recordActual, &literalExpected, "A24-unicode-first-character-expands");
+    fnAssertAxes(&recordActual, &recordExpected, "A24-unicode-first-character-expands");
     Ok(())
 }
 
@@ -1342,7 +1342,7 @@ fn fnCheckA25UnicodeFifteenOneCollisionPreservesFailure() -> Result<(), String> 
         &jsonListAvailableCategories, &jsonDictCategoryStates,
     );
     let recordActual = resultActual.map_err(|_| "A25: unexpected error category".to_string())?;
-    let literalExpected = LiteralValue::Object(vec![
+    let recordExpected = LiteralValue::Object(vec![
         ("sUser", LiteralValue::String("")),
         ("sLastTestRun", LiteralValue::String("")),
         ("listModifiedFiles", LiteralValue::List(vec![])),
@@ -1350,7 +1350,7 @@ fn fnCheckA25UnicodeFifteenOneCollisionPreservesFailure() -> Result<(), String> 
         ("s\u{10d50}", LiteralValue::String("passed-from-marker")),
         ("sUnitTest", LiteralValue::String("failed")),
     ]);
-    fnAssertAxes(&recordActual, &literalExpected, "A25-unicode-fifteen-one-collision-preserves-failure");
+    fnAssertAxes(&recordActual, &recordExpected, "A25-unicode-fifteen-one-collision-preserves-failure");
     Ok(())
 }
 

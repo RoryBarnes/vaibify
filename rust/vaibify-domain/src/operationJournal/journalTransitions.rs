@@ -120,7 +120,7 @@ impl JournalV1 {
     }
 
     pub fn fidentityPrepareOperation(&mut self, sOperationId: PythonString,
-        kindOperation: KnownOperationKind, sTarget: PythonString, sPreparedIso: PythonString,
+        recordOperationKind: KnownOperationKind, sTarget: PythonString, sPreparedIso: PythonString,
     ) -> Result<OperationIdentity, JournalMutationRefusal> {
         if sOperationId.fiReadLength() == 0 || sOperationId.fiReadLength() > I_MAXIMUM_STRING_LENGTH { return Err(JournalMutationRefusal::InvalidOperationId); }
         if sTarget.fiReadLength() == 0 || sTarget.fiReadLength() > I_MAXIMUM_STRING_LENGTH { return Err(JournalMutationRefusal::InvalidTarget); }
@@ -130,7 +130,7 @@ impl JournalV1 {
         if self.foptionalrecordFind(&identityOperation).is_some() { return Err(JournalMutationRefusal::OperationAlreadyExists); }
         self.listOperations.push(JournalRecord {
             identityOperation: identityOperation.clone(), recordState: RecordState::Prepared,
-            sKind: PythonString::fsCreateFromUnicode(kindOperation.fsReadName()), sTarget, sPreparedIso,
+            sKind: PythonString::fsCreateFromUnicode(recordOperationKind.fsReadName()), sTarget, sPreparedIso,
             optionalsInFlightIso: None, optionalsNote: None,
             identityHolder: JournalHolderIdentity { optionaliHolderPid: None, optionaliHolderProcessGroup: None,
                 optionaliOwnerGeneration: None, optionalsDockerExecId: None, optionalsDockerContainerId: None,

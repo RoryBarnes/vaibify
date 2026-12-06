@@ -128,10 +128,10 @@ jobs:
       - name: Finite safety baseline and four named counterexamples
         timeout-minutes: 15
         run: python tools/checkCoordinatorModel.py
-      - name: Exact coordinator and writer tests
+      - name: Exact coordinator and affected journal tests
         if: always()
         timeout-minutes: 20
-        run: python -m pytest tests/testCampaignCoordinator.py -q --junitxml="$RUNNER_TEMP/vaibify-coordinator-proof/coordinator-tests.xml"
+        run: python -m pytest tests/testCampaignCoordinator.py tests/testCoverageCoreServerLifespan.py tests/testCoverageCoreStartReservation.py tests/testHostControlChannel.py tests/testJournalRustBridge.py tests/testRustStyleInvariants.py tests/testJournalTransitionProofDriver.py -q --junitxml="$RUNNER_TEMP/vaibify-coordinator-proof/coordinator-tests.xml"
       - name: Reconfirm coordinator standing mutations
         if: always()
         timeout-minutes: 45

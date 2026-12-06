@@ -58,10 +58,10 @@ impl TruthInteger {
         &self.sCanonicalDecimal
     }
 
-    fn fbEqualsFloat(&self, fNumber: f64) -> bool {
-        if fNumber == 0.0 { return self.sCanonicalDecimal == "0"; }
-        if !fNumber.is_finite() { return false; }
-        let iBits = fNumber.to_bits();
+    fn fbEqualsFloat(&self, dNumber: f64) -> bool {
+        if dNumber == 0.0 { return self.sCanonicalDecimal == "0"; }
+        if !dNumber.is_finite() { return false; }
+        let iBits = dNumber.to_bits();
         let iEncodedExponent = ((iBits >> 52) & 0x7ff) as i32;
         let mut iMagnitude = iBits & ((1_u64 << 52) - 1);
         let mut iPowerOfTwo = -1074;
@@ -113,7 +113,7 @@ impl TruthValue {
             Self::Null => false,
             Self::Boolean(bValue) => *bValue,
             Self::Integer(iValue) => iValue.sCanonicalDecimal != "0",
-            Self::Float(fValue) => *fValue != 0.0,
+            Self::Float(dValue) => *dValue != 0.0,
             Self::String(sValue) => !sValue.flistBorrowCodepoints().is_empty(),
             Self::List(listValues) => !listValues.is_empty(),
             Self::Object(dictValues) => !dictValues.listEntries.is_empty(),
@@ -131,7 +131,7 @@ impl PartialEq for TruthValue {
             (Self::Null, Self::Null) => true,
             (Self::Boolean(bLeft), Self::Boolean(bRight)) => bLeft == bRight,
             (Self::Integer(iLeft), Self::Integer(iRight)) => iLeft == iRight,
-            (Self::Float(fLeft), Self::Float(fRight)) => fLeft == fRight,
+            (Self::Float(dLeft), Self::Float(dRight)) => dLeft == dRight,
             (Self::String(sLeft), Self::String(sRight)) => sLeft == sRight,
             (Self::List(listLeft), Self::List(listRight)) => listLeft == listRight,
             (Self::Object(dictLeft), Self::Object(dictRight)) => dictLeft == dictRight,
@@ -139,12 +139,12 @@ impl PartialEq for TruthValue {
             | (Self::Integer(iValue), Self::Boolean(bValue)) => {
                 iValue.sCanonicalDecimal == if *bValue { "1" } else { "0" }
             }
-            (Self::Boolean(bValue), Self::Float(fValue))
-            | (Self::Float(fValue), Self::Boolean(bValue)) => {
-                *fValue == if *bValue { 1.0 } else { 0.0 }
+            (Self::Boolean(bValue), Self::Float(dValue))
+            | (Self::Float(dValue), Self::Boolean(bValue)) => {
+                *dValue == if *bValue { 1.0 } else { 0.0 }
             }
-            (Self::Integer(iValue), Self::Float(fValue))
-            | (Self::Float(fValue), Self::Integer(iValue)) => iValue.fbEqualsFloat(*fValue),
+            (Self::Integer(iValue), Self::Float(dValue))
+            | (Self::Float(dValue), Self::Integer(iValue)) => iValue.fbEqualsFloat(*dValue),
             _ => false,
         }
     }
@@ -446,10 +446,10 @@ pub fn fsResolveUnitTestFromExitCode(jsonExitCode: &TruthValue) -> Result<TruthS
     let bZero = match jsonExitCode {
         TruthValue::Integer(iExitCode) => iExitCode.sCanonicalDecimal == "0",
         TruthValue::Boolean(bExitCode) => !*bExitCode,
-        TruthValue::Float(fExitCode) => {
-            if fExitCode.is_nan() { return Err(TruthDerivationError::ValueError); }
-            if fExitCode.is_infinite() { return Err(TruthDerivationError::OverflowError); }
-            *fExitCode > -1.0 && *fExitCode < 1.0
+        TruthValue::Float(dExitCode) => {
+            if dExitCode.is_nan() { return Err(TruthDerivationError::ValueError); }
+            if dExitCode.is_infinite() { return Err(TruthDerivationError::OverflowError); }
+            *dExitCode > -1.0 && *dExitCode < 1.0
         }
         TruthValue::String(sExitCode) => fbParseIntegerStringIsZero(sExitCode)?,
         _ => return Err(TruthDerivationError::TypeError),

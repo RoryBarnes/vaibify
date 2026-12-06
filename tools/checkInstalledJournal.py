@@ -1314,9 +1314,15 @@ def _fnCheckHungHelperHttp(pathRoot, pathFixtures):
     assert len(listChildren) == 3 and all(dictChild["bReaped"] and dictChild["bAllPipeHandlesClosed"] for dictChild in listChildren)
     assert pathSelected.read_bytes() == baJournalBefore
     assert not operationJournal._LOCK_JOURNAL_WRITE.locked()
+    _fnEmit({"sRecord": "journal-installed-hung-http-settled", "sState": "PASS",
+        "iQuarantineStatus": iSlowCode, "iQueuedCancelStatus": iCancelCode,
+        "iUnrelatedUserElapsedNs": iElapsed, "listChildren": listChildren,
+        "bChildPipesClosed": True, "bJournalBytesUnchanged": True,
+        "bGlobalMutexReleased": True,
+        "sScope": "HTTP_AND_THREE_HELPERS_SETTLED_BEFORE_FLOCK_ONLY_PROBE"})
     containerLock.fnReleaseContainerLock(fileOwner)
     assert fileOwner.closed
-    fileCheck = containerLock.ffileAcquireContainerLock("slow-owned-project", 0)
+    fileCheck = containerLock.ffileAcquireReconciliationLock("slow-owned-project", 0)
     assert fileCheck is not None
     containerLock.fnReleaseContainerLock(fileCheck)
     assert fileCheck.closed
@@ -1326,6 +1332,7 @@ def _fnCheckHungHelperHttp(pathRoot, pathFixtures):
         "listChildren": listChildren, "bChildPipesClosed": True,
         "bJournalBytesUnchanged": True, "bGlobalMutexReleased": True,
         "bResolveEnteredWhileWriterHeld": True, "bOwnerFlockReleasedAndReacquired": True,
+        "sOwnerFlockProbe": "EXISTING_RECONCILIATION_FLOCK_ONLY_NO_SETTLED_JOURNAL_ADMISSION",
         "iHttpClientTimeoutSeconds": 220,
         "sExternalScope": "DECLARED_CONTAINER_METADATA_ONLY_NO_DOCKER_START_OR_SIGNAL",
         "sScope": "ACTUAL_COMPILED_INSTALLED_HUNG_CONTROL_REAL_LOOPBACK_HTTP"})

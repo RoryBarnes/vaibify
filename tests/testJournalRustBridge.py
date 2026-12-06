@@ -123,9 +123,14 @@ def testPublicDecisionMatchesIndependentLiteralBytes(dictCase, pathJournalRoot):
                 "OperationJournalRecordError": operationJournal.OperationJournalRecordError,
                 "OperationJournalBackendInputError": journalRustBridge.OperationJournalBackendInputError,
             }
+            sExpectedMessage = dictExpected["sMessage"]
+            if dictCase["sId"] == "unhashable-target-before-note-type":
+                with pytest.raises(TypeError) as errorPython:
+                    {}.get(dictCase["jsonOperationId"])
+                sExpectedMessage = str(errorPython.value)
             with pytest.raises(dictErrors[dictExpected["sError"]]) as errorCaught:
                 _fnInvokeDecision(dictCase, jsonNote)
-            assert str(errorCaught.value) == dictExpected["sMessage"]
+            assert str(errorCaught.value) == sExpectedMessage
             assert pathJournal.read_bytes() == baBefore
         else:
             assert _fnInvokeDecision(dictCase, jsonNote) is None
