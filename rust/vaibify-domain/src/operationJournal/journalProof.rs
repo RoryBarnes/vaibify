@@ -4,22 +4,20 @@ use super::*;
 fn frecordBuildProofRecord(recordState: RecordState, bSibling: bool) -> JournalRecord {
     JournalRecord {
         identityOperation: OperationIdentity {
-            sOperationId: PythonString::fsCreateFromUnicode(if bSibling { "b" } else { "a" }),
+            sOperationId: if bSibling { PythonString { listCodepoints: alloc::vec![98] } } else { PythonString { listCodepoints: alloc::vec![97] } },
         },
         recordState,
-        sKind: PythonString::fsCreateFromUnicode("helper"),
-        sTarget: PythonString::fsCreateFromUnicode(if bSibling { "tb" } else { "ta" }),
-        sPreparedIso: PythonString::fsCreateFromUnicode("p"),
-        optionalsInFlightIso: Some(PythonString::fsCreateFromUnicode("f")),
+        sKind: PythonString { listCodepoints: alloc::vec![104, 101, 108, 112, 101, 114] },
+        sTarget: if bSibling { PythonString { listCodepoints: alloc::vec![116, 98] } } else { PythonString { listCodepoints: alloc::vec![116, 97] } },
+        sPreparedIso: PythonString { listCodepoints: alloc::vec![112] },
+        optionalsInFlightIso: Some(PythonString { listCodepoints: alloc::vec![102] }),
         identityHolder: JournalHolderIdentity {
             optionaliHolderPid: Some(JournalInteger::fiCreateFromDecimal(
                 if bSibling { "2" } else { "1" },
             ).unwrap()),
             optionaliHolderProcessGroup: None,
             optionaliOwnerGeneration: None,
-            optionalsDockerExecId: Some(PythonString::fsCreateFromUnicode(
-                if bSibling { "xb" } else { "xa" },
-            )),
+            optionalsDockerExecId: Some(if bSibling { PythonString { listCodepoints: alloc::vec![120, 98] } } else { PythonString { listCodepoints: alloc::vec![120, 97] } }),
             optionalsDockerContainerId: None,
             optionalsReservationLabel: None,
             optionalsExpectedSha256: None,
@@ -27,13 +25,13 @@ fn frecordBuildProofRecord(recordState: RecordState, bSibling: bool) -> JournalR
         },
         optionalsNote: None,
         listFieldNames: alloc::vec![
-            PythonString::fsCreateFromUnicode("sState"),
-            PythonString::fsCreateFromUnicode("sKind"),
-            PythonString::fsCreateFromUnicode("sTarget"),
-            PythonString::fsCreateFromUnicode("sPreparedIso"),
-            PythonString::fsCreateFromUnicode("sInFlightIso"),
-            PythonString::fsCreateFromUnicode("sDockerExecId"),
-            PythonString::fsCreateFromUnicode("iHolderPid"),
+            PythonString { listCodepoints: alloc::vec![115, 83, 116, 97, 116, 101] },
+            PythonString { listCodepoints: alloc::vec![115, 75, 105, 110, 100] },
+            PythonString { listCodepoints: alloc::vec![115, 84, 97, 114, 103, 101, 116] },
+            PythonString { listCodepoints: alloc::vec![115, 80, 114, 101, 112, 97, 114, 101, 100, 73, 115, 111] },
+            PythonString { listCodepoints: alloc::vec![115, 73, 110, 70, 108, 105, 103, 104, 116, 73, 115, 111] },
+            PythonString { listCodepoints: alloc::vec![115, 68, 111, 99, 107, 101, 114, 69, 120, 101, 99, 73, 100] },
+            PythonString { listCodepoints: alloc::vec![105, 72, 111, 108, 100, 101, 114, 80, 105, 100] },
         ],
     }
 }
@@ -127,7 +125,7 @@ fn fiProveCancelCase<const I_STATE: u8, const I_SIBLING_STATE: u8, const B_INCLU
     let recordSiblingState = frecordChooseProofState(I_SIBLING_STATE);
     let journalOriginal = fjournalBuildProofJournal(recordState, recordSiblingState, B_INCLUDE_SIBLING);
     fnRequireWholeProofJournal(&journalOriginal, recordState, recordSiblingState, B_INCLUDE_SIBLING);
-    let sOperationId = PythonString::fsCreateFromUnicode("a");
+    let sOperationId = PythonString { listCodepoints: alloc::vec![97] };
     let resultDecision = journalOriginal.frecordApplyPureTransition(
         &sOperationId, PureJournalTransition::RequestCancel,
     );

@@ -286,6 +286,7 @@ def fnCheckWorkflowTemplateRuns(pathScratch):
             f"'vaibify init --template workflow' exited "
             f"{resultProcess.returncode}: {resultProcess.stderr}"
         )
+    fnCheckNoBytecodeLeaksIntoNewProjects(pathProject)
     pathProjectFile = fpathRequireDiscoverableProjectFile(pathProject)
     dictWorkflow = json.loads(pathProjectFile.read_text())
     fnRunEveryStep(pathProject, dictWorkflow)
@@ -358,7 +359,7 @@ def fnRunStepCommand(sCommand, dictTokens, pathStep):
         )
 
 
-def fnCheckNoBytecodeLeaksIntoNewProjects(pathScratch):
+def fnCheckNoBytecodeLeaksIntoNewProjects(pathProject):
     """A scaffolded project must not inherit site-packages bytecode.
 
     pip byte-compiles the shipped template scripts at install time, so
@@ -367,8 +368,8 @@ def fnCheckNoBytecodeLeaksIntoNewProjects(pathScratch):
     paths.
     """
     listStray = sorted(
-        str(p.relative_to(pathScratch))
-        for p in pathScratch.rglob("__pycache__")
+        str(p.relative_to(pathProject))
+        for p in pathProject.rglob("__pycache__")
     )
     if listStray:
         fnFailWith(
@@ -437,7 +438,7 @@ def main():
             checkInstalledJournal.fnCheckInstalledBoundaryControls(pathScratch,
                 namespaceArguments.journal_wheel.resolve(), namespaceArguments.journal_source_root.resolve())
         fnCheckInitScaffoldsAProject(pathScratch)
-        fnCheckNoBytecodeLeaksIntoNewProjects(pathScratch)
+        fnCheckNoBytecodeLeaksIntoNewProjects(pathScratch / "installCheckProject")
         fnCheckWorkflowTemplateRuns(pathScratch)
         fnCheckPreparedContextIsComplete(pathScratch)
     print(

@@ -5,7 +5,7 @@
 extern crate vaibify_domain;
 
 use vaibify_domain::truthDerivation::{
-    fdictComputeTestAxes, fsAggregateUnitTestFromAxes, fsResolveCategoryAxisFromState,
+    frecordComputeTestAxes, fsAggregateUnitTestFromAxes, fsResolveCategoryAxisFromState,
     fsResolveUnitTestFromExitCode, fsRunVerdictFromHashes, TestAxes,
     TruthDerivationError, TruthInteger, TruthObject, TruthString, TruthValue,
     T_TEST_CATEGORY_AXIS_KEYS,
@@ -304,7 +304,7 @@ fn fnCheckA01NullLatestIgnoresOtherEvidence() -> Result<(), String> {
             ("sState", LiteralValue::String("passed")),
         ])),
     ]))?;
-    let resultActual = fdictComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
+    let resultActual = frecordComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
     let recordActual = resultActual.map_err(|_| "A01-null-latest-ignores-other-evidence: unexpected error category".to_string())?;
     let recordExpected = LiteralValue::Object(vec![
         ("sUser", LiteralValue::String("")),
@@ -325,7 +325,7 @@ fn fnCheckA02EmptyLatestFixedShape() -> Result<(), String> {
     let jsonDictOnDiskHashes = fjsonBuildInput(&LiteralValue::Object(vec![]))?;
     let jsonListAvailableCategories = fjsonBuildInput(&LiteralValue::Null)?;
     let jsonDictCategoryStates = fjsonBuildInput(&LiteralValue::Null)?;
-    let resultActual = fdictComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
+    let resultActual = frecordComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
     let recordActual = resultActual.map_err(|_| "A02-empty-latest-fixed-shape: unexpected error category".to_string())?;
     let recordExpected = LiteralValue::Object(vec![
         ("sUser", LiteralValue::String("")),
@@ -348,7 +348,7 @@ fn fnCheckA03NonemptyLatestNoCategories() -> Result<(), String> {
     let jsonDictOnDiskHashes = fjsonBuildInput(&LiteralValue::Object(vec![]))?;
     let jsonListAvailableCategories = fjsonBuildInput(&LiteralValue::Null)?;
     let jsonDictCategoryStates = fjsonBuildInput(&LiteralValue::Null)?;
-    let resultActual = fdictComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
+    let resultActual = frecordComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
     let recordActual = resultActual.map_err(|_| "A03-nonempty-latest-no-categories: unexpected error category".to_string())?;
     let recordExpected = LiteralValue::Object(vec![
         ("sUser", LiteralValue::String("")),
@@ -373,7 +373,7 @@ fn fnCheckA04NullTimestampAndOutputHashes() -> Result<(), String> {
         LiteralValue::String("quantitative"),
     ]))?;
     let jsonDictCategoryStates = fjsonBuildInput(&LiteralValue::Null)?;
-    let resultActual = fdictComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
+    let resultActual = frecordComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
     let recordActual = resultActual.map_err(|_| "A04-null-timestamp-and-output-hashes: unexpected error category".to_string())?;
     let recordExpected = LiteralValue::Object(vec![
         ("sUser", LiteralValue::String("")),
@@ -407,7 +407,7 @@ fn fnCheckA05UnmarkedStatesDoNotSpeak() -> Result<(), String> {
             ("sState", LiteralValue::String("passed")),
         ])),
     ]))?;
-    let resultActual = fdictComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
+    let resultActual = frecordComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
     let recordActual = resultActual.map_err(|_| "A05-unmarked-states-do-not-speak: unexpected error category".to_string())?;
     let recordExpected = LiteralValue::Object(vec![
         ("sUser", LiteralValue::String("")),
@@ -438,7 +438,7 @@ fn fnCheckA06MarkerAggregateExcludesUnmarkedAvailableAxis() -> Result<(), String
             ("sState", LiteralValue::String("passed")),
         ])),
     ]))?;
-    let resultActual = fdictComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
+    let resultActual = frecordComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
     let recordActual = resultActual.map_err(|_| "A06-marker-aggregate-excludes-unmarked-available-axis: unexpected error category".to_string())?;
     let recordExpected = LiteralValue::Object(vec![
         ("sUser", LiteralValue::String("")),
@@ -473,7 +473,7 @@ fn fnCheckA07MarkerFailureOutranksPass() -> Result<(), String> {
             ("sState", LiteralValue::String("passed")),
         ])),
     ]))?;
-    let resultActual = fdictComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
+    let resultActual = frecordComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
     let recordActual = resultActual.map_err(|_| "A07-marker-failure-outranks-pass: unexpected error category".to_string())?;
     let recordExpected = LiteralValue::Object(vec![
         ("sUser", LiteralValue::String("")),
@@ -503,7 +503,7 @@ fn fnCheckA08MarkedUnknownWithChangedReason() -> Result<(), String> {
             ("sNotCurrentBecause", LiteralValue::String("outputs-changed")),
         ])),
     ]))?;
-    let resultActual = fdictComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
+    let resultActual = frecordComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
     let recordActual = resultActual.map_err(|_| "A08-marked-unknown-with-changed-reason: unexpected error category".to_string())?;
     let recordExpected = LiteralValue::Object(vec![
         ("sUser", LiteralValue::String("")),
@@ -540,7 +540,7 @@ fn fnCheckA09UniformMarkedMissingReason() -> Result<(), String> {
             ("sNotCurrentBecause", LiteralValue::String("outputs-missing")),
         ])),
     ]))?;
-    let resultActual = fdictComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
+    let resultActual = frecordComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
     let recordActual = resultActual.map_err(|_| "A09-uniform-marked-missing-reason: unexpected error category".to_string())?;
     let recordExpected = LiteralValue::Object(vec![
         ("sUser", LiteralValue::String("")),
@@ -575,7 +575,7 @@ fn fnCheckA10MixedMarkerStatesAreUntested() -> Result<(), String> {
             ("sNotCurrentBecause", LiteralValue::String("outputs-changed")),
         ])),
     ]))?;
-    let resultActual = fdictComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
+    let resultActual = frecordComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
     let recordActual = resultActual.map_err(|_| "A10-mixed-marker-states-are-untested: unexpected error category".to_string())?;
     let recordExpected = LiteralValue::Object(vec![
         ("sUser", LiteralValue::String("")),
@@ -605,7 +605,7 @@ fn fnCheckA11StaleUnknownNotGreen() -> Result<(), String> {
             ("sNotCurrentBecause", LiteralValue::String("unrecognized-reason")),
         ])),
     ]))?;
-    let resultActual = fdictComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
+    let resultActual = frecordComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
     let recordActual = resultActual.map_err(|_| "A11-stale-unknown-not-green: unexpected error category".to_string())?;
     let recordExpected = LiteralValue::Object(vec![
         ("sUser", LiteralValue::String("")),
@@ -639,7 +639,7 @@ fn fnCheckA12SuppliedPassIsNotRederivedFromRawRun() -> Result<(), String> {
             ("sNotCurrentBecause", LiteralValue::String("outputs-missing")),
         ])),
     ]))?;
-    let resultActual = fdictComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
+    let resultActual = frecordComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
     let recordActual = resultActual.map_err(|_| "A12-supplied-pass-is-not-rederived-from-raw-run: unexpected error category".to_string())?;
     let recordExpected = LiteralValue::Object(vec![
         ("sUser", LiteralValue::String("")),
@@ -670,7 +670,7 @@ fn fnCheckA13SuppliedFailureWinsReason() -> Result<(), String> {
             ("sNotCurrentBecause", LiteralValue::String("outputs-changed")),
         ])),
     ]))?;
-    let resultActual = fdictComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
+    let resultActual = frecordComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
     let recordActual = resultActual.map_err(|_| "A13-supplied-failure-wins-reason: unexpected error category".to_string())?;
     let recordExpected = LiteralValue::Object(vec![
         ("sUser", LiteralValue::String("")),
@@ -698,7 +698,7 @@ fn fnCheckA14UnnecessaryMarkerStateIsNotLiveGreen() -> Result<(), String> {
             ("sState", LiteralValue::String("unnecessary")),
         ])),
     ]))?;
-    let resultActual = fdictComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
+    let resultActual = frecordComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
     let recordActual = resultActual.map_err(|_| "A14-unnecessary-marker-state-is-not-live-green: unexpected error category".to_string())?;
     let recordExpected = LiteralValue::Object(vec![
         ("sUser", LiteralValue::String("")),
@@ -724,7 +724,7 @@ fn fnCheckA15ExtraCategoryKeepsDerivedKey() -> Result<(), String> {
             ("sState", LiteralValue::String("passed")),
         ])),
     ]))?;
-    let resultActual = fdictComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
+    let resultActual = frecordComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
     let recordActual = resultActual.map_err(|_| "A15-extra-category-keeps-derived-key: unexpected error category".to_string())?;
     let recordExpected = LiteralValue::Object(vec![
         ("sUser", LiteralValue::String("")),
@@ -750,7 +750,7 @@ fn fnCheckA16EmptyCategoryNameProducesSKey() -> Result<(), String> {
             ("sState", LiteralValue::String("failed")),
         ])),
     ]))?;
-    let resultActual = fdictComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
+    let resultActual = frecordComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
     let recordActual = resultActual.map_err(|_| "A16-empty-category-name-produces-s-key: unexpected error category".to_string())?;
     let recordExpected = LiteralValue::Object(vec![
         ("sUser", LiteralValue::String("")),
@@ -781,7 +781,7 @@ fn fnCheckA17ModifiedListSortedExcludesMissingAndExtra() -> Result<(), String> {
         LiteralValue::String("integrity"),
     ]))?;
     let jsonDictCategoryStates = fjsonBuildInput(&LiteralValue::Object(vec![]))?;
-    let resultActual = fdictComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
+    let resultActual = frecordComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
     let recordActual = resultActual.map_err(|_| "A17-modified-list-sorted-excludes-missing-and-extra: unexpected error category".to_string())?;
     let recordExpected = LiteralValue::Object(vec![
         ("sUser", LiteralValue::String("")),
@@ -812,7 +812,7 @@ fn fnCheckA18TruthyNonbooleanMarkerFlag() -> Result<(), String> {
             ("sState", LiteralValue::String("passed")),
         ])),
     ]))?;
-    let resultActual = fdictComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
+    let resultActual = frecordComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
     let recordActual = resultActual.map_err(|_| "A18-truthy-nonboolean-marker-flag: unexpected error category".to_string())?;
     let recordExpected = LiteralValue::Object(vec![
         ("sUser", LiteralValue::String("")),
@@ -842,7 +842,7 @@ fn fnCheckA19CaseCollidingCategoryOrder() -> Result<(), String> {
             ("sState", LiteralValue::String("passed")),
         ])),
     ]))?;
-    let resultActual = fdictComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
+    let resultActual = frecordComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
     let recordActual = resultActual.map_err(|_| "A19-case-colliding-category-order: unexpected error category".to_string())?;
     let recordExpected = LiteralValue::Object(vec![
         ("sUser", LiteralValue::String("")),
@@ -868,7 +868,7 @@ fn fnCheckA20ReservedCategoryKeyCollision() -> Result<(), String> {
             ("sState", LiteralValue::String("passed")),
         ])),
     ]))?;
-    let resultActual = fdictComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
+    let resultActual = frecordComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
     let recordActual = resultActual.map_err(|_| "A20-reserved-category-key-collision: unexpected error category".to_string())?;
     let recordExpected = LiteralValue::Object(vec![
         ("sUser", LiteralValue::String("passed-from-marker")),
@@ -902,7 +902,7 @@ fn fnCheckA21QuiescencePersonalLayerIgnored() -> Result<(), String> {
             ("personalLayer", LiteralValue::String("unanswered")),
         ])),
     ]))?;
-    let resultActual = fdictComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
+    let resultActual = frecordComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
     let recordActual = resultActual.map_err(|_| "A21-quiescence-personal-layer-ignored: unexpected error category".to_string())?;
     let recordExpected = LiteralValue::Object(vec![
         ("sUser", LiteralValue::String("")),
@@ -925,7 +925,7 @@ fn fnCheckA22NullObservationsWithRecordedHashesError() -> Result<(), String> {
     let jsonDictOnDiskHashes = fjsonBuildInput(&LiteralValue::Null)?;
     let jsonListAvailableCategories = fjsonBuildInput(&LiteralValue::List(vec![]))?;
     let jsonDictCategoryStates = fjsonBuildInput(&LiteralValue::Object(vec![]))?;
-    let resultActual = fdictComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
+    let resultActual = frecordComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
     assert!(matches!(resultActual, Err(TruthDerivationError::AttributeError)), "A22-null-observations-with-recorded-hashes-error: expected exact AttributeError category");
     Ok(())
 }
@@ -940,7 +940,7 @@ fn fnCheckA23NullCategoryStateError() -> Result<(), String> {
     let jsonDictCategoryStates = fjsonBuildInput(&LiteralValue::Object(vec![
         ("integrity", LiteralValue::Null),
     ]))?;
-    let resultActual = fdictComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
+    let resultActual = frecordComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
     assert!(matches!(resultActual, Err(TruthDerivationError::AttributeError)), "A23-null-category-state-error: expected exact AttributeError category");
     Ok(())
 }
@@ -958,7 +958,7 @@ fn fnCheckA24UnicodeFirstCharacterExpands() -> Result<(), String> {
             ("sState", LiteralValue::String("passed")),
         ])),
     ]))?;
-    let resultActual = fdictComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
+    let resultActual = frecordComputeTestAxes(&jsonDictLatestRun, &jsonDictOnDiskHashes, &jsonListAvailableCategories, &jsonDictCategoryStates);
     let recordActual = resultActual.map_err(|_| "A24-unicode-first-character-expands: unexpected error category".to_string())?;
     let recordExpected = LiteralValue::Object(vec![
         ("sUser", LiteralValue::String("")),
@@ -1337,7 +1337,7 @@ fn fnCheckA25UnicodeFifteenOneCollisionPreservesFailure() -> Result<(), String> 
             ("sState", LiteralValue::String("passed")),
         ])),
     ]))?;
-    let resultActual = fdictComputeTestAxes(
+    let resultActual = frecordComputeTestAxes(
         &jsonDictLatestRun, &jsonDictOnDiskHashes,
         &jsonListAvailableCategories, &jsonDictCategoryStates,
     );

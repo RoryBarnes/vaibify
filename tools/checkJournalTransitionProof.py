@@ -23,7 +23,7 @@ S_BUNDLE_SHA256 = "32e2b484d73ede0bbf64a2cf0879c4259422497d8aec4ee67d448de9ae784
 S_GUARD = "        if recordOperation.recordState != RecordState::InFlight { return Err(JournalMutationRefusal::NotInFlight); }"
 S_MUTANT = "        if false { return Err(JournalMutationRefusal::NotInFlight); }"
 DICT_FIXED_SOURCE = {
-    S_PROOF: "cfa201812dc94d649dc364ae634bdc176f25bf9c74ed4a70817257ac6c22be1f",
+    S_PROOF: "c0852e0fdc453aee25300cc22323333ac0c64d5d71bd2ae1a6733467b29823a2",
     S_TRANSITIONS: "ef774ba90c60ef1012b05dff8c8e6ba50fc2ffb3b757bfb62297c0ad87ed8adb",
     "rust/vaibify-domain/src/operationJournal/journalDecisions.rs": "ccf767792a8e1e74bedbce35f8dce081561ea8260660b56a45f424989788b14c",
 }

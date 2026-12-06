@@ -272,11 +272,11 @@ pub fn fsRunVerdictFromHashes(
         else if bAnyChanged { "outputs-changed" } else { "match" }))
 }
 
-pub fn fdictComputeTestAxes(
+pub fn frecordComputeTestAxes(
     jsonLatestRun: &TruthValue, jsonOnDiskHashes: &TruthValue,
     jsonAvailableCategories: &TruthValue, jsonCategoryStates: &TruthValue,
 ) -> Result<TestAxes, TruthDerivationError> {
-    if !jsonLatestRun.fbIsTruthy() { return Ok(fdictCreateEmptyTestAxes()); }
+    if !jsonLatestRun.fbIsTruthy() { return Ok(frecordCreateEmptyTestAxes()); }
     let dictLatestRun = fdictRequireObject(jsonLatestRun)?;
     let jsonEmpty = TruthValue::Object(TruthObject::fdictCreateEmpty());
     let jsonExpected = dictLatestRun.foptionaljsonFindUnicode("dictOutputHashes")
@@ -296,7 +296,7 @@ pub fn fdictComputeTestAxes(
     Ok(TestAxes { dictFields })
 }
 
-fn fdictCreateEmptyTestAxes() -> TestAxes {
+fn frecordCreateEmptyTestAxes() -> TestAxes {
     let mut dictFields = TruthObject::fdictCreateEmpty();
     dictFields.fnInsertUnicode("sUser", fjsonCreateText(""));
     dictFields.fnInsertUnicode("sLastTestRun", fjsonCreateText(""));

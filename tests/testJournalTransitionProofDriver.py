@@ -1,6 +1,7 @@
 """Independent synthetic multi-harness reader controls, never actual Kani proofs."""
 import copy
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -471,3 +472,17 @@ def test_named_guard_panic_can_make_only_its_later_end_assertion_unreachable():
     dictExport["property_details"][0]["property_details"].update(passed=8, unreachable=2)
     with pytest.raises(checkJournalTransitionProof.JournalProofError):
         checkJournalTransitionProof.fdictReadProof(dictExport, dictCapture, "mutant", _fbaBuildSyntheticPlayback(), S_SYNTHETIC_RUSTC)
+
+
+
+def test_canonical_typed_proof_fixture_keeps_the_independent_literal_codepoints():
+    pathProof = Path(__file__).resolve().parents[1] / "rust/vaibify-domain/src/operationJournal/journalProof.rs"
+    sProof = pathProof.read_text(encoding="utf-8")
+    listActual = [[int(sCodepoint.strip()) for sCodepoint in sVector.split(",")]
+        for sVector in re.findall(r"PythonString \{ listCodepoints: alloc::vec!\[([0-9, ]+)\] \}", sProof)]
+    saExpected = [
+        "b", "a", "helper", "tb", "ta", "p", "f", "xb", "xa",
+        "sState", "sKind", "sTarget", "sPreparedIso", "sInFlightIso", "sDockerExecId", "iHolderPid", "a",
+    ]
+    assert ["".join(chr(iCodepoint) for iCodepoint in iaValue) for iaValue in listActual] == saExpected
+    assert "PythonString::fsCreateFromUnicode" not in sProof
