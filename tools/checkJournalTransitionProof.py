@@ -54,6 +54,28 @@ I_MAXIMUM_FILE_BYTES = 67108864
 I_MAXIMUM_SOURCE_BYTES = 134217728
 I_MAXIMUM_FILES = 10000
 I_TIMEOUT_SECONDS = 300
+I_PROOF_CHILD_ADDRESS_SPACE_BYTES = 12884901888
+S_PROOF_CHILD_LAUNCH = r"""import json, os, resource, sys
+if sys.platform != "linux":
+    raise RuntimeError("The fixed proof child address-space limit requires Linux")
+iConfiguredCapBytes = 12884901888
+tInherited = resource.getrlimit(resource.RLIMIT_AS)
+iHard = iConfiguredCapBytes if tInherited[1] == resource.RLIM_INFINITY else min(iConfiguredCapBytes, tInherited[1])
+iSoft = iHard if tInherited[0] == resource.RLIM_INFINITY else min(iHard, tInherited[0])
+resource.setrlimit(resource.RLIMIT_AS, (iSoft, iHard))
+tApplied = resource.getrlimit(resource.RLIMIT_AS)
+if tApplied != (iSoft, iHard):
+    raise RuntimeError("The proof child address-space limits did not match their requested clamp")
+dictLimits = {"sResource": "RLIMIT_AS", "iConfiguredCapBytes": iConfiguredCapBytes,
+    "listInheritedLimits": list(tInherited), "listAppliedLimits": list(tApplied),
+    "bMemoryUsageMeasured": False, "sScope": "Per-process virtual address space inherited by descendants; not aggregate job memory or RSS"}
+iDescriptor = os.open(sys.argv[1], os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+with os.fdopen(iDescriptor, "wb") as fileReceipt:
+    fileReceipt.write((json.dumps(dictLimits, sort_keys=True) + "\n").encode("utf-8"))
+    fileReceipt.flush()
+    os.fsync(fileReceipt.fileno())
+os.execv(sys.argv[2], sys.argv[2:])
+"""
 
 
 class JournalProofError(RuntimeError):
@@ -67,6 +89,7 @@ def fnRequire(bCondition, sReason):
 
 def fnReportPhase(sPhase, sEvent):
     print(json.dumps({"sJournalProofPhase": sPhase, "sEvent": sEvent}, sort_keys=True), flush=True)
+    print(f"::notice title=Journal proof phase::{sPhase}/{sEvent}", flush=True)
 
 
 def fbaRead(pathFile, iMaximum=I_MAXIMUM_FILE_BYTES):
@@ -159,12 +182,35 @@ def fbGroupAbsent(iProcessGroup):
     return False
 
 
-def fdictCapture(listArguments, pathCwd, dictEnvironment, pathEvidence, sLabel):
+def flistBuildProofChildArguments(listKaniArguments, pathLimitReceipt):
+    return [sys.executable, "-I", "-S", "-B", "-c", S_PROOF_CHILD_LAUNCH,
+            str(pathLimitReceipt), *listKaniArguments]
+
+
+def fnRequireChildLimitReceipt(dictLimits):
+    fnRequire(set(dictLimits) == {"sResource", "iConfiguredCapBytes", "listInheritedLimits",
+              "listAppliedLimits", "bMemoryUsageMeasured", "sScope"}
+              and dictLimits["sResource"] == "RLIMIT_AS"
+              and dictLimits["iConfiguredCapBytes"] == I_PROOF_CHILD_ADDRESS_SPACE_BYTES
+              and dictLimits["bMemoryUsageMeasured"] is False, "Incomplete proof child limit receipt")
+    listApplied = dictLimits["listAppliedLimits"]
+    listInherited = dictLimits["listInheritedLimits"]
+    fnRequire(type(listApplied) is list and type(listInherited) is list
+              and len(listApplied) == len(listInherited) == 2
+              and all(type(iValue) is int for iValue in listApplied + listInherited)
+              and 0 <= listApplied[0] <= listApplied[1] <= I_PROOF_CHILD_ADDRESS_SPACE_BYTES
+              and all(iBefore == -1 or iAfter <= iBefore for iBefore, iAfter in zip(listInherited, listApplied)),
+              "Proof child limit receipt exceeds the configured or inherited bounds")
+
+
+def fdictCapture(listArguments, pathCwd, dictEnvironment, pathEvidence, sLabel, listRequestedKaniArguments=None):
     pathStdout = pathEvidence / (sLabel + ".stdout.bin")
     pathStderr = pathEvidence / (sLabel + ".stderr.bin")
     dictResult = {"listArguments": listArguments, "sCwd": str(pathCwd), "iTimeoutSeconds": I_TIMEOUT_SECONDS,
                   "iExitCode": None, "bTimedOut": False, "bDirectChildReaped": False,
                   "bOwnedProcessGroupAbsent": False, "sCaptureError": "", "saCleanupErrors": []}
+    if listRequestedKaniArguments is not None:
+        dictResult["listRequestedKaniArguments"] = listRequestedKaniArguments
     fnWriteJson(pathEvidence / (sLabel + ".intent.json"), dictResult)
     fStarted = time.monotonic()
     processProof = None
@@ -446,8 +492,15 @@ def fdictRunVariant(pathTool, pathCopy, pathTarget, pathEvidence, sVariant, dict
     for sName in ("RUSTUP_TOOLCHAIN", "RUSTC", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER", "RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "CARGO_BUILD_RUSTC", "CARGO_BUILD_RUSTC_WRAPPER"):
         dictEnvironment.pop(sName, None)
     dictEnvironment.update(CARGO_NET_OFFLINE="true", CARGO_TARGET_DIR=str(pathTarget), KANI_HOME=str(pathTool / "data"))
-    dictCapture = fdictCapture(flistProofArguments(pathTool, pathCopy, pathTarget, pathExport, sVariant), pathCopy, dictEnvironment, pathEvidence, sVariant)
+    pathLimitReceipt = pathEvidence / (sVariant + ".child-address-space.json")
+    fnRequire(not pathLimitReceipt.exists(), "Stale child memory-limit receipt cannot be reused")
+    listKaniArguments = flistProofArguments(pathTool, pathCopy, pathTarget, pathExport, sVariant)
+    listLaunchArguments = flistBuildProofChildArguments(listKaniArguments, pathLimitReceipt)
+    dictCapture = fdictCapture(listLaunchArguments, pathCopy, dictEnvironment, pathEvidence, sVariant,
+                              listRequestedKaniArguments=listKaniArguments)
     try:
+        dictLimits = json.loads(fbaRead(pathLimitReceipt, 4096), object_pairs_hook=fdictRequireUniqueJsonKeys)
+        fnRequireChildLimitReceipt(dictLimits)
         dictExport = json.loads(fbaRead(pathExport, 16777216), object_pairs_hook=fdictRequireUniqueJsonKeys)
         dictAssessment = fdictReadProof(dictExport, dictCapture, sVariant,
             fbaRead(Path(dictCapture["dictStdoutPin"]["sPath"]), 16777216), dictTools["sExpectedRustcVersion"])
@@ -455,6 +508,8 @@ def fdictRunVariant(pathTool, pathCopy, pathTarget, pathEvidence, sVariant, dict
         dictAssessment = {"sOutcome": "INCONCLUSIVE", "sReason": type(errorEvidence).__name__ + ": " + str(errorEvidence),
                           "bFiniteBaselineProved": False, "bNamedGuardMutationKilled": False}
     dictAssessment["dictCapture"] = dictCapture
+    if pathLimitReceipt.is_file():
+        dictAssessment["dictChildAddressSpaceLimitPin"] = fdictPin(pathLimitReceipt)
     if pathExport.is_file():
         dictAssessment["dictExportPin"] = fdictPin(pathExport)
     fnWriteJson(pathEvidence / (sVariant + ".assessment.json"), dictAssessment)

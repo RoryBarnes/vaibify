@@ -1,7 +1,11 @@
 """Independent synthetic multi-harness reader controls, never actual Kani proofs."""
 import copy
+import errno
 import json
 import re
+import resource
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -489,3 +493,61 @@ def test_canonical_typed_proof_fixture_keeps_the_independent_literal_codepoints(
     ]
     assert ["".join(chr(iCodepoint) for iCodepoint in iaValue) for iaValue in listActual] == saExpected
     assert "PythonString::fsCreateFromUnicode" not in sProof
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="The fixed Kani child RLIMIT_AS contract is Linux-only")
+@pytest.mark.parametrize("bLowerInherited", [False, True])
+def test_real_linux_proof_child_caps_virtual_address_space_without_changing_parent(tmp_path, bLowerInherited):
+    tParentBefore = resource.getrlimit(resource.RLIMIT_AS)
+    tInherited = tParentBefore
+    pathReceipt = tmp_path / "child-limit.json"
+    sProbe = r"""import errno, json, mmap, resource, subprocess, sys
+try:
+    genericMapping = mmap.mmap(-1, 12884901888 + 4096, prot=0)
+except OSError as errorMemory:
+    iError = errorMemory.errno
+else:
+    genericMapping.close()
+    raise AssertionError("A virtual mapping larger than the proof cap was accepted")
+if iError != errno.ENOMEM:
+    raise AssertionError("The over-cap mapping did not report ENOMEM")
+with mmap.mmap(-1, 4096, prot=0):
+    pass
+sDescendant = "import json, resource; print(json.dumps(list(resource.getrlimit(resource.RLIMIT_AS))))"
+processChild = subprocess.run([sys.executable, "-I", "-S", "-B", "-c", sDescendant],
+    check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=5)
+print(json.dumps({"listSelfLimits": list(resource.getrlimit(resource.RLIMIT_AS)),
+    "listDescendantLimits": json.loads(processChild.stdout), "iAboveCapErrno": iError}))
+"""
+    listKaniArguments = [sys.executable, "-I", "-S", "-B", "-c", sProbe]
+    listLaunchArguments = checkJournalTransitionProof.flistBuildProofChildArguments(listKaniArguments, pathReceipt)
+    if bLowerInherited:
+        iHard = 384 * 1024 * 1024 if tParentBefore[1] == resource.RLIM_INFINITY else min(tParentBefore[1], 384 * 1024 * 1024)
+        iSoft = min(iHard, 256 * 1024 * 1024) if tParentBefore[0] == resource.RLIM_INFINITY else min(tParentBefore[0], iHard, 256 * 1024 * 1024)
+        tInherited = (iSoft, iHard)
+        sAncestor = r"""import os, resource, sys
+resource.setrlimit(resource.RLIMIT_AS, (int(sys.argv[1]), int(sys.argv[2])))
+os.execv(sys.argv[3], sys.argv[3:])
+"""
+        listLaunchArguments = [sys.executable, "-I", "-S", "-B", "-c", sAncestor,
+                               str(iSoft), str(iHard), *listLaunchArguments]
+    try:
+        processResult = subprocess.run(listLaunchArguments, check=True, stdout=subprocess.PIPE,
+                                       stderr=subprocess.PIPE, timeout=15)
+    finally:
+        assert resource.getrlimit(resource.RLIMIT_AS) == tParentBefore
+    dictObserved = json.loads(processResult.stdout)
+    dictReceipt = json.loads(pathReceipt.read_text(encoding="utf-8"))
+    listActual = dictObserved["listSelfLimits"]
+    assert dictReceipt["listInheritedLimits"] == list(tInherited)
+    assert dictReceipt["listAppliedLimits"] == listActual == dictObserved["listDescendantLimits"]
+    assert 0 < listActual[0] <= listActual[1] <= 12884901888
+    assert dictReceipt["iConfiguredCapBytes"] == 12884901888 and dictReceipt["bMemoryUsageMeasured"] is False
+    assert pathReceipt.stat().st_mode & 0o777 == 0o600
+    assert dictObserved["iAboveCapErrno"] == errno.ENOMEM
+    if bLowerInherited:
+        assert listActual == list(tInherited)
+    elif tInherited == (resource.RLIM_INFINITY, resource.RLIM_INFINITY):
+        assert listActual == [12884901888, 12884901888]
+    for iBefore, iAfter in zip(tInherited, listActual):
+        assert iBefore == resource.RLIM_INFINITY or iAfter <= iBefore
