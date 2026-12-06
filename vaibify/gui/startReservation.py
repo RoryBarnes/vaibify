@@ -713,7 +713,7 @@ async def _fnSettleStartSuccess(
     except operationJournal.OperationJournalBackendError as errorBackend:
         await sessionLifecycle.ftSettleFailedStartOwnership(
             appState, sName, reservation.identityOwnership,
-            lambda recordOwner: _fbCommitStartedJournalFailure(
+            lambda recordOwner, errorBackend=errorBackend: _fbCommitStartedJournalFailure(
                 appState, sName, recordOwner, reservation, sContainerId, errorBackend,
             ),
         )

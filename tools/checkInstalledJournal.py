@@ -11,8 +11,10 @@ import json
 import os
 import pathlib
 import shutil
+import stat
 import subprocess
 import sys
+import tempfile
 import time
 from contextlib import contextmanager
 
@@ -41,34 +43,81 @@ def _fnEmit(dictObservation):
     print(json.dumps(dictObservation, sort_keys=True, ensure_ascii=True), flush=True)
 
 
+def _fdictRetainCommandOutput(dictObservation, baStdout, baStderr):
+    sRunnerTemporary = os.environ.get("RUNNER_TEMP")
+    if not sRunnerTemporary:
+        return {"sRawOutputScope": "HASH_AND_LENGTH_ONLY_NO_RUNNER_TEMP_RAW_RETENTION_UNAVAILABLE"}
+    pathEvidence = pathlib.Path(sRunnerTemporary).resolve(strict=True)
+    for sPart in ("vaibify-installed-journal", "evidence"):
+        pathEvidence = pathEvidence / sPart
+        pathEvidence.mkdir(mode=0o700, exist_ok=True)
+        tMetadata = pathEvidence.lstat()
+        if (not stat.S_ISDIR(tMetadata.st_mode) or tMetadata.st_uid != os.getuid()
+                or stat.S_IMODE(tMetadata.st_mode) != 0o700):
+            raise RuntimeError("Installed journal evidence requires an owned private directory")
+    pathCommand = pathlib.Path(tempfile.mkdtemp(prefix="command-", dir=pathEvidence))
+    dictMetadata = {**dictObservation,
+        "sRawOutputScope": "PRIVATE_RAW_FILES_RETAINED_NO_RAW_VALUES_EMITTED",
+        "sRawOutputCompleteness": (
+            "PARTIAL_TIMEOUT_BYTES_NO_DESCENDANT_SETTLEMENT_CLAIM" if dictObservation["bTimedOut"]
+            else "CAPTURED_SUBPROCESS_OUTPUT_NO_DESCENDANT_SETTLEMENT_CLAIM"),
+        "dictRawStreamPins": {
+            sName: {"sPath": str(pathCommand / (sName + ".bin")), "iBytes": len(baContent),
+                "sSha256": hashlib.sha256(baContent).hexdigest()}
+            for sName, baContent in (("stdout", baStdout), ("stderr", baStderr))}}
+    baMetadata = (json.dumps(dictMetadata, indent=2, sort_keys=True, ensure_ascii=True) + "\n").encode("utf-8")
+    for sName, baContent in (("stdout.bin", baStdout), ("stderr.bin", baStderr), ("command.json", baMetadata)):
+        iDescriptor = os.open(pathCommand / sName,
+            os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        with os.fdopen(iDescriptor, "wb") as fileOutput:
+            os.fchmod(fileOutput.fileno(), 0o600)
+            fileOutput.write(baContent)
+            fileOutput.flush()
+            os.fsync(fileOutput.fileno())
+    return {"sRawOutputScope": dictMetadata["sRawOutputScope"],
+        "sRawOutputCompleteness": dictMetadata["sRawOutputCompleteness"],
+        "dictRawEvidencePin": {"sPath": str(pathCommand / "command.json"),
+            "iBytes": len(baMetadata), "sSha256": hashlib.sha256(baMetadata).hexdigest()}}
+
+
 def _fbaRun(listArgv, pathCwd, dictEnvironment, sOperation, iTimeout=600, bMetadataOutput=False):
     iBefore = time.perf_counter_ns()
-    resultChild = subprocess.run(
-        [str(sValue) for sValue in listArgv], cwd=pathCwd, env=dictEnvironment,
-        capture_output=True, timeout=iTimeout, check=False)
+    errorTimeout = None
+    try:
+        resultChild = subprocess.run(
+            [str(sValue) for sValue in listArgv], cwd=pathCwd, env=dictEnvironment,
+            capture_output=True, timeout=iTimeout, check=False)
+        baStdout, baStderr = resultChild.stdout, resultChild.stderr
+        iExitCode = resultChild.returncode
+    except subprocess.TimeoutExpired as errorCaught:
+        errorTimeout = errorCaught
+        baStdout, baStderr = errorCaught.stdout or b"", errorCaught.stderr or b""
+        iExitCode = None
     dictObservation = {
         "sRecord": "installer-or-mode-command", "sOperation": sOperation,
-        "listArgv": [str(sValue) for sValue in listArgv],
-        "iBeforeNs": iBefore, "iAfterNs": time.perf_counter_ns(),
-        "iExitCode": resultChild.returncode,
-        "sStdoutSha256": hashlib.sha256(resultChild.stdout).hexdigest(),
-        "sStderrSha256": hashlib.sha256(resultChild.stderr).hexdigest(),
-        "iStdoutBytes": len(resultChild.stdout), "iStderrBytes": len(resultChild.stderr),
-        "sRawOutputScope": "HASH_AND_LENGTH_ONLY_NO_JOURNAL_OR_WIRE_PAYLOAD_LOGGING",
+        "listArgv": [str(sValue) for sValue in listArgv], "sCwd": str(pathCwd),
+        "iBeforeNs": iBefore, "iAfterNs": time.perf_counter_ns(), "iTimeoutSeconds": iTimeout,
+        "iExitCode": iExitCode, "bTimedOut": errorTimeout is not None,
+        "sStdoutSha256": hashlib.sha256(baStdout).hexdigest(),
+        "sStderrSha256": hashlib.sha256(baStderr).hexdigest(),
+        "iStdoutBytes": len(baStdout), "iStderrBytes": len(baStderr),
     }
+    dictObservation.update(_fdictRetainCommandOutput(dictObservation, baStdout, baStderr))
     _fnEmit(dictObservation)
+    if errorTimeout is not None:
+        raise errorTimeout
     if bMetadataOutput:
-        for baLine in resultChild.stdout.splitlines():
+        for baLine in baStdout.splitlines():
             if baLine.startswith(b'{"'):
                 dictRow = json.loads(baLine)
                 if str(dictRow.get("sRecord", "")).startswith(("journal-", "reference-")):
                     _fnEmit(dictRow)
-    if resultChild.returncode:
+    if iExitCode:
         raise RuntimeError(
-            f"{sOperation} failed with exit {resultChild.returncode}; "
-            "the command/output hashes and lengths were retained; raw output "
-            "was not emitted by this witness")
-    return resultChild.stdout
+            f"{sOperation} failed with exit {iExitCode}; "
+            f"output retention: {dictObservation['sRawOutputScope']}; "
+            "raw output was not emitted by this witness")
+    return baStdout
 
 
 def _fdictModeEnvironment(pathMode):

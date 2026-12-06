@@ -88,7 +88,7 @@ def testForceAbandonCannotPoisonOsThreadJournalSuccessor(
         eventReplaced = threading.Event()
         listWriterErrors = []
         dictWriter = {}
-        genericOriginalContext = operationJournal.contextHoldJournalSnapshot
+        genericOriginalContext = operationJournal.fcontextHoldJournalSnapshot
 
         def fnReplaceOnOsThread():
             try:
@@ -110,7 +110,7 @@ def testForceAbandonCannotPoisonOsThreadJournalSuccessor(
             with genericOriginalContext(sName, sSnapshotSha256) as bCurrent:
                 yield bCurrent
 
-        monkeypatch.setattr(operationJournal, "contextHoldJournalSnapshot", contextAtCriticalBoundary)
+        monkeypatch.setattr(operationJournal, "fcontextHoldJournalSnapshot", contextAtCriticalBoundary)
         threadWriter = threading.Thread(target=fnReplaceOnOsThread)
         threadWriter.start()
         try:
@@ -154,7 +154,7 @@ def testSnapshotConsumeRefusesBusyMutexWithoutWaitingForItsOwner(tOwnedBoundary)
     assert eventHeld.wait(5)
     try:
         fBefore = time.monotonic()
-        with operationJournal.contextHoldJournalSnapshot(S_NAME, sSnapshot) as bCurrent:
+        with operationJournal.fcontextHoldJournalSnapshot(S_NAME, sSnapshot) as bCurrent:
             assert bCurrent is False
         assert time.monotonic() - fBefore < 1.0
     finally:

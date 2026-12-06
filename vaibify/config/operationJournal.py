@@ -69,7 +69,7 @@ __all__ = [
     "flistJournaledContainerNames",
     "fdictReadJournalOutcome",
     "ftReadJournalSnapshot",
-    "contextHoldJournalSnapshot",
+    "fcontextHoldJournalSnapshot",
     "fbAnyHostExecHolderLive",
     "flistDescribeHostExecHolders",
     "fsPrepareOperation",
@@ -255,12 +255,12 @@ def _ftReadJournalSnapshotUnlocked(sContainerName):
                     "malformed",
                     sDetail="journal file exceeds the bounded size",
                 ), ""
-            byteContent = fileHandle.read()
+            baContent = fileHandle.read()
     except OSError as error:
         return _fdictReadOutcome(
             "malformed", sDetail=f"journal file unreadable: {error}",
         ), ""
-    return _fdictValidateJournalBytes(byteContent), hashlib.sha256(byteContent).hexdigest()
+    return _fdictValidateJournalBytes(baContent), hashlib.sha256(baContent).hexdigest()
 
 
 
@@ -284,7 +284,7 @@ def _fsReadBoundedSnapshotSha256(sContainerName):
 
 
 @contextlib.contextmanager
-def contextHoldJournalSnapshot(sContainerName, sExpectedSha256):
+def fcontextHoldJournalSnapshot(sContainerName, sExpectedSha256):
     """Try the exact local consume guard without waiting for a wedged writer.
 
     No classification, callback into lock-taking APIs or await belongs here.

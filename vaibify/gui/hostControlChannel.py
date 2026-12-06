@@ -550,7 +550,7 @@ async def _fdictHandleForceAbandon(app, dictCtx, dictRequest):
         dictOutcomeRead, sSnapshotSha256 = await fgenericAwaitJournalIo(
             operationJournal.ftReadJournalSnapshot, sName,
         )
-        with operationJournal.contextHoldJournalSnapshot(sName, sSnapshotSha256) as bCurrent:
+        with operationJournal.fcontextHoldJournalSnapshot(sName, sSnapshotSha256) as bCurrent:
             if not bCurrent or app.state.dictContainerOwners.get(sName) is not recordOwner or recordOwner.iOwnerGeneration != iExpectedGeneration or sExpectedOperationId not in dictOutcomeRead["dictOperations"]:
                 return _fdictRefusal(
                     "the named operation or its owner changed before force-abandon; retry from current evidence"

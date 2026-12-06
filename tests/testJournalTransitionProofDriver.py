@@ -1,5 +1,6 @@
 """Synthetic tagged-schema reader controls; these are not actual Kani proofs."""
 import json
+from pathlib import Path
 
 import pytest
 
@@ -198,3 +199,14 @@ def test_final_reviewed_offline_config_is_required_instead_of_raw_generated_prov
     assert len(baRaw) == 101
     with pytest.raises(checkJournalTransitionProof.JournalProofError):
         checkJournalTransitionProof.fnRequireReviewedVendorConfig(baRaw)
+
+
+def test_tagged_kani_export_and_playback_both_enable_their_required_features():
+    listArguments = checkJournalTransitionProof.flistProofArguments(
+        Path("/owned/tool"), Path("/owned/copy"), Path("/owned/target"), Path("/owned/result.json"))
+    listFeatures = [listArguments[iIndex + 1] for iIndex, sArgument in enumerate(listArguments[:-1])
+                    if sArgument == "-Z"]
+    assert listFeatures == ["unstable-options", "concrete-playback"]
+    assert listArguments[-2:] == ["--concrete-playback", "print"]
+    assert listArguments[listArguments.index("--harness") + 1] == "operationJournal::journalProof::fnCancelPreservesBoundedJournal"
+    assert listArguments[listArguments.index("--harness-timeout") + 1] == "300s"

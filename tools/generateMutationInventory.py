@@ -51,7 +51,10 @@ THE SCANNER NEVER DECIDES REACHABILITY. It inventories acquisitions
 across the whole package and requires a disposition for each. Whether an
 authority is CLI-only, unreachable, or separately authorized is
 established by an independently reviewed disposition, never by a
-scanner's verdict -- a verdict would pretend to be a proof.
+scanner's verdict -- a verdict would pretend to be a proof. The one pinned
+journal semantic transport contract below is an explicit reviewed source
+judgment; it still records both acquired capabilities and makes no general
+reachability or runtime-authorization claim.
 
 Usage::
 
@@ -647,6 +650,59 @@ _DICT_EMPTY_BINDINGS = {
 }
 
 
+# Reviewed source contract for the fixed installed semantic transport. This is
+# a pinned noncontainer classification, not general argv analysis or runtime
+# authorization. Every changed/foreign source remains UNKNOWN below.
+_S_JOURNAL_TRANSPORT_MODULE = "config/journalRustBridge.py"
+_S_JOURNAL_TRANSPORT_SOURCE_SHA256 = "b896a76cea31af7c7555f82daaf65f730eb0b41f2515845c99983ccb4de4ca54"
+_S_JOURNAL_ORIGIN_CALL = "_fbaExchangeFrames(fdictDescribeInstalledBackend(), baRequest)"
+_S_JOURNAL_PROCESS_CALL = """subprocess.Popen(
+    [dictBackend["sExecutablePath"], "--journal-v1"],
+    stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+    cwd=dictBackend["sDistributionRoot"], env={"LANG": "C", "LC_ALL": "C"},
+    close_fds=True, pass_fds=(),
+)"""
+_DICT_JOURNAL_ACQUISITION_REASONS = {
+    "subprocess": (
+        "Reviewed exact journalRustBridge source selects its same-distribution "
+        "RECORD-authenticated helper through fdictDescribeInstalledBackend, "
+        "passes only --journal-v1, and exchanges bounded protocol frames through "
+        "three pipes with close_fds=True/pass_fds=(). This is the semantic "
+        "transport below journal preparation, not a container/project command "
+        "or mutation carrier. The source classification does not prove runtime "
+        "confinement or grant arbitrary subprocess authority."
+    ),
+    "importlib": (
+        "Reviewed exact journalRustBridge source uses importlib.metadata to "
+        "inspect the installed distribution and authenticate its helper/RECORD "
+        "ownership. It imports no project code or arbitrary module by name. "
+        "The ruling is tied to the whole reviewed source, not every possible "
+        "use of the reflection capability."
+    ),
+}
+
+
+def _fbHasReviewedJournalContract(sRelativePath, sSource, treeModule):
+    """Match reviewed bytes, their AST, and the sole attested origin call."""
+    if sRelativePath != _S_JOURNAL_TRANSPORT_MODULE:
+        return False
+    if hashlib.sha256(sSource.encode("utf-8")).hexdigest() != _S_JOURNAL_TRANSPORT_SOURCE_SHA256:
+        return False
+    if ast.dump(treeModule) != ast.dump(ast.parse(sSource)):
+        return False
+    listCallers = [node for node in treeModule.body
+                   if isinstance(node, ast.FunctionDef) and node.name == "ftCallBackend"]
+    listCalls = [node for node in ast.walk(treeModule)
+                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                 and node.func.id == "_fbaExchangeFrames"]
+    if len(listCallers) != 1 or len(listCalls) != 1:
+        return False
+    if not any(node is listCalls[0] for node in ast.walk(listCallers[0])):
+        return False
+    nodeExpected = ast.parse(_S_JOURNAL_ORIGIN_CALL, mode="eval").body
+    return ast.dump(listCalls[0]) == ast.dump(nodeExpected)
+
+
 _S_TYPE_CHECKING_NAME = "TYPE_CHECKING"
 _S_TYPING_MODULE_NAME = "typing"
 
@@ -820,6 +876,8 @@ class _VisitorCallSites(ast.NodeVisitor):
         # The fingerprints are sliced from this, never regenerated
         # from the tree -- see _fsFingerprintNode.
         self.sModuleSource = sModuleSource
+        self._sModuleSourceSha256 = hashlib.sha256(sModuleSource.encode("utf-8")).hexdigest()
+        self._bReviewedJournalContract = False
         self.tupleSourceLines = ftupleSourceLines(sModuleSource)
         self.listRows = []
         self.listAcquisitions = []
@@ -833,6 +891,9 @@ class _VisitorCallSites(ast.NodeVisitor):
 
     def fnCollect(self, treeModule):
         """Walk a parsed module, direct calls resolved first."""
+        self._bReviewedJournalContract = _fbHasReviewedJournalContract(
+            self.sRelativePath, self.sModuleSource, treeModule,
+        )
         for nodeCall in ast.walk(treeModule):
             if isinstance(nodeCall, ast.Call):
                 self._setCalledFunctionNodes.add(id(nodeCall.func))
@@ -1025,6 +1086,15 @@ class _VisitorCallSites(ast.NodeVisitor):
         }
         for sField in TUPLE_ACQUISITION_REVIEWER_FIELDS:
             dictAcquisition[sField] = S_UNCLASSIFIED
+        if (self.sRelativePath == _S_JOURNAL_TRANSPORT_MODULE
+                and not self._listFunctionStack
+                and sAcquisitionKind == S_ACQUISITION_IMPORT
+                and sCapabilityName in _DICT_JOURNAL_ACQUISITION_REASONS):
+            # A changed module cannot inherit this source-bound import ruling.
+            dictAcquisition["sScopeFingerprint"] = self._sModuleSourceSha256[:16]
+            if self._bReviewedJournalContract:
+                dictAcquisition["sDisposition"] = "separate-authority"
+                dictAcquisition["sDispositionRationale"] = _DICT_JOURNAL_ACQUISITION_REASONS[sCapabilityName]
         self.listAcquisitions.append(dictAcquisition)
 
     def visit_Name(self, nodeName):
@@ -1047,6 +1117,11 @@ class _VisitorCallSites(ast.NodeVisitor):
     def _fnRecordDirectDockerInvocation(self, nodeCall):
         """Record a ``docker ...`` subprocess assembled outside a gateway."""
         if not self._fbIsProcessLaunchCall(nodeCall):
+            return
+        if (self._bReviewedJournalContract
+                and self._listFunctionStack == ["_fbaExchangeFrames"]
+                and ast.dump(nodeCall) == ast.dump(ast.parse(_S_JOURNAL_PROCESS_CALL, mode="eval").body)):
+            # Known noncontainer program; its two capabilities remain recorded.
             return
         if _fbArgumentIsOpaque(nodeCall, self._fdictCommandListsInScope()):
             # A ROW and a declared blind spot, which answer different
@@ -2080,7 +2155,7 @@ def _tScanPackage():
         if "__pycache__" in pathModule.parts:
             continue
         sRelativePath = str(pathModule.relative_to(PATH_PACKAGE))
-        sModuleSource = pathModule.read_text(encoding="utf-8")
+        sModuleSource = pathModule.read_bytes().decode("utf-8")
         visitor = _VisitorCallSites(sRelativePath, sModuleSource)
         visitor.fnCollect(ast.parse(sModuleSource))
         listRows.extend(visitor.listRows)

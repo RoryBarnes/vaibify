@@ -463,7 +463,9 @@ jobs:
         if: always()
         with:
           name: installed-compiler-${{ matrix.os }}-py${{ matrix.python }}
-          path: compiler-evidence/
+          path: |
+            compiler-evidence/
+            ${{ runner.temp }}/vaibify-installed-journal/evidence/**
 
   upload_pypi:
     needs: [build, test]

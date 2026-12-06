@@ -748,7 +748,7 @@ async def _fnReapIdleOwnershipsWithoutBlocking(app, dictCtx, dictPipelineRunning
             )
             if dictOutcomeRead["sReadState"] not in ("absent", "valid") or dictOutcomeRead["dictOperations"]:
                 continue
-            with operationJournal.contextHoldJournalSnapshot(sName, sSnapshotSha256) as bCurrent:
+            with operationJournal.fcontextHoldJournalSnapshot(sName, sSnapshotSha256) as bCurrent:
                 if bCurrent:
                     _fnCommitPreparedIdleReap(app, dictCtx, sName, recordExpected, iGeneration, dictPipelineRunning)
         else:

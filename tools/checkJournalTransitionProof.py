@@ -182,6 +182,9 @@ def fdictCapture(listArguments, pathCwd, dictEnvironment, pathEvidence, sLabel):
             dictResult["bDirectChildReaped"] = processProof.poll() is not None
             dictResult["bOwnedProcessGroupAbsent"] = fbGroupAbsent(processProof.pid)
     dictResult["fElapsedSeconds"] = time.monotonic() - fStarted
+    fnWriteJson(pathEvidence / (sLabel + ".process-settlement.json"), {
+        **dictResult, "sStdoutPath": str(pathStdout), "sStderrPath": str(pathStderr),
+        "bRawHashesRecorded": False})
     dictResult["dictStdoutPin"] = fdictPin(pathStdout)
     dictResult["dictStderrPin"] = fdictPin(pathStderr)
     fnWriteJson(pathEvidence / (sLabel + ".capture.json"), dictResult)
@@ -334,7 +337,7 @@ def fdictReadProof(dictExport, dictCapture, sVariant, baStdout, sExpectedRustc):
 def flistProofArguments(pathTool, pathCopy, pathTarget, pathExport):
     return [str(pathTool / "bin/cargo-kani"), "--manifest-path", str(pathCopy / "rust/vaibify-domain/Cargo.toml"),
             "--package", "vaibify-domain", "--lib", "--harness", S_HARNESS, "--exact", "--default-unwind", "32",
-            "--target-dir", str(pathTarget), "-Z", "unstable-options", "--export-json", str(pathExport),
+            "--target-dir", str(pathTarget), "-Z", "unstable-options", "-Z", "concrete-playback", "--export-json", str(pathExport),
             "--harness-timeout", "300s", "--output-format", "regular", "--concrete-playback", "print"]
 
 
