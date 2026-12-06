@@ -686,6 +686,14 @@ def _ftObserveHttp(pathCase, pathFixtures, dictCase):
         assert len(dictSaved["listSteps"]) == 2
         dictExpectedFirst = dict(dictInitial["listSteps"][0])
         del dictExpectedFirst["dictVerification"]
+        dictExpectedFirst["dictTests"] = {
+            "dictQualitative": {"saCommands": [], "sFilePath": ""},
+            "dictQuantitative": {
+                "saCommands": [], "sFilePath": "", "sStandardsPath": ""},
+            "dictIntegrity": {"saCommands": [], "sFilePath": ""},
+            "listUserTests": [],
+        }
+        dictExpectedFirst["listRemoteData"] = []
         assert dictSaved["listSteps"][0] == dictExpectedFirst
         assert all("dictVerification" not in dictStep for dictStep in dictSaved["listSteps"])
         dictState = json.loads((pathProject / ".vaibify/state.json").read_bytes())

@@ -23,17 +23,17 @@ S_BUNDLE_SHA256 = "32e2b484d73ede0bbf64a2cf0879c4259422497d8aec4ee67d448de9ae784
 S_GUARD = "        if recordOperation.recordState != RecordState::InFlight { return Err(JournalMutationRefusal::NotInFlight); }"
 S_MUTANT = "        if false { return Err(JournalMutationRefusal::NotInFlight); }"
 DICT_FIXED_SOURCE = {
-    S_PROOF: "8cbd882c5571a2e341b62ae7c7dd17ee7afbdef2b5eff89a2e93ad7f35e42e61",
+    S_PROOF: "7c2aeddb77981a4e87f7073d33ee2aeccd11044b1f095fb50c6f3c493e021047",
     S_TRANSITIONS: "d870506c766fc5a3fe17eaabd2960e35b7a67fa8f785dbb6c94752d7800ea70c",
     "rust/vaibify-domain/src/operationJournal/journalDecisions.rs": "ccf767792a8e1e74bedbce35f8dce081561ea8260660b56a45f424989788b14c",
 }
 SA_REQUIRED_ASSERTIONS = (
-    "cancel-preserves-field-value", "cancel-preserves-whole-field-set",
-    "cancel-preserves-field-order", "cancel-preserves-holder-identity",
-    "cancel-preserves-header-field-set", "cancel-preserves-header-order",
-    "cancel-preserves-schema-value", "cancel-preserves-record-count",
-    "cancel-preserves-selected-identity", "cancel-preserves-sibling-identity",
-    "cancel-requires-in-flight", "cancel-refusal-context-matches-input",
+    "cancel-preserves-operation-identity", "cancel-preserves-record-state",
+    "cancel-preserves-required-metadata", "cancel-preserves-optional-metadata",
+    "cancel-preserves-holder-identity", "cancel-preserves-absent-holder-fields",
+    "cancel-preserves-whole-field-set", "cancel-preserves-field-order",
+    "cancel-preserves-record-count", "cancel-preserves-write-intent",
+    "cancel-requires-in-flight",
 )
 DICT_STATUS_COUNTS = {
     "Success": "passed", "Failure": "failed", "Unreachable": "unreachable",
@@ -168,12 +168,15 @@ def fdictCapture(listArguments, pathCwd, dictEnvironment, pathEvidence, sLabel):
             dictResult["sCaptureError"] = type(errorCapture).__name__ + ": " + str(errorCapture)
             if processProof is not None:
                 for iSignal in (signal.SIGTERM, signal.SIGKILL):
+                    fCleanupDeadline = time.monotonic() + 3
                     try:
                         if not fbGroupAbsent(processProof.pid):
                             os.killpg(processProof.pid, iSignal)
-                        processProof.wait(timeout=3)
+                        processProof.wait(timeout=max(0.001, fCleanupDeadline - time.monotonic()))
                     except (OSError, subprocess.TimeoutExpired) as errorCleanup:
                         dictResult["saCleanupErrors"].append(type(errorCleanup).__name__ + ": " + str(errorCleanup))
+                    while not fbGroupAbsent(processProof.pid) and time.monotonic() < fCleanupDeadline:
+                        time.sleep(max(0.0, min(0.05, fCleanupDeadline - time.monotonic())))
                 dictResult["iExitCode"] = processProof.poll()
             if isinstance(errorCapture, (KeyboardInterrupt, SystemExit, GeneratorExit)):
                 dictResult["sStopType"] = type(errorCapture).__name__

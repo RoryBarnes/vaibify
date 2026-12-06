@@ -113,6 +113,9 @@ jobs:
           iExit=$?
           printf '%s\n' "$iExit" > "$RUNNER_TEMP/vaibify-journal-proof/evidence/workspace-tests.exit.txt"
           exit "$iExit"
+      - name: Intended JournalV1 compiler ownership refusal
+        if: always()
+        run: python tools/checkJournalCompilerNegative.py
       - name: Acquire the pinned TLC artifact
         run: |
           mkdir -p "$RUNNER_TEMP/vaibify-coordinator-proof/tool"

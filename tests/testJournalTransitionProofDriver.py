@@ -9,12 +9,12 @@ from tools import checkJournalTransitionProof
 S_SYNTHETIC_RUSTC = "synthetic nightly compiler, not an installed-tool observation"
 S_HARNESS = "operationJournal::journalProof::fnCancelPreservesBoundedJournal"
 SA_ASSERTIONS = (
-    "cancel-preserves-field-value", "cancel-preserves-whole-field-set",
-    "cancel-preserves-field-order", "cancel-preserves-holder-identity",
-    "cancel-preserves-header-field-set", "cancel-preserves-header-order",
-    "cancel-preserves-schema-value", "cancel-preserves-record-count",
-    "cancel-preserves-selected-identity", "cancel-preserves-sibling-identity",
-    "cancel-requires-in-flight", "cancel-refusal-context-matches-input",
+    "cancel-preserves-operation-identity", "cancel-preserves-record-state",
+    "cancel-preserves-required-metadata", "cancel-preserves-optional-metadata",
+    "cancel-preserves-holder-identity", "cancel-preserves-absent-holder-fields",
+    "cancel-preserves-whole-field-set", "cancel-preserves-field-order",
+    "cancel-preserves-record-count", "cancel-preserves-write-intent",
+    "cancel-requires-in-flight",
 )
 
 
@@ -28,7 +28,7 @@ def _fdictBuildSyntheticExport():
             "source": {"file": "rust/vaibify-domain/src/operationJournal/journalProof.rs"}}],
         "error_details": [{"harness_id": S_HARNESS, "has_errors": False}],
         "property_details": [{"harness_id": S_HARNESS, "property_details": {
-            "total_properties": 12, "passed": 12, "failed": 0, "unreachable": 0,
+            "total_properties": 11, "passed": 11, "failed": 0, "unreachable": 0,
             "undetermined": 0, "solver_error": 0, "satisfied": 0, "unsatisfiable": 0,
             "covered": 0, "uncovered": 0}}],
         "cbmc": [{"harness_id": S_HARNESS, "cbmc_metadata": {"version": "6.11.0"},
@@ -56,7 +56,7 @@ def _fdictBuildSyntheticMutant():
     dictResult = dictExport["verification_results"]["results"][0]
     dictResult["status"] = "Failure"
     dictResult["checks"][10]["status"] = "Failure"
-    dictExport["property_details"][0]["property_details"].update(passed=11, failed=1)
+    dictExport["property_details"][0]["property_details"].update(passed=10, failed=1)
     dictExport["error_details"][0] = {"harness_id": S_HARNESS, "has_errors": True,
         "exit_status": "properties_failed", "failed_properties_type": "PanicsOnly", "error_type": "assertion_failure"}
     return dictExport
@@ -77,7 +77,7 @@ def test_complete_synthetic_baseline_requires_each_named_reached_assertion():
     dictActual = checkJournalTransitionProof.fdictReadProof(_fdictBuildSyntheticExport(),
         _fdictBuildSyntheticCapture(), "baseline", b"", S_SYNTHETIC_RUSTC)
     assert dictActual == {"sOutcome": "PASS", "bFiniteBaselineProved": True,
-                          "iProperties": 12, "listConcreteInputs": []}
+                          "iProperties": 11, "listConcreteInputs": []}
 
 
 @pytest.mark.parametrize("sPoison", ["empty-selection", "incomplete", "wrong-harness", "should-panic",
@@ -109,17 +109,17 @@ def test_synthetic_baseline_refuses_incomplete_vacuous_and_unrelated_results(sPo
         listChecks[1]["id"] = 1
     elif sPoison == "unreachable-property":
         listChecks[10]["status"] = "Unreachable"
-        dictExport["property_details"][0]["property_details"].update(passed=11, unreachable=1)
+        dictExport["property_details"][0]["property_details"].update(passed=10, unreachable=1)
     elif sPoison == "unwind-failure":
         listChecks[10].update(status="Failure", category="unwind", description="unwinding assertion loop 0")
-        dictExport["property_details"][0]["property_details"].update(passed=11, failed=1)
+        dictExport["property_details"][0]["property_details"].update(passed=10, failed=1)
     elif sPoison == "unknown-property":
         listChecks[10]["status"] = "Unknown"
-        dictExport["property_details"][0]["property_details"].update(passed=11, undetermined=1)
+        dictExport["property_details"][0]["property_details"].update(passed=10, undetermined=1)
     elif sPoison == "missing-checks":
         listChecks.clear()
     elif sPoison == "count-mismatch":
-        dictExport["property_details"][0]["property_details"]["passed"] = 11
+        dictExport["property_details"][0]["property_details"]["passed"] = 10
     else:
         dictVerification["summary"]["executed"] = True
     with pytest.raises(checkJournalTransitionProof.JournalProofError):
@@ -132,7 +132,7 @@ def test_synthetic_named_guard_counterexample_requires_concrete_non_inflight_inp
     dictActual = checkJournalTransitionProof.fdictReadProof(_fdictBuildSyntheticMutant(),
         dictCapture, "mutant", _fbaBuildSyntheticPlayback(), S_SYNTHETIC_RUSTC)
     assert dictActual == {"sOutcome": "PASS", "bNamedGuardMutationKilled": True,
-                          "iProperties": 12, "listConcreteInputs": [[0, 2, 1]]}
+                          "iProperties": 11, "listConcreteInputs": [[0, 2, 1]]}
 
 
 @pytest.mark.parametrize("sPoison", ["exit-only", "timeout", "unreaped", "group-live", "no-concrete",
@@ -187,7 +187,7 @@ def test_complete_successful_mutant_is_literal_survived_failure():
     dictActual = checkJournalTransitionProof.fdictReadProof(_fdictBuildSyntheticExport(),
         _fdictBuildSyntheticCapture(), "mutant", b"", S_SYNTHETIC_RUSTC)
     assert dictActual == {"sOutcome": "FAIL", "sDisposition": "SURVIVED",
-        "bNamedGuardMutationKilled": False, "iProperties": 12, "listConcreteInputs": []}
+        "bNamedGuardMutationKilled": False, "iProperties": 11, "listConcreteInputs": []}
 
 
 def test_final_reviewed_offline_config_is_required_instead_of_raw_generated_provenance():
@@ -210,3 +210,70 @@ def test_tagged_kani_export_and_playback_both_enable_their_required_features():
     assert listArguments[-2:] == ["--concrete-playback", "print"]
     assert listArguments[listArguments.index("--harness") + 1] == "operationJournal::journalProof::fnCancelPreservesBoundedJournal"
     assert listArguments[listArguments.index("--harness-timeout") + 1] == "300s"
+
+
+@pytest.mark.parametrize("sMissing", [
+    "cancel-preserves-operation-identity", "cancel-preserves-record-state",
+    "cancel-preserves-required-metadata", "cancel-preserves-optional-metadata",
+    "cancel-preserves-holder-identity", "cancel-preserves-absent-holder-fields",
+    "cancel-preserves-whole-field-set", "cancel-preserves-field-order",
+    "cancel-preserves-record-count", "cancel-preserves-write-intent",
+    "cancel-requires-in-flight",
+])
+def test_synthetic_typed_proof_requires_each_independent_literal_property(sMissing):
+    dictExport = _fdictBuildSyntheticExport()
+    for dictCheck in dictExport["verification_results"]["results"][0]["checks"]:
+        if dictCheck["description"] == sMissing:
+            dictCheck["description"] = "unrelated successful property"
+    with pytest.raises(checkJournalTransitionProof.JournalProofError):
+        checkJournalTransitionProof.fdictReadProof(dictExport, _fdictBuildSyntheticCapture(),
+            "baseline", b"", S_SYNTHETIC_RUSTC)
+
+
+@pytest.mark.parametrize("bGroupEventuallyAbsent", [True, False])
+def test_controlled_clock_waits_for_group_after_direct_child_reap(tmp_path, monkeypatch, bGroupEventuallyAbsent):
+    dictClock = {"fNow": 0.0}
+    listSignals = []
+
+    class ProcessFixture:
+        pid = 777777
+        iWaits = 0
+
+        def wait(self, **kwargs):
+            self.iWaits += 1
+            if self.iWaits == 1:
+                raise checkJournalTransitionProof.subprocess.TimeoutExpired(["controlled-no-child"], kwargs["timeout"])
+            return -15
+
+        def poll(self):
+            return -15
+
+    processFixture = ProcessFixture()
+
+    def fnAdvanceClock(fSeconds):
+        dictClock["fNow"] += fSeconds
+
+    monkeypatch.setattr(checkJournalTransitionProof.time, "monotonic", lambda: dictClock["fNow"])
+    monkeypatch.setattr(checkJournalTransitionProof.time, "sleep", fnAdvanceClock)
+    monkeypatch.setattr(checkJournalTransitionProof.subprocess, "Popen", lambda *args, **kwargs: processFixture)
+    monkeypatch.setattr(checkJournalTransitionProof.os, "killpg", lambda iGroup, iSignal: listSignals.append((iGroup, iSignal)))
+    monkeypatch.setattr(checkJournalTransitionProof, "fbGroupAbsent",
+        lambda iGroup: bGroupEventuallyAbsent and dictClock["fNow"] >= 4)
+    if bGroupEventuallyAbsent:
+        dictCapture = checkJournalTransitionProof.fdictCapture(["controlled-no-child"], tmp_path, {}, tmp_path, "controlled")
+        assert dictCapture["bTimedOut"] is True
+        assert dictCapture["bDirectChildReaped"] is True
+        assert dictCapture["bOwnedProcessGroupAbsent"] is True
+        assert 4 <= dictCapture["fElapsedSeconds"] <= 6
+    else:
+        with pytest.raises(checkJournalTransitionProof.JournalProofError, match="Unknown proof-process settlement"):
+            checkJournalTransitionProof.fdictCapture(["controlled-no-child"], tmp_path, {}, tmp_path, "controlled")
+        dictCapture = json.loads((tmp_path / "controlled.capture.json").read_bytes())
+        assert dictCapture["bOwnedProcessGroupAbsent"] is False
+        assert dictCapture["bDirectChildReaped"] is True
+        assert dictCapture["fElapsedSeconds"] == 6
+    assert listSignals == [(777777, checkJournalTransitionProof.signal.SIGTERM),
+                           (777777, checkJournalTransitionProof.signal.SIGKILL)]
+    dictSettlement = json.loads((tmp_path / "controlled.process-settlement.json").read_bytes())
+    assert dictSettlement["iPid"] == 777777
+    assert dictSettlement["bRawHashesRecorded"] is False
