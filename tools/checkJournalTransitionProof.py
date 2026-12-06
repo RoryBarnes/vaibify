@@ -468,13 +468,14 @@ def fdictReadProof(dictExport, dictCapture, sVariant, baStdout, sExpectedRustc):
 def flistProofArguments(pathTool, pathCopy, pathTarget, pathExport, sVariant="baseline"):
     fnRequire(sVariant in ("baseline", "mutant"), "Only fixed baseline/mutant selectors are allowed")
     saSelected = SA_HARNESSES if sVariant == "baseline" else SA_HARNESSES[:1]
+    saPlayback = ["--concrete-playback", "print"] if sVariant == "mutant" else []
     return [str(pathTool / "bin/cargo-kani"), "--manifest-path", str(pathCopy / "rust/vaibify-domain/Cargo.toml"),
             "--package", "vaibify-domain", "--lib",
             *[sArgument for sHarness in saSelected for sArgument in ("--harness", sHarness)],
             "--exact", "--jobs", "1", "--default-unwind", "16",
             "--target-dir", str(pathTarget), "-Z", "unstable-options", "-Z", "concrete-playback", "--export-json", str(pathExport),
-            "--harness-timeout", "300s", "--output-format", "regular", "--concrete-playback", "print",
-            "--cbmc-args", "--symex-cache-dereferences"]
+            "--harness-timeout", "300s", "--output-format", "regular", *saPlayback,
+            "--cbmc-args", "--symex-cache-dereferences", "--max-field-sensitivity-array-size", "0"]
 
 
 def fdictRequireUniqueJsonKeys(listPairs):
