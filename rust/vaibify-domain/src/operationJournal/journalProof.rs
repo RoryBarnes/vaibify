@@ -46,11 +46,17 @@ fn fjournalBuildProofJournal(
     JournalV1 { listOperations }
 }
 
-fn fbProofStringEquals(sActual: &PythonString, sExpected: &str) -> bool {
+fn fbProofStringEquals(
+    sActual: &PythonString, sExpected: &str, optionaliCodepointIndex: Option<usize>,
+) -> bool {
     let listActual = sActual.flistBorrowCodepoints();
     let baExpected = sExpected.as_bytes();
     if listActual.len() != baExpected.len() {
         return false;
+    }
+    if let Some(iCodepointIndex) = optionaliCodepointIndex {
+        return iCodepointIndex >= listActual.len()
+            || listActual[iCodepointIndex] == u32::from(baExpected[iCodepointIndex]);
     }
     let mut iIndex = 0;
     while iIndex < baExpected.len() {
@@ -64,22 +70,23 @@ fn fbProofStringEquals(sActual: &PythonString, sExpected: &str) -> bool {
 
 fn fnRequireWholeProofRecord(
     recordOperation: &JournalRecord, recordState: RecordState, bSibling: bool,
+    optionaliCodepointIndex: Option<usize>,
 ) {
     assert!(fbProofStringEquals(recordOperation.fidentityBorrowOperation().fsBorrowOperationId(),
-        if bSibling { "b" } else { "a" }), "cancel-preserves-operation-identity");
+        if bSibling { "b" } else { "a" }, optionaliCodepointIndex), "cancel-preserves-operation-identity");
     assert!(recordOperation.frecordReadState() == recordState, "cancel-preserves-record-state");
-    assert!(fbProofStringEquals(recordOperation.fsBorrowKind(), "helper")
-        && fbProofStringEquals(recordOperation.fsBorrowTarget(), if bSibling { "tb" } else { "ta" })
-        && fbProofStringEquals(recordOperation.fsBorrowPreparedIso(), "p"),
+    assert!(fbProofStringEquals(recordOperation.fsBorrowKind(), "helper", optionaliCodepointIndex)
+        && fbProofStringEquals(recordOperation.fsBorrowTarget(), if bSibling { "tb" } else { "ta" }, optionaliCodepointIndex)
+        && fbProofStringEquals(recordOperation.fsBorrowPreparedIso(), "p", optionaliCodepointIndex),
         "cancel-preserves-required-metadata");
     assert!(recordOperation.foptionalsBorrowInFlightIso().is_some_and(|sValue| {
-        fbProofStringEquals(sValue, "f")
+        fbProofStringEquals(sValue, "f", optionaliCodepointIndex)
     }) && recordOperation.foptionalsBorrowNote().is_none(), "cancel-preserves-optional-metadata");
     let identityHolder = recordOperation.fidentityBorrowHolder();
     assert!(identityHolder.foptionaliBorrowHolderPid().is_some_and(|iValue| {
         iValue.fsBorrowCanonicalDecimal() == if bSibling { "2" } else { "1" }
     }) && identityHolder.foptionalsBorrowDockerExecId().is_some_and(|sValue| {
-        fbProofStringEquals(sValue, if bSibling { "xb" } else { "xa" })
+        fbProofStringEquals(sValue, if bSibling { "xb" } else { "xa" }, optionaliCodepointIndex)
     }), "cancel-preserves-holder-identity");
     assert!(identityHolder.foptionaliBorrowHolderProcessGroup().is_none()
         && identityHolder.foptionaliBorrowOwnerGeneration().is_none()
@@ -93,7 +100,7 @@ fn fnRequireWholeProofRecord(
     ];
     assert!(recordOperation.flistBorrowFieldNames().len() == 7, "cancel-preserves-whole-field-set");
     for (iIndex, sField) in listExpectedFields.iter().enumerate() {
-        assert!(fbProofStringEquals(&recordOperation.flistBorrowFieldNames()[iIndex], sField),
+        assert!(fbProofStringEquals(&recordOperation.flistBorrowFieldNames()[iIndex], sField, optionaliCodepointIndex),
             "cancel-preserves-field-order");
     }
 }
@@ -101,13 +108,14 @@ fn fnRequireWholeProofRecord(
 fn fnRequireWholeProofJournal(
     journalActual: &JournalV1, recordSelectedState: RecordState,
     recordSiblingState: RecordState, bIncludeSibling: bool,
+    optionaliCodepointIndex: Option<usize>,
 ) {
     let listOperations = journalActual.flistBorrowOperations();
     assert!(listOperations.len() == if bIncludeSibling { 2 } else { 1 },
         "cancel-preserves-record-count");
-    fnRequireWholeProofRecord(&listOperations[0], recordSelectedState, false);
+    fnRequireWholeProofRecord(&listOperations[0], recordSelectedState, false, optionaliCodepointIndex);
     if bIncludeSibling {
-        fnRequireWholeProofRecord(&listOperations[1], recordSiblingState, true);
+        fnRequireWholeProofRecord(&listOperations[1], recordSiblingState, true, optionaliCodepointIndex);
     }
 }
 
@@ -122,9 +130,16 @@ fn frecordChooseProofState(iState: u8) -> RecordState {
 
 fn fiProveCancelCase(
     recordState: RecordState, recordSiblingState: RecordState, bIncludeSibling: bool,
+    optionaliCodepointIndex: Option<usize>,
 ) -> usize {
     let journalOriginal = fjournalBuildProofJournal(recordState, recordSiblingState, bIncludeSibling);
-    fnRequireWholeProofJournal(&journalOriginal, recordState, recordSiblingState, bIncludeSibling);
+    fnRequireWholeProofJournal(&journalOriginal, recordState, recordSiblingState, bIncludeSibling, optionaliCodepointIndex);
+    if optionaliCodepointIndex == Some(12) {
+        assert!(!fbProofStringEquals(
+            &journalOriginal.flistBorrowOperations()[0].flistBorrowFieldNames()[5],
+            "sDockerExecIX", optionaliCodepointIndex,
+        ), "cancel-comparison-rejects-wrong-final-codepoint");
+    }
     let sOperationId = PythonString { listCodepoints: alloc::vec![97] };
     let resultDecision = journalOriginal.frecordApplyPureTransition(
         &sOperationId, PureJournalTransition::RequestCancel,
@@ -136,7 +151,7 @@ fn fiProveCancelCase(
         };
         assert!(recordNext.recordCommitIntent == JournalCommitIntent::Write, "cancel-preserves-write-intent");
         fnRequireWholeProofJournal(
-            &recordNext.journalNext, RecordState::CancelRequested, recordSiblingState, bIncludeSibling,
+            &recordNext.journalNext, RecordState::CancelRequested, recordSiblingState, bIncludeSibling, optionaliCodepointIndex,
         );
         iObservedRecords = recordNext.journalNext.flistBorrowOperations().len();
     } else {
@@ -144,7 +159,7 @@ fn fiProveCancelCase(
             "cancel-requires-in-flight");
         iObservedRecords = journalOriginal.flistBorrowOperations().len();
     }
-    fnRequireWholeProofJournal(&journalOriginal, recordState, recordSiblingState, bIncludeSibling);
+    fnRequireWholeProofJournal(&journalOriginal, recordState, recordSiblingState, bIncludeSibling, optionaliCodepointIndex);
     iObservedRecords
 }
 
@@ -152,7 +167,9 @@ fn fiProveCancelCase(
 #[kani::unwind(16)]
 fn fnCancelAllFiniteCases() {
     let iCase: u8 = kani::any();
+    let iCodepointIndex: usize = kani::any();
     kani::assume(iCase < 20);
+    kani::cover!(iCodepointIndex == 12, "cancel-comparison-index-12-entered");
     let bIncludeSibling = iCase >= 4;
     let iSelectedState = if bIncludeSibling { (iCase - 4) / 4 } else { iCase };
     let iSiblingState = if bIncludeSibling { (iCase - 4) % 4 } else { 0 };
@@ -218,7 +235,7 @@ fn fnCancelAllFiniteCases() {
     kani::cover!(iCase == 19 && recordState == RecordState::NeedsReconciliation
         && recordSiblingState == RecordState::NeedsReconciliation && bIncludeSibling,
         "cancel-case-19-entered:selected=3;sibling=3;records=2");
-    let iObservedRecords = fiProveCancelCase(recordState, recordSiblingState, bIncludeSibling);
+    let iObservedRecords = fiProveCancelCase(recordState, recordSiblingState, bIncludeSibling, Some(iCodepointIndex));
     if iCase == 0 {
         assert!(iObservedRecords == 1, "cancel-case-00-preserved");
     }
@@ -287,6 +304,6 @@ fn fnCancelCase00() {
     kani::cover!(true, "cancel-case-00-entered:selected=0;sibling=none;records=1");
     let iCase: u8 = kani::any();
     kani::assume(iCase == 0);
-    let iObservedRecords = fiProveCancelCase(RecordState::Prepared, RecordState::Prepared, false);
+    let iObservedRecords = fiProveCancelCase(RecordState::Prepared, RecordState::Prepared, false, None);
     assert!(iObservedRecords == 1, "cancel-case-00-preserved");
 }

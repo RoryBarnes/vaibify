@@ -64,6 +64,12 @@ def _fdictBuildSyntheticExport():
             {"id": 13 + 2 * iCase, "status": "Satisfied", "description": "cancel-case-" + str(iCase).zfill(2) + "-entered:" + sContext,
              "category": "cover", "location": dict(dictLocation)},
         ]
+    listChecks += [
+        {"id": 52, "status": "Success", "description": "cancel-comparison-rejects-wrong-final-codepoint",
+         "category": "assertion", "location": dict(dictLocation)},
+        {"id": 53, "status": "Satisfied", "description": "cancel-comparison-index-12-entered",
+         "category": "cover", "location": dict(dictLocation)},
+    ]
     sHarness = SA_HARNESSES[0]
     return {
         "metadata": {"version": "1.0", "kani_version": "0.68.0", "target": "x86_64-unknown-linux-gnu"},
@@ -73,8 +79,8 @@ def _fdictBuildSyntheticExport():
             "attributes": {"kind": "Proof", "should_panic": False}, "source": dict(dictLocation)}],
         "error_details": [{"harness_id": sHarness, "has_errors": False}],
         "property_details": [{"harness_id": sHarness, "property_details": {
-            "total_properties": 51, "passed": 31, "failed": 0, "unreachable": 0, "undetermined": 0,
-            "solver_error": 0, "satisfied": 20, "unsatisfiable": 0, "covered": 0, "uncovered": 0}}],
+            "total_properties": 53, "passed": 32, "failed": 0, "unreachable": 0, "undetermined": 0,
+            "solver_error": 0, "satisfied": 21, "unsatisfiable": 0, "covered": 0, "uncovered": 0}}],
         "cbmc": [{"harness_id": sHarness, "cbmc_metadata": {"version": "6.11.0"},
             "configuration": {"object_bits": 16, "solver": "cadical"}}],
         "verification_results": {"summary": {"total_harnesses": 1, "executed": 1, "status": "completed",
@@ -137,10 +143,10 @@ def test_complete_synthetic_baseline_requires_each_named_reached_assertion():
     dictActual = checkJournalTransitionProof.fdictReadProof(_fdictBuildSyntheticExport(),
         _fdictBuildSyntheticCapture(), "baseline", _fbaBuildSyntheticLoopStatus(), S_SYNTHETIC_RUSTC)
     assert dictActual["sOutcome"] == "PASS" and dictActual["bFiniteBaselineProved"] is True
-    assert dictActual["iProperties"] == 51 and dictActual["listConcreteInputs"] == []
+    assert dictActual["iProperties"] == 53 and dictActual["listConcreteInputs"] == []
     assert [dictCase["iCase"] for dictCase in dictActual["listCases"]] == list(range(20))
     assert dictActual["listHarnesses"] == [{"sHarness": SA_HARNESSES[0], "bFailed": False,
-        "iProperties": 51, "iMeasuredDurationMilliseconds": 17}]
+        "iProperties": 53, "iMeasuredDurationMilliseconds": 17}]
     assert all("bFailed" not in dictCase and "iMeasuredDurationMilliseconds" not in dictCase
                for dictCase in dictActual["listCases"])
 
@@ -174,17 +180,17 @@ def test_synthetic_baseline_refuses_incomplete_vacuous_and_unrelated_results(sPo
         listChecks[1]["id"] = 1
     elif sPoison == "unreachable-property":
         listChecks[9]["status"] = "Unreachable"
-        dictExport["property_details"][0]["property_details"].update(passed=30, unreachable=1)
+        dictExport["property_details"][0]["property_details"].update(passed=31, unreachable=1)
     elif sPoison == "unwind-failure":
         listChecks[9].update(status="Failure", category="unwind", description="unwinding assertion loop 0")
-        dictExport["property_details"][0]["property_details"].update(passed=30, failed=1)
+        dictExport["property_details"][0]["property_details"].update(passed=31, failed=1)
     elif sPoison == "unknown-property":
         listChecks[9]["status"] = "Unknown"
-        dictExport["property_details"][0]["property_details"].update(passed=30, undetermined=1)
+        dictExport["property_details"][0]["property_details"].update(passed=31, undetermined=1)
     elif sPoison == "missing-checks":
         listChecks.clear()
     elif sPoison == "count-mismatch":
-        dictExport["property_details"][0]["property_details"]["passed"] = 30
+        dictExport["property_details"][0]["property_details"]["passed"] = 31
     else:
         dictVerification["summary"]["executed"] = True
     with pytest.raises(checkJournalTransitionProof.JournalProofError):
@@ -410,29 +416,29 @@ def test_complete_case_evidence_refuses_missing_vacuous_or_misattributed_cases(s
     dictCase = listChecks[11]
     if sPoison == "missing-cover":
         listChecks.remove(dictCover)
-        dictCounts.update(total_properties=50, satisfied=19)
+        dictCounts.update(total_properties=52, satisfied=20)
     elif sPoison == "duplicate-cover":
-        listChecks.append({**dictCover, "id": 52})
-        dictCounts.update(total_properties=52, satisfied=21)
+        listChecks.append({**dictCover, "id": 54})
+        dictCounts.update(total_properties=54, satisfied=22)
     elif sPoison == "extra-cover":
-        listChecks.append({**dictCover, "id": 52, "description": "cancel-case-20-entered"})
-        dictCounts.update(total_properties=52, satisfied=21)
+        listChecks.append({**dictCover, "id": 54, "description": "cancel-case-20-entered"})
+        dictCounts.update(total_properties=54, satisfied=22)
     elif sPoison == "wrong-cover-class":
         dictCover["category"] = "assertion"
     elif sPoison == "unsatisfied-cover":
         dictCover["status"] = "Unsatisfiable"
-        dictCounts.update(satisfied=19, unsatisfiable=1)
+        dictCounts.update(satisfied=20, unsatisfiable=1)
     elif sPoison == "unreachable-cover":
         dictCover["status"] = "Unreachable"
-        dictCounts.update(satisfied=19, unreachable=1)
+        dictCounts.update(satisfied=20, unreachable=1)
     elif sPoison == "wrong-cover-source":
         dictCover["location"]["file"] = "unrelated.rs"
     elif sPoison == "missing-case-assertion":
         listChecks.remove(dictCase)
-        dictCounts.update(total_properties=50, passed=30)
+        dictCounts.update(total_properties=52, passed=31)
     elif sPoison == "unreachable-case-assertion":
         dictCase["status"] = "Unreachable"
-        dictCounts.update(passed=30, unreachable=1)
+        dictCounts.update(passed=31, unreachable=1)
     elif sPoison == "wrong-case-source":
         dictCase["location"]["file"] = "unrelated.rs"
     elif sPoison == "wrong-case-label":
@@ -441,7 +447,7 @@ def test_complete_case_evidence_refuses_missing_vacuous_or_misattributed_cases(s
         for dictCheck in listChecks:
             if dictCheck["category"] == "assertion":
                 dictCheck["status"] = "Unreachable"
-        dictCounts.update(passed=0, unreachable=31)
+        dictCounts.update(passed=0, unreachable=32)
     with pytest.raises(checkJournalTransitionProof.JournalProofError):
         checkJournalTransitionProof.fdictReadProof(dictExport, _fdictBuildSyntheticCapture(), "baseline", _fbaBuildSyntheticLoopStatus(), S_SYNTHETIC_RUSTC)
 
@@ -621,7 +627,7 @@ def test_single_index_context_predicates_and_observed_counts_match_independent_l
     listEnds = re.findall(r'if iCase == (\d+) \{\s*assert!\(iObservedRecords == (\d+), "cancel-case-(\d+)-preserved"\);\s*\}', sBaseline)
     assert [(int(sCase), int(sRecords), int(sLabel)) for sCase, sRecords, sLabel in listEnds] == [
         (iCase, 1 if tContext[1] is None else 2, iCase) for iCase, tContext in enumerate(TA_EXPECTED_CASES)]
-    assert sBaseline.count("fiProveCancelCase(recordState, recordSiblingState, bIncludeSibling)") == 1
+    assert sBaseline.count("fiProveCancelCase(recordState, recordSiblingState, bIncludeSibling, Some(iCodepointIndex))") == 1
 
 
 @pytest.mark.parametrize("sWarning", [
@@ -692,7 +698,7 @@ def test_insufficient_five_loop_bound_never_turns_unwinding_failure_into_proof()
     dictExport = _fdictBuildSyntheticExport()
     dictExport["verification_results"]["results"][0]["checks"][0].update(
         status="Failure", category="unwind", description="unwinding assertion loop 0")
-    dictExport["property_details"][0]["property_details"].update(passed=30, failed=1)
+    dictExport["property_details"][0]["property_details"].update(passed=31, failed=1)
     with pytest.raises(checkJournalTransitionProof.JournalProofError):
         checkJournalTransitionProof.fdictReadProof(dictExport, _fdictBuildSyntheticCapture(),
             "baseline", _fbaBuildSyntheticLoopStatus(True), S_SYNTHETIC_RUSTC)
@@ -723,3 +729,43 @@ def test_optional_reported_maximum_is_checked_and_not_invented_when_absent():
     assert [dictLoop["optionaliReportedMaximum"] for dictLoop in dictActual["listLoops"]] == [3, None, None, None, None]
     dictWithout = checkJournalTransitionProof.fdictReadLoopBoundEvidence(_fbaBuildSyntheticLoopStatus(), b"")
     assert all(dictLoop["optionaliReportedMaximum"] is None for dictLoop in dictWithout["listLoops"])
+
+
+@pytest.mark.parametrize("sPoison", ["missing-cover", "unreachable-cover", "unsatisfied-cover", "missing-assertion", "unreachable-assertion", "failed-assertion"])
+def test_quantified_comparison_requires_its_independent_wrong_final_control(sPoison):
+    dictExport = _fdictBuildSyntheticExport()
+    listChecks = dictExport["verification_results"]["results"][0]["checks"]
+    dictCounts = dictExport["property_details"][0]["property_details"]
+    dictControl = listChecks[52] if sPoison.endswith("cover") else listChecks[51]
+    if sPoison.startswith("missing"):
+        listChecks.remove(dictControl)
+        dictCounts["total_properties"] -= 1
+        dictCounts["satisfied" if sPoison.endswith("cover") else "passed"] -= 1
+    elif sPoison == "unreachable-cover":
+        dictControl["status"] = "Unreachable"
+        dictCounts.update(satisfied=20, unreachable=1)
+    elif sPoison == "unsatisfied-cover":
+        dictControl["status"] = "Unsatisfiable"
+        dictCounts.update(satisfied=20, unsatisfiable=1)
+    elif sPoison == "unreachable-assertion":
+        dictControl["status"] = "Unreachable"
+        dictCounts.update(passed=31, unreachable=1)
+    else:
+        dictControl["status"] = "Failure"
+        dictCounts.update(passed=31, failed=1)
+    with pytest.raises(checkJournalTransitionProof.JournalProofError):
+        checkJournalTransitionProof.fdictReadProof(dictExport, _fdictBuildSyntheticCapture(),
+            "baseline", _fbaBuildSyntheticLoopStatus(), S_SYNTHETIC_RUSTC)
+
+
+def test_proof_index_is_unrestricted_and_never_added_to_mutant_inputs():
+    pathProof = Path(__file__).resolve().parents[1] / "rust/vaibify-domain/src/operationJournal/journalProof.rs"
+    sProof = pathProof.read_text(encoding="utf-8")
+    sBaseline = sProof.split("fn fnCancelAllFiniteCases() {", 1)[1].split("#[kani::proof]", 1)[0]
+    sMutant = sProof.split("fn fnCancelCase00() {", 1)[1]
+    assert re.findall(r"let (\w+): usize = kani::any\(\);", sBaseline) == ["iCodepointIndex"]
+    assert re.findall(r"kani::assume\(([^;]+)\);", sBaseline) == ["iCase < 20"]
+    assert sMutant.count("kani::any()") == 1
+    assert "fiProveCancelCase(RecordState::Prepared, RecordState::Prepared, false, None)" in sMutant
+    assert "sDockerExecId" != "sDockerExecIX" and len("sDockerExecId") == len("sDockerExecIX") == 13
+    assert "sDockerExecId"[:12] == "sDockerExecIX"[:12] and "sDockerExecId"[12] != "sDockerExecIX"[12]

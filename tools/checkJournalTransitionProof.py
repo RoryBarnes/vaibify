@@ -18,13 +18,15 @@ import time
 
 SA_HARNESSES = ("operationJournal::journalProof::fnCancelAllFiniteCases",)
 S_MUTANT_HARNESS = "operationJournal::journalProof::fnCancelCase00"
+S_COMPARISON_COVER = "cancel-comparison-index-12-entered"
+S_COMPARISON_ASSERTION = "cancel-comparison-rejects-wrong-final-codepoint"
 S_PROOF = "rust/vaibify-domain/src/operationJournal/journalProof.rs"
 S_TRANSITIONS = "rust/vaibify-domain/src/operationJournal/journalTransitions.rs"
 S_BUNDLE_SHA256 = "32e2b484d73ede0bbf64a2cf0879c4259422497d8aec4ee67d448de9ae7843d3"
 S_GUARD = "        if recordOperation.recordState != RecordState::InFlight { return Err(JournalMutationRefusal::NotInFlight); }"
 S_MUTANT = "        if false { return Err(JournalMutationRefusal::NotInFlight); }"
 DICT_FIXED_SOURCE = {
-    S_PROOF: "455e5b80cfdd1546f2fbd92d712802ff1d5e36dab4bd258ff6747f70b281ceb2",
+    S_PROOF: "d5b82801050ed79183052a305b9421507220e23425b0a6ebf383ea40f9305819",
     S_TRANSITIONS: "0193ba3ef10c0f5ba4cf952434a5bfcf4a7bc2d8f2f1c737d3123421d4a0ae8e",
     "rust/vaibify-domain/src/operationJournal/journalDecisions.rs": "ccf767792a8e1e74bedbce35f8dce081561ea8260660b56a45f424989788b14c",
 }
@@ -384,10 +386,13 @@ def fdictReadCaseContext(iCase):
             "bIncludeSibling": tCase[1] is not None, "iRecords": 1 if tCase[1] is None else 2}
 
 
-def fnRequireCompleteCaseEvidence(listChecks, bCompleted, iaCases):
+def fnRequireCompleteCaseEvidence(listChecks, bCompleted, iaCases, bBaseline):
     listCovers = [dictCheck for dictCheck in listChecks if dictCheck["category"] == "cover"]
-    fnRequire(len(listCovers) == len(iaCases)
-              and {dictCheck["description"] for dictCheck in listCovers} == {SA_CASE_COVERS[iCase] for iCase in iaCases}
+    setExpectedCovers = {SA_CASE_COVERS[iCase] for iCase in iaCases}
+    if bBaseline:
+        setExpectedCovers.add(S_COMPARISON_COVER)
+    fnRequire(len(listCovers) == len(setExpectedCovers)
+              and {dictCheck["description"] for dictCheck in listCovers} == setExpectedCovers
               and all(dictCheck["status"] == "Satisfied"
                       and dictCheck["location"]["file"].endswith("src/operationJournal/journalProof.rs")
                       for dictCheck in listCovers), "Every exact selected/sibling/presence context must be actually reachable")
@@ -400,6 +405,15 @@ def fnRequireCompleteCaseEvidence(listChecks, bCompleted, iaCases):
               and all(dictCheck["status"] == ("Success" if bCompleted else "Unreachable")
                       and dictCheck["location"]["file"].endswith("src/operationJournal/journalProof.rs")
                       for dictCheck in listCaseChecks), "Every actual result-preservation case must complete nonvacuously or follow the named mutant panic")
+
+
+    if bBaseline:
+        listComparisonChecks = [dictCheck for dictCheck in listChecks
+            if dictCheck["category"] == "assertion"
+            and fsReadAssertionName(dictCheck["description"]) == S_COMPARISON_ASSERTION]
+        fnRequire(len(listComparisonChecks) == 1 and listComparisonChecks[0]["status"] == "Success"
+                  and listComparisonChecks[0]["location"]["file"].endswith("src/operationJournal/journalProof.rs"),
+                  "The independent wrong-final-codepoint oracle control must complete successfully")
 
 
 def fsReadAssertionName(sDescription):
@@ -439,7 +453,7 @@ def fdictReadHarness(dictResult, dictProperties, dictError, dictCbmc, sHarness, 
     listFailed = [dictCheck for dictCheck in listChecks if dictCheck["status"] == "Failure"]
     bFailed = bool(listFailed)
     iaCases = list(range(20)) if bBaseline else [0]
-    fnRequireCompleteCaseEvidence(listChecks, not bFailed, iaCases)
+    fnRequireCompleteCaseEvidence(listChecks, not bFailed, iaCases, bBaseline)
     setReached = {fsReadAssertionName(dictCheck["description"]) for dictCheck in listChecks
                   if dictCheck["category"] == "assertion" and dictCheck["status"] == "Success"
                   and dictCheck["location"]["file"].endswith("src/operationJournal/journalProof.rs")}
