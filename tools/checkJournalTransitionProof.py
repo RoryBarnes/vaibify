@@ -24,7 +24,7 @@ S_GUARD = "        if recordOperation.recordState != RecordState::InFlight { ret
 S_MUTANT = "        if false { return Err(JournalMutationRefusal::NotInFlight); }"
 DICT_FIXED_SOURCE = {
     S_PROOF: "c0852e0fdc453aee25300cc22323333ac0c64d5d71bd2ae1a6733467b29823a2",
-    S_TRANSITIONS: "ef774ba90c60ef1012b05dff8c8e6ba50fc2ffb3b757bfb62297c0ad87ed8adb",
+    S_TRANSITIONS: "0193ba3ef10c0f5ba4cf952434a5bfcf4a7bc2d8f2f1c737d3123421d4a0ae8e",
     "rust/vaibify-domain/src/operationJournal/journalDecisions.rs": "ccf767792a8e1e74bedbce35f8dce081561ea8260660b56a45f424989788b14c",
 }
 SA_REQUIRED_ASSERTIONS = (
@@ -165,7 +165,7 @@ def fnCopySource(pathRoot, pathCopy, dictFiles):
 
 
 def fsMutateCancelGuard(sSource):
-    iStart = sSource.index("    pub fn fnRequestCancel(")
+    iStart = sSource.index("    fn fnRequireCancelInFlight(")
     iEnd = sSource.index("\n    pub fn ", iStart + 1)
     sFunction = sSource[iStart:iEnd]
     fnRequire(sFunction.count(S_GUARD) == 1, "Exact cancel guard must occur once in its shipped function")
@@ -564,7 +564,7 @@ def fnMain():
         fnWrite(pathEvidence / "journalTransitions.mutant.rs", sMutated.encode("utf-8"))
         with pathMutation.open("wb") as fileMutation:
             fileMutation.write(sMutated.encode("utf-8"))
-        fnWriteJson(pathEvidence / "exact-mutation.json", {"sSource": S_TRANSITIONS, "sFunction": "fnRequestCancel", "sOld": S_GUARD, "sNew": S_MUTANT,
+        fnWriteJson(pathEvidence / "exact-mutation.json", {"sSource": S_TRANSITIONS, "sFunction": "fnRequireCancelInFlight", "sOld": S_GUARD, "sNew": S_MUTANT,
             "sOriginalSha256": hashlib.sha256(sOriginal.encode()).hexdigest(), "sMutantSha256": hashlib.sha256(sMutated.encode()).hexdigest()})
         fnReportPhase("source-copy", "end")
         fnReportPhase("baseline", "begin")

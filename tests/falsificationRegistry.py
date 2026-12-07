@@ -42078,8 +42078,8 @@ LIST_FALSIFICATIONS = [
     Falsification(
         nodeid='tests/testJournalRustBridge.py::testNativeCancelRefusesAnAlreadyCancelledRecord',
         source='rust/vaibify-domain/src/operationJournal/journalTransitions.rs',
-        old='    pub fn fnRequestCancel(&mut self, identityOperation: &OperationIdentity) -> Result<(), JournalMutationRefusal> {\n        let recordOperation = self.frecordRequire(identityOperation)?;\n        if recordOperation.recordState != RecordState::InFlight { return Err(JournalMutationRefusal::NotInFlight); }\n',
-        new='    pub fn fnRequestCancel(&mut self, identityOperation: &OperationIdentity) -> Result<(), JournalMutationRefusal> {\n        let recordOperation = self.frecordRequire(identityOperation)?;\n        if false { return Err(JournalMutationRefusal::NotInFlight); }\n',
+        old='    fn fnRequireCancelInFlight(recordOperation: &JournalRecord) -> Result<(), JournalMutationRefusal> {\n        if recordOperation.recordState != RecordState::InFlight { return Err(JournalMutationRefusal::NotInFlight); }\n',
+        new='    fn fnRequireCancelInFlight(recordOperation: &JournalRecord) -> Result<(), JournalMutationRefusal> {\n        if false { return Err(JournalMutationRefusal::NotInFlight); }\n',
     ),
     Falsification(
         nodeid='tests/testJournalRustBridge.py::testNativeSettleRefusesThePoisonedRecordWithoutWriting',

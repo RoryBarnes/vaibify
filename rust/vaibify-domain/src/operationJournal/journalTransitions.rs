@@ -170,9 +170,14 @@ impl JournalV1 {
         Ok(())
     }
 
+    fn fnRequireCancelInFlight(recordOperation: &JournalRecord) -> Result<(), JournalMutationRefusal> {
+        if recordOperation.recordState != RecordState::InFlight { return Err(JournalMutationRefusal::NotInFlight); }
+        Ok(())
+    }
+
     pub fn fnRequestCancel(&mut self, identityOperation: &OperationIdentity) -> Result<(), JournalMutationRefusal> {
         let recordOperation = self.frecordRequire(identityOperation)?;
-        if recordOperation.recordState != RecordState::InFlight { return Err(JournalMutationRefusal::NotInFlight); }
+        Self::fnRequireCancelInFlight(recordOperation)?;
         recordOperation.recordState = RecordState::CancelRequested;
         Ok(())
     }
@@ -244,6 +249,12 @@ impl JournalV1 {
     pub fn frecordApplyPureTransition(&self, sOperationId: &PythonString,
         recordTransition: PureJournalTransition<'_>,
     ) -> Result<PureJournalTransitionResult, JournalMutationRefusal> {
+        if matches!(recordTransition, PureJournalTransition::RequestCancel) {
+            let recordOperation = self.listOperations.iter().find(|recordOperation| {
+                recordOperation.identityOperation.fsBorrowOperationId() == sOperationId
+            }).ok_or(JournalMutationRefusal::OperationMissing)?;
+            Self::fnRequireCancelInFlight(recordOperation)?;
+        }
         let identityOperation = OperationIdentity { sOperationId: sOperationId.clone() };
         let mut journalNext = self.clone();
         match recordTransition {

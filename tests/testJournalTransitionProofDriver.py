@@ -211,10 +211,10 @@ def test_synthetic_mutant_does_not_credit_setup_panic_unwind_or_missing_countere
 def test_cancel_mutation_changes_only_the_shipped_cancel_guard():
     sGuard = "        if recordOperation.recordState != RecordState::InFlight { return Err(JournalMutationRefusal::NotInFlight); }"
     sBefore = "    pub fn fnAmendHolder() {\n" + sGuard + "\n    }\n"
-    sCancel = "    pub fn fnRequestCancel() {\n" + sGuard + "\n    }\n"
+    sCancel = "    fn fnRequireCancelInFlight() {\n" + sGuard + "\n    }\n"
     sAfter = "    pub fn fnPoison() {\n        preserve();\n    }\n"
     sActual = checkJournalTransitionProof.fsMutateCancelGuard(sBefore + sCancel + sAfter)
-    assert sActual == sBefore + "    pub fn fnRequestCancel() {\n        if false { return Err(JournalMutationRefusal::NotInFlight); }\n    }\n" + sAfter
+    assert sActual == sBefore + "    fn fnRequireCancelInFlight() {\n        if false { return Err(JournalMutationRefusal::NotInFlight); }\n    }\n" + sAfter
 
 
 def test_duplicate_json_evidence_keys_refuse_instead_of_overwriting():
