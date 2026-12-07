@@ -634,7 +634,7 @@ def test_single_index_context_predicates_and_observed_counts_match_independent_l
     listEnds = re.findall(r'if iCase == (\d+) \{\s*assert!\(iObservedRecords == (\d+), "cancel-case-(\d+)-preserved"\);\s*\}', sBaseline)
     assert [(int(sCase), int(sRecords), int(sLabel)) for sCase, sRecords, sLabel in listEnds] == [
         (iCase, 1 if tContext[1] is None else 2, iCase) for iCase, tContext in enumerate(TA_EXPECTED_CASES)]
-    assert sBaseline.count("fiProveCancelCase(recordState, recordSiblingState, bIncludeSibling, Some(iCodepointIndex))") == 1
+    assert sBaseline.count("fiProveCancelCase(recordState, recordSiblingState, bIncludeSibling, Some(usize::from(iCodepointIndex)))") == 1
 
 
 @pytest.mark.parametrize("sWarning", [
@@ -770,7 +770,12 @@ def test_proof_index_is_unrestricted_and_never_added_to_mutant_inputs():
     sProof = pathProof.read_text(encoding="utf-8")
     sBaseline = sProof.split("fn fnCancelAllFiniteCases() {", 1)[1].split("#[kani::proof]", 1)[0]
     sMutant = sProof.split("fn fnCancelCase00() {", 1)[1]
-    assert re.findall(r"let (\w+): usize = kani::any\(\);", sBaseline) == ["iCodepointIndex"]
+    assert re.findall(r"let (\w+): u8 = kani::any\(\);", sBaseline) == ["iCase", "iCodepointIndex"]
+    assert sBaseline.count("kani::any()") == 2 and ": usize = kani::any();" not in sBaseline
+    assert "Some(usize::from(iCodepointIndex))" in sBaseline
+    sComparison = sProof.split("fn fbProofStringEquals(", 1)[1].split("fn fnRequireWholeProofRecord(", 1)[0]
+    assert 'if let Some(iCodepointIndex) = optionaliCodepointIndex {\n        assert!(baExpected.len() <= 256, "cancel-comparison-domain-complete");\n        return iCodepointIndex >= listActual.len()' in sComparison
+    assert sComparison.index("if listActual.len() != baExpected.len()") < sComparison.index("if let Some(iCodepointIndex)")
     assert re.findall(r"kani::assume\(([^;]+)\);", sBaseline) == ["iCase < 20"]
     assert sMutant.count("kani::any()") == 1
     assert "fiProveCancelCase(RecordState::Prepared, RecordState::Prepared, false, None)" in sMutant

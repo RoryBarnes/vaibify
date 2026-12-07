@@ -55,6 +55,7 @@ fn fbProofStringEquals(
         return false;
     }
     if let Some(iCodepointIndex) = optionaliCodepointIndex {
+        assert!(baExpected.len() <= 256, "cancel-comparison-domain-complete");
         return iCodepointIndex >= listActual.len()
             || listActual[iCodepointIndex] == u32::from(baExpected[iCodepointIndex]);
     }
@@ -167,7 +168,7 @@ fn fiProveCancelCase(
 #[kani::unwind(16)]
 fn fnCancelAllFiniteCases() {
     let iCase: u8 = kani::any();
-    let iCodepointIndex: usize = kani::any();
+    let iCodepointIndex: u8 = kani::any();
     kani::assume(iCase < 20);
     kani::cover!(iCodepointIndex == 12, "cancel-comparison-index-12-entered");
     let bIncludeSibling = iCase >= 4;
@@ -235,7 +236,7 @@ fn fnCancelAllFiniteCases() {
     kani::cover!(iCase == 19 && recordState == RecordState::NeedsReconciliation
         && recordSiblingState == RecordState::NeedsReconciliation && bIncludeSibling,
         "cancel-case-19-entered:selected=3;sibling=3;records=2");
-    let iObservedRecords = fiProveCancelCase(recordState, recordSiblingState, bIncludeSibling, Some(iCodepointIndex));
+    let iObservedRecords = fiProveCancelCase(recordState, recordSiblingState, bIncludeSibling, Some(usize::from(iCodepointIndex)));
     if iCase == 0 {
         assert!(iObservedRecords == 1, "cancel-case-00-preserved");
     }
