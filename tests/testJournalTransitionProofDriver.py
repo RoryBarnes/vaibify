@@ -12,6 +12,16 @@ import pytest
 
 from tools import checkJournalTransitionProof
 
+S_EXPECTED_LOOP_UNWINDSET = "_RINvXs2J_NtNtCs8xvirJzNMvV_4core5slice4iterINtB7_4IterNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal13JournalRecordENtNtNtNtBb_4iter6traits8iterator8Iterator4findNCNvMs5_NtBS_18journalTransitionsNtBS_9JournalV126frecordApplyPureTransition0EBU_.0:3,_RINvXNvMNtCs6xMQmN1AWUs_5alloc5sliceSp9to_vec_inNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal13JournalRecordNtB3_10ConvertVec6to_vecNtNtB8_5alloc6GlobalEBO_.0:3,_RINvXNvMNtCs6xMQmN1AWUs_5alloc5sliceSp9to_vec_inNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal12PythonStringNtB3_10ConvertVec6to_vecNtNtB8_5alloc6GlobalEBO_.0:8,_RINvNtCs8xvirJzNMvV_4core3ptr9drop_glueSNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal13JournalRecordEBG_.0:3,_RINvNtCs8xvirJzNMvV_4core3ptr9drop_glueSNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal12PythonStringEBG_.0:8"
+
+TA_SYNTHETIC_LOOP_ROWS = (
+    ("_RINvXs2J_NtNtCs8xvirJzNMvV_4core5slice4iterINtB7_4IterNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal13JournalRecordENtNtNtNtBb_4iter6traits8iterator8Iterator4findNCNvMs5_NtBS_18journalTransitionsNtBS_9JournalV126frecordApplyPureTransition0EBU_.0", 3, "<core::slice::Iter<'_, operationJournal::JournalRecord> as core::iter::Iterator>::find::<{closure@rust/vaibify-domain/src/operationJournal/journalTransitions.rs:253:67: 253:84}>", "/core/src/slice/iter/macros.rs", 343),
+    ("_RINvXNvMNtCs6xMQmN1AWUs_5alloc5sliceSp9to_vec_inNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal13JournalRecordNtB3_10ConvertVec6to_vecNtNtB8_5alloc6GlobalEBO_.0", 3, "<operationJournal::JournalRecord as alloc::slice::<impl [T]>::to_vec_in::ConvertVec>::to_vec::<alloc::alloc::Global>", "/alloc/src/slice.rs", 430),
+    ("_RINvXNvMNtCs6xMQmN1AWUs_5alloc5sliceSp9to_vec_inNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal12PythonStringNtB3_10ConvertVec6to_vecNtNtB8_5alloc6GlobalEBO_.0", 8, "<operationJournal::PythonString as alloc::slice::<impl [T]>::to_vec_in::ConvertVec>::to_vec::<alloc::alloc::Global>", "/alloc/src/slice.rs", 430),
+    ("_RINvNtCs8xvirJzNMvV_4core3ptr9drop_glueSNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal13JournalRecordEBG_.0", 3, "core::ptr::drop_glue::<[operationJournal::JournalRecord]>", "/core/src/ptr/mod.rs", 848),
+    ("_RINvNtCs8xvirJzNMvV_4core3ptr9drop_glueSNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal12PythonStringEBG_.0", 8, "core::ptr::drop_glue::<[operationJournal::PythonString]>", "/core/src/ptr/mod.rs", 848),
+)
+
 S_SYNTHETIC_RUSTC = "synthetic nightly compiler, not an installed-tool observation"
 SA_HARNESSES = ("operationJournal::journalProof::fnCancelAllFiniteCases",)
 S_MUTANT_HARNESS = "operationJournal::journalProof::fnCancelCase00"
@@ -29,6 +39,16 @@ SA_PRESERVATION = (
     "cancel-preserves-whole-field-set", "cancel-preserves-field-order", "cancel-preserves-record-count",
 )
 SA_ALL_ASSERTIONS = SA_PRESERVATION + ("cancel-preserves-write-intent", "cancel-requires-in-flight")
+
+
+def _fbaBuildSyntheticLoopStatus(bCut=False):
+    listRows = []
+    for sIdentifier, iBound, sFunction, sSuffix, iLine in TA_SYNTHETIC_LOOP_ROWS:
+        listRows.append(("Not unwinding" if bCut else "Unwinding") + " loop " + sIdentifier
+            + " iteration " + str(iBound if bCut else 1)
+            + " file /toolchain/lib/rustlib/src/rust/library" + sSuffix + " line " + str(iLine)
+            + " column 1 function " + sFunction + " thread 0\n")
+    return "".join(listRows).encode("utf-8")
 
 
 def _fdictBuildSyntheticExport():
@@ -115,7 +135,7 @@ def _fbaBuildSyntheticPlayback(sValues="0", iHarness=0):
 
 def test_complete_synthetic_baseline_requires_each_named_reached_assertion():
     dictActual = checkJournalTransitionProof.fdictReadProof(_fdictBuildSyntheticExport(),
-        _fdictBuildSyntheticCapture(), "baseline", b"", S_SYNTHETIC_RUSTC)
+        _fdictBuildSyntheticCapture(), "baseline", _fbaBuildSyntheticLoopStatus(), S_SYNTHETIC_RUSTC)
     assert dictActual["sOutcome"] == "PASS" and dictActual["bFiniteBaselineProved"] is True
     assert dictActual["iProperties"] == 51 and dictActual["listConcreteInputs"] == []
     assert [dictCase["iCase"] for dictCase in dictActual["listCases"]] == list(range(20))
@@ -168,7 +188,7 @@ def test_synthetic_baseline_refuses_incomplete_vacuous_and_unrelated_results(sPo
     else:
         dictVerification["summary"]["executed"] = True
     with pytest.raises(checkJournalTransitionProof.JournalProofError):
-        checkJournalTransitionProof.fdictReadProof(dictExport, _fdictBuildSyntheticCapture(), "baseline", b"", S_SYNTHETIC_RUSTC)
+        checkJournalTransitionProof.fdictReadProof(dictExport, _fdictBuildSyntheticCapture(), "baseline", _fbaBuildSyntheticLoopStatus(), S_SYNTHETIC_RUSTC)
 
 
 def test_synthetic_named_guard_counterexample_requires_concrete_non_inflight_input():
@@ -330,7 +350,7 @@ def test_tagged_kani_selects_one_twenty_case_baseline_and_separate_exact_mutant(
     assert listArguments[listArguments.index("--harness-timeout") + 1] == "300s"
     iForwardingIndex = listArguments.index("--cbmc-args")
     assert "--concrete-playback" not in listArguments[:iForwardingIndex]
-    assert listArguments[iForwardingIndex:] == ["--cbmc-args", "--symex-cache-dereferences", "--max-field-sensitivity-array-size", "0"]
+    assert listArguments[iForwardingIndex:] == ["--cbmc-args", "--symex-cache-dereferences", "--max-field-sensitivity-array-size", "0", "--unwindset", S_EXPECTED_LOOP_UNWINDSET]
     assert checkJournalTransitionProof.I_TIMEOUT_SECONDS == 300
     assert "--fail-fast" not in listArguments
     assert not any(sArgument.startswith("--no-") or sArgument == "--prove-safety-only" for sArgument in listArguments)
@@ -351,7 +371,7 @@ def test_synthetic_typed_proof_requires_each_independent_literal_property(sMissi
         if dictCheck["description"] == sMissing:
             dictCheck["description"] = "unrelated successful property"
     with pytest.raises(checkJournalTransitionProof.JournalProofError):
-        checkJournalTransitionProof.fdictReadProof(dictExport, _fdictBuildSyntheticCapture(), "baseline", b"", S_SYNTHETIC_RUSTC)
+        checkJournalTransitionProof.fdictReadProof(dictExport, _fdictBuildSyntheticCapture(), "baseline", _fbaBuildSyntheticLoopStatus(), S_SYNTHETIC_RUSTC)
 
 
 @pytest.mark.parametrize("iCase", range(20))
@@ -360,7 +380,7 @@ def test_every_case_individually_requires_its_exact_selected_sibling_and_presenc
     dictCover = dictExport["verification_results"]["results"][0]["checks"][12 + 2 * iCase]
     dictCover["description"] = dictCover["description"].replace(";records=", ";wrong-records=")
     with pytest.raises(checkJournalTransitionProof.JournalProofError):
-        checkJournalTransitionProof.fdictReadProof(dictExport, _fdictBuildSyntheticCapture(), "baseline", b"", S_SYNTHETIC_RUSTC)
+        checkJournalTransitionProof.fdictReadProof(dictExport, _fdictBuildSyntheticCapture(), "baseline", _fbaBuildSyntheticLoopStatus(), S_SYNTHETIC_RUSTC)
 
 
 @pytest.mark.parametrize("iCase", range(1, 20))
@@ -419,7 +439,7 @@ def test_complete_case_evidence_refuses_missing_vacuous_or_misattributed_cases(s
                 dictCheck["status"] = "Unreachable"
         dictCounts.update(passed=0, unreachable=31)
     with pytest.raises(checkJournalTransitionProof.JournalProofError):
-        checkJournalTransitionProof.fdictReadProof(dictExport, _fdictBuildSyntheticCapture(), "baseline", b"", S_SYNTHETIC_RUSTC)
+        checkJournalTransitionProof.fdictReadProof(dictExport, _fdictBuildSyntheticCapture(), "baseline", _fbaBuildSyntheticLoopStatus(), S_SYNTHETIC_RUSTC)
 
 
 @pytest.mark.parametrize("sRows", ["harness_metadata", "error_details", "property_details", "cbmc", "results"])
@@ -437,13 +457,13 @@ def test_every_export_family_requires_the_exact_single_baseline_harness_identity
     else:
         listRows[-1][sKey] = "unrelated::fnOther"
     with pytest.raises(checkJournalTransitionProof.JournalProofError):
-        checkJournalTransitionProof.fdictReadProof(dictExport, _fdictBuildSyntheticCapture(), "baseline", b"", S_SYNTHETIC_RUSTC)
+        checkJournalTransitionProof.fdictReadProof(dictExport, _fdictBuildSyntheticCapture(), "baseline", _fbaBuildSyntheticLoopStatus(), S_SYNTHETIC_RUSTC)
 
 
 def test_actual_case_properties_join_by_context_instead_of_unrelated_position():
     dictExport = _fdictBuildSyntheticExport()
     dictExport["verification_results"]["results"][0]["checks"].reverse()
-    dictActual = checkJournalTransitionProof.fdictReadProof(dictExport, _fdictBuildSyntheticCapture(), "baseline", b"", S_SYNTHETIC_RUSTC)
+    dictActual = checkJournalTransitionProof.fdictReadProof(dictExport, _fdictBuildSyntheticCapture(), "baseline", _fbaBuildSyntheticLoopStatus(), S_SYNTHETIC_RUSTC)
     assert dictActual["sOutcome"] == "PASS" and len(dictActual["listCases"]) == 20
     assert len(dictActual["listHarnesses"]) == 1
 
@@ -455,7 +475,7 @@ def test_single_harness_summary_must_match_its_measured_result(sPoison):
     sKey = "duration_ms" if sPoison == "duration" else sPoison
     dictSummary[sKey] += 1
     with pytest.raises(checkJournalTransitionProof.JournalProofError):
-        checkJournalTransitionProof.fdictReadProof(dictExport, _fdictBuildSyntheticCapture(), "baseline", b"", S_SYNTHETIC_RUSTC)
+        checkJournalTransitionProof.fdictReadProof(dictExport, _fdictBuildSyntheticCapture(), "baseline", _fbaBuildSyntheticLoopStatus(), S_SYNTHETIC_RUSTC)
 
 
 def test_mutant_requires_its_selected_already_proved_case_reachable():
@@ -576,7 +596,7 @@ def test_every_finite_case_requires_both_its_context_cover_and_its_meaningful_en
     dictCounts["total_properties"] -= 1
     dictCounts["satisfied" if sMissing == "entry-context" else "passed"] -= 1
     with pytest.raises(checkJournalTransitionProof.JournalProofError):
-        checkJournalTransitionProof.fdictReadProof(dictExport, _fdictBuildSyntheticCapture(), "baseline", b"", S_SYNTHETIC_RUSTC)
+        checkJournalTransitionProof.fdictReadProof(dictExport, _fdictBuildSyntheticCapture(), "baseline", _fbaBuildSyntheticLoopStatus(), S_SYNTHETIC_RUSTC)
 
 
 def test_single_index_context_predicates_and_observed_counts_match_independent_literal_journals():
@@ -598,3 +618,104 @@ def test_single_index_context_predicates_and_observed_counts_match_independent_l
     assert [(int(sCase), int(sRecords), int(sLabel)) for sCase, sRecords, sLabel in listEnds] == [
         (iCase, 1 if tContext[1] is None else 2, iCase) for iCase, tContext in enumerate(TA_EXPECTED_CASES)]
     assert sBaseline.count("fiProveCancelCase(recordState, recordSiblingState, bIncludeSibling)") == 1
+
+
+@pytest.mark.parametrize("sWarning", [
+    "WARNING: loop identifier stale.0 for non-existent function provided with unwindset",
+    "WARNING: loop identifier stale.0 provided with unwindset does not match any loop",
+    "WARNING: loop identifier stale.label provided with unwindset is ambiguous",
+])
+@pytest.mark.parametrize("sStream", ["stdout", "stderr"])
+@pytest.mark.parametrize("sVariant", ["baseline", "mutant"])
+def test_even_complete_export_cannot_hide_a_rejected_loop_override(sWarning, sStream, sVariant):
+    baWarning = (sWarning + "\n").encode("utf-8")
+    dictExport = _fdictBuildSyntheticExport() if sVariant == "baseline" else _fdictBuildSyntheticMutant()
+    dictCapture = _fdictBuildSyntheticCapture()
+    dictCapture["iExitCode"] = 0 if sVariant == "baseline" else 1
+    baStdout = _fbaBuildSyntheticLoopStatus() if sVariant == "baseline" else _fbaBuildSyntheticPlayback()
+    with pytest.raises(checkJournalTransitionProof.JournalProofError, match="Unknown or ambiguous"):
+        checkJournalTransitionProof.fdictReadProof(dictExport, dictCapture, sVariant,
+            baStdout + baWarning if sStream == "stdout" else baStdout, S_SYNTHETIC_RUSTC,
+            baStderr=baWarning if sStream == "stderr" else b"")
+
+
+@pytest.mark.parametrize("bCut", [False, True])
+def test_five_loop_status_records_actual_cut_or_observed_no_cut(bCut):
+    dictActual = checkJournalTransitionProof.fdictReadProof(_fdictBuildSyntheticExport(),
+        _fdictBuildSyntheticCapture(), "baseline", _fbaBuildSyntheticLoopStatus(bCut), S_SYNTHETIC_RUSTC)
+    dictEvidence = dictActual["dictLoopUnwindEvidence"]
+    assert dictEvidence["iConfiguredDefaultUnwind"] == 16
+    assert [(dictLoop["iConfiguredBound"], dictLoop["iMaximumObservedIteration"], dictLoop["bEffectiveCutObserved"],
+             dictLoop["sObservation"]) for dictLoop in dictEvidence["listLoops"]] == [
+        (iBound, iBound if bCut else 1, bCut, "EFFECTIVE_CUT_AT_CONFIGURED_BOUND" if bCut else "TARGET_OBSERVED_NO_CUT")
+        for iBound in (3, 3, 8, 3, 8)]
+
+
+@pytest.mark.parametrize("bOneTargetOnly", [False, True])
+def test_absent_target_status_is_not_natural_exit_evidence(bOneTargetOnly):
+    baStatus = _fbaBuildSyntheticLoopStatus().splitlines(keepends=True)[0] if bOneTargetOnly else b""
+    with pytest.raises(checkJournalTransitionProof.JournalProofError, match="All five targeted"):
+        checkJournalTransitionProof.fdictReadProof(_fdictBuildSyntheticExport(), _fdictBuildSyntheticCapture(),
+            "baseline", baStatus, S_SYNTHETIC_RUSTC)
+
+
+@pytest.mark.parametrize("sPoison", ["wrong-id", "wrong-type", "wrong-source", "wrong-cut", "wrong-max", "unwind-at-cut", "past-cut", "malformed-target-status"])
+def test_five_loop_override_cannot_claim_a_changed_or_unapplied_bound(sPoison):
+    sStatus = _fbaBuildSyntheticLoopStatus(True).decode("utf-8")
+    sIdentifier = TA_SYNTHETIC_LOOP_ROWS[0][0]
+    sFunction = TA_SYNTHETIC_LOOP_ROWS[0][2]
+    if sPoison == "wrong-id":
+        sStatus = sStatus.replace(sIdentifier, "changed_compiler_symbol.0")
+    elif sPoison == "wrong-type":
+        sStatus = sStatus.replace(sFunction, "unrelated_type")
+    elif sPoison == "wrong-source":
+        sStatus = sStatus.replace("line 343", "line 344", 1)
+    elif sPoison == "wrong-cut":
+        sStatus = sStatus.replace("iteration 3", "iteration 2", 1)
+    elif sPoison == "wrong-max":
+        sStatus = sStatus.replace("iteration 3", "iteration 3 (16 max)", 1)
+    elif sPoison == "unwind-at-cut":
+        sStatus = sStatus.replace("Not unwinding", "Unwinding", 1)
+    elif sPoison == "past-cut":
+        sStatus = sStatus.replace("iteration 3", "iteration 16", 1)
+    else:
+        sStatus = sStatus.replace("column 1", "unknown-column", 1)
+    with pytest.raises(checkJournalTransitionProof.JournalProofError):
+        checkJournalTransitionProof.fdictReadLoopBoundEvidence(sStatus.encode("utf-8"), b"")
+
+
+def test_insufficient_five_loop_bound_never_turns_unwinding_failure_into_proof():
+    dictExport = _fdictBuildSyntheticExport()
+    dictExport["verification_results"]["results"][0]["checks"][0].update(
+        status="Failure", category="unwind", description="unwinding assertion loop 0")
+    dictExport["property_details"][0]["property_details"].update(passed=30, failed=1)
+    with pytest.raises(checkJournalTransitionProof.JournalProofError):
+        checkJournalTransitionProof.fdictReadProof(dictExport, _fdictBuildSyntheticCapture(),
+            "baseline", _fbaBuildSyntheticLoopStatus(True), S_SYNTHETIC_RUSTC)
+
+
+def test_guard_mutant_retains_default_unwind_without_claiming_loop_cut_observations():
+    dictCapture = _fdictBuildSyntheticCapture()
+    dictCapture["iExitCode"] = 1
+    dictActual = checkJournalTransitionProof.fdictReadProof(_fdictBuildSyntheticMutant(),
+        dictCapture, "mutant", _fbaBuildSyntheticPlayback(), S_SYNTHETIC_RUSTC)
+    dictEvidence = dictActual["dictLoopUnwindEvidence"]
+    assert dictEvidence["iConfiguredDefaultUnwind"] == 16 and dictEvidence["listLoops"] == []
+    assert dictActual["bNamedGuardMutationKilled"] is True
+
+
+@pytest.mark.parametrize("iMissing", range(5))
+def test_every_target_including_both_provisional_drops_must_be_observed(iMissing):
+    listRows = _fbaBuildSyntheticLoopStatus().splitlines(keepends=True)
+    listRows.pop(iMissing)
+    with pytest.raises(checkJournalTransitionProof.JournalProofError, match="All five targeted"):
+        checkJournalTransitionProof.fdictReadProof(_fdictBuildSyntheticExport(), _fdictBuildSyntheticCapture(),
+            "baseline", b"".join(listRows), S_SYNTHETIC_RUSTC)
+
+
+def test_optional_reported_maximum_is_checked_and_not_invented_when_absent():
+    baStatus = _fbaBuildSyntheticLoopStatus(True).replace(b"iteration 3 file", b"iteration 3 (3 max) file", 1)
+    dictActual = checkJournalTransitionProof.fdictReadLoopBoundEvidence(baStatus, b"")
+    assert [dictLoop["optionaliReportedMaximum"] for dictLoop in dictActual["listLoops"]] == [3, None, None, None, None]
+    dictWithout = checkJournalTransitionProof.fdictReadLoopBoundEvidence(_fbaBuildSyntheticLoopStatus(), b"")
+    assert all(dictLoop["optionaliReportedMaximum"] is None for dictLoop in dictWithout["listLoops"])

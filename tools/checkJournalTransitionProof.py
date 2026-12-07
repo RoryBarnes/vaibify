@@ -56,6 +56,13 @@ DICT_STATUS_COUNTS = {
 I_MAXIMUM_FILE_BYTES = 67108864
 I_MAXIMUM_SOURCE_BYTES = 134217728
 I_MAXIMUM_FILES = 10000
+TA_BASELINE_LOOP_BOUNDS = (
+    ("_RINvXs2J_NtNtCs8xvirJzNMvV_4core5slice4iterINtB7_4IterNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal13JournalRecordENtNtNtNtBb_4iter6traits8iterator8Iterator4findNCNvMs5_NtBS_18journalTransitionsNtBS_9JournalV126frecordApplyPureTransition0EBU_.0", 3, "<core::slice::Iter<'_, operationJournal::JournalRecord> as core::iter::Iterator>::find::<{closure@rust/vaibify-domain/src/operationJournal/journalTransitions.rs:253:67: 253:84}>", "/core/src/slice/iter/macros.rs", 343, "OBSERVED_REFERENCE_LOOP"),
+    ("_RINvXNvMNtCs6xMQmN1AWUs_5alloc5sliceSp9to_vec_inNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal13JournalRecordNtB3_10ConvertVec6to_vecNtNtB8_5alloc6GlobalEBO_.0", 3, "<operationJournal::JournalRecord as alloc::slice::<impl [T]>::to_vec_in::ConvertVec>::to_vec::<alloc::alloc::Global>", "/alloc/src/slice.rs", 430, "OBSERVED_REFERENCE_LOOP"),
+    ("_RINvXNvMNtCs6xMQmN1AWUs_5alloc5sliceSp9to_vec_inNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal12PythonStringNtB3_10ConvertVec6to_vecNtNtB8_5alloc6GlobalEBO_.0", 8, "<operationJournal::PythonString as alloc::slice::<impl [T]>::to_vec_in::ConvertVec>::to_vec::<alloc::alloc::Global>", "/alloc/src/slice.rs", 430, "OBSERVED_REFERENCE_LOOP"),
+    ("_RINvNtCs8xvirJzNMvV_4core3ptr9drop_glueSNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal13JournalRecordEBG_.0", 3, "core::ptr::drop_glue::<[operationJournal::JournalRecord]>", "/core/src/ptr/mod.rs", 848, "CANDIDATE_REFERENCE_LOOP"),
+    ("_RINvNtCs8xvirJzNMvV_4core3ptr9drop_glueSNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal12PythonStringEBG_.0", 8, "core::ptr::drop_glue::<[operationJournal::PythonString]>", "/core/src/ptr/mod.rs", 848, "CANDIDATE_REFERENCE_LOOP"),
+)
 I_TIMEOUT_SECONDS = 300
 I_PROOF_CHILD_ADDRESS_SPACE_BYTES = 12884901888
 S_PROOF_CHILD_LAUNCH = r"""import json, os, resource, sys
@@ -301,6 +308,56 @@ def fdictCheckTools(pathTool, pathEvidence):
     return dictTools
 
 
+def fdictReadLoopBoundEvidence(baStdout, baStderr, bBaseline=True):
+    dictObserved = {sIdentifier: {"sLoopId": sIdentifier, "iConfiguredBound": iBound,
+        "sExpectedFunction": sFunction, "sSourceSuffix": sSuffix, "iSourceLine": iLine,
+        "sPreparationProvenance": sOrigin, "iObservedStatusRows": 0,
+        "iMaximumObservedIteration": None, "optionaliReportedMaximum": None, "bEffectiveCutObserved": False}
+        for sIdentifier, iBound, sFunction, sSuffix, iLine, sOrigin in TA_BASELINE_LOOP_BOUNDS}
+    dictFunctions = {sFunction: sIdentifier for sIdentifier, _, sFunction, _, _, _ in TA_BASELINE_LOOP_BOUNDS}
+    for sLine in (baStdout + b"\n" + baStderr).decode("utf-8").splitlines():
+        fnRequire(not ("loop identifier " in sLine and any(sWarning in sLine for sWarning in (
+            "for non-existent function provided with unwindset", "provided with unwindset does not match any loop",
+            "provided with unwindset is ambiguous"))), "Unknown or ambiguous per-loop unwind selector is inconclusive")
+        if not bBaseline:
+            continue
+        matchStatus = re.fullmatch(r"(Unwinding|Not unwinding) loop (\S+) iteration (\d+)(?: \((\d+) max\))? file (.+) line (\d+) column \d+ function (.+) thread \d+", sLine)
+        if matchStatus is None:
+            fnRequire(not (sLine.startswith(("Unwinding loop ", "Not unwinding loop "))
+                and any(sIdentifier in sLine or sFunction in sLine for sIdentifier, _, sFunction, _, _, _ in TA_BASELINE_LOOP_BOUNDS)),
+                "Unrecognized targeted loop status format")
+            continue
+        sIdentifier = matchStatus[2]
+        sFunction = matchStatus[7]
+        if sIdentifier not in dictObserved and sFunction not in dictFunctions:
+            continue
+        fnRequire(sIdentifier in dictObserved and dictFunctions.get(sFunction) == sIdentifier,
+                  "Targeted loop ID/type differs from the reviewed fixed profile")
+        dictLoop = dictObserved[sIdentifier]
+        fnRequire(matchStatus[5].endswith(dictLoop["sSourceSuffix"]) and int(matchStatus[6]) == dictLoop["iSourceLine"],
+                  "Targeted loop source differs from the reviewed fixed profile")
+        if matchStatus[4] is not None:
+            iReportedMaximum = int(matchStatus[4])
+            fnRequire(iReportedMaximum == dictLoop["iConfiguredBound"], "Reported targeted loop maximum contradicts its configured override")
+            dictLoop["optionaliReportedMaximum"] = iReportedMaximum
+        iIteration = int(matchStatus[3])
+        bCut = matchStatus[1] == "Not unwinding"
+        fnRequire(iIteration >= 1 and (iIteration == dictLoop["iConfiguredBound"] if bCut
+                  else iIteration < dictLoop["iConfiguredBound"]), "Targeted loop status disagrees with its configured override")
+        dictLoop["iObservedStatusRows"] += 1
+        dictLoop["iMaximumObservedIteration"] = max(iIteration, dictLoop["iMaximumObservedIteration"] or 0)
+        dictLoop["bEffectiveCutObserved"] |= bCut
+    if not bBaseline:
+        return {"iConfiguredDefaultUnwind": 16, "listLoops": [],
+            "sLimit": "Case00 mutant has no per-loop overrides or target-cut observation claim; unknown-selector warnings still refuse."}
+    fnRequire(all(dictLoop["iObservedStatusRows"] > 0 for dictLoop in dictObserved.values()),
+              "All five targeted loops require actual same-run ID/type/status observations")
+    for dictLoop in dictObserved.values():
+        dictLoop["sObservation"] = "EFFECTIVE_CUT_AT_CONFIGURED_BOUND" if dictLoop["bEffectiveCutObserved"] else "TARGET_OBSERVED_NO_CUT"
+    return {"iConfiguredDefaultUnwind": 16, "listLoops": list(dictObserved.values()),
+        "sLimit": "Observed no-cut iterations can reflect natural early exit or simplification. No configured bound or argv alone is claimed as measured cutoff. Unknown or absent selectors refuse."}
+
+
 def flistReadPlaybackInputs(baStdout):
     sStdout = baStdout.decode("utf-8")
     listBlocks = []
@@ -408,7 +465,7 @@ def fdictReadHarness(dictResult, dictProperties, dictError, dictCbmc, sHarness, 
             "iMeasuredDurationMilliseconds": dictResult["duration_ms"]}
 
 
-def fdictReadProof(dictExport, dictCapture, sVariant, baStdout, sExpectedRustc):
+def fdictReadProof(dictExport, dictCapture, sVariant, baStdout, sExpectedRustc, baStderr=b""):
     fnRequire(sVariant in ("baseline", "mutant"), "Only the fixed baseline/mutant pair is supported")
     fnRequire(type(dictCapture["iExitCode"]) is int and dictCapture["bTimedOut"] is False
               and dictCapture["sCaptureError"] == "" and dictCapture["bDirectChildReaped"] is True
@@ -420,6 +477,7 @@ def fdictReadProof(dictExport, dictCapture, sVariant, baStdout, sExpectedRustc):
     dictTools = dictExport["tools"]
     fnRequire(dictTools["kani"] == "0.68.0" and dictTools["rustc"] == sExpectedRustc
               and dictTools["cbmc"].split()[0] == "6.11.0", "Actual proof compiler and CBMC versions differ")
+    dictLoopEvidence = fdictReadLoopBoundEvidence(baStdout, baStderr, sVariant == "baseline")
     saExpected = SA_HARNESSES if sVariant == "baseline" else (S_MUTANT_HARNESS,)
     iExpected = len(saExpected)
     dictHarnesses = fdictIndexHarnessRows(dictExport["harness_metadata"], "pretty_name", saExpected)
@@ -453,17 +511,17 @@ def fdictReadProof(dictExport, dictCapture, sVariant, baStdout, sExpectedRustc):
     if sVariant == "baseline":
         fnRequire(iFailed == 0, "All20 baseline cases must prove")
         return {"sOutcome": "PASS", "bFiniteBaselineProved": True, "iProperties": iProperties,
-                "listConcreteInputs": [], "listCases": listCases, "listHarnesses": listHarnesses}
+                "listConcreteInputs": [], "listCases": listCases, "listHarnesses": listHarnesses, "dictLoopUnwindEvidence": dictLoopEvidence}
     if not iFailed:
         return {"sOutcome": "FAIL", "sDisposition": "SURVIVED", "bNamedGuardMutationKilled": False,
-                "iProperties": iProperties, "listConcreteInputs": [], "listCases": listCases, "listHarnesses": listHarnesses}
+                "iProperties": iProperties, "listConcreteInputs": [], "listCases": listCases, "listHarnesses": listHarnesses, "dictLoopUnwindEvidence": dictLoopEvidence}
     fnRequire([dictHarness["sHarness"] for dictHarness in listHarnesses if dictHarness["bFailed"]]
               == [S_MUTANT_HARNESS], "Exact guard mutant must fail the already-proved concrete Prepared case00")
     listConcreteInputs = flistReadPlaybackInputs(baStdout)
     fnRequire({listInput[0] for listInput in listConcreteInputs} == {0},
               "Every failed harness requires its own attributable actual case-byte playback")
     return {"sOutcome": "PASS", "bNamedGuardMutationKilled": True, "iProperties": iProperties,
-            "listConcreteInputs": listConcreteInputs, "listCases": listCases, "listHarnesses": listHarnesses,
+            "listConcreteInputs": listConcreteInputs, "listCases": listCases, "listHarnesses": listHarnesses, "dictLoopUnwindEvidence": dictLoopEvidence,
             "listConcreteCases": [fdictReadCaseContext(listInput[0]) for listInput in listConcreteInputs]}
 
 
@@ -471,13 +529,16 @@ def flistProofArguments(pathTool, pathCopy, pathTarget, pathExport, sVariant="ba
     fnRequire(sVariant in ("baseline", "mutant"), "Only fixed baseline/mutant selectors are allowed")
     saSelected = SA_HARNESSES if sVariant == "baseline" else (S_MUTANT_HARNESS,)
     saPlayback = ["--concrete-playback", "print"] if sVariant == "mutant" else []
+    saLoopBounds = ["--unwindset", ",".join(sIdentifier + ":" + str(iBound)
+        for sIdentifier, iBound, _, _, _, _ in TA_BASELINE_LOOP_BOUNDS)] if sVariant == "baseline" else []
     return [str(pathTool / "bin/cargo-kani"), "--manifest-path", str(pathCopy / "rust/vaibify-domain/Cargo.toml"),
             "--package", "vaibify-domain", "--lib",
             *[sArgument for sHarness in saSelected for sArgument in ("--harness", sHarness)],
             "--exact", "--jobs", "1", "--default-unwind", "16",
             "--target-dir", str(pathTarget), "-Z", "unstable-options", "-Z", "concrete-playback", "--export-json", str(pathExport),
             "--harness-timeout", "300s", "--output-format", "regular", *saPlayback,
-            "--cbmc-args", "--symex-cache-dereferences", "--max-field-sensitivity-array-size", "0"]
+            "--cbmc-args", "--symex-cache-dereferences", "--max-field-sensitivity-array-size", "0",
+            *saLoopBounds]
 
 
 def fdictRequireUniqueJsonKeys(listPairs):
@@ -506,7 +567,8 @@ def fdictRunVariant(pathTool, pathCopy, pathTarget, pathEvidence, sVariant, dict
         fnRequireChildLimitReceipt(dictLimits)
         dictExport = json.loads(fbaRead(pathExport, 16777216), object_pairs_hook=fdictRequireUniqueJsonKeys)
         dictAssessment = fdictReadProof(dictExport, dictCapture, sVariant,
-            fbaRead(Path(dictCapture["dictStdoutPin"]["sPath"]), 16777216), dictTools["sExpectedRustcVersion"])
+            fbaRead(Path(dictCapture["dictStdoutPin"]["sPath"]), 16777216), dictTools["sExpectedRustcVersion"],
+            baStderr=fbaRead(Path(dictCapture["dictStderrPin"]["sPath"]), 16777216))
     except (JournalProofError, OSError, ValueError, KeyError, TypeError, AttributeError) as errorEvidence:
         dictAssessment = {"sOutcome": "INCONCLUSIVE", "sReason": type(errorEvidence).__name__ + ": " + str(errorEvidence),
                           "bFiniteBaselineProved": False, "bNamedGuardMutationKilled": False}
@@ -533,7 +595,10 @@ def fnMain():
     pathEvidence.mkdir(mode=0o700)
     dictFinal = {"sOutcome": "INCONCLUSIVE", "bFiniteBaselineProved": False, "bNamedGuardMutationKilled": False,
                  "saBaselineHarnesses": list(SA_HARNESSES), "saMutantHarnesses": [S_MUTANT_HARNESS], "iFiniteCaseObligations": 20,
-                 "iUnwind": 16, "iInvocationTimeoutSeconds": 300,
+                 "iUnwind": 16, "listBaselineLoopBounds": [{"sLoopId": sIdentifier, "iBound": iBound, "sFunction": sFunction,
+                     "sPreparationProvenance": sOrigin, "sSourceSuffix": sSuffix, "iSourceLine": iLine}
+                     for sIdentifier, iBound, sFunction, sSuffix, iLine, sOrigin in TA_BASELINE_LOOP_BOUNDS],
+                 "listMutantLoopBounds": [], "iInvocationTimeoutSeconds": 300,
                  "iHarnessTimeoutSeconds": 300, "iSequentialJobs": 1,
                  "sScope": "One measured baseline harness with20 reachable fixed typed case obligations (4singles+16doubles), four states; no parser/wire/FS/concurrency/native-authority proof"}
     try:
