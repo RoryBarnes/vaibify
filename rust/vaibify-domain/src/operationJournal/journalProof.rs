@@ -12,9 +12,9 @@ fn frecordBuildProofRecord(recordState: RecordState, bSibling: bool) -> JournalR
         sPreparedIso: PythonString { listCodepoints: alloc::vec![112] },
         optionalsInFlightIso: Some(PythonString { listCodepoints: alloc::vec![102] }),
         identityHolder: JournalHolderIdentity {
-            optionaliHolderPid: Some(JournalInteger::fiCreateFromDecimal(
-                if bSibling { "2" } else { "1" },
-            ).unwrap()),
+            optionaliHolderPid: Some(JournalInteger {
+                sCanonicalDecimal: String::from(if bSibling { "2" } else { "1" }),
+            }),
             optionaliHolderProcessGroup: None,
             optionaliOwnerGeneration: None,
             optionalsDockerExecId: Some(if bSibling { PythonString { listCodepoints: alloc::vec![120, 98] } } else { PythonString { listCodepoints: alloc::vec![120, 97] } }),
