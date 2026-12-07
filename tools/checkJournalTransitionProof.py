@@ -1,4 +1,4 @@
-"""Check twenty fixed Kani journal cases and their exact guard mutant.
+"""Check one Kani harness covering twenty journals and one exact guard mutant.
 
 The reader follows tagged Kani 0.68 frontend/schema_utils.rs. Printed concrete
 playback associates each failing harness with its constrained finite-case byte.
@@ -16,14 +16,15 @@ import sys
 import tarfile
 import time
 
-SA_HARNESSES = tuple("operationJournal::journalProof::fnCancelCase" + str(iCase).zfill(2) for iCase in range(20))
+SA_HARNESSES = ("operationJournal::journalProof::fnCancelAllFiniteCases",)
+S_MUTANT_HARNESS = "operationJournal::journalProof::fnCancelCase00"
 S_PROOF = "rust/vaibify-domain/src/operationJournal/journalProof.rs"
 S_TRANSITIONS = "rust/vaibify-domain/src/operationJournal/journalTransitions.rs"
 S_BUNDLE_SHA256 = "32e2b484d73ede0bbf64a2cf0879c4259422497d8aec4ee67d448de9ae7843d3"
 S_GUARD = "        if recordOperation.recordState != RecordState::InFlight { return Err(JournalMutationRefusal::NotInFlight); }"
 S_MUTANT = "        if false { return Err(JournalMutationRefusal::NotInFlight); }"
 DICT_FIXED_SOURCE = {
-    S_PROOF: "c0852e0fdc453aee25300cc22323333ac0c64d5d71bd2ae1a6733467b29823a2",
+    S_PROOF: "455e5b80cfdd1546f2fbd92d712802ff1d5e36dab4bd258ff6747f70b281ceb2",
     S_TRANSITIONS: "0193ba3ef10c0f5ba4cf952434a5bfcf4a7bc2d8f2f1c737d3123421d4a0ae8e",
     "rust/vaibify-domain/src/operationJournal/journalDecisions.rs": "ccf767792a8e1e74bedbce35f8dce081561ea8260660b56a45f424989788b14c",
 }
@@ -42,7 +43,9 @@ TA_CASE_CONTEXTS = (
     (2, 0), (2, 1), (2, 2), (2, 3),
     (3, 0), (3, 1), (3, 2), (3, 3),
 )
-SA_CASE_COVERS = tuple("cancel-case-" + str(iCase).zfill(2) + "-entered" for iCase in range(20))
+SA_CASE_COVERS = tuple("cancel-case-" + str(iCase).zfill(2) + "-entered:selected=" + str(tCase[0])
+    + ";sibling=" + ("none" if tCase[1] is None else str(tCase[1]))
+    + ";records=" + ("1" if tCase[1] is None else "2") for iCase, tCase in enumerate(TA_CASE_CONTEXTS))
 SA_CASE_ASSERTIONS = tuple("cancel-case-" + str(iCase).zfill(2) + "-preserved" for iCase in range(20))
 DICT_STATUS_COUNTS = {
     "Success": "passed", "Failure": "failed", "Unreachable": "unreachable",
@@ -305,15 +308,13 @@ def flistReadPlaybackInputs(baStdout):
         listDescriptions = re.findall(r'^/// Check for `assertion`: "([^"\n]+)"\s*$', sCode, re.MULTILINE)
         if len(listDescriptions) != 1 or fsReadAssertionName(listDescriptions[0]) != "cancel-requires-in-flight":
             continue
-        fnRequire(sHarness in SA_HARNESSES, "Counterexample names an unselected harness")
+        fnRequire(sHarness == S_MUTANT_HARNESS, "Counterexample names an unselected harness")
         listRows = re.findall(r"^\s*vec!\[(\d+)\],\s*$", sCode, re.MULTILINE)
         sFunction = sHarness.rsplit("::", 1)[1]
         fnRequire(len(listRows) == 1 and ("kani::concrete_playback_run(concrete_vals, " + sFunction + ");") in sCode,
                   "Counterexample must contain exactly one finite-case byte")
         iCase = int(listRows[0])
-        dictCase = fdictReadCaseContext(iCase)
-        fnRequire(SA_HARNESSES[iCase] == sHarness and dictCase["iSelectedState"] != 1,
-                  "Counterexample must name a proved baseline case whose selected state is not IN_FLIGHT")
+        fnRequire(iCase == 0, "Counterexample must name the already-proved Prepared case00")
         listBlocks.append([iCase])
     fnRequire(bool(listBlocks), "Missing attributable concrete non-IN_FLIGHT counterexample")
     return listBlocks
@@ -326,21 +327,22 @@ def fdictReadCaseContext(iCase):
             "bIncludeSibling": tCase[1] is not None, "iRecords": 1 if tCase[1] is None else 2}
 
 
-def fnRequireCompleteCaseEvidence(listChecks, bCompleted, iCase):
+def fnRequireCompleteCaseEvidence(listChecks, bCompleted, iaCases):
     listCovers = [dictCheck for dictCheck in listChecks if dictCheck["category"] == "cover"]
-    fnRequire(len(listCovers) == 1 and listCovers[0]["description"] == SA_CASE_COVERS[iCase]
+    fnRequire(len(listCovers) == len(iaCases)
+              and {dictCheck["description"] for dictCheck in listCovers} == {SA_CASE_COVERS[iCase] for iCase in iaCases}
               and all(dictCheck["status"] == "Satisfied"
                       and dictCheck["location"]["file"].endswith("src/operationJournal/journalProof.rs")
-                      for dictCheck in listCovers), "Each selected case must be actually reachable")
-    if bCompleted:
-        listCaseChecks = [dictCheck for dictCheck in listChecks
-                         if fsReadAssertionName(dictCheck["description"]).startswith("cancel-case-")
-                         and dictCheck["category"] == "assertion"]
-        fnRequire(len(listCaseChecks) == 1
-                  and fsReadAssertionName(listCaseChecks[0]["description"]) == SA_CASE_ASSERTIONS[iCase]
-                  and all(dictCheck["status"] == "Success"
-                          and dictCheck["location"]["file"].endswith("src/operationJournal/journalProof.rs")
-                          for dictCheck in listCaseChecks), "Each actual result-preservation case must complete nonvacuously")
+                      for dictCheck in listCovers), "Every exact selected/sibling/presence context must be actually reachable")
+    listCaseChecks = [dictCheck for dictCheck in listChecks
+                     if fsReadAssertionName(dictCheck["description"]).startswith("cancel-case-")
+                     and dictCheck["category"] == "assertion"]
+    fnRequire(len(listCaseChecks) == len(iaCases)
+              and {fsReadAssertionName(dictCheck["description"]) for dictCheck in listCaseChecks}
+                  == {SA_CASE_ASSERTIONS[iCase] for iCase in iaCases}
+              and all(dictCheck["status"] == ("Success" if bCompleted else "Unreachable")
+                      and dictCheck["location"]["file"].endswith("src/operationJournal/journalProof.rs")
+                      for dictCheck in listCaseChecks), "Every actual result-preservation case must complete nonvacuously or follow the named mutant panic")
 
 
 def fsReadAssertionName(sDescription):
@@ -357,8 +359,7 @@ def fdictIndexHarnessRows(listRows, sIdentity, saExpected):
     return dictRows
 
 
-def fdictReadHarness(dictResult, dictProperties, dictError, dictCbmc, iCase, bBaseline):
-    sHarness = SA_HARNESSES[iCase]
+def fdictReadHarness(dictResult, dictProperties, dictError, dictCbmc, sHarness, bBaseline):
     fnRequire(type(dictResult["duration_ms"]) is int and dictResult["duration_ms"] >= 0
               and bool(dictResult["checks"]), "Missing measured per-harness results")
     listChecks = dictResult["checks"]
@@ -380,20 +381,20 @@ def fdictReadHarness(dictResult, dictProperties, dictError, dictCbmc, iCase, bBa
               "Unexpected CBMC version/configuration")
     listFailed = [dictCheck for dictCheck in listChecks if dictCheck["status"] == "Failure"]
     bFailed = bool(listFailed)
-    fnRequireCompleteCaseEvidence(listChecks, not bFailed, iCase)
+    iaCases = list(range(20)) if bBaseline else [0]
+    fnRequireCompleteCaseEvidence(listChecks, not bFailed, iaCases)
     setReached = {fsReadAssertionName(dictCheck["description"]) for dictCheck in listChecks
                   if dictCheck["category"] == "assertion" and dictCheck["status"] == "Success"
                   and dictCheck["location"]["file"].endswith("src/operationJournal/journalProof.rs")}
-    setRequired = set(SA_REQUIRED_ASSERTIONS[:9])
-    if not bFailed:
-        setRequired.add("cancel-preserves-write-intent" if TA_CASE_CONTEXTS[iCase][0] == 1
-                        else "cancel-requires-in-flight")
-    fnRequire(setRequired <= setReached, "Required independent per-case preservation predicates are missing or unreachable")
+    setRequired = set(SA_REQUIRED_ASSERTIONS if bBaseline else SA_REQUIRED_ASSERTIONS[:9])
+    if not bBaseline and not bFailed:
+        setRequired.add("cancel-requires-in-flight")
+    fnRequire(setRequired <= setReached, "Required independent common and state-specific preservation predicates are missing or unreachable")
     if not bFailed:
         fnRequire(dictResult["status"] == "Success" and dictError == {"harness_id": sHarness, "has_errors": False},
                   "Harness did not complete a successful proof")
     else:
-        fnRequire(not bBaseline and TA_CASE_CONTEXTS[iCase][0] != 1
+        fnRequire(not bBaseline and sHarness == S_MUTANT_HARNESS
                   and dictResult["status"] == "Failure" and dictError.get("has_errors") is True
                   and dictError.get("exit_status") == "properties_failed"
                   and dictError.get("failed_properties_type") == "PanicsOnly",
@@ -403,8 +404,8 @@ def fdictReadHarness(dictResult, dictProperties, dictError, dictCbmc, iCase, bBa
                       and dictCheck["location"]["file"].endswith("src/operationJournal/journalProof.rs")
                       for dictCheck in listFailed),
                   "Unrelated panic, memory, arithmetic or unwind failure is not the guard counterexample")
-    return {"sHarness": sHarness, **fdictReadCaseContext(iCase), "bFailed": bFailed,
-            "iProperties": len(listChecks)}
+    return {"sHarness": sHarness, "bFailed": bFailed, "iProperties": len(listChecks),
+            "iMeasuredDurationMilliseconds": dictResult["duration_ms"]}
 
 
 def fdictReadProof(dictExport, dictCapture, sVariant, baStdout, sExpectedRustc):
@@ -419,7 +420,7 @@ def fdictReadProof(dictExport, dictCapture, sVariant, baStdout, sExpectedRustc):
     dictTools = dictExport["tools"]
     fnRequire(dictTools["kani"] == "0.68.0" and dictTools["rustc"] == sExpectedRustc
               and dictTools["cbmc"].split()[0] == "6.11.0", "Actual proof compiler and CBMC versions differ")
-    saExpected = SA_HARNESSES if sVariant == "baseline" else SA_HARNESSES[:1]
+    saExpected = SA_HARNESSES if sVariant == "baseline" else (S_MUTANT_HARNESS,)
     iExpected = len(saExpected)
     dictHarnesses = fdictIndexHarnessRows(dictExport["harness_metadata"], "pretty_name", saExpected)
     for dictHarness in dictHarnesses.values():
@@ -440,34 +441,35 @@ def fdictReadProof(dictExport, dictCapture, sVariant, baStdout, sExpectedRustc):
     dictProperties = fdictIndexHarnessRows(dictExport["property_details"], "harness_id", saExpected)
     dictErrors = fdictIndexHarnessRows(dictExport["error_details"], "harness_id", saExpected)
     dictCbmc = fdictIndexHarnessRows(dictExport["cbmc"], "harness_id", saExpected)
-    listCases = [fdictReadHarness(dictResults[sHarness], dictProperties[sHarness], dictErrors[sHarness],
-                 dictCbmc[sHarness], iCase, sVariant == "baseline") for iCase, sHarness in enumerate(saExpected)]
-    iFailed = sum(dictCase["bFailed"] for dictCase in listCases)
+    listHarnesses = [fdictReadHarness(dictResults[sHarness], dictProperties[sHarness], dictErrors[sHarness],
+                 dictCbmc[sHarness], sHarness, sVariant == "baseline") for sHarness in saExpected]
+    iFailed = sum(dictHarness["bFailed"] for dictHarness in listHarnesses)
     fnRequire(dictSummary["successful"] == iExpected - iFailed and dictSummary["failed"] == iFailed
               and dictSummary["duration_ms"] == sum(dictResult["duration_ms"] for dictResult in dictResults.values()),
               "Summary disagrees with all selected harness results and durations")
     fnRequire(dictCapture["iExitCode"] == (1 if iFailed else 0), "Exit code disagrees with completed property results")
-    iProperties = sum(dictCase["iProperties"] for dictCase in listCases)
+    iProperties = sum(dictHarness["iProperties"] for dictHarness in listHarnesses)
+    listCases = [fdictReadCaseContext(iCase) for iCase in (range(20) if sVariant == "baseline" else (0,))]
     if sVariant == "baseline":
         fnRequire(iFailed == 0, "All20 baseline cases must prove")
         return {"sOutcome": "PASS", "bFiniteBaselineProved": True, "iProperties": iProperties,
-                "listConcreteInputs": [], "listCases": listCases}
+                "listConcreteInputs": [], "listCases": listCases, "listHarnesses": listHarnesses}
     if not iFailed:
         return {"sOutcome": "FAIL", "sDisposition": "SURVIVED", "bNamedGuardMutationKilled": False,
-                "iProperties": iProperties, "listConcreteInputs": [], "listCases": listCases}
-    listFailedCases = [dictCase["iCase"] for dictCase in listCases if dictCase["bFailed"]]
-    fnRequire(listFailedCases == [0], "Exact guard mutant must fail the already-proved concrete Prepared case00")
+                "iProperties": iProperties, "listConcreteInputs": [], "listCases": listCases, "listHarnesses": listHarnesses}
+    fnRequire([dictHarness["sHarness"] for dictHarness in listHarnesses if dictHarness["bFailed"]]
+              == [S_MUTANT_HARNESS], "Exact guard mutant must fail the already-proved concrete Prepared case00")
     listConcreteInputs = flistReadPlaybackInputs(baStdout)
-    fnRequire({listInput[0] for listInput in listConcreteInputs} == set(listFailedCases),
+    fnRequire({listInput[0] for listInput in listConcreteInputs} == {0},
               "Every failed harness requires its own attributable actual case-byte playback")
     return {"sOutcome": "PASS", "bNamedGuardMutationKilled": True, "iProperties": iProperties,
-            "listConcreteInputs": listConcreteInputs, "listCases": listCases,
+            "listConcreteInputs": listConcreteInputs, "listCases": listCases, "listHarnesses": listHarnesses,
             "listConcreteCases": [fdictReadCaseContext(listInput[0]) for listInput in listConcreteInputs]}
 
 
 def flistProofArguments(pathTool, pathCopy, pathTarget, pathExport, sVariant="baseline"):
     fnRequire(sVariant in ("baseline", "mutant"), "Only fixed baseline/mutant selectors are allowed")
-    saSelected = SA_HARNESSES if sVariant == "baseline" else SA_HARNESSES[:1]
+    saSelected = SA_HARNESSES if sVariant == "baseline" else (S_MUTANT_HARNESS,)
     saPlayback = ["--concrete-playback", "print"] if sVariant == "mutant" else []
     return [str(pathTool / "bin/cargo-kani"), "--manifest-path", str(pathCopy / "rust/vaibify-domain/Cargo.toml"),
             "--package", "vaibify-domain", "--lib",
@@ -530,10 +532,10 @@ def fnMain():
     pathEvidence = pathTemporary / "evidence/transition-proof"
     pathEvidence.mkdir(mode=0o700)
     dictFinal = {"sOutcome": "INCONCLUSIVE", "bFiniteBaselineProved": False, "bNamedGuardMutationKilled": False,
-                 "saBaselineHarnesses": list(SA_HARNESSES), "saMutantHarnesses": list(SA_HARNESSES[:1]),
+                 "saBaselineHarnesses": list(SA_HARNESSES), "saMutantHarnesses": [S_MUTANT_HARNESS], "iFiniteCaseObligations": 20,
                  "iUnwind": 16, "iInvocationTimeoutSeconds": 300,
                  "iHarnessTimeoutSeconds": 300, "iSequentialJobs": 1,
-                 "sScope": "All20 fixed distinct-ID typed cases (4singles+16doubles), four states; no parser/wire/FS/concurrency/native-authority proof"}
+                 "sScope": "One measured baseline harness with20 reachable fixed typed case obligations (4singles+16doubles), four states; no parser/wire/FS/concurrency/native-authority proof"}
     try:
         pathCheckout = pathTemporary.parent / "vaibify-coordinator-proof/checkout-commit.txt"
         sCheckout = fbaRead(pathCheckout, 128).decode("ascii").strip()
