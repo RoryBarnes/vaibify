@@ -346,7 +346,10 @@ def test_tagged_kani_selects_one_twenty_case_baseline_and_separate_exact_mutant(
     assert listHarnesses == list(SA_HARNESSES)
     assert listArguments.count("--exact") == listArguments.count("--jobs") == 1
     assert listArguments[listArguments.index("--jobs") + 1] == "1"
-    assert listArguments[listArguments.index("--default-unwind") + 1] == "16"
+    assert "--default-unwind" not in listArguments and "--unwind" not in listArguments
+    sProof = (Path(__file__).resolve().parents[1] / "rust/vaibify-domain/src/operationJournal/journalProof.rs").read_text(encoding="utf-8")
+    assert re.findall(r"#\[kani::proof\]\n#\[kani::unwind\((\d+)\)\]\nfn (fnCancelAllFiniteCases|fnCancelCase00)\(\)", sProof) == [
+        ("16", "fnCancelAllFiniteCases"), ("16", "fnCancelCase00")]
     assert listArguments[listArguments.index("--harness-timeout") + 1] == "300s"
     iForwardingIndex = listArguments.index("--cbmc-args")
     assert "--concrete-playback" not in listArguments[:iForwardingIndex]
@@ -358,6 +361,7 @@ def test_tagged_kani_selects_one_twenty_case_baseline_and_separate_exact_mutant(
         Path("/owned/tool"), Path("/owned/copy"), Path("/owned/target"), Path("/owned/mutant.json"), "mutant")
     assert [listMutant[iIndex + 1] for iIndex, sArgument in enumerate(listMutant[:-1]) if sArgument == "--harness"] == [S_MUTANT_HARNESS]
     assert listMutant[listMutant.index("--jobs") + 1] == "1"
+    assert listMutant[listMutant.index("--default-unwind") + 1] == "16"
     assert listMutant[listMutant.index("--harness-timeout") + 1] == "300s"
     iMutantForwardingIndex = listMutant.index("--cbmc-args")
     assert listMutant[iMutantForwardingIndex - 2:iMutantForwardingIndex] == ["--concrete-playback", "print"]

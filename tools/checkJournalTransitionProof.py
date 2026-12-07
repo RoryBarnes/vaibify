@@ -529,12 +529,13 @@ def flistProofArguments(pathTool, pathCopy, pathTarget, pathExport, sVariant="ba
     fnRequire(sVariant in ("baseline", "mutant"), "Only fixed baseline/mutant selectors are allowed")
     saSelected = SA_HARNESSES if sVariant == "baseline" else (S_MUTANT_HARNESS,)
     saPlayback = ["--concrete-playback", "print"] if sVariant == "mutant" else []
+    saNativeUnwind = ["--default-unwind", "16"] if sVariant == "mutant" else []
     saLoopBounds = ["--unwindset", ",".join(sIdentifier + ":" + str(iBound)
         for sIdentifier, iBound, _, _, _, _ in TA_BASELINE_LOOP_BOUNDS)] if sVariant == "baseline" else []
     return [str(pathTool / "bin/cargo-kani"), "--manifest-path", str(pathCopy / "rust/vaibify-domain/Cargo.toml"),
             "--package", "vaibify-domain", "--lib",
             *[sArgument for sHarness in saSelected for sArgument in ("--harness", sHarness)],
-            "--exact", "--jobs", "1", "--default-unwind", "16",
+            "--exact", "--jobs", "1", *saNativeUnwind,
             "--target-dir", str(pathTarget), "-Z", "unstable-options", "-Z", "concrete-playback", "--export-json", str(pathExport),
             "--harness-timeout", "300s", "--output-format", "regular", *saPlayback,
             "--cbmc-args", "--symex-cache-dereferences", "--max-field-sensitivity-array-size", "0",
