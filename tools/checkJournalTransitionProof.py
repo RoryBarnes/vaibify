@@ -66,6 +66,7 @@ TA_BASELINE_LOOP_BOUNDS = (
     ("_RINvNtCs8xvirJzNMvV_4core3ptr9drop_glueSNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal12PythonStringEBG_.0", 8, "core::ptr::drop_glue::<[operationJournal::PythonString]>", "/core/src/ptr/mod.rs", 848, "CANDIDATE_REFERENCE_LOOP"),
 )
 I_TIMEOUT_SECONDS = 300
+I_CBMC_OBJECT_BITS = 12
 I_PROOF_CHILD_ADDRESS_SPACE_BYTES = 12884901888
 S_PROOF_CHILD_LAUNCH = r"""import json, os, resource, sys
 if sys.platform != "linux":
@@ -448,7 +449,8 @@ def fdictReadHarness(dictResult, dictProperties, dictError, dictCbmc, sHarness, 
     fnRequire(not any(dictCounts[sName] for sName in ("undetermined", "solver_error", "unsatisfiable", "uncovered")),
               "Unknown, unsupported or incomplete checks are inconclusive")
     fnRequire(dictCbmc["cbmc_metadata"]["version"] == "6.11.0"
-              and dictCbmc["configuration"] == {"object_bits": 16, "solver": "cadical"},
+              and type(dictCbmc["configuration"]["object_bits"]) is int
+              and dictCbmc["configuration"] == {"object_bits": I_CBMC_OBJECT_BITS, "solver": "cadical"},
               "Unexpected CBMC version/configuration")
     listFailed = [dictCheck for dictCheck in listChecks if dictCheck["status"] == "Failure"]
     bFailed = bool(listFailed)
@@ -491,6 +493,12 @@ def fdictReadProof(dictExport, dictCapture, sVariant, baStdout, sExpectedRustc, 
     dictTools = dictExport["tools"]
     fnRequire(dictTools["kani"] == "0.68.0" and dictTools["rustc"] == sExpectedRustc
               and dictTools["cbmc"].split()[0] == "6.11.0", "Actual proof compiler and CBMC versions differ")
+    saEncodingHeaders = [sLine for baStream in (baStdout, baStderr)
+        for sLine in baStream.decode("utf-8").splitlines()
+        if sLine.startswith("Running with ") and ("object bits" in sLine or "offset bits" in sLine)]
+    fnRequire(saEncodingHeaders == ["Running with 12 object bits, 52 offset bits (user-specified)"],
+              "Missing, duplicate or contradictory actual CBMC object/offset encoding header")
+    dictEncodingEvidence = {"iObjectBits": 12, "iOffsetBits": 52, "sObservedHeader": saEncodingHeaders[0]}
     dictLoopEvidence = fdictReadLoopBoundEvidence(baStdout, baStderr, sVariant == "baseline")
     saExpected = SA_HARNESSES if sVariant == "baseline" else (S_MUTANT_HARNESS,)
     iExpected = len(saExpected)
@@ -525,17 +533,17 @@ def fdictReadProof(dictExport, dictCapture, sVariant, baStdout, sExpectedRustc, 
     if sVariant == "baseline":
         fnRequire(iFailed == 0, "All20 baseline cases must prove")
         return {"sOutcome": "PASS", "bFiniteBaselineProved": True, "iProperties": iProperties,
-                "listConcreteInputs": [], "listCases": listCases, "listHarnesses": listHarnesses, "dictLoopUnwindEvidence": dictLoopEvidence}
+                "listConcreteInputs": [], "listCases": listCases, "listHarnesses": listHarnesses, "dictLoopUnwindEvidence": dictLoopEvidence, "dictEncodingEvidence": dictEncodingEvidence}
     if not iFailed:
         return {"sOutcome": "FAIL", "sDisposition": "SURVIVED", "bNamedGuardMutationKilled": False,
-                "iProperties": iProperties, "listConcreteInputs": [], "listCases": listCases, "listHarnesses": listHarnesses, "dictLoopUnwindEvidence": dictLoopEvidence}
+                "iProperties": iProperties, "listConcreteInputs": [], "listCases": listCases, "listHarnesses": listHarnesses, "dictLoopUnwindEvidence": dictLoopEvidence, "dictEncodingEvidence": dictEncodingEvidence}
     fnRequire([dictHarness["sHarness"] for dictHarness in listHarnesses if dictHarness["bFailed"]]
               == [S_MUTANT_HARNESS], "Exact guard mutant must fail the already-proved concrete Prepared case00")
     listConcreteInputs = flistReadPlaybackInputs(baStdout)
     fnRequire({listInput[0] for listInput in listConcreteInputs} == {0},
               "Every failed harness requires its own attributable actual case-byte playback")
     return {"sOutcome": "PASS", "bNamedGuardMutationKilled": True, "iProperties": iProperties,
-            "listConcreteInputs": listConcreteInputs, "listCases": listCases, "listHarnesses": listHarnesses, "dictLoopUnwindEvidence": dictLoopEvidence,
+            "listConcreteInputs": listConcreteInputs, "listCases": listCases, "listHarnesses": listHarnesses, "dictLoopUnwindEvidence": dictLoopEvidence, "dictEncodingEvidence": dictEncodingEvidence,
             "listConcreteCases": [fdictReadCaseContext(listInput[0]) for listInput in listConcreteInputs]}
 
 
@@ -553,7 +561,7 @@ def flistProofArguments(pathTool, pathCopy, pathTarget, pathExport, sVariant="ba
             "--target-dir", str(pathTarget), "-Z", "unstable-options", "-Z", "concrete-playback", "--export-json", str(pathExport),
             "--harness-timeout", "300s", "--output-format", "regular", *saPlayback,
             "--cbmc-args", "--symex-cache-dereferences", "--max-field-sensitivity-array-size", "0",
-            *saLoopBounds]
+            *saLoopBounds, "--object-bits", str(I_CBMC_OBJECT_BITS)]
 
 
 def fdictRequireUniqueJsonKeys(listPairs):
@@ -610,7 +618,7 @@ def fnMain():
     pathEvidence.mkdir(mode=0o700)
     dictFinal = {"sOutcome": "INCONCLUSIVE", "bFiniteBaselineProved": False, "bNamedGuardMutationKilled": False,
                  "saBaselineHarnesses": list(SA_HARNESSES), "saMutantHarnesses": [S_MUTANT_HARNESS], "iFiniteCaseObligations": 20,
-                 "iUnwind": 16, "listBaselineLoopBounds": [{"sLoopId": sIdentifier, "iBound": iBound, "sFunction": sFunction,
+                 "iUnwind": 16, "iConfiguredObjectBits": I_CBMC_OBJECT_BITS, "listBaselineLoopBounds": [{"sLoopId": sIdentifier, "iBound": iBound, "sFunction": sFunction,
                      "sPreparationProvenance": sOrigin, "sSourceSuffix": sSuffix, "iSourceLine": iLine}
                      for sIdentifier, iBound, sFunction, sSuffix, iLine, sOrigin in TA_BASELINE_LOOP_BOUNDS],
                  "listMutantLoopBounds": [], "iInvocationTimeoutSeconds": 300,

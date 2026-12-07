@@ -23,6 +23,7 @@ TA_SYNTHETIC_LOOP_ROWS = (
 )
 
 S_SYNTHETIC_RUSTC = "synthetic nightly compiler, not an installed-tool observation"
+BA_SYNTHETIC_ENCODING_HEADER = b"Running with 12 object bits, 52 offset bits (user-specified)\n"
 SA_HARNESSES = ("operationJournal::journalProof::fnCancelAllFiniteCases",)
 S_MUTANT_HARNESS = "operationJournal::journalProof::fnCancelCase00"
 TA_EXPECTED_CASES = (
@@ -48,7 +49,7 @@ def _fbaBuildSyntheticLoopStatus(bCut=False):
             + " iteration " + str(iBound if bCut else 1)
             + " file /toolchain/lib/rustlib/src/rust/library" + sSuffix + " line " + str(iLine)
             + " column 1 function " + sFunction + " thread 0\n")
-    return "".join(listRows).encode("utf-8")
+    return BA_SYNTHETIC_ENCODING_HEADER + "".join(listRows).encode("utf-8")
 
 
 def _fdictBuildSyntheticExport():
@@ -82,7 +83,7 @@ def _fdictBuildSyntheticExport():
             "total_properties": 53, "passed": 32, "failed": 0, "unreachable": 0, "undetermined": 0,
             "solver_error": 0, "satisfied": 21, "unsatisfiable": 0, "covered": 0, "uncovered": 0}}],
         "cbmc": [{"harness_id": sHarness, "cbmc_metadata": {"version": "6.11.0"},
-            "configuration": {"object_bits": 16, "solver": "cadical"}}],
+            "configuration": {"object_bits": 12, "solver": "cadical"}}],
         "verification_results": {"summary": {"total_harnesses": 1, "executed": 1, "status": "completed",
             "successful": 1, "failed": 0, "duration_ms": 17}, "results": [{"harness_id": sHarness,
             "status": "Success", "duration_ms": 17, "checks": listChecks}]},
@@ -131,7 +132,7 @@ def _fdictBuildSyntheticMutant():
 def _fbaBuildSyntheticPlayback(sValues="0", iHarness=0):
     sRows = "\n".join("        vec![" + sValue + "]," for sValue in sValues.split(", "))
     sFunction = "fnCancelCase" + str(iHarness).zfill(2)
-    return ("Concrete playback unit test for `" + "operationJournal::journalProof::fnCancelCase" + str(iHarness).zfill(2) + "`:\n```\n"
+    return BA_SYNTHETIC_ENCODING_HEADER + ("Concrete playback unit test for `" + "operationJournal::journalProof::fnCancelCase" + str(iHarness).zfill(2) + "`:\n```\n"
         "/// Test generated for a synthetic reader fixture\n"
         '/// Check for `assertion`: "cancel-requires-in-flight"\n'
         "#[test]\nfn kani_concrete_playback_" + sFunction + "_42() {\n"
@@ -224,7 +225,7 @@ def test_synthetic_mutant_does_not_credit_setup_panic_unwind_or_missing_countere
     elif sPoison == "group-live":
         dictCapture["bOwnedProcessGroupAbsent"] = False
     elif sPoison == "no-concrete":
-        baPlayback = b"verification failed, but no concrete inputs retained"
+        baPlayback = BA_SYNTHETIC_ENCODING_HEADER + b"verification failed, but no concrete inputs retained"
     elif sPoison == "selected-inflight":
         baPlayback = _fbaBuildSyntheticPlayback("1", 1)
     elif sPoison == "case-outside-profile":
@@ -234,7 +235,7 @@ def test_synthetic_mutant_does_not_credit_setup_panic_unwind_or_missing_countere
     elif sPoison == "wrong-harness-byte":
         baPlayback = _fbaBuildSyntheticPlayback("2", 0)
     elif sPoison == "missing-one-playback":
-        baPlayback = b""
+        baPlayback = BA_SYNTHETIC_ENCODING_HEADER
     else:
         dictCheck = dictExport["verification_results"]["results"][0]["checks"][9]
         dictCheck["description"] = {"unrelated-panic": "allocation or indexing panic",
@@ -338,7 +339,7 @@ def test_finite_case_contexts_match_the_independent_literal_twenty_journals():
 
 def test_complete_successful_mutant_is_literal_survived_failure():
     dictActual = checkJournalTransitionProof.fdictReadProof(_fdictBuildSyntheticCaseZeroExport(),
-        _fdictBuildSyntheticCapture(), "mutant", b"", S_SYNTHETIC_RUSTC)
+        _fdictBuildSyntheticCapture(), "mutant", BA_SYNTHETIC_ENCODING_HEADER, S_SYNTHETIC_RUSTC)
     assert dictActual["sOutcome"] == "FAIL" and dictActual["sDisposition"] == "SURVIVED"
     assert dictActual["bNamedGuardMutationKilled"] is False and dictActual["iProperties"] == 12
 
@@ -359,7 +360,7 @@ def test_tagged_kani_selects_one_twenty_case_baseline_and_separate_exact_mutant(
     assert listArguments[listArguments.index("--harness-timeout") + 1] == "300s"
     iForwardingIndex = listArguments.index("--cbmc-args")
     assert "--concrete-playback" not in listArguments[:iForwardingIndex]
-    assert listArguments[iForwardingIndex:] == ["--cbmc-args", "--symex-cache-dereferences", "--max-field-sensitivity-array-size", "0", "--unwindset", S_EXPECTED_LOOP_UNWINDSET]
+    assert listArguments[iForwardingIndex:] == ["--cbmc-args", "--symex-cache-dereferences", "--max-field-sensitivity-array-size", "0", "--unwindset", S_EXPECTED_LOOP_UNWINDSET, "--object-bits", "12"]
     assert checkJournalTransitionProof.I_TIMEOUT_SECONDS == 300
     assert "--fail-fast" not in listArguments
     assert not any(sArgument.startswith("--no-") or sArgument == "--prove-safety-only" for sArgument in listArguments)
@@ -371,7 +372,13 @@ def test_tagged_kani_selects_one_twenty_case_baseline_and_separate_exact_mutant(
     assert listMutant[listMutant.index("--harness-timeout") + 1] == "300s"
     iMutantForwardingIndex = listMutant.index("--cbmc-args")
     assert listMutant[iMutantForwardingIndex - 2:iMutantForwardingIndex] == ["--concrete-playback", "print"]
-    assert listMutant[iMutantForwardingIndex:] == ["--cbmc-args", "--symex-cache-dereferences", "--max-field-sensitivity-array-size", "0"]
+    assert listMutant[iMutantForwardingIndex:] == ["--cbmc-args", "--symex-cache-dereferences", "--max-field-sensitivity-array-size", "0", "--object-bits", "12"]
+    assert checkJournalTransitionProof.I_CBMC_OBJECT_BITS == 12
+    for listVariant in (listArguments, listMutant):
+        assert listVariant.count("--cbmc-args") == listVariant.count("--object-bits") == 1
+        iObjectBits = listVariant.index("--object-bits")
+        assert iObjectBits > listVariant.index("--cbmc-args") and listVariant[iObjectBits + 1] == "12"
+        assert not any(sArgument.startswith("--object-bits=") for sArgument in listVariant)
 
 
 @pytest.mark.parametrize("sMissing", SA_ALL_ASSERTIONS)
@@ -663,7 +670,7 @@ def test_five_loop_status_records_actual_cut_or_observed_no_cut(bCut):
 
 @pytest.mark.parametrize("bOneTargetOnly", [False, True])
 def test_absent_target_status_is_not_natural_exit_evidence(bOneTargetOnly):
-    baStatus = _fbaBuildSyntheticLoopStatus().splitlines(keepends=True)[0] if bOneTargetOnly else b""
+    baStatus = BA_SYNTHETIC_ENCODING_HEADER + (_fbaBuildSyntheticLoopStatus().splitlines(keepends=True)[1] if bOneTargetOnly else b"")
     with pytest.raises(checkJournalTransitionProof.JournalProofError, match="All five targeted"):
         checkJournalTransitionProof.fdictReadProof(_fdictBuildSyntheticExport(), _fdictBuildSyntheticCapture(),
             "baseline", baStatus, S_SYNTHETIC_RUSTC)
@@ -717,7 +724,7 @@ def test_guard_mutant_retains_default_unwind_without_claiming_loop_cut_observati
 @pytest.mark.parametrize("iMissing", range(5))
 def test_every_target_including_both_provisional_drops_must_be_observed(iMissing):
     listRows = _fbaBuildSyntheticLoopStatus().splitlines(keepends=True)
-    listRows.pop(iMissing)
+    listRows.pop(iMissing + 1)
     with pytest.raises(checkJournalTransitionProof.JournalProofError, match="All five targeted"):
         checkJournalTransitionProof.fdictReadProof(_fdictBuildSyntheticExport(), _fdictBuildSyntheticCapture(),
             "baseline", b"".join(listRows), S_SYNTHETIC_RUSTC)
@@ -769,3 +776,71 @@ def test_proof_index_is_unrestricted_and_never_added_to_mutant_inputs():
     assert "fiProveCancelCase(RecordState::Prepared, RecordState::Prepared, false, None)" in sMutant
     assert "sDockerExecId" != "sDockerExecIX" and len("sDockerExecId") == len("sDockerExecIX") == 13
     assert "sDockerExecId"[:12] == "sDockerExecIX"[:12] and "sDockerExecId"[12] != "sDockerExecIX"[12]
+
+
+@pytest.mark.parametrize("sVariant", ["baseline", "mutant"])
+@pytest.mark.parametrize("jsonObjectBits", [16, 8, 13, 12.0, "12", True, None])
+def test_object_encoding_requires_exact_integer_twelve_for_both_variants(sVariant, jsonObjectBits):
+    dictExport = _fdictBuildSyntheticExport() if sVariant == "baseline" else _fdictBuildSyntheticMutant()
+    dictExport["cbmc"][0]["configuration"]["object_bits"] = jsonObjectBits
+    dictCapture = _fdictBuildSyntheticCapture()
+    if sVariant == "mutant":
+        dictCapture["iExitCode"] = 1
+    baStdout = _fbaBuildSyntheticLoopStatus() if sVariant == "baseline" else _fbaBuildSyntheticPlayback()
+    with pytest.raises(checkJournalTransitionProof.JournalProofError, match="Unexpected CBMC version/configuration"):
+        checkJournalTransitionProof.fdictReadProof(dictExport, dictCapture, sVariant, baStdout, S_SYNTHETIC_RUSTC)
+
+
+@pytest.mark.parametrize("sVariant", ["baseline", "mutant"])
+def test_synthetic_backend_capacity_error_without_checks_never_earns_credit(sVariant):
+    dictExport = _fdictBuildSyntheticExport() if sVariant == "baseline" else _fdictBuildSyntheticMutant()
+    dictCapture = _fdictBuildSyntheticCapture()
+    dictCapture["iExitCode"] = 1
+    dictExport["verification_results"]["summary"].update(successful=0, failed=1)
+    dictResult = dictExport["verification_results"]["results"][0]
+    dictResult.update(status="Failure", checks=[])
+    dictExport["property_details"][0]["property_details"] = {
+        sKey: None for sKey in dictExport["property_details"][0]["property_details"]}
+    dictExport["error_details"][0].update(has_errors=True, error_type="unknown_failure",
+        failed_properties_type="None", exit_status="exit_code_6")
+    baStdout = _fbaBuildSyntheticLoopStatus() if sVariant == "baseline" else _fbaBuildSyntheticPlayback()
+    with pytest.raises(checkJournalTransitionProof.JournalProofError):
+        checkJournalTransitionProof.fdictReadProof(dictExport, dictCapture, sVariant, baStdout, S_SYNTHETIC_RUSTC)
+
+
+@pytest.mark.parametrize("sVariant", ["baseline", "mutant"])
+@pytest.mark.parametrize("sStream", ["stdout", "stderr"])
+@pytest.mark.parametrize("sPoison", ["missing", "stale-sixteen", "wrong-offset", "duplicate", "contradictory", "default"])
+def test_actual_encoding_header_must_match_twelve_fifty_two_once(sVariant, sStream, sPoison):
+    dictExport = _fdictBuildSyntheticExport() if sVariant == "baseline" else _fdictBuildSyntheticMutant()
+    dictCapture = _fdictBuildSyntheticCapture()
+    dictCapture["iExitCode"] = 0 if sVariant == "baseline" else 1
+    baBody = _fbaBuildSyntheticLoopStatus() if sVariant == "baseline" else _fbaBuildSyntheticPlayback()
+    baBody = baBody.replace(BA_SYNTHETIC_ENCODING_HEADER, b"", 1)
+    dictHeaders = {
+        "missing": b"",
+        "stale-sixteen": b"Running with 16 object bits, 48 offset bits (user-specified)\n",
+        "wrong-offset": b"Running with 12 object bits, 48 offset bits (user-specified)\n",
+        "duplicate": BA_SYNTHETIC_ENCODING_HEADER * 2,
+        "contradictory": BA_SYNTHETIC_ENCODING_HEADER + b"Running with 16 object bits, 48 offset bits (user-specified)\n",
+        "default": b"Running with 12 object bits, 52 offset bits (default)\n",
+    }
+    baStdout = baBody + (dictHeaders[sPoison] if sStream == "stdout" else b"")
+    baStderr = dictHeaders[sPoison] if sStream == "stderr" else b""
+    with pytest.raises(checkJournalTransitionProof.JournalProofError, match="actual CBMC object/offset encoding header"):
+        checkJournalTransitionProof.fdictReadProof(dictExport, dictCapture, sVariant,
+            baStdout, S_SYNTHETIC_RUSTC, baStderr=baStderr)
+
+
+@pytest.mark.parametrize("sVariant", ["baseline", "mutant"])
+def test_actual_encoding_header_can_be_observed_in_stderr(sVariant):
+    dictExport = _fdictBuildSyntheticExport() if sVariant == "baseline" else _fdictBuildSyntheticMutant()
+    dictCapture = _fdictBuildSyntheticCapture()
+    dictCapture["iExitCode"] = 0 if sVariant == "baseline" else 1
+    baBody = _fbaBuildSyntheticLoopStatus() if sVariant == "baseline" else _fbaBuildSyntheticPlayback()
+    baBody = baBody.replace(BA_SYNTHETIC_ENCODING_HEADER, b"", 1)
+    dictActual = checkJournalTransitionProof.fdictReadProof(dictExport, dictCapture, sVariant,
+        baBody, S_SYNTHETIC_RUSTC, baStderr=BA_SYNTHETIC_ENCODING_HEADER)
+    assert dictActual["sOutcome"] == "PASS"
+    assert dictActual["dictEncodingEvidence"] == {"iObjectBits": 12, "iOffsetBits": 52,
+        "sObservedHeader": "Running with 12 object bits, 52 offset bits (user-specified)"}
