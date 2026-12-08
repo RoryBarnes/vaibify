@@ -32028,6 +32028,46 @@ LIST_FALSIFICATIONS = [
         old='        "--disable-slash-commands",\n    ]\n',
         new='        "--sandbox", "--disable-slash-commands",\n    ]\n',
     ),
+    # --- 2026-12-07: an Antigravity terminal chat is recorded and resumed.
+    Falsification(
+        nodeid=(
+            'tests/testAgentChatLifecycle.py::'
+            'testAnAntigravityResumeRecordsTheConversationItNames'
+        ),
+        source='vaibify/config/terminalRcfile.py',
+        old=('            -r|--resume|--conversation) '
+             'sSessionId=$(fsVaibifyLowerUuid "$sArgument") ;;\n'),
+        new=('            -r|--resume) '
+             'sSessionId=$(fsVaibifyLowerUuid "$sArgument") ;;\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testAgentChatLifecycle.py::'
+            'testAntigravityCommandsThatAreNotChatsAreNotRecorded'
+        ),
+        source='vaibify/config/terminalRcfile.py',
+        old='            --mode) [ "$#" -ge 2 ] || break; shift 2 ;;\n',
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testAgentChatResume.py::'
+            'testAnAntigravityResumeReplaysItsFlagsAndItsStandardModeAsksAgain'
+        ),
+        source='vaibify/gui/agentChatResume.py',
+        old=('    "antigravity": ["--mode", "accept-edits", "--settings",\n'
+             '                    \'{"toolPermission":"request-review"}\'],\n'),
+        new='    "antigravity": ["--mode", "accept-edits"],\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testAgentChatResume.py::'
+            'testASavedAlwaysProceedMakesAnAntigravityChatBypass'
+        ),
+        source='vaibify/gui/agentChatResume.py',
+        old='        dictConfig.get("sAntigravityToolPermission") == "always-proceed")\n',
+        new='        False)\n',
+    ),
     Falsification(
         nodeid=(
             'tests/testNetworkMode.py::'
