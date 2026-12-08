@@ -46,6 +46,7 @@ def fnModelALargeRepository(serverHub, monkeypatch):
                     "bSkipWorktree": False, "sType": "file",
                     "sIdentity": "ab" * 20, "iSizeBytes": 4096}
             for sPath in ("project.json", "code/step.py", "README.md")}}
+    adapterDocker.iUntrackedInventoryReads = 0
     adapterDocker.dictUntrackedInventory = {
         "bSuccess": True, "sReason": "", "bComplete": True,
         "listEntries": [[f"output/run{iIndex:04d}.bin", "ignored", 10 ** 6]
@@ -56,6 +57,7 @@ def fnModelALargeRepository(serverHub, monkeypatch):
     adapterDocker.dictRepositoryWeight.update(dictWeightBefore)
     adapterDocker.dictTrackedIdentities = None
     adapterDocker.dictUntrackedInventory = None
+    adapterDocker.iUntrackedInventoryReads = 0
     _fnReleaseBrowserLaneOwnership(serverHub.app.state)
 
 
@@ -160,19 +162,65 @@ def testNeedsBothAsksAboutSizeBeforeConsent(pageDashboard, serverHub):
         pageDashboard.inner_text("#councilConsentModalBody"))
 
 
+S_NEEDS_WEIGHING_TITLE = (
+    "Convene an Agent Council — this project is too large to copy in "
+    "full. Click to check whether copying only the files git tracks "
+    "would fit.")
+
+
+def _fnAwaitTheButtonTitle(pageDashboard, sTitle):
+    """Wait for the activation's capabilities read to reach the button."""
+    pageDashboard.wait_for_function(
+        "(sTitle) => document.getElementById('btnAgentCouncil').title "
+        "=== sTitle", arg=sTitle, timeout=8000)
+
+
+@pytest.mark.falsification
+def testOpeningATooLargeProjectWeighsNothingUntilTheClick(
+        pageDashboard, serverHub, monkeypatch, fnModelALargeRepository):
+    """The open offers to check; only the click reads the untracked files.
+
+    That read lists every untracked file in the container, and running
+    it on every open stalled the hub on a large project. The button says
+    what is unknown instead, and the click weighs, says so, and opens
+    what the weighing found.
+
+    Kills: the project's open asking for the weighing.
+    """
+    _fnOpenTheGate(monkeypatch)
+    _fdictClaimAndActivate(pageDashboard, serverHub)
+    _fnAwaitTheButtonTitle(pageDashboard, S_NEEDS_WEIGHING_TITLE)
+    fnWaitForTheHubToDrain(serverHub)
+    assert fnModelALargeRepository.iUntrackedInventoryReads == 0
+    assert not pageDashboard.evaluate(
+        "() => document.getElementById('btnAgentCouncil')"
+        ".classList.contains('council-blocked')")
+    pageDashboard.click("#btnAgentCouncil")
+    pageDashboard.wait_for_selector("#btnCouncilScopeContinue", timeout=8000)
+    assert fnModelALargeRepository.iUntrackedInventoryReads >= 1
+    assert "Copy only the files git tracks" in pageDashboard.inner_text(
+        "#councilSnapshotScopeModalBody")
+    assert pageDashboard.listPageErrors == []
+    assert pageDashboard.listConsoleErrors == []
+
+
 def testWhenEvenTheTrackedFilesDoNotFitTheButtonSaysWhy(
         pageDashboard, serverHub, monkeypatch, fnModelALargeRepository):
+    """Unknown on open, a wall once weighed, and the click says which."""
     _fnOpenTheGate(monkeypatch)
     for dictEntry in fnModelALargeRepository.dictTrackedIdentities[
             "dictEntries"].values():
         dictEntry["iSizeBytes"] = 10 ** 11
     _fdictClaimAndActivate(pageDashboard, serverHub)
+    _fnAwaitTheButtonTitle(pageDashboard, S_NEEDS_WEIGHING_TITLE)
+    pageDashboard.click("#btnAgentCouncil")
+    pageDashboard.wait_for_function(
+        "() => Array.from(document.querySelectorAll('.toast')).some("
+        "el => el.innerText.indexOf('does not help') !== -1)",
+        timeout=8000)
     assert pageDashboard.evaluate(
         "() => document.getElementById('btnAgentCouncil')"
         ".classList.contains('council-blocked')")
-    pageDashboard.click("#btnAgentCouncil")
-    pageDashboard.wait_for_selector(".toast", timeout=8000)
-    assert "does not help" in pageDashboard.inner_text(".toast")
 
 
 def testAnIncompleteInventorySaysAtLeast(pageDashboard, serverHub,

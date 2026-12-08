@@ -10820,7 +10820,7 @@ LIST_FALSIFICATIONS = [
         # two observers; that one proves the consequence, this one
         # proves the property.
         old=(
-            '        and fbIsProcessAliveSince(\n'
+            '        and fbIsProcessProvenSince(\n'
             '            iHolderPid, dictRecord.get("sInFlightIso"),\n'
             '        )\n'
         ),
@@ -24781,7 +24781,7 @@ LIST_FALSIFICATIONS = [
             'testAPassingTestContinuesToTheCouncil'
         ),
         source='vaibify/gui/static/scriptAgentCouncil.js',
-        old='            await fnRefreshCapabilities();\n            fnHandleToolbarClick();\n',
+        old='            await fnRefreshCapabilities(true);\n            fnHandleToolbarClick();\n',
         new='            fnHandleToolbarClick();\n',
     ),
     Falsification(
@@ -41738,5 +41738,213 @@ LIST_FALSIFICATIONS = [
         source='vaibify/gui/environmentRename.py',
         old='    _fnCommitTheRenamedConfig(dictJournal)\n',
         new='',
+    ),
+    # --- 2026-12-07: Prompt Record redaction reads the session env as
+    # its owner, and fails closed when it cannot ---
+    Falsification(
+        nodeid=(
+            'tests/testCoverageRoutesBReplay.py::'
+            'testRedactionReadsEveryValueInTheSessionEnv'
+        ),
+        # the env file is read as the read-only identity, which cannot open it
+        source='vaibify/gui/routes/replayRoutes.py',
+        old='            sLane=S_EXEC_LANE_HUB_INTERNAL,\n',
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testCoverageRoutesBReplay.py::'
+            'testAnUnreadableSessionEnvEndsTheCaptureInsteadOfSkippingRedaction'
+        ),
+        # every read failure is swallowed and the capture redacts only the hub token
+        source='vaibify/gui/routes/replayRoutes.py',
+        old=(
+            '    except FileNotFoundError:\n'
+            '        return [sSecret for sSecret in listSecrets if sSecret]\n'
+        ),
+        new=(
+            '    except Exception:\n'
+            '        return [sSecret for sSecret in listSecrets if sSecret]\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testCoverageRoutesBReplay.py::'
+            'testAHostProjectRedactsTheHubTokenWithoutAContainerRead'
+        ),
+        # a host project's capture asks its host leg for a container path
+        source='vaibify/gui/routes/replayRoutes.py',
+        old=(
+            '    if fbIsHostProject(sContainerId):\n'
+            '        return [sSecret for sSecret in listSecrets if sSecret]\n'
+        ),
+        new='',
+    ),
+    # --- 2026-12-07: an unreadable start clock never authorizes a
+    # signal; the kill sites ask the strict predicate ---
+    Falsification(
+        nodeid=(
+            'tests/testKeepAliveManager.py::'
+            'test_killIfRunning_never_signals_a_process_it_cannot_date'
+        ),
+        # the keep-alive SIGTERM is gated on the lenient liveness check
+        source='vaibify/config/keepAliveManager.py',
+        old=(
+            '    if not fbIsProcessProvenSince(iPid, sStartedIso):\n'
+            '        if fbIsProcessAlive(iPid):\n'
+        ),
+        new=(
+            '    if not fbIsProcessAliveSince(iPid, sStartedIso):\n'
+            '        if fbIsProcessAlive(iPid):\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testKeepAliveManager.py::'
+            'test_the_confirmed_stop_refuses_a_process_it_cannot_date'
+        ),
+        # the researcher-confirmed stop is gated on the lenient check
+        source='vaibify/config/keepAliveManager.py',
+        old=(
+            '    if not fbIsProcessProvenSince(iPid, sStartedIso):\n'
+            '        raise ValueError(\n'
+        ),
+        new=(
+            '    if not fbIsProcessAliveSince(iPid, sStartedIso):\n'
+            '        raise ValueError(\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testHostCancel.py::'
+            'testAnUnreadableStartClockIsRefusedAndItsProcessSurvives'
+        ),
+        # Cancel proves the holder with the lenient liveness check
+        source='vaibify/config/operationJournal.py',
+        old=(
+            '        and fbIsProcessProvenSince(\n'
+            '            iHolderPid, dictRecord.get("sInFlightIso"),\n'
+            '        )\n'
+        ),
+        new=(
+            '        and fbIsProcessAliveSince(\n'
+            '            iHolderPid, dictRecord.get("sInFlightIso"),\n'
+            '        )\n'
+        ),
+    ),
+    # --- 2026-12-07: the council pre-flight never stalls the hub; the
+    # git-tracked weighing waits for the click ---
+    Falsification(
+        nodeid=(
+            'tests/testCouncilPreflightKeepsTheHubResponsive.py::'
+            'testTheCapabilitiesReadLeavesTheHubResponsive'
+        ),
+        # the pre-flight's container reads run on the event loop again
+        source='vaibify/gui/routes/councilRoutes.py',
+        old=(
+            '            await asyncio.to_thread(\n'
+            '                _fnApplySnapshotFeasibility, dictCtx, requestHttp,\n'
+            '                sContainerId, dictCapabilities, bWeighTrackedScope)\n'
+        ),
+        new=(
+            '            _fnApplySnapshotFeasibility(\n'
+            '                dictCtx, requestHttp,\n'
+            '                sContainerId, dictCapabilities, bWeighTrackedScope)\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testCouncilPreflightKeepsTheHubResponsive.py::'
+            'testTheSnapshotFeasibilityReadLeavesTheHubResponsive'
+        ),
+        # the per-directory walk runs on the event loop again
+        source='vaibify/gui/routes/councilRoutes.py',
+        old='            return await asyncio.to_thread(fdictWeighTheDirectory)\n',
+        new='            return fdictWeighTheDirectory()\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testCouncilReadiness.py::'
+            'test_opening_an_oversized_project_weighs_nothing_until_the_click'
+        ),
+        # every capabilities read weighs the files git tracks
+        source='vaibify/gui/agentCouncilSnapshotScope.py',
+        old=(
+            '    if not bWeighTrackedScope:\n'
+            '        _fnStampScopeUnweighed(dictCapabilities, bWholeFits)\n'
+            '        return\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testCouncilSnapshotScopeModal.py::'
+            'testOpeningATooLargeProjectWeighsNothingUntilTheClick'
+        ),
+        # a project's open asks the server to weigh the files git tracks
+        source='vaibify/gui/static/scriptAgentCouncil.js',
+        old=(
+            '        _dictState.sContainerId = sContainerId || "";\n'
+            '        fnRefreshCapabilities();\n'
+        ),
+        new=(
+            '        _dictState.sContainerId = sContainerId || "";\n'
+            '        fnRefreshCapabilities(true);\n'
+        ),
+    ),
+    # --- 2026-12-07: a hung test prints its stacks inside every CI
+    # pytest step's time limit ---
+    Falsification(
+        nodeid=(
+            'tests/testHangDiagnostics.py::'
+            'testTheHangDumpComesBeforeEveryPytestStepTimesOut'
+        ),
+        # the dump outlives the shortest pytest step
+        source='pytest.ini',
+        old='faulthandler_timeout = 300\n',
+        new='faulthandler_timeout = 900\n',
+    ),
+    # --- 2026-12-07: properties of the verification state machine over
+    # generated steps and action sequences ---
+    Falsification(
+        nodeid=(
+            'tests/testVerificationProperties.py::'
+            'testTheStepPredicateAgreesWithTheBlockerList'
+        ),
+        # the per-step predicate forgets the freshness check
+        source='vaibify/reproducibility/levelGates.py',
+        old=(
+            '    if not fbStepTimingClean(dictStep):\n'
+            '        return False\n'
+            '    if not fbStepTestsPassing(dictStep):\n'
+        ),
+        new='    if not fbStepTestsPassing(dictStep):\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testVerificationProperties.py::'
+            'testTheAggregateFoldsTheAxesAsDocumented'
+        ),
+        # a failed axis no longer fails the aggregate
+        source='vaibify/gui/truthDerivation.py',
+        old='    if "failed" in listAxisValues:\n        return "failed"\n',
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testVerificationProperties.py::'
+            'testTheAggregateFollowsItsAxesThroughAnySequence'
+        ),
+        # a category run records its axis but not the aggregate
+        source='vaibify/gui/routes/testRoutes.py',
+        old=(
+            '    if sOutput:\n'
+            '        dictCat["sLastOutput"] = sOutput\n'
+            '    _fnUpdateAggregateTestState(dictStep)\n'
+        ),
+        new=(
+            '    if sOutput:\n'
+            '        dictCat["sLastOutput"] = sOutput\n'
+        ),
     ),
 ]

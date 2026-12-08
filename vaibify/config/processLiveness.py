@@ -31,6 +31,7 @@ __all__ = [
     "fbIsUsablePid",
     "fbIsProcessAlive",
     "fbIsProcessAliveSince",
+    "fbIsProcessProvenSince",
     "ftEnumerateSessionMembers",
     "fdatetimeReadProcessStartClock",
     "fdatetimeReadProcessStartClockCached",
@@ -88,6 +89,27 @@ def fbIsProcessAliveSince(iPid, sClaimIso, dictStartClockCache=None):
     if not fbIsProcessAlive(iPid):
         return False
     datetimeStart = fdatetimeReadProcessStartClockCached(iPid, dictStartClockCache)
+    return fbStartClockIsConsistentWithClaim(datetimeStart, sClaimIso)
+
+
+def fbIsProcessProvenSince(iPid, sClaimIso):
+    """Return True only when the PID is provably the process the claim named.
+
+    The kill-side twin of :func:`fbIsProcessAliveSince`. That one answers
+    True when either clock is unreadable, which is the safe answer for
+    LEAVING a process alone and the wrong one for signalling it: a ``ps``
+    that is missing, denied or slower than its timeout would otherwise
+    authorize a SIGTERM or SIGKILL of whatever wears the number now. So
+    here the process must exist, its start clock must be read, the claim
+    must parse, and the start must not postdate the claim. Every decision
+    that sends a signal asks this; every decision that only declines to
+    settle or reap asks the lenient one.
+    """
+    if not fbIsProcessAlive(iPid):
+        return False
+    datetimeStart = fdatetimeReadProcessStartClock(iPid)
+    if datetimeStart is None or fdatetimeParseClaimIso(sClaimIso) is None:
+        return False
     return fbStartClockIsConsistentWithClaim(datetimeStart, sClaimIso)
 
 

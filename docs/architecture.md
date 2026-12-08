@@ -1485,15 +1485,24 @@ indefinitely.
 `processLiveness.fbIsProcessAliveSince(iPid, sClaimIso)` closes the
 gap. Every slot and lock payload records its holder's start time
 (`sStartedIso`). The check reads the live process's start time from
-`ps -o lstart=` (run with `LC_ALL=C` so month and day names parse
-under any locale on macOS and Linux), normalizes both timestamps to
-local-naive datetimes, and treats a process that started *after* the
+its elapsed time, `ps -o etime=` (POSIX, so present on macOS and
+Linux, unlike `etimes`), subtracts it from now in UTC so no local time
+zone enters the answer, and treats a process that started *after* the
 recorded claim (beyond a small tolerance) as a recycled PID -- hence
 dead and reapable. The probe degrades safely: an unreadable start
 time, an absent claim, or a legacy payload without `sStartedIso` all
 fall back to the bare PID-existence check, so a live genuine holder is
 never reaped. No new dependency is introduced; the probe shells out to
 `ps`, which is present on both platforms.
+
+That fallback is safe only for LEAVING a process alone. A decision that
+SENDS a signal asks `processLiveness.fbIsProcessProvenSince` instead,
+which answers True only when the process exists, its start clock was
+read, and the claim parses and predates it. An unreadable clock (a
+`ps` that is missing, denied or slower than its timeout) or an
+unrecorded launch time therefore refuses the keep-alive stop and the
+Cancel of a host run, rather than authorizing a SIGTERM or SIGKILL of
+whatever wears the number now.
 
 The `vaibify sessions` CLI (see [Advanced Installation](install.md)) is the
 host-side enumerator over these same files -- the analog of

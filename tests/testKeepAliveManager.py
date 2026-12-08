@@ -3,7 +3,9 @@
 import datetime
 import os
 import signal
+import subprocess
 import sys
+import time
 
 import pytest
 from unittest.mock import call, patch, MagicMock
@@ -26,6 +28,8 @@ def _fbSigtermWasSent(mockKill, iPid):
 
 import json
 
+from vaibify.config import keepAliveManager
+from vaibify.config.processLiveness import fsNowClaimIso
 from vaibify.config.keepAliveManager import (
     fnStartKeepAlive,
     fnStopKeepAlive,
@@ -129,7 +133,7 @@ def test_removePidFile_silent_on_missing(tmp_path):
 
 def test_killIfRunning_calls_os_kill_when_alive():
     with patch(
-        "vaibify.config.keepAliveManager.fbIsProcessAliveSince",
+        "vaibify.config.keepAliveManager.fbIsProcessProvenSince",
         return_value=True,
     ), patch("vaibify.config.keepAliveManager.os.kill") as mockKill:
         _fnKillIfRunning(12345, "2026-06-25T12:00:00")
@@ -139,16 +143,16 @@ def test_killIfRunning_calls_os_kill_when_alive():
 def test_killIfRunning_skips_recycled_pid():
     """A recycled PID (start time after the claim) is never killed."""
     with patch(
-        "vaibify.config.keepAliveManager.fbIsProcessAliveSince",
+        "vaibify.config.keepAliveManager.fbIsProcessProvenSince",
         return_value=False,
     ), patch("vaibify.config.keepAliveManager.os.kill") as mockKill:
         _fnKillIfRunning(12345, "2000-01-01T00:00:00")
-    mockKill.assert_not_called()
+    assert not _fbSigtermWasSent(mockKill, 12345)
 
 
 def test_killIfRunning_tolerates_process_lookup_error():
     with patch(
-        "vaibify.config.keepAliveManager.fbIsProcessAliveSince",
+        "vaibify.config.keepAliveManager.fbIsProcessProvenSince",
         return_value=True,
     ), patch(
         "vaibify.config.keepAliveManager.os.kill",
@@ -159,13 +163,80 @@ def test_killIfRunning_tolerates_process_lookup_error():
 
 def test_killIfRunning_tolerates_permission_error():
     with patch(
-        "vaibify.config.keepAliveManager.fbIsProcessAliveSince",
+        "vaibify.config.keepAliveManager.fbIsProcessProvenSince",
         return_value=True,
     ), patch(
         "vaibify.config.keepAliveManager.os.kill",
         side_effect=PermissionError,
     ):
         _fnKillIfRunning(12345, None)
+
+
+def _fprocessStartSleeper():
+    """Launch a real process for a kill decision to be made about."""
+    return subprocess.Popen(
+        [sys.executable, "-c", "import time; time.sleep(120)"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+
+
+def _fnBlindProcessStatus(monkeypatch):
+    """Make ``ps`` answer nothing, as it does when missing, denied or slow.
+
+    The real reader returns an empty string on every one of those
+    failures, so this is the reader's own failure answer, not a stub of
+    a different shape.
+    """
+    from vaibify.config import processLiveness
+    monkeypatch.setattr(
+        processLiveness, "_fsReadElapsedTimeFromProcessStatus",
+        lambda iPid: "",
+    )
+
+
+@pytest.mark.falsification
+def test_killIfRunning_never_signals_a_process_it_cannot_date(monkeypatch):
+    """A keep-alive stop with ``ps`` unreadable leaves the process running.
+
+    The pid is real and alive and the claim is now, so only the start
+    clock is missing, and a missing clock proves nothing about which
+    process wears the pid.
+
+    Kills: gating the SIGTERM on the lenient liveness check, which
+    answers True when the clock cannot be read.
+    """
+    processSleeper = _fprocessStartSleeper()
+    try:
+        _fnBlindProcessStatus(monkeypatch)
+        _fnKillIfRunning(processSleeper.pid, fsNowClaimIso())
+        time.sleep(0.3)
+        assert processSleeper.poll() is None, (
+            "an unreadable start clock authorized a SIGTERM"
+        )
+    finally:
+        processSleeper.kill()
+        processSleeper.wait(timeout=10)
+
+
+@pytest.mark.falsification
+def test_the_confirmed_stop_refuses_a_process_it_cannot_date(monkeypatch):
+    """The researcher-confirmed stop refuses, by name, when ``ps`` is blind.
+
+    Kills: gating the confirmed stop on the lenient liveness check, which
+    then waits on a process nothing signalled and reports it as signalled
+    but still running.
+    """
+    processSleeper = _fprocessStartSleeper()
+    try:
+        _fnBlindProcessStatus(monkeypatch)
+        with pytest.raises(ValueError, match="could not be read"):
+            keepAliveManager.fbStopKeepAliveProcess(
+                processSleeper.pid, fsNowClaimIso(),
+            )
+        assert processSleeper.poll() is None
+    finally:
+        processSleeper.kill()
+        processSleeper.wait(timeout=10)
 
 
 # ---------------------------------------------------------------
@@ -287,8 +358,13 @@ def test_fnStopKeepAlive_ancient_claim_does_not_kill(tmp_path):
     assert not os.path.exists(sPath)
 
 
-def test_fnStopKeepAlive_legacy_bare_int_still_kills(tmp_path):
-    """A pre-JSON bare-int pid file still terminates a live process."""
+def test_fnStopKeepAlive_legacy_bare_int_is_left_running(tmp_path):
+    """A pre-JSON bare-int pid file records no launch time, so it is not killed.
+
+    Nothing proves the process now wearing that pid is the caffeinate
+    an old vaibify launched, and a signal needs that proof. The record
+    is still removed, as it always was.
+    """
     sPidDir = str(tmp_path / "caffeinate")
     os.makedirs(sPidDir, exist_ok=True)
     sPath = os.path.join(sPidDir, "proj.pid")
@@ -300,7 +376,7 @@ def test_fnStopKeepAlive_legacy_bare_int_still_kills(tmp_path):
         "vaibify.config.keepAliveManager.os.kill"
     ) as mockKill:
         fnStopKeepAlive("proj")
-    assert _fbSigtermWasSent(mockKill, os.getpid())
+    assert not _fbSigtermWasSent(mockKill, os.getpid())
     assert not os.path.exists(sPath)
 
 
@@ -309,7 +385,7 @@ def test_fnStartKeepAlive_stops_existing_first(tmp_path):
     os.makedirs(sPidDir, exist_ok=True)
     sPath = os.path.join(sPidDir, "proj.pid")
     with open(sPath, "w") as fh:
-        fh.write(f"{os.getpid()}\n")
+        json.dump({"iPid": os.getpid(), "sStartedIso": fsNowClaimIso()}, fh)
     with patch(
         "vaibify.config.keepAliveManager.sys.platform", "darwin"
     ), patch(

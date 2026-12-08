@@ -73,8 +73,11 @@ def _fdictCapabilities(tmp_path, fnConfigure):
     with TestClient(app, headers={
         "X-Session-Token": sCredential, "X-Vaibify-Lease": sLease,
     }, raise_server_exceptions=False) as client:
+        # Weighed, as a click asks: the tracked-scope reads under test
+        # are skipped by the read a project's open makes.
         return client.get(
-            f"/api/agent-councils/{S_CONTAINER_ID}/capabilities")
+            f"/api/agent-councils/{S_CONTAINER_ID}/capabilities",
+            params={"bWeighTrackedScope": "true"})
 
 
 @pytest.mark.falsification
