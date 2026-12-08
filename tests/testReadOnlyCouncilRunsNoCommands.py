@@ -6,23 +6,30 @@ The server half always held: a read-only council reverts every
 confirmed claim before the baseline executor runs
 (``testReadOnlyCouncilProducesNoConfirmedClaims``). The runner half did
 not: every provider ran with the same flags in both modes, and Codex's
-``--sandbox read-only`` and Antigravity's ``--sandbox`` restrict writes
-and the terminal, not commands, so a participant could still run the
-project's scripts. Claude's plan mode does not stop commands either: it
-still runs shell commands the model judges read-only, so a read-only
-Claude turn removes the Bash tool itself.
+``--sandbox read-only`` restricts writes, not commands, so a participant
+could still run the project's scripts. Claude's plan mode does not stop
+commands either: it still runs shell commands the model judges
+read-only, so a read-only Claude turn removes the Bash tool itself.
+Neither does Antigravity's: a plan-mode agy turn ran a command once its
+custom agent declared ``run_command`` (measured, agy 1.5.26), so a
+read-only Antigravity turn is held by the tools its agent declares.
 
 The other half is the full-sandbox council, which design section 8.6
 says may "write and execute freely inside" its runner. Every provider
 once ran self-restricted in that kind too, so these tests pin both
 directions, and the chairbot chat, which is read-only in every council.
 
-The engine is driven with the shared fake providers; the two real
-provider connections are driven up to the bounded-turn primitive, which
-records the argv it was handed and stops. No container and no model.
+The engine is driven with the shared fake providers; the real provider
+connections are driven up to the bounded-turn primitive, which records
+the argv it was handed and stops, and an Antigravity connection builds
+the configuration it would copy into its runner. No container and no
+model.
 """
 
 import asyncio
+import io
+import re
+import tarfile
 
 import pytest
 
@@ -200,3 +207,91 @@ def testTheChairbotChatOverCodexHasNoCommandTool():
 def testTheChairbotChatOverAntigravityPlansOnly():
     """Kills: the Antigravity chat run without plan mode."""
     assert _fbArgvCarriesFlags(_flistChatArgv("gemini"), ["--mode", "plan"])
+
+
+# What agy 1.5.26 calls the tools that edit or run, and the one that
+# returns a structured result (measured in a replica runner, and named
+# in agy's own guide to custom agents).
+SET_ANTIGRAVITY_EDIT_OR_RUN_TOOLS = {"edit_file", "write_file", "run_command"}
+S_ANTIGRAVITY_RESULT_TOOL = "finish"
+S_ANTIGRAVITY_AGENT_MEMBER = (
+    "vaibifyCouncilAntigravity/.gemini/config/agents/vaibify-council/"
+    "agent.md")
+
+
+def _flistDeclaredAgentTools(baTarball):
+    with tarfile.open(fileobj=io.BytesIO(baTarball)) as tarball:
+        sDocument = tarball.extractfile(
+            S_ANTIGRAVITY_AGENT_MEMBER).read().decode("utf-8")
+    matchTools = re.search(r"^tools: \[(.*)\]$", sDocument, re.MULTILINE)
+    if matchTools is None:
+        return []
+    return [sTool.strip() for sTool in matchTools.group(1).split(",")]
+
+
+def _flistAgentToolsOfOneTurn(bReadOnlyCouncil, tmp_path):
+    pathCredential = tmp_path / f"login-{bReadOnlyCouncil}.json"
+    pathCredential.write_text("{}")
+    connection = AntigravityRunnerConnection(
+        {}, "campaign-1", "image", b"", "model-x",
+        ftStageRunnerCredential=lambda: (str(pathCredential), 0))
+    baTarball = connection._fbaBuildTurnCredentialTarball({
+        "sInstructionChannel": "charter", "dictOutputSchema": None,
+        "bReadOnlyCouncil": bReadOnlyCouncil})
+    return _flistDeclaredAgentTools(baTarball)
+
+
+@pytest.mark.falsification
+def testAnAntigravityParticipantInAReadOnlyCouncilCanNeitherEditNorRun(
+        tmp_path):
+    """Kills: a read-only Antigravity agent declaring the full-sandbox tools."""
+    listTools = _flistAgentToolsOfOneTurn(True, tmp_path)
+    assert S_ANTIGRAVITY_RESULT_TOOL in listTools
+    assert not SET_ANTIGRAVITY_EDIT_OR_RUN_TOOLS & set(listTools)
+
+
+@pytest.mark.falsification
+def testAnAntigravityParticipantInAFullSandboxMayEditAndRun(
+        tmp_path, monkeypatch):
+    """Kills: a full-sandbox Antigravity agent left with the read-only tools."""
+    listTools = _flistAgentToolsOfOneTurn(False, tmp_path)
+    assert SET_ANTIGRAVITY_EDIT_OR_RUN_TOOLS <= set(listTools)
+    assert S_ANTIGRAVITY_RESULT_TOOL in listTools
+    saFull = _flistArgvOfOneTurn(
+        AntigravityRunnerConnection, False, monkeypatch)
+    assert _fbArgvCarriesFlags(saFull, ["--mode", "accept-edits"])
+
+
+@pytest.mark.falsification
+def testNoAntigravityTurnAsksForItsOwnTerminalSandbox(monkeypatch):
+    """Kills: putting --sandbox back, which fails every command in a runner."""
+    for bReadOnlyCouncil in (True, False):
+        saArgv = _flistArgvOfOneTurn(
+            AntigravityRunnerConnection, bReadOnlyCouncil, monkeypatch)
+        assert "--sandbox" not in saArgv
+    assert "--sandbox" not in _flistChatArgv("gemini")
+
+
+def testAnAntigravityTurnThatDoesNotSayItsKindIsReadOnly(tmp_path):
+    """A request without the council kind gets the read-only agent."""
+    pathCredential = tmp_path / "login.json"
+    pathCredential.write_text("{}")
+    connection = AntigravityRunnerConnection(
+        {}, "campaign-1", "image", b"", "model-x",
+        ftStageRunnerCredential=lambda: (str(pathCredential), 0))
+    listTools = _flistDeclaredAgentTools(
+        connection._fbaBuildTurnCredentialTarball({
+            "sInstructionChannel": "charter", "dictOutputSchema": None}))
+    assert not SET_ANTIGRAVITY_EDIT_OR_RUN_TOOLS & set(listTools)
+
+
+@pytest.mark.falsification
+def testTheChairbotChatOverAntigravityCanNeitherEditNorRun(tmp_path):
+    """Kills: the Antigravity chat built with the full-sandbox agent."""
+    pathCredential = tmp_path / "login.json"
+    pathCredential.write_text("{}")
+    baTarball = agentCouncilProviderRegistry.fbaBuildProviderConfigTarball(
+        "gemini", str(pathCredential), "charter")
+    listTools = _flistDeclaredAgentTools(baTarball)
+    assert listTools
+    assert not SET_ANTIGRAVITY_EDIT_OR_RUN_TOOLS & set(listTools)

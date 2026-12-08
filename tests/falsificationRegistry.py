@@ -31992,9 +31992,60 @@ LIST_FALSIFICATIONS = [
             'testAnAntigravityParticipantInAReadOnlyCouncilPlansOnly'
         ),
         source='vaibify/gui/agentCouncilAntigravityProvider.py',
-        old=('    if bReadOnlyCouncil:\n'
-             '        saArgv.extend(["--mode", "plan"])\n'),
-        new='',
+        old='        "--mode", "plan" if bReadOnlyCouncil else "accept-edits",\n',
+        new='        "--mode", "accept-edits",\n',
+    ),
+    # --- 2026-12-07: an Antigravity member's tools are named per council
+    # kind (an agent that names none got agy's read-only default, with
+    # no run_command and no finish), and agy's own terminal sandbox,
+    # which cannot start in a runner, is never requested.
+    Falsification(
+        nodeid=(
+            'tests/testReadOnlyCouncilRunsNoCommands.py::'
+            'testAnAntigravityParticipantInAReadOnlyCouncilCanNeitherEditNorRun'
+        ),
+        source='vaibify/gui/agentCouncilAntigravityProvider.py',
+        old=('    listTools = (LIST_ANTIGRAVITY_READ_ONLY_TOOLS if bReadOnlyCouncil\n'
+             '                 else LIST_ANTIGRAVITY_FULL_SANDBOX_TOOLS)\n'),
+        new='    listTools = LIST_ANTIGRAVITY_FULL_SANDBOX_TOOLS\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testReadOnlyCouncilRunsNoCommands.py::'
+            'testAnAntigravityParticipantInAFullSandboxMayEditAndRun'
+        ),
+        source='vaibify/gui/agentCouncilAntigravityProvider.py',
+        old=('                dictTurnRequest["dictOutputSchema"],\n'
+             '                bReadOnlyCouncil=_fbIsReadOnlyTurn(dictTurnRequest))\n'),
+        new='                dictTurnRequest["dictOutputSchema"])\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testReadOnlyCouncilRunsNoCommands.py::'
+            'testNoAntigravityTurnAsksForItsOwnTerminalSandbox'
+        ),
+        source='vaibify/gui/agentCouncilAntigravityProvider.py',
+        old='        "--disable-slash-commands",\n    ]\n',
+        new='        "--sandbox", "--disable-slash-commands",\n    ]\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testCouncilEvidenceContract.py::'
+            'testNoSchemaPatternRepeatsMoreTimesThanGoRegexpAccepts'
+        ),
+        source='vaibify/gui/agentCouncilEvidenceContract.py',
+        old=r'S_SOURCE_LINK_PATTERN = r"^https://[^ \t\n\r\f\v]+$"' + '\n',
+        new=(r'S_SOURCE_LINK_PATTERN = r"^https://[^ \t\n\r\f\v]{1,2040}$"'
+             + '\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testReadOnlyCouncilRunsNoCommands.py::'
+            'testTheChairbotChatOverAntigravityCanNeitherEditNorRun'
+        ),
+        source='vaibify/gui/agentCouncilProviderRegistry.py',
+        old='            sCredentialPath, sInstructionChannel, bReadOnlyCouncil=True))\n',
+        new='            sCredentialPath, sInstructionChannel, bReadOnlyCouncil=False))\n',
     ),
     # --- 2026-10-20: the convene form sends its maximum rounds.
     Falsification(
