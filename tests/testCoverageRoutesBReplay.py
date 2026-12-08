@@ -4,11 +4,14 @@ The Replay axis records what governed AI-assisted work, so its
 refusals must name their cause without echoing a host path, a capture
 that fails after its requester left must be logged rather than lost,
 and redaction must never fail open when the session env file is
-absent. The container file surface is an in-memory double; host files
-are real files under ``tmp_path`` with HOME pointed there.
+absent or unreadable. The container file surface is an in-memory
+double that, like the real container, refuses the read-only identity a
+file private to the container user; host files are real files under
+``tmp_path`` with HOME pointed there.
 """
 
 import asyncio
+import json
 import logging
 import os
 import posixpath
@@ -21,6 +24,7 @@ from fastapi.testclient import TestClient
 
 from tests.carrierStandDown import fnStandCarrierDown
 from vaibify.config import registryManager
+from vaibify.docker.execLane import S_EXEC_LANE_HUB_INTERNAL
 from vaibify.gui.actionCatalog import S_SESSION_ENV_PATH
 from vaibify.gui.promptRecordManager import S_PROMPT_RECORD_SESSIONS_DIRECTORY
 from vaibify.gui.routes import replayRoutes
@@ -40,12 +44,22 @@ class ContainerFilesDouble:
 
     def __init__(self, tExecAnswer=None):
         self.dictFiles = {}
+        self.setPrivateToContainerUser = set()
         self.listCommands = []
         self.tExecAnswer = tExecAnswer or StreamedResult(0, "", "")
 
-    def fbaFetchFile(self, sContainerId, sFilePath):
+    def fbaFetchFile(self, sContainerId, sFilePath, sLane=None):
+        """Read as the lane's identity, as the real typed read does.
+
+        No lane is the read-only identity, which cannot open a mode-600
+        file of the container user's: the real read raises ``OSError``
+        there (``testExecLaneLive``), never ``FileNotFoundError``.
+        """
         if sFilePath not in self.dictFiles:
             raise FileNotFoundError(sFilePath)
+        if (sFilePath in self.setPrivateToContainerUser
+                and sLane != S_EXEC_LANE_HUB_INTERNAL):
+            raise PermissionError(f"read-only identity cannot open {sFilePath}")
         return self.dictFiles[sFilePath]
 
     def fnWriteFile(self, sContainerId, sFilePath, baContent):
@@ -176,14 +190,75 @@ def testRedactionKeepsTheHubTokenWhenTheSessionEnvIsAbsent():
     assert listSecrets == [S_HUB_TOKEN]
 
 
-def testRedactionReadsEveryValueInTheSessionEnv():
+def _fconnectionWithPrivateSessionEnv():
+    """Return a container whose session env is the container user's, mode 600."""
     connectionDocker = ContainerFilesDouble()
     connectionDocker.dictFiles[S_SESSION_ENV_PATH] = (
         f"VAIBIFY_AGENT_TOKEN={S_AGENT_TOKEN}\nnot a pair\n".encode()
     )
+    connectionDocker.setPrivateToContainerUser.add(S_SESSION_ENV_PATH)
+    return connectionDocker
+
+
+@pytest.mark.falsification
+def testRedactionReadsEveryValueInTheSessionEnv():
+    """The private env file is read as its owner, so its token is redacted.
+
+    Kills: the read made without the container user's lane, which the
+    read-only identity cannot open.
+    """
     assert replayRoutes._flistGatherSessionSecrets(
-        {"sSessionToken": "", "docker": connectionDocker}, S_CONTAINER_ID,
+        {"sSessionToken": "", "docker": _fconnectionWithPrivateSessionEnv()},
+        S_CONTAINER_ID,
     ) == [S_AGENT_TOKEN]
+
+
+@pytest.mark.falsification
+def testAnUnreadableSessionEnvEndsTheCaptureInsteadOfSkippingRedaction():
+    """A session env that exists but cannot be read stops the capture.
+
+    Kills: catching every failure, which let a capture go on redacting
+    the hub token alone.
+    """
+    connectionDocker = _fconnectionWithPrivateSessionEnv()
+
+    def fbaRefuseEveryRead(sContainerId, sFilePath, sLane=None):
+        raise OSError(f"typed read timed out on {sFilePath}")
+
+    connectionDocker.fbaFetchFile = fbaRefuseEveryRead
+    with pytest.raises(OSError):
+        replayRoutes._flistGatherSessionSecrets(
+            {"sSessionToken": S_HUB_TOKEN, "docker": connectionDocker},
+            S_CONTAINER_ID,
+        )
+
+
+@pytest.mark.falsification
+def testAHostProjectRedactsTheHubTokenWithoutAContainerRead(
+    fixtureIsolateRegistry,
+):
+    """A host project has no session env to read, so none is asked for.
+
+    Kills: dropping the host branch, which sent the container path to
+    the host leg, whose refusal now ends the capture.
+    """
+    sHostName = "hostRedactionProject"
+    sRegistryDirectory = os.path.join(fixtureIsolateRegistry, ".vaibify")
+    os.makedirs(sRegistryDirectory, exist_ok=True)
+    with open(os.path.join(sRegistryDirectory, "registry.json"), "w") as fileOut:
+        fileOut.write(json.dumps({"listProjects": [{
+            "sName": sHostName, "sMode": "host",
+            "sDirectory": os.path.join(fixtureIsolateRegistry, "hostProject"),
+        }]}))
+    connectionHost = ContainerFilesDouble()
+
+    def fbaRefuseTheContainerPath(sContainerId, sFilePath, sLane=None):
+        raise RuntimeError(f"{sFilePath} is outside the host project")
+
+    connectionHost.fbaFetchFile = fbaRefuseTheContainerPath
+    assert replayRoutes._flistGatherSessionSecrets(
+        {"sSessionToken": S_HUB_TOKEN, "docker": connectionHost}, sHostName,
+    ) == [S_HUB_TOKEN]
 
 
 def testACaptureThatFailsAfterItsRequesterLeftIsLogged(caplog):

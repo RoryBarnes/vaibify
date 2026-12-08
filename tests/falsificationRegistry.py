@@ -41739,4 +41739,45 @@ LIST_FALSIFICATIONS = [
         old='    _fnCommitTheRenamedConfig(dictJournal)\n',
         new='',
     ),
+    # --- 2026-12-07: Prompt Record redaction reads the session env as
+    # its owner, and fails closed when it cannot ---
+    Falsification(
+        nodeid=(
+            'tests/testCoverageRoutesBReplay.py::'
+            'testRedactionReadsEveryValueInTheSessionEnv'
+        ),
+        # the env file is read as the read-only identity, which cannot open it
+        source='vaibify/gui/routes/replayRoutes.py',
+        old='            sLane=S_EXEC_LANE_HUB_INTERNAL,\n',
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testCoverageRoutesBReplay.py::'
+            'testAnUnreadableSessionEnvEndsTheCaptureInsteadOfSkippingRedaction'
+        ),
+        # every read failure is swallowed and the capture redacts only the hub token
+        source='vaibify/gui/routes/replayRoutes.py',
+        old=(
+            '    except FileNotFoundError:\n'
+            '        return [sSecret for sSecret in listSecrets if sSecret]\n'
+        ),
+        new=(
+            '    except Exception:\n'
+            '        return [sSecret for sSecret in listSecrets if sSecret]\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testCoverageRoutesBReplay.py::'
+            'testAHostProjectRedactsTheHubTokenWithoutAContainerRead'
+        ),
+        # a host project's capture asks its host leg for a container path
+        source='vaibify/gui/routes/replayRoutes.py',
+        old=(
+            '    if fbIsHostProject(sContainerId):\n'
+            '        return [sSecret for sSecret in listSecrets if sSecret]\n'
+        ),
+        new='',
+    ),
 ]
