@@ -41904,4 +41904,47 @@ LIST_FALSIFICATIONS = [
         old='faulthandler_timeout = 300\n',
         new='faulthandler_timeout = 900\n',
     ),
+    # --- 2026-12-07: properties of the verification state machine over
+    # generated steps and action sequences ---
+    Falsification(
+        nodeid=(
+            'tests/testVerificationProperties.py::'
+            'testTheStepPredicateAgreesWithTheBlockerList'
+        ),
+        # the per-step predicate forgets the freshness check
+        source='vaibify/reproducibility/levelGates.py',
+        old=(
+            '    if not fbStepTimingClean(dictStep):\n'
+            '        return False\n'
+            '    if not fbStepTestsPassing(dictStep):\n'
+        ),
+        new='    if not fbStepTestsPassing(dictStep):\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testVerificationProperties.py::'
+            'testTheAggregateFoldsTheAxesAsDocumented'
+        ),
+        # a failed axis no longer fails the aggregate
+        source='vaibify/gui/truthDerivation.py',
+        old='    if "failed" in listAxisValues:\n        return "failed"\n',
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testVerificationProperties.py::'
+            'testTheAggregateFollowsItsAxesThroughAnySequence'
+        ),
+        # a category run records its axis but not the aggregate
+        source='vaibify/gui/routes/testRoutes.py',
+        old=(
+            '    if sOutput:\n'
+            '        dictCat["sLastOutput"] = sOutput\n'
+            '    _fnUpdateAggregateTestState(dictStep)\n'
+        ),
+        new=(
+            '    if sOutput:\n'
+            '        dictCat["sLastOutput"] = sOutput\n'
+        ),
+    ),
 ]
