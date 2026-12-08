@@ -39,12 +39,33 @@ I_TEST_PORT = 18479
 F_RECORD_TIMEOUT_SECONDS = 90.0
 
 
+F_HUB_STOP_WAIT_SECONDS = 15.0
+
+
 def _fnStopHubOnPort(iPort):
-    """Stop whatever hub this test started, by port."""
-    subprocess.run(
+    """Stop whatever hub this test started, by port, and prove it stopped.
+
+    The hub is detached, so ``pkill`` is the only handle on it, and
+    ``pkill`` can fail quietly: where process enumeration is denied it
+    matches nothing and the hub survives, and every later test that
+    wants the port then SKIPS as "already in use", which reads as a
+    pass. So the port must come free, and a teardown that cannot free
+    it fails here, naming what ``pkill`` said.
+    """
+    resultKill = subprocess.run(
         ["pkill", "-f", f"vaibify --no-browser --port {iPort}"],
-        capture_output=True,
+        capture_output=True, text=True,
     )
+    fDeadline = time.monotonic() + F_HUB_STOP_WAIT_SECONDS
+    while not _fbPortIsFree(iPort):
+        if time.monotonic() >= fDeadline:
+            raise AssertionError(
+                f"the hub this test started on port {iPort} survived "
+                f"pkill (exit {resultKill.returncode}: "
+                f"{resultKill.stderr.strip() or 'no message'}); stop it "
+                "by hand before the next run"
+            )
+        time.sleep(0.2)
 
 
 def _fbPortIsFree(iPort):
@@ -86,11 +107,10 @@ def processHelper():
             process.wait(timeout=10)
         except Exception:
             process.kill()
-        _fnStopHubOnPort(I_TEST_PORT)
-        # The hub is detached, so its exit is not this process's to
-        # await; give the socket a moment to clear for the next test.
-        time.sleep(1.0)
-        shutil.rmtree(sHome, ignore_errors=True)
+        try:
+            _fnStopHubOnPort(I_TEST_PORT)
+        finally:
+            shutil.rmtree(sHome, ignore_errors=True)
 
 
 def test_the_helper_starts_a_hub_and_its_capability_redeems(

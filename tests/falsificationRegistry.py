@@ -10820,7 +10820,7 @@ LIST_FALSIFICATIONS = [
         # two observers; that one proves the consequence, this one
         # proves the property.
         old=(
-            '        and fbIsProcessAliveSince(\n'
+            '        and fbIsProcessProvenSince(\n'
             '            iHolderPid, dictRecord.get("sInFlightIso"),\n'
             '        )\n'
         ),
@@ -41779,5 +41779,57 @@ LIST_FALSIFICATIONS = [
             '        return [sSecret for sSecret in listSecrets if sSecret]\n'
         ),
         new='',
+    ),
+    # --- 2026-12-07: an unreadable start clock never authorizes a
+    # signal; the kill sites ask the strict predicate ---
+    Falsification(
+        nodeid=(
+            'tests/testKeepAliveManager.py::'
+            'test_killIfRunning_never_signals_a_process_it_cannot_date'
+        ),
+        # the keep-alive SIGTERM is gated on the lenient liveness check
+        source='vaibify/config/keepAliveManager.py',
+        old=(
+            '    if not fbIsProcessProvenSince(iPid, sStartedIso):\n'
+            '        if fbIsProcessAlive(iPid):\n'
+        ),
+        new=(
+            '    if not fbIsProcessAliveSince(iPid, sStartedIso):\n'
+            '        if fbIsProcessAlive(iPid):\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testKeepAliveManager.py::'
+            'test_the_confirmed_stop_refuses_a_process_it_cannot_date'
+        ),
+        # the researcher-confirmed stop is gated on the lenient check
+        source='vaibify/config/keepAliveManager.py',
+        old=(
+            '    if not fbIsProcessProvenSince(iPid, sStartedIso):\n'
+            '        raise ValueError(\n'
+        ),
+        new=(
+            '    if not fbIsProcessAliveSince(iPid, sStartedIso):\n'
+            '        raise ValueError(\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testHostCancel.py::'
+            'testAnUnreadableStartClockIsRefusedAndItsProcessSurvives'
+        ),
+        # Cancel proves the holder with the lenient liveness check
+        source='vaibify/config/operationJournal.py',
+        old=(
+            '        and fbIsProcessProvenSince(\n'
+            '            iHolderPid, dictRecord.get("sInFlightIso"),\n'
+            '        )\n'
+        ),
+        new=(
+            '        and fbIsProcessAliveSince(\n'
+            '            iHolderPid, dictRecord.get("sInFlightIso"),\n'
+            '        )\n'
+        ),
     ),
 ]
