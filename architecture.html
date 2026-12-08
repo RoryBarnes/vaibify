@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Architecture &mdash; Vaibify 0.4.3.dev14 documentation</title>
+  <title>Architecture &mdash; Vaibify 0.4.4.dev7 documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="_static/custom.css?v=2e918de1" />
@@ -14,7 +14,7 @@
   
       <script src="_static/jquery.js?v=5d32c60e"></script>
       <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="_static/documentation_options.js?v=a6e7b8da"></script>
+      <script src="_static/documentation_options.js?v=19c062a4"></script>
       <script src="_static/doctools.js?v=fd6eb6e6"></script>
       <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/js/theme.js"></script>
@@ -1547,15 +1547,23 @@ indefinitely.</p>
 <p><code class="docutils literal notranslate"><span class="pre">processLiveness.fbIsProcessAliveSince(iPid,</span> <span class="pre">sClaimIso)</span></code> closes the
 gap. Every slot and lock payload records its holder’s start time
 (<code class="docutils literal notranslate"><span class="pre">sStartedIso</span></code>). The check reads the live process’s start time from
-<code class="docutils literal notranslate"><span class="pre">ps</span> <span class="pre">-o</span> <span class="pre">lstart=</span></code> (run with <code class="docutils literal notranslate"><span class="pre">LC_ALL=C</span></code> so month and day names parse
-under any locale on macOS and Linux), normalizes both timestamps to
-local-naive datetimes, and treats a process that started <em>after</em> the
+its elapsed time, <code class="docutils literal notranslate"><span class="pre">ps</span> <span class="pre">-o</span> <span class="pre">etime=</span></code> (POSIX, so present on macOS and
+Linux, unlike <code class="docutils literal notranslate"><span class="pre">etimes</span></code>), subtracts it from now in UTC so no local time
+zone enters the answer, and treats a process that started <em>after</em> the
 recorded claim (beyond a small tolerance) as a recycled PID – hence
 dead and reapable. The probe degrades safely: an unreadable start
 time, an absent claim, or a legacy payload without <code class="docutils literal notranslate"><span class="pre">sStartedIso</span></code> all
 fall back to the bare PID-existence check, so a live genuine holder is
 never reaped. No new dependency is introduced; the probe shells out to
 <code class="docutils literal notranslate"><span class="pre">ps</span></code>, which is present on both platforms.</p>
+<p>That fallback is safe only for LEAVING a process alone. A decision that
+SENDS a signal asks <code class="docutils literal notranslate"><span class="pre">processLiveness.fbIsProcessProvenSince</span></code> instead,
+which answers True only when the process exists, its start clock was
+read, and the claim parses and predates it. An unreadable clock (a
+<code class="docutils literal notranslate"><span class="pre">ps</span></code> that is missing, denied or slower than its timeout) or an
+unrecorded launch time therefore refuses the keep-alive stop and the
+Cancel of a host run, rather than authorizing a SIGTERM or SIGKILL of
+whatever wears the number now.</p>
 <p>The <code class="docutils literal notranslate"><span class="pre">vaibify</span> <span class="pre">sessions</span></code> CLI (see <a class="reference internal" href="install.html"><span class="std std-doc">Advanced Installation</span></a>) is the
 host-side enumerator over these same files – the analog of
 <code class="docutils literal notranslate"><span class="pre">jupyter</span> <span class="pre">server</span> <span class="pre">list</span></code> / <code class="docutils literal notranslate"><span class="pre">jupyter</span> <span class="pre">server</span> <span class="pre">stop</span></code>.</p>

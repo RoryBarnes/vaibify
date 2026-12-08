@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Testing Model &mdash; Vaibify 0.4.3.dev14 documentation</title>
+  <title>Testing Model &mdash; Vaibify 0.4.4.dev7 documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="_static/custom.css?v=2e918de1" />
@@ -14,7 +14,7 @@
   
       <script src="_static/jquery.js?v=5d32c60e"></script>
       <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="_static/documentation_options.js?v=a6e7b8da"></script>
+      <script src="_static/documentation_options.js?v=19c062a4"></script>
       <script src="_static/doctools.js?v=fd6eb6e6"></script>
       <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/js/theme.js"></script>
@@ -77,6 +77,7 @@
 <li class="toctree-l2"><a class="reference internal" href="#how-vaibify-is-tested">How vaibify is tested</a></li>
 <li class="toctree-l2"><a class="reference internal" href="#falsification-tests">Falsification tests</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="#the-independent-oracle-rule">The independent-oracle rule</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#property-tests">Property tests</a></li>
 </ul>
 </li>
 <li class="toctree-l2"><a class="reference internal" href="#the-mutation-gate">The mutation gate</a></li>
@@ -847,6 +848,22 @@ expected value comes from somewhere independent of the code (a
 specification, an analytic result, a conservation law, a published
 benchmark) <strong>and</strong> it is kill-confirmed. Neither alone is enough. The
 rule is stated in the registry’s docstring; do not weaken it.</p>
+</section>
+<section id="property-tests">
+<h3>Property tests<a class="headerlink" href="#property-tests" title="Link to this heading"></a></h3>
+<p>A hand-built case tests an ordering someone thought of. The badge
+demotions fixed in pull requests #187 and #188 were sequence bugs that
+a walkthrough found and the suite did not. <code class="docutils literal notranslate"><span class="pre">tests/testVerificationProperties.py</span></code>
+therefore uses <a class="reference external" href="https://hypothesis.readthedocs.io">Hypothesis</a> to
+generate steps and sequences of test runs, data changes and upstream
+changes, and checks rules that must hold for every one of them: the
+per-step Level 1 predicate agrees with the blocker list, and a step’s
+overall test result always equals the fold of its category results. The
+search is seeded, so a failure reproduces on every machine, and each
+property is a falsification test with its own registry entry. When a
+property is falsified by the current code, that is a finding about the
+verification rules, which are ask-first; report it rather than weakening
+the property until it passes.</p>
 </section>
 </section>
 <section id="the-mutation-gate">

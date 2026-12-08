@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Agent Council &mdash; Vaibify 0.4.3.dev14 documentation</title>
+  <title>Agent Council &mdash; Vaibify 0.4.4.dev7 documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="_static/custom.css?v=2e918de1" />
@@ -14,7 +14,7 @@
   
       <script src="_static/jquery.js?v=5d32c60e"></script>
       <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="_static/documentation_options.js?v=a6e7b8da"></script>
+      <script src="_static/documentation_options.js?v=19c062a4"></script>
       <script src="_static/doctools.js?v=fd6eb6e6"></script>
       <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/js/theme.js"></script>
@@ -450,8 +450,12 @@ full-sandbox council also keeps half of each runner’s working
 tree free for its participants’ own edits and runs, so its largest
 snapshot is about half a read-only council’s. A project between the two
 can be narrowed to the files git tracks, can exclude files when it is
-convened, or can convene a read-only council. When the files git tracks
-would fit, the council offers to
+convened, or can convene a read-only council. Weighing the files git
+tracks means listing every file it would leave out, which takes a while
+on a project with a great many untracked files, so opening a project
+does not do it: the council button says the project is too large to
+copy in full and offers to check. Clicking it weighs them. When the
+files git tracks would fit, the council then offers to
 <strong>copy only the files git tracks</strong>, listing what will be missing and
 why. Tracked files are copied as they stand in the working tree,
 uncommitted edits included; a merge conflict, a submodule, or a tracked
