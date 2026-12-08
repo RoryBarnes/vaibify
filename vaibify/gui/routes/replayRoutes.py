@@ -591,15 +591,10 @@ def _flistGatherSessionSecrets(dictCtx, sContainerId):
     """Collect every vaibify session secret for exact-value redaction.
 
     The hub session token plus every value in the container's session
-    env file (which carries the per-container agent token). The file is
-    the container user's, mode 600, so it is read as that user: the
-    read-only identity typed reads default to cannot open it, and a
-    capture that went on without it once redacted nothing but the hub
-    token. Only a MISSING file (no session pushed yet) yields just the
-    hub token; any other failure to read it ends the capture, because
-    a capture that cannot learn the secrets cannot redact them. A host
-    project has no container, so no env file, and its own leg would
-    refuse the container path.
+    env file (which carries the per-container agent token). That file is
+    the container user's, mode 600, so it is read as that user; only a
+    MISSING one yields just the hub token, and any other read failure
+    ends the capture, which cannot redact what it could not learn.
     """
     listSecrets = [str(dictCtx.get("sSessionToken") or "")]
     from vaibify.config.registryManager import fbIsHostProject
