@@ -4457,8 +4457,8 @@ LIST_FALSIFICATIONS = [
         # silently. Exactly how Cline shipped.
         nodeid='tests/testEntrypointAgentDocLinks.py::testEveryAgentWithSkillsAlsoHasADocPath',
         source='vaibify/containerImage/entrypoint.sh',
-        old='    for sAgent in claude codex gemini opencode cline openhands pi; do',
-        new='    for sAgent in claude codex gemini opencode cline openhands pi newagent; do',
+        old='    for sAgent in claude codex gemini agy opencode cline openhands pi; do',
+        new='    for sAgent in claude codex gemini agy opencode cline openhands pi newagent; do',
     ),
     # ORPHANED_SESSION slice 4 (design §9, falsification case 19 claim
     # half): neutralizing the cardinality read-check lets one browser
@@ -32027,6 +32027,15 @@ LIST_FALSIFICATIONS = [
         source='vaibify/gui/agentCouncilAntigravityProvider.py',
         old='        "--disable-slash-commands",\n    ]\n',
         new='        "--sandbox", "--disable-slash-commands",\n    ]\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testNetworkMode.py::'
+            'testAnAntigravityContainerReachesTheHostsItsPromptsAndUpdateNeed'
+        ),
+        source='vaibify/docker/egressAllowlist.py',
+        old='                     "daily-cloudcode-pa.googleapis.com",\n',
+        new='',
     ),
     Falsification(
         nodeid=(

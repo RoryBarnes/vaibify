@@ -65,7 +65,8 @@ def test_entrypoint_installs_skills_for_each_installed_agent():
     sBody = sEntrypoint[iDefinition:sEntrypoint.index(
         "\n}", iDefinition,
     )]
-    assert "for sAgent in claude codex gemini opencode cline openhands pi" in sBody
+    assert "for sAgent in claude codex gemini agy opencode cline openhands pi" in sBody
+    assert ".gemini/config/skills" in sBody
     assert ".config/opencode/skills" in sBody
     assert ".cline/data/settings/skills" in sBody
     assert ".pi/agent/skills" in sBody

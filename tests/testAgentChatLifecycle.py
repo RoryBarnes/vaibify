@@ -179,7 +179,7 @@ def tBash(tmp_path):
     """Return a runner: commands in an interactive bash with the rcfile."""
     sBin = tmp_path / "bin"
     sBin.mkdir()
-    for sName in ("claude", "gemini", "codex"):
+    for sName in ("claude", "gemini", "codex", "agy"):
         (sBin / sName).write_text(S_FAKE_CLI)
         (sBin / sName).chmod(0o755)
     sRecord = str(tmp_path / "terminal.jsonl")
