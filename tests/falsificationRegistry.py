@@ -41892,4 +41892,16 @@ LIST_FALSIFICATIONS = [
             '        fnRefreshCapabilities(true);\n'
         ),
     ),
+    # --- 2026-12-07: a hung test prints its stacks inside every CI
+    # pytest step's time limit ---
+    Falsification(
+        nodeid=(
+            'tests/testHangDiagnostics.py::'
+            'testTheHangDumpComesBeforeEveryPytestStepTimesOut'
+        ),
+        # the dump outlives the shortest pytest step
+        source='pytest.ini',
+        old='faulthandler_timeout = 300\n',
+        new='faulthandler_timeout = 900\n',
+    ),
 ]

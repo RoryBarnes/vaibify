@@ -34,11 +34,11 @@ from vaibify.gui.pipelineServer import fsDeriveStepDirectory
 @pytest.mark.parametrize("sName,sExpected", [
     ("Step Name", "StepName"),
     ("step name", "StepName"),
-    ("GJ 1132 XUV", "GJ1132XUV"),          # interior case preserved
-    ("TESS Flare Candidates", "TESSFlareCandidates"),
-    ("TOI-540 XUV", "TOI-540XUV"),         # hyphens pass through
-    ("L 98-59 XUV", "L98-59XUV"),
-    ("1132 evolution", "1132Evolution"),   # digit-leading word
+    ("AB 1234 XYZ", "AB1234XYZ"),          # interior case preserved
+    ("QRST Event Candidates", "QRSTEventCandidates"),
+    ("ABC-540 XYZ", "ABC-540XYZ"),         # hyphens pass through
+    ("Q 98-59 XYZ", "Q98-59XYZ"),
+    ("1234 evolution", "1234Evolution"),   # digit-leading word
     ("  padded   name  ", "PaddedName"),   # whitespace collapsed
     ("single", "Single"),
 ])
@@ -48,7 +48,7 @@ def test_slug_formula_vectors(sName, sExpected):
 
 @pytest.mark.parametrize("sBadName", [
     "", "   ", "a/b", "a\\b", "..", ".hidden", "x" * 101,
-    "a\x00b", "Barnard's Star", "why?", "a_b", "dot.name", "---",
+    "a\x00b", "Alice's Step", "why?", "a_b", "dot.name", "---",
 ])
 def test_name_alphabet_rejects_special_characters(sBadName):
     with pytest.raises(ValueError):
@@ -56,7 +56,7 @@ def test_name_alphabet_rejects_special_characters(sBadName):
 
 
 @pytest.mark.parametrize("sGoodName", [
-    "TOI-540 XUV", "GJ 1132", "Mid-Late Joint Refit", "a", "A 1",
+    "ABC-540 XYZ", "AB 1234", "Mid-Late Joint Refit", "a", "A 1",
 ])
 def test_name_alphabet_accepts_letters_digits_spaces_hyphens(sGoodName):
     assert fsValidateStepName(sGoodName) == sGoodName
@@ -69,10 +69,10 @@ def test_name_alphabet_accepts_letters_digits_spaces_hyphens(sGoodName):
 
 def test_conformance_governs_only_the_final_component():
     assert fbStepDirectoryConforms(
-        {"sName": "GJ 1132 XUV", "sDirectory": "systems/GJ1132XUV"},
+        {"sName": "AB 1234 XYZ", "sDirectory": "groups/AB1234XYZ"},
     ) is True
     assert fbStepDirectoryConforms(
-        {"sName": "GJ 1132 XUV", "sDirectory": "systems/GJ1132"},
+        {"sName": "AB 1234 XYZ", "sDirectory": "groups/AB1234"},
     ) is False
 
 
@@ -109,10 +109,10 @@ def test_unique_slug_ignores_the_step_being_renamed():
 
 
 def test_derive_uses_the_slug_and_keeps_a_provided_parent():
-    assert fsDeriveStepDirectory("GJ 1132 XUV", "") == "GJ1132XUV"
+    assert fsDeriveStepDirectory("AB 1234 XYZ", "") == "AB1234XYZ"
     assert fsDeriveStepDirectory(
-        "GJ 1132 XUV", "systems/anything",
-    ) == "systems/GJ1132XUV"
+        "AB 1234 XYZ", "groups/anything",
+    ) == "groups/AB1234XYZ"
 
 
 def test_derive_ignores_a_nonconforming_provided_basename():
@@ -131,7 +131,7 @@ def test_derive_passes_templated_directories_through():
 
 def test_derive_rejects_a_forbidden_name():
     with pytest.raises(ValueError):
-        fsDeriveStepDirectory("Barnard's Star", "")
+        fsDeriveStepDirectory("Alice's Step", "")
 
 
 # --------------------------------------------------------------------------
@@ -239,14 +239,14 @@ def test_backend_reports_directory_contract_warnings():
         flistDirectoryContractWarnings,
     )
     dictWorkflow = {"listSteps": [
-        {"sName": "GJ 1132 XUV", "sDirectory": "systems/GJ1132",
+        {"sName": "AB 1234 XYZ", "sDirectory": "groups/AB1234",
          "sLabel": "A01"},
         {"sName": "Conforming", "sDirectory": "Conforming"},
     ]}
     listWarnings = flistDirectoryContractWarnings(dictWorkflow)
     assert len(listWarnings) == 1
     assert "A01" in listWarnings[0]
-    assert "GJ1132XUV" in listWarnings[0]
+    assert "AB1234XYZ" in listWarnings[0]
     assert flistDirectoryContractWarnings(
         {"listSteps": [{"sName": "Ok", "sDirectory": "Ok"}]},
     ) == []
