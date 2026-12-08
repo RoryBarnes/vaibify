@@ -24781,7 +24781,7 @@ LIST_FALSIFICATIONS = [
             'testAPassingTestContinuesToTheCouncil'
         ),
         source='vaibify/gui/static/scriptAgentCouncil.js',
-        old='            await fnRefreshCapabilities();\n            fnHandleToolbarClick();\n',
+        old='            await fnRefreshCapabilities(true);\n            fnHandleToolbarClick();\n',
         new='            fnHandleToolbarClick();\n',
     ),
     Falsification(
@@ -41830,6 +41830,66 @@ LIST_FALSIFICATIONS = [
             '        and fbIsProcessAliveSince(\n'
             '            iHolderPid, dictRecord.get("sInFlightIso"),\n'
             '        )\n'
+        ),
+    ),
+    # --- 2026-12-07: the council pre-flight never stalls the hub; the
+    # git-tracked weighing waits for the click ---
+    Falsification(
+        nodeid=(
+            'tests/testCouncilPreflightKeepsTheHubResponsive.py::'
+            'testTheCapabilitiesReadLeavesTheHubResponsive'
+        ),
+        # the pre-flight's container reads run on the event loop again
+        source='vaibify/gui/routes/councilRoutes.py',
+        old=(
+            '            await asyncio.to_thread(\n'
+            '                _fnApplySnapshotFeasibility, dictCtx, requestHttp,\n'
+            '                sContainerId, dictCapabilities, bWeighTrackedScope)\n'
+        ),
+        new=(
+            '            _fnApplySnapshotFeasibility(\n'
+            '                dictCtx, requestHttp,\n'
+            '                sContainerId, dictCapabilities, bWeighTrackedScope)\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testCouncilPreflightKeepsTheHubResponsive.py::'
+            'testTheSnapshotFeasibilityReadLeavesTheHubResponsive'
+        ),
+        # the per-directory walk runs on the event loop again
+        source='vaibify/gui/routes/councilRoutes.py',
+        old='            return await asyncio.to_thread(fdictWeighTheDirectory)\n',
+        new='            return fdictWeighTheDirectory()\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testCouncilReadiness.py::'
+            'test_opening_an_oversized_project_weighs_nothing_until_the_click'
+        ),
+        # every capabilities read weighs the files git tracks
+        source='vaibify/gui/agentCouncilSnapshotScope.py',
+        old=(
+            '    if not bWeighTrackedScope:\n'
+            '        _fnStampScopeUnweighed(dictCapabilities, bWholeFits)\n'
+            '        return\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testCouncilSnapshotScopeModal.py::'
+            'testOpeningATooLargeProjectWeighsNothingUntilTheClick'
+        ),
+        # a project's open asks the server to weigh the files git tracks
+        source='vaibify/gui/static/scriptAgentCouncil.js',
+        old=(
+            '        _dictState.sContainerId = sContainerId || "";\n'
+            '        fnRefreshCapabilities();\n'
+        ),
+        new=(
+            '        _dictState.sContainerId = sContainerId || "";\n'
+            '        fnRefreshCapabilities(true);\n'
         ),
     ),
 ]

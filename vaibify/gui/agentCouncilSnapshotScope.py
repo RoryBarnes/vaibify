@@ -46,6 +46,7 @@ import hashlib
 import json
 import os
 import re
+import threading
 import time
 import uuid
 from datetime import datetime, timezone
@@ -85,7 +86,22 @@ __all__ = [
     "flistCollectOmissions",
     "fdictRecordCaptureOmissions",
     "fnApplyTrackedScopeOffer",
+    "S_UNAVAILABLE_SNAPSHOT_NEEDS_WEIGHING",
 ]
+
+# The whole directory is too large and the files git tracks have not
+# been weighed yet: neither a wall nor a choice, but a question. Weighing
+# reads every untracked file name out of the container, so its time and
+# the hub's memory grow with the project, until a large enough one
+# stalls the hub on every open. It runs when the researcher clicks the
+# council button instead.
+S_UNAVAILABLE_SNAPSHOT_NEEDS_WEIGHING = "snapshot-needs-weighing"
+
+# Recording an observation rewrites one map shared by every project. The
+# capabilities read runs in a worker thread, so two projects weighed at
+# once would each write back a map without the other's newest id, and
+# the loser's pages would then be refused as superseded.
+_lockObservationIndex = threading.Lock()
 
 S_SCOPE_WHOLE_DIRECTORY = "wholeDirectory"
 S_SCOPE_GIT_TRACKED = "gitTracked"
@@ -469,12 +485,13 @@ def _fsRecordObservation(sContainerId, sRepoRoot, listRows, dictSummary):
          "bComplete": dictSummary["bComplete"]},
         _flistSortedForPaging(listRows))
     sLatestPath = os.path.join(sDirectory, _S_LATEST_INDEX_BASENAME)
-    sSuperseded = _fdictReadJsonFile(sLatestPath).get(
-        _fsComposeProjectKey(sContainerId, sRepoRoot), "")
-    _fnUpdateJsonFile(sLatestPath,
-                      _fsComposeProjectKey(sContainerId, sRepoRoot),
-                      sObservationId)
-    _fnPruneInventories(sDirectory, sSuperseded)
+    with _lockObservationIndex:
+        sSuperseded = _fdictReadJsonFile(sLatestPath).get(
+            _fsComposeProjectKey(sContainerId, sRepoRoot), "")
+        _fnUpdateJsonFile(sLatestPath,
+                          _fsComposeProjectKey(sContainerId, sRepoRoot),
+                          sObservationId)
+        _fnPruneInventories(sDirectory, sSuperseded)
     return sObservationId
 
 
@@ -650,7 +667,8 @@ T_UNREADABLE_PROBE_ERRORS = (
 
 
 def fnApplyTrackedScopeOffer(connectionDocker, sContainerId, sResourceName,
-                             sRepoRoot, dictCapabilities):
+                             sRepoRoot, dictCapabilities,
+                             bWeighTrackedScope=True):
     """Add the scope default and, when it matters, the tracked offer.
 
     Runs after the whole-directory pre-flight. When the whole directory
@@ -663,6 +681,11 @@ def fnApplyTrackedScopeOffer(connectionDocker, sContainerId, sResourceName,
     with the tracked numbers attached so the modal can say why. The
     stamped keys are read in scriptAgentCouncil.js and
     scriptCouncilSnapshotScope.js.
+
+    ``bWeighTrackedScope`` False is the read made when a project OPENS:
+    the weighing is skipped and the answer says it was
+    (:func:`_fnStampScopeUnweighed`), because its cost grows with every
+    untracked file in the container.
     """
     dictRemembered = fdictReadRememberedScope(sResourceName, sRepoRoot)
     dictCapabilities["dictSnapshotScopeDefault"] = (
@@ -673,6 +696,9 @@ def fnApplyTrackedScopeOffer(connectionDocker, sContainerId, sResourceName,
     bRememberedTracked = bool(dictRemembered) and (
         dictRemembered["sScope"] == S_SCOPE_GIT_TRACKED)
     if bWholeFits and not bRememberedTracked:
+        return
+    if not bWeighTrackedScope:
+        _fnStampScopeUnweighed(dictCapabilities, bWholeFits)
         return
     from . import agentCouncilContext
     try:
@@ -687,6 +713,25 @@ def fnApplyTrackedScopeOffer(connectionDocker, sContainerId, sResourceName,
     dictCapabilities["dictTrackedScopeOffer"] = dictOffer
     _fnStampScopeVerdict(dictCapabilities, dictOffer, bWholeFits,
                          bRememberedTracked)
+
+
+def _fnStampScopeUnweighed(dictCapabilities, bWholeFits):
+    """Say the tracked set was not weighed, and what that leaves unknown.
+
+    When the whole directory fits, nothing waits on the weighing: it
+    would only describe what a remembered git-tracked choice leaves
+    out, and start re-validates whichever scope is chosen. When it does
+    not fit, the size refusal is not yet a verdict, because the tracked
+    files may fit; the answer asks to be weighed instead of claiming
+    either a wall or a choice.
+    """
+    dictCapabilities["dictTrackedScopeOffer"] = {
+        "bOffered": False, "bWeighed": False,
+        "sReason": "the files git tracks have not been weighed yet"}
+    if bWholeFits:
+        return
+    dictCapabilities["bNeedsScopeWeighing"] = True
+    dictCapabilities["sUnavailableIn"] = S_UNAVAILABLE_SNAPSHOT_NEEDS_WEIGHING
 
 
 def _fdictBoundsFromFeasibility(dictFeasibility):

@@ -324,8 +324,12 @@ full-sandbox council also keeps half of each runner's working
 tree free for its participants' own edits and runs, so its largest
 snapshot is about half a read-only council's. A project between the two
 can be narrowed to the files git tracks, can exclude files when it is
-convened, or can convene a read-only council. When the files git tracks
-would fit, the council offers to
+convened, or can convene a read-only council. Weighing the files git
+tracks means listing every file it would leave out, which takes a while
+on a project with a great many untracked files, so opening a project
+does not do it: the council button says the project is too large to
+copy in full and offers to check. Clicking it weighs them. When the
+files git tracks would fit, the council then offers to
 **copy only the files git tracks**, listing what will be missing and
 why. Tracked files are copied as they stand in the working tree,
 uncommitted edits included; a merge conflict, a submodule, or a tracked

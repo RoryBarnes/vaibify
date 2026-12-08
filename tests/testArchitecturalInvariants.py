@@ -4700,7 +4700,11 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # council kind's own ceiling, so a read-only council keeps the whole
     # working tree and a full-sandbox one keeps half of it free.
     # 1585 -> 1616 (2026-11-07): the Agent tabs page back through the durable event log.
-    "routes/councilRoutes.py": 1616,
+    # 1616 -> 1628 (2026-12-07): the capabilities and per-directory
+    # feasibility reads run their container walks in a worker thread,
+    # and capabilities weighs the git-tracked scope only when a click
+    # asks; opening a large project used to stall the whole hub.
+    "routes/councilRoutes.py": 1628,
     # NEW at 845 (2026-08-20, remediation R5): agentCouncilContext
     # crossed the cap when the coherence check became a real algorithm —
     # two independent pre/post per-path observations plus archive-member
