@@ -258,6 +258,9 @@ DICT_CONTROL_PLANE_SCOPES = {
     # deletion: lease-enforced while the environment is owned, so one
     # session cannot rename an environment another is working in.
     ("POST", "/api/registry/{sName}/rename"): S_SCOPE_CONTAINER_LIFECYCLE,
+    # The rename's other remedy for a name disagreement, on its terms.
+    ("POST", "/api/registry/{sName}/restore-environment-name"):
+        S_SCOPE_CONTAINER_LIFECYCLE,
     ("POST", "/api/containers/{sName}/settings"):
         S_SCOPE_CONTAINER_LIFECYCLE,
     # Allowing a network host rewrites the project's vaibify.yml, on the

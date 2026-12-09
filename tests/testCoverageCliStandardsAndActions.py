@@ -13,7 +13,6 @@ ends in a sentence and a nonzero exit rather than a Python traceback.
 import json
 import os
 import pathlib
-from types import SimpleNamespace
 
 import click
 import pytest
@@ -279,8 +278,8 @@ def testBareDoPrintsTheCatalogGroupedByCategory():
 def fnPinHubInspection(monkeypatch, objAnswer=None):
     """Resolve the project and answer the hub inspection."""
     monkeypatch.setattr(
-        configLoader, "fconfigResolveProject",
-        lambda sName: SimpleNamespace(sProjectName=S_CONTAINER_NAME),
+        configLoader, "fsResolveEnvironmentName",
+        lambda sName: S_CONTAINER_NAME,
     )
     listInspected = []
 

@@ -24,7 +24,10 @@ the bypass flags AND adds the provider's explicit standard ones, because
 Claude's ``--dangerously-skip-permissions`` beats
 ``--permission-mode default``, Codex's bypass flag beats its config, and
 Gemini refuses ``--yolo`` beside ``--approval-mode`` (all measured,
-plan section 13).
+plan section 13). Antigravity's bypass is its
+``--dangerously-skip-permissions`` flag or a saved ``toolPermission`` of
+``always-proceed``, which a session-only ``--settings`` overrides
+(measured, agy 1.5.26).
 """
 
 __all__ = [
@@ -52,6 +55,8 @@ DICT_ALLOWED_FLAGS = {
     "codex": {"--dangerously-bypass-approvals-and-sandbox": 0, "-a": 1,
               "--ask-for-approval": 1, "-s": 1, "--sandbox": 1, "-m": 1,
               "--model": 1},
+    "antigravity": {"--dangerously-skip-permissions": 0, "--mode": 1,
+                    "--model": 1, "--effort": 1},
 }
 # Flags that choose WHICH conversation runs. The resume command names
 # the conversation itself, so these are neither replayed nor reported.
@@ -60,22 +65,28 @@ _DICT_IDENTITY_FLAGS = {
                "--session-id": 1, "--fork-session": 0},
     "gemini": {"-r": 1, "--resume": 1, "--session-id": 1},
     "codex": {},
+    "antigravity": {"-r": 1, "--resume": 1, "--conversation": 1, "-c": 0,
+                    "--continue": 0},
 }
 _SET_PERMISSION_FLAGS = frozenset({
     "--dangerously-skip-permissions", "--permission-mode", "-y", "--yolo",
     "--approval-mode", "--dangerously-bypass-approvals-and-sandbox", "-a",
-    "--ask-for-approval", "-s", "--sandbox",
+    "--ask-for-approval", "-s", "--sandbox", "--mode",
 })
 DICT_STANDARD_FLAGS = {
     "claude": ["--permission-mode", "default"],
     "gemini": ["--approval-mode", "default"],
     "codex": ["-a", "on-request", "-s", "workspace-write"],
+    # A session-only setting outranks a saved always-proceed (measured).
+    "antigravity": ["--mode", "accept-edits", "--settings",
+                    '{"toolPermission":"request-review"}'],
 }
 # The fixed resume table: the words before the session id.
 _DICT_RESUME_WORDS = {
     "claude": ["claude", "--resume"],
     "gemini": ["gemini", "--resume"],
     "codex": ["codex", "resume"],
+    "antigravity": ["agy", "--conversation"],
 }
 _REGEX_FLAG_VALUE = re.compile(r"^[A-Za-z0-9._:/@+-]{1,128}$")
 
@@ -183,10 +194,22 @@ def _ftCodexPermission(listKept, dictConfig, sRecordedMode):
     }
 
 
+def _ftAntigravityPermission(listKept, dictConfig, sRecordedMode):
+    del sRecordedMode
+    bDanger = _fbHasFlag(listKept, {"--dangerously-skip-permissions"})
+    bConfig = not bDanger and (
+        dictConfig.get("sAntigravityToolPermission") == "always-proceed")
+    sMode = "always-proceed" if (bDanger or bConfig) else (
+        _fsFlagValue(listKept, {"--mode"}) or "default")
+    return sMode, {"flags": bDanger, "config": bConfig,
+                   "transcript": False}
+
+
 _DICT_PERMISSION_RULES = {
     "claude": _ftClaudePermission,
     "gemini": _ftGeminiPermission,
     "codex": _ftCodexPermission,
+    "antigravity": _ftAntigravityPermission,
 }
 
 

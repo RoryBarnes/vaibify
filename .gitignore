@@ -5,6 +5,7 @@ dist/
 build/
 *.egg
 .pytest_cache/
+.hypothesis/
 .eggs/
 .coverage
 

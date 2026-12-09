@@ -4402,8 +4402,10 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # registered beside the rename recovery.
     # 803 -> 804 (2026-10-29): the project egress lifecycle is registered beside the X11 one.
     # 804 -> 805 (2026-11-04): the reach-approval routes are mounted beside the image-trust ones.
-    # 805 -> 807 (2026-12-08): the build-config patch routes are mounted on the hub control plane.
-    "appFactory.py": 807,
+    # 805 -> 807 (2026-12-03): the environment-name route module is mounted beside the reach-approval one.
+    # 807 -> 809 (2026-12-04): FastAPI's native request telemetry is switched off (nativeTelemetry.py).
+    # 809 -> 810 (2026-12-08): the build-config patch routes are mounted on the hub control plane (merged with main, re-measured).
+    "appFactory.py": 810,
     # 892 -> 897 (2026-10-28): a live environment rename vetoes the idle
     # watchdog, on the conversion's terms.
     # 897 -> 929 (2026-10-28): the idle watchdog's work vetoes become
@@ -4699,7 +4701,11 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # council kind's own ceiling, so a read-only council keeps the whole
     # working tree and a full-sandbox one keeps half of it free.
     # 1585 -> 1616 (2026-11-07): the Agent tabs page back through the durable event log.
-    "routes/councilRoutes.py": 1616,
+    # 1616 -> 1628 (2026-12-07): the capabilities and per-directory
+    # feasibility reads run their container walks in a worker thread,
+    # and capabilities weighs the git-tracked scope only when a click
+    # asks; opening a large project used to stall the whole hub.
+    "routes/councilRoutes.py": 1628,
     # NEW at 845 (2026-08-20, remediation R5): agentCouncilContext
     # crossed the cap when the coherence check became a real algorithm —
     # two independent pre/post per-path observations plus archive-member
@@ -7661,8 +7667,9 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 1627 -> 1633 (2026-11-04): the reach-approval route is researcher-only, with its reason; merged with main, re-measured.
     # 1633 -> 1644 (2026-11-07): the saved dashboard layout's routes are researcher-only, reads included, with why.
     # 1644 -> 1649 (2026-11-25): the expiry-warning report is excluded from the agent lane, with why.
-    # 1649 -> 1652 (2026-12-08): the build-config patch route is excluded from the agent lane, with why.
-    "actionCatalog.py": 1652,
+    # 1649 -> 1651 (2026-12-03): restoring an environment's name in vaibify.yml is excluded from the agent lane, with why.
+    # 1651 -> 1654 (2026-12-08): the build-config patch route is excluded from the agent lane, with why (merged with main, re-measured).
+    "actionCatalog.py": 1654,
     # +105 (2026-07-26): reconcile-remote-state — the one action that
     # repairs the dashboard after a push vaibify did not make (an
     # agent or a terminal 'git push'). It is fetch + verify-cache
@@ -7874,7 +7881,10 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # +63 (2026-09-25): edit a declared AI model in place. Declaring a
     # corrected model id used to add a second entry beside the wrong
     # one; the route beside declare and remove is where it belongs.
-    "routes/replayRoutes.py": 1275,
+    # 1275 -> 1281 (2026-12-07): the Prompt Record reads the session env
+    # as its owner, fails closed on an unreadable one, and skips it for a
+    # host project, so the agent token is redacted again.
+    "routes/replayRoutes.py": 1281,
     # NEW at 923 (2026-08-06): reproducibilityRoutes.py crossed the cap
     # when its eight remaining routes were migrated (phase 2, under the
     # 2026-08-05 ruling above and its 2026-08-06 clarification about a
@@ -8233,8 +8243,9 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 1265 -> 1266 (2026-11-04): the reach-approval route's scope.
     # 1266 -> 1277 (2026-11-07): the saved dashboard layout's three reads and the council's earlier-events read, with what each reads.
     # 1277 -> 1281 (2026-11-25): the expiry-warning report's browser-hub scope.
-    # 1281 -> 1285 (2026-12-08): the build-config patch route's container-lifecycle scope.
-    "routeScope.py": 1285,
+    # 1281 -> 1284 (2026-12-03): the environment-name restore route's container-lifecycle scope, with why.
+    # 1284 -> 1288 (2026-12-08): the build-config patch route's container-lifecycle scope (merged with main, re-measured).
+    "routeScope.py": 1288,
 }
 
 

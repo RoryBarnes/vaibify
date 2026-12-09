@@ -243,7 +243,6 @@ LIST_SEEDED_OFFENDERS = [
     "vaibify/gui/routes/pipelineRoutes.py::_fnRunSupervisionWatchdog::1",
     "vaibify/gui/routes/remoteRefreshRoutes.py::_fdictVerifyWithoutWriting::1",
     "vaibify/gui/routes/remoteRefreshRoutes.py::_fnRunRefreshWorker::1",
-    "vaibify/gui/routes/replayRoutes.py::_flistGatherSessionSecrets::1",
     "vaibify/gui/routes/replayRoutes.py::_fsFetchContextOrNone::1",
     "vaibify/gui/routes/reproducibilityRoutes.py::_fdictCaptureProvenanceOrNone::1",
     "vaibify/gui/routes/reproducibilityRoutes.py::_flistLoadPackagesFromConfig::1",

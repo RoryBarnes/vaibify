@@ -62,6 +62,7 @@ from ..personalLayerManager import (
     flistValidateIncludedPaths,
 )
 from ..pipelineServer import fdictRequireWorkflow, fsContainerNameForId
+from ...docker.execLane import S_EXEC_LANE_HUB_INTERNAL
 from ..projectContextManager import (
     I_MAX_CONTEXT_CONTENT_BYTES,
     S_CONTEXT_TEMPLATE,
@@ -590,17 +591,22 @@ def _flistGatherSessionSecrets(dictCtx, sContainerId):
     """Collect every vaibify session secret for exact-value redaction.
 
     The hub session token plus every value in the container's session
-    env file (which carries the per-container agent token). A missing
-    env file yields just the hub token — capture must not fail open
-    by skipping redaction entirely.
+    env file (which carries the per-container agent token). That file is
+    the container user's, mode 600, so it is read as that user; only a
+    MISSING one yields just the hub token, and any other read failure
+    ends the capture, which cannot redact what it could not learn.
     """
     listSecrets = [str(dictCtx.get("sSessionToken") or "")]
+    from vaibify.config.registryManager import fbIsHostProject
+    if fbIsHostProject(sContainerId):
+        return [sSecret for sSecret in listSecrets if sSecret]
     from ..actionCatalog import S_SESSION_ENV_PATH
     try:
         baEnv = dictCtx["docker"].fbaFetchFile(
             sContainerId, S_SESSION_ENV_PATH,
+            sLane=S_EXEC_LANE_HUB_INTERNAL,
         )
-    except Exception:  # noqa: BLE001 — env absent when disconnected
+    except FileNotFoundError:
         return [sSecret for sSecret in listSecrets if sSecret]
     for sLine in baEnv.decode("utf-8", errors="replace").splitlines():
         if "=" in sLine:

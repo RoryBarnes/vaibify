@@ -227,6 +227,23 @@ def testCondaRepositoriesAndAllowedHostsJoinTheAllowlistWithTheirPorts():
     assert listPorts == [443, 8443]
 
 
+@pytest.mark.falsification
+def testAnAntigravityContainerReachesTheHostsItsPromptsAndUpdateNeed():
+    """Kills: dropping the model endpoint every Antigravity prompt calls.
+
+    Measured behind the allowlist proxy (agy 1.5.26): without the first
+    host every prompt failed its eligibility check, without the second
+    its userinfo read was refused, and without the third `agy update`
+    could not read its manifest.
+    """
+    config = _fconfigForLaunch("allowlist")
+    config.features.bAntigravity = True
+    listHosts, _ = egressAllowlist.ftComputeAllowlist(config)
+    assert {"daily-cloudcode-pa.googleapis.com", "www.googleapis.com",
+            "antigravity-cli-auto-updater-974169037036.us-central1.run.app",
+            } <= set(listHosts)
+
+
 def testAnAgentWithoutAutoUpdateNeedsNoNpm():
     config = _fconfigForLaunch("allowlist")
     config.features.bClaudeAutoUpdate = False

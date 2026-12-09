@@ -190,7 +190,7 @@ def test_the_stop_reports_a_signalled_process_that_is_still_running(monkeypatch)
 
 
 def test_the_confirmed_stop_refuses_a_recycled_pid(monkeypatch):
-    monkeypatch.setattr(keepAliveManager, "fbIsProcessAliveSince",
+    monkeypatch.setattr(keepAliveManager, "fbIsProcessProvenSince",
                         lambda iPid, sIso: False)
     with pytest.raises(ValueError, match="already gone"):
         keepAliveManager.fbStopKeepAliveProcess(os.getpid(), fsNowClaimIso())

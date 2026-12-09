@@ -360,10 +360,12 @@ fnInstallAgentSkills() {
         return 0
     fi
     local sAgent
-    for sAgent in claude codex gemini opencode cline openhands pi; do
+    for sAgent in claude codex gemini agy opencode cline openhands pi; do
         command -v "${sAgent}" > /dev/null 2>&1 || continue
         local sTargetDir="/home/${CONTAINER_USER}/.${sAgent}/skills"
-        if [ "${sAgent}" = "opencode" ]; then
+        if [ "${sAgent}" = "agy" ]; then
+            sTargetDir="/home/${CONTAINER_USER}/.gemini/config/skills"
+        elif [ "${sAgent}" = "opencode" ]; then
             sTargetDir="/home/${CONTAINER_USER}/.config/opencode/skills"
         elif [ "${sAgent}" = "cline" ]; then
             sTargetDir="/home/${CONTAINER_USER}/.cline/data/settings/skills"
@@ -1552,6 +1554,23 @@ fnConfigureCodexShell() {
 }
 
 # ---------------------------------------------------------------------------
+# fnConfigureAntigravityShell: Start interactive Antigravity in accept-edits
+# mode. Its terminal sandbox cannot start in a container, and its default
+# auto mode always uses it, so every command failed there once before
+# running outside it; accept-edits runs a command after asking.
+# ---------------------------------------------------------------------------
+fnConfigureAntigravityShell() {
+    local sBashrc="$1"
+    local sAlias="alias agy='agy --mode accept-edits'"
+    if ! grep -Fxq "${sAlias}" "${sBashrc}" 2>/dev/null; then
+        printf '\n%s\n%s\n' \
+            '# Vaibify uses Docker isolation; Antigravity asks before each command.' \
+            "${sAlias}" >> "${sBashrc}"
+        echo "[vaib] Antigravity shell alias uses Docker isolation and asks before each command."
+    fi
+}
+
+# ---------------------------------------------------------------------------
 # fnConfigureCodexAutoUpdate: Update Codex at startup when explicitly enabled.
 # Codex's supported update mechanism is its ``codex update`` command.
 # ---------------------------------------------------------------------------
@@ -1823,6 +1842,7 @@ fnRunWorkspacePhase() {
         fnConfigureGeminiAutoUpdate
     fi
     if command -v agy > /dev/null 2>&1; then
+        fnConfigureAntigravityShell "/home/${CONTAINER_USER}/.bashrc"
         fnRunAgentAutoUpdate "Antigravity" \
             "${VAIBIFY_ANTIGRAVITY_AUTO_UPDATE:-true}" agy update
     fi

@@ -30,6 +30,7 @@ __all__ = [
     "DICT_EVIDENCE_CLAIM_TEMPLATE",
     "DICT_EVIDENCE_FIELDS_BY_FORM",
     "I_MAXIMUM_SOURCE_LINKS",
+    "I_MAXIMUM_SOURCE_LINK_LENGTH",
     "S_EVIDENCE_KEY",
     "S_EVIDENCE_STATE_BASELINE",
     "S_EVIDENCE_STATE_MODIFIED",
@@ -127,10 +128,14 @@ DICT_CHANGE_MANIFEST_ENTRY_FIELDS = {
 # between Python and the ECMA-262 dialect a JSON Schema pattern is
 # written in. And a schema's `$` is the end of the text, where Python's
 # also matches before a final newline, so the validator applies an
-# anchored pattern with re.fullmatch.
+# anchored pattern with re.fullmatch. No counted repeat exceeds 1000,
+# the ceiling of the RE2 dialect Go programs compile a schema with:
+# Antigravity refused the whole schema at startup over a {1,2040}, so a
+# link's length is bounded by maxLength instead of by its pattern.
 S_NON_BLANK_PATTERN = r"[^ \t\n\r\f\v]"
 I_MAXIMUM_SOURCE_LINKS = 10
-S_SOURCE_LINK_PATTERN = r"^https://[^ \t\n\r\f\v]{1,2040}$"
+I_MAXIMUM_SOURCE_LINK_LENGTH = 2048
+S_SOURCE_LINK_PATTERN = r"^https://[^ \t\n\r\f\v]+$"
 S_SEARCH_QUERY_PATTERN = r"^[^\r\n]{1,500}$"
 S_FILE_MODE_PATTERN = "^[0-7]{3,4}$"
 DICT_EVIDENCE_CLAIM_TEMPLATE = {
@@ -310,9 +315,11 @@ def _flistFindWebSourceProblems(sWhere, jsonEntry):
     else:
         listProblems.extend(
             f"{sWhere} link {iLink} must be one https:// link of at most "
-            "2048 characters, exactly as your search returned it"
+            f"{I_MAXIMUM_SOURCE_LINK_LENGTH} characters, exactly as your "
+            "search returned it"
             for iLink, jsonLink in enumerate(jsonLinks)
-            if not _fbMatchesAnchoredPattern(S_SOURCE_LINK_PATTERN, jsonLink))
+            if not _fbMatchesAnchoredPattern(S_SOURCE_LINK_PATTERN, jsonLink)
+            or len(jsonLink) > I_MAXIMUM_SOURCE_LINK_LENGTH)
     if not _fbMatchesAnchoredPattern(
             S_SEARCH_QUERY_PATTERN, jsonEntry.get("sSearchQuery")):
         listProblems.append(
@@ -374,7 +381,8 @@ def fdictComposeEvidenceOutputSchema():
         "listSourceLinks": {
             "type": "array", "minItems": 1,
             "maxItems": I_MAXIMUM_SOURCE_LINKS,
-            "items": {"type": "string", "pattern": S_SOURCE_LINK_PATTERN}},
+            "items": {"type": "string", "pattern": S_SOURCE_LINK_PATTERN,
+                      "maxLength": I_MAXIMUM_SOURCE_LINK_LENGTH}},
         "sSearchQuery": {"type": "string", "pattern": S_SEARCH_QUERY_PATTERN},
     })
     return {"anyOf": [dictUnconfirmed, dictBaseline, dictModified,

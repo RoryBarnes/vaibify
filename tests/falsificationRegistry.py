@@ -54,6 +54,21 @@ class Falsification:
     iExpectedOccurrences: int = 1
 
 
+# The rename's one-line rewrite, and the whole-file render it replaced;
+# two tests kill the same mutation through different observables (the
+# bytes, and a git merge with another clone's edit).
+_S_RENAME_LINE_REWRITE_CALL = (
+    '    sRewritten = _fsReplaceProjectNameLine(sConfig, sNewName)\n'
+)
+_S_RENAME_WHOLE_FILE_RENDER = (
+    '    dictRendered = dict(yaml.safe_load(sConfig) or {})\n'
+    '    dictRendered["projectName"] = sNewName\n'
+    '    sRewritten = yaml.safe_dump(\n'
+    '        _fdictConfigToYamlDict(fconfigFromYamlDict(dictRendered)),\n'
+    '        default_flow_style=False, sort_keys=False)\n'
+)
+
+
 # Each entry below is confirmed by tools/reconfirmFalsification.py to
 # actually kill its falsification test.
 LIST_FALSIFICATIONS = [
@@ -4442,8 +4457,8 @@ LIST_FALSIFICATIONS = [
         # silently. Exactly how Cline shipped.
         nodeid='tests/testEntrypointAgentDocLinks.py::testEveryAgentWithSkillsAlsoHasADocPath',
         source='vaibify/containerImage/entrypoint.sh',
-        old='    for sAgent in claude codex gemini opencode cline openhands pi; do',
-        new='    for sAgent in claude codex gemini opencode cline openhands pi newagent; do',
+        old='    for sAgent in claude codex gemini agy opencode cline openhands pi; do',
+        new='    for sAgent in claude codex gemini agy opencode cline openhands pi newagent; do',
     ),
     # ORPHANED_SESSION slice 4 (design §9, falsification case 19 claim
     # half): neutralizing the cardinality read-check lets one browser
@@ -10805,7 +10820,7 @@ LIST_FALSIFICATIONS = [
         # two observers; that one proves the consequence, this one
         # proves the property.
         old=(
-            '        and fbIsProcessAliveSince(\n'
+            '        and fbIsProcessProvenSince(\n'
             '            iHolderPid, dictRecord.get("sInFlightIso"),\n'
             '        )\n'
         ),
@@ -24766,7 +24781,7 @@ LIST_FALSIFICATIONS = [
             'testAPassingTestContinuesToTheCouncil'
         ),
         source='vaibify/gui/static/scriptAgentCouncil.js',
-        old='            await fnRefreshCapabilities();\n            fnHandleToolbarClick();\n',
+        old='            await fnRefreshCapabilities(true);\n            fnHandleToolbarClick();\n',
         new='            fnHandleToolbarClick();\n',
     ),
     Falsification(
@@ -31977,9 +31992,109 @@ LIST_FALSIFICATIONS = [
             'testAnAntigravityParticipantInAReadOnlyCouncilPlansOnly'
         ),
         source='vaibify/gui/agentCouncilAntigravityProvider.py',
-        old=('    if bReadOnlyCouncil:\n'
-             '        saArgv.extend(["--mode", "plan"])\n'),
+        old='        "--mode", "plan" if bReadOnlyCouncil else "accept-edits",\n',
+        new='        "--mode", "accept-edits",\n',
+    ),
+    # --- 2026-12-07: an Antigravity member's tools are named per council
+    # kind (an agent that names none got agy's read-only default, with
+    # no run_command and no finish), and agy's own terminal sandbox,
+    # which cannot start in a runner, is never requested.
+    Falsification(
+        nodeid=(
+            'tests/testReadOnlyCouncilRunsNoCommands.py::'
+            'testAnAntigravityParticipantInAReadOnlyCouncilCanNeitherEditNorRun'
+        ),
+        source='vaibify/gui/agentCouncilAntigravityProvider.py',
+        old=('    listTools = (LIST_ANTIGRAVITY_READ_ONLY_TOOLS if bReadOnlyCouncil\n'
+             '                 else LIST_ANTIGRAVITY_FULL_SANDBOX_TOOLS)\n'),
+        new='    listTools = LIST_ANTIGRAVITY_FULL_SANDBOX_TOOLS\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testReadOnlyCouncilRunsNoCommands.py::'
+            'testAnAntigravityParticipantInAFullSandboxMayEditAndRun'
+        ),
+        source='vaibify/gui/agentCouncilAntigravityProvider.py',
+        old=('                dictTurnRequest["dictOutputSchema"],\n'
+             '                bReadOnlyCouncil=_fbIsReadOnlyTurn(dictTurnRequest))\n'),
+        new='                dictTurnRequest["dictOutputSchema"])\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testReadOnlyCouncilRunsNoCommands.py::'
+            'testNoAntigravityTurnAsksForItsOwnTerminalSandbox'
+        ),
+        source='vaibify/gui/agentCouncilAntigravityProvider.py',
+        old='        "--disable-slash-commands",\n    ]\n',
+        new='        "--sandbox", "--disable-slash-commands",\n    ]\n',
+    ),
+    # --- 2026-12-07: an Antigravity terminal chat is recorded and resumed.
+    Falsification(
+        nodeid=(
+            'tests/testAgentChatLifecycle.py::'
+            'testAnAntigravityResumeRecordsTheConversationItNames'
+        ),
+        source='vaibify/config/terminalRcfile.py',
+        old=('            -r|--resume|--conversation) '
+             'sSessionId=$(fsVaibifyLowerUuid "$sArgument") ;;\n'),
+        new=('            -r|--resume) '
+             'sSessionId=$(fsVaibifyLowerUuid "$sArgument") ;;\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testAgentChatLifecycle.py::'
+            'testAntigravityCommandsThatAreNotChatsAreNotRecorded'
+        ),
+        source='vaibify/config/terminalRcfile.py',
+        old='            --mode) [ "$#" -ge 2 ] || break; shift 2 ;;\n',
         new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testAgentChatResume.py::'
+            'testAnAntigravityResumeReplaysItsFlagsAndItsStandardModeAsksAgain'
+        ),
+        source='vaibify/gui/agentChatResume.py',
+        old=('    "antigravity": ["--mode", "accept-edits", "--settings",\n'
+             '                    \'{"toolPermission":"request-review"}\'],\n'),
+        new='    "antigravity": ["--mode", "accept-edits"],\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testAgentChatResume.py::'
+            'testASavedAlwaysProceedMakesAnAntigravityChatBypass'
+        ),
+        source='vaibify/gui/agentChatResume.py',
+        old='        dictConfig.get("sAntigravityToolPermission") == "always-proceed")\n',
+        new='        False)\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testNetworkMode.py::'
+            'testAnAntigravityContainerReachesTheHostsItsPromptsAndUpdateNeed'
+        ),
+        source='vaibify/docker/egressAllowlist.py',
+        old='                     "daily-cloudcode-pa.googleapis.com",\n',
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testCouncilEvidenceContract.py::'
+            'testNoSchemaPatternRepeatsMoreTimesThanGoRegexpAccepts'
+        ),
+        source='vaibify/gui/agentCouncilEvidenceContract.py',
+        old=r'S_SOURCE_LINK_PATTERN = r"^https://[^ \t\n\r\f\v]+$"' + '\n',
+        new=(r'S_SOURCE_LINK_PATTERN = r"^https://[^ \t\n\r\f\v]{1,2040}$"'
+             + '\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testReadOnlyCouncilRunsNoCommands.py::'
+            'testTheChairbotChatOverAntigravityCanNeitherEditNorRun'
+        ),
+        source='vaibify/gui/agentCouncilProviderRegistry.py',
+        old='            sCredentialPath, sInstructionChannel, bReadOnlyCouncil=True))\n',
+        new='            sCredentialPath, sInstructionChannel, bReadOnlyCouncil=False))\n',
     ),
     # --- 2026-10-20: the convene form sends its maximum rounds.
     Falsification(
@@ -41594,6 +41709,342 @@ LIST_FALSIFICATIONS = [
         new=(
             '        if True:\n'
             '            # Under the container-mutation lock still, so two concurrent\n'
+        ),
+    ),
+    # --- 2026-12-03: a rename changes exactly one line of vaibify.yml ---
+    Falsification(
+        nodeid=(
+            'tests/testProjectNameLineRewrite.py::'
+            'testARenameChangesOnlyTheProjectNameLine'
+        ),
+        # the rename re-renders the whole file, as it did before
+        source='vaibify/config/projectConfig.py',
+        old=_S_RENAME_LINE_REWRITE_CALL,
+        new=_S_RENAME_WHOLE_FILE_RENDER,
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testProjectNameLineRewrite.py::'
+            'testARenameCommitMergesWithAnEditAnotherCloneMade'
+        ),
+        # the rename re-renders the whole file, as it did before
+        source='vaibify/config/projectConfig.py',
+        old=_S_RENAME_LINE_REWRITE_CALL,
+        new=_S_RENAME_WHOLE_FILE_RENDER,
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testEnvironmentIdentityFromRegistry.py::'
+            'testVaibifyDoReachesTheRegisteredEnvironment'
+        ),
+        # `vaibify do` takes the environment's name from the file again
+        source='vaibify/cli/actionCommands.py',
+        old=(
+            '    from .configLoader import fsResolveEnvironmentName\n'
+            '    return fsResolveEnvironmentName(sProjectName)\n'
+        ),
+        new=(
+            '    from .configLoader import fconfigResolveProject\n'
+            '    return fconfigResolveProject(sProjectName).sProjectName\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testEnvironmentNameAgreement.py::'
+            'testARegisteredFileNamingAnotherEnvironmentIsRefused'
+        ),
+        # the loader no longer checks the file's name against the registry
+        source='vaibify/config/projectConfig.py',
+        old=(
+            '    _fnRequireNameAgreesWithRegistry(\n'
+            '        dictMerged.get("projectName", ""), sFilePath, sExpectedName)\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testEnvironmentRename.py::'
+            'testTheRenameCommitRunsNoHookAndNoSigningProgram'
+        ),
+        # the rename's commit consults the repository's hooks again
+        source='vaibify/gui/environmentRenameCommit.py',
+        old='    "-c", "core.hooksPath=" + os.devnull,\n',
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testEnvironmentRename.py::'
+            'testAnEditMadeAfterACrashIsNeverSweptIntoTheCommit'
+        ),
+        # the commit no longer checks the file is the rename's own write
+        source='vaibify/gui/environmentRenameCommit.py',
+        old=(
+            '    if not _fbConfigHoldsTheRewrite(dictJournal):\n'
+            '        return _fsNotCommitted(\n'
+            '            dictJournal, "it was edited after the rename wrote it")\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testRenameCommitMovesNoLevel.py::'
+            'testNoRemoteVerifyComparesVaibifyYml'
+        ),
+        # vaibify.yml joins the files every remote verify compares
+        source='vaibify/reproducibility/publicationScope.py',
+        old=(
+            'TUPLE_COMPARED_NOT_REQUIRED_PATHS = (\n'
+            '    S_ATTESTATION_REPO_PATH,\n'
+        ),
+        new=(
+            'TUPLE_COMPARED_NOT_REQUIRED_PATHS = (\n'
+            '    "vaibify.yml",\n'
+            '    S_ATTESTATION_REPO_PATH,\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testEnvironmentNameRoutes.py::'
+            'testTheInContainerAgentCannotRestoreTheName'
+        ),
+        # the restore route accepts the in-container agent's lane
+        source='vaibify/gui/routes/environmentNameRoutes.py',
+        old='        fnRejectAgentTokenLane(requestHttp)\n',
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testANameDisagreementOffersItsRemedies.py::'
+            'test_clicking_a_tile_whose_names_disagree_opens_the_remedies'
+        ),
+        # the tile click goes on to a start despite the disagreement
+        source='vaibify/gui/static/scriptContainerManager.js',
+        old=(
+            '        if (elTile && elTile.dataset.nameDisagreement === "true") {\n'
+            '            /* A start would be refused until the names agree, so the\n'
+            '               click opens the remedies instead of a refusal. */\n'
+            '            _fnShowNameDisagreement(sName, elTile);\n'
+            '            return;\n'
+            '        }\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testRenameTravelsThroughPull.py::'
+            'testTheContainerClonePullsTheRenameAsAFastForward'
+        ),
+        # the rename leaves its vaibify.yml change uncommitted
+        source='vaibify/gui/environmentRename.py',
+        old='    _fnCommitTheRenamedConfig(dictJournal)\n',
+        new='',
+    ),
+    # --- 2026-12-07: Prompt Record redaction reads the session env as
+    # its owner, and fails closed when it cannot ---
+    Falsification(
+        nodeid=(
+            'tests/testCoverageRoutesBReplay.py::'
+            'testRedactionReadsEveryValueInTheSessionEnv'
+        ),
+        # the env file is read as the read-only identity, which cannot open it
+        source='vaibify/gui/routes/replayRoutes.py',
+        old='            sLane=S_EXEC_LANE_HUB_INTERNAL,\n',
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testCoverageRoutesBReplay.py::'
+            'testAnUnreadableSessionEnvEndsTheCaptureInsteadOfSkippingRedaction'
+        ),
+        # every read failure is swallowed and the capture redacts only the hub token
+        source='vaibify/gui/routes/replayRoutes.py',
+        old=(
+            '    except FileNotFoundError:\n'
+            '        return [sSecret for sSecret in listSecrets if sSecret]\n'
+        ),
+        new=(
+            '    except Exception:\n'
+            '        return [sSecret for sSecret in listSecrets if sSecret]\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testCoverageRoutesBReplay.py::'
+            'testAHostProjectRedactsTheHubTokenWithoutAContainerRead'
+        ),
+        # a host project's capture asks its host leg for a container path
+        source='vaibify/gui/routes/replayRoutes.py',
+        old=(
+            '    if fbIsHostProject(sContainerId):\n'
+            '        return [sSecret for sSecret in listSecrets if sSecret]\n'
+        ),
+        new='',
+    ),
+    # --- 2026-12-07: an unreadable start clock never authorizes a
+    # signal; the kill sites ask the strict predicate ---
+    Falsification(
+        nodeid=(
+            'tests/testKeepAliveManager.py::'
+            'test_killIfRunning_never_signals_a_process_it_cannot_date'
+        ),
+        # the keep-alive SIGTERM is gated on the lenient liveness check
+        source='vaibify/config/keepAliveManager.py',
+        old=(
+            '    if not fbIsProcessProvenSince(iPid, sStartedIso):\n'
+            '        if fbIsProcessAlive(iPid):\n'
+        ),
+        new=(
+            '    if not fbIsProcessAliveSince(iPid, sStartedIso):\n'
+            '        if fbIsProcessAlive(iPid):\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testKeepAliveManager.py::'
+            'test_the_confirmed_stop_refuses_a_process_it_cannot_date'
+        ),
+        # the researcher-confirmed stop is gated on the lenient check
+        source='vaibify/config/keepAliveManager.py',
+        old=(
+            '    if not fbIsProcessProvenSince(iPid, sStartedIso):\n'
+            '        raise ValueError(\n'
+        ),
+        new=(
+            '    if not fbIsProcessAliveSince(iPid, sStartedIso):\n'
+            '        raise ValueError(\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testHostCancel.py::'
+            'testAnUnreadableStartClockIsRefusedAndItsProcessSurvives'
+        ),
+        # Cancel proves the holder with the lenient liveness check
+        source='vaibify/config/operationJournal.py',
+        old=(
+            '        and fbIsProcessProvenSince(\n'
+            '            iHolderPid, dictRecord.get("sInFlightIso"),\n'
+            '        )\n'
+        ),
+        new=(
+            '        and fbIsProcessAliveSince(\n'
+            '            iHolderPid, dictRecord.get("sInFlightIso"),\n'
+            '        )\n'
+        ),
+    ),
+    # --- 2026-12-07: the council pre-flight never stalls the hub; the
+    # git-tracked weighing waits for the click ---
+    Falsification(
+        nodeid=(
+            'tests/testCouncilPreflightKeepsTheHubResponsive.py::'
+            'testTheCapabilitiesReadLeavesTheHubResponsive'
+        ),
+        # the pre-flight's container reads run on the event loop again
+        source='vaibify/gui/routes/councilRoutes.py',
+        old=(
+            '            await asyncio.to_thread(\n'
+            '                _fnApplySnapshotFeasibility, dictCtx, requestHttp,\n'
+            '                sContainerId, dictCapabilities, bWeighTrackedScope)\n'
+        ),
+        new=(
+            '            _fnApplySnapshotFeasibility(\n'
+            '                dictCtx, requestHttp,\n'
+            '                sContainerId, dictCapabilities, bWeighTrackedScope)\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testCouncilPreflightKeepsTheHubResponsive.py::'
+            'testTheSnapshotFeasibilityReadLeavesTheHubResponsive'
+        ),
+        # the per-directory walk runs on the event loop again
+        source='vaibify/gui/routes/councilRoutes.py',
+        old='            return await asyncio.to_thread(fdictWeighTheDirectory)\n',
+        new='            return fdictWeighTheDirectory()\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testCouncilReadiness.py::'
+            'test_opening_an_oversized_project_weighs_nothing_until_the_click'
+        ),
+        # every capabilities read weighs the files git tracks
+        source='vaibify/gui/agentCouncilSnapshotScope.py',
+        old=(
+            '    if not bWeighTrackedScope:\n'
+            '        _fnStampScopeUnweighed(dictCapabilities, bWholeFits)\n'
+            '        return\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testCouncilSnapshotScopeModal.py::'
+            'testOpeningATooLargeProjectWeighsNothingUntilTheClick'
+        ),
+        # a project's open asks the server to weigh the files git tracks
+        source='vaibify/gui/static/scriptAgentCouncil.js',
+        old=(
+            '        _dictState.sContainerId = sContainerId || "";\n'
+            '        fnRefreshCapabilities();\n'
+        ),
+        new=(
+            '        _dictState.sContainerId = sContainerId || "";\n'
+            '        fnRefreshCapabilities(true);\n'
+        ),
+    ),
+    # --- 2026-12-07: a hung test prints its stacks inside every CI
+    # pytest step's time limit ---
+    Falsification(
+        nodeid=(
+            'tests/testHangDiagnostics.py::'
+            'testTheHangDumpComesBeforeEveryPytestStepTimesOut'
+        ),
+        # the dump outlives the shortest pytest step
+        source='pytest.ini',
+        old='faulthandler_timeout = 300\n',
+        new='faulthandler_timeout = 900\n',
+    ),
+    # --- 2026-12-07: properties of the verification state machine over
+    # generated steps and action sequences ---
+    Falsification(
+        nodeid=(
+            'tests/testVerificationProperties.py::'
+            'testTheStepPredicateAgreesWithTheBlockerList'
+        ),
+        # the per-step predicate forgets the freshness check
+        source='vaibify/reproducibility/levelGates.py',
+        old=(
+            '    if not fbStepTimingClean(dictStep):\n'
+            '        return False\n'
+            '    if not fbStepTestsPassing(dictStep):\n'
+        ),
+        new='    if not fbStepTestsPassing(dictStep):\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testVerificationProperties.py::'
+            'testTheAggregateFoldsTheAxesAsDocumented'
+        ),
+        # a failed axis no longer fails the aggregate
+        source='vaibify/gui/truthDerivation.py',
+        old='    if "failed" in listAxisValues:\n        return "failed"\n',
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testVerificationProperties.py::'
+            'testTheAggregateFollowsItsAxesThroughAnySequence'
+        ),
+        # a category run records its axis but not the aggregate
+        source='vaibify/gui/routes/testRoutes.py',
+        old=(
+            '    if sOutput:\n'
+            '        dictCat["sLastOutput"] = sOutput\n'
+            '    _fnUpdateAggregateTestState(dictStep)\n'
+        ),
+        new=(
+            '    if sOutput:\n'
+            '        dictCat["sLastOutput"] = sOutput\n'
         ),
     ),
     # --- 2026-12-08: build-only vaibify.yml patch & startup-log guards ---

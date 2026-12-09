@@ -923,8 +923,12 @@ def test_capabilities_refuse_a_repository_too_large_to_snapshot(
     with TestClient(app, headers={
         "X-Session-Token": sCredential, "X-Vaibify-Lease": sLease,
     }) as client:
+        # Weighed, as the click asks: every byte of this repository is
+        # tracked, so the git-tracked scope cannot shed the excess and the
+        # refusal stands with the whole directory's numbers.
         dictCapabilities = client.get(
-            f"/api/agent-councils/{S_CONTAINER_ID}/capabilities").json()
+            f"/api/agent-councils/{S_CONTAINER_ID}/capabilities",
+            params={"bWeighTrackedScope": "true"}).json()
 
     assert dictCapabilities["bAvailable"] is False
     assert dictCapabilities["sUnavailableIn"] == "snapshot-too-large"

@@ -718,3 +718,25 @@ correct approach.
   form: a test double that answers "nothing is in use" turns any sweep
   it feeds into a deletion, so a test that runs a real sweep must also
   redirect what that sweep can reach.
+- **A rename renamed one of two copies, and "update both" was the
+  wrong fix.** A researcher renamed an environment on one computer and
+  pushed, and the new name never reached GitHub. The rename rewrote the
+  `vaibify.yml` the registry names, the host copy. The build had cloned
+  the same repository into the container, and that clone was pushed
+  with the old name. The natural fix is to write and commit the new
+  name in both copies. Measured in scratch repositories (git 2.50.1),
+  that fails both ways. An uncommitted identical change blocks every
+  pull that touches the file; staging it survives only a
+  fast-forward. Two independent rename commits leave the clones
+  diverged, which the dashboard's fast-forward Pull refuses. The
+  rename now commits once, in the copy vaibify reads, and the other
+  copies receive it through the remote like any other commit. The
+  rewrite had also re-rendered the whole file (168 changed lines on a
+  hand-written one), which conflicted with any edit made elsewhere; it
+  is now one line. Behind it was a worse gap: Docker took the
+  container and volume names from the file while the hub checked the
+  registry's name, so a pulled rename silently started the
+  environment on new, empty volumes. The general form: a shared file
+  that carries a per-computer identity needs one authority for the
+  identity (the registry), a refusal when the file disagrees, and
+  changes that travel through git as single commits.

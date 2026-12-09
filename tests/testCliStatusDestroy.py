@@ -309,14 +309,12 @@ def test_flistRemoveProjectImages_exits_when_the_listing_fails():
 
 @patch("vaibify.cli.commandDestroy.fbDockerAvailable",
        return_value=True)
-@patch("vaibify.cli.commandDestroy.fconfigResolveProject")
+@patch("vaibify.cli.commandDestroy.fsResolveEnvironmentName")
 @patch("vaibify.cli.commandDestroy.fnRemoveVolume")
 def test_destroy_confirm_yes(
     mockRemove, mockLoad, mockAvail,
 ):
-    mockLoad.return_value = SimpleNamespace(
-        sProjectName="proj"
-    )
+    mockLoad.return_value = "proj"
     runner = CliRunner()
     result = runner.invoke(fnDestroyCommand, [], input="y\nn\n")
     assert result.exit_code == 0
@@ -326,11 +324,9 @@ def test_destroy_confirm_yes(
 
 @patch("vaibify.cli.commandDestroy.fbDockerAvailable",
        return_value=True)
-@patch("vaibify.cli.commandDestroy.fconfigResolveProject")
+@patch("vaibify.cli.commandDestroy.fsResolveEnvironmentName")
 def test_destroy_confirm_no(mockLoad, mockAvail):
-    mockLoad.return_value = SimpleNamespace(
-        sProjectName="proj"
-    )
+    mockLoad.return_value = "proj"
     runner = CliRunner()
     result = runner.invoke(fnDestroyCommand, [], input="n\n")
     assert "Aborted" in result.output
@@ -338,15 +334,13 @@ def test_destroy_confirm_no(mockLoad, mockAvail):
 
 @patch("vaibify.cli.commandDestroy.fbDockerAvailable",
        return_value=True)
-@patch("vaibify.cli.commandDestroy.fconfigResolveProject")
+@patch("vaibify.cli.commandDestroy.fsResolveEnvironmentName")
 @patch("vaibify.cli.commandDestroy.fnRemoveVolume")
 @patch("vaibify.cli.commandDestroy.flistRemoveProjectImages")
 def test_destroy_also_image(
     mockRemoveImg, mockRemoveVol, mockLoad, mockAvail,
 ):
-    mockLoad.return_value = SimpleNamespace(
-        sProjectName="proj"
-    )
+    mockLoad.return_value = "proj"
     runner = CliRunner()
     result = runner.invoke(fnDestroyCommand, [], input="y\ny\n")
     assert result.exit_code == 0

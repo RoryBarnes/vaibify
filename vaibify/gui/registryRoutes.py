@@ -302,8 +302,10 @@ def _fnRegisterGetRegistry(app, dictCtx):
         _fnAnnotatePinnedImageObtainable(listContainers)
         from . import conversionLifecycle
         conversionLifecycle.fnAnnotateListingWithPendingConversions(listContainers)
-        from . import environmentRename
+        from . import environmentNameAgreement, environmentRename
         environmentRename.fnAnnotateListingWithPendingRenames(listContainers)
+        environmentNameAgreement.fnAnnotateListingWithNameDisagreements(
+            listContainers)
         from .remnantScanner import fdictSummarizeForPoll
         return {
             "listContainers": listContainers,
@@ -989,14 +991,12 @@ def _fconfigLoadForProject(dictProject):
     was the one discarded. It is a 409 naming the file now.
     """
     from vaibify.cli.configLoader import fconfigLoadFromPath
+    from .environmentNameAgreement import fsDescribeConfigLoadFailure
     try:
         return fconfigLoadFromPath(dictProject["sConfigPath"])
     except _T_CONFIG_LOAD_ERRORS as error:
         raise HTTPException(409, detail={"sMessage": (
-            f"The vaibify.yml for '{dictProject.get('sName', '')}' could "
-            f"not be loaded: {error} Fix the file at "
-            f"{dictProject['sConfigPath']}, then try again."
-        )})
+            fsDescribeConfigLoadFailure(dictProject, error))})
 
 
 def _fnRegisterStopContainer(app, dictCtx):

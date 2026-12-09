@@ -225,9 +225,8 @@ page.
   and its check take time in proportion to that size.
 - **The tile reads "Renaming to \<new\>… (copying N)", then
   "Finishing rename…".** Every action is disabled until the rename is
-  done. The new name appears only once everything has moved, and the
-  container's banner shows it the next time the environment starts,
-  without a rebuild.
+  done. The tile takes the new name only once everything has moved,
+  and the container starts under it the next time, without a rebuild.
 - **The rename survives a closed tab, and a crash.** It runs in the
   hub, not the browser. If vaibify stops partway through, the next
   start of vaibify, or `vaibify reconcile <name>`, finishes or undoes
@@ -241,6 +240,49 @@ page.
   another machine (another vaibify there may be using the same
   environment). The stopped container is removed rather than renamed:
   the next start creates it under the new name, as every start does.
+- **One line of `vaibify.yml` changes, and it is committed once.** The
+  rename rewrites only the `projectName` line and keeps the rest of the
+  file byte for byte, so the change merges with edits made to the file
+  anywhere else. When git tracks `vaibify.yml` and it had no other
+  uncommitted change, vaibify commits that one line on its own
+  (`[vaibify] Rename environment <old> to <new>`), with hooks and
+  signing turned off, and a notice in the dashboard that watched the
+  rename says where; it stays until you close it. **Push that
+  repository to share the rename.** The container's clone of the same
+  repository is not changed by the rename: it takes the new name with
+  **Pull**, like any other commit. If the file had changes of its own,
+  or git refused the commit, the line is written and the notice gives
+  the command that commits it. A dashboard opened after the rename
+  finished shows no notice: the commit message is the record, and
+  `git status` shows a line that still needs committing. A file git
+  does not track is renamed and nothing more is said.
+
+### Renamed on another computer
+
+This computer knows an environment by the name vaibify registered it
+under; `vaibify.yml` holds its settings. Docker names the container,
+its volumes and its image from the file's `projectName`, so when the
+file names the environment differently, vaibify starts, builds and
+repairs nothing until the two agree. That happens when a pull brings
+in a rename made on another computer, or a checkout or reset puts an
+old name back.
+
+The tile then shows **name differs**. Clicking it, or the tile, offers
+two remedies:
+
+- **Rename to "\<the file's name\>"** runs the rename above with that
+  name, starting from its confirmation. Stop the environment first.
+  The file already names it, so nothing in the file changes and there
+  is nothing to commit.
+- **Put "\<this name\>" back in vaibify.yml** rewrites that one line.
+  It is not committed, because the name in the file may be a rename
+  someone meant.
+
+From the command line, the refusal names both:
+`vaibify do rename-environment -p NAME sNewName=NEW bDryRun=false`, or
+`vaibify do restore-environment-name -p NAME`. `vaibify stop`,
+`vaibify destroy` and `vaibify do` always act on the registered name,
+whatever the file says.
 
 ### Multiple projects in one environment
 

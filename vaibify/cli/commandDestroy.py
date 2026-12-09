@@ -4,7 +4,7 @@ import sys
 
 import click
 
-from .configLoader import fbDockerAvailable, fconfigResolveProject
+from .configLoader import fbDockerAvailable, fsResolveEnvironmentName
 
 
 def fnRemoveVolume(sVolumeName):
@@ -86,8 +86,8 @@ def fnDestroyCommand(sProjectName):
         fdictTakeLifecycleLockOrExit, fnReleaseHeldLifecycleLock,
     )
     fnRequireDocker()
-    config = fconfigResolveProject(sProjectName)
-    sVolumeName = fsWorkspaceVolumeNameForProject(config.sProjectName)
+    sName = fsResolveEnvironmentName(sProjectName)
+    sVolumeName = fsWorkspaceVolumeNameForProject(sName)
     if not click.confirm(
         f"This will remove the workspace volume "
         f"'{sVolumeName}'. Continue?"
@@ -98,11 +98,11 @@ def fnDestroyCommand(sProjectName):
         "Also remove the Docker images (the base layer, every overlay, "
         "and latest)?", default=False
     )
-    dictHeld = fdictTakeLifecycleLockOrExit(config.sProjectName, "destroyed")
+    dictHeld = fdictTakeLifecycleLockOrExit(sName, "destroyed")
     try:
         fnRemoveVolume(sVolumeName)
         if bRemoveImages:
-            flistRemoveProjectImages(config.sProjectName)
+            flistRemoveProjectImages(sName)
     finally:
         fnReleaseHeldLifecycleLock(dictHeld)
     click.echo("Destroy complete.")

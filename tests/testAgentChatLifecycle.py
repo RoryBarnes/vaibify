@@ -179,7 +179,7 @@ def tBash(tmp_path):
     """Return a runner: commands in an interactive bash with the rcfile."""
     sBin = tmp_path / "bin"
     sBin.mkdir()
-    for sName in ("claude", "gemini", "codex"):
+    for sName in ("claude", "gemini", "codex", "agy"):
         (sBin / sName).write_text(S_FAKE_CLI)
         (sBin / sName).chmod(0o755)
     sRecord = str(tmp_path / "terminal.jsonl")
@@ -220,6 +220,54 @@ def testClaudeGetsASessionIdAndTheSwitchHook(tBash):
     assert listEvents[0]["bSwitchHook"] is True
     assert listEvents[0]["listArguments"] == ["fix it"]
     assert listEvents[1] == {"sEvent": "exit", "iStatus": 3}
+
+
+def testAPlainAntigravityLaunchIsRecordedWithNoId(tBash):
+    """agy takes no launch-time id, so a plain launch is inferred."""
+    processBash, listEvents, _, _ = tBash("agy 'fix it'")
+    assert processBash.stdout.strip() == "[fix it]"
+    assert listEvents[0]["sProvider"] == "antigravity"
+    assert listEvents[0]["sSessionId"] == ""
+    assert listEvents[0]["listArguments"] == ["fix it"]
+    assert listEvents[1] == {"sEvent": "exit", "iStatus": 3}
+
+
+@pytest.mark.falsification
+@pytest.mark.parametrize("sCommand", [
+    "agy --conversation " + S_UUID_B.upper(),
+    "agy -r " + S_UUID_B,
+    "agy --resume=" + S_UUID_B,
+    "agy --mode accept-edits --conversation " + S_UUID_B + " 'go on'",
+])
+def testAnAntigravityResumeRecordsTheConversationItNames(tBash, sCommand):
+    """Kills: the agy wrapper missing --conversation, agy's own resume flag."""
+    processBash, listEvents, _, _ = tBash(sCommand)
+    assert processBash.returncode == 3
+    assert listEvents[0]["sProvider"] == "antigravity"
+    assert listEvents[0]["sSessionId"] == S_UUID_B
+
+
+@pytest.mark.falsification
+@pytest.mark.parametrize("sCommand", [
+    "agy update", "agy --mode accept-edits update", "agy models",
+    "agy -p 'one shot'", "agy --mode accept-edits --print 'one shot'",
+    "agy --version", "agy --help",
+])
+def testAntigravityCommandsThatAreNotChatsAreNotRecorded(tBash, sCommand):
+    """Kills: a subcommand behind the container alias's --mode recorded as a chat."""
+    processBash, listEvents, _, _ = tBash(sCommand)
+    assert processBash.stdout.strip(), "the CLI itself was not run"
+    assert listEvents == []
+
+
+def testAnAntigravityRecordIsLaunchedWithAnIdAndInferredWithout():
+    for sSessionId, sExpected in ((S_UUID_A, "launched"), ("", "inferred")):
+        dictChat = agentChatLifecycle.fdictCurrentChatFromRecord(
+            _fbaRecord(_fdictStart(
+                sProvider="antigravity", sSessionId=sSessionId,
+                bSwitchHook=False)), "/workspace")
+        assert dictChat["sProvider"] == "antigravity"
+        assert dictChat["sIdentityClass"] == sExpected
 
 
 def testTheRecordIsValidJsonForAnAwkwardDirectoryAndPrivate(tBash):

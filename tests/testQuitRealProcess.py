@@ -24,6 +24,7 @@ import time
 import pytest
 
 from vaibify.cli import hubSession
+from vaibify.cli.commandRemoteHelper import fbPortAcceptsConnections
 from vaibify.gui import hostControlChannel
 from tests.liveContainerLabels import flistLabelArguments
 
@@ -59,7 +60,11 @@ def _fsDockerHostForChild():
 
 @pytest.fixture
 def dictHub(monkeypatch):
-    """Start a real hub in its own short home; yield its facts; stop it."""
+    """Start a real hub in its own short home; yield its facts; stop it.
+
+    The stop is in a ``finally``, so a hub that never becomes ready or
+    refuses the sign-in is still killed and its home removed.
+    """
     sHome = tempfile.mkdtemp(prefix="vqh", dir="/tmp")
     iPort = _fiFreePort()
     dictEnvironment = dict(
@@ -76,30 +81,73 @@ def dictHub(monkeypatch):
     )
     sControl = os.path.join(sHome, ".vaibify", "control")
     monkeypatch.setattr(hostControlChannel, "_S_CONTROL_DIRECTORY", sControl)
-    _fnAwaitPath(processHub, hostControlChannel.fsControlSocketPathForPort(
-        iPort))
     sBaseUrl = f"http://127.0.0.1:{iPort}"
-    yield {
-        "processHub": processHub, "sHome": sHome, "iPort": iPort,
-        "sBaseUrl": sBaseUrl,
-        "sCredential": hubSession.fsRedeemHostLaneCredential(iPort, sBaseUrl),
-    }
-    if processHub.poll() is None:
-        processHub.kill()
-        processHub.wait(timeout=10)
-    shutil.rmtree(sHome, ignore_errors=True)
+    try:
+        _fnAwaitHubServing(processHub, iPort)
+        yield {
+            "processHub": processHub, "sHome": sHome, "iPort": iPort,
+            "sBaseUrl": sBaseUrl,
+            "sCredential": _fsRedeemCredentialOrExplain(
+                processHub, sHome, iPort, sBaseUrl),
+        }
+    finally:
+        if processHub.poll() is None:
+            processHub.kill()
+            processHub.wait(timeout=10)
+        shutil.rmtree(sHome, ignore_errors=True)
 
 
-def _fnAwaitPath(processHub, sPath):
+def _fnAwaitHubServing(processHub, iPort):
+    """Wait until the hub listens on HTTP AND serves its control socket.
+
+    The control socket opens in a startup hook, and uvicorn listens only
+    once every hook has returned, so a sign-in sent the moment the
+    socket appears can reach a port nobody listens on yet: Linux refuses
+    it, where macOS holds the connection until the port listens. The
+    product's own readiness waiters require both, as this does.
+    """
+    sControlSocket = hostControlChannel.fsControlSocketPathForPort(iPort)
     fDeadline = time.monotonic() + F_HUB_START_SECONDS
     while time.monotonic() < fDeadline:
         assert processHub.poll() is None, (
-            "the hub exited while starting: "
-            + processHub.stderr.read().decode("utf-8", "replace")[-2000:])
-        if os.path.exists(sPath):
+            "the hub exited while starting: " + _fsHubStderrTail(processHub))
+        if os.path.exists(sControlSocket) and fbPortAcceptsConnections(iPort):
             return
         time.sleep(0.1)
-    raise AssertionError(f"the hub never served {sPath}")
+    raise AssertionError(
+        f"the hub never served both port {iPort} and {sControlSocket}")
+
+
+def _fsRedeemCredentialOrExplain(processHub, sHome, iPort, sBaseUrl):
+    """Return a host-lane credential, or fail with what the hub recorded.
+
+    A failed sign-in says nothing of its cause from the client side, and
+    the fixture's cleanup deletes the hub's home, so the hub's stderr
+    (where uvicorn reports an unhandled request error) and its own log
+    are read here, once it has stopped, or never.
+    """
+    try:
+        return hubSession.fsRedeemHostLaneCredential(iPort, sBaseUrl)
+    except hubSession.HubSessionError as error:
+        processHub.kill()
+        processHub.wait(timeout=10)
+        pytest.fail(
+            f"{error}\n--- hub stderr ---\n{_fsHubStderrTail(processHub)}"
+            f"\n--- hub log ---\n{_fsHubLogTail(sHome)}")
+
+
+def _fsHubStderrTail(processHub):
+    """Return the end of a STOPPED hub's stderr: the read waits for EOF."""
+    return processHub.stderr.read().decode("utf-8", "replace")[-2000:]
+
+
+def _fsHubLogTail(sHome):
+    """Return the end of the hub's own vaibify.log, or say it has none."""
+    sLogPath = os.path.join(sHome, ".vaibify", "vaibify.log")
+    if not os.path.exists(sLogPath):
+        return f"(no log at {sLogPath})"
+    with open(sLogPath, encoding="utf-8", errors="replace") as fileLog:
+        return fileLog.read()[-4000:]
 
 
 def _fiPostQuit(dictHub):
@@ -136,8 +184,7 @@ def _fnAssertTheHubLeftCleanly(dictHub):
     """
     iExit = dictHub["processHub"].wait(timeout=F_HUB_EXIT_SECONDS)
     assert iExit == 0, (
-        f"exit {iExit}: "
-        + dictHub["processHub"].stderr.read().decode()[-2000:])
+        f"exit {iExit}: " + _fsHubStderrTail(dictHub["processHub"]))
     sSessions = os.path.join(dictHub["sHome"], ".vaibify", "sessions")
     listSlots = os.listdir(sSessions) if os.path.isdir(sSessions) else []
     assert listSlots == [], f"the session slot outlived the hub: {listSlots}"

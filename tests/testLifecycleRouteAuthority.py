@@ -24,6 +24,8 @@ POST .../{sName}/start/cancel  part  marks    ambient    adopted
 POST .../{sName}/settings      none  none     ambient    n/a (host)
 POST .../{sName}/delete-envi.  none  reads    ambient    invisible
 POST .../{sName}/reconcile     part  clears   ambient    refused
+POST .../{sName}/restore-env.  none  none     ambient    n/a (host)
+POST .../{sName}/config-patch  none  none     ambient    n/a (host)
 DELETE /api/registry/{sName}   none  none     ambient    n/a (list)
 =============================  ====  =======  =========  ==========
 
@@ -136,6 +138,23 @@ DICT_LIFECYCLE_AUDIT = {
             "writes no journal record."
         ),
     },
+    ("POST", "/api/containers/{sName}/config-patch"): {
+        "sHandler": "fdictPatchBuildConfig",
+        "bHoldsMutationLock": False,
+        "bWritesJournalRecord": False,
+        "sTransfer": "not-applicable",
+        "sFinding": (
+            "Classified container-lifecycle for AUTHORIZATION on the "
+            "settings and restore-environment-name routes' terms -- one "
+            "session must not rewrite the vaibify.yml another session's "
+            "environment is built from -- and refused to the agent lane "
+            "by name. It rewrites build-only fields in vaibify.yml on "
+            "the HOST under the per-name lifecycle lock (bDryRun takes "
+            "no lock and writes nothing) and reaches no running "
+            "container, so there is no container mutation lock, no "
+            "journal record and no transfer question."
+        ),
+    },
     ("POST", "/api/registry/{sName}/delete-environment"): {
         "sHandler": "fdictDeleteEnvironment",
         "bHoldsMutationLock": False,
@@ -178,6 +197,25 @@ DICT_LIFECYCLE_AUDIT = {
             "nothing in the container is touched; the lease check is "
             "the whole protection, and an UNOWNED project stays "
             "removable."
+        ),
+    },
+    ("POST", "/api/registry/{sName}/restore-environment-name"): {
+        "sHandler": "fdictRestoreEnvironmentName",
+        "bHoldsMutationLock": False,
+        "bWritesJournalRecord": False,
+        "sTransfer": "not-applicable",
+        "sFinding": (
+            "Classified container-lifecycle for AUTHORIZATION, on the "
+            "rename's terms: it is the other remedy for a vaibify.yml "
+            "that names the environment differently, and one session "
+            "must not rewrite a file another session's environment is "
+            "built from. It rewrites one line of vaibify.yml on the "
+            "HOST and reaches no container, so there is no container "
+            "mutation lock, no journal record and no transfer question. "
+            "The arbitration is the per-name lifecycle lock, taken "
+            "non-blocking around the read and the write, so a rename, "
+            "start or containerization of the same name refuses it, or "
+            "is refused, by name."
         ),
     },
     ("POST", "/api/registry/{sName}/rename"): {
@@ -266,9 +304,11 @@ def _flistCallablesBehind(tRoute):
     """Return the functions each audited handler delegates its work to."""
     from vaibify.config import reconciliation, registryManager
     from vaibify.gui import (
-        environmentDeletion, environmentRename, hostControlChannel,
-        registryRoutes, startReservation,
+        buildConfigPatch, environmentDeletion, environmentNameAgreement,
+        environmentRename, hostControlChannel, registryRoutes,
+        startReservation,
     )
+    from vaibify.gui.routes import configPatchRoutes
     dictBehind = {
         ("POST", "/api/containers/{sName}/stop"): [
             registryRoutes._fnExecuteStop,
@@ -284,6 +324,10 @@ def _flistCallablesBehind(tRoute):
         ("POST", "/api/containers/{sName}/network/allow-host"): [
             registryRoutes._flistAllowHost,
             registryRoutes._fnAppendYamlListItem,
+        ],
+        ("POST", "/api/containers/{sName}/config-patch"): [
+            configPatchRoutes._fdictRunBuildConfigPatch,
+            buildConfigPatch.fdictApplyBuildConfigPatch,
         ],
         ("DELETE", "/api/registry/{sName}"): [
             registryManager.fnRemoveProject,
@@ -308,6 +352,9 @@ def _flistCallablesBehind(tRoute):
             registryRoutes._fnReleaseCallerOwnedSession,
             environmentRename.fnRunRenameTransaction,
             environmentRename._ftReserve,
+        ],
+        ("POST", "/api/registry/{sName}/restore-environment-name"): [
+            environmentNameAgreement.fdictRestoreRegisteredName,
         ],
         ("POST", "/api/registry/{sName}/reconcile"): [
             hostControlChannel.fdictReconcileHeldContainer,

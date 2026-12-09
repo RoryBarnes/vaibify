@@ -24,6 +24,7 @@ from . import commitCarrier
 from . import containerMemorySampler
 from . import containerMemoryWatch
 from . import containerOwnership
+from . import nativeTelemetry
 from . import remnantReapers
 from . import remnantScanner
 from . import serverLifespan
@@ -147,13 +148,14 @@ def _fnRegisterHubLifecycle(app, dictCtx, dictConfig):
     from .hostControlChannel import fnRegisterHostControlChannel
     from .routes import (
         configPatchRoutes, connectionCheckRoutes, conversionRoutes,
-        imageTrustRoutes, reachApprovalRoutes, remnantRoutes,
-        runtimeSetupRoutes,
+        environmentNameRoutes, imageTrustRoutes, reachApprovalRoutes,
+        remnantRoutes, runtimeSetupRoutes,
     )
     fnRegisterRegistryRoutes(app, dictCtx)
     configPatchRoutes.fnRegisterAll(app, dictCtx)
     imageTrustRoutes.fnRegisterAll(app, dictCtx)
     reachApprovalRoutes.fnRegisterAll(app, dictCtx)
+    environmentNameRoutes.fnRegisterAll(app, dictCtx)
     remnantRoutes.fnRegisterAll(app, dictCtx)
     conversionRoutes.fnRegisterAll(app, dictCtx)
     connectionCheckRoutes.fnRegisterAll(app, dictCtx)
@@ -289,6 +291,7 @@ def _fappBuildApplication(dictConfig):
     app = FastAPI(
         title=dictConfig["sTitle"],
         lifespan=serverLifespan._fcontextLifespanShared,
+        **nativeTelemetry.fdictBuildTelemetryOptOutKeywords(),
     )
     # Install the container-owner route class BEFORE any route registers:
     # route_class only governs routes added after the assignment, so an

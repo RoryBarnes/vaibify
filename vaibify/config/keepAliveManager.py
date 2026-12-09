@@ -12,6 +12,7 @@ support stay here because they are this registry's own divergent schema.
 """
 
 import fcntl
+import logging
 import os
 import signal
 import subprocess
@@ -21,11 +22,13 @@ import time
 
 from vaibify.config import pidFileRegistry
 from vaibify.config.processLiveness import (
-    fbIsProcessAlive, fbIsProcessAliveSince,
+    fbIsProcessAlive, fbIsProcessAliveSince, fbIsProcessProvenSince,
     fbStartClockIsConsistentWithClaim, fdictEnumerateStartClocks,
     flistEnumerateProcessesNamed, fsNowClaimIso,
 )
 
+
+logger = logging.getLogger("vaibify")
 
 _S_PID_DIRECTORY = os.path.expanduser("~/.vaibify/caffeinate")
 
@@ -189,13 +192,22 @@ def _fdictParsePidContent(sContent):
 
 
 def _fnKillIfRunning(iPid, sStartedIso):
-    """SIGTERM a process only when its start time matches the claim.
+    """SIGTERM a process only when its start time is proven to match the claim.
 
     The start-time gate keeps a recycled PID — one the kernel reused
-    after caffeinate exited — from being killed. A legacy payload with
-    no claim time falls back to the bare PID-existence check.
+    after caffeinate exited — from being killed. A start clock that
+    cannot be read, or a legacy payload with no claim time, proves
+    nothing, so the process is left running and the log says why: a
+    keep-alive left awake is recoverable from the remnants view, a
+    signal sent to the wrong process is not.
     """
-    if not fbIsProcessAliveSince(iPid, sStartedIso):
+    if not fbIsProcessProvenSince(iPid, sStartedIso):
+        if fbIsProcessAlive(iPid):
+            logger.warning(
+                "caffeinate %s was left running: vaibify could not prove "
+                "it is the process it launched (its start time could not "
+                "be read, or no launch time was recorded)", iPid,
+            )
         return
     try:
         os.kill(iPid, signal.SIGTERM)
@@ -372,10 +384,11 @@ def fbStopKeepAliveProcess(iPid, sStartedIso):
     left the process table, False when it is still listed after the
     wait, so the caller never reports an ending it did not see.
     """
-    if not fbIsProcessAliveSince(iPid, sStartedIso):
+    if not fbIsProcessProvenSince(iPid, sStartedIso):
         raise ValueError(
-            f"pid {iPid} is already gone, or has been replaced since it "
-            "was listed"
+            f"pid {iPid} is already gone, has been replaced since it was "
+            "listed, or its start time could not be read to prove which "
+            "process it is"
         )
     _fnKillIfRunning(iPid, sStartedIso)
     return _fbAwaitProcessExit(iPid)

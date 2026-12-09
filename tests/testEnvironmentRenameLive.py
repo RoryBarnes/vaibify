@@ -196,3 +196,62 @@ def test_a_stopped_environment_is_renamed_whole_and_starts_as_itself(
     ]) == "4242:4242:600"
     assert fconfigResolveProject(S_NEW).sProjectName == S_NEW
     assert _fsExec(dockerClient, S_NEW, ["true"]) == ""
+
+
+S_SENTINEL = "kept across the rename\n"
+
+
+@pytest.fixture
+def sGitProjectDirectory(sProjectDirectory, monkeypatch):
+    """The registered project, with vaibify.yml tracked and committed."""
+    from tests.testEnvironmentRename import (
+        _fnIsolateGitIdentity, _fprocessGit,
+    )
+    _fnIsolateGitIdentity(monkeypatch)
+    _fprocessGit(sProjectDirectory, "init", "-q", "-b", "main")
+    _fprocessGit(sProjectDirectory, "add", "vaibify.yml")
+    _fprocessGit(sProjectDirectory, "commit", "-q", "-m", "recipe")
+    return sProjectDirectory
+
+
+def _flistNamesUnder(dockerClient, sPrefix):
+    return [s for s in
+            [c.name for c in dockerClient.containers.list(all=True)]
+            + [v.name for v in dockerClient.volumes.list()]
+            if s.startswith(sPrefix)]
+
+
+def test_a_renamed_environment_commits_its_name_and_refuses_a_file_that_disagrees(
+    dockerClient, sGitProjectDirectory,
+):
+    """The one commit, then the refusal and the restore, on a real daemon.
+
+    A checkout of the old name stands in for a pull that brought one
+    in: the start must be refused before Docker creates anything under
+    the file's name, and putting the registered name back must start
+    the environment on its own data. The fixture image clones no
+    repository, so the container's clone taking the rename with Pull is
+    shown by ``tests/testRenameTravelsThroughPull.py``, not here.
+    """
+    from tests.testEnvironmentRename import _fprocessGit
+    from vaibify.config import projectConfig, registryManager
+    from vaibify.gui import environmentNameAgreement, environmentRename
+    _fnStart(S_OLD)
+    _fsExec(dockerClient, S_OLD, ["sh", "-c",
+            f"printf '{S_SENTINEL}' > /workspace/sentinel.txt"])
+    dockerClient.containers.get(S_OLD).stop(timeout=5)
+    environmentRename.fnRunRenameTransaction(S_OLD, S_NEW, 0)
+    assert _fprocessGit(sGitProjectDirectory, "log", "--format=%s").stdout == (
+        f"[vaibify] Rename environment {S_OLD} to {S_NEW}\nrecipe\n")
+    assert _fprocessGit(sGitProjectDirectory, "status",
+                        "--porcelain").stdout == ""
+    _fprocessGit(sGitProjectDirectory, "checkout", "HEAD~1", "--",
+                 "vaibify.yml")
+    with pytest.raises(projectConfig.EnvironmentNameDisagreementError):
+        _fnStart(S_NEW)
+    assert _flistNamesUnder(dockerClient, S_OLD) == []
+    environmentNameAgreement.fdictRestoreRegisteredName(
+        registryManager.fdictGetProject(S_NEW))
+    _fnStart(S_NEW)
+    assert _fsExec(dockerClient, S_NEW, [
+        "cat", "/workspace/sentinel.txt"]) + "\n" == S_SENTINEL

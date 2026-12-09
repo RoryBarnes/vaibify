@@ -8146,11 +8146,14 @@ const VaibifyApp = (function () {
     var fsSanitizeErrorForUser = VaibifyUtilities.fsSanitizeErrorForUser;
 
     function fnShowToast(sMessage, sType, fnOnClick, sActionLabel,
-            fnOnClose) {
+            fnOnClose, bStayUntilClosed) {
         /* With sActionLabel the action is one named button beside the
            text, and the rest of the toast is only text to read.
            fnOnClose runs when the researcher closes the toast with its
-           close button, and not when the action removes it. */
+           close button, and not when the action removes it.
+           bStayUntilClosed keeps a toast whose text tells the
+           researcher what to do next, which four seconds would cut off
+           mid-sentence. */
         var el = document.createElement("div");
         el.className = "toast " + (sType || "");
         if (fnOnClick && !sActionLabel) el.classList.add("toast-clickable");
@@ -8182,7 +8185,8 @@ const VaibifyApp = (function () {
         /* A toast that offers an action stays until it is taken or
            closed: an offer that vanishes in four seconds is one most
            researchers never get to accept. */
-        if (sType !== "error" && sType !== "warning" && !fnOnClick) {
+        if (sType !== "error" && sType !== "warning" && !fnOnClick &&
+                !bStayUntilClosed) {
             setTimeout(function () { el.remove(); }, 4000);
         }
         document.getElementById("toastContainer").appendChild(el);

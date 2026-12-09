@@ -68,11 +68,9 @@ def test_main_version_option():
 # -----------------------------------------------------------------------
 
 
-@patch("vaibify.cli.main.fconfigResolveProject")
+@patch("vaibify.cli.main.fsResolveEnvironmentName")
 def test_stop_success(mockConfig):
-    mockConfig.return_value = SimpleNamespace(
-        sProjectName="testproj",
-    )
+    mockConfig.return_value = "testproj"
     with patch(
         "vaibify.docker.containerManager.fnStopContainer",
     ) as mockStop:
@@ -82,11 +80,9 @@ def test_stop_success(mockConfig):
         assert "Stopped" in result.output
 
 
-@patch("vaibify.cli.main.fconfigResolveProject")
+@patch("vaibify.cli.main.fsResolveEnvironmentName")
 def test_stop_not_running_exits(mockConfig):
-    mockConfig.return_value = SimpleNamespace(
-        sProjectName="testproj",
-    )
+    mockConfig.return_value = "testproj"
     with patch(
         "vaibify.docker.containerManager.fnStopContainer",
         side_effect=RuntimeError("not running"),

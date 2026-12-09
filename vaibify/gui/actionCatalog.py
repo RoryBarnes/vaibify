@@ -1422,6 +1422,8 @@ SET_INTENTIONALLY_EXCLUDED_PATHS = frozenset({
     # copies its volumes as root; researcher only. Excluded here AND the
     # handler rejects the agent token lane.
     ("POST", "/api/registry/{sName}/rename"),
+    # Rewrites the researcher's host vaibify.yml; the handler refuses too.
+    ("POST", "/api/registry/{sName}/restore-environment-name"),
     # Project-context import reads the HOST filesystem; an
     # agent-invokable host read would let a compromised in-container
     # agent exfiltrate home-directory files into a public repository.

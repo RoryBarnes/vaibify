@@ -8,7 +8,10 @@ to do (plan section 13): Claude's ``--dangerously-skip-permissions``
 beats ``--permission-mode default``; ``--permission-mode default``
 overrides a bypass ``defaultMode``; Codex is bypass only for approval
 ``never`` with the ``danger-full-access`` sandbox; Gemini's settings
-cannot enable yolo. They are not read back from the code under test.
+cannot enable yolo. Antigravity (agy 1.5.26) is bypass under
+``--dangerously-skip-permissions`` or a saved ``toolPermission`` of
+``always-proceed``, which a session-only ``--settings`` overrides.
+They are not read back from the code under test.
 
 The catalog program runs for real, in this interpreter, against a
 private HOME holding transcripts in each CLI's measured format.
@@ -17,8 +20,10 @@ private HOME holding transcripts in each CLI's measured format.
 import json
 import os
 import shlex
+import sqlite3
 import subprocess
 import sys
+from urllib.parse import quote
 from types import SimpleNamespace
 
 import pytest
@@ -32,6 +37,8 @@ from vaibify.gui.routes import dashboardStateRoutes
 S_UUID = "1c37be47-a36d-45b8-9688-6f971b50c106"
 S_CODEX_UUID = "01a1b787-2163-76c1-bd9b-db4794ad03e1"
 S_GEMINI_UUID = "fe43d206-d2e5-4fef-9988-1f42eaa741d8"
+S_ANTIGRAVITY_UUID = "d821f5c3-8877-493e-bdd6-26d2eb2d54b2"
+S_ANTIGRAVITY_STANDARD_SETTINGS = '{"toolPermission":"request-review"}'
 S_REPO = "/workspace/analysisRepo"
 
 
@@ -55,6 +62,7 @@ def _flistWords(sCommand):
     ("claude", ["claude", "--resume", S_UUID]),
     ("gemini", ["gemini", "--resume", S_UUID]),
     ("codex", ["codex", "resume", S_UUID]),
+    ("antigravity", ["agy", "--conversation", S_UUID]),
 ])
 def testEachProviderResumesFromTheFixedTable(sProvider, listExpected):
     dictPlan = agentChatResume.fdictBuildResumePlan(
@@ -147,6 +155,38 @@ def testEverythingOutsideTheAllowListIsDroppedAndNamed():
 
 
 @pytest.mark.falsification
+def testAnAntigravityResumeReplaysItsFlagsAndItsStandardModeAsksAgain():
+    """Kills: a standard resume that leaves a saved always-proceed in force."""
+    dictPlan = agentChatResume.fdictBuildResumePlan(_fdictChat(
+        "antigravity", ["--mode", "accept-edits", "--conversation", S_UUID,
+                        "--dangerously-skip-permissions", "--model", "m1",
+                        "--settings", "{}", "fix it"]), {}, "")
+    assert _flistWords(dictPlan["sResumeCommand"]) == [
+        "agy", "--conversation", S_UUID, "--mode", "accept-edits",
+        "--dangerously-skip-permissions", "--model", "m1"]
+    assert _flistWords(dictPlan["sStandardCommand"]) == [
+        "agy", "--conversation", S_UUID, "--model", "m1",
+        "--mode", "accept-edits", "--settings",
+        S_ANTIGRAVITY_STANDARD_SETTINGS]
+    assert dictPlan["dictPermission"]["listBypassSources"] == ["flags"]
+    assert dictPlan["listDroppedArguments"] == ["--settings", "{}", "fix it"]
+
+
+@pytest.mark.falsification
+def testASavedAlwaysProceedMakesAnAntigravityChatBypass():
+    """Kills: Antigravity's saved toolPermission left out of the gate."""
+    dictPermission = agentChatResume.fdictBuildResumePlan(
+        _fdictChat("antigravity", ["--mode", "accept-edits"]),
+        {"sAntigravityToolPermission": "always-proceed"}, "")["dictPermission"]
+    assert dictPermission["bBypass"] is True
+    assert dictPermission["listBypassSources"] == ["config"]
+    dictReviewed = agentChatResume.fdictBuildResumePlan(
+        _fdictChat("antigravity", ["--mode", "auto"]),
+        {"sAntigravityToolPermission": "request-review"}, "")["dictPermission"]
+    assert dictReviewed["bBypass"] is False
+    assert dictReviewed["sMode"] == "auto"
+
+
 def testAChatWithNoIdIsNeverGivenAResumeCommand():
     """An inferred identity never resumes: there is nothing to name.
 
@@ -210,7 +250,32 @@ def sHome(tmp_path):
     with open(os.path.join(sHomePath, ".codex/config.toml"), "w") as fileConfig:
         fileConfig.write('approval_policy = "never"\n[profiles.x]\n'
                          'sandbox_mode = "read-only"\n')
+    _fnWriteAntigravityConversations(sHomePath, sRepo)
     return sHomePath, sRepo
+
+
+def _fnWriteAntigravityConversations(sHomePath, sRepo):
+    """agy's own layout: a summary database and one SQLite file each."""
+    sRoot = os.path.join(sHomePath, ".gemini/antigravity-cli")
+    os.makedirs(os.path.join(sRoot, "conversations"))
+    connectionSummaries = sqlite3.connect(
+        os.path.join(sRoot, "conversation_summaries.db"))
+    connectionSummaries.execute(
+        "CREATE TABLE conversation_summaries (conversation_id text, "
+        "title text, preview text, workspace_uris text)")
+    sGone = "9d99ed31-1014-4bb3-bb9f-3734bd8415d2"
+    for sId, sPreview, sDirectory in (
+            (S_ANTIGRAVITY_UUID, "Check  the fit", sRepo + "/sub dir"),
+            (sGone, "deleted", sRepo), ("not-a-uuid", "odd", sRepo)):
+        connectionSummaries.execute(
+            "INSERT INTO conversation_summaries VALUES (?, ?, ?, ?)",
+            (sId, "", sPreview, json.dumps(["file://" + quote(sDirectory)])))
+    connectionSummaries.commit()
+    connectionSummaries.close()
+    for sId in (S_ANTIGRAVITY_UUID, "not-a-uuid"):
+        open(os.path.join(sRoot, "conversations", sId + ".db"), "w").close()
+    with open(os.path.join(sRoot, "settings.json"), "w") as fileSettings:
+        json.dump({"toolPermission": "always-proceed"}, fileSettings)
 
 
 def _fdictRunCatalog(sHomePath, sRepo, listRequested=()):
@@ -234,7 +299,7 @@ def testTheCatalogListsThisProjectsChatsInEachCLIsFormat(sHome):
     sHomePath, sRepo = sHome
     dictListing = _fdictRunCatalog(sHomePath, sRepo)
     dictByProvider = {d["sProvider"]: d for d in dictListing["listChats"]}
-    assert set(dictByProvider) == {"claude", "codex", "gemini"}
+    assert set(dictByProvider) == {"claude", "codex", "gemini", "antigravity"}
     assert dictByProvider["claude"]["sFirstPrompt"] == "Plot the data"
     assert dictByProvider["claude"]["sRecordedMode"] == "bypassPermissions"
     assert dictByProvider["codex"]["sSessionId"] == S_CODEX_UUID
@@ -242,9 +307,14 @@ def testTheCatalogListsThisProjectsChatsInEachCLIsFormat(sHome):
     assert dictByProvider["codex"]["sRecordedMode"] == "never:danger-full-access"
     assert dictByProvider["gemini"]["sSessionId"] == S_GEMINI_UUID
     assert dictByProvider["gemini"]["sFirstPrompt"] == "Summarize the run"
+    assert dictByProvider["antigravity"]["sSessionId"] == S_ANTIGRAVITY_UUID
+    assert dictByProvider["antigravity"]["sFirstPrompt"] == "Check the fit"
+    assert dictByProvider["antigravity"]["sCwd"] == sRepo + "/sub dir"
+    assert len([d for d in dictListing["listChats"]
+                if d["sProvider"] == "antigravity"]) == 1
     assert dictListing["dictConfig"] == {
         "sClaudeDefaultMode": "", "sCodexApprovalPolicy": "never",
-        "sCodexSandboxMode": ""}
+        "sCodexSandboxMode": "", "sAntigravityToolPermission": "always-proceed"}
 
 
 def testAChatFromAnotherProjectIsListedOnlyWhenASavedChatNamesIt(sHome):

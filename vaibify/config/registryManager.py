@@ -225,10 +225,21 @@ def fnAddProject(sDirectory, sMode="container"):
 
 
 def _fsProjectNameFromConfig(sConfigPath):
-    """Load config and return the project name."""
-    from vaibify.config.projectConfig import fconfigLoadFromFile
-    configProject = fconfigLoadFromFile(sConfigPath)
-    return configProject.sProjectName
+    """Load config and return the project name the file declares.
+
+    Registration is the one reader that asks the file for its name. A
+    file already registered under another name is refused by the
+    loader's name check; registering it again is the duplicate the
+    caller refuses next, so the file's own name is answered and that
+    refusal -- "already registered" -- is the one the researcher reads.
+    """
+    from vaibify.config.projectConfig import (
+        EnvironmentNameDisagreementError, fconfigLoadFromFile,
+    )
+    try:
+        return fconfigLoadFromFile(sConfigPath).sProjectName
+    except EnvironmentNameDisagreementError as error:
+        return error.sFileName
 
 
 def _fnCheckNotDuplicate(dictRegistry, sName, sDirectory):
@@ -887,6 +898,27 @@ def flistGetAllProjects():
     """
     dictRegistry = fdictLoadRegistry()
     return dictRegistry["listProjects"]
+
+
+def fdictFindProjectByConfigPath(sConfigPath):
+    """Return the entry registered at this ``vaibify.yml``, or None.
+
+    Two spellings of one file -- a symlinked directory, a relative path
+    -- belong to one environment, so resolved paths are compared, never
+    strings. This is how a ``vaibify.yml`` reached by path (the current
+    directory, ``--config``) learns which environment it belongs to
+    without trusting the ``projectName`` written inside it.
+    """
+    if not sConfigPath:
+        return None
+    sResolved = os.path.realpath(sConfigPath)
+    for dictProject in flistGetAllProjects():
+        if not isinstance(dictProject, dict):
+            continue
+        sRegistered = dictProject.get("sConfigPath") or ""
+        if sRegistered and os.path.realpath(sRegistered) == sResolved:
+            return dictProject
+    return None
 
 
 def flistGetAllProjectsWithStatus():

@@ -480,6 +480,22 @@ specification, an analytic result, a conservation law, a published
 benchmark) **and** it is kill-confirmed. Neither alone is enough. The
 rule is stated in the registry's docstring; do not weaken it.
 
+### Property tests
+
+A hand-built case tests an ordering someone thought of. The badge
+demotions fixed in pull requests #187 and #188 were sequence bugs that
+a walkthrough found and the suite did not. `tests/testVerificationProperties.py`
+therefore uses [Hypothesis](https://hypothesis.readthedocs.io) to
+generate steps and sequences of test runs, data changes and upstream
+changes, and checks rules that must hold for every one of them: the
+per-step Level 1 predicate agrees with the blocker list, and a step's
+overall test result always equals the fold of its category results. The
+search is seeded, so a failure reproduces on every machine, and each
+property is a falsification test with its own registry entry. When a
+property is falsified by the current code, that is a finding about the
+verification rules, which are ask-first; report it rather than weakening
+the property until it passes.
+
 ## The mutation gate
 
 The mutation gate and the falsification suite both use mutation

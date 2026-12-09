@@ -15,6 +15,8 @@ state                  button    a click opens
 ``needsSnapshotChoice``  enabled   the size modal
 ``needsCredentialTest``  enabled   the consent modal
 ``needsBoth``          enabled   the size modal, then consent
+``needsScopeWeighing``  enabled   a weighing of the files git
+                                tracks, then whatever it finds
 ``blocked``            greyed    the explanation
 =====================  ========  ===============================
 
@@ -32,6 +34,7 @@ __all__ = [
     "S_NEEDS_SNAPSHOT_CHOICE",
     "S_NEEDS_CREDENTIAL_TEST",
     "S_NEEDS_BOTH",
+    "S_NEEDS_SCOPE_WEIGHING",
     "S_BLOCKED",
     "SET_BLOCKING_MARKERS",
     "fsSummarizeLoginProblems",
@@ -44,6 +47,7 @@ S_READY = "ready"
 S_NEEDS_SNAPSHOT_CHOICE = "needsSnapshotChoice"
 S_NEEDS_CREDENTIAL_TEST = "needsCredentialTest"
 S_NEEDS_BOTH = "needsBoth"
+S_NEEDS_SCOPE_WEIGHING = "needsScopeWeighing"
 S_BLOCKED = "blocked"
 
 # Unavailability markers that no modal can resolve. The credential
@@ -88,14 +92,18 @@ def fsComposeNoLoginReason(sLoginProblems):
 
 def fdictComposeCouncilReadiness(bCredentialAuthorized, bAnyProviderHasLogin,
                                  bNeedsSnapshotChoice, sBlockingMarker,
-                                 sBlockingReason, sLoginProblems=""):
+                                 sBlockingReason, sLoginProblems="",
+                                 bNeedsScopeWeighing=False):
     """Return ``{"sCouncilReadiness", "sReadinessReason"}`` from the facts.
 
-    Pure: the six inputs are everything the table above depends on.
+    Pure: the seven inputs are everything the table above depends on.
     A blocking marker wins over every need, because a researcher who
     consented and chose a scope would still meet the same wall at start.
-    ``sLoginProblems`` only words the no-login wall; it never decides
-    whether there is one.
+    The no-login wall comes next, so nobody waits for a weighing only to
+    be told to log in. An unweighed scope comes before the remaining
+    needs: until it is weighed, whether there is a size choice at all is
+    unknown. ``sLoginProblems`` only words the no-login wall; it never
+    decides whether there is one.
     """
     if sBlockingMarker:
         return {"sCouncilReadiness": S_BLOCKED,
@@ -104,6 +112,9 @@ def fdictComposeCouncilReadiness(bCredentialAuthorized, bAnyProviderHasLogin,
     if bNeedsCredentialTest and not bAnyProviderHasLogin:
         return {"sCouncilReadiness": S_BLOCKED,
                 "sReadinessReason": fsComposeNoLoginReason(sLoginProblems)}
+    if bNeedsScopeWeighing:
+        return {"sCouncilReadiness": S_NEEDS_SCOPE_WEIGHING,
+                "sReadinessReason": ""}
     if bNeedsCredentialTest and bNeedsSnapshotChoice:
         sState = S_NEEDS_BOTH
     elif bNeedsCredentialTest:
@@ -132,6 +143,7 @@ def fnApplyCouncilReadiness(dictCapabilities, bCredentialAuthorized):
         bool(dictCapabilities.get("bNeedsSnapshotChoice")),
         sMarker if bBlocking else "",
         dictCapabilities.get("sReason", "") if bBlocking else "",
-        fsSummarizeLoginProblems(listProviders)))
+        fsSummarizeLoginProblems(listProviders),
+        bool(dictCapabilities.get("bNeedsScopeWeighing"))))
     dictCapabilities["bAvailable"] = (
         dictCapabilities["sCouncilReadiness"] == S_READY)
