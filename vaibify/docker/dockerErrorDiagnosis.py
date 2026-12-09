@@ -478,7 +478,7 @@ _T_BUILD_DECISIVE_MARKERS = (
     "permission denied", "connection refused", "timed out",
     "requires buildkit", "failed to parse platform",
     "toomanyrequests", "pull rate limit", "tls handshake",
-    "failed building wheel", "killed",
+    "tls or network failure", "failed building wheel", "killed",
 )
 
 
@@ -784,6 +784,7 @@ def _fdictDiagnoseSourceBuild(sLower, listDecisive, sStderrTail, dictRuntime):
 _T_NETWORK_MARKERS = (
     "could not resolve", "temporary failure resolving", "failed to fetch",
     "timed out", "tls handshake", "ssleoferror", "error:0a00010b",
+    "tls or network failure",
 )
 
 
