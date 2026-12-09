@@ -125,6 +125,18 @@ RUN echo 'APT::Sandbox::User "root";' > /etc/apt/apt.conf.d/99-no-sandbox
 # The image KEEPS these sources, so an `apt-get install` inside a
 # running container resolves against the same archive state as the
 # packages already installed, never a newer one they conflict with.
+#
+# apt retries each fetch ten times, set in
+# /etc/apt/apt.conf.d/80vaibify-retries before the first fetch. On
+# 2026-12-09 snapshot.ubuntu.com answered 503 for two packages, then
+# served them again minutes later, and apt's default of three retries
+# ran out in between, stopping the build. apt 2.8 (Ubuntu 24.04) waits
+# between retries, doubling from one second to a ceiling of thirty
+# (measured with Debug::Acquire::Retries), so ten retries wait about
+# three minutes at most for one file. The image keeps the file, so the
+# pinned toolchain block, every overlay and any `apt-get` inside a
+# running container retry the same way. An `-o Acquire::Retries` on a
+# command line would override it, which is why no apt-get passes one.
 ARG APT_BUILD_SNAPSHOT=""
 LABEL vaibify-apt-build-snapshot="${APT_BUILD_SNAPSHOT}"
 RUN set -eu; \
@@ -149,6 +161,7 @@ RUN set -eu; \
     done; \
     mkdir -p /etc/vaibify; \
     printf '%s\n' "${sSnapshot}" > /etc/vaibify/aptArchiveSnapshot; \
+    printf 'Acquire::Retries "10";\n' > /etc/apt/apt.conf.d/80vaibify-retries; \
     if ! apt-get -o Acquire::https::snapshot.ubuntu.com::Verify-Peer=false update \
         || ! apt-get -o Acquire::https::snapshot.ubuntu.com::Verify-Peer=false \
             install -y --no-install-recommends ca-certificates; then \
