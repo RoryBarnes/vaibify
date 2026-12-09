@@ -717,18 +717,41 @@ as `sRelation: "derived"`, the note obtained images already use.
 `tests/testAgentLayerSeparation.py`,
 `tests/testEnvironmentSnapshot.py`, `tests/testDockerfileProvenance.py`.
 
-The pin is agent-FREE, not agent-guidance-free, and that is a known,
-DEFERRED design question with its own plan. The in-container agent
-guidance — the skills, the staged docs, `entrypoint.sh` with the
-instructions it generates, and `vaibify-do` — is `COPY`'d by the base
-`vaibify/containerImage/Dockerfile`, which `imageBuilder.fnBuildImage`
-builds before any overlay, so it lies inside the agent-free stage
-`environmentSnapshot.fsResolveEnvironmentImageId` names. A guidance
-edit therefore changes the environment image ID the envelope pins once
-the image is rebuilt, and the recipe fingerprint, which hashes only the
-Dockerfile texts, does not move with it. Do not answer it here by
-moving the guidance above the pin: that changes every project's pin
-once, which is the deferred plan's decision to make.
+**vaibify's own tools are a tier ABOVE the pin (ruled 2026-12-09,
+answering the question this paragraph used to defer).** An image is
+environment | tools | agents. `Dockerfile.tools` holds the startup
+script, `vaibify-do`, the isolation check, the skills, the staged docs
+and the four helpers; it is always built (`flistBuildChainOverlays`)
+and never part of the environment, so Update vaibify tools restacks it
+by image ID and the pin stands. Four things not to undo:
+
+- **The layer exception is closed and the tools stage's alone.** It
+  may add or overwrite exactly `agentLayerSeparation.T_VAIBIFY_TOOL_PATHS`
+  (old environments hold copies of every one); every other path in that
+  stage and every path above it meets the five rules unchanged. Which
+  layers are the tools stage's comes from the build's labels
+  (`vaibify-tools-image-id` above it; `tools` as the last overlay on it)
+  and is granted only when the daemon confirms the stage sits between
+  the two images (`fiCountToolsLayers`).
+  `tests/testTheToolsTierMayTouchOnlyItsPaths.py::testAnAgentStageMayNotOverwriteAToolPath`
+  is the kill-confirmed guard. The deposit gate still refuses a pin
+  whose label names `tools`.
+- **The environment keeps its ENTRYPOINT with a stub** that execs its
+  arguments, so an archived environment runs on its own; the Level 3
+  lanes bypass it anyway. Never move ENTRYPOINT, USER, WORKDIR, ENV or
+  the researcher's `container.conf` into the tools tier (rule 5).
+- **The pinned image is tagged `<name>:pinned-environment`** when an
+  envelope is written (under the lifecycle lock, by the REGISTERED
+  name: the dashboard hands the archiver a container ID) and before
+  every build or switch prunes. A rebuild untags the old environment
+  and BuildKit images record no parent, so without the tag the prune
+  deleted the pinned image (measured,
+  `tests/testThePinnedEnvironmentSurvivesThePrune.py`).
+- **The Rebuild's second confirmation reads only the cheap Level 1
+  reading and the pin** (`fiComputeProofLevelUpToOne`,
+  `fbEnvironmentDigestPinned`), never Levels 2 or 3, which hash every
+  published file through the container; and no high-water stamp is
+  shown as a current level.
 
 
 ## A human step's outputs are GIVEN, not reproduced

@@ -185,6 +185,15 @@ kill-confirmed guards; the browser one reads `animationName` off a live
 element, because asserting the CSS class alone passes against a
 stylesheet with no rule in it.
 
+- A failed build's safety line is computed from facts measured AFTER
+  the failure (`commandBuild.fdictMeasureBuildFailureFacts`: the
+  container's state, the previous image, the workspace volume), asked
+  only once the daemon has answered, so an unreachable daemon is
+  "vaibify could not check the container after the failure" and never
+  a lost image; "your files are untouched" only when the volume was
+  found. The card renders `fdictDescribeBuildOutcome`, the description
+  `vaibify build` prints, and decides none of it.
+  `testTheSafetyLineNeverClaimsWhatItDidNotMeasure` is the guard.
 - A message about what happened is built from the result payload,
   never fixed text. The test-generation toast claimed "Standards came
   from the LLM fallback" from 2026-04 to 2026-10 although no LLM ran.

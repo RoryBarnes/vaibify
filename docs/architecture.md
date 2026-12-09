@@ -2999,6 +2999,57 @@ what it does not contain is the kernel (containers use the host's),
 source for anything compiled, or the project itself, which lives in a
 runtime volume and is deposited separately.
 
+### Three tiers: environment, tools, agents
+
+An image is built in three tiers, and only the first is pinned. The
+**environment** is the base Dockerfile and the environment overlays
+(`imageBuilder.T_BASE_OVERLAY_NAMES`). The **tools** tier,
+`Dockerfile.tools`, holds vaibify's own files: the startup script,
+`vaibify-do`, the isolation check, the in-container skills and docs and
+the four helpers. The **agents** tier holds the coding agents and the
+prerequisites installed for them. The tools used to sit in the base
+stage, so updating vaibify meant rebuilding the environment, and the
+day's apt snapshot then reinstalled packages too; neither Level 3 lane
+runs them (the shadow starts `/bin/sh`, `reproduce.sh` passes
+`--entrypoint bash`).
+
+The tools stage is always built (`flistBuildChainOverlays`; the feature
+set `flistDetermineOverlays` an author's pin is compared against never
+names it). The environment keeps its `ENTRYPOINT` with a stub that runs
+its arguments, so an archived environment still runs on its own; the
+tools stage installs the real script over it. Two labels let the tier
+be told apart: the tools stage records `vaibify-tools-sha256`, a
+fingerprint of `Dockerfile.tools` and every file it copies (the recipe
+label hashes Dockerfile texts only, so it cannot see an edit to
+`vaibify-do`), and every stage above it names the tools stage in
+`vaibify-tools-image-id`. The layer check grants the tools stage, and
+no other, one closed exception: it may add or overwrite exactly the
+paths in `agentLayerSeparation.T_VAIBIFY_TOOL_PATHS`, which an
+environment built before the tier holds old copies of. **Update vaibify
+tools** restacks the tools and the image's own agents on the
+environment it runs, by image ID, so the pin and Level 3 stand.
+
+### Staged builds and the pinned-environment tag
+
+A Rebuild builds beside the running container under staged tags
+(`<name>:next-*`, final `<name>:next`), so `:latest`, `:base` and the
+overlay tags go on describing the image the container runs; a failed
+build changes nothing. It holds a per-name **staging lock** rather than
+the lifecycle lock, so start, stop and claim stay available, while the
+operations that rewrite the name's tags (rename, delete, convert,
+promote, acquire, switch, reconcile, repair, another build) refuse with
+"A rebuild of '<name>' is in progress." Each lock's taker checks the
+other, so neither order of arrival lets them interleave. The build
+writes nothing on the host; the switch, a separate route refused while
+a run is live and while the container exists, moves the staged tags
+onto the live ones by image ID (`:latest` last), records the build
+arguments and a floating base's digest for the project's own directory,
+and prunes. The image a Level 3 envelope pins is tagged
+`<name>:pinned-environment` when the envelope is written and before
+every build or switch prunes, because a rebuild untags the old
+environment and BuildKit images record no parent: without the tag a
+prune deleted the pinned image (measured).
+
 ### The archive is the agent-free environment
 
 Nor does it contain the coding agents. They write code and compute
