@@ -165,9 +165,9 @@ def _fbIsPortAcceptingConnections(iPort):
 async def _fbAwaitChildReady(iPort, fTimeoutSeconds, processChild=None):
     """Poll until the child answers on its port AND its control socket.
 
-    Both, because the listener appears before the application is
-    assembled and the sign-in capability comes from the control socket.
-    A child that has already exited is not waited for.
+    Both: the control socket opens in a startup hook, before uvicorn
+    listens, so the socket alone admits a refused sign-in. A child that
+    has already exited is not waited for.
     """
     from vaibify.gui.hostControlChannel import fsControlSocketPathForPort
     fDeadline = time.monotonic() + fTimeoutSeconds
