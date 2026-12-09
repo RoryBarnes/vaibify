@@ -89,12 +89,20 @@ def _fConfigFull():
 
 
 def test_init_version_import_error():
-    """Verify __version__ falls back to 'unknown' on ImportError."""
+    """Verify __version__ falls back to 'unknown' on ImportError.
+
+    The reload rebinds the package's ``__version__`` for the whole
+    process, so the ``finally`` reloads it again: a module that imported
+    the version before this test would otherwise disagree with it after.
+    """
     import importlib
-    with patch.dict("sys.modules", {"vaibify._version": None}):
-        import vaibify
+    import vaibify
+    try:
+        with patch.dict("sys.modules", {"vaibify._version": None}):
+            importlib.reload(vaibify)
+        assert vaibify.__version__ == "unknown"
+    finally:
         importlib.reload(vaibify)
-    assert hasattr(vaibify, "__version__")
 
 
 def test_init_version_exists():
