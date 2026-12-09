@@ -179,7 +179,7 @@ def test_the_builder_labels_every_build_with_the_chain_fingerprint(
         imageBuilder, "_fnRunDockerBuild",
         side_effect=lambda saCommand: listCommands.append(saCommand),
     ), patch.object(
-        imageBuilder, "flistDetermineOverlays", return_value=[],
+        imageBuilder, "flistBuildChainOverlays", return_value=[],
     ), patch.object(
         imageBuilder, "_fnPruneDanglingImages",
     ):
@@ -229,7 +229,7 @@ def test_each_stage_is_labelled_with_what_it_holds(tmp_path):
         S_OVERLAYS_IMAGE_LABEL,
     )
     (tmp_path / "Dockerfile").write_text(S_BASE)
-    for sOverlay in ("jupyter", "claude", "codex"):
+    for sOverlay in ("jupyter", "tools", "claude", "codex"):
         pathOverlay = tmp_path / imageBuilder._DICT_OVERLAY_DOCKERFILE_MAP[sOverlay]
         pathOverlay.parent.mkdir(parents=True, exist_ok=True)
         pathOverlay.write_text(f"FROM ${{BASE_IMAGE}}\nRUN echo {sOverlay}\n")
@@ -256,22 +256,27 @@ def test_each_stage_is_labelled_with_what_it_holds(tmp_path):
         _fdictLabelsOfBuild(saCommand) for saCommand in listCommands
         if "--label" in saCommand
     ]
+    # The tools tier rides between the environment and the agents
+    # (2026-12-09): it is no part of the environment, so the environment
+    # is still the stage below it.
     assert [d[S_OVERLAYS_IMAGE_LABEL] for d in listStages] == [
-        "", "jupyter", "jupyter,claude", "jupyter,claude,codex",
+        "", "jupyter", "jupyter,tools", "jupyter,tools,claude",
+        "jupyter,tools,claude,codex",
     ]
     assert [d[S_ENVIRONMENT_IMAGE_LABEL] for d in listStages] == [
-        "", "", "sha256:env", "sha256:env",
+        "", "", "sha256:env", "sha256:env", "sha256:env",
     ]
-    assert listInspected == ["proj:jupyter"], (
-        "the environment is the stage BELOW the first agent"
+    assert listInspected == ["proj:jupyter", "proj:tools"], (
+        "the environment is the stage BELOW the tools tier, and the "
+        "tools stage is read once for the stages above it"
     )
     listTexts = [
         (s, (tmp_path / imageBuilder._DICT_OVERLAY_DOCKERFILE_MAP[s]).read_text())
-        for s in ("jupyter", "claude", "codex")
+        for s in ("jupyter", "tools", "claude", "codex")
     ]
     assert [d[S_RECIPE_IMAGE_LABEL] for d in listStages] == [
         fsComputeRecipeFingerprint(S_BASE, listTexts[:iCount])
-        for iCount in range(4)
+        for iCount in range(5)
     ]
 
 

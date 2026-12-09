@@ -42353,4 +42353,14 @@ LIST_FALSIFICATIONS = [
         old='    if bOnline and (bBuildScope or bEveryScope):\n',
         new='    if bBuildScope or bEveryScope:\n',
     ),
+    # --- 2026-12-09: the tools tier's layer exception is its own alone ---
+    Falsification(
+        nodeid=(
+            'tests/testTheToolsTierMayTouchOnlyItsPaths.py::'
+            'testAnAgentStageMayNotOverwriteAToolPath'
+        ),
+        source='vaibify/reproducibility/agentLayerSeparation.py',
+        old='        bToolsStage = iIndex < iToolsLayers\n',
+        new='        bToolsStage = True\n',
+    ),
 ]

@@ -208,9 +208,10 @@ def test_the_build_stamps_the_overlays_label_beside_the_recipe():
 def test_every_overlay_is_classified_and_every_dockerfile_is_an_overlay():
     """Adding an overlay Dockerfile without classifying it fails here."""
     from vaibify.resources import fpathContainerImageRoot
+    from vaibify.docker.imageBuilder import T_TOOLS_OVERLAY_NAMES
     setClassified = (
         set(T_AGENT_OVERLAY_NAMES) | set(T_BASE_OVERLAY_NAMES)
-        | set(T_PREREQUISITE_OVERLAY_NAMES)
+        | set(T_PREREQUISITE_OVERLAY_NAMES) | set(T_TOOLS_OVERLAY_NAMES)
     )
     assert setClassified == set(_LIST_OVERLAY_ORDER)
     assert set(_DICT_OVERLAY_DOCKERFILE_MAP) == set(_LIST_OVERLAY_ORDER)

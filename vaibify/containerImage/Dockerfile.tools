@@ -1,0 +1,41 @@
+# Vaibify — the tools tier: vaibify's own files, above the environment
+#
+# The environment a Level 3 envelope pins ends below this stage. These
+# are vaibify's own shipped files: the container's startup script, the
+# in-container `vaibify-do` client, the isolation check, the skills and
+# curated docs agents read, and the Overleaf, LaTeX and Zenodo helpers.
+# Neither Level 3 lane runs any of them, so keeping them out of the
+# pinned environment lets "Update vaibify tools" restack them on a
+# pinned image without touching what a result was computed in.
+#
+# This stage may overwrite exactly these paths in the environment below
+# it (agentLayerSeparation.T_VAIBIFY_TOOL_PATHS): an environment built
+# before the tools had a tier holds old copies of every one of them,
+# and a newer one holds a stub startup script that runs its arguments.
+# It sets no ENTRYPOINT, CMD, USER, WORKDIR or ENV of its own; the
+# environment keeps those, and the startup script's path is the
+# environment's ENTRYPOINT.
+
+ARG BASE_IMAGE=vaibify:latest
+FROM ${BASE_IMAGE}
+
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
+USER root
+
+COPY entrypoint.sh /usr/local/bin/entrypoint.sh
+COPY checkIsolation.sh /home/${CONTAINER_USER}/checkIsolation.sh
+COPY vaibifyDo.py /usr/local/bin/vaibify-do
+COPY skills /usr/share/vaibify/skills
+COPY docs-staged /usr/share/vaibify/docs
+COPY overleafSync.py /usr/share/vaibify/overleafSync.py
+COPY latexConnector.py /usr/share/vaibify/latexConnector.py
+COPY zenodoClient.py /usr/share/vaibify/zenodoClient.py
+COPY credentialRedactor.py /usr/share/vaibify/credentialRedactor.py
+
+RUN chmod 0755 /usr/local/bin/entrypoint.sh /usr/local/bin/vaibify-do \
+    && chmod +x /home/${CONTAINER_USER}/checkIsolation.sh \
+    && chown ${CONTAINER_USER}:${CONTAINER_USER} \
+        /home/${CONTAINER_USER}/checkIsolation.sh
+
+USER ${CONTAINER_USER}
