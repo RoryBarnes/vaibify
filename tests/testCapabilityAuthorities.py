@@ -373,6 +373,18 @@ DICT_NAMED_AUTHORITIES = {
             "told from a daemon that did not answer. A typed read in "
             "DICT_PRIMITIVE_ACCESS; no program runs in any container.",
         ),
+    "docker/dockerConnection.py|fsReadContainerLogsTail|docker-client|"
+    "docker.errors.NotFound|import-from|0":
+        _fdictAuthority(
+            ["http"],
+            "The same exception class, for the gateway's bounded container "
+            "log-tail read (fsReadContainerLogsTail, clamped to 2000 lines, "
+            "reached from GET /api/containers/{sName}/startup-logs behind "
+            "fnRejectAgentTokenLane and redacted via fsRedactCredentials): "
+            "a positive 'no such container' is told from a daemon that did "
+            "not answer. A typed read in DICT_PRIMITIVE_ACCESS; no program "
+            "runs in any container.",
+        ),
     "docker/dockerConnection.py|fsImageState|docker-client|"
     "docker.errors.ImageNotFound|import-from|0":
         _fdictAuthority(

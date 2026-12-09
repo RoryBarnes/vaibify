@@ -42078,8 +42078,8 @@ LIST_FALSIFICATIONS = [
         ),
         # unknown non-build fields such as networkMode are silently ignored
         source='vaibify/gui/routes/configPatchRoutes.py',
-        old='        _fnRejectUnknownPatchKeys(await requestHttp.json())\n',
-        new='',
+        old='    if listUnknown:\n',
+        new='    if False:\n',
     ),
     Falsification(
         nodeid=(
@@ -42133,5 +42133,55 @@ LIST_FALSIFICATIONS = [
             '    ):\n'
             '        from vaibify.docker import containerManager\n'
         ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testBuildConfigPatch.py::'
+            'testBadPythonPackageIsRefusedBeforeWrite'
+        ),
+        # unsafe Python package specifications pass validation
+        source='vaibify/gui/buildConfigPatch.py',
+        old='        if not fbIsSafePythonPackageSpecification(sRaw):\n',
+        new='        if False:\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testBuildConfigPatch.py::'
+            'testBadSystemPackageIsRefusedBeforeWrite'
+        ),
+        # unsafe system package names pass validation
+        source='vaibify/gui/buildConfigPatch.py',
+        old='        if not fbIsSafeSystemPackageName(sRaw):\n',
+        new='        if False:\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testBuildConfigPatch.py::'
+            'testInvalidRepositoryInstallMethodIsRefusedBeforeWrite'
+        ),
+        # invalid installMethod values pass repository update validation
+        source='vaibify/gui/buildConfigPatch.py',
+        old='            if sMethodClean not in projectConfig._SET_VALID_INSTALL_METHODS:\n',
+        new='            if False:\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testBuildConfigPatch.py::'
+            'testInvalidRenderedYamlIsRefusedBeforeApply'
+        ),
+        # rendered YAML skips fbValidateConfig before writing
+        source='vaibify/gui/buildConfigPatch.py',
+        old='    if not projectConfig.fbValidateConfig(dictParsed):\n',
+        new='    if False:\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testBuildConfigPatch.py::'
+            'testAtomicWriteValidatesTemporaryFileBeforeReplacing'
+        ),
+        # atomic write replaces vaibify.yml without validating temp file first
+        source='vaibify/gui/buildConfigPatch.py',
+        old='        projectConfig.fconfigLoadFromFile(sTemporaryPath)\n',
+        new='        pass\n',
     ),
 ]

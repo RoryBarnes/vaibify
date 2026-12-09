@@ -405,7 +405,7 @@ def testAgentLaneCannotPatchBuildConfig(tmp_path):
 def testConfigPatchRejectsNonBuildFields(tmp_path):
     """Only build fields may be sent to /config-patch; reach fields return 422.
 
-    Kills: dropping _fnRejectUnknownPatchKeys from fdictPatchBuildConfig.
+    Kills: disabling the unknown-key refusal inside _fnRejectUnknownPatchKeys.
     """
     clientHttp, pathConfig, dictProject = _fclientBuildHub(
         tmp_path, "networkMode: allowlist\npythonPackages: []\n",
@@ -559,3 +559,95 @@ def testWarningPackageHintsRefusesTraversalSubjectWithoutDockerCall(tmp_path):
     assert responseBad.status_code == 200
     assert responseBad.json() == {"bChecked": False, "listImported": []}
     assert connectionDouble.listImportCalls == []
+
+
+@pytest.mark.falsification
+def testBadPythonPackageIsRefusedBeforeWrite(tmp_path):
+    """Unsafe Python package strings fail validation before touching disk.
+
+    Kills: disabling fbIsSafePythonPackageSpecification in _fnValidateAndCollectPythonPackages.
+    """
+    pathConfig = tmp_path / "vaibify.yml"
+    sOriginal = f"projectName: {S_PROJECT_NAME}\npythonPackages: []\n"
+    pathConfig.write_text(sOriginal, encoding="utf-8")
+    with pytest.raises(ValueError, match="Invalid Python package"):
+        buildConfigPatch.fdictApplyBuildConfigPatch(
+            str(pathConfig),
+            listAddPythonPackages=["--index-url=https://evil.example"],
+        )
+    assert pathConfig.read_text(encoding="utf-8") == sOriginal
+
+
+@pytest.mark.falsification
+def testBadSystemPackageIsRefusedBeforeWrite(tmp_path):
+    """Unsafe system package names fail validation before touching disk.
+
+    Kills: disabling fbIsSafeSystemPackageName in _fnValidateAndCollectSystemPackages.
+    """
+    pathConfig = tmp_path / "vaibify.yml"
+    sOriginal = f"projectName: {S_PROJECT_NAME}\nsystemPackages: []\n"
+    pathConfig.write_text(sOriginal, encoding="utf-8")
+    with pytest.raises(ValueError, match="Invalid system package"):
+        buildConfigPatch.fdictApplyBuildConfigPatch(
+            str(pathConfig),
+            listAddSystemPackages=["bad;rm -rf /"],
+        )
+    assert pathConfig.read_text(encoding="utf-8") == sOriginal
+
+
+@pytest.mark.falsification
+def testInvalidRepositoryInstallMethodIsRefusedBeforeWrite(tmp_path):
+    """Unknown installMethod values fail validation before touching disk.
+
+    Kills: disabling _SET_VALID_INSTALL_METHODS check in _flistValidateRepositoryUpdates.
+    """
+    pathConfig = tmp_path / "vaibify.yml"
+    sOriginal = (
+        f"projectName: {S_PROJECT_NAME}\n"
+        "repositories:\n"
+        "  - name: repo-one\n"
+        "    url: https://example.org/one.git\n"
+        "    branch: main\n"
+        "    installMethod: pip_editable\n"
+    )
+    pathConfig.write_text(sOriginal, encoding="utf-8")
+    with pytest.raises(ValueError, match="Invalid installMethod"):
+        buildConfigPatch.fdictApplyBuildConfigPatch(
+            str(pathConfig),
+            listRepositoryUpdates=[
+                {"sName": "repo-one", "sInstallMethod": "arbitrary_shell"},
+            ],
+        )
+    assert pathConfig.read_text(encoding="utf-8") == sOriginal
+
+
+@pytest.mark.falsification
+def testInvalidRenderedYamlIsRefusedBeforeApply():
+    """Rendered YAML failing fbValidateConfig is refused before disk write.
+
+    Kills: disabling fbValidateConfig in _fnValidateRenderedYamlText.
+    """
+    sBadYaml = f"projectName: {S_PROJECT_NAME}\nnetworkMode: bogus-mode\n"
+    with pytest.raises(ValueError, match="failed configuration validation"):
+        buildConfigPatch._fnValidateRenderedYamlText(sBadYaml)
+
+
+@pytest.mark.falsification
+def testAtomicWriteValidatesTemporaryFileBeforeReplacing(tmp_path):
+    """Atomic replacement refuses and cleans up if temp-file validation fails.
+
+    Kills: skipping fconfigLoadFromFile(sTemporaryPath) in _fnWriteAtomicallyValidated.
+    """
+    pathConfig = tmp_path / "vaibify.yml"
+    sOriginal = f"projectName: {S_PROJECT_NAME}\npythonPackages: []\n"
+    pathConfig.write_text(sOriginal, encoding="utf-8")
+    with patch(
+        "vaibify.config.projectConfig.fconfigLoadFromFile",
+        side_effect=ValueError("corrupt candidate"),
+    ):
+        with pytest.raises(ValueError, match="corrupt candidate"):
+            buildConfigPatch._fnWriteAtomicallyValidated(
+                str(pathConfig), f"projectName: {S_PROJECT_NAME}\n",
+            )
+    assert pathConfig.read_text(encoding="utf-8") == sOriginal
+    assert not list(tmp_path.glob(".vaibify-yml-*.tmp"))
