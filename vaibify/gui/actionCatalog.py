@@ -1543,6 +1543,8 @@ SET_INTENTIONALLY_EXCLUDED_PATHS = frozenset({
     ("POST", "/api/containers/{sName}/network/allow-host"),
     ("POST", "/api/containers/{sName}/switch-to-building"),
     ("POST", "/api/containers/{sName}/switch-to-pinned-image"),
+    # Moves a rebuild's staged tags onto the live ones; control plane.
+    ("POST", "/api/containers/{sName}/switch-to-rebuilt-image"),
     ("POST", "/api/containers/{sName}/start"),
     ("POST", "/api/containers/{sName}/start/cancel"),
     ("POST", "/api/containers/{sName}/stop"),

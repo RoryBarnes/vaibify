@@ -1,0 +1,190 @@
+"""Hub routes for a Rebuild that builds beside the running container.
+
+A Rebuild used to stop and remove the container before it built, so a
+failed build left the researcher with no container at all. The build
+now runs beside the container under staged tags (``<name>:next-*``),
+and this module owns what follows: the switch that makes the staged
+image the live one, and the memory answer that decides whether the
+build can run beside the container or must stop it first.
+
+The switch never stops the container itself. The page stops it through
+the ordinary stop route, which owns that transition, and this route
+refuses while the container still exists, as re-obtaining an image and
+switching to building already do. It refuses first, and by name, while
+a run is live, so a researcher's run is never ended by a switch.
+"""
+
+__all__ = ["fnRegisterAll", "fdictAssessBuildBesideForHub"]
+
+import asyncio
+import logging
+import os
+from datetime import datetime, timezone
+
+from fastapi import HTTPException, Request
+
+from vaibify.config.containerLock import LifecycleLockedError
+
+
+logger = logging.getLogger(__name__)
+
+S_REFUSAL_RUN_IN_PROGRESS = "run-in-progress"
+S_REFUSAL_NO_REBUILT_IMAGE = "no-rebuilt-image"
+
+
+def fnRegisterAll(app, dictCtx):
+    """Register the rebuild routes on the hub."""
+    _fnRegisterSwitchToRebuiltImage(app, dictCtx)
+
+
+def fdictAssessBuildBesideForHub(appState, dictProject):
+    """Return whether a rebuild of the project can run beside its container.
+
+    The hub knows one thing the command line does not: what an uncapped
+    container was last measured using. A measurement older than the
+    memory watch's own staleness bound is no measurement.
+    """
+    from vaibify.cli.commandBuild import (
+        fdictAssessBuildBesideContainer, fdictDecideBuildBeside,
+        S_RESERVE_UNKNOWN,
+    )
+    try:
+        sContainerName = dictProject["sContainerName"]
+        return fdictAssessBuildBesideContainer(
+            sContainerName, _fiFreshWorkingSetBytes(appState, sContainerName))
+    except Exception:  # noqa: BLE001 -- undetermined, never a refusal
+        logger.exception("Could not assess building beside the container")
+        return dict(fdictDecideBuildBeside(None, None, S_RESERVE_UNKNOWN),
+                    sMessage=_S_BESIDE_UNDETERMINED, sRemedy="", sCommand="")
+
+
+_S_BESIDE_UNDETERMINED = (
+    "vaibify could not tell how much memory Docker or your running "
+    "container has, so it will stop the container before building. If the "
+    "build fails, you'll need to start the container again.")
+
+
+def _fiFreshWorkingSetBytes(appState, sContainerName):
+    """Return the container's freshly measured working set, or None."""
+    from vaibify.gui import containerMemoryWatch
+    dictStore = getattr(appState, "dictContainerMemory", None) or {}
+    dictCurrent = (dictStore.get(sContainerName) or {}).get("dictCurrent")
+    if not dictCurrent or dictCurrent.get("sState") != (
+            containerMemoryWatch.S_STATE_MEASURED):
+        return None
+    try:
+        datetimeSampled = datetime.fromisoformat(dictCurrent["sSampledIso"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    fAgeSeconds = (
+        datetime.now(timezone.utc) - datetimeSampled).total_seconds()
+    if fAgeSeconds > containerMemoryWatch.F_MEMORY_STALE_AFTER_SECONDS:
+        return None
+    return dictCurrent.get("iWorkingSetBytes")
+
+
+def _fnRegisterSwitchToRebuiltImage(app, dictCtx):
+    """Register POST /api/containers/{sName}/switch-to-rebuilt-image."""
+
+    @app.post("/api/containers/{sName}/switch-to-rebuilt-image")
+    async def fdictSwitchToRebuiltImage(sName: str, requestHttp: Request):
+        from vaibify.gui import buildRoutes
+        from vaibify.gui.registryRoutes import _fdictRequireProject
+        from vaibify.gui.routeContext import (
+            fnRefuseContainerOnlyForHostProject, fnRejectAgentTokenLane,
+        )
+        fnRejectAgentTokenLane(requestHttp)
+        fnRefuseContainerOnlyForHostProject(
+            sName, "Switching to the rebuilt image")
+        dictCtx["require"]()
+        dictProject = _fdictRequireProject(sName)
+        buildRoutes._fnRefuseWhileABuildIsLive(sName)
+        await _fnRefuseWhileWorkIsLive(app, dictCtx, dictProject)
+        await asyncio.to_thread(_fnRequireRebuiltImage, dictProject)
+        buildRoutes._fnRefuseWhileTheContainerExists(
+            await asyncio.to_thread(
+                buildRoutes._fdictContainerStatusOrNone, dictProject),
+            "Switching to the rebuilt image",
+        )
+        return await _fdictSwitchOrRefuse(dictProject)
+
+
+async def _fnRefuseWhileWorkIsLive(app, dictCtx, dictProject):
+    """409, naming the work, while a run or guarded operation is live."""
+    sLiveWork = await asyncio.to_thread(
+        _fsDescribeLiveWork, app, dictCtx, dictProject["sContainerName"])
+    if sLiveWork:
+        raise HTTPException(409, detail={
+            "sMessage": sLiveWork, "sRefusal": S_REFUSAL_RUN_IN_PROGRESS,
+        })
+
+
+def _fsDescribeLiveWork(app, dictCtx, sContainerName):
+    """Return a sentence naming live work in the container, or ``""``."""
+    from vaibify.gui import commitCarrier
+    from vaibify.gui.pipelineRunSlots import flistLiveRuns
+    from vaibify.gui.pipelineState import fbContainerHasLiveRun
+    if commitCarrier.fbContainerHasLiveMutationWork(app.state, sContainerName):
+        return (f"A guarded operation is still running in "
+                f"'{sContainerName}'; switch when it has settled.")
+    sContainerId = _fsRunningContainerId(dictCtx, sContainerName)
+    if not sContainerId:
+        return ""
+    listWorkflows = sorted({
+        getattr(taskRun, "sWorkflowName", "") or "a workflow"
+        for taskRun in flistLiveRuns(
+            dictCtx.get("pipelineTasks"), sContainerId)})
+    if listWorkflows:
+        return (f"A run of {', '.join(listWorkflows)} is in progress in "
+                f"'{sContainerName}'; switch when it finishes.")
+    if fbContainerHasLiveRun(dictCtx, sContainerId):
+        return (f"A run is in progress in '{sContainerName}'; switch when "
+                "it finishes.")
+    return ""
+
+
+def _fsRunningContainerId(dictCtx, sContainerName):
+    """Return the running container's Docker ID, or ``""`` when none runs."""
+    connectionDocker = dictCtx.get("docker")
+    if connectionDocker is None:
+        return ""
+    for dictRow in connectionDocker.flistGetRunningContainers():
+        if dictRow.get("sName") == sContainerName:
+            return dictRow.get("sContainerId", "")
+    return ""
+
+
+def _fnRequireRebuiltImage(dictProject):
+    """409 when there is no staged image to switch to."""
+    from vaibify.cli.configLoader import fconfigLoadFromPath
+    from vaibify.docker.imageBuilder import fsReadStagedImageCreatedIso
+    configProject = fconfigLoadFromPath(dictProject["sConfigPath"])
+    if fsReadStagedImageCreatedIso(configProject.sProjectName):
+        return
+    raise HTTPException(409, detail={
+        "sMessage": (
+            f"There is no rebuilt image of '{dictProject['sName']}' to "
+            "switch to. Rebuild it first."),
+        "sRefusal": S_REFUSAL_NO_REBUILT_IMAGE,
+    })
+
+
+async def _fdictSwitchOrRefuse(dictProject):
+    """Run the switch in a worker; a held name is a refusal, not a failure."""
+    try:
+        await asyncio.to_thread(_fnSwitch, dictProject)
+    except LifecycleLockedError as error:
+        raise HTTPException(409, detail={
+            "sMessage": str(error), "sRefusal": "lifecycle-locked",
+        })
+    return {"bSwitched": True}
+
+
+def _fnSwitch(dictProject):
+    """Promote the staged tags and write the build's host records."""
+    from vaibify.cli.commandBuild import fnSwitchToStagedImage
+    from vaibify.cli.configLoader import fconfigLoadFromPath
+    fnSwitchToStagedImage(
+        fconfigLoadFromPath(dictProject["sConfigPath"]),
+        os.path.dirname(dictProject["sConfigPath"]),
+    )

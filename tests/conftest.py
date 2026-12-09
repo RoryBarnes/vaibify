@@ -367,6 +367,10 @@ T_REDIRECTED_STATE_STORES = (
         "lifecycleLocks",
     ),
     StateStoreRedirect(
+        "vaibify.config.containerLock", "_S_STAGING_LOCK_DIRECTORY",
+        "stagingLocks",
+    ),
+    StateStoreRedirect(
         "vaibify.config.pendingRenames", "_S_PENDING_RENAMES_DIRECTORY",
         "pendingRenames",
     ),
@@ -760,6 +764,9 @@ def fnStubTheDockerBinaryStatusProbes(request, monkeypatch):
         lambda sProjectName: {
             "bExists": False, "bRunning": False, "sStatus": "",
         },
+    )
+    monkeypatch.setattr(
+        imageBuilder, "fsReadStagedImageCreatedIso", lambda sProjectName: "",
     )
     # A failed build measures what it left behind only after asking
     # whether the daemon answers at all; that probe is `docker info`, so

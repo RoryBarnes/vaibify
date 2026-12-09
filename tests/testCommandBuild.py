@@ -260,7 +260,7 @@ def testAFailedBuildRetainsItsContextAndPrunesTheOlderOnes(
     monkeypatch.setattr(
         commandBuild, "fnWarnIfBaseImageFloating", lambda config: None)
 
-    def _fnFailTheBuild(config, sStagedDir, bNoCache=False):
+    def _fnFailTheBuild(config, sStagedDir, bNoCache=False, sTagPrefix=""):
         raise RuntimeError("the daemon refused the build")
 
     monkeypatch.setattr(

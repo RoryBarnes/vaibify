@@ -7665,7 +7665,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 1633 -> 1644 (2026-11-07): the saved dashboard layout's routes are researcher-only, reads included, with why.
     # 1644 -> 1649 (2026-11-25): the expiry-warning report is excluded from the agent lane, with why.
     # 1649 -> 1651 (2026-12-03): restoring an environment's name in vaibify.yml is excluded from the agent lane, with why.
-    "actionCatalog.py": 1651,
+    # 1651 -> 1653 (2026-12-09): switch-to-rebuilt-image is excluded from the agent lane (rebuild-and-tools-tier plan, A1).
+    "actionCatalog.py": 1653,
     # +105 (2026-07-26): reconcile-remote-state — the one action that
     # repairs the dashboard after a push vaibify did not make (an
     # agent or a terminal 'git push'). It is fetch + verify-cache
@@ -8240,7 +8241,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 1266 -> 1277 (2026-11-07): the saved dashboard layout's three reads and the council's earlier-events read, with what each reads.
     # 1277 -> 1281 (2026-11-25): the expiry-warning report's browser-hub scope.
     # 1281 -> 1284 (2026-12-03): the environment-name restore route's container-lifecycle scope, with why.
-    "routeScope.py": 1284,
+    # 1284 -> 1288 (2026-12-09): switch-to-rebuilt-image's browser-hub scope (rebuild-and-tools-tier plan, A1).
+    "routeScope.py": 1288,
 }
 
 

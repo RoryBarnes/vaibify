@@ -942,7 +942,9 @@ def _fdictEnrichWithStatus(dictProject):
     """Add status fields to a project entry copy, branching by mode."""
     if dictProject.get("sMode") == "host":
         return _fdictEnrichHostProjectStatus(dictProject)
-    from vaibify.docker.imageBuilder import fbImageExists
+    from vaibify.docker.imageBuilder import (
+        fbImageExists, fsReadStagedImageCreatedIso,
+    )
     from vaibify.docker.containerManager import (
         fdictGetContainerStatus,
     )
@@ -951,6 +953,10 @@ def _fdictEnrichWithStatus(dictProject):
     sContainerName = dictProject["sContainerName"]
     sImageTag = f"{sContainerName}:latest"
     dictEnriched["bImageExists"] = fbImageExists(sImageTag)
+    # A rebuild's staged image that was never switched to (a hub that
+    # restarted, a switch declined); the Rebuild menu offers it.
+    dictEnriched["sRebuiltImageIso"] = fsReadStagedImageCreatedIso(
+        sContainerName)
     dictStatus = fdictGetContainerStatus(sContainerName)
     dictEnriched["bRunning"] = dictStatus["bRunning"]
     dictEnriched["sStatus"] = _fsResolveDisplayStatus(

@@ -235,6 +235,7 @@ def _fnTagTheNewPin(sContainerName, dictEnvironment):
     written, and a tag that could not be set is protected again before
     the next build's prune.
     """
+    from vaibify.config.containerLock import fcontextHoldLifecycleLock
     from vaibify.docker.imageBuilder import fbTagPinnedEnvironment
     sPinned = (dictEnvironment.get("dictContainer") or {}).get(
         "sImageDigest") or ""
@@ -243,7 +244,8 @@ def _fnTagTheNewPin(sContainerName, dictEnvironment):
     try:
         sRepository = _fsRegisteredImageRepository(sContainerName)
         if sRepository:
-            fbTagPinnedEnvironment(sRepository, sPinned)
+            with fcontextHoldLifecycleLock(sRepository, "pinned"):
+                fbTagPinnedEnvironment(sRepository, sPinned)
     except Exception as error:  # noqa: BLE001 -- the envelope is written
         _fnLogTierFailure(
             f"could not tag the pinned environment: {error}", sContainerName,

@@ -641,6 +641,10 @@ def ffileTakeLifecycleLock(sProjectName, sOperation):
             sProjectName, dictHolder.get("sOperation") or "changed",
             dictHolder.get("iPid", 0),
         )
+    if sOperation in SET_OPERATIONS_REFUSED_WHILE_STAGING and (
+            fbStagingLockHeld(sProjectName)):
+        fnReleaseLifecycleLock(fileHandle)
+        raise StagedBuildInProgressError(sProjectName)
     pidFileRegistry.fnWritePayload(fileHandle, {
         "iPid": os.getpid(),
         "sOperation": sOperation,
@@ -713,3 +717,95 @@ def fnRefuseWhileLifecycleLockHeld(sProjectName):
     released at once, so nothing waits and nothing is kept.
     """
     fnReleaseLifecycleLock(ffileTakeLifecycleLock(sProjectName, "checked"))
+
+
+# ---------------------------------------------------------------------
+# The staging lock
+# ---------------------------------------------------------------------
+# A Rebuild builds beside the running container, under staged tags
+# (``<name>:next-*``), and switches only when the build has succeeded.
+# Holding the LIFECYCLE lock for that build would lock the researcher
+# out of reopening, starting or stopping the container they are still
+# working in, so a staged build holds this second lock instead. The
+# operations that rewrite what the name's tags, container or registry
+# entry mean refuse while it is held; start, stop and claim do not,
+# because a staged build touches none of what they touch. Each lock is
+# checked by the other's holder after it is taken, so neither order of
+# arrival lets the two interleave.
+
+_S_STAGING_LOCK_DIRECTORY = os.path.expanduser("~/.vaibify/stagingLocks")
+
+# The past participles ``ffileTakeLifecycleLock`` is given by the
+# operations a staged build must not run beside.
+SET_OPERATIONS_REFUSED_WHILE_STAGING = frozenset({
+    "renamed", "deleted", "removed", "containerized",
+    "returned to host mode", "promoted", "tagged", "switched",
+    "reconciled", "repaired", "built",
+})
+
+
+class StagedBuildInProgressError(LifecycleLockedError):
+    """Raised when a staged rebuild holds the name an operation needs."""
+
+    def __init__(self, sProjectName):
+        RuntimeError.__init__(
+            self, f"A rebuild of '{sProjectName}' is in progress.")
+        self.sProjectName = sProjectName
+        self.sOperation = "rebuilt"
+        self.iHolderPid = 0
+
+
+def fsStagingLockPathFor(sProjectName):
+    """Return the staging-lock file path for a given name."""
+    _fnValidateProjectName(sProjectName)
+    return os.path.join(
+        _S_STAGING_LOCK_DIRECTORY, f"{sProjectName}{_S_LOCK_SUFFIX}",
+    )
+
+
+def fbStagingLockHeld(sProjectName):
+    """Return True while a staged rebuild of the name holds its lock."""
+    sPath = fsStagingLockPathFor(sProjectName)
+    if not os.path.exists(sPath):
+        return False
+    fileHandle = pidFileRegistry.ffileOpenNoFollow(sPath)
+    try:
+        fcntl.flock(fileHandle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        fileHandle.close()
+        return True
+    fnReleaseLifecycleLock(fileHandle)
+    return False
+
+
+def ffileTakeStagingLock(sProjectName):
+    """Take the name's staging lock without waiting; return its handle.
+
+    Refused when a staged rebuild already holds it, and when an
+    operation holds the name's lifecycle lock: that operation may be
+    moving the very tags a staged build is about to write beside.
+    """
+    sPath = fsStagingLockPathFor(sProjectName)
+    pidFileRegistry.fnEnsureDirectory(_S_STAGING_LOCK_DIRECTORY)
+    fileHandle = pidFileRegistry.ffileOpenNoFollow(sPath)
+    try:
+        fcntl.flock(fileHandle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        fileHandle.close()
+        raise StagedBuildInProgressError(sProjectName)
+    try:
+        fnRefuseWhileLifecycleLockHeld(sProjectName)
+    except LifecycleLockedError:
+        fnReleaseLifecycleLock(fileHandle)
+        raise
+    return fileHandle
+
+
+@contextlib.contextmanager
+def fcontextHoldStagingLock(sProjectName):
+    """Hold the name's staging lock for the body of a ``with``."""
+    fileHandle = ffileTakeStagingLock(sProjectName)
+    try:
+        yield fileHandle
+    finally:
+        fnReleaseLifecycleLock(fileHandle)

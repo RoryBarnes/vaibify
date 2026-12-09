@@ -28279,7 +28279,10 @@ LIST_FALSIFICATIONS = [
         # Compare the pin against :latest, so every rebuild with an
         # agent reports that the environment moved.
         source='vaibify/cli/commandBuild.py',
-        old='    sImageReference = _fsBuiltEnvironmentReference(config.sProjectName)\n',
+        old=(
+            '    sImageReference = _fsBuiltEnvironmentReference(\n'
+            '        config.sProjectName, sFinalTag)\n'
+        ),
         new='    sImageReference = f"{config.sProjectName}:latest"\n',
     ),
     Falsification(
@@ -42068,7 +42071,7 @@ LIST_FALSIFICATIONS = [
         ),
         source='vaibify/cli/commandBuild.py',
         old=(
-            '        fnProtectPinnedEnvironment(config.sProjectName, '
+            '    fnProtectPinnedEnvironment(config.sProjectName, '
             'tPinnedBefore[0])\n'
         ),
         new='',
@@ -42132,5 +42135,61 @@ LIST_FALSIFICATIONS = [
             '            return {"bReady": True}\n'
             '        listHostWarnings = await asyncio.to_thread(\n'
         ),
+    ),
+    # --- 2026-12-09: a Rebuild builds beside the running container and
+    # switches only on success ---
+    Falsification(
+        nodeid=(
+            'tests/testARebuildBuildsBesideTheContainer.py::'
+            'testAStagedBuildLeavesTheLiveTagsAndTheClaimAlone'
+        ),
+        source='vaibify/cli/commandBuild.py',
+        old=(
+            '    with fcontextHoldStagingLock(config.sProjectName):\n'
+            '        return flistBuildChain(\n'
+        ),
+        new=(
+            '    from vaibify.config.containerLock import '
+            'fcontextHoldLifecycleLock\n'
+            '    with fcontextHoldLifecycleLock(config.sProjectName, "built"):\n'
+            '        return flistBuildChain(\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testARebuildBuildsBesideTheContainer.py::'
+            'testAStagedBuildWritesNothingOnTheHostUntilTheSwitch'
+        ),
+        source='vaibify/cli/commandBuild.py',
+        old=(
+            '    with fcontextHoldStagingLock(config.sProjectName):\n'
+            '        return flistBuildChain(\n'
+        ),
+        new=(
+            '    with fcontextHoldStagingLock(config.sProjectName):\n'
+            '        fnRecordBuildOnHost(config, sProjectRepo)\n'
+            '        return flistBuildChain(\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testARebuildBuildsBesideTheContainer.py::'
+            'testTheSwitchRefusesWhileARunIsLiveAndNamesIt'
+        ),
+        source='vaibify/gui/routes/rebuildRoutes.py',
+        old='        await _fnRefuseWhileWorkIsLive(app, dictCtx, dictProject)\n',
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testARebuildBuildsBesideTheContainer.py::'
+            'testTheMemoryCheckChoosesTheOrder'
+        ),
+        source='vaibify/cli/commandBuild.py',
+        old=(
+            '            iDaemonBytes - iReserveBytes >= '
+            '_I_DOCKER_MEMORY_MIN_BYTES)\n'
+        ),
+        new='            iDaemonBytes >= _I_DOCKER_MEMORY_MIN_BYTES)\n',
     ),
 ]

@@ -58,7 +58,7 @@ def _fnStubTheBuildAround(monkeypatch, dictSeen):
         "vaibify.cli.configLoader.fsDockerDir", lambda: "/docker")
     monkeypatch.setattr(
         commandBuild, "_ffnImportBuildOrExit",
-        lambda: (lambda config, sStaged, bNoCache=False: None))
+        lambda: (lambda config, sStaged, bNoCache=False, sTagPrefix="": None))
     monkeypatch.setattr(
         commandBuild, "fsStageBuildContext", lambda config, sDir: "/stage")
     for sName in ("fnPrepareBuildContext", "fnDiscardBuildContext",
@@ -75,7 +75,8 @@ def _fnStubTheBuildAround(monkeypatch, dictSeen):
         lambda sReference: "recipe-of-" + sReference)
     monkeypatch.setattr(
         commandBuild, "flistWarnIfRebuildChangedEnvironment",
-        lambda config, tPinned: dictSeen.setdefault("tPinned", tPinned))
+        lambda config, tPinned, sFinalTag="latest": dictSeen.setdefault(
+            "tPinned", tPinned))
     monkeypatch.setattr(
         imageBuilder, "fbTagPinnedEnvironment",
         lambda sName, sPinned: dictSeen.setdefault("tTagged", (sName, sPinned)))

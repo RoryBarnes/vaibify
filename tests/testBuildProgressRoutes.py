@@ -472,7 +472,7 @@ def test_a_preflight_only_request_answers_the_refusals_and_builds_nothing(
         for managerPatch in listPatches:
             managerPatch.stop()
     assert response.status_code == 200, response.text
-    assert response.json() == {"bReady": True}
+    assert response.json()["bReady"] is True
     assert listBuilds == []
     assert fixtureClient.get(
         "/api/containers/proj/build/progress"

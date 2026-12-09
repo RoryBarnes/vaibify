@@ -202,7 +202,7 @@ _DICT_FEATURE_TO_OVERLAY = {
 }
 
 
-def fnBuildImage(config, sDockerDir, bNoCache=False):
+def fnBuildImage(config, sDockerDir, bNoCache=False, sTagPrefix=""):
     """Build base image then apply overlay Dockerfiles in fixed order.
 
     Parameters
@@ -220,15 +220,19 @@ def fnBuildImage(config, sDockerDir, bNoCache=False):
     later proves what it holds by exactly these labels. Every stage
     that installs an agent or an agent's prerequisite also names that
     agent-free stage's image ID, which is how the envelope finds it.
+
+    ``sTagPrefix`` names every tag of the chain: empty for the live tags,
+    ``S_STAGED_TAG_PREFIX`` for a build beside a running container,
+    whose final image is ``<name>:next`` instead of ``<name>:latest``.
     """
     sProjectName = config.sProjectName
     listOverlays = flistDetermineOverlays(config)
     fnBuildBase(
         config, sDockerDir, bNoCache,
         sRecipeFingerprint=_fsComputeChainFingerprint(sDockerDir, []),
-        listOverlays=[],
+        listOverlays=[], sTagPrefix=sTagPrefix,
     )
-    sPreviousTag = "base"
+    sPreviousTag = sTagPrefix + "base"
     sEnvironmentImageId = ""
     for iIndex, sOverlayName in enumerate(listOverlays):
         if not sEnvironmentImageId and not fbOverlayBelongsToEnvironment(
@@ -244,11 +248,23 @@ def fnBuildImage(config, sDockerDir, bNoCache=False):
                 sDockerDir, listStageOverlays,
             ),
             listOverlays=listStageOverlays,
-            sEnvironmentImageId=sEnvironmentImageId,
+            sEnvironmentImageId=sEnvironmentImageId, sTagPrefix=sTagPrefix,
         )
-        sPreviousTag = sOverlayName
-    _fnTagFinalImage(sProjectName, sPreviousTag)
+        sPreviousTag = sTagPrefix + sOverlayName
+    _fnTagFinalImage(sProjectName, sPreviousTag, fsFinalTag(sTagPrefix))
     _fnPruneDanglingImages()
+
+
+# A build beside a running container writes every tag under this
+# prefix, so ``:latest``, ``:base`` and the overlay tags go on
+# describing the image the container runs until the switch.
+S_STAGED_TAG_PREFIX = "next-"
+S_STAGED_FINAL_TAG = "next"
+
+
+def fsFinalTag(sTagPrefix):
+    """Return the chain's final tag: ``latest`` live, ``next`` staged."""
+    return S_STAGED_FINAL_TAG if sTagPrefix else "latest"
 
 
 def fbOverlayBelongsToEnvironment(sOverlayName):
@@ -578,6 +594,7 @@ def _flistSortByCanonicalOrder(listOverlayNames):
 
 def fnBuildBase(
     config, sDockerDir, bNoCache, sRecipeFingerprint="", listOverlays=None,
+    sTagPrefix="",
 ):
     """Build the base Dockerfile with build args from config.
 
@@ -593,7 +610,8 @@ def fnBuildBase(
         Chain fingerprint to stamp as an image label ("" stamps none).
     """
     sBaseImage = _fsResolveBaseImage(config)
-    saCommand = _flistBuildBaseCommand(config, sDockerDir, sBaseImage, bNoCache)
+    saCommand = _flistBuildBaseCommand(
+        config, sDockerDir, sBaseImage, bNoCache, sTagPrefix)
     # Spliced BEFORE the trailing context path: docker build takes the
     # path as its positional argument and it must stay last.
     saCommand[-1:-1] = (
@@ -630,11 +648,13 @@ def _fsResolveBaseImage(config):
     return config.sBaseImage
 
 
-def _flistBuildBaseCommand(config, sDockerDir, sBaseImage, bNoCache):
+def _flistBuildBaseCommand(
+    config, sDockerDir, sBaseImage, bNoCache, sTagPrefix="",
+):
     """Assemble the docker build command list for the base image."""
     sProjectName = config.sProjectName
     sDockerfile = str(Path(sDockerDir) / "Dockerfile")
-    sTag = f"{sProjectName}:base"
+    sTag = f"{sProjectName}:{sTagPrefix}base"
     saCommand = _flistBuildPrefix(sDockerfile) + [
         "-f", sDockerfile, "-t", sTag]
     if bNoCache:
@@ -686,7 +706,7 @@ def _flistBuildArgPairs(config, sBaseImage):
 def fnApplyOverlay(
     sProjectName, sOverlayName, sDockerDir, sFromTag,
     bNoCache=False, sRecipeFingerprint="", listOverlays=None,
-    sEnvironmentImageId="",
+    sEnvironmentImageId="", sTagPrefix="",
 ):
     """Build a single overlay Dockerfile on top of the previous tag.
 
@@ -704,7 +724,7 @@ def fnApplyOverlay(
         If True, pass --no-cache to docker build.
     """
     sDockerfile = _fsResolveOverlayDockerfile(sOverlayName, sDockerDir)
-    sNewTag = f"{sProjectName}:{sOverlayName}"
+    sNewTag = f"{sProjectName}:{sTagPrefix}{sOverlayName}"
     sFromImage = f"{sProjectName}:{sFromTag}"
     saCommand = _flistOverlayCommand(
         sDockerfile, sNewTag, sFromImage, sDockerDir)
@@ -761,12 +781,45 @@ def _flistOverlayCommand(sDockerfile, sNewTag, sFromImage, sDockerDir):
     ]
 
 
-def _fnTagFinalImage(sProjectName, sLastOverlayTag):
-    """Tag the last built image as project:latest."""
+def _fnTagFinalImage(sProjectName, sLastOverlayTag, sFinalTag="latest"):
+    """Tag the last built image as project:latest (or :next when staged)."""
     sSourceTag = f"{sProjectName}:{sLastOverlayTag}"
-    sLatestTag = f"{sProjectName}:latest"
+    sLatestTag = f"{sProjectName}:{sFinalTag}"
     saCommand = ["docker", "tag", sSourceTag, sLatestTag]
     _fnRunDockerBuild(saCommand)
+
+
+def flistStagedTags(sProjectName):
+    """Return the staged tags this daemon holds for a project, final last."""
+    listTags = [
+        sReference.rsplit(":", 1)[1]
+        for sReference in flistProjectImageReferences(sProjectName)
+    ]
+    listStaged = [
+        sTag for sTag in listTags if sTag.startswith(S_STAGED_TAG_PREFIX)
+    ]
+    if S_STAGED_FINAL_TAG in listTags:
+        listStaged.append(S_STAGED_FINAL_TAG)
+    return listStaged
+
+
+def fsLiveTagFor(sStagedTag):
+    """Return the live tag a staged one becomes at the switch."""
+    if sStagedTag == S_STAGED_FINAL_TAG:
+        return "latest"
+    return sStagedTag[len(S_STAGED_TAG_PREFIX):]
+
+
+def fsReadStagedImageCreatedIso(sProjectName):
+    """Return when the project's staged image was built, or ``""`` if none."""
+    processResult = subprocess.run(
+        ["docker", "image", "inspect", "--format", "{{.Created}}",
+         f"{sProjectName}:{S_STAGED_FINAL_TAG}"],
+        capture_output=True, text=True, encoding="utf-8", timeout=30,
+    )
+    if processResult.returncode != 0:
+        return ""
+    return (processResult.stdout or "").strip()
 
 
 def fbImageExists(sImageName):

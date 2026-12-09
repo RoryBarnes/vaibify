@@ -241,6 +241,10 @@ DICT_CONTROL_PLANE_SCOPES = {
         S_SCOPE_BROWSER_HUB,
     ("POST", "/api/containers/{sName}/switch-to-pinned-image"):
         S_SCOPE_BROWSER_HUB,
+    # Making a rebuild's staged image the live one; the page has stopped
+    # the container through the stop route first.
+    ("POST", "/api/containers/{sName}/switch-to-rebuilt-image"):
+        S_SCOPE_BROWSER_HUB,
     ("POST", "/api/containers/{sName}/start"): S_SCOPE_OWNER_ESTABLISHING,
     ("POST", "/api/containers/{sName}/start/cancel"):
         S_SCOPE_CONTAINER_LIFECYCLE,

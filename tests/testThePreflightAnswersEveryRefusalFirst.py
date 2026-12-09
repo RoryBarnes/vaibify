@@ -107,7 +107,9 @@ def testAChainNeedingBuildxPassesWhereBuildxIsInstalled(
     monkeypatch.setattr(imageBuilder, "fbBuildxAvailable", lambda: True)
     responseHttp = fnPostPreflight()
     assert responseHttp.status_code == 200, responseHttp.text
-    assert responseHttp.json() == {"bReady": True}
+    assert responseHttp.json()["bReady"] is True
+    # The fixture's container is not running, so nothing needs stopping.
+    assert responseHttp.json()["dictBuildBeside"]["bBeside"] is True
 
 
 def testTheShippedChainNeedsNoBuildxProbe(monkeypatch):

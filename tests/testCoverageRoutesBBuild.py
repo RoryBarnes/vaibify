@@ -446,7 +446,7 @@ def testANotCheckedPreflightIsLoggedNeverRefused(
             f"/api/containers/{S_PROJECT_NAME}/build?bPreflightOnly=true",
         )
     assert responseHttp.status_code == 200, responseHttp.text
-    assert responseHttp.json() == {"bReady": True}
+    assert responseHttp.json()["bReady"] is True
     assert any(
         "were not checked" in recordLog.getMessage()
         for recordLog in caplog.records
