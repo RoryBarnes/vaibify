@@ -724,6 +724,8 @@ RUN mkdir -p /etc/vaibify \
         PIP_FLAGS="$(cat /tmp/pip-flags.txt 2>/dev/null | tr -d '\n')" \
         && pip install --no-cache-dir ${PIP_FLAGS} -r /tmp/requirements.txt; \
     fi \
+    && python3 -I -c "import importlib.metadata as m; print('\n'.join(sorted({(d.metadata.get('Name') or '').strip().lower().replace('_', '-') for d in m.distributions() if (d.metadata.get('Name') or '').strip()})))" > /etc/vaibify/image-packages.txt \
+    && chmod 0644 /etc/vaibify/image-packages.txt \
     && rm -f /tmp/requirements.txt /tmp/pip-flags.txt
 
 # Create non-root user with UID 1000 (remove default ubuntu user if needed).

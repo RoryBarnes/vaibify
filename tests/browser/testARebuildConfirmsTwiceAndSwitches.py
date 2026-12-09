@@ -271,3 +271,55 @@ def testASuccessDuringALiveRunWaitsAndOffersSwitchNow(
     pageDashboard.wait_for_timeout(1000)
     assert [sKind for sKind, _ in listRequests] == [
         "preflight", "build", "switch"], "the page stopped or switched"
+
+
+# ---------------------------------------------------------------------
+# Packages ticked in the first confirmation are written into vaibify.yml
+# before the build, so the preflight is asked again about the new file.
+# ---------------------------------------------------------------------
+
+
+def testPickedPackagesAreCheckedByASecondPreflight(pageDashboard, serverHub):
+    listRequests = _flistAnswerTheRebuild(pageDashboard, {})
+    listPreflights = []
+
+    def fnPreflight(route):
+        listPreflights.append(route.request.url)
+        listRequests.append(("preflight", route.request.url))
+        if len(listPreflights) == 1:
+            route.fulfill(status=200, content_type="application/json",
+                          body=json.dumps({"bReady": True, "dictBuildBeside": {
+                              "bBeside": True, "sMessage": "", "sRemedy": "",
+                              "sCommand": ""}}))
+            return
+        route.fulfill(status=409, content_type="application/json",
+                      body=json.dumps({"detail": {
+                          "sMessage": "'fresh-pkg' does not exist on the "
+                                      "package index.",
+                          "sRefusal": "unknown-python-package"}}))
+
+    pageDashboard.route(
+        "**/api/containers/**/build?bPreflightOnly=true", fnPreflight)
+    pageDashboard.route(
+        "**/api/containers/*/ad-hoc-packages", lambda route: route.fulfill(
+            status=200, content_type="application/json",
+            body=json.dumps({"sState": "measured", "listTopLevel": ["fresh-pkg"],
+                             "listTransitive": [], "sReason": ""})))
+    pageDashboard.route(
+        "**/api/containers/*/config-patch", lambda route: route.fulfill(
+            status=200, content_type="application/json",
+            body=json.dumps({"bApplied": True, "bChanged": True,
+                             "listAddedPythonPackages": ["fresh-pkg"]})))
+    _fnClickRebuild(pageDashboard, serverHub)
+    pageDashboard.wait_for_selector(".adhoc-packages-box", timeout=10000)
+    pageDashboard.click(".adhoc-select-top")
+    pageDashboard.wait_for_selector("#btnConfirmOk:enabled", timeout=5000)
+    pageDashboard.click("#btnConfirmOk")
+    pageDashboard.wait_for_function(
+        "() => Array.from(document.querySelectorAll('.toast.error')).some("
+        "function (el) { return el.textContent.indexOf('fresh-pkg') !== -1; })",
+        timeout=10000)
+    assert len(listPreflights) == 2
+    assert [sKind for sKind, _ in listRequests] == ["preflight", "preflight"]
+    assert pageDashboard.locator(
+        "#modalConfirm h2:has-text('Rebuild the environment?')").count() == 0

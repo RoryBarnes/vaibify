@@ -1165,7 +1165,7 @@ var VaibifyContainerManager = (function () {
         _fnShowInitializingOverlay();
         var dictReadiness = await _fdictWaitForContainerReady(sTargetId);
         _fnHideInitializingOverlay();
-        _fnSurfaceReadinessOutcome(dictReadiness, sTargetId);
+        _fnSurfaceReadinessOutcome(dictReadiness, sTargetId, sName);
         if (!dictReadiness || !dictReadiness.bReady) {
             var sStatus = dictReadiness ? dictReadiness.sStatus : "";
             if (sStatus !== "failed" && sStatus !== "stalled") {
@@ -3000,14 +3000,31 @@ var VaibifyContainerManager = (function () {
         var dictPreflight = await _fdictRebuildPreflight(sName);
         if (!dictPreflight) return;
         var dictBeside = dictPreflight.dictBuildBeside || {};
-        _fnConfirmRebuildFirst(sName, bNoCache, dictBeside, function () {
-            _fnConfirmRebuildSecond(sName, function () {
-                _fnRunRebuild(sName, bNoCache, dictBeside.bBeside === true);
+        var dictPicker = VaibifyConfigPatch.fdictCreateRebuildPackagePicker(
+            sName);
+        _fnConfirmRebuildFirst(
+            sName, bNoCache, dictBeside, dictPicker, async function () {
+                if (!(await _fbApplyPickedPackages(sName, dictPicker))) return;
+                _fnConfirmRebuildSecond(sName, function () {
+                    _fnRunRebuild(sName, bNoCache, dictBeside.bBeside === true);
+                });
             });
-        });
     }
 
-    function _fnConfirmRebuildFirst(sName, bNoCache, dictBeside, fnNext) {
+    async function _fbApplyPickedPackages(sName, dictPicker) {
+        /* Packages ticked in the first confirmation are written into
+           vaibify.yml before anything is built. The preflight read the
+           file before that write, so it is asked again whenever the
+           picker changed it: a misspelled name is still refused before
+           the build, never an hour into it. */
+        if (!(await dictPicker.fbApplySelectedBeforeRebuild())) return false;
+        if (!dictPicker.flistGetSelected().length) return true;
+        return Boolean(await _fdictRebuildPreflight(sName));
+    }
+
+    function _fnConfirmRebuildFirst(
+        sName, bNoCache, dictBeside, dictPicker, fnNext
+    ) {
         var bBeside = dictBeside.bBeside === true;
         var dictDetails = _fdictAskWhatRecreateDiscards(sName, {
             sDetails: _fsRebuildHelp(bNoCache, dictBeside, bBeside),
@@ -3017,6 +3034,7 @@ var VaibifyContainerManager = (function () {
         });
         dictDetails.sConfirmLabel = bBeside ? "Continue" : "Stop and rebuild";
         dictDetails.fnOnCancel = fnLoadContainers;
+        dictDetails.fnOnMount = dictPicker.fnAttachToModal;
         VaibifyApp.fnShowConfirmModal(
             bNoCache ? "Force Rebuild (Slow)" : "Rebuild Container",
             bBeside ? _S_REBUILD_BESIDE_MESSAGE
@@ -3523,10 +3541,18 @@ var VaibifyContainerManager = (function () {
         };
     }
 
-    function _fnSurfaceReadinessOutcome(dictReadiness, sContainerId) {
+    function _fnSurfaceReadinessOutcome(
+        dictReadiness, sContainerId, sContainerName
+    ) {
         _sReadinessBannersContainerId = sContainerId || "";
+        var sResolvedName = sContainerName
+            || (dictReadiness && dictReadiness.dictNetwork
+                && dictReadiness.dictNetwork.sName)
+            || "";
         _fnRenderBuildWarningsBanner(
-            (dictReadiness && dictReadiness.saWarnings) || []
+            (dictReadiness && dictReadiness.saWarnings) || [],
+            (dictReadiness && dictReadiness.listParsedWarnings) || [],
+            sResolvedName
         );
         _fnRenderConfigurationDriftBanner(
             (dictReadiness && dictReadiness.listConfigurationDrift) || []
@@ -3900,7 +3926,9 @@ var VaibifyContainerManager = (function () {
         elBanner.style.display = "block";
     }
 
-    function _fnRenderBuildWarningsBanner(listWarnings) {
+    function _fnRenderBuildWarningsBanner(
+        listWarnings, listParsedWarnings, sContainerName
+    ) {
         var elBanner = document.getElementById("buildWarningsBanner");
         if (!elBanner) return;
         if (!listWarnings || listWarnings.length === 0) {
@@ -3911,11 +3939,6 @@ var VaibifyContainerManager = (function () {
         var sLabel = listWarnings.length === 1
             ? "1 build warning"
             : listWarnings.length + " build warnings";
-        var sItems = listWarnings.map(function (sLine) {
-            return "<li>"
-                + VaibifyUtilities.fnEscapeHtml(sLine)
-                + "</li>";
-        }).join("");
         elBanner.innerHTML =
             '<div class="build-warnings-banner-header">' +
             '<span>' + VaibifyUtilities.fnEscapeHtml(sLabel)
@@ -3925,8 +3948,12 @@ var VaibifyContainerManager = (function () {
             + 'id="btnDismissBuildWarnings" '
             + 'aria-label="Dismiss build warnings">×</button>' +
             '</div>' +
-            '<ul class="build-warnings-banner-list">'
-            + sItems + '</ul>';
+            '<ul class="build-warnings-banner-list"></ul>';
+        var elList = elBanner.querySelector(".build-warnings-banner-list");
+        VaibifyConfigPatch.fnRenderWarningItems(
+            elList, listWarnings, listParsedWarnings,
+            sContainerName || "", fnRebuildContainer
+        );
         elBanner.style.display = "block";
         var elDismiss = document.getElementById(
             "btnDismissBuildWarnings"
