@@ -51,10 +51,17 @@ DICT_AGENT_HOSTS = {
     # endpoint its subscription login uses.
     "bGemini": ("generativelanguage.googleapis.com", "oauth2.googleapis.com",
                 "accounts.google.com", "cloudcode-pa.googleapis.com"),
-    # Antigravity: Google sign-in plus the same Gemini endpoints.
+    # Antigravity: Google sign-in, the same Gemini endpoints, and three
+    # hosts it was refused without (measured behind this proxy): the
+    # Cloud Code endpoint its model calls go to, the userinfo check its
+    # every prompt makes first, and the updater `agy update` reads.
     "bAntigravity": ("antigravity.google", "accounts.google.com",
                      "oauth2.googleapis.com", "cloudcode-pa.googleapis.com",
-                     "generativelanguage.googleapis.com"),
+                     "generativelanguage.googleapis.com",
+                     "daily-cloudcode-pa.googleapis.com",
+                     "www.googleapis.com",
+                     "antigravity-cli-auto-updater-974169037036"
+                     ".us-central1.run.app"),
     # Ruling D9: login hosts only for the four below; the providers they
     # are configured for appear in the refused list.
     "bOpenCode": ("opencode.ai",),

@@ -31,10 +31,12 @@ Identity classes (Stage 0 matrix, plan section 13):
 
 - ``tracked``: a launch id plus the switch hook, so the id follows a
   switch inside the CLI (Claude, where its help offers ``--settings``);
-- ``launched``: a launch id with no switch signal (Gemini, a Codex
-  resume, a Claude too old for the hook) -- resumed only past a caveat;
-- ``inferred``: no id at all (a Codex launch, ``claude --continue``
-  without the hook) -- never resumed automatically.
+- ``launched``: a launch id with no switch signal (Gemini, a Codex or
+  Antigravity resume, a Claude too old for the hook) -- resumed only
+  past a caveat;
+- ``inferred``: no id at all (a Codex or Antigravity launch,
+  ``claude --continue`` without the hook) -- never resumed
+  automatically.
 """
 
 __all__ = [
@@ -62,7 +64,7 @@ from . import projectRoots
 S_CLASS_TRACKED = "tracked"
 S_CLASS_LAUNCHED = "launched"
 S_CLASS_INFERRED = "inferred"
-SET_AGENT_PROVIDERS = frozenset({"claude", "codex", "gemini"})
+SET_AGENT_PROVIDERS = frozenset({"claude", "codex", "gemini", "antigravity"})
 I_MAXIMUM_TERMINAL_IDS = 64
 I_MAXIMUM_ARGUMENTS = 64
 I_MAXIMUM_ARGUMENT_LENGTH = 4096

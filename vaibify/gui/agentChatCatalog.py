@@ -16,9 +16,16 @@ back, never a transcript:
   transcript last recorded (Claude's ``permissionMode``; Codex's
   approval policy and sandbox);
 - it reads the permission DEFAULTS the providers' config files set:
-  Claude's ``permissions.defaultMode`` and Codex's top-level
-  ``approval_policy`` and ``sandbox_mode``. Gemini's settings cannot
-  enable yolo, so nothing is read for it.
+  Claude's ``permissions.defaultMode``, Codex's top-level
+  ``approval_policy`` and ``sandbox_mode``, and Antigravity's
+  ``toolPermission``. Gemini's settings cannot enable yolo, so nothing
+  is read for it;
+- Antigravity keeps each conversation as a SQLite file, which Prompt
+  Record's text-based rules do not read, so its chats come from the
+  CLI's own summary database, opened read-only with ``trusted_schema``
+  off: the conversation id, the preview the CLI shows, and the first
+  workspace it was launched in. A conversation whose file is gone is
+  not listed.
 
 The program is constant text. Its only inputs are arguments the hub
 validated: the project repository (a normalized absolute path) and
@@ -51,6 +58,7 @@ I_MAXIMUM_REQUESTED_CHATS = 64
 
 _S_CATALOG_PROGRAM = S_TRANSCRIPT_LAUNCH_RULES_PROGRAM + r'''
 import re
+import urllib.parse
 sRepo = os.path.normpath(sys.argv[1])
 setRequested = set(sys.argv[2:])
 reUuid = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')
@@ -131,7 +139,8 @@ def fsReadTailMode(sProvider, sPath, iSize):
             return str(dictPayload.get('approval_policy') or '') + ':' + str(sSandbox or '')
     return ''
 def fdictReadConfig():
-    dictConfig = {'sClaudeDefaultMode': '', 'sCodexApprovalPolicy': '', 'sCodexSandboxMode': ''}
+    dictConfig = {'sClaudeDefaultMode': '', 'sCodexApprovalPolicy': '', 'sCodexSandboxMode': '',
+                  'sAntigravityToolPermission': ''}
     try:
         with open(os.path.expanduser('~/.claude/settings.json')) as fileSettings:
             dictPermissions = json.load(fileSettings).get('permissions') or {}
@@ -149,7 +158,63 @@ def fdictReadConfig():
                     dictConfig[sKey] = matchKey.group(2)
     except OSError:
         pass
+    try:
+        with open(os.path.join(S_ANTIGRAVITY_ROOT, 'settings.json')) as fileSettings:
+            dictConfig['sAntigravityToolPermission'] = str(
+                json.load(fileSettings).get('toolPermission') or '')
+    except (OSError, ValueError, AttributeError):
+        pass
     return dictConfig
+S_ANTIGRAVITY_ROOT = os.path.expanduser('~/.gemini/antigravity-cli')
+def fsFirstWorkspacePath(sWorkspaceUris):
+    try:
+        listUris = json.loads(sWorkspaceUris or '[]')
+    except ValueError:
+        return ''
+    for sUri in listUris if isinstance(listUris, list) else []:
+        if isinstance(sUri, str) and sUri.startswith('file://'):
+            return urllib.parse.unquote(urllib.parse.urlsplit(sUri).path)
+    return ''
+def flistReadAntigravitySummaries():
+    sDatabase = os.path.join(S_ANTIGRAVITY_ROOT, 'conversation_summaries.db')
+    if not os.path.isfile(sDatabase):
+        return []
+    try:
+        import sqlite3
+        connectionSummaries = sqlite3.connect(
+            'file:' + urllib.parse.quote(sDatabase) + '?mode=ro', uri=True, timeout=2)
+        try:
+            connectionSummaries.execute('PRAGMA trusted_schema=OFF')
+            return connectionSummaries.execute(
+                'SELECT conversation_id, preview, workspace_uris FROM conversation_summaries').fetchall()
+        finally:
+            connectionSummaries.close()
+    except Exception:
+        return []
+def flistAntigravityChats():
+    listFound = []
+    for sConversationId, sPreview, sWorkspaceUris in flistReadAntigravitySummaries():
+        sSessionId = str(sConversationId or '').lower()
+        if not reUuid.fullmatch(sSessionId):
+            continue
+        try:
+            statFile = os.stat(os.path.join(S_ANTIGRAVITY_ROOT, 'conversations', sSessionId + '.db'))
+        except OSError:
+            continue
+        sLaunchDirectory = fsFirstWorkspacePath(sWorkspaceUris)
+        bInRepo = fbInRepo(sLaunchDirectory)
+        bRequested = ('antigravity:' + sSessionId) in setRequested
+        if not (bInRepo or bRequested):
+            continue
+        listFound.append({
+            'sProvider': 'antigravity', 'sSessionId': sSessionId,
+            'sLaunchDirectory': os.path.normpath(sLaunchDirectory) if sLaunchDirectory else '',
+            'bInProject': bInRepo, 'bRequested': bRequested,
+            'iModifiedEpoch': int(statFile.st_mtime),
+            'sFirstPrompt': ' '.join(str(sPreview or '').split())[:I_PROMPT],
+            'sRecordedMode': '',
+        })
+    return listFound
 listChats = []
 for dictSource in listSources:
     sRoot = os.path.expanduser(dictSource['sRoot'])
@@ -174,6 +239,7 @@ for dictSource in listSources:
             })
         except OSError:
             continue
+listChats.extend(flistAntigravityChats())
 listChats.sort(key=lambda d: d['iModifiedEpoch'], reverse=True)
 sys.stdout.write(json.dumps({'listChats': listChats[:''' + str(I_MAXIMUM_CATALOG_ENTRIES) + r'''],
                              'dictConfig': fdictReadConfig()}))
@@ -248,5 +314,6 @@ def fdictListAgentChats(connection, sResourceId, sProjectRepoPath,
         if dictChat is not None]
     dictConfig = {sKey: str((dictAnswer.get("dictConfig") or {}).get(sKey) or "")[:64]
                   for sKey in ("sClaudeDefaultMode", "sCodexApprovalPolicy",
-                               "sCodexSandboxMode")}
+                               "sCodexSandboxMode",
+                               "sAntigravityToolPermission")}
     return {"listChats": listChats, "dictConfig": dictConfig}

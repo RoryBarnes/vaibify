@@ -14,6 +14,8 @@ from ..config import secretManager
 
 __all__ = [
     "AntigravityRunnerConnection",
+    "LIST_ANTIGRAVITY_FULL_SANDBOX_TOOLS",
+    "LIST_ANTIGRAVITY_READ_ONLY_TOOLS",
     "S_PROVIDER_GEMINI",
     "S_ANTIGRAVITY_HOME_ENV",
     "S_RUNNER_ANTIGRAVITY_HOME",
@@ -46,6 +48,14 @@ S_RUNNER_ANTIGRAVITY_SCHEMA_PATH = (
 S_ANTIGRAVITY_HOME_ENV = "HOME"
 S_ANTIGRAVITY_AGENT_NAME = "vaibify-council"
 LIST_ANTIGRAVITY_CLI_PROGRAM = ["agy"]
+# The tools each council kind's custom agent declares. The read-only
+# list is the guard that keeps a read-only member from running or
+# editing anything; both carry ``finish``, which returns the
+# structured result.
+LIST_ANTIGRAVITY_READ_ONLY_TOOLS = ["read_file", "search_web", "finish"]
+LIST_ANTIGRAVITY_FULL_SANDBOX_TOOLS = [
+    "read_file", "edit_file", "write_file", "run_command", "manage_task",
+    "search_web", "finish"]
 
 
 def fsComposeAntigravityCredentialContainerPath(sWorkspaceRoot):
@@ -174,8 +184,15 @@ def flistComposeAntigravityArgv(sModelId, saCliProgram=None,
                                 bStructured=True, bReadOnlyCouncil=False):
     """Compose the fixed noninteractive Antigravity command surface.
 
-    ``--sandbox`` restricts the terminal rather than removing it, so a
-    read-only council also runs in plan mode: the project is not run.
+    No ``--sandbox``: agy's terminal sandbox needs unprivileged user
+    namespaces, which the runner's seccomp profile refuses, so every
+    command failed under it. The runner is the boundary, as for Codex.
+    A full-sandbox turn runs in ``accept-edits`` mode, because agy's
+    ``auto`` mode always uses that sandbox. A read-only turn names plan
+    mode, but agy reports that plan mode has no effect beside
+    ``--disable-slash-commands``, and a plan-mode turn ran a command
+    its agent declared, so what keeps a read-only turn from running or
+    editing is its agent's tools (:data:`LIST_ANTIGRAVITY_READ_ONLY_TOOLS`).
     """
     saProgram = list(saCliProgram) if saCliProgram else list(
         LIST_ANTIGRAVITY_CLI_PROGRAM)
@@ -184,10 +201,9 @@ def flistComposeAntigravityArgv(sModelId, saCliProgram=None,
         "--output-format", "stream-json",
         "--model", sModelId,
         "--agent", S_ANTIGRAVITY_AGENT_NAME,
-        "--sandbox", "--disable-slash-commands",
+        "--mode", "plan" if bReadOnlyCouncil else "accept-edits",
+        "--disable-slash-commands",
     ]
-    if bReadOnlyCouncil:
-        saArgv.extend(["--mode", "plan"])
     if bStructured:
         saArgv.extend(["--json-schema", S_RUNNER_ANTIGRAVITY_SCHEMA_PATH])
     return saArgv
@@ -299,25 +315,38 @@ def flistNormalizeAntigravityEvents(listNativeEvents):
     return listEvents
 
 
-def _fsComposeAgentDocument(sInstructionChannel):
-    """Compose the custom agent carrying the server-owned charter."""
+def _fsComposeAgentDocument(sInstructionChannel, bReadOnlyCouncil):
+    """Compose the custom agent carrying the server-owned charter.
+
+    A custom agent that lists no tools gets agy's small read-only
+    default, which has no ``finish`` (so ``--json-schema`` is never
+    enforced) and no ``run_command``, so the tools are always named.
+    """
+    listTools = (LIST_ANTIGRAVITY_READ_ONLY_TOOLS if bReadOnlyCouncil
+                 else LIST_ANTIGRAVITY_FULL_SANDBOX_TOOLS)
     return (
         "---\nname: vaibify-council\n"
-        "description: Vaibify Agent Council participant\n---\n\n"
+        "description: Vaibify Agent Council participant\n"
+        "tools: [" + ", ".join(listTools) + "]\n---\n\n"
         + sInstructionChannel + "\n")
 
 
 def fbaBuildAntigravityConfigTarball(sCredentialPath,
                                      sInstructionChannel,
-                                     dictOutputSchema=None):
+                                     dictOutputSchema=None,
+                                     bReadOnlyCouncil=True):
+    """Build the runner's login, settings, custom agent and schema.
+
+    A caller that does not say which council kind it serves gets the
+    read-only agent, the fail-closed direction.
+    """
     with open(sCredentialPath, "rb") as fileCredential:
         baCredential = fileCredential.read()
     dictSettings = {
         "permissions": {
             "allow": ["read_file(/council)", "write_file(/council)",
                       "command(*)"],
-            "deny": ["read_url(*)", "execute_url(*)", "mcp(*)",
-                     "unsandboxed(*)"],
+            "deny": ["read_url(*)", "execute_url(*)", "mcp(*)"],
             "ask": [],
         }
     }
@@ -328,10 +357,15 @@ def fbaBuildAntigravityConfigTarball(sCredentialPath,
             json.dumps(dictSettings).encode("utf-8"),
         "vaibifyCouncilAntigravity/.gemini/config/agents/"
         "vaibify-council/agent.md": _fsComposeAgentDocument(
-            sInstructionChannel).encode("utf-8"),
+            sInstructionChannel, bReadOnlyCouncil).encode("utf-8"),
         "vaibifyCouncilAntigravity/turn-schema.json": json.dumps(
             dictOutputSchema or {"type": "object"}).encode("utf-8"),
     })
+
+
+def _fbIsReadOnlyTurn(dictTurnRequest):
+    """A turn is full-sandbox only when its request says so."""
+    return dictTurnRequest.get("bReadOnlyCouncil") is not False
 
 
 class AntigravityRunnerConnection(
@@ -356,14 +390,15 @@ class AntigravityRunnerConnection(
         try:
             return fbaBuildAntigravityConfigTarball(
                 sStagedPath, dictTurnRequest["sInstructionChannel"],
-                dictTurnRequest["dictOutputSchema"])
+                dictTurnRequest["dictOutputSchema"],
+                bReadOnlyCouncil=_fbIsReadOnlyTurn(dictTurnRequest))
         finally:
             secretManager.fnCleanupSecretFiles([sStagedPath])
 
     async def fnStartTurn(self, dictTurnRequest):
         saArgv = flistComposeAntigravityArgv(
             self.sRequestedModel, self.saCliProgram,
-            bReadOnlyCouncil=dictTurnRequest.get("bReadOnlyCouncil", False))
+            bReadOnlyCouncil=_fbIsReadOnlyTurn(dictTurnRequest))
         fEffectiveWallClock = agentCouncilProviders.ffClampTurnBudgetToLoginLife(
             self.fWallClockSeconds,
             self._iLoginExpiresAtEpochMilliseconds)

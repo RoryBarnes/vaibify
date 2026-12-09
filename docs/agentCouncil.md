@@ -71,6 +71,11 @@ is authenticated with the narrowest workable credential from the
 subscription already logged in for the project, and its work is billed
 to that subscription. There is no API-key fallback.
 
+The runner, not the agent, is the boundary. The Antigravity CLI's own
+terminal sandbox needs user namespaces that a runner does not grant, so
+an Antigravity participant runs without it; in a read-only council it
+is given no tool that edits a file or runs a command.
+
 ## Convening a council
 
 Enable each provider's tool in the project's `vaibify.yml` (`claude`
@@ -153,7 +158,7 @@ checks its framing.
 |---|---|---|
 | **Peer anonymity in review** | on | Proposals are reviewed unattributed; identities stay in the record. |
 | **Effort per participant** | `standard` | Recorded with the council; the provider adapters do not read it. |
-| **Execution permission** | Full sandbox | *Full sandbox*: members may edit and run their own copies. *Read-only council* runs nothing, for a cheaper, design-only deliberation or a project that should not be executed even in a sandbox: Claude participants plan with no shell, Codex participants have their command tools removed, Antigravity participants plan, and vaibify re-runs no claimed command, so no claim can be `confirmed`. Every participant may search the web through its provider in either kind. |
+| **Execution permission** | Full sandbox | *Full sandbox*: members may edit and run their own copies. *Read-only council* runs nothing, for a cheaper, design-only deliberation or a project that should not be executed even in a sandbox: Claude participants plan with no shell, Codex participants have their command tools removed, Antigravity participants are given only reading and search tools, and vaibify re-runs no claimed command, so no claim can be `confirmed`. Every participant may search the web through its provider in either kind. |
 | **Minimum rounds** | 1 | Force at least this many cross-review rounds even if the first veto would accept. |
 | **Maximum rounds** | 3 | Stop the deliberation after this many rounds; it cannot be below the minimum. |
 | **Output budget per turn (MB)** | 10 | A turn that produces more is stopped. |

@@ -208,7 +208,7 @@ def fbaBuildProviderConfigTarball(sProvider, sCredentialPath,
     return (
         agentCouncilAntigravityProvider.
         fbaBuildAntigravityConfigTarball(
-            sCredentialPath, sInstructionChannel))
+            sCredentialPath, sInstructionChannel, bReadOnlyCouncil=True))
 
 
 def flistComposeProviderChatArgv(sProvider, sModelId,
