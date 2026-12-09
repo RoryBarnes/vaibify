@@ -41596,4 +41596,91 @@ LIST_FALSIFICATIONS = [
             '            # Under the container-mutation lock still, so two concurrent\n'
         ),
     ),
+    # --- 2026-12-08: build-only vaibify.yml patch & startup-log guards ---
+    Falsification(
+        nodeid=(
+            'tests/testBuildConfigPatch.py::'
+            'testAgentLaneCannotPatchBuildConfig'
+        ),
+        # the build-config patch route admits in-container agent tokens
+        source='vaibify/gui/routes/configPatchRoutes.py',
+        old=(
+            '    async def fdictPatchBuildConfig(\n'
+            '        sName: str,\n'
+            '        request: BuildConfigPatchRequest,\n'
+            '        requestHttp: Request,\n'
+            '    ):\n'
+            '        fnRejectAgentTokenLane(requestHttp)\n'
+        ),
+        new=(
+            '    async def fdictPatchBuildConfig(\n'
+            '        sName: str,\n'
+            '        request: BuildConfigPatchRequest,\n'
+            '        requestHttp: Request,\n'
+            '    ):\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testBuildConfigPatch.py::'
+            'testConfigPatchRejectsNonBuildFields'
+        ),
+        # unknown non-build fields such as networkMode are silently ignored
+        source='vaibify/gui/routes/configPatchRoutes.py',
+        old='        _fnRejectUnknownPatchKeys(await requestHttp.json())\n',
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testBuildConfigPatch.py::'
+            'testDryRunNeverModifiesVaibifyYaml'
+        ),
+        # dry-run preview writes vaibify.yml anyway
+        source='vaibify/gui/buildConfigPatch.py',
+        old='    if dictPlan["bChanged"] and not bDryRun:\n',
+        new='    if dictPlan["bChanged"]:\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testBuildConfigPatch.py::'
+            'testConfigPatchRespectsLifecycleLock'
+        ),
+        # applying a patch skips the per-name lifecycle lock
+        source='vaibify/gui/routes/configPatchRoutes.py',
+        old=(
+            '    with containerLock.fcontextHoldLifecycleLock(sName, "config-patch"):\n'
+            '        return buildConfigPatch.fdictApplyBuildConfigPatch(\n'
+        ),
+        new=(
+            '    if True:\n'
+            '        return buildConfigPatch.fdictApplyBuildConfigPatch(\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testBuildConfigPatch.py::'
+            'testAgentLaneCannotReadStartupLogs'
+        ),
+        # container startup logs are exposed to in-container agent tokens
+        source='vaibify/gui/routes/configPatchRoutes.py',
+        old=(
+            '    async def fdictGetStartupLogs(\n'
+            '        sName: str,\n'
+            '        requestHttp: Request,\n'
+            '        sSubject: str = "",\n'
+            '        iTailLines: int = 400,\n'
+            '    ):\n'
+            '        from vaibify.docker import containerManager\n'
+            '        fnRejectAgentTokenLane(requestHttp)\n'
+        ),
+        new=(
+            '    async def fdictGetStartupLogs(\n'
+            '        sName: str,\n'
+            '        requestHttp: Request,\n'
+            '        sSubject: str = "",\n'
+            '        iTailLines: int = 400,\n'
+            '    ):\n'
+            '        from vaibify.docker import containerManager\n'
+        ),
+    ),
 ]

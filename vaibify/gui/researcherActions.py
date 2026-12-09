@@ -220,6 +220,14 @@ LIST_RESEARCHER_ACTIONS = [
         "(host or host:port); takes effect when the container is created "
         "again. Args: {sHost}."),
     _fdictHubEntry(
+        "patch-build-config", "container", "POST",
+        "/api/containers/{sName}/config-patch",
+        "Preview or apply a build-only edit to the project's host "
+        "vaibify.yml (pythonPackages, systemPackages, or an existing "
+        "repository's installMethod/branch). Args: any of "
+        "{listAddPythonPackages, listAddSystemPackages, "
+        "listRepositoryUpdates, bDryRun}."),
+    _fdictHubEntry(
         "cancel-container-start", "container", "POST",
         "/api/containers/{sName}/start/cancel",
         "Cancel a container start in progress. Args: sReservationId.",

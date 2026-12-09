@@ -1390,31 +1390,18 @@ def _flistAllowHost(sConfigPath, sHost):
 def _fnAppendYamlListItem(sConfigPath, sKey, sItem):
     """Append one item to a top-level YAML list, preserving the rest of the file.
 
-    Line-based like the scalar updater: an empty inline list
-    (``key: []``) becomes a block list, an existing block list gains a
-    line after its last item, and an absent key is appended.
+    Delegates to :func:`buildConfigPatch.flistAppendYamlListItems` so both
+    indented and unindented block lists keep their existing formatting.
     """
+    from .buildConfigPatch import flistAppendYamlListItems
     with open(sConfigPath, "r", encoding="utf-8") as fileHandle:
         listLines = fileHandle.readlines()
-    sRendered = f"- {sItem}\n"
-    for iIndex, sLine in enumerate(listLines):
-        if not sLine.startswith(f"{sKey}:"):
-            continue
-        if sLine.split(":", 1)[1].strip() in ("[]", ""):
-            iEnd = iIndex + 1
-            while iEnd < len(listLines) and listLines[iEnd].startswith("- "):
-                iEnd += 1
-            listLines[iIndex] = f"{sKey}:\n"
-            listLines.insert(iEnd, sRendered)
-            break
-        raise HTTPException(
-            409, f"{sKey} in vaibify.yml is not a list vaibify can extend; edit it by hand")
-    else:
-        if listLines and not listLines[-1].endswith("\n"):
-            listLines[-1] += "\n"
-        listLines.extend([f"{sKey}:\n", sRendered])
+    try:
+        listUpdated = flistAppendYamlListItems(listLines, sKey, [sItem])
+    except ValueError as errorFormat:
+        raise HTTPException(409, str(errorFormat)) from errorFormat
     with open(sConfigPath, "w", encoding="utf-8") as fileHandle:
-        fileHandle.writelines(listLines)
+        fileHandle.writelines(listUpdated)
 
 
 def _fnUpdateYamlBoolField(sConfigPath, sKey, bValue):

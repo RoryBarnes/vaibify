@@ -264,6 +264,10 @@ DICT_CONTROL_PLANE_SCOPES = {
     # settings route's terms.
     ("POST", "/api/containers/{sName}/network/allow-host"):
         S_SCOPE_CONTAINER_LIFECYCLE,
+    # Build-only vaibify.yml patch rewrites pythonPackages, systemPackages,
+    # or an existing repository's installMethod/branch on the host.
+    ("POST", "/api/containers/{sName}/config-patch"):
+        S_SCOPE_CONTAINER_LIFECYCLE,
     ("POST", "/api/host-directories/create"): S_SCOPE_BROWSER_HUB,
     ("PUT", "/api/preferences/host-warning-acknowledged"):
         S_SCOPE_BROWSER_HUB,

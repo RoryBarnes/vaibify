@@ -284,6 +284,11 @@ DICT_PRIMITIVE_ACCESS = {
     # The recreate confirmation's /tmp measurement: a declared typed
     # read of ``du -sxk`` with the path fixed in the adapter.
     "fiReadTmpBytes": S_ACCESS_TYPED_READ,
+    # Pre-rebuild ad-hoc package snapshot (fixed baseline path), bounded
+    # repository AST import scan, and daemon-API container log tail read.
+    "fdictReadAdHocPackageSnapshot": S_ACCESS_TYPED_READ,
+    "fdictReadRepositoryImports": S_ACCESS_TYPED_READ,
+    "fsReadContainerLogsTail": S_ACCESS_TYPED_READ,
     "fdictReadContainerState": S_ACCESS_TYPED_READ,
     "fdictWeighRepository": S_ACCESS_TYPED_READ,
     # A DAEMON-info query, not a container call: it runs no program
