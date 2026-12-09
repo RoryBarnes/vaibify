@@ -721,7 +721,8 @@ def _fdictDiagnoseRateLimit(sLower, listDecisive, sStderrTail, dictRuntime):
         "`docker login` (a free account has a higher allowance), or set "
         "baseImage in vaibify.yml to a mirror."
     ), "sCommand": "docker login", "bOfferDiagnosis": False,
-        "sBranch": S_BRANCH_REGISTRY_RATE_LIMIT, "sHost": "docker.io"}
+        "sBranch": S_BRANCH_REGISTRY_RATE_LIMIT,
+        "sHost": "registry-1.docker.io"}
 
 
 def _fdictDiagnoseToolchain(sLower, listDecisive, sStderrTail, dictRuntime):
@@ -1032,6 +1033,9 @@ def fdictDescribeBuildOutcome(
         "sDetails": _fsOutcomeDetails(error, dictExplanation),
         "bOfferDiagnosis": dictExplanation["bOfferDiagnosis"],
         "sAttemptedIso": sAttemptedIso or "", "sFinishedIso": sFinishedIso or "",
+        # The server that failed, for the card's "Check whether it's
+        # back", and the project it is asked for.
+        "sHost": dictDiagnosis.get("sHost", ""), "sProjectName": sProjectName,
     }
 
 

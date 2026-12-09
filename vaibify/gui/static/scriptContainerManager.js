@@ -2330,6 +2330,7 @@ var VaibifyContainerManager = (function () {
         document.getElementById("buildFailureTail").textContent = sTail;
         document.getElementById("buildFailureDetails").open = false;
         _fnWireBuildFailureButtons(elModal, dictCard.sKind, fnRetry);
+        _fnWireCheckSourcesButton(dictCard.sKind, dictOutcome || {});
         elModal.style.display = "flex";
     }
 
@@ -2363,6 +2364,49 @@ var VaibifyContainerManager = (function () {
         if (!elText) return;
         elText.textContent = sText || "";
         elText.style.display = sText ? "" : "none";
+    }
+
+    function _fnWireCheckSourcesButton(sKind, dictOutcome) {
+        /* A server that failed on another machine is only worth asking
+           again on the researcher's click: never on a timer, never
+           with a credential (approval A2). The card shows the server's
+           own summary of the host the build failed on. */
+        var elButton = document.getElementById(
+            "buttonBuildFailureCheckSources");
+        _fnSetBuildFailureText("buildFailureSourcesCheck", "");
+        var bOffered = sKind === "try-again-later" &&
+            Boolean(dictOutcome.sProjectName);
+        elButton.style.display = bOffered ? "" : "none";
+        elButton.onclick = async function () {
+            elButton.disabled = true;
+            _fnSetBuildFailureText(
+                "buildFailureSourcesCheck", "Checking\u2026");
+            try {
+                var dictSources = await VaibifyApi.fdictGet(_fsContainerUrl(
+                    dictOutcome.sProjectName, "/build-sources"));
+                _fnSetBuildFailureText("buildFailureSourcesCheck",
+                    _fsDescribeCheckedSources(
+                        dictSources.listSources || [], dictOutcome.sHost));
+            } catch (error) {
+                _fnSetBuildFailureText("buildFailureSourcesCheck",
+                    "The check could not be made: " +
+                    VaibifyUtilities.fsSanitizeErrorForUser(error.message));
+            } finally {
+                elButton.disabled = false;
+            }
+        };
+    }
+
+    function _fsDescribeCheckedSources(listSources, sHost) {
+        var listShown = listSources.filter(function (dictSource) {
+            return dictSource.sHost === sHost;
+        });
+        if (!listShown.length) listShown = listSources;
+        return listShown.map(function (dictSource) {
+            return "Checked " + dictSource.sHost + " at " +
+                _fsLocalTime(dictSource.sCheckedIso) + ": " +
+                dictSource.sSummary + ".";
+        }).join(" ");
     }
 
     function _fnWireBuildFailureButtons(elModal, sKind, fnRetry) {

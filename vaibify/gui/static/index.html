@@ -355,6 +355,8 @@
         <p id="buildFailureSafety" class="build-failure-line"></p>
         <p id="buildFailureTime" class="build-failure-line build-failure-time"></p>
         <p id="buildFailureNextAction" class="build-failure-line"></p>
+        <p id="buildFailureSourcesCheck" class="build-failure-line"
+           style="display: none;"></p>
         <details id="buildFailureDetails" class="build-failure-details">
             <summary>More details</summary>
             <p id="buildFailureMessage" style="font-size: 13px;
@@ -373,6 +375,8 @@
                     gap: 8px; justify-content: flex-end;">
             <button id="buttonBuildFailureDiagnose"
                     class="btn">Run a diagnosis</button>
+            <button id="buttonBuildFailureCheckSources" class="btn"
+                    style="display: none;">Check whether it's back</button>
             <button id="buttonBuildFailureRetry"
                     class="btn btn-primary" style="display: none;">Try again</button>
             <button id="buttonBuildFailureClose"

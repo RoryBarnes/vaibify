@@ -8247,7 +8247,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 1281 -> 1284 (2026-12-03): the environment-name restore route's container-lifecycle scope, with why.
     # 1284 -> 1288 (2026-12-08): the build-config patch route's container-lifecycle scope (merged with main, re-measured).
     # 1288 -> 1296 (2026-12-09): switch-to-rebuilt-image's and rebuild-consequences' browser-hub scopes (rebuild-and-tools-tier plan, A1); merged with main, re-measured.
-    "routeScope.py": 1296,
+    # 1296 -> 1299 (2026-12-09): build-sources' browser-hub scope (rebuild-and-tools-tier plan, A1, A2).
+    "routeScope.py": 1299,
 }
 
 

@@ -323,3 +323,41 @@ def testPickedPackagesAreCheckedByASecondPreflight(pageDashboard, serverHub):
     assert [sKind for sKind, _ in listRequests] == ["preflight", "preflight"]
     assert pageDashboard.locator(
         "#modalConfirm h2:has-text('Rebuild the environment?')").count() == 0
+
+
+def testCheckWhetherItsBackAsksTheHubAboutTheFailedHost(
+    pageDashboard, serverHub,
+):
+    """The card asks only on the click, and shows the hub's summary."""
+    dictDetail = _fdictServersFailureDetail()
+    listChecks = []
+
+    def fnSources(route):
+        listChecks.append(route.request.url)
+        route.fulfill(status=200, content_type="application/json",
+                      body=json.dumps({"listSources": [
+                          {"sHost": "pypi.org", "sState": "answering",
+                           "sSummary": "answering normally",
+                           "sCheckedIso": S_ATTEMPTED},
+                          {"sHost": "snapshot.ubuntu.com", "sState": "errors",
+                           "sSummary": "still answering 503",
+                           "sCheckedIso": S_ATTEMPTED}]}))
+
+    _fnWaitForPicker(pageDashboard, serverHub)
+    pageDashboard.route("**/api/containers/*/build-sources", fnSources)
+    pageDashboard.route("**/api/containers/*/build", lambda route: route.fulfill(
+        status=500, content_type="application/json",
+        body=json.dumps({"detail": dictDetail})))
+    pageDashboard.evaluate(
+        "(sName) => VaibifyContainerManager.fnBuildContainer(sName, false)",
+        S_CONTAINER_NAME)
+    pageDashboard.wait_for_selector("#modalBuildFailure", state="visible")
+    assert listChecks == [], "the hub was asked before the click"
+    pageDashboard.click("#buttonBuildFailureCheckSources")
+    pageDashboard.wait_for_function(
+        "() => document.getElementById('buildFailureSourcesCheck')"
+        ".textContent.indexOf('still answering 503') !== -1", timeout=5000)
+    sLine = pageDashboard.text_content("#buildFailureSourcesCheck")
+    assert sLine.startswith("Checked snapshot.ubuntu.com at ")
+    assert "pypi.org" not in sLine
+    assert len(listChecks) == 1

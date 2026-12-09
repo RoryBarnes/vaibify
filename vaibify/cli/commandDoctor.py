@@ -59,6 +59,8 @@ def _flistBuildOnlyChecks(config):
     from .commandBuild import (
         _flistPreflightArch, _flistPreflightDisk, _flistPreflightMemory,
     )
+    from . import doctorBuildChecks
+    from .daemonDiskPreflight import fpreflightDaemonFreeDisk
     from .doctorHostChecks import (
         flistCheckDepositScratchSpace, flistCheckResourceAllocation,
     )
@@ -68,6 +70,13 @@ def _flistBuildOnlyChecks(config):
     listResults.extend(_flistPreflightMemory())
     listResults.extend(flistCheckResourceAllocation(config))
     listResults.extend(flistCheckDepositScratchSpace(config))
+    listResults.extend(
+        preflightResult for preflightResult in [fpreflightDaemonFreeDisk()]
+        if preflightResult is not None)
+    listResults.extend(doctorBuildChecks.flistCheckBuildConfiguration(config))
+    listResults.extend(doctorBuildChecks.flistCheckBuildxForTheChain(config))
+    listResults.extend(
+        doctorBuildChecks.flistCheckBuildBesideTheContainer(config))
     return listResults
 
 
@@ -505,6 +514,9 @@ def flistRunDoctorChecks(
     bEveryScope = not (bBuildScope or bStartScope or bContainerScope)
     if bBuildScope or bEveryScope:
         listResults.extend(_flistBuildOnlyChecks(config))
+    if bOnline and (bBuildScope or bEveryScope):
+        from .doctorBuildChecks import flistCheckBuildSources
+        listResults.extend(flistCheckBuildSources(config))
     if bStartScope or bEveryScope:
         listResults.extend(_flistStartOnlyChecks(config))
     if bContainerScope or bEveryScope:
@@ -644,8 +656,9 @@ def _fnExplainOneCheck(listResults, sCheckName):
 )
 @click.option(
     "--online", "bOnline", is_flag=True, default=False,
-    help="Permit connection attempts to the host this project already "
-         "depends on. Without it, doctor resolves names but opens no "
+    help="Permit connection attempts to the hosts this project already "
+         "depends on, including whether the servers a build downloads from "
+         "are answering. Without it, doctor resolves names but opens no "
          "connections.",
 )
 @click.option(

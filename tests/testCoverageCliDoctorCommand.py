@@ -178,10 +178,22 @@ def testBuildScopeRunsTheBuildProbesThenTheDaemonSizedChecks(monkeypatch):
         doctorHostChecks, "flistCheckDepositScratchSpace",
         lambda config: [fpreflightNamed("deposit")],
     )
+    from vaibify.cli import daemonDiskPreflight, doctorBuildChecks
+    monkeypatch.setattr(
+        daemonDiskPreflight, "fpreflightDaemonFreeDisk",
+        lambda: fpreflightNamed("free-disk"))
+    for sCheck in ("flistCheckBuildConfiguration",
+                   "flistCheckBuildxForTheChain",
+                   "flistCheckBuildBesideTheContainer"):
+        monkeypatch.setattr(
+            doctorBuildChecks, sCheck,
+            lambda config, sName=sCheck: [fpreflightNamed(sName)])
     listResults = commandDoctor._flistBuildOnlyChecks(fconfigForDoctor())
     assert [r.sName for r in listResults] == [
         "_flistPreflightArch", "_flistPreflightDisk",
-        "_flistPreflightMemory", "resources", "deposit",
+        "_flistPreflightMemory", "resources", "deposit", "free-disk",
+        "flistCheckBuildConfiguration", "flistCheckBuildxForTheChain",
+        "flistCheckBuildBesideTheContainer",
     ]
 
 

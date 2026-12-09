@@ -249,6 +249,9 @@ DICT_CONTROL_PLANE_SCOPES = {
     # host clone's envelope. Browser only; the handler refuses agents.
     ("GET", "/api/containers/{sName}/rebuild-consequences"):
         S_SCOPE_BROWSER_HUB,
+    # Whether the servers a build downloads from answer: an outbound
+    # request on the researcher's click. Browser only, agents refused.
+    ("GET", "/api/containers/{sName}/build-sources"): S_SCOPE_BROWSER_HUB,
     ("POST", "/api/containers/{sName}/start"): S_SCOPE_OWNER_ESTABLISHING,
     ("POST", "/api/containers/{sName}/start/cancel"):
         S_SCOPE_CONTAINER_LIFECYCLE,

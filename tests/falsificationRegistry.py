@@ -42343,4 +42343,14 @@ LIST_FALSIFICATIONS = [
             'dictBeside.bBeside === true);\n'
         ),
     ),
+    # --- 2026-12-09: doctor asks the build's sources only under --online ---
+    Falsification(
+        nodeid=(
+            'tests/testDoctorPredictsTheBuildsRefusals.py::'
+            'testTheBuildSourcesProbeRunsOnlyWhenAsked'
+        ),
+        source='vaibify/cli/commandDoctor.py',
+        old='    if bOnline and (bBuildScope or bEveryScope):\n',
+        new='    if bBuildScope or bEveryScope:\n',
+    ),
 ]

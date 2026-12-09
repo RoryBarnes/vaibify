@@ -39,6 +39,7 @@ def fnRegisterAll(app, dictCtx):
     """Register the rebuild routes on the hub."""
     _fnRegisterSwitchToRebuiltImage(app, dictCtx)
     _fnRegisterRebuildConsequences(app, dictCtx)
+    _fnRegisterBuildSources(app, dictCtx)
 
 
 def fdictAssessBuildBesideForHub(appState, dictProject):
@@ -320,3 +321,34 @@ def _fsDescribeOneProject(dictProject):
     elif not listParts:
         listParts.append(f"{sName}: its repository pins no environment.")
     return " ".join(listParts)
+
+
+# ---------------------------------------------------------------------
+# Whether the servers a build downloads from are answering, for the
+# failure card's "Check whether it's back". Sent only on that click
+# (approval A2): never from a poll, never with a credential.
+# ---------------------------------------------------------------------
+
+
+def _fnRegisterBuildSources(app, dictCtx):
+    """Register GET /api/containers/{sName}/build-sources."""
+
+    @app.get("/api/containers/{sName}/build-sources")
+    async def fdictGetBuildSources(sName: str, requestHttp: Request):
+        from vaibify.gui.registryRoutes import _fdictRequireProject
+        from vaibify.gui.routeContext import (
+            fnRefuseContainerOnlyForHostProject, fnRejectAgentTokenLane,
+        )
+        fnRejectAgentTokenLane(requestHttp)
+        fnRefuseContainerOnlyForHostProject(sName, "Checking build sources")
+        dictProject = _fdictRequireProject(sName)
+        return {"listSources": await asyncio.to_thread(
+            _flistProbeProjectsBuildSources, dictProject)}
+
+
+def _flistProbeProjectsBuildSources(dictProject):
+    """Probe the build sources of the project's own vaibify.yml."""
+    from vaibify.cli.buildSourcesProbe import flistProbeBuildSources
+    from vaibify.cli.configLoader import fconfigLoadFromPath
+    return flistProbeBuildSources(
+        fconfigLoadFromPath(dictProject["sConfigPath"]))
