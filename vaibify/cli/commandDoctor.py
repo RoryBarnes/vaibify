@@ -90,6 +90,8 @@ def _flistStartOnlyChecks(config):
     from . import doctorProjectChecks
     listResults.extend(doctorProjectChecks.flistCheckNetworkModeStated(config))
     listResults.extend(doctorProjectChecks.flistCheckReachApproval(config))
+    listResults.extend(
+        doctorProjectChecks.flistCheckPinnedEnvironmentPresent(config))
     return listResults
 
 

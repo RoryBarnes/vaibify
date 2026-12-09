@@ -42047,4 +42047,36 @@ LIST_FALSIFICATIONS = [
             '        dictCat["sLastOutput"] = sOutput\n'
         ),
     ),
+    # --- 2026-12-09: a build reads and writes the pin of the project it
+    # builds, and protects that pin from the prune ---
+    Falsification(
+        nodeid=(
+            'tests/testABuildReadsItsOwnProjectsPin.py::'
+            'testAHubBuildReadsAndWritesItsOwnProjectsPin'
+        ),
+        source='vaibify/cli/commandBuild.py',
+        old='    return sProjectDirectory or _fsProjectDirectory()\n',
+        new='    return _fsProjectDirectory()\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testThePinnedEnvironmentSurvivesThePrune.py::'
+            'testTheBuildTagsThePinBeforeAnythingPrunes'
+        ),
+        source='vaibify/cli/commandBuild.py',
+        old=(
+            '        fnProtectPinnedEnvironment(config.sProjectName, '
+            'tPinnedBefore[0])\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testThePinnedEnvironmentSurvivesThePrune.py::'
+            'testTheEnvelopeWriteTagsThePinUnderTheRegisteredName'
+        ),
+        source='vaibify/reproducibility/dataArchiver.py',
+        old='            fbTagPinnedEnvironment(sRepository, sPinned)\n',
+        new='            fbTagPinnedEnvironment(sContainerName, sPinned)\n',
+    ),
 ]

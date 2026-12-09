@@ -248,7 +248,8 @@ def testAFailedBuildRetainsItsContextAndPrunesTheOlderOnes(
         commandBuild, "fnPrepareBuildContext",
         lambda config, sStagedDir, sProjectDirectory=None: None)
     monkeypatch.setattr(
-        commandBuild, "_ftReadPinnedEnvironment", lambda: ())
+        commandBuild, "_ftReadPinnedEnvironment",
+        lambda sProjectDirectory=None: ("", ""))
     monkeypatch.setattr(
         commandBuild, "_fbResolveNoCache", lambda config, bNoCache: False)
     monkeypatch.setattr(

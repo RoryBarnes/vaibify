@@ -409,6 +409,44 @@ def _fsTagObtainedBase(sProjectName, sBaseImageId):
     return sBaseTag
 
 
+# The tag that keeps the image a Level 3 envelope pins out of every
+# prune. ``docker image prune -f`` removes only untagged images, and a
+# rebuild untags the old environment; this tag is what is left holding
+# it. A new pin moves the tag, which frees the old image to be pruned --
+# correctly, because nothing pins it any more.
+S_PINNED_ENVIRONMENT_TAG = "pinned-environment"
+
+_RE_PINNED_IMAGE_REFERENCE = re.compile(
+    r"^(?:[a-z0-9][a-z0-9._/:-]*@)?sha256:[0-9a-f]{64}$"
+)
+
+
+def fbTagPinnedEnvironment(sProjectName, sPinnedReference):
+    """Tag the pinned environment ``<name>:pinned-environment``; True if tagged.
+
+    ``sPinnedReference`` is the envelope's pin: an image ID
+    (``sha256:<hex>``) or a registry digest (``repo@sha256:<hex>``).
+    Anything else is refused before Docker sees it, because the value
+    comes from a file in a repository. False when this daemon does not
+    hold the pinned image: there is nothing here to protect. The tag is
+    set by ID through the SDK authority that renames and conversions
+    already use for the project's names.
+    """
+    from vaibify.docker import disposableContainer
+    if not _RE_PINNED_IMAGE_REFERENCE.match(sPinnedReference or ""):
+        raise ValueError(
+            f"not an image ID or digest reference: {sPinnedReference!r}"
+        )
+    dockerClient = disposableContainer.fdockerCreateDisposableClient()
+    dictImage = disposableContainer.fdictInspectImage(
+        dockerClient, sPinnedReference)
+    if not dictImage:
+        return False
+    disposableContainer.fnTagImage(
+        dockerClient, dictImage["sId"], sProjectName, S_PINNED_ENVIRONMENT_TAG)
+    return True
+
+
 def _fsComputeChainFingerprint(sDockerDir, listOverlays):
     """Fingerprint the exact Dockerfile texts this build will use.
 
@@ -892,6 +930,15 @@ def fnEmitBuildLine(sLine):
     a failing sink never fails a build.
     """
     sys.stderr.write(sLine)
+    fnOfferLineToThreadSink(sLine)
+
+
+def fnOfferLineToThreadSink(sLine):
+    """Hand one line to this thread's build sink, when one is attached.
+
+    For a line the caller has already shown the terminal in its own
+    way, so only the dashboard's live pane is still owed it.
+    """
     fnLineSink = getattr(_threadLocalBuildSink, "fnLineSink", None)
     if fnLineSink is not None:
         _fnOfferLineToSink(fnLineSink, sLine)

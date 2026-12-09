@@ -155,7 +155,7 @@ def _fnDriveTheWarning(tPinnedBefore, sBuiltDigest, sBuiltRecipe):
         "vaibify.reproducibility.environmentSnapshot.fsReadImageRecipeLabel",
         return_value=sBuiltRecipe,
     ):
-        commandBuild.fnWarnIfRebuildChangedEnvironment(
+        commandBuild.flistWarnIfRebuildChangedEnvironment(
             _ConfigStub(), tPinnedBefore,
         )
     return "\n".join(str(sLine) for sLine in listEchoed)
@@ -183,10 +183,12 @@ def testThePinIsReadBeforeTheBuildRewritesIt():
     listOrder = []
     with mock.patch.object(
         commandBuild, "_ftReadPinnedEnvironment",
-        side_effect=lambda: (listOrder.append("read-pin"), ("", ""))[1],
+        side_effect=lambda sProjectDirectory=None: (
+            listOrder.append("read-pin"), ("", ""))[1],
     ), mock.patch.object(
         commandBuild, "fnRecordBaseImageDigestIfFloating",
-        side_effect=lambda config: listOrder.append("rewrite-envelope"),
+        side_effect=lambda config, sProjectDirectory=None: listOrder.append(
+            "rewrite-envelope"),
     ), mock.patch.object(
         commandBuild, "_ffnImportBuildOrExit",
         return_value=lambda *a, **kw: listOrder.append("build"),
@@ -201,7 +203,7 @@ def testThePinIsReadBeforeTheBuildRewritesIt():
     ), mock.patch.object(
         commandBuild, "fnRecordBuildArgHash",
     ), mock.patch.object(
-        commandBuild, "fnWarnIfRebuildChangedEnvironment",
+        commandBuild, "flistWarnIfRebuildChangedEnvironment",
     ), mock.patch.object(
         commandBuild, "fnPruneDanglingImages",
     ), mock.patch.object(
@@ -250,7 +252,7 @@ def test_a_rebuild_is_compared_on_its_environment_not_its_agents(capsys):
     ), mock.patch.object(
         environmentSnapshot, "fsReadImageRecipeLabel", return_value="r" * 64,
     ):
-        commandBuild.fnWarnIfRebuildChangedEnvironment(
+        commandBuild.flistWarnIfRebuildChangedEnvironment(
             _ConfigNamed(), (sEnvironmentId, "r" * 64),
         )
     assert capsys.readouterr().out == "", (

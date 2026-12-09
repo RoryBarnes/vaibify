@@ -121,7 +121,7 @@ def testUnchangedRebuildPrintsNothing(monkeypatch, capsys):
         environmentSnapshot, "fsReadImageRecipeLabel",
         lambda sReference: "recipe01",
     )
-    commandBuild.fnWarnIfRebuildChangedEnvironment(
+    commandBuild.flistWarnIfRebuildChangedEnvironment(
         fconfigForBuild(), (S_PINNED_DIGEST, "recipe01"),
     )
     assert capsys.readouterr().out == ""
@@ -137,7 +137,7 @@ def testChangedRebuildNamesBothImages(monkeypatch, capsys):
         environmentSnapshot, "fsReadImageRecipeLabel",
         lambda sReference: "recipe02",
     )
-    commandBuild.fnWarnIfRebuildChangedEnvironment(
+    commandBuild.flistWarnIfRebuildChangedEnvironment(
         fconfigForBuild(), (S_PINNED_DIGEST, "recipe01"),
     )
     sOut = capsys.readouterr().out

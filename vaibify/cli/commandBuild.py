@@ -60,15 +60,17 @@ def fnBuildFromConfig(config, sDockerDir, bNoCache, sProjectDirectory=None):
     before anything is staged while another operation holds the name.
     """
     from vaibify.config.containerLock import fcontextHoldLifecycleLock
+    sProjectRepo = fsResolveBuildProjectDirectory(sProjectDirectory)
     with fcontextHoldLifecycleLock(config.sProjectName, "built"):
         fnBuildImage = _ffnImportBuildOrExit()
         sStagedDir = fsStageBuildContext(config, sDockerDir)
         # Read the pin BEFORE the build: fnRecordBaseImageDigestIfFloating
         # below rewrites environment.json, so a read afterwards would
         # compare the new environment against itself.
-        tPinnedBefore = _ftReadPinnedEnvironment()
+        tPinnedBefore = _ftReadPinnedEnvironment(sProjectRepo)
+        fnProtectPinnedEnvironment(config.sProjectName, tPinnedBefore[0])
         try:
-            fnPrepareBuildContext(config, sStagedDir, sProjectDirectory)
+            fnPrepareBuildContext(config, sStagedDir, sProjectRepo)
             bEffectiveNoCache = _fbResolveNoCache(config, bNoCache)
             fnWarnIfBaseImageFloating(config)
             fnBuildImage(config, sStagedDir, bNoCache=bEffectiveNoCache)
@@ -77,10 +79,44 @@ def fnBuildFromConfig(config, sDockerDir, bNoCache, sProjectDirectory=None):
             fnPruneOlderBuildContexts(config)
             raise
         fnDiscardBuildContext(sStagedDir)
-        fnRecordBaseImageDigestIfFloating(config)
+        fnRecordBaseImageDigestIfFloating(config, sProjectRepo)
         fnRecordBuildArgHash(config)
-        fnWarnIfRebuildChangedEnvironment(config, tPinnedBefore)
+        flistWarnIfRebuildChangedEnvironment(config, tPinnedBefore)
         fnPruneDanglingImages()
+
+
+def fsResolveBuildProjectDirectory(sProjectDirectory):
+    """Return the host directory of the project BEING BUILT.
+
+    The caller's directory whenever it names one. Both real callers do:
+    the hub passes the registered project's directory, and ``vaibify
+    build`` the directory its project resolution chose. The working
+    directory is consulted only when no caller said, because the hub
+    serves every project from its own launch directory -- a pin read
+    from there is another project's pin, and a base digest written
+    there lands in another project's envelope.
+    """
+    return sProjectDirectory or _fsProjectDirectory()
+
+
+def fnProtectPinnedEnvironment(sProjectName, sPinnedDigest):
+    """Tag the image the project's Level 3 envelope pins, before any prune.
+
+    A rebuild moves every tag the old environment held, the running
+    container runs the agent image rather than the environment, and
+    BuildKit images record no parent, so ``docker image prune -f``
+    after the build deleted the very image the envelope pins.
+    ``<name>:pinned-environment`` keeps it. A pin this daemon does not
+    hold has nothing to protect, and the tag is a convenience to the
+    prune: a failure is logged, never raised into a build.
+    """
+    from vaibify.docker.imageBuilder import fbTagPinnedEnvironment
+    if not sPinnedDigest:
+        return
+    try:
+        fbTagPinnedEnvironment(sProjectName, sPinnedDigest)
+    except Exception as error:  # noqa: BLE001 -- never fails a build
+        logger.error("Could not tag the pinned environment: %s", error)
 
 
 def fsStageBuildContext(config, sDockerDir):
@@ -191,23 +227,25 @@ def fnWarnIfBaseImageFloating(config):
     )
 
 
-def fnRecordBaseImageDigestIfFloating(config):
+def fnRecordBaseImageDigestIfFloating(config, sProjectDirectory=None):
     """Capture the resolved base-image digest into environment.json.
 
     Runs after the build so ``docker pull`` (implicit during build)
     has populated the local image cache with ``RepoDigests``. Silently
     skips when the image was already pinned or when the digest cannot
     be resolved — the warning printed earlier already told the user.
+    ``sProjectDirectory`` is the project being built; see
+    ``fsResolveBuildProjectDirectory``.
     """
     if not fbBaseImageIsFloating(config):
         return
     sDigest = _fsResolveBaseImageDigest(config)
     if not sDigest:
         return
-    _fnPersistBaseImageDigest(config, sDigest)
+    _fnPersistBaseImageDigest(config, sDigest, sProjectDirectory)
 
 
-def _ftReadPinnedEnvironment():
+def _ftReadPinnedEnvironment(sProjectDirectory=None):
     """Return (pinned digest, pinned recipe fingerprint) for this project.
 
     Both empty when there is no project, no envelope, or no pin — which
@@ -220,7 +258,7 @@ def _ftReadPinnedEnvironment():
         fsReadImageRecipeLabel,
     )
     try:
-        sProjectRepo = _fsProjectDirectory()
+        sProjectRepo = fsResolveBuildProjectDirectory(sProjectDirectory)
     except Exception:  # noqa: BLE001 — no project reads as no pin
         return ("", "")
     if not sProjectRepo or not _fbHasVaibifyConfig(sProjectRepo):
@@ -259,14 +297,20 @@ def _fsBuiltEnvironmentReference(sProjectName):
         return sLatest
 
 
-def fnWarnIfRebuildChangedEnvironment(config, tPinnedBefore):
-    """Tell the researcher when a rebuild moved the environment.
+def flistWarnIfRebuildChangedEnvironment(config, tPinnedBefore):
+    """Tell the researcher when a rebuild moved the environment; return the lines.
 
     The dashboard notices this eventually, at verify time. This says it
     at the moment the researcher causes it, which is the only moment
     they can still decide not to. Silent when nothing changed and when
     nothing could be determined -- a warning composed from an
     undetermined comparison is a claim about an image nobody compared.
+
+    The lines go to the terminal AND to the build's line sink: a hub
+    build runs with no terminal anyone reads, so a warning written only
+    with ``click.echo`` reached the hub's stdout and never the
+    researcher. They are returned so the message announcing the new
+    image can repeat them.
     """
     from vaibify.reproducibility.environmentDrift import (
         fdictCompareRebuiltEnvironment,
@@ -278,7 +322,7 @@ def fnWarnIfRebuildChangedEnvironment(config, tPinnedBefore):
     )
     sPinnedDigest, sPinnedRecipe = tPinnedBefore
     if not sPinnedDigest:
-        return
+        return []
     sImageReference = _fsBuiltEnvironmentReference(config.sProjectName)
     dictBuilt = fdictCaptureBuiltImageIdentity(sImageReference)
     listLines = flistDescribeEnvironmentDrift(
@@ -289,12 +333,21 @@ def fnWarnIfRebuildChangedEnvironment(config, tPinnedBefore):
         ),
     )
     if not listLines:
-        return
-    click.echo("")
-    click.echo("[vaib] " + "=" * 62)
-    for sLine in listLines:
-        click.echo(f"[vaib] {sLine}" if sLine else "[vaib]")
-    click.echo("[vaib] " + "=" * 62)
+        return []
+    _fnAnnounceEnvironmentDrift(listLines)
+    return listLines
+
+
+def _fnAnnounceEnvironmentDrift(listLines):
+    """Print the drift warning and hand each line to the build's sink."""
+    from vaibify.docker.imageBuilder import fnOfferLineToThreadSink
+    sRule = "[vaib] " + "=" * 62
+    listFramed = [""] + [sRule] + [
+        f"[vaib] {sLine}" if sLine else "[vaib]" for sLine in listLines
+    ] + [sRule]
+    for sFramed in listFramed:
+        click.echo(sFramed)
+        fnOfferLineToThreadSink(sFramed + "\n")
 
 
 def _ffnImportBuildOrExit():
@@ -416,7 +469,7 @@ def _fsFirstRepoDigest(sRawOutput):
     return sFirst
 
 
-def _fnPersistBaseImageDigest(config, sDigest):
+def _fnPersistBaseImageDigest(config, sDigest, sProjectDirectory=None):
     """Update ``.vaibify/environment.json`` with the resolved digest.
 
     Reads the existing payload if any, merges the new pin under
@@ -432,7 +485,7 @@ def _fnPersistBaseImageDigest(config, sDigest):
         fdictReadEnvironmentJson, fnWriteEnvironmentJson,
     )
     try:
-        sProjectRepo = _fsProjectDirectory()
+        sProjectRepo = fsResolveBuildProjectDirectory(sProjectDirectory)
     except Exception:
         return
     if not sProjectRepo or not _fbHasVaibifyConfig(sProjectRepo):

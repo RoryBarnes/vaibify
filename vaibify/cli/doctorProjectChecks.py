@@ -26,7 +26,8 @@ from .preflightResult import (
 
 __all__ = [
     "flistCheckJournalQuarantine", "flistCheckEnvelopeCurrency",
-    "flistCheckNetworkModeStated", "flistCheckReachApproval",
+    "flistCheckNetworkModeStated", "flistCheckPinnedEnvironmentPresent",
+    "flistCheckReachApproval",
     "flistCheckWorkspaceOwnership", "fsDiscoverProjectRepoPath",
     "flistReportStartupObservations",
 ]
@@ -649,3 +650,64 @@ def flistCheckReachApproval(config):
             "record this host's registry holds for the project; the launch "
             "makes the same comparison."),
     )]
+
+
+def _fdictReadHostEnvelopeContainer(config):
+    """Return the host clone's envelope ``dictContainer`` block, or ``None``."""
+    from vaibify.config.registryManager import fdictGetProject
+    from vaibify.reproducibility.environmentSnapshot import (
+        fdictReadEnvironmentJson,
+    )
+    dictProject = fdictGetProject(config.sProjectName) or {}
+    sDirectory = dictProject.get("sDirectory") or ""
+    if not sDirectory:
+        return None
+    dictEnvelope = fdictReadEnvironmentJson(sDirectory) or {}
+    dictContainer = dictEnvelope.get("dictContainer")
+    return dictContainer if isinstance(dictContainer, dict) else None
+
+
+def flistCheckPinnedEnvironmentPresent(config):
+    """Report whether this machine holds the image the Level 3 envelope pins.
+
+    Read from the HOST copy of the project's repository, so it needs no
+    running container: the moment a researcher is about to re-verify
+    is often after a prune or on a new laptop, and a verification of an
+    image the daemon no longer holds fails without saying why. A
+    project whose envelope pins nothing has nothing to check.
+    """
+    from vaibify.reproducibility.environmentSnapshot import (
+        fdictArchiveLineageOf, fbImageExistsLocally,
+    )
+    dictContainer = _fdictReadHostEnvelopeContainer(config)
+    sPinned = (dictContainer or {}).get("sImageDigest") or ""
+    if not sPinned:
+        return []
+    bPresent = fbImageExistsLocally(sPinned)
+    sName = "pinned-environment-present"
+    sMechanism = (
+        "Reads dictContainer.sImageDigest from .vaibify/environment.json "
+        "in the project's host directory and asks `docker image inspect` "
+        "for it.")
+    if bPresent is None:
+        return [PreflightResult(
+            sName=sName, sLevel=S_LEVEL_NOT_CHECKED, sScope=S_SCOPE_PROJECT,
+            sMessage="Docker could not be asked whether it holds the "
+            "image this project's Level 3 envelope pins.",
+            sMechanism=sMechanism)]
+    if bPresent:
+        return [PreflightResult(
+            sName=sName, sLevel=S_LEVEL_OK, sScope=S_SCOPE_PROJECT,
+            sMessage="The image this project's Level 3 envelope pins is "
+            "on this machine.", sMechanism=sMechanism)]
+    sDoi = fdictArchiveLineageOf(dictContainer).get("sVersionDoi") or ""
+    return [PreflightResult(
+        sName=sName, sLevel=S_LEVEL_WARN, sScope=S_SCOPE_PROJECT,
+        sMessage=(
+            "The image this project's Level 3 envelope pins is not on "
+            f"this machine ({sPinned})."),
+        sRemediation=(
+            f"Obtain it again from {sDoi} before re-verifying." if sDoi else
+            "Obtain it again from its archive, or load it from a copy, "
+            "before re-verifying."),
+        sMechanism=sMechanism)]
