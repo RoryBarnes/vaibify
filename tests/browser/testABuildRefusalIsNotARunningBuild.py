@@ -54,9 +54,9 @@ def testARefusedBuildShowsTheSentenceAndAttachesToNothing(
     pageDashboard.wait_for_selector(
         f"{S_TILE} .container-tile-menu", state="visible", timeout=5000,
     )
+    # The preflight is asked before either confirmation (2026-12-09),
+    # so a refusal arrives with no dialog in between.
     pageDashboard.click(f'{S_TILE} [data-action="rebuild"]')
-    pageDashboard.wait_for_selector("#modalConfirm", timeout=5000)
-    pageDashboard.click("#btnConfirmOk")
     pageDashboard.wait_for_selector(".toast.error", timeout=10000)
     sToast = pageDashboard.locator(".toast.error").first.inner_text()
     assert "'matplolib'" in sToast
@@ -102,9 +102,9 @@ def testARefusedRebuildNeverStopsTheContainer(pageDashboard, serverHub):
     pageDashboard.wait_for_selector(
         f"{S_TILE} .container-tile-menu", state="visible", timeout=5000,
     )
+    # The preflight is asked before either confirmation (2026-12-09),
+    # so a refusal arrives with no dialog in between.
     pageDashboard.click(f'{S_TILE} [data-action="rebuild"]')
-    pageDashboard.wait_for_selector("#modalConfirm", timeout=5000)
-    pageDashboard.click("#btnConfirmOk")
     pageDashboard.wait_for_selector(".toast.error", timeout=10000)
     assert "'matplolib'" in pageDashboard.locator(".toast.error").first.inner_text()
     assert listStops == [], "the container was stopped before the refusal"

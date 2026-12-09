@@ -14,7 +14,10 @@ switching to building already do. It refuses first, and by name, while
 a run is live, so a researcher's run is never ended by a switch.
 """
 
-__all__ = ["fnRegisterAll", "fdictAssessBuildBesideForHub"]
+__all__ = [
+    "fnRegisterAll", "fdictAssessBuildBesideForHub",
+    "fdictDescribeRebuildConsequences",
+]
 
 import asyncio
 import logging
@@ -35,6 +38,7 @@ S_REFUSAL_NO_REBUILT_IMAGE = "no-rebuilt-image"
 def fnRegisterAll(app, dictCtx):
     """Register the rebuild routes on the hub."""
     _fnRegisterSwitchToRebuiltImage(app, dictCtx)
+    _fnRegisterRebuildConsequences(app, dictCtx)
 
 
 def fdictAssessBuildBesideForHub(appState, dictProject):
@@ -188,3 +192,131 @@ def _fnSwitch(dictProject):
         fconfigLoadFromPath(dictProject["sConfigPath"]),
         os.path.dirname(dictProject["sConfigPath"]),
     )
+
+
+# ---------------------------------------------------------------------
+# What a rebuild stands to cost each project, for the second
+# confirmation. Only the cheap Level 1 reading and the envelope's pin
+# are read (approval A3): Levels 2 and 3 hash every published file
+# through the container, and a confirmation must not take minutes.
+# ---------------------------------------------------------------------
+
+S_PIN_CONSEQUENCE = (
+    "Its Level 3 envelope pins this environment. After the rebuild, "
+    "verifications still grade the pinned image. To cover the new image "
+    "you'll need to regenerate, rerun the Level 3 check, archive the image "
+    "and publish again.")
+S_NOTHING_VERIFIED = (
+    "No project here has reached Level 1, so nothing verified depends on "
+    "this environment yet.")
+
+
+def _fnRegisterRebuildConsequences(app, dictCtx):
+    """Register GET /api/containers/{sName}/rebuild-consequences."""
+
+    @app.get("/api/containers/{sName}/rebuild-consequences")
+    async def fdictGetRebuildConsequences(sName: str, requestHttp: Request):
+        from vaibify.gui.registryRoutes import _fdictRequireProject
+        from vaibify.gui.routeContext import (
+            fnRefuseContainerOnlyForHostProject, fnRejectAgentTokenLane,
+        )
+        fnRejectAgentTokenLane(requestHttp)
+        fnRefuseContainerOnlyForHostProject(sName, "Rebuilding an image")
+        dictProject = _fdictRequireProject(sName)
+        return await asyncio.to_thread(
+            fdictDescribeRebuildConsequences, dictCtx, dictProject)
+
+
+def fdictDescribeRebuildConsequences(dictCtx, dictProject):
+    """Return each project's Level 1 state and pin, with the sentences to show.
+
+    A running container lists the projects inside it. A stopped one
+    cannot be asked, so the registry entry and the host clone's pin
+    are all there is, and the answer says the projects inside could
+    not be listed rather than claiming there are none.
+    """
+    sContainerId = _fsRunningContainerId(dictCtx, dictProject["sContainerName"])
+    if not sContainerId:
+        return _fdictConsequencesWhileStopped(dictProject)
+    listProjects = [
+        _fdictOneProjectsConsequences(dictCtx["docker"], sContainerId, dictFound)
+        for dictFound in _flistWorkflowsInContainer(dictCtx, sContainerId)
+    ]
+    return {"bProjectsListed": True, "listProjects": listProjects,
+            "listSentences": _flistDescribeConsequences(listProjects, True)}
+
+
+def _flistWorkflowsInContainer(dictCtx, sContainerId):
+    """Return the workflows discovery finds in the running container."""
+    from vaibify.gui.workflowManager import flistFindWorkflowsInContainer
+    return flistFindWorkflowsInContainer(dictCtx["docker"], sContainerId)
+
+
+def _fdictOneProjectsConsequences(connectionDocker, sContainerId, dictFound):
+    """Return one project's name, Level 1 reading and pin."""
+    from vaibify.gui.workflowManager import fdictLoadWorkflowFromContainer
+    from vaibify.reproducibility.environmentSnapshot import (
+        fbEnvironmentDigestPinned,
+    )
+    from vaibify.reproducibility.levelGates import fiComputeProofLevelUpToOne
+    from vaibify.reproducibility.repoFiles import ContainerRepoFiles
+    dictWorkflow = fdictLoadWorkflowFromContainer(
+        connectionDocker, sContainerId, dictFound["sPath"])
+    dictWorkflow["sProjectRepoPath"] = dictFound["sProjectRepoPath"]
+    filesRepo = ContainerRepoFiles(
+        connectionDocker, sContainerId, dictFound["sProjectRepoPath"])
+    return {
+        "sName": dictFound.get("sName") or dictFound.get("sRepoName", ""),
+        "bReachedLevelOne": fiComputeProofLevelUpToOne(
+            dictWorkflow, filesRepo) >= 1,
+        "bEnvironmentPinned": fbEnvironmentDigestPinned(filesRepo),
+    }
+
+
+def _fdictConsequencesWhileStopped(dictProject):
+    """Return what can be said of a stopped container's projects."""
+    from vaibify.reproducibility.environmentSnapshot import (
+        fbEnvironmentDigestPinned,
+    )
+    dictOnly = {
+        "sName": dictProject["sName"], "bReachedLevelOne": None,
+        "bEnvironmentPinned": fbEnvironmentDigestPinned(
+            dictProject.get("sDirectory") or ""),
+    }
+    return {"bProjectsListed": False, "listProjects": [dictOnly],
+            "listSentences": _flistDescribeConsequences([dictOnly], False)}
+
+
+def _flistDescribeConsequences(listProjects, bProjectsListed):
+    """Return the second confirmation's sentences, one per finding.
+
+    The page leads them with its own sentence: rebuilding changes the
+    environment the results are computed in.
+    """
+    listSentences = []
+    if not bProjectsListed:
+        listSentences.append(
+            "The container is stopped, so the projects inside it cannot be "
+            "listed; this is what its registered repository says.")
+    for dictProject in listProjects:
+        listSentences.append(_fsDescribeOneProject(dictProject))
+    if bProjectsListed and not any(
+            dictProject["bReachedLevelOne"] for dictProject in listProjects):
+        listSentences.append(S_NOTHING_VERIFIED)
+    return listSentences
+
+
+def _fsDescribeOneProject(dictProject):
+    """Return one project's line: its Level 1 state and its pin."""
+    sName = dictProject["sName"]
+    bLevelOne = dictProject["bReachedLevelOne"]
+    listParts = []
+    if bLevelOne is not None:
+        listParts.append(
+            f"{sName} has {'' if bLevelOne else 'not '}reached Level 1.")
+    if dictProject["bEnvironmentPinned"]:
+        listParts.append(
+            S_PIN_CONSEQUENCE if listParts else f"{sName}: {S_PIN_CONSEQUENCE}")
+    elif not listParts:
+        listParts.append(f"{sName}: its repository pins no environment.")
+    return " ".join(listParts)

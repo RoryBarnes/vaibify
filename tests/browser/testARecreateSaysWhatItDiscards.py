@@ -48,11 +48,23 @@ def _flistHoldThePreview(page):
     return listHeld
 
 
+def _fnAnswerTheRebuildPreflight(page):
+    """A Rebuild asks its preflight before its first confirmation."""
+    page.route(
+        "**/api/containers/*/build?bPreflightOnly=true",
+        lambda routeAnswered: routeAnswered.fulfill(
+            status=200, content_type="application/json",
+            body=json.dumps({"bReady": True, "dictBuildBeside": {
+                "bBeside": True, "sMessage": "", "sRemedy": "",
+                "sCommand": ""}})))
+
+
 def _fnOpenTheConfirmation(page, serverHub, sAction):
     if sAction in T_OBTAINED_ACTIONS:
         _fnListTheTileAsObtained(page, "running")
     else:
         _fnListTheTileAsBuiltWithAnObtainablePin(page, "running")
+    _fnAnswerTheRebuildPreflight(page)
     _fnWaitForPicker(page, serverHub)
     page.click(f"{S_TILE} .container-tile-actions")
     page.click(f'{S_TILE} .container-menu-item[data-action="{sAction}"]')

@@ -20659,7 +20659,7 @@ LIST_FALSIFICATIONS = [
         ),
         source='vaibify/gui/static/scriptContainerManager.js',
         # a dropped connection is reported as a failed build again
-        old='            } else if (error.sKind === "network") {\n                bBuiltAndRunning = await _fnWatchRunningBuild(\n                    sName, _S_BUILD_LOST_THE_REQUEST);\n',
+        old='            } else if (error.sKind === "network") {\n                bBuiltAndRunning = await _fnWatchRunningBuild(\n                    sName, _S_BUILD_LOST_THE_REQUEST, false, fnRetry);\n',
         new='',
     ),
     Falsification(
@@ -20669,7 +20669,7 @@ LIST_FALSIFICATIONS = [
         ),
         source='vaibify/gui/static/scriptContainerManager.js',
         # nothing attaches, so the running build is never consulted
-        old='            } else if (error.sKind === "network") {\n                bBuiltAndRunning = await _fnWatchRunningBuild(\n                    sName, _S_BUILD_LOST_THE_REQUEST);\n',
+        old='            } else if (error.sKind === "network") {\n                bBuiltAndRunning = await _fnWatchRunningBuild(\n                    sName, _S_BUILD_LOST_THE_REQUEST, false, fnRetry);\n',
         new='',
     ),
     Falsification(
@@ -22932,11 +22932,10 @@ LIST_FALSIFICATIONS = [
             'tests/browser/testABuildRefusalIsNotARunningBuild.py::'
             'testARefusedRebuildNeverStopsTheContainer'
         ),
-        # both Rebuild flows stop first and hear the refusal after
+        # the Rebuild asks no preflight, so a refusal is never heard first
         source='vaibify/gui/static/scriptContainerManager.js',
-        old='                if (!(await _fbBuildPreflightPasses(sName))) return;\n',
-        new='',
-        iExpectedOccurrences=2,
+        old='        var dictPreflight = await _fdictRebuildPreflight(sName);\n',
+        new='        var dictPreflight = {};\n',
     ),
     Falsification(
         nodeid=(
@@ -41476,11 +41475,8 @@ LIST_FALSIFICATIONS = [
         ),
         # the window ignores the server's verdict and always offers it
         source='vaibify/gui/static/scriptContainerManager.js',
-        old=(
-            '            elDiagnose.style.display =\n'
-            '                bOfferDiagnosis === false ? "none" : "";\n'
-        ),
-        new='',
+        old='                sKind: bOfferDiagnosis === false ? "" : "diagnose",\n',
+        new='                sKind: "diagnose",\n',
     ),
     Falsification(
         nodeid=(
@@ -41490,10 +41486,10 @@ LIST_FALSIFICATIONS = [
         # the re-attached tab drops the record's verdict
         source='vaibify/gui/static/scriptContainerManager.js',
         old=(
-            '            bObtaining ? "Obtaining failed" : null,\n'
-            '            dictProgress.bOfferDiagnosis);\n'
+            '            dictProgress.bOfferDiagnosis, dictProgress.dictOutcome, '
+            'fnRetry);\n'
         ),
-        new='            bObtaining ? "Obtaining failed" : null);\n',
+        new='            undefined, undefined, fnRetry);\n',
     ),
     # --- 2026-11-30: a sealed container's failed name lookup is the
     # seal working, never a start warning or a resolver to repair ---
@@ -42191,5 +42187,25 @@ LIST_FALSIFICATIONS = [
             '_I_DOCKER_MEMORY_MIN_BYTES)\n'
         ),
         new='            iDaemonBytes >= _I_DOCKER_MEMORY_MIN_BYTES)\n',
+    ),
+    # --- 2026-12-09: a Rebuild asks twice, the second always ---
+    Falsification(
+        nodeid=(
+            'tests/browser/testARebuildConfirmsTwiceAndSwitches.py::'
+            'testARebuildAsksTwiceAndTheSecondNamesWhatIsAtStake'
+        ),
+        source='vaibify/gui/static/scriptContainerManager.js',
+        old=(
+            '        _fnConfirmRebuildFirst(sName, bNoCache, dictBeside, function () {\n'
+            '            _fnConfirmRebuildSecond(sName, function () {\n'
+            '                _fnRunRebuild(sName, bNoCache, dictBeside.bBeside === true);\n'
+            '            });\n'
+            '        });\n'
+        ),
+        new=(
+            '        _fnConfirmRebuildFirst(sName, bNoCache, dictBeside, function () {\n'
+            '            _fnRunRebuild(sName, bNoCache, dictBeside.bBeside === true);\n'
+            '        });\n'
+        ),
     ),
 ]

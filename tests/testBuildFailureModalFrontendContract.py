@@ -78,7 +78,7 @@ def test_container_manager_routes_build_failure_to_modal():
     assert iStart != -1
     iEnd = sSource.find("\n    }\n", iStart)
     sBlock = sSource[iStart:iEnd]
-    assert "_fnReportBuildFailure(error)" in sBlock
+    assert "_fnReportBuildFailure(error, fnRetry)" in sBlock
 
 
 def test_container_manager_show_failure_modal_wires_tail_and_close():
@@ -92,8 +92,12 @@ def test_container_manager_show_failure_modal_wires_tail_and_close():
     sBlock = sSource[iStart:iEnd]
     assert 'getElementById("modalBuildFailure")' in sBlock
     assert 'getElementById("buildFailureTail")' in sBlock
-    assert 'getElementById("buttonBuildFailureClose")' in sBlock
-    assert ".onclick" in sBlock or ".addEventListener" in sBlock
+    assert "_fnWireBuildFailureButtons(" in sBlock
+    iWire = sSource.find("function _fnWireBuildFailureButtons(")
+    assert iWire != -1
+    sWire = sSource[iWire:sSource.find("\n    }\n", iWire)]
+    assert 'getElementById("buttonBuildFailureClose")' in sWire
+    assert ".onclick" in sWire or ".addEventListener" in sWire
 
 
 def test_container_manager_falls_back_to_toast_when_tail_absent():

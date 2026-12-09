@@ -377,3 +377,71 @@ def testTheStopFirstMessageNamesTheFiguresAndTheColimaRemedy(monkeypatch):
         "again.")
     assert dictDecision["sCommand"] == (
         "colima stop && colima start --memory 11")
+
+
+# ---------------------------------------------------------------------
+# The second confirmation's content: Level 1 and the pin, nothing more.
+# ---------------------------------------------------------------------
+
+
+def _fnStubTheProjectsInTheContainer(monkeypatch, listProjects):
+    """Discovery finds ``listProjects``: (name, reached L1, pinned) each."""
+    from vaibify.gui.routes import rebuildRoutes
+    dictByPath = {f"/workspace/{sName}/.vaibify/projects/p.json": (
+        sName, bLevel, bPinned) for sName, bLevel, bPinned in listProjects}
+    monkeypatch.setattr(
+        rebuildRoutes, "_flistWorkflowsInContainer",
+        lambda dictCtx, sId: [
+            {"sPath": sPath, "sName": tFacts[0],
+             "sProjectRepoPath": f"/workspace/{tFacts[0]}"}
+            for sPath, tFacts in dictByPath.items()])
+    monkeypatch.setattr(
+        "vaibify.gui.workflowManager.fdictLoadWorkflowFromContainer",
+        lambda connection, sId, sPath: {"sPath": sPath})
+    monkeypatch.setattr(
+        "vaibify.reproducibility.levelGates.fiComputeProofLevelUpToOne",
+        lambda dictWorkflow, filesRepo: int(dictByPath[dictWorkflow["sPath"]][1]))
+    monkeypatch.setattr(
+        "vaibify.reproducibility.environmentSnapshot.fbEnvironmentDigestPinned",
+        lambda filesRepo: next(
+            tFacts[2] for tFacts in dictByPath.values()
+            if filesRepo.sRootPath.endswith(tFacts[0])))
+
+
+def testTheConsequencesNameEachProjectsLevelOneAndPin(monkeypatch):
+    from vaibify.gui.routes import rebuildRoutes
+    _fnStubTheProjectsInTheContainer(monkeypatch, [
+        ("Primary analysis", True, True), ("Side study", False, False)])
+    dictAnswer = rebuildRoutes.fdictDescribeRebuildConsequences(
+        {"docker": _DockerStub()}, {"sName": S_NAME, "sContainerName": S_NAME})
+    assert dictAnswer["bProjectsListed"] is True
+    assert dictAnswer["listSentences"] == [
+        "Primary analysis has reached Level 1. "
+        + rebuildRoutes.S_PIN_CONSEQUENCE,
+        "Side study has not reached Level 1.",
+    ]
+
+
+def testNothingAtLevelOneSaysNothingVerifiedDependsOnIt(monkeypatch):
+    from vaibify.gui.routes import rebuildRoutes
+    _fnStubTheProjectsInTheContainer(monkeypatch, [("Side study", False, False)])
+    dictAnswer = rebuildRoutes.fdictDescribeRebuildConsequences(
+        {"docker": _DockerStub()}, {"sName": S_NAME, "sContainerName": S_NAME})
+    assert dictAnswer["listSentences"][-1] == rebuildRoutes.S_NOTHING_VERIFIED
+
+
+def testAStoppedContainerSaysItsProjectsCannotBeListed(monkeypatch, tmp_path):
+    from vaibify.gui.routes import rebuildRoutes
+    (tmp_path / ".vaibify").mkdir()
+    (tmp_path / ".vaibify" / "environment.json").write_text(json.dumps(
+        {"dictContainer": {"sImageDigest": "sha256:" + "a" * 64}}))
+    dictAnswer = rebuildRoutes.fdictDescribeRebuildConsequences(
+        {"docker": None},
+        {"sName": S_NAME, "sContainerName": S_NAME,
+         "sDirectory": str(tmp_path)})
+    assert dictAnswer["bProjectsListed"] is False
+    assert "cannot be listed" in dictAnswer["listSentences"][0]
+    assert dictAnswer["listSentences"][1] == (
+        f"{S_NAME}: " + rebuildRoutes.S_PIN_CONSEQUENCE)
+    assert all("Level 1" not in sSentence
+               for sSentence in dictAnswer["listSentences"])

@@ -8242,7 +8242,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 1277 -> 1281 (2026-11-25): the expiry-warning report's browser-hub scope.
     # 1281 -> 1284 (2026-12-03): the environment-name restore route's container-lifecycle scope, with why.
     # 1284 -> 1288 (2026-12-09): switch-to-rebuilt-image's browser-hub scope (rebuild-and-tools-tier plan, A1).
-    "routeScope.py": 1288,
+    # 1288 -> 1292 (2026-12-09): rebuild-consequences' browser-hub scope (rebuild-and-tools-tier plan, A1).
+    "routeScope.py": 1292,
 }
 
 
