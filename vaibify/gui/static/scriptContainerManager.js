@@ -648,16 +648,22 @@ var VaibifyContainerManager = (function () {
               'data-action="switch-to-pinned-image">' +
               "Switch to the author’s pinned image</div>"
             : "";
+        /* Update vaibify tools restacks vaibify's own files on the
+           environment the container runs, obtained or built, so it is
+           offered to both; it never rebuilds the environment. */
+        var sUpdateTools = '<div class="container-menu-item" ' +
+            'data-action="update-tools">Update vaibify tools</div>';
         var sRebuildItems = bObtained
             ? '<div class="container-menu-item" data-action="reobtain">' +
               "Re-obtain the pinned image</div>" +
               '<div class="container-menu-item" ' +
               'data-action="switch-to-building">' +
-              "Switch to building from the Dockerfile</div>"
+              "Switch to building from the Dockerfile</div>" + sUpdateTools +
+              _fsRenderSwitchToRebuiltItem(sRebuiltImageIso)
             : '<div class="container-menu-item" data-action="rebuild">' +
               "Rebuild</div>" +
               '<div class="container-menu-item" data-action="force-rebuild">' +
-              "Force Rebuild</div>" +
+              "Force Rebuild</div>" + sUpdateTools +
               _fsRenderSwitchToRebuiltItem(sRebuiltImageIso) +
               sSwitchToPinned;
         return (
@@ -1485,6 +1491,7 @@ var VaibifyContainerManager = (function () {
             await fnForceRebuildContainer(sName);
         else if (sAction === "switch-to-rebuilt-image")
             _fnConfirmSwitchToLeftover(sName);
+        else if (sAction === "update-tools") _fnConfirmUpdateTools(sName);
         else if (sAction === "convert") _fnStartConversion(sName);
         else if (sAction === "remove") await fnRemoveContainer(sName);
         else if (sAction === "rename") fnRenameEnvironment(sName);
@@ -3278,6 +3285,45 @@ var VaibifyContainerManager = (function () {
         if (_dictPendingSwitchTimers[sName] === undefined) return;
         clearTimeout(_dictPendingSwitchTimers[sName]);
         delete _dictPendingSwitchTimers[sName];
+    }
+
+    var _S_UPDATE_TOOLS_MESSAGE =
+        "Updates vaibify's tools in this container. Your environment and " +
+        "Level 3 are kept. Open terminals will close.";
+    var _S_UPDATING_TOOLS =
+        "Updating vaibify's tools beside your running container. The " +
+        "environment is not rebuilt; vaibify will switch when the update " +
+        "finishes.";
+
+    function _fnConfirmUpdateTools(sName) {
+        /* One confirmation and no level warnings (ruling D2): the
+           environment a Level 3 envelope pins is the one the container
+           already runs, and it is not rebuilt. */
+        _fnCancelPendingSwitch(sName);
+        VaibifyApp.fnShowConfirmModal(
+            "Update vaibify tools", _S_UPDATE_TOOLS_MESSAGE,
+            function () { _fnUpdateTools(sName); }, {
+                sConfirmLabel: "Update tools",
+                sCommand: "vaibify update-tools && vaibify stop && " +
+                    "vaibify start",
+            });
+    }
+
+    async function _fnUpdateTools(sName) {
+        VaibifyApp.fnShowToast(_S_UPDATING_TOOLS, "info");
+        _fnShowBuildProgressPanel(sName, _S_UPDATING_TOOLS);
+        var dictUpdated = null;
+        try {
+            dictUpdated = await VaibifyApi.fdictPostRaw(
+                _fsContainerUrl(sName, "/update-tools"));
+        } catch (error) {
+            dictUpdated = await _fdictRecoverFromBuildError(
+                sName, error, function () { _fnConfirmUpdateTools(sName); });
+        } finally {
+            _fnHideBuildProgressPanel();
+            fnLoadContainers();
+        }
+        if (dictUpdated) await _fnSwitchToRebuiltImage(sName, []);
     }
 
     function _fnConfirmSwitchToLeftover(sName) {

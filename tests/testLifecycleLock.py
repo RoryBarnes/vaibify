@@ -367,6 +367,8 @@ SET_HELPERS_UNDER_A_CALLER_LOCK = {
     ("cli/commandBuild.py", "_ffnImportBuildOrExit"),
     ("cli/commandBuild.py", "flistBuildChain"),
     ("cli/commandBuild.py", "_fnPromoteStagedTags"),
+    ("cli/commandBuild.py", "_fnRestackToolsOnTheEnvironment"),
+    ("cli/commandBuild.py", "_fnRefuseARestackThatReachesTheEnvironment"),
     ("cli/commandDestroy.py", "flistRemoveProjectImages"),
     ("cli/commandStart.py", "_fnStartContainer"),
     ("cli/commandStart.py", "_fnStartContainerDetached"),

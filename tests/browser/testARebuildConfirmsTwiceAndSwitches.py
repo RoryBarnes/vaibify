@@ -361,3 +361,38 @@ def testCheckWhetherItsBackAsksTheHubAboutTheFailedHost(
     assert sLine.startswith("Checked snapshot.ubuntu.com at ")
     assert "pypi.org" not in sLine
     assert len(listChecks) == 1
+
+
+# ---------------------------------------------------------------------
+# Update vaibify tools: one confirmation, no level warnings, the switch.
+# ---------------------------------------------------------------------
+
+
+def testUpdateVaibifyToolsAsksOnceAndSwitches(pageDashboard, serverHub):
+    listRequests = _flistAnswerTheRebuild(pageDashboard, {})
+
+    def fnUpdate(route):
+        listRequests.append(("update-tools", route.request.url))
+        route.fulfill(status=200, content_type="application/json",
+                      body=json.dumps({"bSuccess": True, "listDriftLines": []}))
+
+    pageDashboard.route("**/api/containers/**/update-tools", fnUpdate)
+    _fnListTheTileAsBuiltWithAnObtainablePin(pageDashboard, "running")
+    _fnWaitForPicker(pageDashboard, serverHub)
+    pageDashboard.click(f"{S_TILE} .container-tile-actions")
+    pageDashboard.click(
+        f'{S_TILE} .container-menu-item[data-action="update-tools"]')
+    pageDashboard.wait_for_selector(
+        "#modalConfirm h2:has-text('Update vaibify tools')", timeout=5000)
+    sDialog = pageDashboard.text_content("#modalConfirm")
+    assert "Your environment and Level 3 are kept." in sDialog
+    assert "Level 1" not in sDialog
+    pageDashboard.click("#btnConfirmOk")
+    for _iTick in range(50):
+        if any(sKind == "start" for sKind, _ in listRequests):
+            break
+        pageDashboard.wait_for_timeout(100)
+    assert [sKind for sKind, _ in listRequests] == [
+        "update-tools", "switch", "start"]
+    assert pageDashboard.locator(
+        "#modalConfirm h2:has-text('Rebuild the environment?')").count() == 0

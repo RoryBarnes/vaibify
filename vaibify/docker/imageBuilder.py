@@ -415,6 +415,7 @@ def flistOverlaysForFeatures(dictFeatureFlags):
 def fsStackOverlaysOnObtainedBase(
     sProjectName, sBaseImageId, listOverlayChain, sDockerDir, sPlatform,
     listProvenOverlays, bNoCache=False, sDaemonArchitecture="",
+    dictRestack=None,
 ):
     """Build ``listOverlayChain`` on top of an OBTAINED base image.
 
@@ -429,23 +430,27 @@ def fsStackOverlaysOnObtainedBase(
     it. Returns the tag of the last stage, or the base ID itself when
     the chain is empty; the caller resolves and tags the final image by
     ID.
+
+    ``dictRestack`` serves Update vaibify tools, which restacks the
+    tools tier and an image's agents on its OWN environment: it names
+    the base tag (``sBaseTag``), the staged prefix (``sTagPrefix``),
+    whether to stamp the pinned-base label (``bStampPinnedBase``, off:
+    a restacked environment is the project's own, never obtained) and
+    whether to stamp each stage's recipe label (``bStampRecipe``). The
+    tools stage always records the tools it installs, and the stages
+    above it name it.
     """
-    from vaibify.config.imageOrigins import S_PINNED_BASE_LABEL
-    from vaibify.reproducibility.dockerfileComposer import (
-        S_ENVIRONMENT_IMAGE_LABEL,
-        S_OVERLAYS_IMAGE_LABEL,
-        fsRenderOverlaysLabelValue,
-    )
+    dictRestack = dict(_DICT_OBTAINED_STACK, **(dictRestack or {}))
     if not listOverlayChain:
         return sBaseImageId
-    sPreviousReference = _fsTagObtainedBase(sProjectName, sBaseImageId)
+    sPreviousReference = _fsTagObtainedBase(
+        sProjectName, sBaseImageId, dictRestack["sBaseTag"])
+    sToolsImageId = ""
     for iIndex, sOverlayName in enumerate(listOverlayChain):
         listLabelOverlays = flistCanonicalizeOverlaySet(
             list(listProvenOverlays) + list(listOverlayChain[:iIndex + 1]),
         )
-        sEnvironmentImageId = "" if fbOverlayBelongsToEnvironment(
-            sOverlayName) else sBaseImageId
-        sNewTag = f"{sProjectName}:{sOverlayName}"
+        sNewTag = f"{sProjectName}:{dictRestack['sTagPrefix']}{sOverlayName}"
         saCommand = _flistOverlayCommand(
             _fsResolveStackedOverlayDockerfile(
                 sOverlayName, sDockerDir, sPlatform, sDaemonArchitecture,
@@ -456,20 +461,52 @@ def fsStackOverlaysOnObtainedBase(
             saCommand.append("--no-cache")
         if sPlatform:
             saCommand[-1:-1] = ["--platform", sPlatform]
-        saCommand[-1:-1] = [
-            "--label", f"{S_PINNED_BASE_LABEL}={sBaseImageId}",
-            "--label", (
-                f"{S_OVERLAYS_IMAGE_LABEL}="
-                + fsRenderOverlaysLabelValue(listLabelOverlays)
-            ),
-            "--label", f"{S_ENVIRONMENT_IMAGE_LABEL}={sEnvironmentImageId}",
-        ]
+        saCommand[-1:-1] = _flistStackedStageLabels(
+            sOverlayName, sBaseImageId, listLabelOverlays, sDockerDir,
+            sToolsImageId, dictRestack)
         _fnRunDockerBuild(saCommand)
+        if sOverlayName in T_TOOLS_OVERLAY_NAMES:
+            sToolsImageId = fsReadImageId(sNewTag)
         sPreviousReference = sNewTag
     return sPreviousReference
 
 
-def _fsTagObtainedBase(sProjectName, sBaseImageId):
+# How a stack on an obtained image is built: from <name>:pinned-base,
+# under the live tags, stamped as derived from the pin, with no recipe
+# label of its own.
+_DICT_OBTAINED_STACK = {
+    "sBaseTag": "pinned-base", "sTagPrefix": "", "bStampPinnedBase": True,
+    "bStampRecipe": False,
+}
+
+
+def _flistStackedStageLabels(
+    sOverlayName, sBaseImageId, listLabelOverlays, sDockerDir,
+    sToolsImageId, dictRestack,
+):
+    """Return the ``--label`` pairs one stacked stage is stamped with."""
+    from vaibify.config.imageOrigins import S_PINNED_BASE_LABEL
+    from vaibify.reproducibility.dockerfileComposer import (
+        S_ENVIRONMENT_IMAGE_LABEL, S_OVERLAYS_IMAGE_LABEL,
+        S_RECIPE_IMAGE_LABEL, fsRenderOverlaysLabelValue,
+    )
+    sEnvironmentImageId = "" if fbOverlayBelongsToEnvironment(
+        sOverlayName) else sBaseImageId
+    listLabels = [
+        "--label", f"{S_OVERLAYS_IMAGE_LABEL}="
+        + fsRenderOverlaysLabelValue(listLabelOverlays),
+        "--label", f"{S_ENVIRONMENT_IMAGE_LABEL}={sEnvironmentImageId}",
+    ] + flistToolsLabelArguments(sOverlayName, sToolsImageId)
+    if dictRestack["bStampPinnedBase"]:
+        listLabels[:0] = ["--label", f"{S_PINNED_BASE_LABEL}={sBaseImageId}"]
+    sRecipe = _fsComputeChainFingerprint(sDockerDir, listLabelOverlays) if (
+        dictRestack["bStampRecipe"]) else ""
+    if sRecipe:
+        listLabels += ["--label", f"{S_RECIPE_IMAGE_LABEL}={sRecipe}"]
+    return listLabels
+
+
+def _fsTagObtainedBase(sProjectName, sBaseImageId, sBaseTag="pinned-base"):
     """Tag the obtained base so a ``FROM`` line can name it; return the tag.
 
     BuildKit reads a bare image ID in ``FROM`` as a repository called
@@ -479,11 +516,11 @@ def _fsTagObtainedBase(sProjectName, sBaseImageId):
     ID, and the agent-layer separation check afterwards proves the
     built image's layers begin with the base's.
     """
-    sBaseTag = f"{sProjectName}:pinned-base"
+    sBaseReference = f"{sProjectName}:{sBaseTag}"
     fnRunDockerCommand(
-        ["docker", "tag", sBaseImageId, sBaseTag], bCaptureOutput=True,
+        ["docker", "tag", sBaseImageId, sBaseReference], bCaptureOutput=True,
     )
-    return sBaseTag
+    return sBaseReference
 
 
 # The tag that keeps the image a Level 3 envelope pins out of every

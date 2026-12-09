@@ -326,6 +326,8 @@ DICT_ROUTE_TO_HOST_COMMAND = {
     # `vaibify build` writes the live tags directly, which is the same
     # end state, and `vaibify stop && vaibify start` moves the container.
     ("POST", "/api/containers/{sName}/switch-to-rebuilt-image"): "build",
+    # Restacks vaibify's tools on the environment the project runs.
+    ("POST", "/api/containers/{sName}/update-tools"): "update-tools",
     ("POST", "/api/containers/{sName}/start"): "start",
     ("POST", "/api/containers/{sName}/stop"): "stop",
     ("POST", "/api/registry"): "register",

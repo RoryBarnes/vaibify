@@ -40,6 +40,7 @@ def fnRegisterAll(app, dictCtx):
     _fnRegisterSwitchToRebuiltImage(app, dictCtx)
     _fnRegisterRebuildConsequences(app, dictCtx)
     _fnRegisterBuildSources(app, dictCtx)
+    _fnRegisterUpdateTools(app, dictCtx)
 
 
 def fdictAssessBuildBesideForHub(appState, dictProject):
@@ -207,6 +208,9 @@ S_PIN_CONSEQUENCE = (
     "verifications still grade the pinned image. To cover the new image "
     "you'll need to regenerate, rerun the Level 3 check, archive the image "
     "and publish again.")
+S_TOOLS_ONLY_ALTERNATIVE = (
+    "If you only need vaibify's updated tools, Update vaibify tools keeps "
+    "your environment and Level 3.")
 S_NOTHING_VERIFIED = (
     "No project here has reached Level 1, so nothing verified depends on "
     "this environment yet.")
@@ -239,12 +243,16 @@ def fdictDescribeRebuildConsequences(dictCtx, dictProject):
     sContainerId = _fsRunningContainerId(dictCtx, dictProject["sContainerName"])
     if not sContainerId:
         return _fdictConsequencesWhileStopped(dictProject)
+    from vaibify.gui.agentClientFreshness import fbContainerToolsAreStale
     listProjects = [
         _fdictOneProjectsConsequences(dictCtx["docker"], sContainerId, dictFound)
         for dictFound in _flistWorkflowsInContainer(dictCtx, sContainerId)
     ]
+    listSentences = _flistDescribeConsequences(listProjects, True)
+    if fbContainerToolsAreStale(dictCtx, sContainerId, ""):
+        listSentences.append(S_TOOLS_ONLY_ALTERNATIVE)
     return {"bProjectsListed": True, "listProjects": listProjects,
-            "listSentences": _flistDescribeConsequences(listProjects, True)}
+            "listSentences": listSentences}
 
 
 def _flistWorkflowsInContainer(dictCtx, sContainerId):
@@ -352,3 +360,57 @@ def _flistProbeProjectsBuildSources(dictProject):
     from vaibify.cli.configLoader import fconfigLoadFromPath
     return flistProbeBuildSources(
         fconfigLoadFromPath(dictProject["sConfigPath"]))
+
+
+# ---------------------------------------------------------------------
+# Update vaibify tools: restack the tools tier and the image's agents on
+# the environment the container already runs. One confirmation, no
+# level warnings: the environment, and with it Level 3, is kept. The
+# page then switches through the same route a Rebuild uses.
+# ---------------------------------------------------------------------
+
+
+def _fnRegisterUpdateTools(app, dictCtx):
+    """Register POST /api/containers/{sName}/update-tools."""
+
+    @app.post("/api/containers/{sName}/update-tools")
+    async def fdictUpdateTools(sName: str, requestHttp: Request):
+        from vaibify.gui import buildRoutes
+        from vaibify.gui.registryRoutes import _fdictRequireProject
+        from vaibify.gui.routeContext import (
+            fnRefuseContainerOnlyForHostProject, fnRejectAgentTokenLane,
+        )
+        fnRejectAgentTokenLane(requestHttp)
+        fnRefuseContainerOnlyForHostProject(sName, "Updating vaibify's tools")
+        dictCtx["require"]()
+        dictProject = _fdictRequireProject(sName)
+        buildRoutes._fnRefuseWhileABuildIsLive(sName)
+        await asyncio.to_thread(buildRoutes._fnRefuseWhileTheNameIsLocked, sName)
+        return await _fdictRunToolsUpdate(dictProject, sName)
+
+
+async def _fdictRunToolsUpdate(dictProject, sName):
+    """Run the restack on the build's own progress record and failure card."""
+    from vaibify.gui import buildRoutes
+    dictProgress = buildRoutes._fdictOpenBuildProgress(sName)
+    try:
+        await asyncio.to_thread(
+            buildRoutes._fnExecuteBuild, dictProject, False, dictProgress,
+            True, _flistRestackTheTools)
+    except LifecycleLockedError as error:
+        raise buildRoutes._ferrorLifecycleRefusal(error)
+    except Exception as error:
+        sTail = getattr(error, "sStderrTail", "") or ""
+        logger.error("Updating vaibify's tools failed for %s: %s", sName, error)
+        dictDetail = buildRoutes._fdictBuildFailureDetail(error, sTail, sName)
+        dictDetail["dictOutcome"] = dictProgress.get("dictOutcome")
+        raise HTTPException(500, detail=dictDetail)
+    return {"bSuccess": True, "listDriftLines": []}
+
+
+def _flistRestackTheTools(config, sDockerDir, bNoCache=False,
+                          sProjectDirectory=None):
+    """The tools restack, in the build worker's calling convention."""
+    from vaibify.cli.commandBuild import flistUpdateToolsStaged
+    del bNoCache
+    return flistUpdateToolsStaged(config, sDockerDir, sProjectDirectory)

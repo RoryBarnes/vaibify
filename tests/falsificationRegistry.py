@@ -20379,7 +20379,7 @@ LIST_FALSIFICATIONS = [
     Falsification(
         nodeid=(
             'tests/testPinnedImageAcquisition.py::'
-            'test_an_unproven_base_with_no_additions_stacks_nothing'
+            'test_an_unproven_base_with_no_additions_stacks_only_the_tools_tier'
         ),
         source='vaibify/docker/pinnedImageAcquisition.py',
         # unproven reads as "proven to hold nothing", so the author's
@@ -32548,7 +32548,10 @@ LIST_FALSIFICATIONS = [
         ),
         source='vaibify/docker/imageBuilder.py',
         # the first stage builds FROM the bare ID, which BuildKit pulls
-        old='    sPreviousReference = _fsTagObtainedBase(sProjectName, sBaseImageId)\n',
+        old=(
+            '    sPreviousReference = _fsTagObtainedBase(\n'
+            '        sProjectName, sBaseImageId, dictRestack["sBaseTag"])\n'
+        ),
         new='    sPreviousReference = sBaseImageId\n',
     ),
     Falsification(

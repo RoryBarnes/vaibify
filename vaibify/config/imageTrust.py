@@ -341,9 +341,11 @@ def _fsDescribeAddedOverlays(dictProject, dictOrigin):
     listAuthorOverlays = dictSource.get("listAuthorOverlays")
     if not isinstance(listAuthorOverlays, list):
         return "agent overlays (which ones is not recorded)"
+    from vaibify.docker.imageBuilder import T_TOOLS_OVERLAY_NAMES
     listAdded = [
         sOverlay for sOverlay in dictOrigin.get("listResolvedOverlays") or []
         if sOverlay not in listAuthorOverlays
+        and sOverlay not in T_TOOLS_OVERLAY_NAMES
     ]
     return ", ".join(listAdded) or "none recorded"
 

@@ -647,6 +647,7 @@ _DICT_PROGRESS_VIEW_DEFAULTS = {
 
 def _fnExecuteBuild(
     dictProject, bNoCache=False, dictProgress=None, bStaged=False,
+    fnBuild=None,
 ):
     """Load config and run the Docker image build.
 
@@ -677,8 +678,9 @@ def _fnExecuteBuild(
             # directory, so the build must be told which project it is
             # building; left to resolve for itself it reads the git
             # remote of whatever directory the hub was started in.
-            fnBuild = (commandBuild.flistBuildStagedFromConfig if bStaged
-                       else commandBuild.fnBuildFromConfig)
+            fnBuild = fnBuild or (
+                commandBuild.flistBuildStagedFromConfig if bStaged
+                else commandBuild.fnBuildFromConfig)
             listDrift = fnBuild(
                 configProject, sDockerDir, bNoCache=bNoCache,
                 sProjectDirectory=os.path.dirname(

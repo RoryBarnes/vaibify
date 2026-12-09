@@ -252,6 +252,8 @@ DICT_CONTROL_PLANE_SCOPES = {
     # Whether the servers a build downloads from answer: an outbound
     # request on the researcher's click. Browser only, agents refused.
     ("GET", "/api/containers/{sName}/build-sources"): S_SCOPE_BROWSER_HUB,
+    # Restacking vaibify's tools on the environment the project runs.
+    ("POST", "/api/containers/{sName}/update-tools"): S_SCOPE_BROWSER_HUB,
     ("POST", "/api/containers/{sName}/start"): S_SCOPE_OWNER_ESTABLISHING,
     ("POST", "/api/containers/{sName}/start/cancel"):
         S_SCOPE_CONTAINER_LIFECYCLE,

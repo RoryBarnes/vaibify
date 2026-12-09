@@ -202,6 +202,8 @@ def testTheSwitchWritesTheHostRecordsAndMovesLatestLast(
         commandBuild, "_fsResolveBaseImageDigest",
         lambda config: "ubuntu@sha256:" + "e" * 64)
     monkeypatch.setattr(commandBuild, "fnPruneDanglingImages", lambda: None)
+    monkeypatch.setattr(commandBuild, "fbStagedImageKeepsTheEnvironment",
+                        lambda sName: False)
     commandBuild.fnSwitchToStagedImage(_ConfigStub(), str(pathProject))
     assert listCalls == [
         ("tag", "base"), ("untag", "next-base"),
@@ -402,6 +404,9 @@ def _fnStubTheProjectsInTheContainer(monkeypatch, listProjects):
         "vaibify.reproducibility.levelGates.fiComputeProofLevelUpToOne",
         lambda dictWorkflow, filesRepo: int(dictByPath[dictWorkflow["sPath"]][1]))
     monkeypatch.setattr(
+        "vaibify.gui.agentClientFreshness.fbContainerToolsAreStale",
+        lambda dictCtx, sId, sDigest: False)
+    monkeypatch.setattr(
         "vaibify.reproducibility.environmentSnapshot.fbEnvironmentDigestPinned",
         lambda filesRepo: next(
             tFacts[2] for tFacts in dictByPath.values()
@@ -445,3 +450,16 @@ def testAStoppedContainerSaysItsProjectsCannotBeListed(monkeypatch, tmp_path):
         f"{S_NAME}: " + rebuildRoutes.S_PIN_CONSEQUENCE)
     assert all("Level 1" not in sSentence
                for sSentence in dictAnswer["listSentences"])
+
+
+def testStaleToolsOfferUpdateVaibifyToolsInstead(monkeypatch):
+    from vaibify.gui.routes import rebuildRoutes
+    _fnStubTheProjectsInTheContainer(monkeypatch, [("Side study", True, True)])
+    monkeypatch.setattr(
+        "vaibify.gui.agentClientFreshness.fbContainerToolsAreStale",
+        lambda dictCtx, sId, sDigest: True)
+    dictAnswer = rebuildRoutes.fdictDescribeRebuildConsequences(
+        {"docker": _DockerStub()}, {"sName": S_NAME, "sContainerName": S_NAME})
+    assert dictAnswer["listSentences"][-1] == (
+        "If you only need vaibify's updated tools, Update vaibify tools "
+        "keeps your environment and Level 3.")

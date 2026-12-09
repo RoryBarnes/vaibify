@@ -183,10 +183,13 @@ def fdictObtainAndStage(
         list(dictSource.get("listAdditionalAgents") or []),
         sDockerDir, fnReport,
     )
-    # An unproven baseline (None) stacks nothing: the base runs as
-    # obtained, which is the only honest thing to do with an image
-    # whose contents cannot be established.
-    listChain = [] if listProven is None else flistResolveDifferentialChain(
+    # An unproven baseline (None) stacks no agent: an image whose
+    # contents cannot be established gets nothing it might already
+    # hold. It still gets vaibify's tools tier, which is no part of any
+    # environment and without which a newer environment's stub
+    # entrypoint would start nothing.
+    listChain = list(imageBuilder.T_TOOLS_OVERLAY_NAMES) if (
+        listProven is None) else flistResolveDifferentialChain(
         dictProject["sConfigPath"], listProven,
         list(dictSource.get("listAdditionalAgents") or []),
     )
@@ -533,7 +536,8 @@ def flistResolveDifferentialChain(sConfigPath, listProven, listAdditional):
             setattr(configMerged.features, sField, True)
     setProven = set(listProven)
     return [
-        sOverlay for sOverlay in imageBuilder.flistDetermineOverlays(configMerged)
+        sOverlay for sOverlay in imageBuilder.flistBuildChainOverlays(
+            configMerged)
         if sOverlay not in setProven
     ]
 

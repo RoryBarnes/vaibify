@@ -98,9 +98,11 @@ def testAFullBuildChainsEveryOverlayOnThePreviousTag(monkeypatch, capsys):
     })
     imageBuilder.fnBuildImage(configProject, fsDockerDir(), bNoCache=True)
     listTags = [saBuild[saBuild.index("-t") + 1] for saBuild in listBuilds[:-1]]
+    # The tools tier rides between the environment and the agents.
     assert listTags == [
-        f"{S_PROJECT_NAME}:base", f"{S_PROJECT_NAME}:node",
-        f"{S_PROJECT_NAME}:claude", f"{S_PROJECT_NAME}:gemini",
+        f"{S_PROJECT_NAME}:base", f"{S_PROJECT_NAME}:tools",
+        f"{S_PROJECT_NAME}:node", f"{S_PROJECT_NAME}:claude",
+        f"{S_PROJECT_NAME}:gemini",
     ]
     for iIndex, saOverlay in enumerate(listBuilds[1:-1], start=1):
         assert saOverlay[:2] == ["docker", "build"]
@@ -115,11 +117,13 @@ def testAFullBuildChainsEveryOverlayOnThePreviousTag(monkeypatch, capsys):
     assert [
         fsLabelValue(saBuild, S_OVERLAYS_IMAGE_LABEL)
         for saBuild in listBuilds[:-1]
-    ] == ["", "node", "node,claude", "node,claude,gemini"]
+    ] == ["", "tools", "tools,node", "tools,node,claude",
+          "tools,node,claude,gemini"]
     assert [
         fsLabelValue(saBuild, S_ENVIRONMENT_IMAGE_LABEL)
         for saBuild in listBuilds[:-1]
-    ] == ["", sEnvironmentImageId, sEnvironmentImageId, sEnvironmentImageId]
+    ] == ["", sEnvironmentImageId, sEnvironmentImageId, sEnvironmentImageId,
+          sEnvironmentImageId]
     assert listBuilds[-1] == [
         "docker", "tag", f"{S_PROJECT_NAME}:gemini", f"{S_PROJECT_NAME}:latest",
     ]

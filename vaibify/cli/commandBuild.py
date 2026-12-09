@@ -145,11 +145,161 @@ def fnSwitchToStagedImage(config, sProjectDirectory=None):
     from vaibify.config.containerLock import fcontextHoldLifecycleLock
     sProjectRepo = fsResolveBuildProjectDirectory(sProjectDirectory)
     with fcontextHoldLifecycleLock(config.sProjectName, "switched"):
+        bKeepsEnvironment = fbStagedImageKeepsTheEnvironment(
+            config.sProjectName)
         _fnPromoteStagedTags(config.sProjectName)
-        fnRecordBuildOnHost(config, sProjectRepo)
+        if not bKeepsEnvironment:
+            fnRecordBuildOnHost(config, sProjectRepo)
         fnProtectPinnedEnvironment(
             config.sProjectName, _ftReadPinnedEnvironment(sProjectRepo)[0])
         fnPruneDanglingImages()
+
+
+def fbStagedImageKeepsTheEnvironment(sProjectName):
+    """True iff the staged image stands on the environment the live one does.
+
+    The host records a switch writes -- the build arguments' hash and a
+    floating base's digest -- describe an ENVIRONMENT build. An Update
+    vaibify tools restacks on the very environment the container runs,
+    so it has none to write, and writing them would tell the next full
+    rebuild its arguments were already built. Anything undetermined
+    reads as a new environment, which writes them as before.
+    """
+    from vaibify.docker.imageBuilder import S_STAGED_FINAL_TAG, fsReadImageId
+    from vaibify.reproducibility.environmentSnapshot import (
+        fsResolveEnvironmentImageId,
+    )
+    try:
+        return fsResolveEnvironmentImageId(fsReadImageId(
+            f"{sProjectName}:{S_STAGED_FINAL_TAG}")) == (
+            fsResolveEnvironmentImageId(
+                fsReadImageId(f"{sProjectName}:latest")))
+    except Exception:  # noqa: BLE001 -- undetermined writes the records
+        return False
+
+
+# ---------------------------------------------------------------------
+# Update vaibify tools: restack the tools tier (and the image's agents)
+# on the environment the container already runs, never rebuilding it.
+# ---------------------------------------------------------------------
+
+
+def flistUpdateToolsStaged(config, sDockerDir, sProjectDirectory=None):
+    """Restack this vaibify's tools and the image's agents, staged; return [].
+
+    The environment is resolved from the image the project runs and is
+    left exactly as it is: no environment Dockerfile runs, no apt
+    snapshot is read for it, and vaibify.yml's agent choices are not
+    applied, so the configuration label stays true. The result is
+    ``<name>:next``, which the ordinary switch makes live. A restack
+    whose layers would reach the environment is refused, and its staged
+    image removed so it can never be switched to.
+    """
+    from vaibify.config.containerLock import fcontextHoldStagingLock
+    sProjectRepo = fsResolveBuildProjectDirectory(sProjectDirectory)
+    with fcontextHoldStagingLock(config.sProjectName):
+        _fnRestackToolsOnTheEnvironment(config, sDockerDir, sProjectRepo)
+    return []
+
+
+def _fnRestackToolsOnTheEnvironment(config, sDockerDir, sProjectRepo):
+    """Build tools and agents on the environment under staged tags; verify."""
+    from vaibify.docker import disposableContainer, imageBuilder
+    from vaibify.reproducibility.environmentSnapshot import (
+        fsResolveEnvironmentImageId,
+    )
+    sName = config.sProjectName
+    sRunningImageId = fsProjectsCurrentImageId(sName)
+    sEnvironmentId = fsResolveEnvironmentImageId(sRunningImageId)
+    listChain, listEnvironmentOverlays = ftToolsUpdateChain(
+        sRunningImageId, sEnvironmentId)
+    sStagedDir = fsStageBuildContext(config, sDockerDir)
+    try:
+        fnPrepareBuildContext(config, sStagedDir, sProjectRepo)
+        sLast = imageBuilder.fsStackOverlaysOnObtainedBase(
+            sName, sEnvironmentId, listChain, sStagedDir,
+            _fsPlatformOf(sEnvironmentId), listEnvironmentOverlays,
+            dictRestack=_DICT_TOOLS_RESTACK)
+    finally:
+        fnDiscardBuildContext(sStagedDir)
+    dockerClient = disposableContainer.fdockerCreateDisposableClient()
+    disposableContainer.fnTagImage(
+        dockerClient, imageBuilder.fsReadImageId(sLast), sName,
+        imageBuilder.S_STAGED_FINAL_TAG)
+    _fnRefuseARestackThatReachesTheEnvironment(sName, sEnvironmentId)
+
+
+_DICT_TOOLS_RESTACK = {
+    "sBaseTag": "environment", "sTagPrefix": "next-",
+    "bStampPinnedBase": False, "bStampRecipe": True,
+}
+
+
+def fsProjectsCurrentImageId(sProjectName):
+    """Return the image the project's container runs, else ``<name>:latest``."""
+    from vaibify.docker.imageBuilder import fsReadImageId
+    from vaibify.reproducibility.environmentSnapshot import (
+        fdictCaptureLiveImageIdentity,
+    )
+    try:
+        sImageId = fdictCaptureLiveImageIdentity(sProjectName).get("sImageId")
+    except Exception:  # noqa: BLE001 -- no container: the image it would run
+        sImageId = ""
+    return sImageId or fsReadImageId(f"{sProjectName}:latest")
+
+
+def ftToolsUpdateChain(sRunningImageId, sEnvironmentId):
+    """Return ``(listChain, listEnvironmentOverlays)`` for a tools restack.
+
+    The chain is the tools tier plus every agent-side overlay the running
+    image's own label says it holds; the environment's overlays are the
+    environment image's label. An image whose label cannot be read
+    cannot say which agents it holds, so nothing is restacked on it.
+    """
+    from vaibify.docker import imageBuilder
+    from vaibify.reproducibility.environmentSnapshot import (
+        _flistReadOverlaysLabel,
+    )
+    listRunning = _flistReadOverlaysLabel(sRunningImageId)
+    if not listRunning and sRunningImageId != sEnvironmentId:
+        raise RuntimeError(
+            "This image carries no overlays label, so vaibify cannot tell "
+            "which coding agents it holds and cannot restack them on its "
+            "environment. Rebuild the image instead.")
+    listAgentSide = [
+        sOverlay for sOverlay in listRunning
+        if not imageBuilder.fbOverlayBelongsToEnvironment(sOverlay)]
+    listChain = imageBuilder.flistCanonicalizeOverlaySet(
+        list(imageBuilder.T_TOOLS_OVERLAY_NAMES) + listAgentSide)
+    return listChain, _flistReadOverlaysLabel(sEnvironmentId)
+
+
+def _fsPlatformOf(sImageId):
+    """Return ``linux/<arch>`` for an image, or ``""`` when unread."""
+    from vaibify.reproducibility.environmentSnapshot import (
+        fsReadImageArchitecture,
+    )
+    sArchitecture = fsReadImageArchitecture(sImageId)
+    return f"linux/{sArchitecture}" if sArchitecture else ""
+
+
+def _fnRefuseARestackThatReachesTheEnvironment(sProjectName, sEnvironmentId):
+    """Refuse, and untag, a restack whose layers reach the environment."""
+    from vaibify.docker import disposableContainer
+    from vaibify.docker.imageBuilder import S_STAGED_FINAL_TAG
+    from vaibify.reproducibility.agentLayerSeparation import (
+        fdictCheckAgentLayerSeparation, fsDescribeViolations,
+    )
+    dictCheck = fdictCheckAgentLayerSeparation(
+        sEnvironmentId, f"{sProjectName}:{S_STAGED_FINAL_TAG}")
+    if not dictCheck["listViolations"]:
+        return
+    disposableContainer.fnRemoveImageTag(
+        disposableContainer.fdockerCreateDisposableClient(), sProjectName,
+        S_STAGED_FINAL_TAG)
+    raise RuntimeError(
+        "The restacked tools would change the environment, so nothing was "
+        "switched: " + fsDescribeViolations(dictCheck["listViolations"]))
 
 
 def _fnPromoteStagedTags(sProjectName):
