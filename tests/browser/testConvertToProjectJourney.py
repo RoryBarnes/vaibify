@@ -62,7 +62,7 @@ def fixtureNoRealDockerBuildOrStart(monkeypatch, serverHub):
     """
     monkeypatch.setattr(
         "vaibify.gui.buildRoutes._fnExecuteBuild",
-        lambda dictProject, bNoCache, dictProgress: None,
+        lambda dictProject, bNoCache, dictProgress, bStaged=False: None,
     )
 
     def fsStartAndRecord(sName, reservation, configProject):

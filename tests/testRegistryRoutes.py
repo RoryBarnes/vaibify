@@ -532,7 +532,7 @@ def testBuildContainerSuccess(fixtureClient, tmp_path, monkeypatch):
     )
     monkeypatch.setattr(
         "vaibify.gui.buildRoutes._fnExecuteBuild",
-        lambda dictProject, bNoCache=False, dictProgress=None: None,
+        lambda dictProject, bNoCache=False, dictProgress=None, bStaged=False: None,
     )
     response = fixtureClient.post(
         "/api/containers/build-proj/build",
@@ -550,7 +550,7 @@ def testBuildContainerFailure(fixtureClient, tmp_path, monkeypatch):
     )
     monkeypatch.setattr(
         "vaibify.gui.buildRoutes._fnExecuteBuild",
-        lambda dictProject, bNoCache=False, dictProgress=None: (_ for _ in ()).throw(
+        lambda dictProject, bNoCache=False, dictProgress=None, bStaged=False: (_ for _ in ()).throw(
             RuntimeError("build error")
         ),
     )
@@ -573,7 +573,8 @@ def testBuildFailureSurfacesStderrTail(
         json={"sDirectory": sProjectDir},
     )
 
-    def _fnRaiseWithTail(dictProject, bNoCache=False, dictProgress=None):
+    def _fnRaiseWithTail(dictProject, bNoCache=False, dictProgress=None,
+                         bStaged=False):
         errorBuild = RuntimeError("Docker command failed (exit 1)")
         errorBuild.sStderrTail = (
             "E: You don't have enough free space in "
@@ -608,7 +609,7 @@ def testBuildFailureWithoutTailStillStructured(
     )
     monkeypatch.setattr(
         "vaibify.gui.buildRoutes._fnExecuteBuild",
-        lambda dictProject, bNoCache=False, dictProgress=None: (_ for _ in ()).throw(
+        lambda dictProject, bNoCache=False, dictProgress=None, bStaged=False: (_ for _ in ()).throw(
             RuntimeError("config not found")
         ),
     )
@@ -637,7 +638,8 @@ def testBuildRunsOffEventLoopThread(
     )
     listExecutorThreads = []
 
-    def _fnRecordThread(dictProject, bNoCache=False, dictProgress=None):
+    def _fnRecordThread(dictProject, bNoCache=False, dictProgress=None,
+                        bStaged=False):
         listExecutorThreads.append(threading.get_ident())
 
     monkeypatch.setattr(

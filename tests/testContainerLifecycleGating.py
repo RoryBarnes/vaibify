@@ -203,7 +203,7 @@ def test_build_still_works_for_an_unowned_project(
     listBuilt = []
     monkeypatch.setattr(
         "vaibify.gui.buildRoutes._fnExecuteBuild",
-        lambda dictProject, bNoCache, dictProgress: listBuilt.append(
+        lambda dictProject, bNoCache, dictProgress, bStaged=False: listBuilt.append(
             dictProject["sName"],
         ),
     )
