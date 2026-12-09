@@ -761,6 +761,10 @@ def fnStubTheDockerBinaryStatusProbes(request, monkeypatch):
             "bExists": False, "bRunning": False, "sStatus": "",
         },
     )
+    # A failed build measures what it left behind only after asking
+    # whether the daemon answers at all; that probe is `docker info`, so
+    # it answers "unreachable" here and the facts read as unmeasured.
+    monkeypatch.setattr(packageDocker, "fbDockerDaemonReachable", lambda: False)
     yield
 
 

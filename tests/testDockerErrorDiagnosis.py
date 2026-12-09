@@ -621,7 +621,12 @@ def test_the_toolchain_pin_failure_is_named_as_vaibifys_not_the_projects():
     # send an Apple Silicon researcher to fight an architecture that is
     # supported.
     assert "x86-64 only" not in sSentence
-    assert "Command: python tools/checkToolchainEpoch.py --verify" in sSentence
+    # The developer's command is for a vaibify checkout, which a
+    # researcher's installed package does not contain; it rides in the
+    # details as that, never as the command to run.
+    assert ("In a vaibify checkout: python tools/checkToolchainEpoch.py "
+            "--verify") in sSentence
+    assert "Command: python tools/" not in sSentence
     assert "(Docker said: " in sSentence
     assert "docker buildx build" not in sSentence
 

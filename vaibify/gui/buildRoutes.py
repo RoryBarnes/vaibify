@@ -66,7 +66,13 @@ def _fnRefuseBuildOfObtainedImage(dictProject):
 
 
 def _fdictOpenBuildProgress(sName):
-    """Create and register the live progress record for one build."""
+    """Create and register the live progress record for one build.
+
+    The record carries when the build started and, once it ends, when
+    it stopped: a failure card that cannot say when the attempt was
+    reads the same an hour later as a minute later.
+    """
+    from vaibify.cli.commandBuild import fsNowIso
     dictProgress = {
         "bLive": True,
         "dequeTail": deque(maxlen=_I_BUILD_PROGRESS_TAIL_LINES),
@@ -74,6 +80,9 @@ def _fdictOpenBuildProgress(sName):
         "sOutcome": "",
         "sFailureMessage": "",
         "bOfferDiagnosis": True,
+        "sStartedIso": fsNowIso(),
+        "sFinishedIso": "",
+        "dictOutcome": None,
     }
     _DICT_BUILD_PROGRESS[sName] = dictProgress
     return dictProgress
@@ -87,28 +96,41 @@ def _fnRecordBuildLine(dictProgress, sLine):
 
 def _fnCloseBuildProgress(dictProgress, sOutcome):
     """Mark the build finished; outcome lands before the live flag drops."""
+    from vaibify.cli.commandBuild import fsNowIso
+    dictProgress["sFinishedIso"] = dictProgress.get("sFinishedIso") or (
+        fsNowIso())
     dictProgress["sOutcome"] = sOutcome
     dictProgress["bLive"] = False
 
 
 def _fnRecordBuildFailureExplanation(dictProgress, error, dictProject):
-    """Give the record the sentence the build route answers with.
+    """Give the record the outcome the build route answers with.
 
     A page that re-attached to the build reads it from here, so both
-    ways to the failure window say the same thing and offer the same
-    diagnosis. A fault in the explaining keeps the defaults (no
-    sentence, diagnosis offered) and is logged: it must never keep the
-    record from closing, or a watching page would poll forever.
+    ways to the failure card say the same thing and offer the same
+    next step. The safety line's facts are measured here, after the
+    failure, because what is safe is a measurement and not a promise.
+    A fault in the explaining keeps the defaults (no sentence,
+    diagnosis offered) and is logged: it must never keep the record
+    from closing, or a watching page would poll forever.
     """
+    from vaibify.cli.commandBuild import fdictMeasureBuildFailureFacts, fsNowIso
+    from vaibify.docker.dockerErrorDiagnosis import fdictDescribeBuildOutcome
+    dictProgress["sFinishedIso"] = fsNowIso()
     try:
-        dictDetail = _fdictBuildFailureDetail(
-            error, getattr(error, "sStderrTail", "") or "",
-            dictProject["sName"])
+        sImageRepository = (
+            dictProject.get("sContainerName") or dictProject["sName"])
+        dictOutcome = fdictDescribeBuildOutcome(
+            dictProject["sName"], error,
+            getattr(error, "sStderrTail", "") or "",
+            fdictMeasureBuildFailureFacts(sImageRepository),
+            dictProgress["sStartedIso"], dictProgress["sFinishedIso"])
     except Exception:
         logger.exception("Could not explain a failed build")
         return
-    dictProgress["sFailureMessage"] = dictDetail["sMessage"]
-    dictProgress["bOfferDiagnosis"] = dictDetail["bOfferDiagnosis"]
+    dictProgress["dictOutcome"] = dictOutcome
+    dictProgress["sFailureMessage"] = dictOutcome["sDetails"]
+    dictProgress["bOfferDiagnosis"] = dictOutcome["bOfferDiagnosis"]
 
 
 def _fnRegisterBuildContainer(app, dictCtx):
@@ -133,6 +155,7 @@ def _fnRegisterBuildContainer(app, dictCtx):
         _fnRefuseWhileABuildIsLive(sName)
         await asyncio.to_thread(_fnRefuseUnbuildableConfiguration, dictProject)
         await asyncio.to_thread(_fnRefuseWhenDaemonDiskIsFull)
+        await asyncio.to_thread(_fnRefuseWhileTheNameIsLocked, sName)
         if bPreflightOnly:
             # The Rebuild flow stops the container -- a `docker rm` --
             # before it builds, so a refusal raised only by the build
@@ -149,7 +172,7 @@ def _fnRegisterBuildContainer(app, dictCtx):
                 _fnExecuteBuild, dictProject, bNoCache, dictProgress,
             )
         except LifecycleLockedError as error:
-            raise HTTPException(409, detail={"sMessage": str(error)})
+            raise _ferrorLifecycleRefusal(error)
         except Exception as error:
             sTail = getattr(error, "sStderrTail", "") or ""
             logger.error(
@@ -157,10 +180,34 @@ def _fnRegisterBuildContainer(app, dictCtx):
                 sName, error,
                 "\nstderr tail:\n" + sTail if sTail else "",
             )
-            raise HTTPException(
-                500, detail=_fdictBuildFailureDetail(error, sTail, sName),
-            )
+            dictDetail = _fdictBuildFailureDetail(error, sTail, sName)
+            dictDetail["dictOutcome"] = dictProgress.get("dictOutcome")
+            raise HTTPException(500, detail=dictDetail)
         return {"bSuccess": True, "sMessage": "Build complete"}
+
+
+S_REFUSAL_LIFECYCLE_LOCKED = "lifecycle-locked"
+
+
+def _ferrorLifecycleRefusal(error):
+    """Return the 409 for a name another operation holds, as a REFUSAL.
+
+    It carries a refusal code because the page reads a bare 409 from
+    this route as "a build is already running" and attaches to it: a
+    rename or a deletion holding the name is not a build.
+    """
+    return HTTPException(409, detail={
+        "sMessage": str(error), "sRefusal": S_REFUSAL_LIFECYCLE_LOCKED,
+    })
+
+
+def _fnRefuseWhileTheNameIsLocked(sName):
+    """409 before anything starts when another operation holds the name."""
+    from vaibify.config.containerLock import fnRefuseWhileLifecycleLockHeld
+    try:
+        fnRefuseWhileLifecycleLockHeld(sName)
+    except LifecycleLockedError as error:
+        raise _ferrorLifecycleRefusal(error)
 
 
 S_REFUSAL_UNKNOWN_PYTHON_PACKAGE = "unknown-python-package"
@@ -543,6 +590,7 @@ def _fnRegisterBuildProgress(app, dictCtx):
                 "bKnown": False, "bLive": False, "saTailLines": [],
                 "iLineCount": 0, "sOutcome": "",
                 "sFailureMessage": "", "bOfferDiagnosis": True,
+                "dictOutcome": None, "sStartedIso": "", "sFinishedIso": "",
             }
         return {
             "bKnown": True,
@@ -552,6 +600,9 @@ def _fnRegisterBuildProgress(app, dictCtx):
             "sOutcome": dictProgress["sOutcome"],
             "sFailureMessage": dictProgress["sFailureMessage"],
             "bOfferDiagnosis": dictProgress["bOfferDiagnosis"],
+            "dictOutcome": dictProgress.get("dictOutcome"),
+            "sStartedIso": dictProgress.get("sStartedIso", ""),
+            "sFinishedIso": dictProgress.get("sFinishedIso", ""),
         }
 
 

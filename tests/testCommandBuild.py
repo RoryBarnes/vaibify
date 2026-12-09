@@ -4,6 +4,8 @@ import os
 import subprocess
 import tempfile
 
+import pytest
+
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -107,7 +109,8 @@ def test_build_catches_runtime_error(
     runner = CliRunner()
     result = runner.invoke(fnBuildCommand)
     assert result.exit_code != 0
-    assert "Docker build failed" in result.output
+    assert "stopped for a reason vaibify doesn't recognize" in result.output
+    assert "Details:" in result.output
     assert "Traceback" not in result.output
 
 
@@ -185,6 +188,7 @@ def test_build_exits_when_docker_unreachable(
     mockBuild.assert_not_called()
 
 
+@pytest.mark.dockerProbeUnderTest
 @patch("subprocess.run")
 def test_fbDockerDaemonReachable_true(mockRun):
     from vaibify.docker import fbDockerDaemonReachable
@@ -192,6 +196,7 @@ def test_fbDockerDaemonReachable_true(mockRun):
     assert fbDockerDaemonReachable() is True
 
 
+@pytest.mark.dockerProbeUnderTest
 @patch("subprocess.run")
 def test_fbDockerDaemonReachable_false(mockRun):
     from vaibify.docker import fbDockerDaemonReachable

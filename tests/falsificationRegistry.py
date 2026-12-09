@@ -22845,8 +22845,8 @@ LIST_FALSIFICATIONS = [
         ),
         # the disk branch is gone; the banner's own words are the sentence
         source='vaibify/docker/dockerErrorDiagnosis.py',
-        old='    if fbErrorIsDiskFull(sLower):\n        # Judged before every other cause',
-        new='    if False:\n        # Judged before every other cause',
+        old='    if not fbErrorIsDiskFull(sLower):\n        return None\n    return dict(',
+        new='    if True:\n        return None\n    return dict(',
     ),
     Falsification(
         nodeid=(
@@ -41445,10 +41445,13 @@ LIST_FALSIFICATIONS = [
         # the 503 falls through to the "daemon's network failed" reading
         source='vaibify/docker/dockerErrorDiagnosis.py',
         old=(
-            '    if dictArchiveAnswer is not None:\n'
-            '        return dictArchiveAnswer\n'
+            '    """An archive server that answered the fetch with an error status."""\n'
+            '    return _fdictDiagnoseArchiveAnswer(listDecisive)\n'
         ),
-        new='',
+        new=(
+            '    """An archive server that answered the fetch with an error status."""\n'
+            '    return None\n'
+        ),
     ),
     Falsification(
         nodeid=(
@@ -42078,5 +42081,37 @@ LIST_FALSIFICATIONS = [
         source='vaibify/reproducibility/dataArchiver.py',
         old='            fbTagPinnedEnvironment(sRepository, sPinned)\n',
         new='            fbTagPinnedEnvironment(sContainerName, sPinned)\n',
+    ),
+    # --- 2026-12-09: one build outcome, read by the dashboard and the CLI ---
+    Falsification(
+        nodeid=(
+            'tests/testOneBuildOutcomeForEverySurface.py::'
+            'testTheDecemberOutageReadsAsTryAgainLater'
+        ),
+        source='vaibify/docker/dockerErrorDiagnosis.py',
+        old='                "sBranch": S_BRANCH_ARCHIVE_UNAVAILABLE, "sHost": sHost}',
+        new='                "sBranch": S_BRANCH_ARCHIVE_FILE_MISSING, "sHost": sHost}',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testOneBuildOutcomeForEverySurface.py::'
+            'testTheSafetyLineNeverClaimsWhatItDidNotMeasure'
+        ),
+        source='vaibify/docker/dockerErrorDiagnosis.py',
+        old='    dictFacts = dictFacts or {}\n    bRunning, bImage, bVolume = (',
+        new=(
+            '    return ("Nothing changed: your container is still running '
+            'on its previous image, and your files are untouched.")\n'
+            '    bRunning, bImage, bVolume = ('
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testOneBuildOutcomeForEverySurface.py::'
+            'testTheCliPrintsTheDashboardsOutcome'
+        ),
+        source='vaibify/cli/commandBuild.py',
+        old='        _fnPrintBuildOutcome(error, sProjectName, sAttemptedIso)\n',
+        new='        click.echo("Error: Docker build failed.", err=True)\n',
     ),
 ]

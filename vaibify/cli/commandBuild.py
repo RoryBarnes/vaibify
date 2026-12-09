@@ -811,10 +811,19 @@ def _fnWriteFile(sPath, sContent):
         fileHandle.write(sContent)
 
 
-def _fnHandleBuildError(error):
-    """Print a clean error message for build failures and exit."""
-    if isinstance(error, RuntimeError):
-        _fnEmitRuntimeBuildError(error)
+def _fnHandleBuildError(error, sProjectName="", sAttemptedIso=""):
+    """Print a clean error message for build failures and exit.
+
+    A build failure is described by ``fdictDescribeBuildOutcome``, the
+    function the dashboard's failure card renders, so the terminal and
+    the page never describe one failure differently. A refusal raised
+    before the build (the name's lifecycle lock) prints its own sentence.
+    """
+    from vaibify.config.containerLock import LifecycleLockedError
+    if isinstance(error, LifecycleLockedError):
+        click.echo(f"Error: {error}", err=True)
+    elif isinstance(error, RuntimeError):
+        _fnPrintBuildOutcome(error, sProjectName, sAttemptedIso)
     elif isinstance(error, (FileNotFoundError, OSError)):
         click.echo(
             f"Error: Build context preparation failed: {error}",
@@ -827,86 +836,60 @@ def _fnHandleBuildError(error):
     sys.exit(1)
 
 
-def _fnEmitRuntimeBuildError(error):
-    """Print the user-facing Docker build error with a classification hint."""
-    sBaseMessage = "Error: Docker build failed."
-    sErrorText = str(error)
-    sStderrTail = getattr(error, "sStderrTail", "")
-    sClassification = _fsClassifyBuildError(
-        sErrorText + "\n" + sStderrTail
+def _fnPrintBuildOutcome(error, sProjectName, sAttemptedIso):
+    """Print the build outcome: what happened, what is safe, what to do."""
+    from vaibify.docker.dockerErrorDiagnosis import fdictDescribeBuildOutcome
+    dictOutcome = fdictDescribeBuildOutcome(
+        sProjectName, error, getattr(error, "sStderrTail", "") or "",
+        fdictMeasureBuildFailureFacts(sProjectName),
+        sAttemptedIso, fsNowIso(),
     )
-    sHint = _fsBuildErrorHint(sClassification)
-    if sHint:
-        click.echo(f"{sBaseMessage} {sHint}", err=True)
-    else:
-        click.echo(sBaseMessage, err=True)
+    sAction = dictOutcome["sNextAction"]
+    if dictOutcome["sCommand"]:
+        sAction += f" Command: {dictOutcome['sCommand']}"
+    for sLine in (dictOutcome["sHeadline"], dictOutcome["sSafety"], sAction,
+                  "Details:", dictOutcome["sDetails"]):
+        click.echo(sLine, err=True)
 
 
-_LIST_BUILD_ERROR_PATTERNS = [
-    ("docker-hub-rate-limit", ("toomanyrequests", "pull rate limit")),
-    ("manifest-not-found", (
-        "manifest unknown",
-        "not found: manifest",
-        "manifest for ",
-    )),
-    ("network-tls", (
-        "error:0a00010b",
-        "ssleoferror",
-        "ssl: ",
-        "tls handshake",
-        "tls or network failure",
-    )),
-    ("pip-source-build", (
-        "gcc: error:",
-        "error: invalid command 'bdist_wheel'",
-        "failed building wheel for",
-        "error: command '",
-    )),
-    ("oom", ("exit 137", "killed signal 9")),
-]
+def fsNowIso():
+    """Return the current time, UTC, as an ISO 8601 string."""
+    from datetime import datetime, timezone
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def _fsClassifyBuildError(sErrorText):
-    """Return a classification key for a known build-error pattern."""
-    if not sErrorText:
-        return ""
-    sLower = sErrorText.lower()
-    for sKey, tPatterns in _LIST_BUILD_ERROR_PATTERNS:
-        if any(sPattern in sLower for sPattern in tPatterns):
-            return sKey
-    return ""
+_T_FAILURE_FACT_KEYS = (
+    "bContainerRunning", "bPreviousImagePresent", "bWorkspaceVolumePresent",
+)
 
 
-_DICT_BUILD_ERROR_HINTS = {
-    "docker-hub-rate-limit": (
-        "(Docker Hub rate-limited this IP. Wait 6 hours, run "
-        "`docker login`, or set `baseImage` in vaibify.yml to a mirror.)"
-    ),
-    "manifest-not-found": (
-        "(Base image not found in registry. Check `baseImage` in "
-        "vaibify.yml.)"
-    ),
-    "network-tls": (
-        "(Network or TLS failure during build. See the failing "
-        "component above; retry, or check your proxy/DNS/MTU settings.)"
-    ),
-    "pip-source-build": (
-        "(A pip package failed to build from source. `--prefer-binary` "
-        "is already applied; check requirements.txt for the offending "
-        "package. Workarounds: pin a different version that has a "
-        "prebuilt wheel, or add the missing system dependency to "
-        "systemPackages in vaibify.yml.)"
-    ),
-    "oom": (
-        "(exit 137 -- likely OOM. Increase Docker VM memory, e.g. "
-        "`colima stop && colima start --memory 6`.)"
-    ),
-}
+def fdictMeasureBuildFailureFacts(sProjectName):
+    """Measure what a failed build left behind; each fact True, False or None.
 
-
-def _fsBuildErrorHint(sClassification):
-    """Return a remediation hint string for a classification key."""
-    return _DICT_BUILD_ERROR_HINTS.get(sClassification, "")
+    Asked of the daemon AFTER the failure, because the line telling a
+    researcher what is safe must be a measurement and never a promise.
+    An unreachable daemon answers ``False`` to every probe below, which
+    would read as "your image is gone", so every fact is ``None`` unless
+    the daemon answers first.
+    """
+    from vaibify.docker import fbDockerDaemonReachable, fbImageExists
+    from vaibify.docker.containerManager import fdictGetContainerStatus
+    from vaibify.docker.volumeManager import (
+        fbVolumeExists, fsWorkspaceVolumeNameForProject,
+    )
+    dictUnknown = dict.fromkeys(_T_FAILURE_FACT_KEYS)
+    try:
+        if not sProjectName or not fbDockerDaemonReachable():
+            return dictUnknown
+        return {
+            "bContainerRunning": bool(
+                fdictGetContainerStatus(sProjectName)["bRunning"]),
+            "bPreviousImagePresent": fbImageExists(f"{sProjectName}:latest"),
+            "bWorkspaceVolumePresent": fbVolumeExists(
+                fsWorkspaceVolumeNameForProject(sProjectName)),
+        }
+    except Exception:  # noqa: BLE001 -- an unmeasured fact claims nothing
+        return dictUnknown
 
 
 _DICT_ARCH_NORMALIZATION = {
@@ -1290,13 +1273,14 @@ def fnBuildCommand(bNoCache, sProjectName):
     sProjectDirectory = os.path.dirname(
         fsResolveProjectConfigPath(sProjectName),
     )
+    sAttemptedIso = fsNowIso()
     try:
         fnBuildFromConfig(
             config, sDockerDir, bNoCache, sProjectDirectory,
         )
     except (RuntimeError, FileNotFoundError, OSError,
             ValueError) as error:
-        _fnHandleBuildError(error)
+        _fnHandleBuildError(error, config.sProjectName, sAttemptedIso)
     click.echo("Build complete.")
     click.echo(
         "Run `vaibify stop && vaibify start` to pick up the new "
