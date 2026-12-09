@@ -51,6 +51,24 @@ def fnRefuseWhenBuildKitIsNeeded(sDockerfile):
         _fnRaiseBuildKitRequired(sDockerfile, listSyntax)
 
 
+def flistChainDockerfiles(config, sDockerDir):
+    """Return every Dockerfile a build of ``config`` reads, base first."""
+    return [str(Path(sDockerDir) / "Dockerfile")] + [
+        _fsResolveOverlayDockerfile(sOverlayName, sDockerDir)
+        for sOverlayName in flistDetermineOverlays(config)
+    ]
+
+
+def fnRefuseWhenChainNeedsBuildKit(config, sDockerDir):
+    """Raise ``BuildKitRequiredError`` when any stage of the chain needs buildx.
+
+    The check the build makes stage by stage, made for the whole chain
+    before anything starts, so a refusal never arrives an hour in.
+    """
+    for sDockerfile in flistChainDockerfiles(config, sDockerDir):
+        fnRefuseWhenBuildKitIsNeeded(sDockerfile)
+
+
 def _flistBuildPrefix(sDockerfile=""):
     """Return the docker build command prefix, preferring buildx.
 

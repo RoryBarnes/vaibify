@@ -394,10 +394,14 @@ def testSwitchToPinnedWritesTheSourceTheConversionBuilds(
     }
 
 
-def testUnreadableConfigurationPassesThePreflight(
+def testUnreadableConfigurationIsRefusedByThePreflight(
     clientBuild, tmp_path, monkeypatch,
 ):
-    """An unreadable vaibify.yml is the build's failure, not a preflight's."""
+    """An unreadable vaibify.yml is refused before anything happens.
+
+    It used to pass the preflight and be left for the build to report,
+    which it did only after the Rebuild had removed the container.
+    """
     from vaibify.cli import configLoader
     fdictWriteProjectEntry(tmp_path, bObtained=False)
 
@@ -408,8 +412,11 @@ def testUnreadableConfigurationPassesThePreflight(
     responseHttp = clientBuild.post(
         f"/api/containers/{S_PROJECT_NAME}/build?bPreflightOnly=true",
     )
-    assert responseHttp.status_code == 200
-    assert responseHttp.json() == {"bReady": True}
+    assert responseHttp.status_code == 409
+    assert responseHttp.json()["detail"]["sRefusal"] == (
+        buildRoutes.S_REFUSAL_UNUSABLE_CONFIGURATION)
+    assert "could not be read: unreadable vaibify.yml" in (
+        responseHttp.json()["detail"]["sMessage"])
     assert S_PROJECT_NAME not in buildRoutes._DICT_BUILD_PROGRESS
 
 

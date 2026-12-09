@@ -42114,4 +42114,23 @@ LIST_FALSIFICATIONS = [
         old='        _fnPrintBuildOutcome(error, sProjectName, sAttemptedIso)\n',
         new='        click.echo("Error: Docker build failed.", err=True)\n',
     ),
+    # --- 2026-12-09: every refusal answers the preflight, before the
+    # Rebuild touches the container ---
+    Falsification(
+        nodeid=(
+            'tests/testThePreflightAnswersEveryRefusalFirst.py::'
+            'testTheGpuFeatureOnAppleSiliconIsAPreflightRefusal'
+        ),
+        source='vaibify/gui/buildRoutes.py',
+        old=(
+            '        await asyncio.to_thread(_fnRefuseWhileTheNameIsLocked, sName)\n'
+            '        listHostWarnings = await asyncio.to_thread(\n'
+        ),
+        new=(
+            '        await asyncio.to_thread(_fnRefuseWhileTheNameIsLocked, sName)\n'
+            '        if bPreflightOnly:\n'
+            '            return {"bReady": True}\n'
+            '        listHostWarnings = await asyncio.to_thread(\n'
+        ),
+    ),
 ]

@@ -156,14 +156,17 @@ def _fnRegisterBuildContainer(app, dictCtx):
         await asyncio.to_thread(_fnRefuseUnbuildableConfiguration, dictProject)
         await asyncio.to_thread(_fnRefuseWhenDaemonDiskIsFull)
         await asyncio.to_thread(_fnRefuseWhileTheNameIsLocked, sName)
-        if bPreflightOnly:
-            # The Rebuild flow stops the container -- a `docker rm` --
-            # before it builds, so a refusal raised only by the build
-            # left the researcher with no container and no build
-            # (2026-09-21). Asked first, the same refusals cost nothing.
-            return {"bReady": True}
         listHostWarnings = await asyncio.to_thread(
             _flistHostResourceWarnings, dictProject)
+        await asyncio.to_thread(_fnRefuseWhenBuildxIsNeeded, dictProject)
+        if bPreflightOnly:
+            # The Rebuild flow can stop the container -- a `docker rm`
+            # -- before it builds, so a refusal raised only by the
+            # build left the researcher with no container and no build
+            # (2026-09-21). EVERY refusal is asked before this answer,
+            # the machine's and buildx's included: three of them used
+            # to arrive only after the container was gone.
+            return {"bReady": True}
         dictProgress = _fdictOpenBuildProgress(sName)
         for sWarning in listHostWarnings:
             _fnRecordBuildLine(dictProgress, sWarning)
@@ -272,18 +275,52 @@ def _fnRefuseOnFailedPreflight(preflightResult, sRefusal, iStatus=409):
 def _fnRefuseUnbuildableConfiguration(dictProject):
     """409 a build whose own vaibify.yml cannot produce a container.
 
-    The config is loaded ONCE for every check. An unreadable
-    vaibify.yml is the build's own failure to report, inside the
-    progress record the researcher watches; these checks have nothing
-    to say about a file they cannot read.
+    The config is loaded ONCE for every check. An unreadable or missing
+    vaibify.yml is refused here, by name, before anything happens: it
+    used to be left for the build to report, which it did only after
+    the Rebuild had already removed the container.
     """
-    from vaibify.cli.configLoader import fconfigLoadFromPath
-    try:
-        configProject = fconfigLoadFromPath(dictProject["sConfigPath"])
-    except Exception:
-        return
+    configProject = _fconfigLoadOrRefuse(dictProject)
     for fnPreflight, sRefusal in _flistConfigurationPreflights():
         _fnRefuseOnFailedPreflight(fnPreflight(configProject), sRefusal)
+
+
+def _fconfigLoadOrRefuse(dictProject):
+    """Return the project's loaded vaibify.yml, or 409 naming why it cannot be."""
+    from vaibify.cli.configLoader import fconfigLoadFromPath
+    try:
+        return fconfigLoadFromPath(dictProject["sConfigPath"])
+    except BaseException as error:  # noqa: BLE001 -- the loader may exit
+        sReason = str(error) or type(error).__name__
+        raise HTTPException(409, detail={
+            "sMessage": (
+                f"vaibify.yml for '{dictProject.get('sName', '')}' could not "
+                f"be read: {sReason}. Fix it, then rebuild."),
+            "sRefusal": S_REFUSAL_UNUSABLE_CONFIGURATION,
+        })
+
+
+S_REFUSAL_BUILDX_MISSING = "buildx-missing"
+
+
+def _fnRefuseWhenBuildxIsNeeded(dictProject):
+    """409 a build whose chain only buildx can build, on a machine without it.
+
+    The build raises the same refusal, but only once it reaches the
+    Dockerfile in question -- after the Rebuild has stopped the
+    container. Asked here, it costs a file read, and a buildx probe
+    only when some Dockerfile in the chain needs one.
+    """
+    from vaibify.cli.configLoader import fsDockerDir
+    from vaibify.docker.buildKitRequirement import BuildKitRequiredError
+    from vaibify.docker.imageBuilder import fnRefuseWhenChainNeedsBuildKit
+    try:
+        fnRefuseWhenChainNeedsBuildKit(
+            _fconfigLoadOrRefuse(dictProject), fsDockerDir())
+    except BuildKitRequiredError as error:
+        raise HTTPException(409, detail={
+            "sMessage": str(error), "sRefusal": S_REFUSAL_BUILDX_MISSING,
+        })
 
 
 S_REFUSAL_HOST_CANNOT_BUILD = "host-cannot-build"
