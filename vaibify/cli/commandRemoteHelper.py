@@ -154,10 +154,10 @@ def _fprocessStartDetachedHub(iPort):
 def _fnAwaitHubReadiness(iPort, processHub):
     """Block until the hub answers on TCP and its control socket.
 
-    Both, not either. The TCP listener appears before the application
-    is assembled, and the capability this helper exists to fetch comes
-    from the control socket -- so a helper that waited only for the
-    port would race the very thing it is about to ask for.
+    Both, not either. The control socket opens in a startup hook and
+    uvicorn listens only after the last hook returns, so a helper that
+    trusted the socket alone could fetch a capability the port would
+    then refuse to redeem.
     """
     from vaibify.gui.hostControlChannel import (
         fsControlSocketPathForPort,
