@@ -1541,6 +1541,9 @@ SET_INTENTIONALLY_EXCLUDED_PATHS = frozenset({
     # in; an agent that could extend it would have none. Human-only, and
     # the handler rejects the agent lane by name as well.
     ("POST", "/api/containers/{sName}/network/allow-host"),
+    # Build-only vaibify.yml patches rewrite the host recipe an image is
+    # built from; in-container agents have no standing to edit it.
+    ("POST", "/api/containers/{sName}/config-patch"),
     ("POST", "/api/containers/{sName}/switch-to-building"),
     ("POST", "/api/containers/{sName}/switch-to-pinned-image"),
     ("POST", "/api/containers/{sName}/start"),

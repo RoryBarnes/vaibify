@@ -4404,7 +4404,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 804 -> 805 (2026-11-04): the reach-approval routes are mounted beside the image-trust ones.
     # 805 -> 807 (2026-12-03): the environment-name route module is mounted beside the reach-approval one.
     # 807 -> 809 (2026-12-04): FastAPI's native request telemetry is switched off (nativeTelemetry.py).
-    "appFactory.py": 809,
+    # 809 -> 810 (2026-12-08): the build-config patch routes are mounted on the hub control plane (merged with main, re-measured).
+    "appFactory.py": 810,
     # 892 -> 897 (2026-10-28): a live environment rename vetoes the idle
     # watchdog, on the conversion's terms.
     # 897 -> 929 (2026-10-28): the idle watchdog's work vetoes become
@@ -5470,7 +5471,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 859 -> 874 (2026-11-03): GET /api/system/about, the version both hubs' help shows (follow-up-after-210 plan, A2, A8).
     # 874 -> 913 (2026-11-04): the Network row reports a file that names no mode as unstated, never open, and carries the container's assessed network state and whether the file agrees (ruling D1 revised; merged with main, re-measured).
     # 913 -> 915 (2026-11-30): the readiness payload reads an old image's resolver failure as the seal for a sealed container (startupObservations holds the reading).
-    "routes/systemRoutes.py": 915,
+    # 915 -> 919 (2026-12-08): the readiness payload carries listParsedWarnings from startupObservations.
+    "routes/systemRoutes.py": 919,
     # NEW at 870 (2026-09-14): the environment archive gains its
     # PROMOTION lane beside its deposit lane. Not a second concern:
     # both produce and publish this project's image archive and record
@@ -7431,7 +7433,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 2807 -> 2840 (2026-11-04): the X11 refusal names a file with no mode (ruling D1 revised), and the settings, allow-host and creation routes record the reach approval for the file they wrote (ruling D2); merged with main, re-measured.
     # 2840 -> 2853 (2026-11-05): the listing attributes a held record bound to the caller's own browser session to the caller, so a tab's in-flight start is not "another session".
     # 2853 -> 2857 (2026-11-07): removing a registry entry removes the dashboard layout its name owned.
-    "registryRoutes.py": 2857,
+    # 2857 -> 2844 (2026-12-08): _fnAppendYamlListItem delegates to buildConfigPatch.flistAppendYamlListItems.
+    "registryRoutes.py": 2844,
     # Grandfathered at 807 (2026-07-18): the catalog grows by design —
     # one block per new agent action (create-project in this lane;
     # project-context actions in the concurrent lane). It remains one
@@ -7665,7 +7668,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 1633 -> 1644 (2026-11-07): the saved dashboard layout's routes are researcher-only, reads included, with why.
     # 1644 -> 1649 (2026-11-25): the expiry-warning report is excluded from the agent lane, with why.
     # 1649 -> 1651 (2026-12-03): restoring an environment's name in vaibify.yml is excluded from the agent lane, with why.
-    "actionCatalog.py": 1651,
+    # 1651 -> 1654 (2026-12-08): the build-config patch route is excluded from the agent lane, with why (merged with main, re-measured).
+    "actionCatalog.py": 1654,
     # +105 (2026-07-26): reconcile-remote-state — the one action that
     # repairs the dashboard after a push vaibify did not make (an
     # agent or a terminal 'git push'). It is fetch + verify-cache
@@ -8240,7 +8244,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 1266 -> 1277 (2026-11-07): the saved dashboard layout's three reads and the council's earlier-events read, with what each reads.
     # 1277 -> 1281 (2026-11-25): the expiry-warning report's browser-hub scope.
     # 1281 -> 1284 (2026-12-03): the environment-name restore route's container-lifecycle scope, with why.
-    "routeScope.py": 1284,
+    # 1284 -> 1288 (2026-12-08): the build-config patch route's container-lifecycle scope (merged with main, re-measured).
+    "routeScope.py": 1288,
 }
 
 

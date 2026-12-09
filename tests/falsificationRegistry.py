@@ -42047,4 +42047,141 @@ LIST_FALSIFICATIONS = [
             '        dictCat["sLastOutput"] = sOutput\n'
         ),
     ),
+    # --- 2026-12-08: build-only vaibify.yml patch & startup-log guards ---
+    Falsification(
+        nodeid=(
+            'tests/testBuildConfigPatch.py::'
+            'testAgentLaneCannotPatchBuildConfig'
+        ),
+        # the build-config patch route admits in-container agent tokens
+        source='vaibify/gui/routes/configPatchRoutes.py',
+        old=(
+            '    async def fdictPatchBuildConfig(\n'
+            '        sName: str,\n'
+            '        request: BuildConfigPatchRequest,\n'
+            '        requestHttp: Request,\n'
+            '    ):\n'
+            '        fnRejectAgentTokenLane(requestHttp)\n'
+        ),
+        new=(
+            '    async def fdictPatchBuildConfig(\n'
+            '        sName: str,\n'
+            '        request: BuildConfigPatchRequest,\n'
+            '        requestHttp: Request,\n'
+            '    ):\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testBuildConfigPatch.py::'
+            'testConfigPatchRejectsNonBuildFields'
+        ),
+        # unknown non-build fields such as networkMode are silently ignored
+        source='vaibify/gui/routes/configPatchRoutes.py',
+        old='    if listUnknown:\n',
+        new='    if False:\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testBuildConfigPatch.py::'
+            'testDryRunNeverModifiesVaibifyYaml'
+        ),
+        # dry-run preview writes vaibify.yml anyway
+        source='vaibify/gui/buildConfigPatch.py',
+        old='    if dictPlan["bChanged"] and not bDryRun:\n',
+        new='    if dictPlan["bChanged"]:\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testBuildConfigPatch.py::'
+            'testConfigPatchRespectsLifecycleLock'
+        ),
+        # applying a patch skips the per-name lifecycle lock
+        source='vaibify/gui/routes/configPatchRoutes.py',
+        old=(
+            '    with containerLock.fcontextHoldLifecycleLock(sName, "config-patch"):\n'
+            '        return buildConfigPatch.fdictApplyBuildConfigPatch(\n'
+        ),
+        new=(
+            '    if True:\n'
+            '        return buildConfigPatch.fdictApplyBuildConfigPatch(\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testBuildConfigPatch.py::'
+            'testAgentLaneCannotReadStartupLogs'
+        ),
+        # container startup logs are exposed to in-container agent tokens
+        source='vaibify/gui/routes/configPatchRoutes.py',
+        old=(
+            '    async def fdictGetStartupLogs(\n'
+            '        sName: str,\n'
+            '        requestHttp: Request,\n'
+            '        sSubject: str = "",\n'
+            '        iTailLines: int = 400,\n'
+            '    ):\n'
+            '        from vaibify.docker import containerManager\n'
+            '        fnRejectAgentTokenLane(requestHttp)\n'
+        ),
+        new=(
+            '    async def fdictGetStartupLogs(\n'
+            '        sName: str,\n'
+            '        requestHttp: Request,\n'
+            '        sSubject: str = "",\n'
+            '        iTailLines: int = 400,\n'
+            '    ):\n'
+            '        from vaibify.docker import containerManager\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testBuildConfigPatch.py::'
+            'testBadPythonPackageIsRefusedBeforeWrite'
+        ),
+        # unsafe Python package specifications pass validation
+        source='vaibify/gui/buildConfigPatch.py',
+        old='        if not fbIsSafePythonPackageSpecification(sRaw):\n',
+        new='        if False:\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testBuildConfigPatch.py::'
+            'testBadSystemPackageIsRefusedBeforeWrite'
+        ),
+        # unsafe system package names pass validation
+        source='vaibify/gui/buildConfigPatch.py',
+        old='        if not fbIsSafeSystemPackageName(sRaw):\n',
+        new='        if False:\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testBuildConfigPatch.py::'
+            'testInvalidRepositoryInstallMethodIsRefusedBeforeWrite'
+        ),
+        # invalid installMethod values pass repository update validation
+        source='vaibify/gui/buildConfigPatch.py',
+        old='            if sMethodClean not in projectConfig._SET_VALID_INSTALL_METHODS:\n',
+        new='            if False:\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testBuildConfigPatch.py::'
+            'testInvalidRenderedYamlIsRefusedBeforeApply'
+        ),
+        # rendered YAML skips fbValidateConfig before writing
+        source='vaibify/gui/buildConfigPatch.py',
+        old='    if not projectConfig.fbValidateConfig(dictParsed):\n',
+        new='    if False:\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testBuildConfigPatch.py::'
+            'testAtomicWriteValidatesTemporaryFileBeforeReplacing'
+        ),
+        # atomic write replaces vaibify.yml without validating temp file first
+        source='vaibify/gui/buildConfigPatch.py',
+        old='        projectConfig.fconfigLoadFromFile(sTemporaryPath)\n',
+        new='        pass\n',
+    ),
 ]

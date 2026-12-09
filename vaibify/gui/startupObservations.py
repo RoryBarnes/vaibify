@@ -34,9 +34,18 @@ evidence of what the image wrote.
 __all__ = [
     "flistDescribeStartupObservations", "DICT_OBSERVATION_MEANINGS",
     "flistDropWarningsExplainedBySeal", "fnReadReadinessUnderTheSeal",
+    "fdictParseStartupWarning", "flistParseStartupWarnings",
 ]
 
+import re
+
 from vaibify.docker.networkAssessment import S_NETWORK_STATE_SEALED
+
+_REGEX_DROPPED_PACKAGE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+_SET_LOG_VIEW_CODES = frozenset({
+    "c-build", "pip-install", "pip-requirements",
+    "clone-auth", "clone-network", "clone-unknown",
+})
 
 S_CODE_DNS_RESOLUTION_FAILED = "dns-resolution-failed"
 S_CODE_DNS_PROXIED = "dns-proxied"
@@ -93,6 +102,10 @@ DICT_OBSERVATION_MEANINGS = {
         "a compiled dependency failed to build",
         "The container log carries the compiler's output.",
     ),
+    "pip-not-a-package": (
+        "a repository has no setup.py or pyproject.toml, so pip skipped it",
+        "Set `installMethod: reference` for that repository in vaibify.yml.",
+    ),
     "pip-install": (
         "a Python package failed to install",
         "The container log carries pip's output.",
@@ -102,8 +115,10 @@ DICT_OBSERVATION_MEANINGS = {
         "The container log names which file and which line.",
     ),
     "requirements-dropped": (
-        "a requirements file was skipped entirely",
-        "The container log names which file and why.",
+        "packages declared only in the repository's .vaibify/requirements.txt "
+        "were absent from the image and are no longer installed",
+        "Add the needed packages to `pythonPackages` in vaibify.yml and "
+        "rebuild the image.",
     ),
     "agent-update-deferred": (
         "an agent could not be updated because networking is disabled",
@@ -188,3 +203,65 @@ def _fdictDescribeOneObservation(dictObservation, bSealedNetwork=False):
         "sRemedy": sRemedy,
         "bRecognised": tMeaning is not None,
     }
+
+
+def _flistExtractDroppedPackages(sReason):
+    """Return normalized package names listed after ': ' in sReason."""
+    if ": " not in sReason:
+        return []
+    sTail = sReason.rsplit(": ", 1)[1]
+    listPackages = []
+    for sToken in sTail.split():
+        if not _REGEX_DROPPED_PACKAGE.match(sToken):
+            continue
+        sNormalized = sToken.lower().replace("_", "-")
+        if sNormalized not in listPackages:
+            listPackages.append(sNormalized)
+    return listPackages
+
+
+def _fsActionForWarning(sCode, listDroppedPackages):
+    """Return the banner remediation action key for a recognized code."""
+    if sCode == "requirements-dropped" and listDroppedPackages:
+        return "add-packages"
+    if sCode == "pip-not-a-package":
+        return "set-reference"
+    if sCode == "clone-branch":
+        return "change-branch"
+    if sCode in _SET_LOG_VIEW_CODES:
+        return "view-log"
+    return ""
+
+
+def fdictParseStartupWarning(sLine):
+    """Parse one ``<subject>: <code>: <reason>`` warning line for display."""
+    sText = str(sLine or "")
+    listParts = sText.split(": ", 2)
+    if len(listParts) != 3 or listParts[1] not in DICT_OBSERVATION_MEANINGS:
+        return {
+            "sLine": sText,
+            "sSubject": "",
+            "sCode": "",
+            "sReason": sText,
+            "sAction": "",
+            "listDroppedPackages": [],
+        }
+    sSubject, sCode, sReason = listParts
+    listDropped = (
+        _flistExtractDroppedPackages(sReason)
+        if sCode == "requirements-dropped"
+        else []
+    )
+    return {
+        "sLine": sText,
+        "sSubject": sSubject.strip(),
+        "sCode": sCode,
+        "sReason": sReason.strip(),
+        "sAction": _fsActionForWarning(sCode, listDropped),
+        "listDroppedPackages": listDropped,
+    }
+
+
+def flistParseStartupWarnings(listWarnings):
+    """Parse every line in ``saWarnings`` into a structured banner row."""
+    return [fdictParseStartupWarning(sLine) for sLine in listWarnings or []]

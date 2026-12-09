@@ -147,11 +147,12 @@ def _fnRegisterHubLifecycle(app, dictCtx, dictConfig):
     from .registryRoutes import fnRegisterRegistryRoutes
     from .hostControlChannel import fnRegisterHostControlChannel
     from .routes import (
-        connectionCheckRoutes, conversionRoutes, environmentNameRoutes,
-        imageTrustRoutes, reachApprovalRoutes, remnantRoutes,
-        runtimeSetupRoutes,
+        configPatchRoutes, connectionCheckRoutes, conversionRoutes,
+        environmentNameRoutes, imageTrustRoutes, reachApprovalRoutes,
+        remnantRoutes, runtimeSetupRoutes,
     )
     fnRegisterRegistryRoutes(app, dictCtx)
+    configPatchRoutes.fnRegisterAll(app, dictCtx)
     imageTrustRoutes.fnRegisterAll(app, dictCtx)
     reachApprovalRoutes.fnRegisterAll(app, dictCtx)
     environmentNameRoutes.fnRegisterAll(app, dictCtx)
