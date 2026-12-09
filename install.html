@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Advanced Installation &mdash; Vaibify 0.4.4.dev7 documentation</title>
+  <title>Advanced Installation &mdash; Vaibify 0.4.4.dev11 documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="_static/custom.css?v=2e918de1" />
@@ -14,7 +14,7 @@
   
       <script src="_static/jquery.js?v=5d32c60e"></script>
       <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="_static/documentation_options.js?v=19c062a4"></script>
+      <script src="_static/documentation_options.js?v=8f358c0e"></script>
       <script src="_static/doctools.js?v=fd6eb6e6"></script>
       <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/js/theme.js"></script>
@@ -701,6 +701,20 @@ namespace failures inside restricted containers, following
 The alias applies only to interactive container shells; scripts invoking
 the Codex executable directly must supply their own options. Rebuild and
 recreate an existing container to receive the updated startup script.</p>
+<p>When Antigravity is installed, container startup adds an interactive Bash
+alias for <code class="docutils literal notranslate"><span class="pre">agy</span> <span class="pre">--mode</span> <span class="pre">accept-edits</span></code>. Docker provides the isolation:
+Antigravity’s terminal sandbox needs user namespaces that the container
+does not grant, and its default Auto mode always runs a command in that
+sandbox first, so each command failed once before it was run outside
+it. In accept-edits mode Antigravity edits files without asking and asks
+before each command, which then runs as the container user with access
+to every file and credential that user can read. A <code class="docutils literal notranslate"><span class="pre">--mode</span></code> you type
+yourself wins, because Antigravity honors the last one it is given. The
+alias applies only to interactive container shells. Antigravity signs
+in through a link it prints: open it in a browser on your computer and
+paste the code it shows back into the terminal. Vaibify’s skills are
+copied to <code class="docutils literal notranslate"><span class="pre">~/.gemini/config/skills</span></code>, and Antigravity reads the
+project’s <code class="docutils literal notranslate"><span class="pre">AGENTS.md</span></code> like the other agents.</p>
 </section>
 <section id="reproducibility">
 <h3>Reproducibility<a class="headerlink" href="#reproducibility" title="Link to this heading"></a></h3>

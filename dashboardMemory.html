@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Returning to Your Work &mdash; Vaibify 0.4.4.dev7 documentation</title>
+  <title>Returning to Your Work &mdash; Vaibify 0.4.4.dev11 documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="_static/custom.css?v=2e918de1" />
@@ -14,7 +14,7 @@
   
       <script src="_static/jquery.js?v=5d32c60e"></script>
       <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="_static/documentation_options.js?v=19c062a4"></script>
+      <script src="_static/documentation_options.js?v=8f358c0e"></script>
       <script src="_static/doctools.js?v=fd6eb6e6"></script>
       <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/js/theme.js"></script>
@@ -178,7 +178,7 @@ chosen chat has a pane.</p>
 </tbody>
 </table>
 <p><strong>Which conversation a tab holds.</strong> Each terminal’s shell defines
-<code class="docutils literal notranslate"><span class="pre">claude</span></code>, <code class="docutils literal notranslate"><span class="pre">codex</span></code> and <code class="docutils literal notranslate"><span class="pre">gemini</span></code> wrappers that record which chat the tab
+<code class="docutils literal notranslate"><span class="pre">claude</span></code>, <code class="docutils literal notranslate"><span class="pre">codex</span></code>, <code class="docutils literal notranslate"><span class="pre">gemini</span></code> and <code class="docutils literal notranslate"><span class="pre">agy</span></code> wrappers that record which chat the tab
 is running. How sure vaibify can be depends on the agent:</p>
 <table class="docutils align-default">
 <thead>
@@ -204,6 +204,14 @@ is running. How sure vaibify can be depends on the agent:</p>
 <td><p>not which conversation it was</p></td>
 <td><p>opens as a plain shell; you may pick the conversation in the dialog</p></td>
 </tr>
+<tr class="row-even"><td><p>Antigravity, started with <code class="docutils literal notranslate"><span class="pre">agy</span> <span class="pre">--conversation</span> <span class="pre">&lt;id&gt;</span></code></p></td>
+<td><p>the conversation the tab started with</p></td>
+<td><p>resumed, with that caveat shown</p></td>
+</tr>
+<tr class="row-odd"><td><p>Antigravity, started plainly</p></td>
+<td><p>not which conversation it was</p></td>
+<td><p>opens as a plain shell; you may pick the conversation in the dialog</p></td>
+</tr>
 </tbody>
 </table>
 <p>A wrapper adds a flag only when the agent’s own <code class="docutils literal notranslate"><span class="pre">--help</span></code> offers it,
@@ -215,14 +223,18 @@ program bypasses the wrapper; that tab then reopens as a plain shell.</p>
 flags. Any other argument, such as the first prompt, is not replayed,
 and the dialog lists what was left out. A chat counts as bypassed if
 its flags, its agent’s configured default (Claude Code’s
-<code class="docutils literal notranslate"><span class="pre">permissions.defaultMode</span></code>, or Codex’s <code class="docutils literal notranslate"><span class="pre">approval_policy</span></code> together with
-<code class="docutils literal notranslate"><span class="pre">sandbox_mode</span></code>), or the mode its own conversation record last noted
-bypassed permission checks. Gemini’s settings cannot turn on yolo
-mode, so only its flags count. “Standard permissions” removes the
-bypass flags and adds the agent’s explicit standard ones
-(<code class="docutils literal notranslate"><span class="pre">--permission-mode</span> <span class="pre">default</span></code>, <code class="docutils literal notranslate"><span class="pre">--approval-mode</span> <span class="pre">default</span></code>, or
-<code class="docutils literal notranslate"><span class="pre">-a</span> <span class="pre">on-request</span> <span class="pre">-s</span> <span class="pre">workspace-write</span></code>), because each agent obeys a bypass
-flag over a standard one.</p>
+<code class="docutils literal notranslate"><span class="pre">permissions.defaultMode</span></code>, Codex’s <code class="docutils literal notranslate"><span class="pre">approval_policy</span></code> together with
+<code class="docutils literal notranslate"><span class="pre">sandbox_mode</span></code>, or Antigravity’s <code class="docutils literal notranslate"><span class="pre">toolPermission</span></code> of <code class="docutils literal notranslate"><span class="pre">always-proceed</span></code>),
+or the mode its own conversation record last noted bypassed permission
+checks. Gemini’s settings cannot turn on yolo mode, so only its flags
+count. “Standard permissions” removes the bypass flags and adds the
+agent’s explicit standard ones (<code class="docutils literal notranslate"><span class="pre">--permission-mode</span> <span class="pre">default</span></code>,
+<code class="docutils literal notranslate"><span class="pre">--approval-mode</span> <span class="pre">default</span></code>, <code class="docutils literal notranslate"><span class="pre">-a</span> <span class="pre">on-request</span> <span class="pre">-s</span> <span class="pre">workspace-write</span></code>, or
+<code class="docutils literal notranslate"><span class="pre">--mode</span> <span class="pre">accept-edits</span></code> with a session-only <code class="docutils literal notranslate"><span class="pre">toolPermission</span></code> of
+<code class="docutils literal notranslate"><span class="pre">request-review</span></code>), because each agent obeys a bypass flag over a
+standard one. Antigravity’s conversations are listed from the CLI’s
+own summary database, with the preview it shows in place of the first
+prompt; Prompt Record does not capture them.</p>
 <p><strong>What the dialog can and cannot tell you.</strong> The chats are found in
 the agents’ own conversation files. Anything that runs as you can
 write those files, including an agent running in the container, so

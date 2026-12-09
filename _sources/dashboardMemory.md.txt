@@ -62,7 +62,7 @@ chosen chat has a pane.
 | (skipped: Admin > Projects) | untouched, still running | saved view |
 
 **Which conversation a tab holds.** Each terminal's shell defines
-`claude`, `codex` and `gemini` wrappers that record which chat the tab
+`claude`, `codex`, `gemini` and `agy` wrappers that record which chat the tab
 is running. How sure vaibify can be depends on the agent:
 
 | Agent | What vaibify knows | In Latest |
@@ -71,6 +71,8 @@ is running. How sure vaibify can be depends on the agent:
 | Gemini | the conversation the tab started with; a switch inside Gemini cannot be detected | resumed, with that caveat shown |
 | Codex, started with `codex resume <id>` | the conversation the tab started with | resumed, with that caveat shown |
 | Codex, started plainly | not which conversation it was | opens as a plain shell; you may pick the conversation in the dialog |
+| Antigravity, started with `agy --conversation <id>` | the conversation the tab started with | resumed, with that caveat shown |
+| Antigravity, started plainly | not which conversation it was | opens as a plain shell; you may pick the conversation in the dialog |
 
 A wrapper adds a flag only when the agent's own `--help` offers it,
 and never replaces settings you pass yourself: Claude Code's
@@ -82,14 +84,18 @@ program bypasses the wrapper; that tab then reopens as a plain shell.
 flags. Any other argument, such as the first prompt, is not replayed,
 and the dialog lists what was left out. A chat counts as bypassed if
 its flags, its agent's configured default (Claude Code's
-`permissions.defaultMode`, or Codex's `approval_policy` together with
-`sandbox_mode`), or the mode its own conversation record last noted
-bypassed permission checks. Gemini's settings cannot turn on yolo
-mode, so only its flags count. "Standard permissions" removes the
-bypass flags and adds the agent's explicit standard ones
-(`--permission-mode default`, `--approval-mode default`, or
-`-a on-request -s workspace-write`), because each agent obeys a bypass
-flag over a standard one.
+`permissions.defaultMode`, Codex's `approval_policy` together with
+`sandbox_mode`, or Antigravity's `toolPermission` of `always-proceed`),
+or the mode its own conversation record last noted bypassed permission
+checks. Gemini's settings cannot turn on yolo mode, so only its flags
+count. "Standard permissions" removes the bypass flags and adds the
+agent's explicit standard ones (`--permission-mode default`,
+`--approval-mode default`, `-a on-request -s workspace-write`, or
+`--mode accept-edits` with a session-only `toolPermission` of
+`request-review`), because each agent obeys a bypass flag over a
+standard one. Antigravity's conversations are listed from the CLI's
+own summary database, with the preview it shows in place of the first
+prompt; Prompt Record does not capture them.
 
 **What the dialog can and cannot tell you.** The chats are found in
 the agents' own conversation files. Anything that runs as you can
