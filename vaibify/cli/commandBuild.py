@@ -384,6 +384,8 @@ def fsStageBuildContext(config, sDockerDir):
     # mkdtemp created the directory; copytree needs it absent.
     pathStaged.rmdir()
     fnCopyPackagedTree(pathlib.Path(sDockerDir), pathStaged)
+    from vaibify.docker.vaibifyToolsTier import fnMarkToolsExecutable
+    fnMarkToolsExecutable(sStagedDir)
     return sStagedDir
 
 

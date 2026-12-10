@@ -12,16 +12,18 @@
 # it (agentLayerSeparation.T_VAIBIFY_TOOL_PATHS): an environment built
 # before the tools had a tier holds old copies of every one of them,
 # and a newer one holds a stub startup script that runs its arguments.
-# It sets no ENTRYPOINT, CMD, USER, WORKDIR or ENV of its own; the
-# environment keeps those, and the startup script's path is the
-# environment's ENTRYPOINT.
+# It is COPY and nothing else: no ENTRYPOINT, CMD, USER, WORKDIR, ENV,
+# SHELL or RUN. The environment keeps every image setting (the startup
+# script's path is the environment's ENTRYPOINT), and a stage that runs
+# nothing builds on any image, one with no shell included. An author's
+# pinned image need not name its user in CONTAINER_USER, so a stage
+# that switched to root and back by that variable changed the image's
+# user, which the layer check refuses. COPY writes as root whatever the
+# user is, and keeps each file's mode from the staged context, where
+# the three executables are marked (vaibifyToolsTier.fnMarkToolsExecutable).
 
 ARG BASE_IMAGE=vaibify:latest
 FROM ${BASE_IMAGE}
-
-SHELL ["/bin/bash", "-o", "pipefail", "-c"]
-
-USER root
 
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
 COPY checkIsolation.sh /home/${CONTAINER_USER}/checkIsolation.sh
@@ -32,10 +34,3 @@ COPY overleafSync.py /usr/share/vaibify/overleafSync.py
 COPY latexConnector.py /usr/share/vaibify/latexConnector.py
 COPY zenodoClient.py /usr/share/vaibify/zenodoClient.py
 COPY credentialRedactor.py /usr/share/vaibify/credentialRedactor.py
-
-RUN chmod 0755 /usr/local/bin/entrypoint.sh /usr/local/bin/vaibify-do \
-    && chmod +x /home/${CONTAINER_USER}/checkIsolation.sh \
-    && chown ${CONTAINER_USER}:${CONTAINER_USER} \
-        /home/${CONTAINER_USER}/checkIsolation.sh
-
-USER ${CONTAINER_USER}

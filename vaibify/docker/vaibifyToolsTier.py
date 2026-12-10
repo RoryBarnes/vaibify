@@ -24,8 +24,8 @@ import pathlib
 
 __all__ = [
     "S_TOOLS_OVERLAY", "S_TOOLS_FINGERPRINT_LABEL", "S_TOOLS_IMAGE_LABEL",
-    "S_TOOLS_DOCKERFILE", "flistToolsSourceFiles",
-    "fsComputeVaibifyToolsFingerprint",
+    "S_TOOLS_DOCKERFILE", "T_EXECUTABLE_TOOL_FILES", "flistToolsSourceFiles",
+    "fsComputeVaibifyToolsFingerprint", "fnMarkToolsExecutable",
 ]
 
 S_TOOLS_OVERLAY = "tools"
@@ -49,6 +49,11 @@ _T_CONTAINER_IMAGE_TOOL_FILES = (
     S_TOOLS_DOCKERFILE, "entrypoint.sh", "checkIsolation.sh", "vaibifyDo.py",
 )
 _S_SKILLS_DIRECTORY = "skills"
+
+# The tools a container runs as programs. The tools stage only COPYs,
+# and COPY keeps a file's mode, so these are marked in the staged
+# context; the package ships them without the executable bit.
+T_EXECUTABLE_TOOL_FILES = ("entrypoint.sh", "checkIsolation.sh", "vaibifyDo.py")
 _S_STAGED_DOCS_DIRECTORY = "docs-staged"
 
 
@@ -85,6 +90,12 @@ def _flistFilesBelow(pathDirectory, sContextPrefix):
             sRelative = pathFile.relative_to(pathDirectory).as_posix()
             listFiles.append((f"{sContextPrefix}/{sRelative}", pathFile))
     return listFiles
+
+
+def fnMarkToolsExecutable(sContextDirectory):
+    """Give the staged tools the executable bit the tools stage cannot set."""
+    for sName in T_EXECUTABLE_TOOL_FILES:
+        os.chmod(os.path.join(sContextDirectory, sName), 0o755)
 
 
 def fsComputeVaibifyToolsFingerprint():

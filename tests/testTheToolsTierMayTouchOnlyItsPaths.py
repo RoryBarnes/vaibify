@@ -15,10 +15,16 @@ The layers are synthetic, built the way ``fdictReadLayerEntries``
 describes a real layer, so each rule is driven without a daemon.
 """
 
+import json
+import os
 import re
+import stat
+import subprocess
+import uuid
 
 import pytest
 
+from vaibify.cli import commandBuild
 from vaibify.docker import imageBuilder, vaibifyToolsTier
 from vaibify.reproducibility import agentLayerSeparation
 from vaibify.resources import fpathContainerImageRoot
@@ -132,12 +138,32 @@ def testEveryPathTheToolsStageCopiesIsOnTheList():
                for s in listDestinations), listDestinations
 
 
-def testTheToolsStageSetsNoImageSettingsOfItsOwn():
-    """Rule 5: entrypoint, command, workdir and environment stay the pin's."""
+def testTheToolsStageIsCopyAndNothingElse():
+    """Rule 5 by construction: no image setting, no user, no shell, no RUN.
+
+    An author's pinned image need not name its user in CONTAINER_USER;
+    a stage that switched to root and back by that variable changed the
+    image's user (met in CI on 2026-12-10), and a RUN needs a shell an
+    obtained image may not have.
+    """
     sTools = _fsReadImageFile("Dockerfile.tools")
-    assert not re.search(r"^(ENTRYPOINT|CMD|WORKDIR|ENV)\b", sTools, re.M)
-    assert re.findall(r"^USER (.*)$", sTools, re.M) == [
-        "root", "${CONTAINER_USER}"]
+    listInstructions = re.findall(r"^([A-Z]+)\b", sTools, re.M)
+    assert set(listInstructions) == {"ARG", "FROM", "COPY"}, listInstructions
+
+
+def testTheStagedContextMarksTheToolsExecutable(monkeypatch, tmp_path):
+    """COPY keeps a file's mode, and the package ships these without +x."""
+    monkeypatch.setattr(commandBuild, "_S_BUILD_STAGING_DIRECTORY",
+                        str(tmp_path / "build"))
+
+    class _Config:
+        sProjectName = "envtools"
+
+    sStaged = commandBuild.fsStageBuildContext(
+        _Config(), str(fpathContainerImageRoot()))
+    for sName in vaibifyToolsTier.T_EXECUTABLE_TOOL_FILES:
+        iMode = stat.S_IMODE(os.stat(os.path.join(sStaged, sName)).st_mode)
+        assert iMode == 0o755, (sName, oct(iMode))
 
 
 def testTheEnvironmentKeepsItsEntrypointWithAStub():
@@ -221,3 +247,80 @@ def testTheToolsLayersAreCountedFromTheBuildsLabels(
     dictAgents = _fdictImage(["e1", "t1", "a1"], dictLabels)
     iCount = agentLayerSeparation.fiCountToolsLayers(dictAgents, ["e1"])
     assert iCount == iExpected
+
+
+# ---------------------------------------------------------------------
+# Live: the real tools stage on an author's image it did not build.
+# ---------------------------------------------------------------------
+
+
+S_FOREIGN_AUTHOR_IMAGE = (
+    "FROM alpine:3.20\n"
+    "RUN adduser -D -u 1000 researcher\n"
+    "USER researcher\n"
+    "WORKDIR /home/researcher\n"
+)
+
+
+def _fdictConfigOf(sReference):
+    return json.loads(subprocess.run(
+        ["docker", "image", "inspect", "--format", "{{json .Config}}",
+         sReference], capture_output=True, text=True, check=True).stdout)
+
+
+def _fsStageTheRealToolsContext(monkeypatch, tmp_path, sProject):
+    """A real staged context: the shipped tree, the helpers, the docs."""
+    monkeypatch.setattr(commandBuild, "_S_BUILD_STAGING_DIRECTORY",
+                        str(tmp_path / "build"))
+
+    class _Config:
+        sProjectName = sProject
+
+    sStaged = commandBuild.fsStageBuildContext(
+        _Config(), str(fpathContainerImageRoot()))
+    commandBuild.fnCopyContainerScripts(sStaged)
+    commandBuild.fnStageCuratedDocs(sStaged)
+    return sStaged
+
+
+@pytest.mark.docker_live
+@pytest.mark.falsification
+def testTheToolsStageKeepsAForeignImagesUserLive(monkeypatch, tmp_path):
+    """The real Dockerfile.tools on an image with no shell beyond sh and
+    no CONTAINER_USER: the user, entrypoint and command stay the
+    author's, the layer check passes, and the tools are executable.
+
+    Kills: the tools stage switching to root and back by CONTAINER_USER.
+    """
+    from tests.liveContainerLabels import flistLabelArguments
+    from tests.testDockerConnectionLive import fnRequireDaemonReachable
+    from vaibify.reproducibility.agentLayerSeparation import (
+        fdictCheckAgentLayerSeparation,
+    )
+    fnRequireDaemonReachable()
+    sProject = "envforeign" + uuid.uuid4().hex[:10]
+    try:
+        subprocess.run(["docker", "build", "-q", "-t", f"{sProject}:author",
+                        "-"], input=S_FOREIGN_AUTHOR_IMAGE, text=True,
+                       check=True, capture_output=True, timeout=600)
+        sAuthorId = imageBuilder.fsReadImageId(f"{sProject}:author")
+        sStaged = _fsStageTheRealToolsContext(monkeypatch, tmp_path, sProject)
+        sStacked = imageBuilder.fsStackOverlaysOnObtainedBase(
+            sProject, sAuthorId, ["tools"], sStaged, "", [])
+        dictAuthor, dictStacked = (_fdictConfigOf(sAuthorId),
+                                   _fdictConfigOf(sStacked))
+        for sKey in ("User", "Entrypoint", "Cmd", "WorkingDir", "Env"):
+            assert dictStacked.get(sKey) == dictAuthor.get(sKey), sKey
+        assert fdictCheckAgentLayerSeparation(
+            sAuthorId, imageBuilder.fsReadImageId(sStacked),
+        )["listViolations"] == []
+        processRun = subprocess.run(
+            ["docker", "run", "--rm", *flistLabelArguments(), sStacked,
+             "test", "-x", "/usr/local/bin/vaibify-do", "-a", "-x",
+             "/usr/local/bin/entrypoint.sh"],
+            capture_output=True, text=True, timeout=120)
+        assert processRun.returncode == 0, processRun.stderr
+    finally:
+        for sTag in ("author", "pinned-base", "tools"):
+            subprocess.run(["docker", "rmi", "-f", f"{sProject}:{sTag}"],
+                           capture_output=True)

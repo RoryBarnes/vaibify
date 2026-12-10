@@ -200,7 +200,7 @@ def fdictObtainAndStage(
         dockerDisposable,
     )
     _fnRefuseAgentsThatReachTheEnvironment(
-        sBaseImageId, sRunningImageId, fnReport,
+        sBaseImageId, sRunningImageId, fnReport, listChain,
     )
     fnReport(f"Tagging {sRunningImageId[:19]}... as {dictProject['sName']}:{sTag}")
     with containerLock.fcontextHoldLifecycleLock(dictProject["sName"], "tagged"):
@@ -587,8 +587,27 @@ def _fsStackAndResolve(
     return dictRunning["sId"]
 
 
-def _fnRefuseAgentsThatReachTheEnvironment(sBaseImageId, sRunningImageId, fnReport):
-    """Step 4b: the stacked agents leave the author's environment untouched.
+def _ftDescribeTheStack(listChain):
+    """Return (subject, remedy, action) naming what was stacked on the pin.
+
+    vaibify's tools tier is stacked on every obtained image, agents or
+    none, and is no choice of the reader's: a refusal over a stack of
+    tools alone must neither blame agents nor offer to re-obtain
+    without them, which would stack the same tools again.
+    """
+    if any(sOverlay not in imageBuilder.T_TOOLS_OVERLAY_NAMES
+           for sOverlay in listChain):
+        return ("the added agents", " Re-obtain the pinned image without "
+                "them, or choose other agents.",
+                S_ACTION_REOBTAIN_WITHOUT_ADDITIONS)
+    return ("vaibify's own tools", " This is a defect in vaibify, not in "
+            "anything you chose; please report it.", "")
+
+
+def _fnRefuseAgentsThatReachTheEnvironment(
+    sBaseImageId, sRunningImageId, fnReport, listChain,
+):
+    """Step 4b: the stacked layers leave the author's environment untouched.
 
     The reader's agents are the reader's choice precisely because they
     cannot change what the author's environment computes; this is where
@@ -603,22 +622,22 @@ def _fnRefuseAgentsThatReachTheEnvironment(sBaseImageId, sRunningImageId, fnRepo
     )
     if sRunningImageId == sBaseImageId:
         return
-    fnReport("checking that the added agents leave the author's environment untouched")
+    sSubject, sRemedy, sAction = _ftDescribeTheStack(listChain)
+    fnReport(f"checking that {sSubject} leave the author's environment untouched")
     try:
         dictChecked = fdictCheckAgentLayerSeparation(sBaseImageId, sRunningImageId)
     except AgentLayerSeparationError as errorCheck:
         raise PinnedImageAcquisitionRefusedError(
-            "the added agents could not be checked against the author's "
+            f"{sSubject} could not be checked against the author's "
             f"environment ({errorCheck}), so nothing was tagged.",
-            sAction=S_ACTION_REOBTAIN_WITHOUT_ADDITIONS,
+            sAction=sAction,
         ) from errorCheck
     if dictChecked["listViolations"]:
         raise PinnedImageAcquisitionRefusedError(
-            "the added agents reach into the author's environment: "
+            f"{sSubject} reach into the author's environment: "
             + fsDescribeViolations(dictChecked["listViolations"])
-            + ". Nothing was tagged. Re-obtain the pinned image without "
-            "them, or choose other agents.",
-            sAction=S_ACTION_REOBTAIN_WITHOUT_ADDITIONS,
+            + ". Nothing was tagged." + sRemedy,
+            sAction=sAction,
         )
 
 

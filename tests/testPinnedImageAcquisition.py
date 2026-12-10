@@ -522,6 +522,39 @@ def test_added_agents_that_reach_the_environment_are_never_tagged(
     assert fdictReadOriginRecord("proj") is None
 
 
+def test_a_tools_stack_that_reaches_the_environment_blames_no_agent(
+    tmp_path, monkeypatch,
+):
+    """vaibify's tools tier is stacked on every obtained image; it is no
+    choice of the reader's, so its refusal names vaibify and offers no
+    re-obtain-without-agents (which would stack the same tools again)."""
+    dictProject = _fdictRegisterObtainedProject(tmp_path, ["claude"], [])
+    _fnPatchTheChain(monkeypatch, [])
+    store = _FakeStore({S_OVERLAYS_IMAGE_LABEL: "claude"})
+    store.dictHeld[S_DERIVED_ID] = _FakeImage(
+        S_DERIVED_ID, {S_PINNED_BASE_LABEL: S_BASE_ID},
+    )
+    listStacked = []
+
+    def fsStackAndRecord(dictProjectArgument, sBase, listChain, *aArgs):
+        listStacked.append(list(listChain))
+        return S_DERIVED_ID
+
+    monkeypatch.setattr(
+        pinnedImageAcquisition, "_fsStackAndResolve", fsStackAndRecord)
+    _flistPatchTheSeparationCheck(monkeypatch, [
+        {"sRule": "settings", "sPath": "User", "sDetail": "changes the image's User"},
+    ])
+    with pytest.raises(PinnedImageAcquisitionRefusedError) as excinfo:
+        fdictAcquireForProject(dictProject, False, dockerDisposable=store)
+    assert listStacked == [["tools"]]
+    assert str(excinfo.value).startswith("vaibify's own tools reach into")
+    assert "please report it" in str(excinfo.value)
+    assert "agents" not in str(excinfo.value)
+    assert excinfo.value.sAction == ""
+    assert store.dictHeld[S_DERIVED_ID].listTags == []
+
+
 @pytest.mark.falsification
 def test_a_layer_check_that_cannot_run_refuses_and_tags_nothing(
     tmp_path, monkeypatch,

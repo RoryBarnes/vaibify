@@ -3017,7 +3017,13 @@ The tools stage is always built (`flistBuildChainOverlays`; the feature
 set `flistDetermineOverlays` an author's pin is compared against never
 names it). The environment keeps its `ENTRYPOINT` with a stub that runs
 its arguments, so an archived environment still runs on its own; the
-tools stage installs the real script over it. Two labels let the tier
+tools stage installs the real script over it. The tools stage is `COPY`
+and nothing else, with no `USER`, `SHELL` or `RUN`, because it is also
+stacked on an author's pinned image vaibify did not build: such an
+image need not set `CONTAINER_USER` or carry a shell, and a stage that
+switched to root and back by that variable changed its user. The
+executable bits come from the staged context, which `COPY` preserves.
+Two labels let the tier
 be told apart: the tools stage records `vaibify-tools-sha256`, a
 fingerprint of `Dockerfile.tools` and every file it copies (the recipe
 label hashes Dockerfile texts only, so it cannot see an edit to

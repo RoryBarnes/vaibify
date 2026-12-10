@@ -28384,7 +28384,7 @@ LIST_FALSIFICATIONS = [
         source='vaibify/docker/pinnedImageAcquisition.py',
         old=(
             '    _fnRefuseAgentsThatReachTheEnvironment(\n'
-            '        sBaseImageId, sRunningImageId, fnReport,\n'
+            '        sBaseImageId, sRunningImageId, fnReport, listChain,\n'
             '    )\n'
         ),
         new='',
@@ -42468,5 +42468,19 @@ LIST_FALSIFICATIONS = [
         source='vaibify/reproducibility/agentLayerSeparation.py',
         old='        bToolsStage = iIndex < iToolsLayers\n',
         new='        bToolsStage = True\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testTheToolsTierMayTouchOnlyItsPaths.py::'
+            'testTheToolsStageKeepsAForeignImagesUserLive'
+        ),
+        source='vaibify/containerImage/Dockerfile.tools',
+        # the shipped defect: switching back by a variable a foreign
+        # image does not set changes the image's user
+        old='COPY credentialRedactor.py /usr/share/vaibify/credentialRedactor.py\n',
+        new=(
+            'COPY credentialRedactor.py /usr/share/vaibify/credentialRedactor.py\n'
+            'USER ${CONTAINER_USER}\n'
+        ),
     ),
 ]

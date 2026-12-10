@@ -739,7 +739,11 @@ by image ID and the pin stands. Four things not to undo:
 - **The environment keeps its ENTRYPOINT with a stub** that execs its
   arguments, so an archived environment runs on its own; the Level 3
   lanes bypass it anyway. Never move ENTRYPOINT, USER, WORKDIR, ENV or
-  the researcher's `container.conf` into the tools tier (rule 5).
+  the researcher's `container.conf` into the tools tier (rule 5), and
+  keep the tools stage `COPY` alone: a `USER` switch back by
+  `CONTAINER_USER` changed the user of an author's image that does not
+  set it, and the layer check refused the reader's conversion
+  (`testTheToolsStageKeepsAForeignImagesUserLive`).
 - **The pinned image is tagged `<name>:pinned-environment`** when an
   envelope is written (under the lifecycle lock, by the REGISTERED
   name: the dashboard hands the archiver a container ID) and before

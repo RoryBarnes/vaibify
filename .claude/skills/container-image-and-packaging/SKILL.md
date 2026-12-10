@@ -125,8 +125,16 @@ environment and nothing of vaibify's: it keeps the researcher's
 every `ENV`, `WORKDIR`, `USER`, `ENTRYPOINT` and `CMD`, and a stub
 `entrypoint.sh` that execs its arguments. `Dockerfile.tools` copies the
 real `entrypoint.sh`, `checkIsolation.sh`, `vaibify-do`, the skills,
-`docs-staged` and the four helpers, and sets no image setting of its
-own. A new file the image needs that is vaibify's goes in
+`docs-staged` and the four helpers, and is `COPY` and nothing else: no
+`USER`, `SHELL` or `RUN`, so it builds on an image with no shell and
+cannot change an image's user. An author's pinned image need not set
+`CONTAINER_USER`, and a stage that switched to root and back by that
+variable changed the user (CI, 2026-12-10);
+`testTheToolsStageKeepsAForeignImagesUserLive` is the kill-confirmed
+guard. A tool that must be executable is listed in
+`vaibifyToolsTier.T_EXECUTABLE_TOOL_FILES`, marked in the staged
+context, and keeps that mode through `COPY`. A new file the image needs
+that is vaibify's goes in
 `Dockerfile.tools` AND in `agentLayerSeparation.T_VAIBIFY_TOOL_PATHS`
 (`testEveryPathTheToolsStageCopiesIsOnTheList` binds the two) AND in
 `vaibifyToolsTier.flistToolsSourceFiles`, whose fingerprint
