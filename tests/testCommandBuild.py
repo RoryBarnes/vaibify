@@ -246,9 +246,14 @@ def testAFailedBuildRetainsItsContextAndPrunesTheOlderOnes(
         (pathBuild / sName).mkdir()
         os.utime(pathBuild / sName, (1_600_000_000 - iIndex * 60,) * 2)
 
-    monkeypatch.setattr(
-        commandBuild, "fnCopyPackagedTree",
-        lambda pathSource, pathTarget: pathTarget.mkdir(parents=True))
+    def _fnStageTheToolsOnly(pathSource, pathTarget):
+        """The staged tree holds at least the tools the staging marks executable."""
+        from vaibify.docker.vaibifyToolsTier import T_EXECUTABLE_TOOL_FILES
+        pathTarget.mkdir(parents=True)
+        for sName in T_EXECUTABLE_TOOL_FILES:
+            (pathTarget / sName).write_text("")
+
+    monkeypatch.setattr(commandBuild, "fnCopyPackagedTree", _fnStageTheToolsOnly)
     monkeypatch.setattr(
         commandBuild, "fnPrepareBuildContext",
         lambda config, sStagedDir, sProjectDirectory=None: None)
