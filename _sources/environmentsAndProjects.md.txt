@@ -182,12 +182,64 @@ your own under one of those names is never replaced.
 ### Tile actions
 
 A container tile's **⋮** menu offers **Start**, **Stop**,
-**Restart**, **Rebuild**, and **Force Rebuild**, then **Release**
-(when this tab holds the container), **Rename…**, **Remove from
-list**, and **Delete environment…**. Its **⚙** opens the container
+**Restart**, **Rebuild**, **Force Rebuild** and **Update vaibify
+tools** (with **Switch to the rebuilt image** when an earlier Rebuild
+left one), then **Release** (when this tab holds the container),
+**Rename…**, **Remove from list**, and **Delete environment…**. Its **⚙** opens the container
 settings, including the resource limits below. A host tile's menu
 offers **Containerize Environment**, **Release**, **Rename…**, and
 **Remove from list**.
+
+### Rebuild, Force Rebuild and Update vaibify tools
+
+An image has three tiers. The **environment** (the base image and the
+environment overlays such as Jupyter or R) is what your results are
+computed in and what a Level 3 envelope pins. The **tools** tier holds
+vaibify's own files: the container's startup script, `vaibify-do`, the
+skills and docs agents read, and the Overleaf, LaTeX and Zenodo
+helpers. The **agents** tier holds the coding agents.
+
+**Rebuild** rebuilds the environment from your current `vaibify.yml`;
+**Force Rebuild** does the same without Docker's cache. Either one:
+
+1. Checks everything that would refuse the build before anything is
+   stopped: `vaibify.yml`'s fields and package names, repository
+   branches, the base image, Docker's free disk, buildx, and this
+   machine. It also measures whether Docker has memory for a build
+   beside the running container.
+2. Asks twice. The first confirmation says whether the build runs
+   beside your running container or, when memory is short, stops it
+   first (and names the command that would make room next time). It can
+   also add packages you installed by hand to `vaibify.yml`. The second
+   confirmation always appears: rebuilding changes the environment your
+   results are computed in, and it lists each project in the container,
+   whether it has reached Level 1, and whether its Level 3 envelope
+   pins this environment.
+3. Builds the new image beside the container under separate tags while
+   you keep working, then switches: it stops the container, makes the
+   new image the live one, and starts it. Open terminals close at the
+   switch. While a step run is live it waits, offering **Switch now**.
+
+A failed build changes nothing: the container keeps running on its
+previous image. Its card says what happened in one sentence, what is
+safe (measured after the failure), when it was tried, and one next
+step: **Try again** (which asks both confirmations again), a fix to
+`vaibify.yml` or to this computer, **Update vaibify**, or **Run a
+diagnosis**. **More details** holds the full message and the build
+log. When a download server was the cause, **Check whether it's back**
+asks that server now. `vaibify build` prints the same description.
+
+**Update vaibify tools** refreshes only the tools tier, restacking it
+and the agents the image already holds on the environment it runs. The
+environment is not rebuilt, so Level 3 stands; it asks once. The
+dashboard offers it when the container's tools are older than the
+installed vaibify. The command line equivalent is `vaibify
+update-tools`, then `vaibify stop && vaibify start`.
+
+The image a Level 3 envelope pins is tagged `<name>:pinned-environment`,
+so no build's clean-up deletes it.
+
+### Removing an environment
 
 The two removals differ in what they touch:
 

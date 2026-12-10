@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Environments and Projects &mdash; Vaibify 0.4.5.dev8 documentation</title>
+  <title>Environments and Projects &mdash; Vaibify 0.4.5.dev25 documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="_static/custom.css?v=2e918de1" />
@@ -14,7 +14,7 @@
   
       <script src="_static/jquery.js?v=5d32c60e"></script>
       <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="_static/documentation_options.js?v=6e9855fc"></script>
+      <script src="_static/documentation_options.js?v=ce51deab"></script>
       <script src="_static/doctools.js?v=fd6eb6e6"></script>
       <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/js/theme.js"></script>
@@ -59,6 +59,8 @@
 <li class="toctree-l3"><a class="reference internal" href="#templates">Templates</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#containerizing-a-host-environment">Containerizing a host environment</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#tile-actions">Tile actions</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#rebuild-force-rebuild-and-update-vaibify-tools">Rebuild, Force Rebuild and Update vaibify tools</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#removing-an-environment">Removing an environment</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#renaming-an-environment">Renaming an environment</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#renamed-on-another-computer">Renamed on another computer</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#multiple-projects-in-one-environment">Multiple projects in one environment</a></li>
@@ -364,12 +366,61 @@ your own under one of those names is never replaced.</p>
 <section id="tile-actions">
 <h3>Tile actions<a class="headerlink" href="#tile-actions" title="Link to this heading"></a></h3>
 <p>A container tile’s <strong>⋮</strong> menu offers <strong>Start</strong>, <strong>Stop</strong>,
-<strong>Restart</strong>, <strong>Rebuild</strong>, and <strong>Force Rebuild</strong>, then <strong>Release</strong>
-(when this tab holds the container), <strong>Rename…</strong>, <strong>Remove from
-list</strong>, and <strong>Delete environment…</strong>. Its <strong>⚙</strong> opens the container
+<strong>Restart</strong>, <strong>Rebuild</strong>, <strong>Force Rebuild</strong> and <strong>Update vaibify
+tools</strong> (with <strong>Switch to the rebuilt image</strong> when an earlier Rebuild
+left one), then <strong>Release</strong> (when this tab holds the container),
+<strong>Rename…</strong>, <strong>Remove from list</strong>, and <strong>Delete environment…</strong>. Its <strong>⚙</strong> opens the container
 settings, including the resource limits below. A host tile’s menu
 offers <strong>Containerize Environment</strong>, <strong>Release</strong>, <strong>Rename…</strong>, and
 <strong>Remove from list</strong>.</p>
+</section>
+<section id="rebuild-force-rebuild-and-update-vaibify-tools">
+<h3>Rebuild, Force Rebuild and Update vaibify tools<a class="headerlink" href="#rebuild-force-rebuild-and-update-vaibify-tools" title="Link to this heading"></a></h3>
+<p>An image has three tiers. The <strong>environment</strong> (the base image and the
+environment overlays such as Jupyter or R) is what your results are
+computed in and what a Level 3 envelope pins. The <strong>tools</strong> tier holds
+vaibify’s own files: the container’s startup script, <code class="docutils literal notranslate"><span class="pre">vaibify-do</span></code>, the
+skills and docs agents read, and the Overleaf, LaTeX and Zenodo
+helpers. The <strong>agents</strong> tier holds the coding agents.</p>
+<p><strong>Rebuild</strong> rebuilds the environment from your current <code class="docutils literal notranslate"><span class="pre">vaibify.yml</span></code>;
+<strong>Force Rebuild</strong> does the same without Docker’s cache. Either one:</p>
+<ol class="arabic simple">
+<li><p>Checks everything that would refuse the build before anything is
+stopped: <code class="docutils literal notranslate"><span class="pre">vaibify.yml</span></code>’s fields and package names, repository
+branches, the base image, Docker’s free disk, buildx, and this
+machine. It also measures whether Docker has memory for a build
+beside the running container.</p></li>
+<li><p>Asks twice. The first confirmation says whether the build runs
+beside your running container or, when memory is short, stops it
+first (and names the command that would make room next time). It can
+also add packages you installed by hand to <code class="docutils literal notranslate"><span class="pre">vaibify.yml</span></code>. The second
+confirmation always appears: rebuilding changes the environment your
+results are computed in, and it lists each project in the container,
+whether it has reached Level 1, and whether its Level 3 envelope
+pins this environment.</p></li>
+<li><p>Builds the new image beside the container under separate tags while
+you keep working, then switches: it stops the container, makes the
+new image the live one, and starts it. Open terminals close at the
+switch. While a step run is live it waits, offering <strong>Switch now</strong>.</p></li>
+</ol>
+<p>A failed build changes nothing: the container keeps running on its
+previous image. Its card says what happened in one sentence, what is
+safe (measured after the failure), when it was tried, and one next
+step: <strong>Try again</strong> (which asks both confirmations again), a fix to
+<code class="docutils literal notranslate"><span class="pre">vaibify.yml</span></code> or to this computer, <strong>Update vaibify</strong>, or <strong>Run a
+diagnosis</strong>. <strong>More details</strong> holds the full message and the build
+log. When a download server was the cause, <strong>Check whether it’s back</strong>
+asks that server now. <code class="docutils literal notranslate"><span class="pre">vaibify</span> <span class="pre">build</span></code> prints the same description.</p>
+<p><strong>Update vaibify tools</strong> refreshes only the tools tier, restacking it
+and the agents the image already holds on the environment it runs. The
+environment is not rebuilt, so Level 3 stands; it asks once. The
+dashboard offers it when the container’s tools are older than the
+installed vaibify. The command line equivalent is <code class="docutils literal notranslate"><span class="pre">vaibify</span> <span class="pre">update-tools</span></code>, then <code class="docutils literal notranslate"><span class="pre">vaibify</span> <span class="pre">stop</span> <span class="pre">&amp;&amp;</span> <span class="pre">vaibify</span> <span class="pre">start</span></code>.</p>
+<p>The image a Level 3 envelope pins is tagged <code class="docutils literal notranslate"><span class="pre">&lt;name&gt;:pinned-environment</span></code>,
+so no build’s clean-up deletes it.</p>
+</section>
+<section id="removing-an-environment">
+<h3>Removing an environment<a class="headerlink" href="#removing-an-environment" title="Link to this heading"></a></h3>
 <p>The two removals differ in what they touch:</p>
 <ul class="simple">
 <li><p><strong>Remove from list</strong> unregisters the environment and touches

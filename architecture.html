@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Architecture &mdash; Vaibify 0.4.5.dev8 documentation</title>
+  <title>Architecture &mdash; Vaibify 0.4.5.dev25 documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="_static/custom.css?v=2e918de1" />
@@ -14,7 +14,7 @@
   
       <script src="_static/jquery.js?v=5d32c60e"></script>
       <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="_static/documentation_options.js?v=6e9855fc"></script>
+      <script src="_static/documentation_options.js?v=ce51deab"></script>
       <script src="_static/doctools.js?v=fd6eb6e6"></script>
       <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/js/theme.js"></script>
@@ -3029,6 +3029,62 @@ numbers, kernel headers, the interpreter, and every installed package;
 what it does not contain is the kernel (containers use the host’s),
 source for anything compiled, or the project itself, which lives in a
 runtime volume and is deposited separately.</p>
+<section id="three-tiers-environment-tools-agents">
+<h3>Three tiers: environment, tools, agents<a class="headerlink" href="#three-tiers-environment-tools-agents" title="Link to this heading"></a></h3>
+<p>An image is built in three tiers, and only the first is pinned. The
+<strong>environment</strong> is the base Dockerfile and the environment overlays
+(<code class="docutils literal notranslate"><span class="pre">imageBuilder.T_BASE_OVERLAY_NAMES</span></code>). The <strong>tools</strong> tier,
+<code class="docutils literal notranslate"><span class="pre">Dockerfile.tools</span></code>, holds vaibify’s own files: the startup script,
+<code class="docutils literal notranslate"><span class="pre">vaibify-do</span></code>, the isolation check, the in-container skills and docs and
+the four helpers. The <strong>agents</strong> tier holds the coding agents and the
+prerequisites installed for them. The tools used to sit in the base
+stage, so updating vaibify meant rebuilding the environment, and the
+day’s apt snapshot then reinstalled packages too; neither Level 3 lane
+runs them (the shadow starts <code class="docutils literal notranslate"><span class="pre">/bin/sh</span></code>, <code class="docutils literal notranslate"><span class="pre">reproduce.sh</span></code> passes
+<code class="docutils literal notranslate"><span class="pre">--entrypoint</span> <span class="pre">bash</span></code>).</p>
+<p>The tools stage is always built (<code class="docutils literal notranslate"><span class="pre">flistBuildChainOverlays</span></code>; the feature
+set <code class="docutils literal notranslate"><span class="pre">flistDetermineOverlays</span></code> an author’s pin is compared against never
+names it). The environment keeps its <code class="docutils literal notranslate"><span class="pre">ENTRYPOINT</span></code> with a stub that runs
+its arguments, so an archived environment still runs on its own; the
+tools stage installs the real script over it. The tools stage is <code class="docutils literal notranslate"><span class="pre">COPY</span></code>
+and nothing else, with no <code class="docutils literal notranslate"><span class="pre">USER</span></code>, <code class="docutils literal notranslate"><span class="pre">SHELL</span></code> or <code class="docutils literal notranslate"><span class="pre">RUN</span></code>, because it is also
+stacked on an author’s pinned image vaibify did not build: such an
+image need not set <code class="docutils literal notranslate"><span class="pre">CONTAINER_USER</span></code> or carry a shell, and a stage that
+switched to root and back by that variable changed its user. The
+executable bits come from the staged context, which <code class="docutils literal notranslate"><span class="pre">COPY</span></code> preserves.
+Two labels let the tier
+be told apart: the tools stage records <code class="docutils literal notranslate"><span class="pre">vaibify-tools-sha256</span></code>, a
+fingerprint of <code class="docutils literal notranslate"><span class="pre">Dockerfile.tools</span></code> and every file it copies (the recipe
+label hashes Dockerfile texts only, so it cannot see an edit to
+<code class="docutils literal notranslate"><span class="pre">vaibify-do</span></code>), and every stage above it names the tools stage in
+<code class="docutils literal notranslate"><span class="pre">vaibify-tools-image-id</span></code>. The layer check grants the tools stage, and
+no other, one closed exception: it may add or overwrite exactly the
+paths in <code class="docutils literal notranslate"><span class="pre">agentLayerSeparation.T_VAIBIFY_TOOL_PATHS</span></code>, which an
+environment built before the tier holds old copies of. <strong>Update vaibify
+tools</strong> restacks the tools and the image’s own agents on the
+environment it runs, by image ID, so the pin and Level 3 stand.</p>
+</section>
+<section id="staged-builds-and-the-pinned-environment-tag">
+<h3>Staged builds and the pinned-environment tag<a class="headerlink" href="#staged-builds-and-the-pinned-environment-tag" title="Link to this heading"></a></h3>
+<p>A Rebuild builds beside the running container under staged tags
+(<code class="docutils literal notranslate"><span class="pre">&lt;name&gt;:next-*</span></code>, final <code class="docutils literal notranslate"><span class="pre">&lt;name&gt;:next</span></code>), so <code class="docutils literal notranslate"><span class="pre">:latest</span></code>, <code class="docutils literal notranslate"><span class="pre">:base</span></code> and the
+overlay tags go on describing the image the container runs; a failed
+build changes nothing. It holds a per-name <strong>staging lock</strong> rather than
+the lifecycle lock, so start, stop and claim stay available, while the
+operations that rewrite the name’s tags (rename, delete, convert,
+promote, acquire, switch, reconcile, repair, another build) refuse with
+“A rebuild of ‘<name>’ is in progress.” Each lock’s taker checks the
+other, so neither order of arrival lets them interleave. The build
+writes nothing on the host; the switch, a separate route refused while
+a run is live and while the container exists, moves the staged tags
+onto the live ones by image ID (<code class="docutils literal notranslate"><span class="pre">:latest</span></code> last), records the build
+arguments and a floating base’s digest for the project’s own directory,
+and prunes. The image a Level 3 envelope pins is tagged
+<code class="docutils literal notranslate"><span class="pre">&lt;name&gt;:pinned-environment</span></code> when the envelope is written and before
+every build or switch prunes, because a rebuild untags the old
+environment and BuildKit images record no parent: without the tag a
+prune deleted the pinned image (measured).</p>
+</section>
 <section id="the-archive-is-the-agent-free-environment">
 <h3>The archive is the agent-free environment<a class="headerlink" href="#the-archive-is-the-agent-free-environment" title="Link to this heading"></a></h3>
 <p>Nor does it contain the coding agents. They write code and compute

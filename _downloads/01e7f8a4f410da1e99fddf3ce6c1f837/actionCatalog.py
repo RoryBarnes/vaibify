@@ -1546,6 +1546,10 @@ SET_INTENTIONALLY_EXCLUDED_PATHS = frozenset({
     ("POST", "/api/containers/{sName}/config-patch"),
     ("POST", "/api/containers/{sName}/switch-to-building"),
     ("POST", "/api/containers/{sName}/switch-to-pinned-image"),
+    # Moves a rebuild's staged tags onto the live ones; control plane.
+    ("POST", "/api/containers/{sName}/switch-to-rebuilt-image"),
+    # Restacks vaibify's own tools on the image; control plane.
+    ("POST", "/api/containers/{sName}/update-tools"),
     ("POST", "/api/containers/{sName}/start"),
     ("POST", "/api/containers/{sName}/start/cancel"),
     ("POST", "/api/containers/{sName}/stop"),
