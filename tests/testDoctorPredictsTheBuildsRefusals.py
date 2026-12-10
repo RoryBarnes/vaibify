@@ -71,9 +71,11 @@ def testAFailedConfigurationCheckIsReportedAndExitsOne(monkeypatch):
     ) == commandDoctor.I_EXIT_SOMETHING_FAILED
 
 
+@pytest.mark.falsification
 def testAChainOnlyBuildxCanBuildFailsWhereBuildxIsMissing(
     monkeypatch, tmp_path,
 ):
+    """Kills: the chain check reading no Dockerfile of the chain."""
     (tmp_path / "Dockerfile").write_text(
         "FROM scratch\nRUN --mount=type=cache,target=/c true\n")
     monkeypatch.setattr(

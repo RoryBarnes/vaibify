@@ -302,6 +302,26 @@ def testTheSwitchRefusesWhileARunIsLiveAndNamesIt(dictSwitchHub):
     assert dictSwitchHub["listSwitched"] == []
 
 
+@pytest.mark.falsification
+def testTheSwitchRefusesWhileAnotherOperationHoldsTheName(
+    dictSwitchHub, monkeypatch,
+):
+    """A rename holding the name is a refusal the page can say, not a crash.
+
+    Kills: the switch letting a held lifecycle lock escape as an error.
+    """
+    from vaibify.config.containerLock import LifecycleLockedError
+    from vaibify.gui.routes import rebuildRoutes
+
+    def _fnHeld(dictProject):
+        raise LifecycleLockedError(S_NAME, "renamed", 4242)
+
+    monkeypatch.setattr(rebuildRoutes, "_fnSwitch", _fnHeld)
+    response = _fresponseSwitch(dictSwitchHub)
+    assert response.status_code == 409, response.text
+    assert response.json()["detail"]["sRefusal"] == "lifecycle-locked"
+
+
 def testTheSwitchAsksForAStopWhileTheContainerExists(
     dictSwitchHub, monkeypatch,
 ):

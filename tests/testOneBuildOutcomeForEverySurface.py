@@ -407,11 +407,15 @@ def testAnUnknownProgressAnswersEveryKey(fixtureBuildClient):
             dictProgress["sFinishedIso"]) == (None, "", "")
 
 
+@pytest.mark.falsification
 @pytest.mark.parametrize("bPreflightOnly", [True, False])
 def testALockedNameIsARefusalBeforeAnyRecordOpens(
     fixtureBuildClient, monkeypatch, bPreflightOnly,
 ):
-    """A rename holding the name is not a build the page should attach to."""
+    """A rename holding the name is not a build the page should attach to.
+
+    Kills: the build route asking the lifecycle lock nothing.
+    """
     from tests.testBuildProgressRoutes import _fdictPatchedBuildDependencies
     from vaibify.gui import buildRoutes
 

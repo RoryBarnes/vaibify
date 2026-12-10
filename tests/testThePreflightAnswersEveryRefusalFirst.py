@@ -48,9 +48,11 @@ def _fnAssertRefusedBeforeAnything(responseHttp, sRefusal):
     assert S_PROJECT_NAME not in buildRoutes._DICT_BUILD_PROGRESS
 
 
+@pytest.mark.falsification
 def testAnUnreadableConfigurationIsAPreflightRefusal(
     fnPostPreflight, monkeypatch,
 ):
+    """Kills: an unreadable vaibify.yml escaping the preflight as a crash."""
     from vaibify.cli import configLoader
 
     def _fnUnreadable(sPath):
@@ -77,9 +79,11 @@ def testTheGpuFeatureOnAppleSiliconIsAPreflightRefusal(
     _fnAssertRefusedBeforeAnything(fnPostPreflight(), "host-cannot-build")
 
 
+@pytest.mark.falsification
 def testAChainNeedingBuildxOnAMachineWithoutItIsAPreflightRefusal(
     fnPostPreflight, monkeypatch, tmp_path,
 ):
+    """Kills: the buildx refusal escaping the preflight as a server error."""
     pathDocker = tmp_path / "shippedContext"
     pathDocker.mkdir()
     (pathDocker / "Dockerfile").write_text(

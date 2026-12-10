@@ -83,6 +83,7 @@ def flistBuildStagedFromConfig(
     reads.
     """
     from vaibify.config.containerLock import fcontextHoldStagingLock
+    _ffnImportBuildOrExit()
     from vaibify.docker.imageBuilder import S_STAGED_TAG_PREFIX
     sProjectRepo = fsResolveBuildProjectDirectory(sProjectDirectory)
     with fcontextHoldStagingLock(config.sProjectName):
@@ -96,8 +97,8 @@ def flistBuildChain(config, sDockerDir, bNoCache, sProjectRepo, sTagPrefix):
     Runs under a lock its caller holds: the lifecycle lock for a build
     of the live tags, the staging lock for a staged one.
     """
-    from vaibify.docker.imageBuilder import fsFinalTag
     fnBuildImage = _ffnImportBuildOrExit()
+    from vaibify.docker.imageBuilder import fsFinalTag
     sStagedDir = fsStageBuildContext(config, sDockerDir)
     # Read the pin BEFORE the build: fnRecordBaseImageDigestIfFloating
     # afterwards rewrites environment.json, so a read then would

@@ -95,8 +95,10 @@ def _fsRetriesCommand():
 def testTheRetriesValueIsInEffectInThePinnedBaseImageLive():
     from tests.testDockerConnectionLive import fnRequireDaemonReachable
     fnRequireDaemonReachable()
+    from tests.liveContainerLabels import flistLabelArguments
     processResult = subprocess.run(
-        ["docker", "run", "--rm", "--network", "none", _fsPinnedBaseImage(),
+        ["docker", "run", "--rm", "--network", "none",
+         *flistLabelArguments(), _fsPinnedBaseImage(),
          "bash", "-c", _fsRetriesCommand() + " && apt-config dump"],
         capture_output=True, text=True, timeout=600,
     )

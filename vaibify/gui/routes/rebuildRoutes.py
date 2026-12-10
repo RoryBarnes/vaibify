@@ -27,6 +27,7 @@ from datetime import datetime, timezone
 from fastapi import HTTPException, Request
 
 from vaibify.config.containerLock import LifecycleLockedError
+from vaibify.config.mutationAdmission import fnReRaiseControlPlaneRefusal
 
 
 logger = logging.getLogger(__name__)
@@ -58,7 +59,8 @@ def fdictAssessBuildBesideForHub(appState, dictProject):
         sContainerName = dictProject["sContainerName"]
         return fdictAssessBuildBesideContainer(
             sContainerName, _fiFreshWorkingSetBytes(appState, sContainerName))
-    except Exception:  # noqa: BLE001 -- undetermined, never a refusal
+    except Exception as error:  # noqa: BLE001 -- undetermined, never a refusal
+        fnReRaiseControlPlaneRefusal(error)
         logger.exception("Could not assess building beside the container")
         return dict(fdictDecideBuildBeside(None, None, S_RESERVE_UNKNOWN),
                     sMessage=_S_BESIDE_UNDETERMINED, sRemedy="", sCommand="")
@@ -400,6 +402,7 @@ async def _fdictRunToolsUpdate(dictProject, sName):
     except LifecycleLockedError as error:
         raise buildRoutes._ferrorLifecycleRefusal(error)
     except Exception as error:
+        fnReRaiseControlPlaneRefusal(error)
         sTail = getattr(error, "sStderrTail", "") or ""
         logger.error("Updating vaibify's tools failed for %s: %s", sName, error)
         dictDetail = buildRoutes._fdictBuildFailureDetail(error, sTail, sName)

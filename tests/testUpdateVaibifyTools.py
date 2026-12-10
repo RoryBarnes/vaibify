@@ -101,6 +101,31 @@ def testASwitchThatKeepsTheEnvironmentWritesNoBuildRecords(
     assert listCalls == listExpected
 
 
+@pytest.mark.falsification
+def testARestackThatReachesTheEnvironmentIsUntaggedAndRefused(monkeypatch):
+    """The staged image is untagged and nothing switches.
+
+    Kills: accepting a restack whose layers overwrite the environment.
+    """
+    from vaibify.docker import disposableContainer
+    from vaibify.reproducibility import agentLayerSeparation
+    listRemoved = []
+    monkeypatch.setattr(
+        agentLayerSeparation, "fdictCheckAgentLayerSeparation",
+        lambda sEnvironment, sAgents: {"listViolations": [
+            {"sRule": "overwrites", "sPath": "/usr/bin/python3",
+             "sDetail": "overwrites a file of the environment"}]})
+    monkeypatch.setattr(disposableContainer, "fdockerCreateDisposableClient",
+                        lambda: "client")
+    monkeypatch.setattr(
+        disposableContainer, "fnRemoveImageTag",
+        lambda client, sName, sTag: listRemoved.append((sName, sTag)))
+    with pytest.raises(RuntimeError, match="would change the environment"):
+        commandBuild._fnRefuseARestackThatReachesTheEnvironment(
+            S_NAME, S_ENVIRONMENT)
+    assert listRemoved == [(S_NAME, imageBuilder.S_STAGED_FINAL_TAG)]
+
+
 def testAnUndeterminedEnvironmentReadsAsANewOne(monkeypatch):
     def _fsUnreadable(sReference):
         raise RuntimeError("no such image")

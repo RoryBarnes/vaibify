@@ -42313,8 +42313,111 @@ LIST_FALSIFICATIONS = [
             'testTheSwitchRefusesWhileARunIsLiveAndNamesIt'
         ),
         source='vaibify/gui/routes/rebuildRoutes.py',
-        old='        await _fnRefuseWhileWorkIsLive(app, dictCtx, dictProject)\n',
-        new='',
+        # the guard itself answers nothing while a run is live
+        old=(
+            '    if sLiveWork:\n'
+            '        raise HTTPException(409, detail={\n'
+        ),
+        new=(
+            '    if False:\n'
+            '        raise HTTPException(409, detail={\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testARebuildBuildsBesideTheContainer.py::'
+            'testTheSwitchRefusesWhileAnotherOperationHoldsTheName'
+        ),
+        source='vaibify/gui/routes/rebuildRoutes.py',
+        # a held name escapes the switch as a server error
+        old=(
+            '        await asyncio.to_thread(_fnSwitch, dictProject)\n'
+            '    except LifecycleLockedError as error:\n'
+        ),
+        new=(
+            '        await asyncio.to_thread(_fnSwitch, dictProject)\n'
+            '    except ImportError as error:\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testOneBuildOutcomeForEverySurface.py::'
+            'testALockedNameIsARefusalBeforeAnyRecordOpens'
+        ),
+        source='vaibify/gui/buildRoutes.py',
+        # the build route asks the lifecycle lock nothing
+        old=(
+            '        fnRefuseWhileLifecycleLockHeld(sName)\n'
+            '    except LifecycleLockedError as error:\n'
+            '        raise _ferrorLifecycleRefusal(error)\n'
+        ),
+        new=(
+            '        pass\n'
+            '    except LifecycleLockedError as error:\n'
+            '        raise _ferrorLifecycleRefusal(error)\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testThePreflightAnswersEveryRefusalFirst.py::'
+            'testAnUnreadableConfigurationIsAPreflightRefusal'
+        ),
+        source='vaibify/gui/buildRoutes.py',
+        # the loader's error escapes the preflight
+        old='    except BaseException as error:  # noqa: BLE001 -- the loader may exit\n',
+        new='    except ImportError as error:  # noqa: BLE001 -- the loader may exit\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testThePreflightAnswersEveryRefusalFirst.py::'
+            'testAChainNeedingBuildxOnAMachineWithoutItIsAPreflightRefusal'
+        ),
+        source='vaibify/gui/buildRoutes.py',
+        # the buildx refusal escapes the preflight as a server error
+        old=(
+            '    except BuildKitRequiredError as error:\n'
+            '        raise HTTPException(409, detail={\n'
+            '            "sMessage": str(error), "sRefusal": S_REFUSAL_BUILDX_MISSING,\n'
+        ),
+        new=(
+            '    except ImportError as error:\n'
+            '        raise HTTPException(409, detail={\n'
+            '            "sMessage": str(error), "sRefusal": S_REFUSAL_BUILDX_MISSING,\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testDoctorPredictsTheBuildsRefusals.py::'
+            'testAChainOnlyBuildxCanBuildFailsWhereBuildxIsMissing'
+        ),
+        source='vaibify/docker/imageBuilder.py',
+        # the chain check reads no Dockerfile
+        old=(
+            '    for sDockerfile in flistChainDockerfiles(config, sDockerDir):\n'
+            '        fnRefuseWhenBuildKitIsNeeded(sDockerfile)\n'
+        ),
+        new=(
+            '    for sDockerfile in flistChainDockerfiles(config, sDockerDir)[:0]:\n'
+            '        fnRefuseWhenBuildKitIsNeeded(sDockerfile)\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testUpdateVaibifyTools.py::'
+            'testARestackThatReachesTheEnvironmentIsUntaggedAndRefused'
+        ),
+        source='vaibify/cli/commandBuild.py',
+        # a restack that overwrites the environment is accepted
+        old=(
+            '    if not dictCheck["listViolations"]:\n'
+            '        return\n'
+            '    disposableContainer.fnRemoveImageTag(\n'
+        ),
+        new=(
+            '    if True:\n'
+            '        return\n'
+            '    disposableContainer.fnRemoveImageTag(\n'
+        ),
     ),
     Falsification(
         nodeid=(
