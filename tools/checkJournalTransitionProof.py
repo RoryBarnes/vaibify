@@ -1,4 +1,4 @@
-"""Check one Kani harness covering twenty journals and one exact guard mutant.
+"""Check twenty fixed typed Kani harnesses and one exact guard mutant.
 
 The reader follows tagged Kani 0.68 frontend/schema_utils.rs. Printed concrete
 playback associates each failing harness with its constrained finite-case byte.
@@ -16,7 +16,8 @@ import sys
 import tarfile
 import time
 
-SA_HARNESSES = ("operationJournal::journalProof::fnCancelAllFiniteCases",)
+SA_HARNESSES = tuple("operationJournal::journalProof::fnCancelBaselineCase" + str(iCase).zfill(2)
+    for iCase in range(20))
 S_MUTANT_HARNESS = "operationJournal::journalProof::fnCancelCase00"
 S_COMPARISON_COVER = "cancel-comparison-index-12-entered"
 S_COMPARISON_ASSERTION = "cancel-comparison-rejects-wrong-final-codepoint"
@@ -26,7 +27,7 @@ S_BUNDLE_SHA256 = "32e2b484d73ede0bbf64a2cf0879c4259422497d8aec4ee67d448de9ae784
 S_GUARD = "        if recordOperation.recordState != RecordState::InFlight { return Err(JournalMutationRefusal::NotInFlight); }"
 S_MUTANT = "        if false { return Err(JournalMutationRefusal::NotInFlight); }"
 DICT_FIXED_SOURCE = {
-    S_PROOF: "94cfc77708c17e87d47de0c1046dced84ca0e28da0b4fe7eb3218fc7e4ce20b7",
+    S_PROOF: "d418c318fa27084d1775a512cd177778e85be2e94bf73de3ef9be847dcb78471",
     S_TRANSITIONS: "0193ba3ef10c0f5ba4cf952434a5bfcf4a7bc2d8f2f1c737d3123421d4a0ae8e",
     "rust/vaibify-domain/src/operationJournal/journalDecisions.rs": "ccf767792a8e1e74bedbce35f8dce081561ea8260660b56a45f424989788b14c",
 }
@@ -454,13 +455,17 @@ def fdictReadHarness(dictResult, dictProperties, dictError, dictCbmc, sHarness, 
               "Unexpected CBMC version/configuration")
     listFailed = [dictCheck for dictCheck in listChecks if dictCheck["status"] == "Failure"]
     bFailed = bool(listFailed)
-    iaCases = list(range(20)) if bBaseline else [0]
+    iCase = SA_HARNESSES.index(sHarness) if bBaseline else 0
+    iaCases = [iCase]
     fnRequireCompleteCaseEvidence(listChecks, not bFailed, iaCases, bBaseline)
     setReached = {fsReadAssertionName(dictCheck["description"]) for dictCheck in listChecks
                   if dictCheck["category"] == "assertion" and dictCheck["status"] == "Success"
                   and dictCheck["location"]["file"].endswith("src/operationJournal/journalProof.rs")}
-    setRequired = set(SA_REQUIRED_ASSERTIONS if bBaseline else SA_REQUIRED_ASSERTIONS[:9])
-    if not bBaseline and not bFailed:
+    setRequired = set(SA_REQUIRED_ASSERTIONS[:9])
+    if bBaseline:
+        setRequired.add("cancel-preserves-write-intent" if TA_CASE_CONTEXTS[iCase][0] == 1
+                        else "cancel-requires-in-flight")
+    elif not bFailed:
         setRequired.add("cancel-requires-in-flight")
     fnRequire(setRequired <= setReached, "Required independent common and state-specific preservation predicates are missing or unreachable")
     if not bFailed:
@@ -477,8 +482,34 @@ def fdictReadHarness(dictResult, dictProperties, dictError, dictCbmc, sHarness, 
                       and dictCheck["location"]["file"].endswith("src/operationJournal/journalProof.rs")
                       for dictCheck in listFailed),
                   "Unrelated panic, memory, arithmetic or unwind failure is not the guard counterexample")
-    return {"sHarness": sHarness, "bFailed": bFailed, "iProperties": len(listChecks),
+    return {"sHarness": sHarness, "dictCaseContext": fdictReadCaseContext(iCase),
+            "bFailed": bFailed, "iProperties": len(listChecks),
             "iMeasuredDurationMilliseconds": dictResult["duration_ms"]}
+
+
+def fdictReadEncodingEvidence(baStdout, baStderr, saExpected):
+    dictObserved = {}
+    for sStream, baStream in (("stdout", baStdout), ("stderr", baStderr)):
+        sCurrentHarness = None
+        for sLine in baStream.decode("utf-8").splitlines():
+            matchHarness = re.fullmatch(r"Checking harness (.+)\.\.\.", sLine)
+            if matchHarness is not None:
+                sCurrentHarness = matchHarness[1]
+                fnRequire(sCurrentHarness in saExpected and sCurrentHarness not in dictObserved,
+                          "Missing, duplicate or unrelated actual CBMC harness section")
+                dictObserved[sCurrentHarness] = {"sHarness": sCurrentHarness,
+                    "sStream": sStream, "sObservedHeader": None}
+            if sLine.startswith("Running with ") and ("object bits" in sLine or "offset bits" in sLine):
+                fnRequire(sCurrentHarness in dictObserved
+                          and dictObserved[sCurrentHarness]["sObservedHeader"] is None
+                          and sLine == "Running with 12 object bits, 52 offset bits (user-specified)",
+                          "Missing, duplicate, contradictory or unattributed actual CBMC object/offset encoding header")
+                dictObserved[sCurrentHarness]["sObservedHeader"] = sLine
+    fnRequire(set(dictObserved) == set(saExpected)
+              and all(dictObserved[sHarness]["sObservedHeader"] is not None for sHarness in saExpected),
+              "Missing actual CBMC object/offset encoding header for a selected harness")
+    return {"iObjectBits": 12, "iOffsetBits": 52,
+            "listHarnesses": [dictObserved[sHarness] for sHarness in saExpected]}
 
 
 def fdictReadProof(dictExport, dictCapture, sVariant, baStdout, sExpectedRustc, baStderr=b""):
@@ -493,14 +524,9 @@ def fdictReadProof(dictExport, dictCapture, sVariant, baStdout, sExpectedRustc, 
     dictTools = dictExport["tools"]
     fnRequire(dictTools["kani"] == "0.68.0" and dictTools["rustc"] == sExpectedRustc
               and dictTools["cbmc"].split()[0] == "6.11.0", "Actual proof compiler and CBMC versions differ")
-    saEncodingHeaders = [sLine for baStream in (baStdout, baStderr)
-        for sLine in baStream.decode("utf-8").splitlines()
-        if sLine.startswith("Running with ") and ("object bits" in sLine or "offset bits" in sLine)]
-    fnRequire(saEncodingHeaders == ["Running with 12 object bits, 52 offset bits (user-specified)"],
-              "Missing, duplicate or contradictory actual CBMC object/offset encoding header")
-    dictEncodingEvidence = {"iObjectBits": 12, "iOffsetBits": 52, "sObservedHeader": saEncodingHeaders[0]}
-    dictLoopEvidence = fdictReadLoopBoundEvidence(baStdout, baStderr, sVariant == "baseline")
     saExpected = SA_HARNESSES if sVariant == "baseline" else (S_MUTANT_HARNESS,)
+    dictEncodingEvidence = fdictReadEncodingEvidence(baStdout, baStderr, saExpected)
+    dictLoopEvidence = fdictReadLoopBoundEvidence(baStdout, baStderr, sVariant == "baseline")
     iExpected = len(saExpected)
     dictHarnesses = fdictIndexHarnessRows(dictExport["harness_metadata"], "pretty_name", saExpected)
     for dictHarness in dictHarnesses.values():
@@ -623,7 +649,7 @@ def fnMain():
                      for sIdentifier, iBound, sFunction, sSuffix, iLine, sOrigin in TA_BASELINE_LOOP_BOUNDS],
                  "listMutantLoopBounds": [], "iInvocationTimeoutSeconds": 300,
                  "iHarnessTimeoutSeconds": 300, "iSequentialJobs": 1,
-                 "sScope": "One measured baseline harness with20 reachable fixed typed case obligations (4singles+16doubles), four states; no parser/wire/FS/concurrency/native-authority proof"}
+                 "sScope": "Twenty measured fixed typed baseline harnesses (4singles+16doubles), each with its unrestricted byte-index field oracle, four states; one300-second total baseline invocation; no parser/wire/FS/concurrency/native-authority proof"}
     try:
         pathCheckout = pathTemporary.parent / "vaibify-coordinator-proof/checkout-commit.txt"
         sCheckout = fbaRead(pathCheckout, 128).decode("ascii").strip()
