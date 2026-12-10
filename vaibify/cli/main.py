@@ -133,6 +133,7 @@ _fnCaptureIdentityBeforeLoadingEveryCommand()
 from .actionCommands import fnDoCommand
 from .commandBindings import fnBindingsCommand
 from .commandBuild import fnBuildCommand
+from .commandUpdateTools import fnUpdateToolsCommand
 from .commandCat import fnCatCommand
 from .commandCompletePath import fnCompletePathCommand
 from .commandConfig import fnConfigCommand
@@ -347,6 +348,7 @@ def fnLaunchHub(iExplicitPort):
 
 main.add_command(fnInitCommand)
 main.add_command(fnBuildCommand)
+main.add_command(fnUpdateToolsCommand)
 main.add_command(fnStartCommand)
 main.add_command(fnStatusCommand)
 main.add_command(fnDestroyCommand)

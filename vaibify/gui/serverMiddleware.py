@@ -126,17 +126,17 @@ def _fnStampStaleClientWarning(request, response):
     The warning rides a header so the client can print it on stderr and
     keep stdout one JSON document; see :mod:`agentClientFreshness`.
     """
+    dictCtx = getattr(request.app.state, "dictRouteContext", None)
+    sContainerId = _fsContainerIdFromPath(request.url.path)
     sWarning = agentClientFreshness.fsStaleClientWarning(
         request.headers.get(agentClientFreshness.S_CLIENT_DIGEST_HEADER, ""),
+        dictCtx, sContainerId,
     )
     if sWarning:
         response.headers[agentClientFreshness.S_CLIENT_WARNING_HEADER] = (
             sWarning
         )
-        agentClientFreshness.fnNoticeStaleClientOnce(
-            getattr(request.app.state, "dictRouteContext", None),
-            _fsContainerIdFromPath(request.url.path),
-        )
+        agentClientFreshness.fnNoticeStaleClientOnce(dictCtx, sContainerId)
 
 
 async def _fresponseServeAgentRequestInItsProject(

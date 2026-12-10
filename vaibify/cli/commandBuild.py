@@ -60,27 +60,304 @@ def fnBuildFromConfig(config, sDockerDir, bNoCache, sProjectDirectory=None):
     before anything is staged while another operation holds the name.
     """
     from vaibify.config.containerLock import fcontextHoldLifecycleLock
+    sProjectRepo = fsResolveBuildProjectDirectory(sProjectDirectory)
     with fcontextHoldLifecycleLock(config.sProjectName, "built"):
-        fnBuildImage = _ffnImportBuildOrExit()
-        sStagedDir = fsStageBuildContext(config, sDockerDir)
-        # Read the pin BEFORE the build: fnRecordBaseImageDigestIfFloating
-        # below rewrites environment.json, so a read afterwards would
-        # compare the new environment against itself.
-        tPinnedBefore = _ftReadPinnedEnvironment()
-        try:
-            fnPrepareBuildContext(config, sStagedDir, sProjectDirectory)
-            bEffectiveNoCache = _fbResolveNoCache(config, bNoCache)
-            fnWarnIfBaseImageFloating(config)
-            fnBuildImage(config, sStagedDir, bNoCache=bEffectiveNoCache)
-        except BaseException:
-            click.echo(f"[vaib] Build context retained at {sStagedDir}")
-            fnPruneOlderBuildContexts(config)
-            raise
-        fnDiscardBuildContext(sStagedDir)
-        fnRecordBaseImageDigestIfFloating(config)
-        fnRecordBuildArgHash(config)
-        fnWarnIfRebuildChangedEnvironment(config, tPinnedBefore)
+        flistBuildChain(config, sDockerDir, bNoCache, sProjectRepo, "")
+        fnRecordBuildOnHost(config, sProjectRepo)
         fnPruneDanglingImages()
+
+
+def flistBuildStagedFromConfig(
+    config, sDockerDir, bNoCache, sProjectDirectory=None,
+):
+    """Build beside the running container, under staged tags; return drift lines.
+
+    Every tag is ``<name>:next-*`` and the final one ``<name>:next``, so
+    ``:latest``, ``:base`` and the overlay tags go on describing the
+    image the container runs. The name's STAGING lock is held, not its
+    lifecycle lock: the researcher keeps working in the container, and
+    can start, stop and reopen it, while the build runs. Nothing on the
+    host is written; the build-argument hash and a floating base's
+    digest are recorded at the switch (``fnSwitchToStagedImage``), so a
+    failed staged build changes nothing a later build or the envelope
+    reads.
+    """
+    from vaibify.config.containerLock import fcontextHoldStagingLock
+    _ffnImportBuildOrExit()
+    from vaibify.docker.imageBuilder import S_STAGED_TAG_PREFIX
+    sProjectRepo = fsResolveBuildProjectDirectory(sProjectDirectory)
+    with fcontextHoldStagingLock(config.sProjectName):
+        return flistBuildChain(
+            config, sDockerDir, bNoCache, sProjectRepo, S_STAGED_TAG_PREFIX)
+
+
+def flistBuildChain(config, sDockerDir, bNoCache, sProjectRepo, sTagPrefix):
+    """Build the image chain under ``sTagPrefix``; return the drift warning lines.
+
+    Runs under a lock its caller holds: the lifecycle lock for a build
+    of the live tags, the staging lock for a staged one.
+    """
+    fnBuildImage = _ffnImportBuildOrExit()
+    from vaibify.docker.imageBuilder import fsFinalTag
+    sStagedDir = fsStageBuildContext(config, sDockerDir)
+    # Read the pin BEFORE the build: fnRecordBaseImageDigestIfFloating
+    # afterwards rewrites environment.json, so a read then would
+    # compare the new environment against itself.
+    tPinnedBefore = _ftReadPinnedEnvironment(sProjectRepo)
+    fnProtectPinnedEnvironment(config.sProjectName, tPinnedBefore[0])
+    try:
+        fnPrepareBuildContext(config, sStagedDir, sProjectRepo)
+        bEffectiveNoCache = _fbResolveNoCache(config, bNoCache)
+        fnWarnIfBaseImageFloating(config)
+        fnBuildImage(config, sStagedDir, bNoCache=bEffectiveNoCache,
+                     sTagPrefix=sTagPrefix)
+    except BaseException:
+        click.echo(f"[vaib] Build context retained at {sStagedDir}")
+        fnPruneOlderBuildContexts(config)
+        raise
+    fnDiscardBuildContext(sStagedDir)
+    return flistWarnIfRebuildChangedEnvironment(
+        config, tPinnedBefore, fsFinalTag(sTagPrefix))
+
+
+def fnRecordBuildOnHost(config, sProjectRepo):
+    """Record what a build that is now live leaves on the host.
+
+    A floating base image's resolved digest goes into the project's
+    environment.json, and the build-argument hash into vaibify's cache,
+    so the next build can tell whether its arguments changed. Called
+    when the build's tags become the live ones: at once for a build of
+    the live tags, at the switch for a staged one.
+    """
+    fnRecordBaseImageDigestIfFloating(config, sProjectRepo)
+    fnRecordBuildArgHash(config)
+
+
+def fnSwitchToStagedImage(config, sProjectDirectory=None):
+    """Make the staged image the live one, under the name's lifecycle lock.
+
+    The container must already be gone, by the daemon's word: the caller
+    stops it first through the ordinary stop. Under the lock, every
+    staged tag moves onto its live name by image ID (``:latest`` last),
+    the build's host records are written for the project's own
+    directory, the image the envelope pins is protected, and only then
+    are dangling images pruned.
+    """
+    from vaibify.config.containerLock import fcontextHoldLifecycleLock
+    sProjectRepo = fsResolveBuildProjectDirectory(sProjectDirectory)
+    with fcontextHoldLifecycleLock(config.sProjectName, "switched"):
+        bKeepsEnvironment = fbStagedImageKeepsTheEnvironment(
+            config.sProjectName)
+        _fnPromoteStagedTags(config.sProjectName)
+        if not bKeepsEnvironment:
+            fnRecordBuildOnHost(config, sProjectRepo)
+        fnProtectPinnedEnvironment(
+            config.sProjectName, _ftReadPinnedEnvironment(sProjectRepo)[0])
+        fnPruneDanglingImages()
+
+
+def fbStagedImageKeepsTheEnvironment(sProjectName):
+    """True iff the staged image stands on the environment the live one does.
+
+    The host records a switch writes -- the build arguments' hash and a
+    floating base's digest -- describe an ENVIRONMENT build. An Update
+    vaibify tools restacks on the very environment the container runs,
+    so it has none to write, and writing them would tell the next full
+    rebuild its arguments were already built. Anything undetermined
+    reads as a new environment, which writes them as before.
+    """
+    from vaibify.docker.imageBuilder import S_STAGED_FINAL_TAG, fsReadImageId
+    from vaibify.reproducibility.environmentSnapshot import (
+        fsResolveEnvironmentImageId,
+    )
+    try:
+        return fsResolveEnvironmentImageId(fsReadImageId(
+            f"{sProjectName}:{S_STAGED_FINAL_TAG}")) == (
+            fsResolveEnvironmentImageId(
+                fsReadImageId(f"{sProjectName}:latest")))
+    except Exception:  # noqa: BLE001 -- undetermined writes the records
+        return False
+
+
+# ---------------------------------------------------------------------
+# Update vaibify tools: restack the tools tier (and the image's agents)
+# on the environment the container already runs, never rebuilding it.
+# ---------------------------------------------------------------------
+
+
+def flistUpdateToolsStaged(config, sDockerDir, sProjectDirectory=None):
+    """Restack this vaibify's tools and the image's agents, staged; return [].
+
+    The environment is resolved from the image the project runs and is
+    left exactly as it is: no environment Dockerfile runs, no apt
+    snapshot is read for it, and vaibify.yml's agent choices are not
+    applied, so the configuration label stays true. The result is
+    ``<name>:next``, which the ordinary switch makes live. A restack
+    whose layers would reach the environment is refused, and its staged
+    image removed so it can never be switched to.
+    """
+    from vaibify.config.containerLock import fcontextHoldStagingLock
+    sProjectRepo = fsResolveBuildProjectDirectory(sProjectDirectory)
+    with fcontextHoldStagingLock(config.sProjectName):
+        _fnRestackToolsOnTheEnvironment(config, sDockerDir, sProjectRepo)
+    return []
+
+
+def _fnRestackToolsOnTheEnvironment(config, sDockerDir, sProjectRepo):
+    """Build tools and agents on the environment under staged tags; verify."""
+    from vaibify.docker import disposableContainer, imageBuilder
+    from vaibify.reproducibility.environmentSnapshot import (
+        fsResolveEnvironmentImageId,
+    )
+    sName = config.sProjectName
+    sRunningImageId = fsProjectsCurrentImageId(sName)
+    sEnvironmentId = fsResolveEnvironmentImageId(sRunningImageId)
+    listChain, listEnvironmentOverlays = ftToolsUpdateChain(
+        sRunningImageId, sEnvironmentId)
+    sStagedDir = fsStageBuildContext(config, sDockerDir)
+    try:
+        fnPrepareBuildContext(config, sStagedDir, sProjectRepo)
+        sLast = imageBuilder.fsStackOverlaysOnObtainedBase(
+            sName, sEnvironmentId, listChain, sStagedDir,
+            _fsPlatformOf(sEnvironmentId), listEnvironmentOverlays,
+            dictRestack=_DICT_TOOLS_RESTACK)
+    finally:
+        fnDiscardBuildContext(sStagedDir)
+    dockerClient = disposableContainer.fdockerCreateDisposableClient()
+    disposableContainer.fnTagImage(
+        dockerClient, imageBuilder.fsReadImageId(sLast), sName,
+        imageBuilder.S_STAGED_FINAL_TAG)
+    _fnRefuseARestackThatReachesTheEnvironment(sName, sEnvironmentId)
+
+
+_DICT_TOOLS_RESTACK = {
+    "sBaseTag": "environment", "sTagPrefix": "next-",
+    "bStampPinnedBase": False, "bStampRecipe": True,
+}
+
+
+def fsProjectsCurrentImageId(sProjectName):
+    """Return the image the project's container runs, else ``<name>:latest``."""
+    from vaibify.docker.imageBuilder import fsReadImageId
+    from vaibify.reproducibility.environmentSnapshot import (
+        fdictCaptureLiveImageIdentity,
+    )
+    try:
+        sImageId = fdictCaptureLiveImageIdentity(sProjectName).get("sImageId")
+    except Exception:  # noqa: BLE001 -- no container: the image it would run
+        sImageId = ""
+    return sImageId or fsReadImageId(f"{sProjectName}:latest")
+
+
+def ftToolsUpdateChain(sRunningImageId, sEnvironmentId):
+    """Return ``(listChain, listEnvironmentOverlays)`` for a tools restack.
+
+    The chain is the tools tier plus every agent-side overlay the running
+    image's own label says it holds; the environment's overlays are the
+    environment image's label. An image whose label cannot be read
+    cannot say which agents it holds, so nothing is restacked on it.
+    """
+    from vaibify.docker import imageBuilder
+    from vaibify.reproducibility.environmentSnapshot import (
+        _flistReadOverlaysLabel,
+    )
+    listRunning = _flistReadOverlaysLabel(sRunningImageId)
+    if not listRunning and sRunningImageId != sEnvironmentId:
+        raise RuntimeError(
+            "This image carries no overlays label, so vaibify cannot tell "
+            "which coding agents it holds and cannot restack them on its "
+            "environment. Rebuild the image instead.")
+    listAgentSide = [
+        sOverlay for sOverlay in listRunning
+        if not imageBuilder.fbOverlayBelongsToEnvironment(sOverlay)]
+    listChain = imageBuilder.flistCanonicalizeOverlaySet(
+        list(imageBuilder.T_TOOLS_OVERLAY_NAMES) + listAgentSide)
+    return listChain, _flistReadOverlaysLabel(sEnvironmentId)
+
+
+def _fsPlatformOf(sImageId):
+    """Return ``linux/<arch>`` for an image, or ``""`` when unread."""
+    from vaibify.reproducibility.environmentSnapshot import (
+        fsReadImageArchitecture,
+    )
+    sArchitecture = fsReadImageArchitecture(sImageId)
+    return f"linux/{sArchitecture}" if sArchitecture else ""
+
+
+def _fnRefuseARestackThatReachesTheEnvironment(sProjectName, sEnvironmentId):
+    """Refuse, and untag, a restack whose layers reach the environment."""
+    from vaibify.docker import disposableContainer
+    from vaibify.docker.imageBuilder import S_STAGED_FINAL_TAG
+    from vaibify.reproducibility.agentLayerSeparation import (
+        fdictCheckAgentLayerSeparation, fsDescribeViolations,
+    )
+    dictCheck = fdictCheckAgentLayerSeparation(
+        sEnvironmentId, f"{sProjectName}:{S_STAGED_FINAL_TAG}")
+    if not dictCheck["listViolations"]:
+        return
+    disposableContainer.fnRemoveImageTag(
+        disposableContainer.fdockerCreateDisposableClient(), sProjectName,
+        S_STAGED_FINAL_TAG)
+    raise RuntimeError(
+        "The restacked tools would change the environment, so nothing was "
+        "switched: " + fsDescribeViolations(dictCheck["listViolations"]))
+
+
+def _fnPromoteStagedTags(sProjectName):
+    """Move every staged tag onto its live name, by image ID, then drop it.
+
+    ``:latest`` moves LAST, because it is what a start runs: should a
+    step fail midway, a start still runs the previous image, and the
+    staged tags not yet moved are still there for another try. Through
+    the SDK authority renames already use.
+    """
+    from vaibify.docker import disposableContainer
+    from vaibify.docker.imageBuilder import flistStagedTags, fsLiveTagFor
+    dockerClient = disposableContainer.fdockerCreateDisposableClient()
+    for sStagedTag in flistStagedTags(sProjectName):
+        dictImage = disposableContainer.fdictInspectImage(
+            dockerClient, f"{sProjectName}:{sStagedTag}")
+        if not dictImage:
+            continue
+        disposableContainer.fnTagImage(
+            dockerClient, dictImage["sId"], sProjectName,
+            fsLiveTagFor(sStagedTag))
+        disposableContainer.fnRemoveImageTag(
+            dockerClient, sProjectName, sStagedTag)
+
+
+def fsResolveBuildProjectDirectory(sProjectDirectory):
+    """Return the host directory of the project BEING BUILT.
+
+    The caller's directory whenever it names one. Both real callers do:
+    the hub passes the registered project's directory, and ``vaibify
+    build`` the directory its project resolution chose. The working
+    directory is consulted only when no caller said, because the hub
+    serves every project from its own launch directory -- a pin read
+    from there is another project's pin, and a base digest written
+    there lands in another project's envelope.
+    """
+    return sProjectDirectory or _fsProjectDirectory()
+
+
+def fnProtectPinnedEnvironment(sProjectName, sPinnedDigest):
+    """Tag the image the project's Level 3 envelope pins, before any prune.
+
+    A rebuild moves every tag the old environment held, the running
+    container runs the agent image rather than the environment, and
+    BuildKit images record no parent, so ``docker image prune -f``
+    after the build deleted the very image the envelope pins.
+    ``<name>:pinned-environment`` keeps it. A pin this daemon does not
+    hold has nothing to protect, and the tag is a convenience to the
+    prune: a failure is logged, never raised into a build.
+    """
+    from vaibify.docker.imageBuilder import fbTagPinnedEnvironment
+    if not sPinnedDigest:
+        return
+    try:
+        fbTagPinnedEnvironment(sProjectName, sPinnedDigest)
+    except Exception as error:  # noqa: BLE001 -- never fails a build
+        logger.error("Could not tag the pinned environment: %s", error)
 
 
 def fsStageBuildContext(config, sDockerDir):
@@ -107,6 +384,8 @@ def fsStageBuildContext(config, sDockerDir):
     # mkdtemp created the directory; copytree needs it absent.
     pathStaged.rmdir()
     fnCopyPackagedTree(pathlib.Path(sDockerDir), pathStaged)
+    from vaibify.docker.vaibifyToolsTier import fnMarkToolsExecutable
+    fnMarkToolsExecutable(sStagedDir)
     return sStagedDir
 
 
@@ -191,23 +470,25 @@ def fnWarnIfBaseImageFloating(config):
     )
 
 
-def fnRecordBaseImageDigestIfFloating(config):
+def fnRecordBaseImageDigestIfFloating(config, sProjectDirectory=None):
     """Capture the resolved base-image digest into environment.json.
 
     Runs after the build so ``docker pull`` (implicit during build)
     has populated the local image cache with ``RepoDigests``. Silently
     skips when the image was already pinned or when the digest cannot
     be resolved — the warning printed earlier already told the user.
+    ``sProjectDirectory`` is the project being built; see
+    ``fsResolveBuildProjectDirectory``.
     """
     if not fbBaseImageIsFloating(config):
         return
     sDigest = _fsResolveBaseImageDigest(config)
     if not sDigest:
         return
-    _fnPersistBaseImageDigest(config, sDigest)
+    _fnPersistBaseImageDigest(config, sDigest, sProjectDirectory)
 
 
-def _ftReadPinnedEnvironment():
+def _ftReadPinnedEnvironment(sProjectDirectory=None):
     """Return (pinned digest, pinned recipe fingerprint) for this project.
 
     Both empty when there is no project, no envelope, or no pin — which
@@ -220,7 +501,7 @@ def _ftReadPinnedEnvironment():
         fsReadImageRecipeLabel,
     )
     try:
-        sProjectRepo = _fsProjectDirectory()
+        sProjectRepo = fsResolveBuildProjectDirectory(sProjectDirectory)
     except Exception:  # noqa: BLE001 — no project reads as no pin
         return ("", "")
     if not sProjectRepo or not _fbHasVaibifyConfig(sProjectRepo):
@@ -236,7 +517,7 @@ def _ftReadPinnedEnvironment():
     return (sPinnedDigest, fsReadImageRecipeLabel(sPinnedDigest))
 
 
-def _fsBuiltEnvironmentReference(sProjectName):
+def _fsBuiltEnvironmentReference(sProjectName, sFinalTag="latest"):
     """Return the agent-free environment image the fresh build stands on.
 
     The envelope pins the environment, never the coding agents stacked
@@ -248,7 +529,7 @@ def _fsBuiltEnvironmentReference(sProjectName):
     from vaibify.reproducibility.environmentSnapshot import (
         fsResolveEnvironmentImageId,
     )
-    sLatest = f"{sProjectName}:latest"
+    sLatest = f"{sProjectName}:{sFinalTag}"
     try:
         sImageId = subprocess.run(
             ["docker", "image", "inspect", "--format", "{{.Id}}", sLatest],
@@ -259,14 +540,22 @@ def _fsBuiltEnvironmentReference(sProjectName):
         return sLatest
 
 
-def fnWarnIfRebuildChangedEnvironment(config, tPinnedBefore):
-    """Tell the researcher when a rebuild moved the environment.
+def flistWarnIfRebuildChangedEnvironment(
+    config, tPinnedBefore, sFinalTag="latest",
+):
+    """Tell the researcher when a rebuild moved the environment; return the lines.
 
     The dashboard notices this eventually, at verify time. This says it
     at the moment the researcher causes it, which is the only moment
     they can still decide not to. Silent when nothing changed and when
     nothing could be determined -- a warning composed from an
     undetermined comparison is a claim about an image nobody compared.
+
+    The lines go to the terminal AND to the build's line sink: a hub
+    build runs with no terminal anyone reads, so a warning written only
+    with ``click.echo`` reached the hub's stdout and never the
+    researcher. They are returned so the message announcing the new
+    image can repeat them.
     """
     from vaibify.reproducibility.environmentDrift import (
         fdictCompareRebuiltEnvironment,
@@ -278,8 +567,9 @@ def fnWarnIfRebuildChangedEnvironment(config, tPinnedBefore):
     )
     sPinnedDigest, sPinnedRecipe = tPinnedBefore
     if not sPinnedDigest:
-        return
-    sImageReference = _fsBuiltEnvironmentReference(config.sProjectName)
+        return []
+    sImageReference = _fsBuiltEnvironmentReference(
+        config.sProjectName, sFinalTag)
     dictBuilt = fdictCaptureBuiltImageIdentity(sImageReference)
     listLines = flistDescribeEnvironmentDrift(
         fdictCompareRebuiltEnvironment(
@@ -289,12 +579,21 @@ def fnWarnIfRebuildChangedEnvironment(config, tPinnedBefore):
         ),
     )
     if not listLines:
-        return
-    click.echo("")
-    click.echo("[vaib] " + "=" * 62)
-    for sLine in listLines:
-        click.echo(f"[vaib] {sLine}" if sLine else "[vaib]")
-    click.echo("[vaib] " + "=" * 62)
+        return []
+    _fnAnnounceEnvironmentDrift(listLines)
+    return listLines
+
+
+def _fnAnnounceEnvironmentDrift(listLines):
+    """Print the drift warning and hand each line to the build's sink."""
+    from vaibify.docker.imageBuilder import fnOfferLineToThreadSink
+    sRule = "[vaib] " + "=" * 62
+    listFramed = [""] + [sRule] + [
+        f"[vaib] {sLine}" if sLine else "[vaib]" for sLine in listLines
+    ] + [sRule]
+    for sFramed in listFramed:
+        click.echo(sFramed)
+        fnOfferLineToThreadSink(sFramed + "\n")
 
 
 def _ffnImportBuildOrExit():
@@ -416,7 +715,7 @@ def _fsFirstRepoDigest(sRawOutput):
     return sFirst
 
 
-def _fnPersistBaseImageDigest(config, sDigest):
+def _fnPersistBaseImageDigest(config, sDigest, sProjectDirectory=None):
     """Update ``.vaibify/environment.json`` with the resolved digest.
 
     Reads the existing payload if any, merges the new pin under
@@ -432,7 +731,7 @@ def _fnPersistBaseImageDigest(config, sDigest):
         fdictReadEnvironmentJson, fnWriteEnvironmentJson,
     )
     try:
-        sProjectRepo = _fsProjectDirectory()
+        sProjectRepo = fsResolveBuildProjectDirectory(sProjectDirectory)
     except Exception:
         return
     if not sProjectRepo or not _fbHasVaibifyConfig(sProjectRepo):
@@ -758,10 +1057,19 @@ def _fnWriteFile(sPath, sContent):
         fileHandle.write(sContent)
 
 
-def _fnHandleBuildError(error):
-    """Print a clean error message for build failures and exit."""
-    if isinstance(error, RuntimeError):
-        _fnEmitRuntimeBuildError(error)
+def _fnHandleBuildError(error, sProjectName="", sAttemptedIso=""):
+    """Print a clean error message for build failures and exit.
+
+    A build failure is described by ``fdictDescribeBuildOutcome``, the
+    function the dashboard's failure card renders, so the terminal and
+    the page never describe one failure differently. A refusal raised
+    before the build (the name's lifecycle lock) prints its own sentence.
+    """
+    from vaibify.config.containerLock import LifecycleLockedError
+    if isinstance(error, LifecycleLockedError):
+        click.echo(f"Error: {error}", err=True)
+    elif isinstance(error, RuntimeError):
+        _fnPrintBuildOutcome(error, sProjectName, sAttemptedIso)
     elif isinstance(error, (FileNotFoundError, OSError)):
         click.echo(
             f"Error: Build context preparation failed: {error}",
@@ -774,86 +1082,60 @@ def _fnHandleBuildError(error):
     sys.exit(1)
 
 
-def _fnEmitRuntimeBuildError(error):
-    """Print the user-facing Docker build error with a classification hint."""
-    sBaseMessage = "Error: Docker build failed."
-    sErrorText = str(error)
-    sStderrTail = getattr(error, "sStderrTail", "")
-    sClassification = _fsClassifyBuildError(
-        sErrorText + "\n" + sStderrTail
+def _fnPrintBuildOutcome(error, sProjectName, sAttemptedIso):
+    """Print the build outcome: what happened, what is safe, what to do."""
+    from vaibify.docker.dockerErrorDiagnosis import fdictDescribeBuildOutcome
+    dictOutcome = fdictDescribeBuildOutcome(
+        sProjectName, error, getattr(error, "sStderrTail", "") or "",
+        fdictMeasureBuildFailureFacts(sProjectName),
+        sAttemptedIso, fsNowIso(),
     )
-    sHint = _fsBuildErrorHint(sClassification)
-    if sHint:
-        click.echo(f"{sBaseMessage} {sHint}", err=True)
-    else:
-        click.echo(sBaseMessage, err=True)
+    sAction = dictOutcome["sNextAction"]
+    if dictOutcome["sCommand"]:
+        sAction += f" Command: {dictOutcome['sCommand']}"
+    for sLine in (dictOutcome["sHeadline"], dictOutcome["sSafety"], sAction,
+                  "Details:", dictOutcome["sDetails"]):
+        click.echo(sLine, err=True)
 
 
-_LIST_BUILD_ERROR_PATTERNS = [
-    ("docker-hub-rate-limit", ("toomanyrequests", "pull rate limit")),
-    ("manifest-not-found", (
-        "manifest unknown",
-        "not found: manifest",
-        "manifest for ",
-    )),
-    ("network-tls", (
-        "error:0a00010b",
-        "ssleoferror",
-        "ssl: ",
-        "tls handshake",
-        "tls or network failure",
-    )),
-    ("pip-source-build", (
-        "gcc: error:",
-        "error: invalid command 'bdist_wheel'",
-        "failed building wheel for",
-        "error: command '",
-    )),
-    ("oom", ("exit 137", "killed signal 9")),
-]
+def fsNowIso():
+    """Return the current time, UTC, as an ISO 8601 string."""
+    from datetime import datetime, timezone
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
-def _fsClassifyBuildError(sErrorText):
-    """Return a classification key for a known build-error pattern."""
-    if not sErrorText:
-        return ""
-    sLower = sErrorText.lower()
-    for sKey, tPatterns in _LIST_BUILD_ERROR_PATTERNS:
-        if any(sPattern in sLower for sPattern in tPatterns):
-            return sKey
-    return ""
+_T_FAILURE_FACT_KEYS = (
+    "bContainerRunning", "bPreviousImagePresent", "bWorkspaceVolumePresent",
+)
 
 
-_DICT_BUILD_ERROR_HINTS = {
-    "docker-hub-rate-limit": (
-        "(Docker Hub rate-limited this IP. Wait 6 hours, run "
-        "`docker login`, or set `baseImage` in vaibify.yml to a mirror.)"
-    ),
-    "manifest-not-found": (
-        "(Base image not found in registry. Check `baseImage` in "
-        "vaibify.yml.)"
-    ),
-    "network-tls": (
-        "(Network or TLS failure during build. See the failing "
-        "component above; retry, or check your proxy/DNS/MTU settings.)"
-    ),
-    "pip-source-build": (
-        "(A pip package failed to build from source. `--prefer-binary` "
-        "is already applied; check requirements.txt for the offending "
-        "package. Workarounds: pin a different version that has a "
-        "prebuilt wheel, or add the missing system dependency to "
-        "systemPackages in vaibify.yml.)"
-    ),
-    "oom": (
-        "(exit 137 -- likely OOM. Increase Docker VM memory, e.g. "
-        "`colima stop && colima start --memory 6`.)"
-    ),
-}
+def fdictMeasureBuildFailureFacts(sProjectName):
+    """Measure what a failed build left behind; each fact True, False or None.
 
-
-def _fsBuildErrorHint(sClassification):
-    """Return a remediation hint string for a classification key."""
-    return _DICT_BUILD_ERROR_HINTS.get(sClassification, "")
+    Asked of the daemon AFTER the failure, because the line telling a
+    researcher what is safe must be a measurement and never a promise.
+    An unreachable daemon answers ``False`` to every probe below, which
+    would read as "your image is gone", so every fact is ``None`` unless
+    the daemon answers first.
+    """
+    from vaibify.docker import fbDockerDaemonReachable, fbImageExists
+    from vaibify.docker.containerManager import fdictGetContainerStatus
+    from vaibify.docker.volumeManager import (
+        fbVolumeExists, fsWorkspaceVolumeNameForProject,
+    )
+    dictUnknown = dict.fromkeys(_T_FAILURE_FACT_KEYS)
+    try:
+        if not sProjectName or not fbDockerDaemonReachable():
+            return dictUnknown
+        return {
+            "bContainerRunning": bool(
+                fdictGetContainerStatus(sProjectName)["bRunning"]),
+            "bPreviousImagePresent": fbImageExists(f"{sProjectName}:latest"),
+            "bWorkspaceVolumePresent": fbVolumeExists(
+                fsWorkspaceVolumeNameForProject(sProjectName)),
+        }
+    except Exception:  # noqa: BLE001 -- an unmeasured fact claims nothing
+        return dictUnknown
 
 
 _DICT_ARCH_NORMALIZATION = {
@@ -1237,15 +1519,158 @@ def fnBuildCommand(bNoCache, sProjectName):
     sProjectDirectory = os.path.dirname(
         fsResolveProjectConfigPath(sProjectName),
     )
+    sAttemptedIso = fsNowIso()
     try:
         fnBuildFromConfig(
             config, sDockerDir, bNoCache, sProjectDirectory,
         )
     except (RuntimeError, FileNotFoundError, OSError,
             ValueError) as error:
-        _fnHandleBuildError(error)
+        _fnHandleBuildError(error, config.sProjectName, sAttemptedIso)
     click.echo("Build complete.")
     click.echo(
         "Run `vaibify stop && vaibify start` to pick up the new "
         "image in your container."
     )
+
+
+# ---------------------------------------------------------------------
+# Building beside the running container: is there memory for both?
+# ---------------------------------------------------------------------
+
+S_RESERVE_NOT_RUNNING = "not-running"
+S_RESERVE_CAP = "cap"
+S_RESERVE_SAMPLED = "sampled"
+S_RESERVE_UNKNOWN = "unknown"
+
+
+def fdictDecideBuildBeside(iDaemonBytes, iReserveBytes, sReserveKind):
+    """Decide whether a build may run beside the container; three-state.
+
+    ``iReserveBytes`` is what the running container may hold: its
+    memory cap, or what it was measured using when it has no cap. The
+    build may run beside it when the daemon's total, less that reserve,
+    still leaves the ``_I_DOCKER_MEMORY_MIN_BYTES`` a build is assumed
+    to need. The rule is conservative: a cap is an upper bound, not a
+    reservation, and ``docker build`` itself runs uncapped. ``bBeside``
+    is ``None`` when either figure could not be read.
+    """
+    dictDecision = {
+        "iDaemonBytes": iDaemonBytes, "iReserveBytes": iReserveBytes,
+        "sReserveKind": sReserveKind,
+        "iBuildBytes": _I_DOCKER_MEMORY_MIN_BYTES,
+    }
+    if sReserveKind == S_RESERVE_NOT_RUNNING:
+        dictDecision["bBeside"] = True
+    elif iDaemonBytes is None or iDaemonBytes < 0 or iReserveBytes is None:
+        dictDecision["bBeside"] = None
+    else:
+        dictDecision["bBeside"] = (
+            iDaemonBytes - iReserveBytes >= _I_DOCKER_MEMORY_MIN_BYTES)
+    return dictDecision
+
+
+def fdictAssessBuildBesideContainer(sContainerName, iSampledUseBytes=None):
+    """Measure and decide whether a rebuild can run beside the container.
+
+    The same answer serves the dashboard's Rebuild and ``vaibify doctor
+    --build``. ``iSampledUseBytes`` is the hub's latest measurement of
+    an uncapped container's memory, which the command line does not
+    have. The decision carries the sentence and command to show.
+    """
+    from vaibify.docker.dockerContext import fdictClassifyDockerRuntime
+    iReserveBytes, sReserveKind = _ftReadContainerMemoryReserve(
+        sContainerName, iSampledUseBytes)
+    if sReserveKind == S_RESERVE_NOT_RUNNING:
+        dictDecision = fdictDecideBuildBeside(None, 0, sReserveKind)
+        return dict(dictDecision, **_fdictDescribeBuildBeside(dictDecision, {}))
+    dictDecision = fdictDecideBuildBeside(
+        _fiDockerVmMemoryBytes(), iReserveBytes, sReserveKind)
+    dictDecision.update(_fdictDescribeBuildBeside(
+        dictDecision, fdictClassifyDockerRuntime()))
+    return dictDecision
+
+
+def _ftReadContainerMemoryReserve(sContainerName, iSampledUseBytes):
+    """Return ``(iReserveBytes or None, sReserveKind)`` for the container."""
+    from vaibify.config.resourceLimits import (
+        S_KIND_FINITE, fdictParseRunningLimits,
+    )
+    from vaibify.docker.containerManager import (
+        fdictGetContainerStatus, fjsonInspectContainer,
+    )
+    if not fdictGetContainerStatus(sContainerName)["bRunning"]:
+        return 0, S_RESERVE_NOT_RUNNING
+    dictHostConfig = (
+        fjsonInspectContainer(sContainerName) or {}).get("HostConfig")
+    if not dictHostConfig:
+        return None, S_RESERVE_UNKNOWN
+    dictMemory = fdictParseRunningLimits(dictHostConfig)["dictMemory"]
+    if dictMemory["sKind"] == S_KIND_FINITE:
+        return dictMemory["iBytes"], S_RESERVE_CAP
+    if iSampledUseBytes is not None:
+        return iSampledUseBytes, S_RESERVE_SAMPLED
+    return None, S_RESERVE_UNKNOWN
+
+
+_DICT_RUNTIME_DISPLAY_NAME = {
+    "colima": "Colima", "docker-desktop": "Docker Desktop",
+}
+
+
+def _fsGigabytes(iBytes):
+    """Return a byte count in GB with one decimal, as the page reads it."""
+    return f"{iBytes / (2 ** 30):.1f} GB"
+
+
+def _fdictDescribeBuildBeside(dictDecision, dictRuntime):
+    """Return ``{sMessage, sRemedy, sCommand}`` for a build-beside decision."""
+    if dictDecision["sReserveKind"] == S_RESERVE_NOT_RUNNING:
+        return {"sMessage": (
+            "The container is not running, so the build stops nothing."),
+            "sRemedy": "", "sCommand": ""}
+    if dictDecision["bBeside"] is None:
+        return {"sMessage": (
+            "vaibify could not tell how much memory Docker or your running "
+            "container has, so it will stop the container before building. "
+            "If the build fails, you'll need to start the container again."),
+            "sRemedy": "", "sCommand": ""}
+    sSentence = _fsDescribeMemoryFigures(dictDecision, dictRuntime)
+    if dictDecision["bBeside"]:
+        return {"sMessage": sSentence + (
+            " vaibify will build beside it and switch when the build "
+            "succeeds."), "sRemedy": "", "sCommand": ""}
+    return dict(_fdictMoreMemoryRemedy(dictDecision, dictRuntime), sMessage=(
+        sSentence + " vaibify will stop the container before building. If "
+        "the build fails, you'll need to start the container again."))
+
+
+def _fsDescribeMemoryFigures(dictDecision, dictRuntime):
+    """Say how much memory the daemon has and the container may hold."""
+    sRuntime = _DICT_RUNTIME_DISPLAY_NAME.get(
+        (dictRuntime or {}).get("sRuntime"), "Docker")
+    sReserve = _fsGigabytes(dictDecision["iReserveBytes"])
+    sHolds = (f"is using {sReserve} now" if dictDecision["sReserveKind"]
+              == S_RESERVE_SAMPLED else f"may use up to {sReserve}")
+    return (
+        f"{sRuntime} has {_fsGigabytes(dictDecision['iDaemonBytes'])}. "
+        f"Your running container {sHolds}, and a build needs about "
+        f"{_fsGigabytes(dictDecision['iBuildBytes'])}.")
+
+
+def _fdictMoreMemoryRemedy(dictDecision, dictRuntime):
+    """Name how to give the daemon enough memory to build beside next time."""
+    import math
+    from vaibify.docker.dockerContext import S_RUNTIME_COLIMA
+    from vaibify.docker.runtimeRemedies import fsColimaCommand
+    if (dictRuntime or {}).get("sRuntime") != S_RUNTIME_COLIMA:
+        sRemedy, sCommand = _ftMemoryRemediation()
+        return {"sRemedy": sRemedy, "sCommand": sCommand}
+    iGigabytes = math.ceil((
+        dictDecision["iReserveBytes"] + dictDecision["iBuildBytes"])
+        / (2 ** 30)) + 1
+    return {"sRemedy": (
+        "To build beside the container next time, give Colima more memory; "
+        "stopping Colima stops every container it hosts."),
+        "sCommand": fsColimaCommand("stop", dictRuntime) + " && "
+        + fsColimaCommand("start", dictRuntime, f"--memory {iGigabytes}")}

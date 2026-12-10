@@ -81,6 +81,11 @@ def _fdictPatchedBuildDependencies(fnBuild):
             "vaibify.cli.commandBuild.fnBuildFromConfig",
             side_effect=fnBuild,
         ),
+        # The preflight's buildx check reads the chain's Dockerfiles for
+        # the loaded config, which these tests replace with a bare object.
+        patch(
+            "vaibify.docker.imageBuilder.fnRefuseWhenChainNeedsBuildKit",
+        ),
     ]
 
 
@@ -211,7 +216,12 @@ def test_a_fault_in_explaining_keeps_the_defaults():
 
 
 def test_config_load_failure_also_closes_the_record(fixtureClient):
-    """A failure before the build starts must close the record too."""
+    """A failure before the build starts must close the record too.
+
+    The preflight now refuses an unreadable vaibify.yml before any
+    record opens, so the file here goes bad between the preflight and
+    the worker's own load -- the one way it can still reach the build.
+    """
     listPatches = [
         patch(
             "vaibify.gui.registryRoutes._fdictRequireProject",
@@ -221,7 +231,13 @@ def test_config_load_failure_also_closes_the_record(fixtureClient):
             "vaibify.cli.configLoader.fconfigLoadFromPath",
             side_effect=ValueError("bad vaibify.yml"),
         ),
-    ]
+    ] + [
+        patch.object(buildRoutes, sName, return_value=None)
+        for sName in ("_fnRefuseUnbuildableConfiguration",
+                      "_fnRefuseWhenDaemonDiskIsFull",
+                      "_fnRefuseWhenBuildxIsNeeded")
+    ] + [patch.object(
+        buildRoutes, "_flistHostResourceWarnings", return_value=[])]
     for managerPatch in listPatches:
         managerPatch.start()
     try:
@@ -456,7 +472,7 @@ def test_a_preflight_only_request_answers_the_refusals_and_builds_nothing(
         for managerPatch in listPatches:
             managerPatch.stop()
     assert response.status_code == 200, response.text
-    assert response.json() == {"bReady": True}
+    assert response.json()["bReady"] is True
     assert listBuilds == []
     assert fixtureClient.get(
         "/api/containers/proj/build/progress"

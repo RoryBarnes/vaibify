@@ -6,6 +6,7 @@ build/
 /target/
 *.egg
 .pytest_cache/
+.hypothesis/
 .eggs/
 .coverage
 

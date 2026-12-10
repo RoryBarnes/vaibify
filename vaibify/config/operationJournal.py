@@ -107,9 +107,9 @@ from vaibify.config.pidFileRegistry import (
 )
 from vaibify.config.processLiveness import (
     fbIsProcessAliveSince,
+    fbIsProcessProvenSince,
     fbIsUsablePid,
     fbStartClockIsConsistentWithClaim,
-    fdatetimeParseClaimIso,
     fdatetimeReadProcessStartClock,
     fsNowClaimIso,
     ftEnumerateSessionMembers,
@@ -893,17 +893,20 @@ def flistDescribeHostExecHolders(sContainerName):
 
 
 def _fdictDescribeHostExecHolder(sOperationId, dictRecord):
-    """Return one host-exec record's identity plus its proven flag."""
+    """Return one host-exec record's identity plus its proven flag.
+
+    ``bHolderProven`` authorizes Cancel to TERM and KILL the recorded
+    group, so it is the kill-side predicate: an unreadable start clock
+    proves nothing and leaves the record refused, never signalled.
+    """
     iHolderPid = dictRecord.get("iHolderPid")
     iHolderProcessGroup = dictRecord.get("iHolderProcessGroup")
-    sInFlightIso = dictRecord.get("sInFlightIso")
-    datetimeStart = fdatetimeReadProcessStartClock(iHolderPid)
     bHolderProven = (
         fbIsUsablePid(iHolderPid)
         and fbIsUsablePid(iHolderProcessGroup)
-        and datetimeStart is not None
-        and fdatetimeParseClaimIso(sInFlightIso) is not None
-        and fbStartClockIsConsistentWithClaim(datetimeStart, sInFlightIso)
+        and fbIsProcessProvenSince(
+            iHolderPid, dictRecord.get("sInFlightIso"),
+        )
     )
     return {
         "sOperationId": sOperationId,

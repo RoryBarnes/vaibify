@@ -30,7 +30,8 @@ var VaibifyEntryChoice = (function () {
         "wrote them: check the provider, date and first prompt before " +
         "resuming one.";
     var DICT_PROVIDER_LABELS = {
-        claude: "Claude Code", codex: "Codex", gemini: "Gemini"};
+        claude: "Claude Code", codex: "Codex", gemini: "Gemini",
+        antigravity: "Antigravity"};
     var _dictDialog = null;
 
     function fsEscape(valueText) {

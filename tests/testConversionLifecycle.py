@@ -30,7 +30,7 @@ from tests.testCoverageRoutesBRegistry import (  # noqa: F401 - fixtures
 )
 from tests.testImageAcquisition import FakeImageStore, _FakeImage
 from vaibify.config import imageOrigins, pendingConversions, registryManager
-from vaibify.docker import disposableContainer
+from vaibify.docker import disposableContainer, pinnedImageAcquisition
 from vaibify.gui import conversionLifecycle, hostModeReturn, serverLifespan
 from vaibify.gui.registryRoutes import ConvertToContainerRequest
 from vaibify.reproducibility import downloadPartial, reproductionSource, zenodoClient
@@ -43,6 +43,8 @@ S_PIN = "registry.example/project@sha256:" + "a" * 64
 S_DOI = "10.5281/zenodo.5150"
 S_TARBALL_NAME = "environment-image.tar"
 S_LOADED_ID = "sha256:" + "e" * 64
+# vaibify's tools tier stacked on the loaded image: the image that runs.
+S_RUNNING_ID = "sha256:" + "7" * 64
 
 
 class _TaggableImage(_FakeImage):
@@ -124,6 +126,7 @@ def fixtureConversionWorld(fixtureIsolateRegistryAndHome, monkeypatch):
     monkeypatch.setattr(
         conversionLifecycle, "_fnStartWorker", conversionLifecycle.fnStartConversionWorker,
     )
+    _fnStackTheToolsTierWithoutADaemon(monkeypatch, storeImages)
     from vaibify.reproducibility import resumableDownload
     monkeypatch.setattr(resumableDownload, "_F_BACKOFF_BASE_SECONDS", 0.01)
     monkeypatch.setattr(resumableDownload, "_F_BACKOFF_CAP_SECONDS", 0.02)
@@ -140,6 +143,31 @@ def fixtureConversionWorld(fixtureIsolateRegistryAndHome, monkeypatch):
             fdictBegin=lambda: _fdictBegin(sDirectory),
         )
         _fnWaitForTheWorkerToEnd()
+
+
+def _fnStackTheToolsTierWithoutADaemon(monkeypatch, storeImages):
+    """Stand in for the overlay build and the layer check, nothing more.
+
+    An obtained image always receives vaibify's tools tier (the clone's
+    proven set is empty, so the chain is the tools stage alone); the
+    stack runs ``docker build`` and the layer check runs ``docker
+    save``, both outside what this file tests. The stacked image is a
+    distinct ID, so a commit that tagged the loaded base instead of the
+    image that runs would fail every naming assertion below.
+    """
+    def fsStackTheTools(dictProject, sBaseImageId, listChain, *aArgs):
+        assert (sBaseImageId, listChain) == (S_LOADED_ID, ["tools"])
+        storeImages.dictHeld[S_RUNNING_ID] = _TaggableImage(
+            S_RUNNING_ID, "amd64", storeImages)
+        return S_RUNNING_ID
+
+    monkeypatch.setattr(
+        pinnedImageAcquisition, "_fsStackAndResolve", fsStackTheTools)
+    monkeypatch.setattr(
+        "vaibify.reproducibility.agentLayerSeparation."
+        "fdictCheckAgentLayerSeparation",
+        lambda sEnvironment, sAgents: {"listViolations": []},
+    )
 
 
 def _fappFake(dictOwners=None):
@@ -251,7 +279,8 @@ def test_a_spent_download_waits_and_try_again_resumes_into_a_commit(fixtureConve
     )
     dictEntry = registryManager.fdictGetProject(S_NEW_NAME)
     assert dictEntry["sMode"] == "container"
-    assert dictEntry["dictImageSource"]["listResolvedOverlays"] == []
+    # The image holds vaibify's tools tier and nothing the author built.
+    assert dictEntry["dictImageSource"]["listResolvedOverlays"] == ["tools"]
     assert dictEntry["dictImageTrust"]["sChoice"] == "as-built"
     assert dictEntry["dictPendingSeed"]["saRelativePaths"] == ["data/one.csv"]
     assert registryManager.fdictGetProject(S_HOST_NAME) is None
@@ -259,7 +288,7 @@ def test_a_spent_download_waits_and_try_again_resumes_into_a_commit(fixtureConve
     dictOrigin = imageOrigins.fdictReadOriginRecord(S_NEW_NAME)
     assert dictOrigin["sBaseImageId"] == S_LOADED_ID
     assert dictOrigin["sTransactionId"]
-    assert dictWorld.storeImages.flistNamesOf(S_LOADED_ID) == [f"{S_NEW_NAME}:latest"]
+    assert dictWorld.storeImages.flistNamesOf(S_RUNNING_ID) == [f"{S_NEW_NAME}:latest"]
     assert downloadPartial.flistDescribePartials() == []
 
 
@@ -293,7 +322,7 @@ def test_a_host_project_containerized_under_its_own_name_commits(fixtureConversi
     dictEntry = registryManager.fdictGetProject(S_HOST_NAME)
     assert dictEntry["sMode"] == "container"
     assert dictEntry["dictImageTrust"]["sChoice"] == "as-built"
-    assert dictWorld.storeImages.flistNamesOf(S_LOADED_ID) == [f"{S_HOST_NAME}:latest"]
+    assert dictWorld.storeImages.flistNamesOf(S_RUNNING_ID) == [f"{S_HOST_NAME}:latest"]
     assert imageOrigins.fdictReadOriginRecord(S_HOST_NAME)["sTransactionId"]
 
 
@@ -320,7 +349,7 @@ def test_an_open_project_refuses_the_commit_and_finish_commits_once_closed(
     dictWorld = fixtureConversionWorld
     appBusy = _fnStageWithoutCommitting(dictWorld, monkeypatch)
     assert registryManager.fbIsHostProject(S_HOST_NAME)
-    assert dictWorld.storeImages.flistNamesOf(S_LOADED_ID) == [
+    assert dictWorld.storeImages.flistNamesOf(S_RUNNING_ID) == [
         f"{S_NEW_NAME}:{conversionLifecycle.S_STAGING_TAG}",
     ]
     with pytest.raises(conversionLifecycle.ConversionBusyError):
@@ -330,7 +359,7 @@ def test_an_open_project_refuses_the_commit_and_finish_commits_once_closed(
     conversionLifecycle.fnCommitConversion(S_HOST_NAME)
     assert registryManager.fdictGetProject(S_NEW_NAME)["sMode"] == "container"
     assert _fdictView() is None
-    assert dictWorld.storeImages.flistNamesOf(S_LOADED_ID) == [f"{S_NEW_NAME}:latest"]
+    assert dictWorld.storeImages.flistNamesOf(S_RUNNING_ID) == [f"{S_NEW_NAME}:latest"]
 
 
 @pytest.mark.falsification
@@ -406,13 +435,13 @@ def test_a_commit_cut_short_rolls_back_before_the_switch_and_forward_after(
     if sStep == "registry":
         assert registryManager.fdictGetProject(S_NEW_NAME)["sMode"] == "container"
         assert _fdictView() is None
-        assert dictWorld.storeImages.flistNamesOf(S_LOADED_ID) == [f"{S_NEW_NAME}:latest"]
+        assert dictWorld.storeImages.flistNamesOf(S_RUNNING_ID) == [f"{S_NEW_NAME}:latest"]
         return
     assert registryManager.fbIsHostProject(S_HOST_NAME)
     assert registryManager.fdictGetProject(S_NEW_NAME) is None
     assert _fsConfig(dictWorld.sConfigPath) == sConfigBefore
     assert imageOrigins.fdictReadOriginRecord(S_NEW_NAME) is None
-    assert dictWorld.storeImages.flistNamesOf(S_LOADED_ID) == [
+    assert dictWorld.storeImages.flistNamesOf(S_RUNNING_ID) == [
         f"{S_NEW_NAME}:{conversionLifecycle.S_STAGING_TAG}",
     ]
     dictRecord = pendingConversions.fdictReadConversionRecord(S_HOST_NAME)
@@ -436,7 +465,7 @@ def test_a_rollback_never_removes_a_tag_another_entry_holds(fixtureConversionWor
     del sOther
     registryManager.fnConvertProjectToContainer("otherHost", S_NEW_NAME)
     conversionLifecycle.fnRecoverPendingConversionsAtStartup()
-    assert f"{S_NEW_NAME}:latest" in dictWorld.storeImages.flistNamesOf(S_LOADED_ID)
+    assert f"{S_NEW_NAME}:latest" in dictWorld.storeImages.flistNamesOf(S_RUNNING_ID)
     assert pendingConversions.fdictReadConversionRecord(S_HOST_NAME)["dictJournal"] is None
 
 
@@ -563,7 +592,7 @@ def test_two_host_projects_cannot_both_take_one_container_name(
     assert imageOrigins.fdictReadOriginRecord(S_NEW_NAME) == {"sTransactionId": "winner"}
     assert _fsConfig(dictWorld.sConfigPath) == sConfigBefore
     assert registryManager.fbIsHostProject(S_HOST_NAME)
-    assert f"{S_NEW_NAME}:latest" not in dictWorld.storeImages.flistNamesOf(S_LOADED_ID)
+    assert f"{S_NEW_NAME}:latest" not in dictWorld.storeImages.flistNamesOf(S_RUNNING_ID)
 
 
 # ---------------------------------------------------------------------

@@ -86,7 +86,12 @@ def test_flistDetermineOverlays_all_features():
         "opencode", "cline", "openhands", "pi",
     ]
     assert listOverlays == listExpected
-    assert listOverlays == _LIST_OVERLAY_ORDER
+    # The feature set never names the tools tier; the build chain does,
+    # at its place above the environment (2026-12-09).
+    from vaibify.docker.imageBuilder import flistBuildChainOverlays
+    assert flistBuildChainOverlays(configMock) == (
+        _LIST_OVERLAY_ORDER)
+    assert "tools" not in listOverlays
 
 
 def test_flistDetermineOverlays_partial_features():
@@ -277,6 +282,8 @@ def test_fnBuildImage_prunes_dangling_layers_post_build(monkeypatch):
     monkeypatch.setattr(imageBuilder, "fnBuildBase", lambda *a, **k: None)
     monkeypatch.setattr(imageBuilder, "fnApplyOverlay", lambda *a, **k: None)
     monkeypatch.setattr(imageBuilder, "_fnTagFinalImage", lambda *a, **k: None)
+    monkeypatch.setattr(
+        imageBuilder, "fsReadImageId", lambda sRef: "sha256:" + "0" * 64)
     monkeypatch.setattr(imageBuilder.subprocess, "run", _fnFakeRun)
 
     imageBuilder.fnBuildImage(MockConfig(), "/dockerdir", bNoCache=False)
@@ -304,6 +311,8 @@ def test_fnBuildImage_prune_failure_is_swallowed(monkeypatch):
     monkeypatch.setattr(imageBuilder, "fnBuildBase", lambda *a, **k: None)
     monkeypatch.setattr(imageBuilder, "fnApplyOverlay", lambda *a, **k: None)
     monkeypatch.setattr(imageBuilder, "_fnTagFinalImage", lambda *a, **k: None)
+    monkeypatch.setattr(
+        imageBuilder, "fsReadImageId", lambda sRef: "sha256:" + "0" * 64)
     monkeypatch.setattr(imageBuilder.subprocess, "run", _fnRaiseTimeout)
 
     imageBuilder.fnBuildImage(MockConfig(), "/dockerdir", bNoCache=False)

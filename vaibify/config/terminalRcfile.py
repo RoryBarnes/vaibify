@@ -11,8 +11,8 @@ In order, it
 1. deletes itself and its directory (bash has read it whole before it
    runs anything);
 2. reads the researcher's own ``~/.bashrc``, as bash would have;
-3. defines the ``claude``, ``codex`` and ``gemini`` wrappers that record
-   which agent chat this terminal holds (below);
+3. defines the ``claude``, ``codex``, ``gemini`` and ``agy`` wrappers
+   that record which agent chat this terminal holds (below);
 4. appends, LAST, a prompt hook that switches off the xterm input modes
    a program killed by SIGKILL leaves on. The hook goes on the array
    form of ``PROMPT_COMMAND`` when there is one, newline-joined to the
@@ -48,6 +48,11 @@ replaces itself in place on an interactive launch.
   researcher's settings untouched replaces the machine's system file.
 - ``codex``: nothing is injected (it has no launch-time id); a
   ``codex resume <uuid>`` records that id.
+- ``agy`` (Antigravity, recorded as ``antigravity``): nothing is
+  injected (it has no launch-time id); ``--conversation``, ``--resume``
+  or ``-r`` with a uuid records that id. A leading ``--mode`` pair, which
+  the container's alias supplies, is skipped before a subcommand is
+  recognized.
 
 Everything a wrapper records is written by the researcher's uid, which
 any in-container agent shares, so the hub treats the record as
@@ -250,9 +255,44 @@ _S_CODEX_WRAPPER = r"""function codex {
 }
 """
 
+_S_ANTIGRAVITY_WRAPPER = r"""function agy {
+    local sArgument sPrevious="" sSessionId="" iStatus
+    local -a listArguments
+    listArguments=("$@")
+    while [ "$#" -gt 0 ]; do
+        case "$1" in
+            --mode) [ "$#" -ge 2 ] || break; shift 2 ;;
+            --mode=*) shift ;;
+            *) break ;;
+        esac
+    done
+    case "${1:-}" in
+        acp|agent|agents|changelog|help|install|mcp|mic-serve|models|plugin|plugins|remote-control|update)
+            command agy ${listArguments[@]+"${listArguments[@]}"}; return $? ;;
+    esac
+    for sArgument in ${listArguments[@]+"${listArguments[@]}"}; do
+        case "$sPrevious" in
+            -r|--resume|--conversation) sSessionId=$(fsVaibifyLowerUuid "$sArgument") ;;
+        esac
+        case "$sArgument" in
+            -p|--print|--prompt|-h|--help|--version)
+                command agy ${listArguments[@]+"${listArguments[@]}"}; return $? ;;
+            --resume=*|--conversation=*)
+                sSessionId=$(fsVaibifyLowerUuid "${sArgument#*=}") ;;
+        esac
+        sPrevious="$sArgument"
+    done
+    fnVaibifyRecordStart antigravity "$sSessionId" false ${listArguments[@]+"${listArguments[@]}"}
+    command agy ${listArguments[@]+"${listArguments[@]}"}
+    iStatus=$?
+    fnVaibifyRecordExit "$iStatus"
+    return "$iStatus"
+}
+"""
+
 S_AGENT_CHAT_WRAPPERS = (
     _S_RECORDING_HELPERS + _S_CLAUDE_WRAPPER + _S_GEMINI_WRAPPER
-    + _S_CODEX_WRAPPER
+    + _S_CODEX_WRAPPER + _S_ANTIGRAVITY_WRAPPER
 )
 
 _S_INPUT_MODE_RESET_HOOK = (

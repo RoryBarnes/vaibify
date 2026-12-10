@@ -81,7 +81,7 @@ def fixtureNoRealContainerWork(monkeypatch):
     """
     monkeypatch.setattr(
         "vaibify.gui.buildRoutes._fnExecuteBuild",
-        lambda dictProject, bNoCache, dictProgress: None,
+        lambda dictProject, bNoCache, dictProgress, bStaged=False: None,
     )
     monkeypatch.setattr(
         "vaibify.gui.registryRoutes._fnExecuteStop",

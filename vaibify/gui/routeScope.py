@@ -241,6 +241,19 @@ DICT_CONTROL_PLANE_SCOPES = {
         S_SCOPE_BROWSER_HUB,
     ("POST", "/api/containers/{sName}/switch-to-pinned-image"):
         S_SCOPE_BROWSER_HUB,
+    # Making a rebuild's staged image the live one; the page has stopped
+    # the container through the stop route first.
+    ("POST", "/api/containers/{sName}/switch-to-rebuilt-image"):
+        S_SCOPE_BROWSER_HUB,
+    # What a rebuild costs each project: reads the container and the
+    # host clone's envelope. Browser only; the handler refuses agents.
+    ("GET", "/api/containers/{sName}/rebuild-consequences"):
+        S_SCOPE_BROWSER_HUB,
+    # Whether the servers a build downloads from answer: an outbound
+    # request on the researcher's click. Browser only, agents refused.
+    ("GET", "/api/containers/{sName}/build-sources"): S_SCOPE_BROWSER_HUB,
+    # Restacking vaibify's tools on the environment the project runs.
+    ("POST", "/api/containers/{sName}/update-tools"): S_SCOPE_BROWSER_HUB,
     ("POST", "/api/containers/{sName}/start"): S_SCOPE_OWNER_ESTABLISHING,
     ("POST", "/api/containers/{sName}/start/cancel"):
         S_SCOPE_CONTAINER_LIFECYCLE,
@@ -266,6 +279,10 @@ DICT_CONTROL_PLANE_SCOPES = {
     # Allowing a network host rewrites the project's vaibify.yml, on the
     # settings route's terms.
     ("POST", "/api/containers/{sName}/network/allow-host"):
+        S_SCOPE_CONTAINER_LIFECYCLE,
+    # Build-only vaibify.yml patch rewrites pythonPackages, systemPackages,
+    # or an existing repository's installMethod/branch on the host.
+    ("POST", "/api/containers/{sName}/config-patch"):
         S_SCOPE_CONTAINER_LIFECYCLE,
     ("POST", "/api/host-directories/create"): S_SCOPE_BROWSER_HUB,
     ("PUT", "/api/preferences/host-warning-acknowledged"):

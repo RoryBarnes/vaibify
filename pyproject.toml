@@ -99,6 +99,11 @@ dev = [
     # here without the marker so a 3.14 CI leg exercises the wheel as
     # well as the standard library's codec.
     "zstandard>=0.21",
+    # tests/testVerificationProperties.py generates steps and action
+    # sequences for the verification state machine. 6.0 supports every
+    # interpreter in the matrix; pip picks the newest release each
+    # interpreter can run.
+    "hypothesis>=6.0",
 ]
 browser = [
     # Lane 1: real Chromium against a real uvicorn hub. Playwright's

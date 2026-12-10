@@ -714,6 +714,8 @@ S_TYPED_READ_KEYRING_SECRET = "keyringSecretValue"
 S_TYPED_READ_CGROUP_MEMORY = "cgroupMemory"
 S_TYPED_READ_PROCESS_TABLE = "processTable"
 S_TYPED_READ_TMP_SIZE = "tmpSize"
+S_TYPED_READ_AD_HOC_PACKAGES = "adHocPackages"
+S_TYPED_READ_REPO_IMPORTS = "repoImports"
 
 # The one exit status a path-reading program uses to say "not there".
 # It is answered only for a missing path or a missing parent directory,
@@ -730,6 +732,7 @@ T_TYPED_READS_AS_CONTAINER_USER = (
     S_TYPED_READ_KEYRING_SECRET,
     S_TYPED_READ_CREDENTIAL_FILE,
     S_TYPED_READ_TMP_SIZE,
+    S_TYPED_READ_AD_HOC_PACKAGES,
 )
 
 
@@ -1070,6 +1073,103 @@ _DICT_TYPED_READ_PROGRAMS = {
         "    universal_newlines=True)\n"
         "sys.stdout.write(processDu.stdout)\n"
         "sys.exit(0 if processDu.stdout.strip() else 1)\n"
+    ),
+    S_TYPED_READ_AD_HOC_PACKAGES: (
+        "import importlib.metadata,json,os,re,site,sys\n"
+        "sBaseline = " + _S_TYPED_READ_PATH_SLOT + "\n"
+        "if not os.path.isfile(sBaseline):\n"
+        "    sys.stdout.write(json.dumps({'bHasBaseline': False,\n"
+        "        'listBaseline': [], 'listDistributions': []}))\n"
+        "    sys.exit(0)\n"
+        "with open(sBaseline, 'r', encoding='utf-8') as fileBase:\n"
+        "    listBaseline = [s.strip().lower().replace('_', '-')\n"
+        "        for s in fileBase if s.strip()]\n"
+        "listPaths = list(sys.path)\n"
+        "try:\n"
+        "    sUserSite = site.getusersitepackages()\n"
+        "    if sUserSite and os.path.isdir(sUserSite) and sUserSite not in listPaths:\n"
+        "        listPaths.append(sUserSite)\n"
+        "except Exception:\n"
+        "    pass\n"
+        "dictSeen = {}\n"
+        "for dist in importlib.metadata.distributions(path=listPaths):\n"
+        "    sRaw = (dist.metadata.get('Name') or '').strip()\n"
+        "    if not sRaw:\n"
+        "        continue\n"
+        "    sNorm = sRaw.lower().replace('_', '-')\n"
+        "    bEditable = False\n"
+        "    try:\n"
+        "        sDirect = dist.read_text('direct_url.json')\n"
+        "        if sDirect:\n"
+        "            dictUrl = json.loads(sDirect)\n"
+        "            dictDir = dictUrl.get('dir_info') or {}\n"
+        "            bEditable = bool(dictDir.get('editable'))\n"
+        "    except Exception:\n"
+        "        pass\n"
+        "    listReqs = []\n"
+        "    for sReq in (dist.metadata.get_all('Requires-Dist') or []):\n"
+        "        matchReq = re.match(r'^([A-Za-z0-9][A-Za-z0-9._-]*)', sReq.strip())\n"
+        "        if matchReq:\n"
+        "            listReqs.append(matchReq.group(1).lower().replace('_', '-'))\n"
+        "    dictEntry = dictSeen.get(sNorm)\n"
+        "    if dictEntry is None:\n"
+        "        dictSeen[sNorm] = {'sName': sNorm, 'bEditable': bEditable,\n"
+        "            'listRequires': sorted(set(listReqs))}\n"
+        "    elif bEditable:\n"
+        "        dictEntry['bEditable'] = True\n"
+        "sys.stdout.write(json.dumps({'bHasBaseline': True,\n"
+        "    'listBaseline': sorted(set(listBaseline)),\n"
+        "    'listDistributions': [dictSeen[k] for k in sorted(dictSeen)]}))\n"
+    ),
+    S_TYPED_READ_REPO_IMPORTS: (
+        "import ast,json,os,sys\n"
+        "sRoot = " + _S_TYPED_READ_PATH_SLOT + "\n"
+        "if not os.path.isdir(sRoot):\n"
+        "    sys.stdout.write(json.dumps({'listModules': [], 'listOwn': []}))\n"
+        "    sys.exit(0)\n"
+        "setSkip = {'.git', '__pycache__', 'node_modules', 'build', 'dist', '.venv'}\n"
+        "setOwn = set()\n"
+        "for sItem in os.listdir(sRoot):\n"
+        "    if sItem.startswith('.'):\n"
+        "        continue\n"
+        "    sFull = os.path.join(sRoot, sItem)\n"
+        "    if sItem.endswith('.py'):\n"
+        "        setOwn.add(sItem[:-3])\n"
+        "    elif os.path.isdir(sFull):\n"
+        "        setOwn.add(sItem)\n"
+        "setModules = set()\n"
+        "iScanned = 0\n"
+        "for sDir, listDirs, listFiles in os.walk(sRoot):\n"
+        "    listDirs[:] = [d for d in sorted(listDirs)\n"
+        "        if d not in setSkip and not d.startswith('.')\n"
+        "        and not os.path.islink(os.path.join(sDir, d))]\n"
+        "    for sFile in sorted(listFiles):\n"
+        "        if not sFile.endswith('.py'):\n"
+        "            continue\n"
+        "        if iScanned >= 200:\n"
+        "            break\n"
+        "        sPath = os.path.join(sDir, sFile)\n"
+        "        if os.path.islink(sPath):\n"
+        "            continue\n"
+        "        iScanned += 1\n"
+        "        try:\n"
+        "            if os.path.getsize(sPath) > 262144:\n"
+        "                continue\n"
+        "            with open(sPath, 'r', encoding='utf-8') as filePy:\n"
+        "                nodeTree = ast.parse(filePy.read())\n"
+        "        except (OSError, UnicodeDecodeError, SyntaxError, ValueError):\n"
+        "            continue\n"
+        "        for nodeAny in ast.walk(nodeTree):\n"
+        "            if isinstance(nodeAny, ast.Import):\n"
+        "                for nodeAlias in nodeAny.names:\n"
+        "                    setModules.add(nodeAlias.name.split('.')[0])\n"
+        "            elif isinstance(nodeAny, ast.ImportFrom):\n"
+        "                if nodeAny.level == 0 and nodeAny.module:\n"
+        "                    setModules.add(nodeAny.module.split('.')[0])\n"
+        "    if iScanned >= 200:\n"
+        "        break\n"
+        "sys.stdout.write(json.dumps({'listModules': sorted(setModules),\n"
+        "    'listOwn': sorted(setOwn)}))\n"
     ),
     # The container's own wall clock, in the format a sign-off is
     # stamped in. The read takes no argument: the slot is bound to a
@@ -3204,6 +3304,56 @@ class DockerConnection:
         if tExecResult.iExitCode != 0 or iBytes is None:
             raise OSError("Cannot measure the container's /tmp")
         return iBytes
+
+    def fdictReadAdHocPackageSnapshot(self, sContainerId):
+        """Return the image baseline and currently installed Python packages.
+
+        An AUDITED ADAPTER taking no caller value: the baseline path is
+        fixed to ``/etc/vaibify/image-packages.txt``. Runs as the
+        container user under ``python3 -I`` so user site-packages
+        metadata is read without importing code from it.
+        """
+        tExecResult = self._ftRunTypedRead(
+            sContainerId, S_TYPED_READ_AD_HOC_PACKAGES,
+            "/etc/vaibify/image-packages.txt",
+        )
+        _fnRaiseWhenTypedReadFailed(
+            tExecResult, "Cannot read installed Python packages in container",
+        )
+        return json.loads(tExecResult.sStdout.strip())
+
+    def fdictReadRepositoryImports(self, sContainerId, sRepositoryPath):
+        """Return bounded top-level Python imports under a repository path."""
+        tExecResult = self._ftRunTypedRead(
+            sContainerId, S_TYPED_READ_REPO_IMPORTS, sRepositoryPath,
+        )
+        _fnRaiseWhenTypedReadFailed(
+            tExecResult,
+            f"Cannot scan Python imports in container: {sRepositoryPath}",
+        )
+        return json.loads(tExecResult.sStdout.strip())
+
+    def fsReadContainerLogsTail(self, sContainerId, iTailLines=400):
+        """Return the last ``iTailLines`` of stdout/stderr from Docker logs.
+
+        A daemon-API metadata read (runs no program inside the container).
+        Callers must redact credentials before surfacing to the browser.
+        """
+        from docker.errors import NotFound
+        iBounded = max(1, min(int(iTailLines), 2000))
+        try:
+            container = self.fcontainerGetById(sContainerId)
+            baLogs = container.logs(
+                stdout=True, stderr=True, tail=iBounded,
+            )
+        except NotFound as errorNotFound:
+            self._dictContainers.pop(sContainerId, None)
+            raise FileNotFoundError(
+                f"Container not found: {sContainerId}"
+            ) from errorNotFound
+        if isinstance(baLogs, bytes):
+            return baLogs.decode("utf-8", errors="replace")
+        return str(baLogs or "")
 
     def fdictReadFilesystemUsage(self, sContainerId, sPath):
         """Return total/used/free bytes for the filesystem holding a path.

@@ -56,6 +56,18 @@ def test_the_readiness_table(bAuthorized, bLogin, bChoice, sMarker,
         assert dictAnswer["sReadinessReason"]
 
 
+def test_an_unweighed_scope_comes_after_the_walls_and_before_the_needs():
+    """Nobody waits for a weighing only to meet a wall it cannot change."""
+    def fsReadiness(bAuthorized, bLogin, sMarker):
+        return agentCouncilReadiness.fdictComposeCouncilReadiness(
+            bAuthorized, bLogin, False, sMarker, "the wall",
+            bNeedsScopeWeighing=True)["sCouncilReadiness"]
+    assert fsReadiness(True, True, "") == "needsScopeWeighing"
+    assert fsReadiness(False, True, "") == "needsScopeWeighing"
+    assert fsReadiness(True, True, "host-mode") == "blocked"
+    assert fsReadiness(False, False, "") == "blocked"
+
+
 @pytest.mark.falsification
 def test_a_credential_marker_is_a_consent_not_a_wall():
     """The credential gate is the one shut gate a click can open.
@@ -128,9 +140,10 @@ def _fnAuthorize(sEvidencePath, sProvider="claude"):
         sEvidencePath, sProvider, S_IMAGE_IDENTITY, "a" * 32, "passed")
 
 
-def _fdictCapabilities(clientHttp):
+def _fdictCapabilities(clientHttp, bWeighTrackedScope=False):
     response = clientHttp.get(
-        f"/api/agent-councils/{S_CONTAINER_ID}/capabilities")
+        f"/api/agent-councils/{S_CONTAINER_ID}/capabilities",
+        params={"bWeighTrackedScope": "true"} if bWeighTrackedScope else {})
     assert response.status_code == 200, response.text
     return response.json()
 
@@ -193,10 +206,51 @@ def test_an_oversized_repository_is_blocked_even_with_a_pass(
     app, clientHttp = _tBuildClient(tmp_path, monkeypatch)
     app.state.dictRouteContext["docker"].dictRepositoryWeight.update({
         "iFileCount": 10_000_000, "iTotalBytes": 10 ** 12})
-    dictCapabilities = _fdictCapabilities(clientHttp)
+    dictCapabilities = _fdictCapabilities(clientHttp, bWeighTrackedScope=True)
     assert dictCapabilities["sCouncilReadiness"] == "blocked"
     assert dictCapabilities["bAvailable"] is False
     assert dictCapabilities["sReadinessReason"]
+
+
+@pytest.mark.falsification
+def test_opening_an_oversized_project_weighs_nothing_until_the_click(
+        tmp_path, monkeypatch, sEvidencePath):
+    """The open asks without weighing; the click's read weighs.
+
+    Weighing the files git tracks lists every untracked name in the
+    container, which stalled the hub for a minute and a half on every
+    open of a large enough project. The open must therefore read
+    neither the tracked index nor the untracked inventory, and must say
+    the scope is unweighed rather than claiming a wall or a choice.
+
+    Kills: weighing on every capabilities read.
+    """
+    _fnAuthorize(sEvidencePath)
+    app, clientHttp = _tBuildClient(tmp_path, monkeypatch)
+    connectionDocker = app.state.dictRouteContext["docker"]
+    connectionDocker.dictRepositoryWeight.update({
+        "iFileCount": 10_000_000, "iTotalBytes": 10 ** 12})
+    listReads = []
+    for sRead in ("fdictFetchTrackedIdentities",
+                  "fdictFetchUntrackedInventory"):
+        fnOriginal = getattr(connectionDocker, sRead)
+
+        def fdictCountedRead(sContainerId, sRepositoryPath,
+                             fnRead=fnOriginal, sName=sRead):
+            listReads.append(sName)
+            return fnRead(sContainerId, sRepositoryPath)
+
+        setattr(connectionDocker, sRead, fdictCountedRead)
+    dictOpened = _fdictCapabilities(clientHttp)
+    assert listReads == []
+    assert dictOpened["sCouncilReadiness"] == "needsScopeWeighing"
+    assert dictOpened["sUnavailableIn"] == "snapshot-needs-weighing"
+    assert dictOpened["dictTrackedScopeOffer"]["bWeighed"] is False
+    assert dictOpened["bAvailable"] is False
+    dictClicked = _fdictCapabilities(clientHttp, bWeighTrackedScope=True)
+    assert "fdictFetchUntrackedInventory" in listReads
+    assert dictClicked["sCouncilReadiness"] == "blocked"
+    assert "does not help" in dictClicked["sReadinessReason"]
 
 
 def test_no_login_anywhere_is_blocked_with_the_login_remedy(
@@ -408,7 +462,7 @@ def test_too_large_but_tracked_fits_is_a_choice(
     app, clientHttp = _tBuildClient(tmp_path, monkeypatch)
     _fnMakeWholeDirectoryTooLarge(app, monkeypatch=monkeypatch,
                                   tmp_path=tmp_path)
-    dictCapabilities = _fdictCapabilities(clientHttp)
+    dictCapabilities = _fdictCapabilities(clientHttp, bWeighTrackedScope=True)
     assert dictCapabilities["sCouncilReadiness"] == "needsSnapshotChoice"
     dictOffer = dictCapabilities["dictTrackedScopeOffer"]
     assert (dictOffer["bFits"], dictOffer["iTrackedFileCount"]) == (True, 1)
@@ -422,7 +476,7 @@ def test_too_large_and_no_consent_needs_both(
     app, clientHttp = _tBuildClient(tmp_path, monkeypatch)
     _fnMakeWholeDirectoryTooLarge(app, monkeypatch=monkeypatch,
                                   tmp_path=tmp_path)
-    assert _fdictCapabilities(clientHttp)["sCouncilReadiness"] == "needsBoth"
+    assert _fdictCapabilities(clientHttp, bWeighTrackedScope=True)["sCouncilReadiness"] == "needsBoth"
 
 
 @pytest.mark.falsification
@@ -441,7 +495,7 @@ def test_a_remembered_tracked_scope_is_ready(
     agentCouncilSnapshotScope.fnRememberScope(
         S_CONTAINER_NAME, S_PROJECT_REPO,
         agentCouncilSnapshotScope.fdictComposeSnapshotScope("gitTracked"))
-    dictCapabilities = _fdictCapabilities(clientHttp)
+    dictCapabilities = _fdictCapabilities(clientHttp, bWeighTrackedScope=True)
     assert dictCapabilities["sCouncilReadiness"] == "ready"
     assert dictCapabilities["dictSnapshotScopeDefault"]["sScope"] == (
         "gitTracked")
@@ -453,7 +507,7 @@ def test_a_tracked_set_too_large_too_is_blocked_with_the_reason(
     app, clientHttp = _tBuildClient(tmp_path, monkeypatch)
     _fnMakeWholeDirectoryTooLarge(app, iTrackedBytes=10 ** 12,
                                   monkeypatch=monkeypatch, tmp_path=tmp_path)
-    dictCapabilities = _fdictCapabilities(clientHttp)
+    dictCapabilities = _fdictCapabilities(clientHttp, bWeighTrackedScope=True)
     assert dictCapabilities["sCouncilReadiness"] == "blocked"
     assert "does not help" in dictCapabilities["sReadinessReason"]
 

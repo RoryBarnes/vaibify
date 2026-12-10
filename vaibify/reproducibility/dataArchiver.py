@@ -222,7 +222,54 @@ def _fdictWriteEnvironmentTier(filesRepo, sContainerName,
         )
         _fnLogTierFailure(sReason, sContainerName)
         return _fdictTierOutcome(sReason)
+    _fnTagTheNewPin(sContainerName, dictEnvironment)
     return _fdictTierOutcome()
+
+
+def _fnTagTheNewPin(sContainerName, dictEnvironment):
+    """Tag the image this envelope now pins, so no prune can delete it.
+
+    Right after the write, because from that moment the envelope names
+    the image and a rebuild's prune would otherwise take it. A HOST
+    project pins no image. Best-effort and logged: the envelope is
+    written, and a tag that could not be set is protected again before
+    the next build's prune.
+    """
+    from vaibify.config.containerLock import fcontextHoldLifecycleLock
+    from vaibify.docker.imageBuilder import fbTagPinnedEnvironment
+    sPinned = (dictEnvironment.get("dictContainer") or {}).get(
+        "sImageDigest") or ""
+    if not sPinned:
+        return
+    try:
+        sRepository = _fsRegisteredImageRepository(sContainerName)
+        if sRepository:
+            with fcontextHoldLifecycleLock(sRepository, "pinned"):
+                fbTagPinnedEnvironment(sRepository, sPinned)
+    except Exception as error:  # noqa: BLE001 -- the envelope is written
+        _fnLogTierFailure(
+            f"could not tag the pinned environment: {error}", sContainerName,
+        )
+
+
+def _fsRegisteredImageRepository(sContainerReference):
+    """Return the registered project's image repository, or ``""``.
+
+    The dashboard hands this module a Docker container ID, and an ID is
+    a well-formed repository name: tagging under it would file the pin
+    in a repository no rename, deletion or later build ever looks at.
+    The tag goes under the REGISTERED project's name, asked of the
+    registry by the container's own name, or nowhere.
+    """
+    from vaibify.config.registryManager import fdictGetProject
+    from vaibify.reproducibility.environmentSnapshot import (
+        fsReadContainerName,
+    )
+    sName = fsReadContainerName(sContainerReference)
+    dictProject = fdictGetProject(sName) if sName else None
+    if dictProject is None or dictProject.get("sMode") == "host":
+        return ""
+    return dictProject.get("sContainerName") or ""
 
 
 def _fdictBuildEnvironmentPayload(filesRepo, sContainerName,

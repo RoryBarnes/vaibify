@@ -446,6 +446,21 @@ The alias applies only to interactive container shells; scripts invoking
 the Codex executable directly must supply their own options. Rebuild and
 recreate an existing container to receive the updated startup script.
 
+When Antigravity is installed, container startup adds an interactive Bash
+alias for `agy --mode accept-edits`. Docker provides the isolation:
+Antigravity's terminal sandbox needs user namespaces that the container
+does not grant, and its default Auto mode always runs a command in that
+sandbox first, so each command failed once before it was run outside
+it. In accept-edits mode Antigravity edits files without asking and asks
+before each command, which then runs as the container user with access
+to every file and credential that user can read. A `--mode` you type
+yourself wins, because Antigravity honors the last one it is given. The
+alias applies only to interactive container shells. Antigravity signs
+in through a link it prints: open it in a browser on your computer and
+paste the code it shows back into the terminal. Vaibify's skills are
+copied to `~/.gemini/config/skills`, and Antigravity reads the
+project's `AGENTS.md` like the other agents.
+
 ### Reproducibility
 
 Nested under `reproducibility`. vaibify reads and keeps these keys,

@@ -4404,7 +4404,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 804 -> 805 (2026-11-04): the reach-approval routes are mounted beside the image-trust ones.
     # 805 -> 807 (2026-12-03): the environment-name route module is mounted beside the reach-approval one.
     # 807 -> 809 (2026-12-04): FastAPI's native request telemetry is switched off (nativeTelemetry.py).
-    "appFactory.py": 809,
+    # 809 -> 810 (2026-12-08): the build-config patch routes are mounted on the hub control plane (merged with main, re-measured).
+    "appFactory.py": 810,
     # 892 -> 897 (2026-10-28): a live environment rename vetoes the idle
     # watchdog, on the conversion's terms.
     # 897 -> 929 (2026-10-28): the idle watchdog's work vetoes become
@@ -4702,7 +4703,11 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # council kind's own ceiling, so a read-only council keeps the whole
     # working tree and a full-sandbox one keeps half of it free.
     # 1585 -> 1616 (2026-11-07): the Agent tabs page back through the durable event log.
-    "routes/councilRoutes.py": 1616,
+    # 1616 -> 1628 (2026-12-07): the capabilities and per-directory
+    # feasibility reads run their container walks in a worker thread,
+    # and capabilities weighs the git-tracked scope only when a click
+    # asks; opening a large project used to stall the whole hub.
+    "routes/councilRoutes.py": 1628,
     # NEW at 845 (2026-08-20, remediation R5): agentCouncilContext
     # crossed the cap when the coherence check became a real algorithm —
     # two independent pre/post per-path observations plus archive-member
@@ -5468,7 +5473,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 859 -> 874 (2026-11-03): GET /api/system/about, the version both hubs' help shows (follow-up-after-210 plan, A2, A8).
     # 874 -> 913 (2026-11-04): the Network row reports a file that names no mode as unstated, never open, and carries the container's assessed network state and whether the file agrees (ruling D1 revised; merged with main, re-measured).
     # 913 -> 915 (2026-11-30): the readiness payload reads an old image's resolver failure as the seal for a sealed container (startupObservations holds the reading).
-    "routes/systemRoutes.py": 915,
+    # 915 -> 919 (2026-12-08): the readiness payload carries listParsedWarnings from startupObservations.
+    "routes/systemRoutes.py": 919,
     # NEW at 870 (2026-09-14): the environment archive gains its
     # PROMOTION lane beside its deposit lane. Not a second concern:
     # both produce and publish this project's image archive and record
@@ -7439,7 +7445,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 2853 -> 2857 (2026-11-07): removing a registry entry removes the dashboard layout its name owned.
     # Existing listing/quarantine journal IO leaves the event loop;
     # its bounded settle wait and 503 remedy remain route responsibilities.
-    "registryRoutes.py": 2874,
+    # The upstream YAML-list extraction is retained; the combined module is remeasured.
+    "registryRoutes.py": 2861,
     # Grandfathered at 807 (2026-07-18): the catalog grows by design —
     # one block per new agent action (create-project in this lane;
     # project-context actions in the concurrent lane). It remains one
@@ -7673,7 +7680,10 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 1633 -> 1644 (2026-11-07): the saved dashboard layout's routes are researcher-only, reads included, with why.
     # 1644 -> 1649 (2026-11-25): the expiry-warning report is excluded from the agent lane, with why.
     # 1649 -> 1651 (2026-12-03): restoring an environment's name in vaibify.yml is excluded from the agent lane, with why.
-    "actionCatalog.py": 1651,
+    # 1651 -> 1654 (2026-12-08): the build-config patch route is excluded from the agent lane, with why (merged with main, re-measured).
+    # 1654 -> 1656 (2026-12-09): switch-to-rebuilt-image is excluded from the agent lane (rebuild-and-tools-tier plan, A1); merged with main, re-measured.
+    # 1656 -> 1658 (2026-12-09): update-tools is excluded from the agent lane (rebuild-and-tools-tier plan, A1).
+    "actionCatalog.py": 1658,
     # +105 (2026-07-26): reconcile-remote-state — the one action that
     # repairs the dashboard after a push vaibify did not make (an
     # agent or a terminal 'git push'). It is fetch + verify-cache
@@ -7885,10 +7895,9 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # +63 (2026-09-25): edit a declared AI model in place. Declaring a
     # corrected model id used to add a second entry beside the wrong
     # one; the route beside declare and remove is where it belongs.
-    # +6: private-session redaction selects the host token before a
-    # container-only confined environment read; unreadable or refused
-    # container reads propagate. This is the existing Replay capture
-    # responsibility, so a separate module would add no useful seam.
+    # 1275 -> 1281 (2026-12-07): the Prompt Record reads the session env
+    # as its owner, fails closed on an unreadable one, and skips it for a
+    # host project, so the agent token is redacted again.
     "routes/replayRoutes.py": 1281,
     # NEW at 923 (2026-08-06): reproducibilityRoutes.py crossed the cap
     # when its eight remaining routes were migrated (phase 2, under the
@@ -8249,7 +8258,11 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 1266 -> 1277 (2026-11-07): the saved dashboard layout's three reads and the council's earlier-events read, with what each reads.
     # 1277 -> 1281 (2026-11-25): the expiry-warning report's browser-hub scope.
     # 1281 -> 1284 (2026-12-03): the environment-name restore route's container-lifecycle scope, with why.
-    "routeScope.py": 1284,
+    # 1284 -> 1288 (2026-12-08): the build-config patch route's container-lifecycle scope (merged with main, re-measured).
+    # 1288 -> 1296 (2026-12-09): switch-to-rebuilt-image's and rebuild-consequences' browser-hub scopes (rebuild-and-tools-tier plan, A1); merged with main, re-measured.
+    # 1296 -> 1299 (2026-12-09): build-sources' browser-hub scope (rebuild-and-tools-tier plan, A1, A2).
+    # 1299 -> 1301 (2026-12-09): update-tools' browser-hub scope (rebuild-and-tools-tier plan, A1).
+    "routeScope.py": 1301,
 }
 
 

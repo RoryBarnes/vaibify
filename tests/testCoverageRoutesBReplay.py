@@ -10,6 +10,7 @@ are real files under ``tmp_path`` with HOME pointed there.
 """
 
 import asyncio
+import json
 import logging
 import os
 import posixpath
@@ -46,6 +47,7 @@ class ContainerFilesDouble:
     def __init__(self, tExecAnswer=None):
         self.dictFiles = {}
         self.dictReadErrors = {}
+        self.setPrivateToContainerUser = set()
         self.listCommands = []
         self.listFileReads = []
         self.tExecAnswer = tExecAnswer or StreamedResult(0, "", "")
@@ -56,7 +58,7 @@ class ContainerFilesDouble:
             raise FileNotFoundError(sFilePath)
         if sFilePath in self.dictReadErrors:
             raise self.dictReadErrors[sFilePath]
-        if (sFilePath == S_SESSION_ENV_PATH
+        if ((sFilePath == S_SESSION_ENV_PATH or sFilePath in self.setPrivateToContainerUser)
                 and sLane != S_EXEC_LANE_HUB_INTERNAL):
             raise PermissionError("Private session file requires its owner")
         return self.dictFiles[sFilePath]
@@ -493,3 +495,61 @@ def testTheContextPathIsJoinedUnderTheRepository():
     assert replayRoutes._fsContextAbsolutePath(
         {"sProjectRepoPath": S_REPO_PATH},
     ) == posixpath.join(S_REPO_PATH, ".vaibify", "AGENTS.md")
+
+
+def _fconnectionWithPrivateSessionEnv():
+    """Return a container whose session env is the container user's, mode 600."""
+    connectionDocker = ContainerFilesDouble()
+    connectionDocker.dictFiles[S_SESSION_ENV_PATH] = (
+        f"VAIBIFY_AGENT_TOKEN={S_AGENT_TOKEN}\nnot a pair\n".encode()
+    )
+    connectionDocker.setPrivateToContainerUser.add(S_SESSION_ENV_PATH)
+    return connectionDocker
+
+
+@pytest.mark.falsification
+def testAnUnreadableSessionEnvEndsTheCaptureInsteadOfSkippingRedaction():
+    """A session env that exists but cannot be read stops the capture.
+
+    Kills: catching every failure, which let a capture go on redacting
+    the hub token alone.
+    """
+    connectionDocker = _fconnectionWithPrivateSessionEnv()
+
+    def fbaRefuseEveryRead(sContainerId, sFilePath, sLane=None):
+        raise OSError(f"typed read timed out on {sFilePath}")
+
+    connectionDocker.fbaFetchFile = fbaRefuseEveryRead
+    with pytest.raises(OSError):
+        replayRoutes._flistGatherSessionSecrets(
+            {"sSessionToken": S_HUB_TOKEN, "docker": connectionDocker},
+            S_CONTAINER_ID,
+        )
+
+
+@pytest.mark.falsification
+def testAHostProjectRedactsTheHubTokenWithoutAContainerRead(
+    fixtureIsolateRegistry,
+):
+    """A host project has no session env to read, so none is asked for.
+
+    Kills: dropping the host branch, which sent the container path to
+    the host leg, whose refusal now ends the capture.
+    """
+    sHostName = "hostRedactionProject"
+    sRegistryDirectory = os.path.join(fixtureIsolateRegistry, ".vaibify")
+    os.makedirs(sRegistryDirectory, exist_ok=True)
+    with open(os.path.join(sRegistryDirectory, "registry.json"), "w") as fileOut:
+        fileOut.write(json.dumps({"listProjects": [{
+            "sName": sHostName, "sMode": "host",
+            "sDirectory": os.path.join(fixtureIsolateRegistry, "hostProject"),
+        }]}))
+    connectionHost = ContainerFilesDouble()
+
+    def fbaRefuseTheContainerPath(sContainerId, sFilePath, sLane=None):
+        raise RuntimeError(f"{sFilePath} is outside the host project")
+
+    connectionHost.fbaFetchFile = fbaRefuseTheContainerPath
+    assert replayRoutes._flistGatherSessionSecrets(
+        {"sSessionToken": S_HUB_TOKEN, "docker": connectionHost}, sHostName,
+    ) == [S_HUB_TOKEN]

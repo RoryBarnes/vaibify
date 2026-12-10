@@ -247,6 +247,29 @@ def testTheContainerUserLaneStillReadsThatUsersPrivateFile(tLiveContainer):
     ) == b"secret"
 
 
+def testThePromptRecordLearnsTheAgentTokenFromAPrivateSessionEnv(tLiveContainer):
+    """Capture reads the real mode-600 session env, so it can redact the token.
+
+    The unit double only imitates the two read identities; this drives
+    the real gatherer through the real ones. The read-only identity
+    cannot open the file (the test above), and a gatherer that asked it
+    to went on redacting nothing but the hub token.
+    """
+    from vaibify.gui.actionCatalog import S_SESSION_ENV_PATH
+    from vaibify.gui.routes import replayRoutes
+    container, connection = tLiveContainer
+    sAgentToken = "agentToken" + secrets.token_hex(8)
+    _fnRunAsUser(
+        container,
+        f"printf 'VAIBIFY_AGENT_TOKEN={sAgentToken}\\n' > {S_SESSION_ENV_PATH}"
+        f" && chmod 600 {S_SESSION_ENV_PATH}",
+    )
+    listSecrets = replayRoutes._flistGatherSessionSecrets(
+        {"sSessionToken": "hubTokenValue", "docker": connection}, container.id,
+    )
+    assert listSecrets == ["hubTokenValue", sAgentToken]
+
+
 @pytest.fixture(scope="module")
 def tLiveGitContainer(tLiveContainer):
     """The same container with git installed and a repository owned by the user."""

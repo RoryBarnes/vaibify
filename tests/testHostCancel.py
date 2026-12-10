@@ -189,10 +189,16 @@ def testTheListingMarksARecycledIdentityUnproven(monkeypatch):
     backdated an hour, which is what a pid handed to something new
     looks like from the journal's side.
 
-    The start clock is stubbed so this test measures the recycled-time
-    comparison independently of ``ps`` availability. A separate test
-    requires an unreadable start clock to remain unproven; conservative
-    liveness is sufficient to retain a record, never to authorize a kill.
+    The start clock is STUBBED rather than read from ``ps``, and that
+    is the point of the stub rather than a convenience. The prover
+    once fell back to the bare existence check whenever ``ps`` could
+    not answer, so a real ``ps`` failing under a loaded suite made this
+    test flaky in exactly the direction that hid its own mutant
+    (2026-09-22). It now refuses an unreadable clock instead
+    (``testAnUnreadableStartClockIsRefusedAndItsProcessSurvives``), so
+    a live read would pass for that reason and measure nothing about
+    recycling. Stubbed, the recycle comparison is what is measured,
+    every time.
 
     Kills: removing the readable start-clock/claim comparison, so a
     recycled identity is incorrectly marked proven. The separate
@@ -202,7 +208,7 @@ def testTheListingMarksARecycledIdentityUnproven(monkeypatch):
     # A start clock LATER than the hour-old claim: the pid is worn by
     # a process that began after the record named it.
     monkeypatch.setattr(
-        operationJournal, "fdatetimeReadProcessStartClock",
+        processLiveness, "fdatetimeReadProcessStartClock",
         lambda iPid: datetime.datetime.now(datetime.timezone.utc),
     )
     _fsJournalHostExecRecord(
@@ -222,9 +228,6 @@ def testTheListingMarksARecycledIdentityUnproven(monkeypatch):
 @pytest.mark.falsification
 def testAnUnreadableStartClockNeverAuthorizesCancellation(monkeypatch):
     """Kills: treating an unreadable live identity as signalling proof."""
-    monkeypatch.setattr(
-        operationJournal, "fdatetimeReadProcessStartClock", lambda iPid: None,
-    )
     monkeypatch.setattr(
         processLiveness, "fdatetimeReadProcessStartClock", lambda iPid: None,
     )
@@ -250,7 +253,7 @@ def testAClaimWithoutAReadableTimestampNeverProvesIdentity(
 ):
     """Kills: accepting a missing or malformed journal identity claim."""
     monkeypatch.setattr(
-        operationJournal, "fdatetimeReadProcessStartClock",
+        processLiveness, "fdatetimeReadProcessStartClock",
         lambda iPid: datetime.datetime.now(datetime.timezone.utc),
     )
     dictHolder = operationJournal._fdictDescribeHostExecHolder(
@@ -399,6 +402,44 @@ def testARecycledIdentityIsRefusedAndItsProcessSurvives():
             "a process whose journaled identity could not be proven "
             "was signalled anyway; on a real machine that is somebody "
             "else's program"
+        )
+    finally:
+        _fnKillLeftoverSleeper(processSleeper)
+
+
+@pytest.mark.falsification
+def testAnUnreadableStartClockIsRefusedAndItsProcessSurvives(monkeypatch):
+    """A record whose holder cannot be dated is refused, never signalled.
+
+    The sleeper is alive, leads the journaled group, and went in flight
+    AFTER the claim, so the record is genuine; only ``ps`` fails. A
+    failing ``ps`` (missing, denied, slower than its timeout) proves
+    nothing about which process wears the pid, so Cancel must refuse
+    and send the researcher to reconcile rather than TERM and KILL a
+    group on the strength of a clock it could not read.
+
+    Kills: proving the holder with the lenient liveness check, which
+    answers True when the start clock is unreadable.
+    """
+    processSleeper = _fprocessStartSleeperInItsOwnGroup()
+    try:
+        _fsJournalHostExecRecord(
+            S_HOST_PROJECT, processSleeper.pid, processSleeper.pid,
+        )
+        monkeypatch.setattr(
+            processLiveness, "_fsReadElapsedTimeFromProcessStatus",
+            lambda iPid: "",
+        )
+        dictOutcome = hostCancellation.fdictCancelJournaledHostRun(
+            S_HOST_PROJECT,
+        )
+        assert dictOutcome["iGroupsTerminated"] == 0, dictOutcome
+        assert len(dictOutcome["listRefused"]) == 1, dictOutcome
+        assert "reconcile" in dictOutcome["listRefused"][0]["sReason"]
+        time.sleep(0.2)
+        assert processSleeper.poll() is None, (
+            "an unreadable start clock authorized TERM and KILL of the "
+            "recorded group"
         )
     finally:
         _fnKillLeftoverSleeper(processSleeper)

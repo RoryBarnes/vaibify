@@ -118,20 +118,31 @@ label is stamped on the BASE build alone: Docker inherits a parent
 image's labels, so every overlay carries it, where the recipe label is
 re-stamped per overlay because its value differs per chain.
 
-**The in-container agent guidance is inside the pinned environment and
-outside the recipe -- a known, DEFERRED design question with its own
-plan.** The base `Dockerfile` copies `entrypoint.sh` (and with it the
-instructions it generates), `vaibify-do`, the skills and the staged
-docs, and `imageBuilder.fnBuildImage` builds that base before any
-overlay, so the guidance lies in the agent-free stage the Level 3
-envelope pins (`environmentSnapshot.fsResolveEnvironmentImageId`). A
-guidance edit, once the image is rebuilt, gives that environment a new
-image ID while the recipe fingerprint stays equal, which
-`environmentDrift` classifies as `S_DRIFT_OUTSIDE_THE_RECIPE` -- whose
-researcher-facing sentence blames the Linux distribution. Treat a
-guidance edit as an environment change. Moving the guidance above the
-pin, or widening the fingerprint, changes every project's pin once,
-and is that plan's decision rather than an edit to make here.
+**vaibify's own files live in the tools tier, above the pinned
+environment (2026-12-09).** The base `Dockerfile` is the researcher's
+environment and nothing of vaibify's: it keeps the researcher's
+`container.conf` and `binaries.env`, the keyring and git configuration,
+every `ENV`, `WORKDIR`, `USER`, `ENTRYPOINT` and `CMD`, and a stub
+`entrypoint.sh` that execs its arguments. `Dockerfile.tools` copies the
+real `entrypoint.sh`, `checkIsolation.sh`, `vaibify-do`, the skills,
+`docs-staged` and the four helpers, and is `COPY` and nothing else: no
+`USER`, `SHELL` or `RUN`, so it builds on an image with no shell and
+cannot change an image's user. An author's pinned image need not set
+`CONTAINER_USER`, and a stage that switched to root and back by that
+variable changed the user (CI, 2026-12-10);
+`testTheToolsStageKeepsAForeignImagesUserLive` is the kill-confirmed
+guard. A tool that must be executable is listed in
+`vaibifyToolsTier.T_EXECUTABLE_TOOL_FILES`, marked in the staged
+context, and keeps that mode through `COPY`. A new file the image needs
+that is vaibify's goes in
+`Dockerfile.tools` AND in `agentLayerSeparation.T_VAIBIFY_TOOL_PATHS`
+(`testEveryPathTheToolsStageCopiesIsOnTheList` binds the two) AND in
+`vaibifyToolsTier.flistToolsSourceFiles`, whose fingerprint
+(`vaibify-tools-sha256`) is how a container's tools are known to be
+stale. A file that is the researcher's, or that a computation could
+read, belongs in the base `Dockerfile` instead. Editing the tools
+changes no environment image; editing the base `Dockerfile` makes every
+project's next rebuild read as "recipe changed".
 
 **`introspectionScript.py` is an f-string executed inside containers.**
 Editing it as ordinary Python loses escape sequences and string

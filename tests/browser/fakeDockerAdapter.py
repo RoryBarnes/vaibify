@@ -279,6 +279,10 @@ class FailClosedDockerAdapter:
         # about the tracked-files offer supplies both answers.
         self.dictTrackedIdentities = None
         self.dictUntrackedInventory = None
+        # How many times the untracked inventory was read: the read
+        # whose cost grows with the project, which a project's open
+        # must never make and a council click must.
+        self.iUntrackedInventoryReads = 0
         # What the Repos panel's discovery finds under the workspace
         # root: the lane's one project repository.
         self.setWorkspaceRepositories = {
@@ -340,6 +344,7 @@ class FailClosedDockerAdapter:
     def fdictFetchUntrackedInventory(self, sContainerId, sRepositoryPath):
         """Answer the omission inventory read; scoped like the weigh."""
         self._fnRefuseOutsideWorkspace(sRepositoryPath)
+        self.iUntrackedInventoryReads += 1
         if self.dictUntrackedInventory is not None:
             return dict(self.dictUntrackedInventory)
         return {"bSuccess": True, "sReason": "", "bComplete": True,

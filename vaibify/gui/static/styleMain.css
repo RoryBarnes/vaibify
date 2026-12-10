@@ -1619,6 +1619,106 @@ pre.quarantine-remedy {
     line-height: 1.5;
 }
 
+.build-warning-row {
+    margin-bottom: 4px;
+}
+
+.build-warning-action {
+    margin-left: 8px;
+    padding: 1px 8px;
+    font-size: 11px;
+    font-family: inherit;
+    vertical-align: middle;
+}
+
+.config-patch-modal {
+    max-width: 680px;
+    width: 92vw;
+}
+
+.config-patch-intro,
+.config-patch-status {
+    margin: 0 0 10px;
+    font-size: 13px;
+    color: var(--text-secondary);
+}
+
+.config-patch-select-bar {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 8px;
+    flex-wrap: wrap;
+}
+
+.config-patch-pkg-list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    gap: 4px 12px;
+    max-height: 220px;
+    overflow-y: auto;
+    padding: 8px;
+    margin-bottom: 10px;
+    border: 1px solid var(--border-color);
+    border-radius: var(--border-radius);
+    background: var(--bg-secondary);
+}
+
+.config-patch-pkg-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--text-primary);
+    cursor: pointer;
+}
+
+.config-patch-imported-badge {
+    font-size: 10px;
+    padding: 0 5px;
+    border-radius: 3px;
+    border: 1px solid var(--border-color);
+    color: var(--text-primary);
+}
+
+.config-patch-diff,
+.config-patch-log {
+    max-height: 280px;
+    overflow: auto;
+    padding: 10px;
+    margin: 0 0 12px;
+    border: 1px solid var(--border-color);
+    border-radius: var(--border-radius);
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+    font-family: var(--font-mono, monospace);
+    font-size: 12px;
+    white-space: pre;
+}
+
+.adhoc-packages-box {
+    margin: 0 0 14px;
+    padding: 10px;
+    border: 1px solid var(--border-color);
+    border-radius: var(--border-radius);
+}
+
+.adhoc-packages-title {
+    margin: 0 0 8px;
+    font-size: 13px;
+    color: var(--text-primary);
+}
+
+.adhoc-packages-note {
+    margin: 0 0 12px;
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
+.adhoc-transitive-details {
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
 .build-warnings-banner-dismiss {
     font-size: 18px;
     line-height: 1;
@@ -10367,4 +10467,59 @@ body.council-workspace-open #mainLayout {
 .entry-choice-gate label {
     display: block;
     margin-top: 4px;
+}
+
+/* The build progress panel: docked in a corner, never a window over
+   the dashboard, so a researcher keeps working while an image builds. */
+.build-progress-panel {
+    position: fixed;
+    right: 16px;
+    bottom: 16px;
+    width: min(560px, calc(100vw - 32px));
+    max-height: calc(100vh - 32px);
+    z-index: 900;
+    flex-direction: column;
+    background: var(--bg-modal);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    overflow: auto;
+}
+
+.build-progress-panel-body {
+    padding: 16px;
+}
+
+.build-progress-panel-body h2 {
+    font-size: 15px;
+    margin: 0 0 8px;
+}
+
+/* The failure card's headline is plain type: what happened, not alarm. */
+.build-failure-headline {
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--text-primary);
+    margin-bottom: 8px;
+}
+
+.build-failure-line {
+    font-size: 13px;
+    color: var(--text-primary);
+    margin-top: 6px;
+}
+
+.build-failure-time {
+    color: var(--text-secondary);
+    font-size: 12px;
+}
+
+.build-failure-details {
+    margin-top: 12px;
+}
+
+.build-failure-details summary {
+    cursor: pointer;
+    font-size: 13px;
+    color: var(--text-secondary);
 }

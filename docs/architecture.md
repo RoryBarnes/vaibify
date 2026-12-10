@@ -1485,15 +1485,24 @@ indefinitely.
 `processLiveness.fbIsProcessAliveSince(iPid, sClaimIso)` closes the
 gap. Every slot and lock payload records its holder's start time
 (`sStartedIso`). The check reads the live process's start time from
-`ps -o lstart=` (run with `LC_ALL=C` so month and day names parse
-under any locale on macOS and Linux), normalizes both timestamps to
-local-naive datetimes, and treats a process that started *after* the
+its elapsed time, `ps -o etime=` (POSIX, so present on macOS and
+Linux, unlike `etimes`), subtracts it from now in UTC so no local time
+zone enters the answer, and treats a process that started *after* the
 recorded claim (beyond a small tolerance) as a recycled PID -- hence
 dead and reapable. The probe degrades safely: an unreadable start
 time, an absent claim, or a legacy payload without `sStartedIso` all
 fall back to the bare PID-existence check, so a live genuine holder is
 never reaped. No new dependency is introduced; the probe shells out to
 `ps`, which is present on both platforms.
+
+That fallback is safe only for LEAVING a process alone. A decision that
+SENDS a signal asks `processLiveness.fbIsProcessProvenSince` instead,
+which answers True only when the process exists, its start clock was
+read, and the claim parses and predates it. An unreadable clock (a
+`ps` that is missing, denied or slower than its timeout) or an
+unrecorded launch time therefore refuses the keep-alive stop and the
+Cancel of a host run, rather than authorizing a SIGTERM or SIGKILL of
+whatever wears the number now.
 
 The `vaibify sessions` CLI (see [Advanced Installation](install.md)) is the
 host-side enumerator over these same files -- the analog of
@@ -2989,6 +2998,63 @@ numbers, kernel headers, the interpreter, and every installed package;
 what it does not contain is the kernel (containers use the host's),
 source for anything compiled, or the project itself, which lives in a
 runtime volume and is deposited separately.
+
+### Three tiers: environment, tools, agents
+
+An image is built in three tiers, and only the first is pinned. The
+**environment** is the base Dockerfile and the environment overlays
+(`imageBuilder.T_BASE_OVERLAY_NAMES`). The **tools** tier,
+`Dockerfile.tools`, holds vaibify's own files: the startup script,
+`vaibify-do`, the isolation check, the in-container skills and docs and
+the four helpers. The **agents** tier holds the coding agents and the
+prerequisites installed for them. The tools used to sit in the base
+stage, so updating vaibify meant rebuilding the environment, and the
+day's apt snapshot then reinstalled packages too; neither Level 3 lane
+runs them (the shadow starts `/bin/sh`, `reproduce.sh` passes
+`--entrypoint bash`).
+
+The tools stage is always built (`flistBuildChainOverlays`; the feature
+set `flistDetermineOverlays` an author's pin is compared against never
+names it). The environment keeps its `ENTRYPOINT` with a stub that runs
+its arguments, so an archived environment still runs on its own; the
+tools stage installs the real script over it. The tools stage is `COPY`
+and nothing else, with no `USER`, `SHELL` or `RUN`, because it is also
+stacked on an author's pinned image vaibify did not build: such an
+image need not set `CONTAINER_USER` or carry a shell, and a stage that
+switched to root and back by that variable changed its user. The
+executable bits come from the staged context, which `COPY` preserves.
+Two labels let the tier
+be told apart: the tools stage records `vaibify-tools-sha256`, a
+fingerprint of `Dockerfile.tools` and every file it copies (the recipe
+label hashes Dockerfile texts only, so it cannot see an edit to
+`vaibify-do`), and every stage above it names the tools stage in
+`vaibify-tools-image-id`. The layer check grants the tools stage, and
+no other, one closed exception: it may add or overwrite exactly the
+paths in `agentLayerSeparation.T_VAIBIFY_TOOL_PATHS`, which an
+environment built before the tier holds old copies of. **Update vaibify
+tools** restacks the tools and the image's own agents on the
+environment it runs, by image ID, so the pin and Level 3 stand.
+
+### Staged builds and the pinned-environment tag
+
+A Rebuild builds beside the running container under staged tags
+(`<name>:next-*`, final `<name>:next`), so `:latest`, `:base` and the
+overlay tags go on describing the image the container runs; a failed
+build changes nothing. It holds a per-name **staging lock** rather than
+the lifecycle lock, so start, stop and claim stay available, while the
+operations that rewrite the name's tags (rename, delete, convert,
+promote, acquire, switch, reconcile, repair, another build) refuse with
+"A rebuild of '<name>' is in progress." Each lock's taker checks the
+other, so neither order of arrival lets them interleave. The build
+writes nothing on the host; the switch, a separate route refused while
+a run is live and while the container exists, moves the staged tags
+onto the live ones by image ID (`:latest` last), records the build
+arguments and a floating base's digest for the project's own directory,
+and prunes. The image a Level 3 envelope pins is tagged
+`<name>:pinned-environment` when the envelope is written and before
+every build or switch prunes, because a rebuild untags the old
+environment and BuildKit images record no parent: without the tag a
+prune deleted the pinned image (measured).
 
 ### The archive is the agent-free environment
 

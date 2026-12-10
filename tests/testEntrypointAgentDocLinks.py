@@ -99,9 +99,11 @@ def testEveryAgentWithSkillsAlsoHasADocPath():
     """
     sEntrypoint = _fsReadEntrypoint()
     listAgents = _flistAgentsTheSkillsLoopCovers(sEntrypoint)
-    # Agents served by the flat repo-root markdown names.
+    # Agents served by the flat repo-root markdown names. Antigravity
+    # (agy) reads AGENTS.md and GEMINI.md, symlinks included, walking up
+    # from its directory to the repository root (measured, agy 1.5.26).
     setFlatNameAgents = {
-        "claude", "codex", "gemini", "opencode", "openhands", "pi",
+        "claude", "codex", "gemini", "agy", "opencode", "openhands", "pi",
     }
     setSpecialCased = {"cline"}
     listUncovered = [

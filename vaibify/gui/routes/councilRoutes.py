@@ -475,7 +475,13 @@ def _fnRegisterCapabilities(app, dictCtx):
     @ffnDeclareCarrierMode(S_CARRIER_SEPARATE_AUTHORITY)
     async def fdictReportCapabilities(
         sContainerId: str, requestHttp: Request,
+        bWeighTrackedScope: bool = False,
     ):
+        """Report what the council button can do, off the event loop.
+
+        Asked on every open, so the git-tracked weighing, whose cost
+        grows with the project, runs only when a click asks for it.
+        """
         fnRejectAgentTokenLane(requestHttp)
         sName = fsContainerNameForId(dictCtx.get("docker"), sContainerId)
         from vaibify.config.registryManager import fbIsHostProject
@@ -490,15 +496,16 @@ def _fnRegisterCapabilities(app, dictCtx):
         # the repository fits before spending anything on a test.
         bCredentialAuthorized = dictCapabilities["bAvailable"]
         if dictCapabilities["sUnavailableIn"] != "image-unresolvable":
-            _fnApplySnapshotFeasibility(
-                dictCtx, requestHttp, sContainerId, dictCapabilities)
+            await asyncio.to_thread(
+                _fnApplySnapshotFeasibility, dictCtx, requestHttp,
+                sContainerId, dictCapabilities, bWeighTrackedScope)
         agentCouncilReadiness.fnApplyCouncilReadiness(
             dictCapabilities, bCredentialAuthorized)
         return dictCapabilities
 
 
 def _fnApplySnapshotFeasibility(dictCtx, requestHttp, sContainerId,
-                                dictCapabilities):
+                                dictCapabilities, bWeighTrackedScope=True):
     """Downgrade capabilities when the repo could never be snapshotted.
 
     Reported through the SAME bAvailable/sReason pair every other
@@ -556,7 +563,8 @@ def _fnApplySnapshotFeasibility(dictCtx, requestHttp, sContainerId,
     agentCouncilSnapshotScope.fnApplyTrackedScopeOffer(
         dictCtx["docker"], sContainerId,
         fsContainerNameForId(dictCtx.get("docker"), sContainerId),
-        sProjectRepoPath, dictCapabilities)
+        sProjectRepoPath, dictCapabilities,
+        bWeighTrackedScope=bWeighTrackedScope)
 
 
 def _fnRegisterSnapshotFeasibility(app, dictCtx):
@@ -585,11 +593,15 @@ def _fnRegisterSnapshotFeasibility(app, dictCtx):
                 409, "host projects have no container to snapshot")
         dictCtx["require"](sContainerId)
         from .. import agentCouncilContext
-        sProjectRepoPath = fsResolveDominantRepositoryPath(
-            dictCtx, sContainerId, sProjectDirectory)
-        try:
+
+        def fdictWeighTheDirectory():
+            sProjectRepoPath = fsResolveDominantRepositoryPath(
+                dictCtx, sContainerId, sProjectDirectory)
             return agentCouncilContext.fdictAssessSnapshotFeasibility(
                 dictCtx["docker"], sContainerId, sProjectRepoPath)
+
+        try:
+            return await asyncio.to_thread(fdictWeighTheDirectory)
         except (OSError, ValueError, KeyError) as errorProbe:
             # A probe failure is NOT a refusal — the authoritative
             # bounds still run at capture — so it answers "unknown"

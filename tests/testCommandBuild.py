@@ -4,6 +4,8 @@ import os
 import subprocess
 import tempfile
 
+import pytest
+
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -107,7 +109,8 @@ def test_build_catches_runtime_error(
     runner = CliRunner()
     result = runner.invoke(fnBuildCommand)
     assert result.exit_code != 0
-    assert "Docker build failed" in result.output
+    assert "stopped for a reason vaibify doesn't recognize" in result.output
+    assert "Details:" in result.output
     assert "Traceback" not in result.output
 
 
@@ -185,6 +188,7 @@ def test_build_exits_when_docker_unreachable(
     mockBuild.assert_not_called()
 
 
+@pytest.mark.dockerProbeUnderTest
 @patch("subprocess.run")
 def test_fbDockerDaemonReachable_true(mockRun):
     from vaibify.docker import fbDockerDaemonReachable
@@ -192,6 +196,7 @@ def test_fbDockerDaemonReachable_true(mockRun):
     assert fbDockerDaemonReachable() is True
 
 
+@pytest.mark.dockerProbeUnderTest
 @patch("subprocess.run")
 def test_fbDockerDaemonReachable_false(mockRun):
     from vaibify.docker import fbDockerDaemonReachable
@@ -241,20 +246,26 @@ def testAFailedBuildRetainsItsContextAndPrunesTheOlderOnes(
         (pathBuild / sName).mkdir()
         os.utime(pathBuild / sName, (1_600_000_000 - iIndex * 60,) * 2)
 
-    monkeypatch.setattr(
-        commandBuild, "fnCopyPackagedTree",
-        lambda pathSource, pathTarget: pathTarget.mkdir(parents=True))
+    def _fnStageTheToolsOnly(pathSource, pathTarget):
+        """The staged tree holds at least the tools the staging marks executable."""
+        from vaibify.docker.vaibifyToolsTier import T_EXECUTABLE_TOOL_FILES
+        pathTarget.mkdir(parents=True)
+        for sName in T_EXECUTABLE_TOOL_FILES:
+            (pathTarget / sName).write_text("")
+
+    monkeypatch.setattr(commandBuild, "fnCopyPackagedTree", _fnStageTheToolsOnly)
     monkeypatch.setattr(
         commandBuild, "fnPrepareBuildContext",
         lambda config, sStagedDir, sProjectDirectory=None: None)
     monkeypatch.setattr(
-        commandBuild, "_ftReadPinnedEnvironment", lambda: ())
+        commandBuild, "_ftReadPinnedEnvironment",
+        lambda sProjectDirectory=None: ("", ""))
     monkeypatch.setattr(
         commandBuild, "_fbResolveNoCache", lambda config, bNoCache: False)
     monkeypatch.setattr(
         commandBuild, "fnWarnIfBaseImageFloating", lambda config: None)
 
-    def _fnFailTheBuild(config, sStagedDir, bNoCache=False):
+    def _fnFailTheBuild(config, sStagedDir, bNoCache=False, sTagPrefix=""):
         raise RuntimeError("the daemon refused the build")
 
     monkeypatch.setattr(

@@ -89,12 +89,20 @@ def _fConfigFull():
 
 
 def test_init_version_import_error():
-    """Verify __version__ falls back to 'unknown' on ImportError."""
+    """Verify __version__ falls back to 'unknown' on ImportError.
+
+    The reload rebinds the package's ``__version__`` for the whole
+    process, so the ``finally`` reloads it again: a module that imported
+    the version before this test would otherwise disagree with it after.
+    """
     import importlib
-    with patch.dict("sys.modules", {"vaibify._version": None}):
-        import vaibify
+    import vaibify
+    try:
+        with patch.dict("sys.modules", {"vaibify._version": None}):
+            importlib.reload(vaibify)
+        assert vaibify.__version__ == "unknown"
+    finally:
         importlib.reload(vaibify)
-    assert hasattr(vaibify, "__version__")
 
 
 def test_init_version_exists():
@@ -134,6 +142,22 @@ def test_fnBuildFromConfig_import_error(mockPrepare, mockPrune):
     }):
         with pytest.raises(SystemExit):
             fnBuildFromConfig(config, "/docker", False)
+
+
+@patch("vaibify.cli.commandBuild.fnPrepareBuildContext")
+def test_a_staged_build_exits_cleanly_without_the_image_builder(
+    mockPrepare, capsys,
+):
+    """The staged build names the broken install, as the live build does."""
+    from vaibify.cli.commandBuild import flistBuildStagedFromConfig
+    config = _fConfigFull()
+    with patch.dict("sys.modules", {
+        "vaibify.docker.imageBuilder": None,
+    }):
+        with pytest.raises(SystemExit):
+            flistBuildStagedFromConfig(config, "/docker", False)
+    assert "pip install --force-reinstall vaibify" in capsys.readouterr().out
+    mockPrepare.assert_not_called()
 
 
 @patch("subprocess.run")
@@ -870,13 +894,17 @@ def test_fnTagFinalImage_tags(mockRun):
     assert "proj:latest" in saCommand
 
 
+@patch("vaibify.docker.imageBuilder.fsReadImageId",
+       return_value="sha256:" + "e" * 64)
 @patch("vaibify.docker.imageBuilder._fnRunDockerBuild")
-def test_fnBuildImage_full(mockRun):
+def test_fnBuildImage_full(mockRun, mockReadId):
+    """Base, jupyter, then vaibify's tools stage named by the environment's ID."""
     from vaibify.docker.imageBuilder import fnBuildImage
     config = _fConfigFull()
     config.features.bJupyter = True
     fnBuildImage(config, "/docker")
     assert mockRun.call_count >= 3
+    mockReadId.assert_any_call("testproj:jupyter")
 
 
 @pytest.mark.dockerProbeUnderTest

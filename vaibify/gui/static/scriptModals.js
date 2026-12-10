@@ -33,6 +33,9 @@ var VaibifyModals = (function () {
             '</button>' +
             '</div></div>';
         document.body.appendChild(elModal);
+        if (dictDetails && typeof dictDetails.fnOnMount === "function") {
+            dictDetails.fnOnMount(elModal);
+        }
         _fnResolvePendingSentence(elModal, dictDetails);
         document.getElementById("btnConfirmCancel").addEventListener(
             "click", function () {

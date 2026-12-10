@@ -47,6 +47,7 @@ directory.
 | `doctor` | Diagnose this machine, the container, and the project; changes nothing |
 | `repair dns` | Clear a container's stale name-resolution state |
 | `build` | Build the image from `vaibify.yml` |
+| `update-tools` | Refresh vaibify's own tools in the image without rebuilding its environment |
 | `start` | Start the container |
 | `stop` | Stop the container; the workspace volume remains |
 | `status` | Show container, image, and volume state, and optionally the PROOF level |
@@ -146,7 +147,14 @@ it was created with fails; see [Security Model](security.md)). The
 project scope also reports `network-mode-stated` (whether `vaibify.yml`
 names a mode at all) and `reach-approval` (whether this computer holds
 your approval of the settings that widen what the container reaches,
-and which of them changed since). `--quiet` hides the `ok`
+and which of them changed since). `--build` also runs the build's own
+refusals (the `vaibify.yml` fields, base image, package names and
+repository branches, Docker's free disk, and whether every Dockerfile in
+the chain can be built here, buildx included) and says whether a
+dashboard Rebuild can build beside the running container or will stop it
+first; a failed configuration check exits 1. `--start` reports whether
+this machine still holds the image the project's Level 3 envelope pins,
+naming the archive to obtain it from when it does not. `--quiet` hides the `ok`
 lines, `--json` emits the results as JSON, and `--explain CHECK`
 prints how one check decides and nothing else.
 
@@ -161,7 +169,12 @@ to run a diagnosis** runs the same checks without a project.
 By default doctor resolves names but opens no connections. `--online`
 permits connections to the host your project already depends on (its
 first repository's host or the enabled agent's provider), over the port
-and proxy your project would use, without authenticating.
+and proxy your project would use, without authenticating. With a build
+scope it also asks the servers a build downloads from whether they are
+answering: Ubuntu's snapshot archive, PyPI, the base image's registry,
+and each repository's host, each by an anonymous `HEAD` that names
+nothing of your project. A server answering `503` reads "answering with
+errors (503); builds will fail until it recovers."
 
 | Exit | Meaning |
 |------|---------|
@@ -231,7 +244,24 @@ then builds the base image and one layer per enabled feature.
 image different from the one the recorded results came from, it says
 so, and whether vaibify's own build recipe changed too (if not, the
 difference came from outside vaibify). On macOS, a long build can be
-kept from sleeping with `caffeinate -s vaibify build`.
+kept from sleeping with `caffeinate -s vaibify build`. A failure prints
+what happened in one sentence, what is safe, the next step with its
+command, then the details: the same description the dashboard's failure
+card shows.
+
+### vaibify update-tools
+
+```bash
+vaibify update-tools [-p NAME]
+```
+
+Refreshes vaibify's own files in the image (the startup script,
+`vaibify-do`, the skills, docs and helpers) by restacking the tools tier,
+and the coding agents the image already holds, on the environment the
+project runs. The environment is not rebuilt and no `vaibify.yml` change
+is applied, so a Level 3 envelope's pin keeps describing it. Run
+`vaibify stop && vaibify start` afterwards to use the new tools; the
+dashboard's **Update vaibify tools** switches for you.
 
 ### vaibify start
 

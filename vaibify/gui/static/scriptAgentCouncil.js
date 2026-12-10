@@ -63,6 +63,7 @@ var VaibifyAgentCouncil = (function () {
     var _dictState = {
         sContainerId: "",
         dictCapabilities: null,
+        bWeighingScope: false,
         listSummaries: [],
         sActiveCampaignId: "",
         dictCampaign: null,
@@ -135,6 +136,7 @@ var VaibifyAgentCouncil = (function () {
         _fnStopPolling();
         _dictState.sContainerId = "";
         _dictState.dictCapabilities = null;
+        _dictState.bWeighingScope = false;
         _dictState.listSummaries = [];
         _dictState.sActiveCampaignId = "";
         _dictState.dictCampaign = null;
@@ -158,7 +160,11 @@ var VaibifyAgentCouncil = (function () {
         _fnRenderToolbarButton();
     }
 
-    async function fnRefreshCapabilities() {
+    async function fnRefreshCapabilities(bWeighTrackedScope) {
+        /* Opening a project asks WITHOUT weighing the files git tracks:
+           that read lists every untracked file in the container, and on
+           a large project it stalled the hub on every open. A click
+           asks with it, because the click is the researcher asking. */
         var elButton = document.getElementById("btnAgentCouncil");
         if (!elButton || !_dictState.sContainerId) {
             _fnRenderToolbarButton();
@@ -166,7 +172,8 @@ var VaibifyAgentCouncil = (function () {
         }
         try {
             _dictState.dictCapabilities = await VaibifyApi.fdictGet(
-                _fsRoute("/capabilities"));
+                _fsRoute("/capabilities") +
+                (bWeighTrackedScope ? "?bWeighTrackedScope=true" : ""));
         } catch (error) {
             _dictState.dictCapabilities = {
                 bAvailable: false, sUnavailableIn: "",
@@ -213,6 +220,9 @@ var VaibifyAgentCouncil = (function () {
         if (!dictCapabilities) {
             return _fdictDisabled("Checking council availability…");
         }
+        if (_dictState.bWeighingScope) {
+            return _fdictDisabled("Weighing the files git tracks…");
+        }
         /* Unavailable is CLICKABLE, not disabled. A disabled button
            swallows its own click, so fnHandleToolbarClick below -- which
            exists precisely to explain the refusal -- could never run, and
@@ -227,12 +237,9 @@ var VaibifyAgentCouncil = (function () {
             return {
                 bDisabled: false, bAttention: false, bRunning: false,
                 bBlocked: false,
-                sTitle: dictCapabilities.sCouncilReadiness ===
-                    "needsCredentialTest"
-                    ? "Convene an Agent Council — first, a one-time " +
-                      "credential test for this project's image."
-                    : "Convene an Agent Council — first, choose what to " +
-                      "copy: this project is too large to copy in full.",
+                sTitle: DICT_READINESS_STEP_TITLES[
+                    dictCapabilities.sCouncilReadiness]
+                    || DICT_READINESS_STEP_TITLES.needsSnapshotChoice,
             };
         }
         if (!dictCapabilities.bAvailable) {
@@ -330,7 +337,19 @@ var VaibifyAgentCouncil = (function () {
 
     var SET_READINESS_STEPS = {
         needsCredentialTest: true, needsSnapshotChoice: true,
-        needsBoth: true,
+        needsBoth: true, needsScopeWeighing: true,
+    };
+
+    var DICT_READINESS_STEP_TITLES = {
+        needsCredentialTest: "Convene an Agent Council — first, a " +
+            "one-time credential test for this project's image.",
+        needsSnapshotChoice: "Convene an Agent Council — first, choose " +
+            "what to copy: this project is too large to copy in full.",
+        /* Not yet weighed, so it promises no choice: the files git
+           tracks may not fit either. */
+        needsScopeWeighing: "Convene an Agent Council — this project is " +
+            "too large to copy in full. Click to check whether copying " +
+            "only the files git tracks would fit.",
     };
 
     function _fbReadinessOffersAStep(dictCapabilities) {
@@ -345,10 +364,14 @@ var VaibifyAgentCouncil = (function () {
            so the next click follows the server's new verdict: after
            the size modal in "needsBoth", that verdict is the consent. */
         var fnAfterStep = async function () {
-            await fnRefreshCapabilities();
+            await fnRefreshCapabilities(true);
             fnHandleToolbarClick();
         };
         var sReadiness = _dictState.dictCapabilities.sCouncilReadiness;
+        if (sReadiness === "needsScopeWeighing") {
+            _fnWeighTrackedScopeThenFollow();
+            return;
+        }
         if (sReadiness === "needsSnapshotChoice" ||
                 sReadiness === "needsBoth") {
             VaibifyCouncilSnapshotScope.fnOpenSizeModal(
@@ -358,6 +381,31 @@ var VaibifyAgentCouncil = (function () {
         }
         VaibifyCouncilConsent.fnOpenConsent(
             _dictState.sContainerId, fnAfterStep);
+    }
+
+    async function _fnWeighTrackedScopeThenFollow() {
+        /* The click pays for the weighing that opening the project no
+           longer does, and says so while it runs: on a large project it
+           takes long enough to look like a dead button otherwise. The
+           answer then decides what this same click opens. */
+        _dictState.bWeighingScope = true;
+        _fnRenderToolbarButton();
+        VaibifyApp.fnShowToast("Weighing the files git tracks…", "info");
+        try {
+            await fnRefreshCapabilities(true);
+        } finally {
+            _dictState.bWeighingScope = false;
+            _fnRenderToolbarButton();
+        }
+        if ((_dictState.dictCapabilities || {}).sCouncilReadiness ===
+                "needsScopeWeighing") {
+            /* The server weighs whenever it is asked to, so this would
+               be a defect; saying so beats a click that loops. */
+            VaibifyDiagnosis.fnReportFailure(
+                "The files git tracks could not be weighed.");
+            return;
+        }
+        fnHandleToolbarClick();
     }
 
     function _fiSupportedParticipantCount(dictCapabilities) {
@@ -376,9 +424,9 @@ var VaibifyAgentCouncil = (function () {
            else re-reads it: a researcher who logs in AFTER opening the
            project would otherwise be told, on every click, that there
            is no login, until a reload. The click is the moment they are
-           asking, so it asks the server again. If the answer changed,
-           follow it; if not, explain the fresh one. */
-        await fnRefreshCapabilities();
+           asking, so it asks the server again, weighing included. If
+           the answer changed, follow it; if not, explain the fresh one. */
+        await fnRefreshCapabilities(true);
         var dictFresh = _dictState.dictCapabilities;
         if (dictFresh && (dictFresh.bAvailable ||
                 _fbReadinessOffersAStep(dictFresh))) {

@@ -374,7 +374,8 @@ var VaibifyContainerManager = (function () {
             '<div class="container-tile-menu" style="display:none;">' +
             _fsRenderContainerOnlyMenuItems(
                 bHost, _fbImageObtained(dictContainer),
-                dictContainer.bPinnedImageObtainable === true) +
+                dictContainer.bPinnedImageObtainable === true,
+                dictContainer.sRebuiltImageIso || "") +
             _fsRenderHostConvertMenuItem(bHost) +
             _fsRenderReleaseMenuItem(dictContainer) +
             _fsRenderRenameMenuItem(dictContainer) +
@@ -628,7 +629,8 @@ var VaibifyContainerManager = (function () {
     }
 
     function _fsRenderContainerOnlyMenuItems(bHost, bObtained,
-                                             bPinnedObtainable) {
+                                             bPinnedObtainable,
+                                             sRebuiltImageIso) {
         /* Start, stop, restart and the two rebuilds all drive Docker
            machinery a host project has none of. The server refuses
            them with a 409 naming host mode; this only keeps the
@@ -646,16 +648,24 @@ var VaibifyContainerManager = (function () {
               'data-action="switch-to-pinned-image">' +
               "Switch to the author’s pinned image</div>"
             : "";
+        /* Update vaibify tools restacks vaibify's own files on the
+           environment the container runs, obtained or built, so it is
+           offered to both; it never rebuilds the environment. */
+        var sUpdateTools = '<div class="container-menu-item" ' +
+            'data-action="update-tools">Update vaibify tools</div>';
         var sRebuildItems = bObtained
             ? '<div class="container-menu-item" data-action="reobtain">' +
               "Re-obtain the pinned image</div>" +
               '<div class="container-menu-item" ' +
               'data-action="switch-to-building">' +
-              "Switch to building from the Dockerfile</div>"
+              "Switch to building from the Dockerfile</div>" + sUpdateTools +
+              _fsRenderSwitchToRebuiltItem(sRebuiltImageIso)
             : '<div class="container-menu-item" data-action="rebuild">' +
               "Rebuild</div>" +
               '<div class="container-menu-item" data-action="force-rebuild">' +
-              "Force Rebuild</div>" + sSwitchToPinned;
+              "Force Rebuild</div>" + sUpdateTools +
+              _fsRenderSwitchToRebuiltItem(sRebuiltImageIso) +
+              sSwitchToPinned;
         return (
             '<div class="container-menu-item" data-action="start">' +
             "Start</div>" +
@@ -668,6 +678,25 @@ var VaibifyContainerManager = (function () {
             sRebuildItems +
             '<div class="container-menu-separator"></div>'
         );
+    }
+
+    function _fsRenderSwitchToRebuiltItem(sRebuiltImageIso) {
+        /* A rebuild's staged image that nobody switched to -- the hub
+           restarted, or a switch waited on a run and was never taken.
+           The server reports it on the listing; the next Rebuild
+           overwrites it. */
+        if (!sRebuiltImageIso) return "";
+        return '<div class="container-menu-item" ' +
+            'data-action="switch-to-rebuilt-image">' +
+            "Switch to the rebuilt image (built " +
+            VaibifyUtilities.fnEscapeHtml(
+                _fsLocalTime(sRebuiltImageIso)) + ")</div>";
+    }
+
+    function _fsLocalTime(sIso) {
+        var dateParsed = new Date(sIso);
+        if (isNaN(dateParsed.getTime())) return sIso || "";
+        return dateParsed.toLocaleString();
     }
 
     function _fsRenderHostConvertMenuItem(bHost) {
@@ -1142,7 +1171,7 @@ var VaibifyContainerManager = (function () {
         _fnShowInitializingOverlay();
         var dictReadiness = await _fdictWaitForContainerReady(sTargetId);
         _fnHideInitializingOverlay();
-        _fnSurfaceReadinessOutcome(dictReadiness, sTargetId);
+        _fnSurfaceReadinessOutcome(dictReadiness, sTargetId, sName);
         if (!dictReadiness || !dictReadiness.bReady) {
             var sStatus = dictReadiness ? dictReadiness.sStatus : "";
             if (sStatus !== "failed" && sStatus !== "stalled") {
@@ -1460,6 +1489,9 @@ var VaibifyContainerManager = (function () {
             await fnSwitchToPinnedImage(sName);
         else if (sAction === "force-rebuild")
             await fnForceRebuildContainer(sName);
+        else if (sAction === "switch-to-rebuilt-image")
+            _fnConfirmSwitchToLeftover(sName);
+        else if (sAction === "update-tools") _fnConfirmUpdateTools(sName);
         else if (sAction === "convert") _fnStartConversion(sName);
         else if (sAction === "remove") await fnRemoveContainer(sName);
         else if (sAction === "rename") fnRenameEnvironment(sName);
@@ -1850,6 +1882,27 @@ var VaibifyContainerManager = (function () {
         elTail.style.display = "none";
     }
 
+    function _fnShowBuildProgressPanel(sName, sMessage) {
+        /* A panel docked beside the dashboard, never a window over it:
+           a build can take an hour, and the researcher keeps working
+           (gap 9). The live tail and the toasts carry the news. */
+        var elPanel = document.getElementById("modalBuildProgress");
+        var elMessage = document.getElementById("buildProgressMessage");
+        if (elMessage && sMessage) elMessage.textContent = sMessage;
+        _fnResetBuildProgressTail();
+        elPanel.style.display = "flex";
+        _fnStartBuildProgressPoll(sName);
+    }
+
+    function _fnHideBuildProgressPanel() {
+        _fnStopBuildProgressPoll();
+        document.getElementById("modalBuildProgress").style.display = "none";
+        var elMessage = document.getElementById("buildProgressMessage");
+        if (elMessage && _sProgressMessageBuilding !== null) {
+            elMessage.textContent = _sProgressMessageBuilding;
+        }
+    }
+
     /* Two ways to stop owning a long-running server job, one
        behaviour. A 409 means another tab started it; a network error
        means THIS tab's request was abandoned in flight. The POST is
@@ -1881,11 +1934,10 @@ var VaibifyContainerManager = (function () {
            because it was "not reporting as running yet" -- true, and
            useless, when the real answer was three lines up in the
            build log (live report, 2026-08-21). */
-        var elOverlay = document.getElementById("modalBuildProgress");
         var bBuiltAndRunning = false;
-        _fnResetBuildProgressTail();
-        elOverlay.style.display = "flex";
-        _fnStartBuildProgressPoll(sName);
+        var fnRetry = function () { fnBuildContainer(sName, bNoCache); };
+        _fnRememberProgressMessage();
+        _fnShowBuildProgressPanel(sName, "");
         try {
             var sUrl = "/api/containers/" +
                 encodeURIComponent(sName) + "/build";
@@ -1912,19 +1964,25 @@ var VaibifyContainerManager = (function () {
                     VaibifyDiagnosis.fsExplainError(error), "error");
             } else if (error.iStatus === 409) {
                 bBuiltAndRunning = await _fnWatchRunningBuild(
-                    sName, _S_BUILD_ALREADY_RUNNING);
+                    sName, _S_BUILD_ALREADY_RUNNING, false, fnRetry);
             } else if (error.sKind === "network") {
                 bBuiltAndRunning = await _fnWatchRunningBuild(
-                    sName, _S_BUILD_LOST_THE_REQUEST);
+                    sName, _S_BUILD_LOST_THE_REQUEST, false, fnRetry);
             } else {
-                _fnReportBuildFailure(error);
+                _fnReportBuildFailure(error, fnRetry);
             }
         } finally {
-            _fnStopBuildProgressPoll();
-            elOverlay.style.display = "none";
+            _fnHideBuildProgressPanel();
             fnLoadContainers();
         }
         return bBuiltAndRunning;
+    }
+
+    function _fnRememberProgressMessage() {
+        var elMessage = document.getElementById("buildProgressMessage");
+        if (elMessage && _sProgressMessageBuilding === null) {
+            _sProgressMessageBuilding = elMessage.textContent;
+        }
     }
 
     function _fbRefusalIsNotABuild(error) {
@@ -2186,14 +2244,9 @@ var VaibifyContainerManager = (function () {
         }
     }
 
-    async function _fnWatchRunningBuild(sName, sReason, bObtaining) {
-        // The job is running and this tab is no longer the request
-        // that owns it. Either way it outlives that request, so watch
-        // it to completion instead of reporting a failure that did
-        // not happen. The caller names which way it arrived, and
-        // whether it is an acquisition, so the failure says "obtaining"
-        // rather than "build" for a job that built nothing.
-        VaibifyApp.fnShowToast(sReason, "info");
+    async function _fdictAwaitBuildEnd(sName) {
+        /* Poll the record until the job ends; null when contact is
+           lost, which is said rather than read as a failure. */
         var dictProgress;
         while (true) {
             try {
@@ -2202,14 +2255,26 @@ var VaibifyContainerManager = (function () {
                 VaibifyApp.fnShowToast(
                     "Lost contact with the running build; refresh " +
                     "to check its status.", "error");
-                return false;
+                return null;
             }
             _fnRenderBuildProgress(dictProgress);
-            if (!dictProgress.bLive) break;
+            if (!dictProgress.bLive) return dictProgress;
             await new Promise(function (fnResolve) {
                 setTimeout(fnResolve, 1500);
             });
         }
+    }
+
+    async function _fnWatchRunningBuild(sName, sReason, bObtaining, fnRetry) {
+        // The job is running and this tab is no longer the request
+        // that owns it. Either way it outlives that request, so watch
+        // it to completion instead of reporting a failure that did
+        // not happen. The caller names which way it arrived, and
+        // whether it is an acquisition, so the failure says "obtaining"
+        // rather than "build" for a job that built nothing.
+        VaibifyApp.fnShowToast(sReason, "info");
+        var dictProgress = await _fdictAwaitBuildEnd(sName);
+        if (!dictProgress) return false;
         if (dictProgress.sOutcome === "succeeded") {
             VaibifyApp.fnShowToast(
                 bObtaining ? "Obtained the author’s pinned image"
@@ -2217,7 +2282,14 @@ var VaibifyContainerManager = (function () {
             await fbStartContainer(sName);
             return true;
         }
-        /* The record carries the sentence the build route answers
+        _fnShowBuildFailureFromProgress(sName, dictProgress, bObtaining, fnRetry);
+        return false;
+    }
+
+    function _fnShowBuildFailureFromProgress(
+        sName, dictProgress, bObtaining, fnRetry
+    ) {
+        /* The record carries the outcome the build route answers
            with, so a tab that re-attached says what the one that
            started the build would have said. */
         _fnShowBuildFailureModal(
@@ -2228,51 +2300,141 @@ var VaibifyContainerManager = (function () {
             (dictProgress.saTailLines || []).join("\n")
             || "The hub kept no output of it.",
             bObtaining ? "Obtaining failed" : null,
-            dictProgress.bOfferDiagnosis);
-        return false;
+            dictProgress.bOfferDiagnosis, dictProgress.dictOutcome, fnRetry);
     }
 
-    function _fnReportBuildFailure(error) {
+    function _fnReportBuildFailure(error, fnRetry) {
         var dictDetail = error.dictDetail || {};
         var sTail = dictDetail.sStderrTail || "";
-        if (!sTail) {
+        if (!sTail && !dictDetail.dictOutcome) {
             VaibifyDiagnosis.fnReportFailureFromError(error);
             return;
         }
         _fnShowBuildFailureModal(
-            error.message, sTail, null, dictDetail.bOfferDiagnosis);
+            error.message, sTail, null, dictDetail.bOfferDiagnosis,
+            dictDetail.dictOutcome, fnRetry);
     }
 
     function _fnShowBuildFailureModal(
-        sMessage, sTail, sHeading, bOfferDiagnosis
+        sMessage, sTail, sHeading, bOfferDiagnosis, dictOutcome, fnRetry
     ) {
-        /* The server decides whether this host's checks can find the
-           cause (bOfferDiagnosis); only its explicit false hides the
-           button, so a payload that predates the flag still offers
-           it. A cause on another machine is the server's sentence,
-           and that sentence names what to do. */
+        /* The card renders the server's outcome: one plain headline,
+           what is safe (measured after the failure, or nothing), when
+           it was tried, one next action, and "More details" holding the
+           full sentence and the build log. A failure that carries no
+           outcome (an acquisition) shows its own sentence as the next
+           step. The page decides none of it. */
         var elModal = document.getElementById("modalBuildFailure");
-        var elMessage = document.getElementById("buildFailureMessage");
-        var elTail = document.getElementById("buildFailureTail");
-        var elClose = document.getElementById("buttonBuildFailureClose");
-        var elHeading = elModal.querySelector("h2");
-        if (elHeading) elHeading.textContent = sHeading || "Build Failed";
-        elMessage.textContent =
-            VaibifyUtilities.fsSanitizeErrorForUser(sMessage);
-        elTail.textContent = sTail;
-        elClose.onclick = function () {
-            elModal.style.display = "none";
-        };
-        var elDiagnose = document.getElementById("buttonBuildFailureDiagnose");
-        if (elDiagnose) {
-            elDiagnose.style.display =
-                bOfferDiagnosis === false ? "none" : "";
-            elDiagnose.onclick = function () {
-                elModal.style.display = "none";
-                VaibifyDiagnosis.fnShowDoctorReport();
+        var dictCard = _fdictBuildFailureCard(
+            sMessage, sHeading, bOfferDiagnosis, dictOutcome);
+        _fnSetBuildFailureText("buildFailureHeadline", dictCard.sHeadline);
+        _fnSetBuildFailureText("buildFailureSafety", dictCard.sSafety);
+        _fnSetBuildFailureText("buildFailureTime", dictCard.sTriedAt);
+        _fnSetBuildFailureText(
+            "buildFailureNextAction", dictCard.sNextAction);
+        document.getElementById("buildFailureMessage").textContent =
+            VaibifyUtilities.fsSanitizeErrorForUser(dictCard.sDetails);
+        document.getElementById("buildFailureTail").textContent = sTail;
+        document.getElementById("buildFailureDetails").open = false;
+        _fnWireBuildFailureButtons(elModal, dictCard.sKind, fnRetry);
+        _fnWireCheckSourcesButton(dictCard.sKind, dictOutcome || {});
+        elModal.style.display = "flex";
+    }
+
+    function _fdictBuildFailureCard(
+        sMessage, sHeading, bOfferDiagnosis, dictOutcome
+    ) {
+        if (!dictOutcome) {
+            return {
+                sHeadline: sHeading || "The build stopped.", sSafety: "",
+                sTriedAt: "", sDetails: sMessage,
+                sNextAction: VaibifyUtilities.fsSanitizeErrorForUser(sMessage),
+                sKind: bOfferDiagnosis === false ? "" : "diagnose",
             };
         }
-        elModal.style.display = "flex";
+        var bActionIsAButton = dictOutcome.sKind === "diagnose" ||
+            dictOutcome.sKind === "try-again-later";
+        return {
+            sHeadline: dictOutcome.sHeadline, sSafety: dictOutcome.sSafety,
+            sTriedAt: dictOutcome.sAttemptedIso
+                ? "Tried at " + _fsLocalTime(dictOutcome.sAttemptedIso) : "",
+            sNextAction: bActionIsAButton ? "" : dictOutcome.sNextAction +
+                (dictOutcome.sCommand ? " Command: " + dictOutcome.sCommand
+                    : ""),
+            sDetails: dictOutcome.sDetails || sMessage,
+            sKind: dictOutcome.sKind,
+        };
+    }
+
+    function _fnSetBuildFailureText(sId, sText) {
+        var elText = document.getElementById(sId);
+        if (!elText) return;
+        elText.textContent = sText || "";
+        elText.style.display = sText ? "" : "none";
+    }
+
+    function _fnWireCheckSourcesButton(sKind, dictOutcome) {
+        /* A server that failed on another machine is only worth asking
+           again on the researcher's click: never on a timer, never
+           with a credential (approval A2). The card shows the server's
+           own summary of the host the build failed on. */
+        var elButton = document.getElementById(
+            "buttonBuildFailureCheckSources");
+        _fnSetBuildFailureText("buildFailureSourcesCheck", "");
+        var bOffered = sKind === "try-again-later" &&
+            Boolean(dictOutcome.sProjectName);
+        elButton.style.display = bOffered ? "" : "none";
+        elButton.onclick = async function () {
+            elButton.disabled = true;
+            _fnSetBuildFailureText(
+                "buildFailureSourcesCheck", "Checking\u2026");
+            try {
+                var dictSources = await VaibifyApi.fdictGet(_fsContainerUrl(
+                    dictOutcome.sProjectName, "/build-sources"));
+                _fnSetBuildFailureText("buildFailureSourcesCheck",
+                    _fsDescribeCheckedSources(
+                        dictSources.listSources || [], dictOutcome.sHost));
+            } catch (error) {
+                _fnSetBuildFailureText("buildFailureSourcesCheck",
+                    "The check could not be made: " +
+                    VaibifyUtilities.fsSanitizeErrorForUser(error.message));
+            } finally {
+                elButton.disabled = false;
+            }
+        };
+    }
+
+    function _fsDescribeCheckedSources(listSources, sHost) {
+        var listShown = listSources.filter(function (dictSource) {
+            return dictSource.sHost === sHost;
+        });
+        if (!listShown.length) listShown = listSources;
+        return listShown.map(function (dictSource) {
+            return "Checked " + dictSource.sHost + " at " +
+                _fsLocalTime(dictSource.sCheckedIso) + ": " +
+                dictSource.sSummary + ".";
+        }).join(" ");
+    }
+
+    function _fnWireBuildFailureButtons(elModal, sKind, fnRetry) {
+        /* One action for the kind of failure, and Close. A cause on
+           another machine offers Try again, never a diagnosis of this
+           one; a cause nobody recognises offers the diagnosis. */
+        function fnHide() { elModal.style.display = "none"; }
+        document.getElementById("buttonBuildFailureClose").onclick = fnHide;
+        var elDiagnose = document.getElementById("buttonBuildFailureDiagnose");
+        elDiagnose.style.display = sKind === "diagnose" ? "" : "none";
+        elDiagnose.onclick = function () {
+            fnHide();
+            VaibifyDiagnosis.fnShowDoctorReport();
+        };
+        var elRetry = document.getElementById("buttonBuildFailureRetry");
+        elRetry.style.display =
+            fnRetry && sKind && sKind !== "diagnose" ? "" : "none";
+        elRetry.onclick = function () {
+            fnHide();
+            if (fnRetry) fnRetry();
+        };
     }
 
     function fnSetTilePending(sName) {
@@ -2746,31 +2908,28 @@ var VaibifyContainerManager = (function () {
         "names, repository branches and the base image are looked up " +
         "online, which can take several seconds.";
 
-    async function _fbBuildPreflightPasses(sName) {
-        /* A Rebuild stops the container (a docker rm) before it builds,
-           and a build refused AFTER that stop left the researcher with
-           no container and no build. The route answers its refusals
-           without building when asked, so they are asked first; only a
-           refusal that names itself blocks -- anything else is left for
-           the build itself to report as it always did. The checks look
-           package names and repository branches up online, which took
-           10-15 s on a real project with nothing on screen to say a
-           click had registered; so the wait is announced first. */
+    async function _fdictRebuildPreflight(sName) {
+        /* Every refusal is asked before anything happens, so a refusal
+           costs nothing; the answer also says whether the build fits
+           beside the running container. The checks look package names
+           and repository branches up online, which took 10-15 s on a
+           real project, so the wait is announced first. Only a refusal
+           that names itself blocks; an answer that could not be had is
+           an empty one, and the Rebuild then stops the container first
+           rather than guess that memory suffices. */
         fnSetTilePending(sName);
         VaibifyApp.fnShowToast(_S_BUILD_PREFLIGHT_ANNOUNCEMENT, "info");
         try {
-            await VaibifyApi.fdictPostRaw(
-                "/api/containers/" + encodeURIComponent(sName) +
-                "/build?bPreflightOnly=true");
-            return true;
+            return (await VaibifyApi.fdictPostRaw(_fsContainerUrl(
+                sName, "/build?bPreflightOnly=true"))) || {};
         } catch (error) {
             if (_fbRefusalIsNotABuild(error) || _fbRefusalNamesTheSwitch(error)) {
                 VaibifyApp.fnShowToast(
                     VaibifyDiagnosis.fsExplainError(error), "error");
                 fnLoadContainers();
-                return false;
+                return null;
             }
-            return true;
+            return {};
         }
     }
 
@@ -2836,56 +2995,352 @@ var VaibifyContainerManager = (function () {
         );
     }
 
+    /* ---------------------------------------------------------------
+       Rebuild: build beside the running container, switch on success.
+       The build writes staged tags, so a failure changes nothing the
+       container runs; the switch, refused while a run is live, makes
+       the new image the live one. When the build cannot fit beside
+       the container, the first confirmation says so and the container
+       is stopped first, as it always used to be.
+       --------------------------------------------------------------- */
+
+    var _S_REBUILD_BESIDE_MESSAGE =
+        "vaibify builds a new image beside your running container and " +
+        "switches to it when the build succeeds. Open terminal sessions " +
+        "close at the switch.";
+    var _S_REBUILD_STOP_FIRST_UNDETERMINED =
+        "vaibify could not tell how much memory Docker or your running " +
+        "container has, so it will stop the container before building. " +
+        "If the build fails, you'll need to start the container again.";
+    var _S_REBUILD_LEAD =
+        "Rebuilding changes the environment your results are computed in.";
+    var _S_CONSEQUENCES_PENDING =
+        "Checking what each project in this container stands to " +
+        "lose…";
+    var _S_BUILDING_BESIDE =
+        "Building the new image beside your running container. You can " +
+        "keep working; vaibify will switch when the build finishes.";
+    var _S_BUILDING_AFTER_STOP =
+        "Building the new image. The container starts on it when the " +
+        "build finishes.";
+    var _S_SWITCHING =
+        "The new image is built. Switching your container to it now; " +
+        "open terminals will close.";
+    var _S_SWITCHED = "Your container now runs the new image.";
+    var _S_SWITCH_WAITS_FOR_RUN =
+        "The new image is built. vaibify will switch when your run " +
+        "finishes.";
+    var _I_SWITCH_RETRY_MILLISECONDS = 15000;
+    var _dictPendingSwitchTimers = {};
+
     async function fnRebuildContainer(sName) {
-        VaibifyApp.fnShowConfirmModal(
-            "Rebuild Container",
-            "Stop the container, rebuild the image with your " +
-            "current vaibify.yml settings, then start a fresh " +
-            "container. Open terminal sessions will close.",
-            async function () {
-                if (!(await _fbBuildPreflightPasses(sName))) return;
-                VaibifyTerminal.fnCloseAll();
-                if (!(await _fbStoppedBefore(sName, "Rebuild"))) return;
-                await fnBuildContainer(sName, false);
-            },
-            _fdictAskWhatRecreateDiscards(sName, {
-                sDetails:
-                    "Use Rebuild after editing vaibify.yml to change " +
-                    "Python packages, system packages, repositories, " +
-                    "or other project settings. Docker reuses cached " +
-                    "layers where possible, so only the parts that " +
-                    "changed are rebuilt \u2014 usually seconds.",
-                sCommand: "vaibify stop && vaibify build && vaibify start",
-            })
-        );
+        await _fnRebuild(sName, false);
     }
 
     async function fnForceRebuildContainer(sName) {
+        await _fnRebuild(sName, true);
+    }
+
+    async function _fnRebuild(sName, bNoCache) {
+        /* Preflight, then two confirmations -- the second ALWAYS
+           (ruling D2: a rebuild can waste work on the way to Level 3
+           at any level) -- then the build and the switch. Try again on
+           a failure card comes back here, so both confirmations are
+           asked again: the projects may have moved on. */
+        _fnCancelPendingSwitch(sName);
+        var dictPreflight = await _fdictRebuildPreflight(sName);
+        if (!dictPreflight) return;
+        var dictBeside = dictPreflight.dictBuildBeside || {};
+        var dictPicker = VaibifyConfigPatch.fdictCreateRebuildPackagePicker(
+            sName);
+        _fnConfirmRebuildFirst(
+            sName, bNoCache, dictBeside, dictPicker, async function () {
+                if (!(await _fbApplyPickedPackages(sName, dictPicker))) return;
+                _fnConfirmRebuildSecond(sName, function () {
+                    _fnRunRebuild(sName, bNoCache, dictBeside.bBeside === true);
+                });
+            });
+    }
+
+    async function _fbApplyPickedPackages(sName, dictPicker) {
+        /* Packages ticked in the first confirmation are written into
+           vaibify.yml before anything is built. The preflight read the
+           file before that write, so it is asked again whenever the
+           picker changed it: a misspelled name is still refused before
+           the build, never an hour into it. */
+        if (!(await dictPicker.fbApplySelectedBeforeRebuild())) return false;
+        if (!dictPicker.flistGetSelected().length) return true;
+        return Boolean(await _fdictRebuildPreflight(sName));
+    }
+
+    function _fnConfirmRebuildFirst(
+        sName, bNoCache, dictBeside, dictPicker, fnNext
+    ) {
+        var bBeside = dictBeside.bBeside === true;
+        var dictDetails = _fdictAskWhatRecreateDiscards(sName, {
+            sDetails: _fsRebuildHelp(bNoCache, dictBeside, bBeside),
+            sCommand: bNoCache
+                ? "vaibify stop && vaibify build --no-cache && vaibify start"
+                : "vaibify stop && vaibify build && vaibify start",
+        });
+        dictDetails.sConfirmLabel = bBeside ? "Continue" : "Stop and rebuild";
+        dictDetails.fnOnCancel = fnLoadContainers;
+        dictDetails.fnOnMount = dictPicker.fnAttachToModal;
         VaibifyApp.fnShowConfirmModal(
-            "Force Rebuild (Slow)",
-            "Rebuild every layer of the image from scratch, " +
-            "ignoring the build cache. This can take several " +
-            "minutes.",
-            async function () {
-                if (!(await _fbBuildPreflightPasses(sName))) return;
-                VaibifyTerminal.fnCloseAll();
-                if (!(await _fbStoppedBefore(sName, "Force Rebuild"))) return;
-                await fnBuildContainer(sName, true);
-            },
-            _fdictAskWhatRecreateDiscards(sName, {
-                sDetails:
-                    "Use Force Rebuild only when the image seems " +
-                    "corrupted, or when a layer needs to re-fetch " +
-                    "from the network \u2014 for example, a " +
-                    "repository pinned to a moving branch like " +
-                    "main. For routine changes, use Rebuild " +
-                    "instead; it is much faster and produces the " +
-                    "same result.",
-                sCommand:
-                    "vaibify stop && vaibify build --no-cache && "
-                    + "vaibify start",
-            })
-        );
+            bNoCache ? "Force Rebuild (Slow)" : "Rebuild Container",
+            bBeside ? _S_REBUILD_BESIDE_MESSAGE
+                : (dictBeside.sMessage || _S_REBUILD_STOP_FIRST_UNDETERMINED),
+            fnNext, dictDetails);
+    }
+
+    function _fsRebuildHelp(bNoCache, dictBeside, bBeside) {
+        var sHelp = bNoCache
+            ? "Use Force Rebuild only when the image seems corrupted, or " +
+              "when a layer needs to re-fetch from the network — " +
+              "for example, a repository pinned to a moving branch like " +
+              "main. For routine changes, use Rebuild instead; it is " +
+              "much faster and produces the same result."
+            : "Use Rebuild after editing vaibify.yml to change Python " +
+              "packages, system packages, repositories, or other project " +
+              "settings. Docker reuses cached layers where possible, so " +
+              "only the parts that changed are rebuilt.";
+        if (bBeside || !dictBeside.sRemedy) return sHelp;
+        return sHelp + "\n\n" + dictBeside.sRemedy +
+            (dictBeside.sCommand ? " " + dictBeside.sCommand : "");
+    }
+
+    function _fnConfirmRebuildSecond(sName, fnNext) {
+        VaibifyApp.fnShowConfirmModal(
+            "Rebuild the environment?", _S_REBUILD_LEAD, fnNext, {
+                sPendingText: _S_CONSEQUENCES_PENDING,
+                sPendingFailureText:
+                    "The consequences could not be determined.",
+                fpromisePendingSentence: function () {
+                    return _fpromiseRebuildConsequences(sName);
+                },
+                sConfirmLabel: "Rebuild the environment",
+                fnOnCancel: fnLoadContainers,
+            });
+    }
+
+    function _fpromiseRebuildConsequences(sName) {
+        /* The server's sentences, never a level the page works out: a
+           confirmation that misstated what a project stands to lose
+           would be the dashboard overstating what it knows. */
+        return VaibifyApi.fdictGet(
+            _fsContainerUrl(sName, "/rebuild-consequences")
+        ).then(function (dictConsequences) {
+            return (dictConsequences.listSentences || []).join("\n\n");
+        }, function (error) {
+            return "The consequences could not be determined: " +
+                VaibifyUtilities.fsSanitizeErrorForUser(
+                    (error && error.message) || String(error));
+        });
+    }
+
+    async function _fnRunRebuild(sName, bNoCache, bBeside) {
+        if (!bBeside) {
+            VaibifyTerminal.fnCloseAll();
+            if (!(await _fbStoppedBefore(
+                sName, bNoCache ? "Force Rebuild" : "Rebuild"))) return;
+        }
+        var dictBuilt = await _fdictRunStagedBuild(
+            sName, bNoCache, bBeside, function () {
+                _fnRebuild(sName, bNoCache);
+            });
+        if (!dictBuilt) return;
+        await _fnSwitchToRebuiltImage(sName, dictBuilt.listDriftLines || []);
+    }
+
+    async function _fdictRunStagedBuild(sName, bNoCache, bBeside, fnRetry) {
+        /* Returns the build's answer when it succeeded, null otherwise;
+           a failure has already been reported on the failure card. */
+        VaibifyApp.fnShowToast(
+            bBeside ? _S_BUILDING_BESIDE : _S_BUILDING_AFTER_STOP, "info");
+        _fnShowBuildProgressPanel(
+            sName, bBeside ? _S_BUILDING_BESIDE : _S_BUILDING_AFTER_STOP);
+        try {
+            return await VaibifyApi.fdictPostRaw(_fsContainerUrl(
+                sName, "/build?bStaged=true" +
+                (bNoCache ? "&bNoCache=true" : "")));
+        } catch (error) {
+            return await _fdictRecoverFromBuildError(sName, error, fnRetry);
+        } finally {
+            _fnHideBuildProgressPanel();
+            fnLoadContainers();
+        }
+    }
+
+    async function _fdictRecoverFromBuildError(sName, error, fnRetry) {
+        if (_fbRefusalIsNotABuild(error) || _fbRefusalNamesTheSwitch(error)) {
+            VaibifyApp.fnShowToast(
+                VaibifyDiagnosis.fsExplainError(error), "error");
+            return null;
+        }
+        if (error.iStatus === 409) {
+            return await _fdictAwaitAttachedBuild(
+                sName, _S_BUILD_ALREADY_RUNNING, fnRetry);
+        }
+        if (error.sKind === "network") {
+            return await _fdictAwaitAttachedBuild(
+                sName, _S_BUILD_LOST_THE_REQUEST, fnRetry);
+        }
+        _fnReportBuildFailure(error, fnRetry);
+        return null;
+    }
+
+    async function _fdictAwaitAttachedBuild(sName, sReason, fnRetry) {
+        VaibifyApp.fnShowToast(sReason, "info");
+        var dictProgress = await _fdictAwaitBuildEnd(sName);
+        if (!dictProgress) return null;
+        if (dictProgress.sOutcome === "succeeded") return dictProgress;
+        _fnShowBuildFailureFromProgress(sName, dictProgress, false, fnRetry);
+        return null;
+    }
+
+    async function _fnSwitchToRebuiltImage(sName, listDriftLines) {
+        /* The switch never stops the container itself: the server
+           answers stop-first while it exists, and the ordinary stop
+           does that. A live run is never ended by a switch -- the
+           server refuses, naming the run, and this page waits for it. */
+        var dictAttempt = await _fdictAttemptSwitch(sName);
+        if (dictAttempt.sState === "run-in-progress") {
+            _fnWaitForRunThenSwitch(sName, dictAttempt.sMessage);
+            return;
+        }
+        _fnAnnounceSwitch(listDriftLines);
+        if (dictAttempt.sState === "needs-stop") {
+            VaibifyTerminal.fnCloseAll();
+            if (!(await _fbStoppedBefore(
+                sName, "The switch to the rebuilt image"))) return;
+            dictAttempt = await _fdictAttemptSwitch(sName);
+        }
+        if (dictAttempt.sState !== "switched") {
+            VaibifyDiagnosis.fnReportFailureFromError(dictAttempt.error);
+            fnLoadContainers();
+            return;
+        }
+        if (await fbStartContainer(sName)) {
+            VaibifyApp.fnShowToast(_S_SWITCHED, "success");
+        }
+    }
+
+    function _fnAnnounceSwitch(listDriftLines) {
+        /* The rebuild's drift warning -- a rebuild that moved the
+           environment the envelope pins -- rides in this message, and
+           keeps it on screen until it is closed. */
+        var listLines = (listDriftLines || []).filter(Boolean);
+        VaibifyApp.fnShowToast(
+            [_S_SWITCHING].concat(listLines).join("\n"), "info",
+            null, null, null, listLines.length > 0);
+    }
+
+    async function _fdictAttemptSwitch(sName) {
+        try {
+            await VaibifyApi.fdictPostRaw(
+                _fsContainerUrl(sName, "/switch-to-rebuilt-image"));
+            return {sState: "switched"};
+        } catch (error) {
+            var dictDetail = error.dictDetail || {};
+            if (dictDetail.sAction === "stop-first") {
+                return {sState: "needs-stop"};
+            }
+            if (dictDetail.sRefusal === "run-in-progress") {
+                return {sState: "run-in-progress",
+                        sMessage: dictDetail.sMessage || ""};
+            }
+            return {sState: "failed", error: error};
+        }
+    }
+
+    function _fnWaitForRunThenSwitch(sName, sRunSentence) {
+        /* The plan's promise, kept literally: vaibify switches when the
+           run finishes. One quiet retry per interval asks the switch
+           route, which answers as cheaply as it refuses; Switch now
+           asks at once. Nothing is stopped while the run is live,
+           because the server refuses first. */
+        _fnCancelPendingSwitch(sName);
+        VaibifyApp.fnShowToast(
+            _S_SWITCH_WAITS_FOR_RUN + (sRunSentence ? " " + sRunSentence : ""),
+            "info", function () {
+                _fnCancelPendingSwitch(sName);
+                _fnSwitchToRebuiltImage(sName, []);
+            }, "Switch now", null, true);
+        _fnWaitQuietlyThenSwitch(sName);
+    }
+
+    function _fnWaitQuietlyThenSwitch(sName) {
+        _dictPendingSwitchTimers[sName] = setTimeout(async function () {
+            delete _dictPendingSwitchTimers[sName];
+            var dictAttempt = await _fdictAttemptSwitch(sName);
+            if (dictAttempt.sState === "run-in-progress") {
+                _fnWaitQuietlyThenSwitch(sName);
+                return;
+            }
+            await _fnSwitchToRebuiltImage(sName, []);
+        }, _I_SWITCH_RETRY_MILLISECONDS);
+    }
+
+    function _fnCancelPendingSwitch(sName) {
+        if (_dictPendingSwitchTimers[sName] === undefined) return;
+        clearTimeout(_dictPendingSwitchTimers[sName]);
+        delete _dictPendingSwitchTimers[sName];
+    }
+
+    var _S_UPDATE_TOOLS_MESSAGE =
+        "Updates vaibify's tools in this container. Your environment and " +
+        "Level 3 are kept. Open terminals will close.";
+    var _S_UPDATING_TOOLS =
+        "Updating vaibify's tools beside your running container. The " +
+        "environment is not rebuilt; vaibify will switch when the update " +
+        "finishes.";
+
+    function _fnConfirmUpdateTools(sName) {
+        /* One confirmation and no level warnings (ruling D2): the
+           environment a Level 3 envelope pins is the one the container
+           already runs, and it is not rebuilt. */
+        _fnCancelPendingSwitch(sName);
+        VaibifyApp.fnShowConfirmModal(
+            "Update vaibify tools", _S_UPDATE_TOOLS_MESSAGE,
+            function () { _fnUpdateTools(sName); }, {
+                sConfirmLabel: "Update tools",
+                sCommand: "vaibify update-tools && vaibify stop && " +
+                    "vaibify start",
+            });
+    }
+
+    async function _fnUpdateTools(sName) {
+        VaibifyApp.fnShowToast(_S_UPDATING_TOOLS, "info");
+        _fnShowBuildProgressPanel(sName, _S_UPDATING_TOOLS);
+        var dictUpdated = null;
+        try {
+            dictUpdated = await VaibifyApi.fdictPostRaw(
+                _fsContainerUrl(sName, "/update-tools"));
+        } catch (error) {
+            dictUpdated = await _fdictRecoverFromBuildError(
+                sName, error, function () { _fnConfirmUpdateTools(sName); });
+        } finally {
+            _fnHideBuildProgressPanel();
+            fnLoadContainers();
+        }
+        if (dictUpdated) await _fnSwitchToRebuiltImage(sName, []);
+    }
+
+    function _fnConfirmSwitchToLeftover(sName) {
+        VaibifyApp.fnShowConfirmModal(
+            "Switch to the rebuilt image?",
+            "The container stops and starts again on the image an " +
+            "earlier Rebuild made. Open terminal sessions will close. " +
+            _S_REBUILD_LEAD,
+            function () { _fnSwitchToRebuiltImage(sName, []); }, {
+                sPendingText: _S_CONSEQUENCES_PENDING,
+                sPendingFailureText:
+                    "The consequences could not be determined.",
+                fpromisePendingSentence: function () {
+                    return _fpromiseRebuildConsequences(sName);
+                },
+                sConfirmLabel: "Switch",
+            });
     }
 
     async function fnRemoveContainer(sName) {
@@ -3176,10 +3631,18 @@ var VaibifyContainerManager = (function () {
         };
     }
 
-    function _fnSurfaceReadinessOutcome(dictReadiness, sContainerId) {
+    function _fnSurfaceReadinessOutcome(
+        dictReadiness, sContainerId, sContainerName
+    ) {
         _sReadinessBannersContainerId = sContainerId || "";
+        var sResolvedName = sContainerName
+            || (dictReadiness && dictReadiness.dictNetwork
+                && dictReadiness.dictNetwork.sName)
+            || "";
         _fnRenderBuildWarningsBanner(
-            (dictReadiness && dictReadiness.saWarnings) || []
+            (dictReadiness && dictReadiness.saWarnings) || [],
+            (dictReadiness && dictReadiness.listParsedWarnings) || [],
+            sResolvedName
         );
         _fnRenderConfigurationDriftBanner(
             (dictReadiness && dictReadiness.listConfigurationDrift) || []
@@ -3553,7 +4016,9 @@ var VaibifyContainerManager = (function () {
         elBanner.style.display = "block";
     }
 
-    function _fnRenderBuildWarningsBanner(listWarnings) {
+    function _fnRenderBuildWarningsBanner(
+        listWarnings, listParsedWarnings, sContainerName
+    ) {
         var elBanner = document.getElementById("buildWarningsBanner");
         if (!elBanner) return;
         if (!listWarnings || listWarnings.length === 0) {
@@ -3564,11 +4029,6 @@ var VaibifyContainerManager = (function () {
         var sLabel = listWarnings.length === 1
             ? "1 build warning"
             : listWarnings.length + " build warnings";
-        var sItems = listWarnings.map(function (sLine) {
-            return "<li>"
-                + VaibifyUtilities.fnEscapeHtml(sLine)
-                + "</li>";
-        }).join("");
         elBanner.innerHTML =
             '<div class="build-warnings-banner-header">' +
             '<span>' + VaibifyUtilities.fnEscapeHtml(sLabel)
@@ -3578,8 +4038,12 @@ var VaibifyContainerManager = (function () {
             + 'id="btnDismissBuildWarnings" '
             + 'aria-label="Dismiss build warnings">×</button>' +
             '</div>' +
-            '<ul class="build-warnings-banner-list">'
-            + sItems + '</ul>';
+            '<ul class="build-warnings-banner-list"></ul>';
+        var elList = elBanner.querySelector(".build-warnings-banner-list");
+        VaibifyConfigPatch.fnRenderWarningItems(
+            elList, listWarnings, listParsedWarnings,
+            sContainerName || "", fnRebuildContainer
+        );
         elBanner.style.display = "block";
         var elDismiss = document.getElementById(
             "btnDismissBuildWarnings"

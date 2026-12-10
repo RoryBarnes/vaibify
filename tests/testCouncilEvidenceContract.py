@@ -135,6 +135,10 @@ LIST_CONTRACT_ROWS = [
         listSourceLinks=["http://example.org/x"]), False),
     ("webSourceOverlongLink", _fdictWeb(
         listSourceLinks=["https://example.org/" + "a" * 2100]), False),
+    ("webSourceLinkAtTheLengthBound", _fdictWeb(
+        listSourceLinks=["https://example.org/" + "a" * 2028]), True),
+    ("webSourceLinkOneOverTheLengthBound", _fdictWeb(
+        listSourceLinks=["https://example.org/" + "a" * 2029]), False),
     ("webSourceWithoutQuery", {
         sKey: jsonValue for sKey, jsonValue in _fdictWeb().items()
         if sKey != "sSearchQuery"}, False),
@@ -276,6 +280,42 @@ def testNoSchemaPatternUsesAClassWhoseMeaningDiffersByDialect():
     assert listPatterns
     for sPattern in listPatterns:
         assert not re.search(r"\\[sSdDwWbB]", sPattern), sPattern
+
+
+# The largest counted repeat RE2 accepts. Go programs compile a JSON
+# Schema pattern with it, and Antigravity refused the whole turn schema
+# at startup over a {1,2040} ("invalid repeat count", measured).
+I_RE2_MAXIMUM_REPEAT = 1000
+
+
+def _flistEveryTurnSchemaPattern():
+    listPatterns = []
+    for sCampaignKind in ("planning", "implementation"):
+        dictCampaign = _fdictCampaign()
+        dictCampaign["sCampaignKind"] = sCampaignKind
+        for sPhase in (
+                agentCouncilCharter.S_PHASE_PROPOSAL,
+                agentCouncilCharter.S_PHASE_CROSS_REVIEW,
+                agentCouncilCharter.S_PHASE_SYNTHESIS,
+                agentCouncilCharter.S_PHASE_VETO,
+                agentCouncilCharter.S_PHASE_IMPLEMENTATION,
+                agentCouncilCharter.S_PHASE_CONFORMANCE_REVIEW):
+            listPatterns.extend(_flistCollectPatterns(
+                agentCouncilCharter.fdictComposeTurnResultJsonSchema(
+                    dictCampaign, sPhase)))
+    return listPatterns
+
+
+@pytest.mark.falsification
+def testNoSchemaPatternRepeatsMoreTimesThanGoRegexpAccepts():
+    """Kills: bounding a link's length with a counted repeat over 1000."""
+    listPatterns = _flistEveryTurnSchemaPattern()
+    assert listPatterns
+    for sPattern in listPatterns:
+        for sCount in re.findall(r"\{(\d+)(?:,(\d*))?\}", sPattern):
+            for sBound in sCount:
+                assert not sBound or int(sBound) <= I_RE2_MAXIMUM_REPEAT, (
+                    sPattern)
 
 
 LIST_PROBE_VALUES = [

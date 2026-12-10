@@ -220,6 +220,14 @@ LIST_RESEARCHER_ACTIONS = [
         "(host or host:port); takes effect when the container is created "
         "again. Args: {sHost}."),
     _fdictHubEntry(
+        "patch-build-config", "container", "POST",
+        "/api/containers/{sName}/config-patch",
+        "Preview or apply a build-only edit to the project's host "
+        "vaibify.yml (pythonPackages, systemPackages, or an existing "
+        "repository's installMethod/branch). Args: any of "
+        "{listAddPythonPackages, listAddSystemPackages, "
+        "listRepositoryUpdates, bDryRun}."),
+    _fdictHubEntry(
         "cancel-container-start", "container", "POST",
         "/api/containers/{sName}/start/cancel",
         "Cancel a container start in progress. Args: sReservationId.",
@@ -314,6 +322,12 @@ LIST_RESEARCHER_ACTIONS = [
 DICT_ROUTE_TO_HOST_COMMAND = {
     ("POST", "/api/sync/{sContainerId}/setup"): "credential",
     ("POST", "/api/containers/{sName}/build"): "build",
+    # The dashboard builds beside the container and then switches;
+    # `vaibify build` writes the live tags directly, which is the same
+    # end state, and `vaibify stop && vaibify start` moves the container.
+    ("POST", "/api/containers/{sName}/switch-to-rebuilt-image"): "build",
+    # Restacks vaibify's tools on the environment the project runs.
+    ("POST", "/api/containers/{sName}/update-tools"): "update-tools",
     ("POST", "/api/containers/{sName}/start"): "start",
     ("POST", "/api/containers/{sName}/stop"): "stop",
     ("POST", "/api/registry"): "register",

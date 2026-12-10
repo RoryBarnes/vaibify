@@ -38,6 +38,7 @@ from vaibify.reproducibility.imageAcquisition import (
 S_PROJECT_NAME = "pinnedProject"
 S_BASE_ID = "sha256:" + "b" * 64
 S_DERIVED_ID = "sha256:" + "d" * 64
+S_TOOLS_ID = "sha256:" + "5" * 64
 S_ACQUIRE_TARGET = "vaibify.reproducibility.imageAcquisition.fdictAcquirePinnedImage"
 
 
@@ -153,12 +154,19 @@ def testADockerfileBuiltProjectIsSentToRebuild():
     assert errorRaised.value.sAction == ""
 
 
-def testEveryChainLinkIsReportedAndTheBaseIsTaggedById(
+def testEveryChainLinkIsReportedAndTheRunningImageIsTaggedById(
     tmp_path, monkeypatch,
 ):
-    """With no store supplied, the lane opens one and reports each event."""
+    """With no store supplied, the lane opens one and reports each event.
+
+    No agent is added, so vaibify's tools tier alone is stacked on the
+    obtained base, and THAT image -- never the base -- becomes :latest.
+    """
     dictProject = fdictRegisterObtainedProject(tmp_path, [])
     storeFake = _FakeImageStore({S_OVERLAYS_IMAGE_LABEL: ""})
+    fnHoldTheToolsStage(storeFake, monkeypatch)
+    fnStubBuildContextPreparation(monkeypatch)
+    listBuilds = flistRecordDockerBuilds(monkeypatch)
     monkeypatch.setattr(
         disposableContainer, "fdockerCreateDisposableClient",
         lambda: storeFake,
@@ -196,8 +204,12 @@ def testEveryChainLinkIsReportedAndTheBaseIsTaggedById(
         "verifying",
     ):
         assert sExpected in listLines
-    assert storeFake.dictHeld[S_BASE_ID].listTags == [f"{S_PROJECT_NAME}:latest"]
-    assert dictRecord["sRunningImageId"] == S_BASE_ID
+    assert [saBuild[saBuild.index("-t") + 1] for saBuild in listBuilds[1:]] == [
+        f"{S_PROJECT_NAME}:tools"]
+    assert storeFake.dictHeld[S_BASE_ID].listTags == []
+    assert storeFake.dictHeld[S_TOOLS_ID].listTags == [f"{S_PROJECT_NAME}:latest"]
+    assert dictRecord["sRunningImageId"] == S_TOOLS_ID
+    assert dictRecord["listResolvedOverlays"] == ["tools"]
     assert fdictReadOriginRecord(S_PROJECT_NAME)["sBaseImageId"] == S_BASE_ID
 
 
@@ -260,7 +272,23 @@ def flistRecordDockerBuilds(monkeypatch):
         imageBuilder, "fnRunDockerCommand",
         lambda saCommand, **kwargs: listBuilds.append(list(saCommand)),
     )
+    monkeypatch.setattr(imageBuilder, "fsReadImageId", lambda sReference: (
+        S_TOOLS_ID if sReference.endswith(":tools") else S_DERIVED_ID))
     return listBuilds
+
+
+def fnHoldTheToolsStage(storeFake, monkeypatch):
+    """The daemon holds the tools stage the stack builds; the check passes."""
+    storeFake.dictHeld[f"{S_PROJECT_NAME}:tools"] = _FakeImage(
+        S_TOOLS_ID, {S_PINNED_BASE_LABEL: S_BASE_ID},
+    )
+    storeFake.dictHeld[S_TOOLS_ID] = storeFake.dictHeld[
+        f"{S_PROJECT_NAME}:tools"
+    ]
+    monkeypatch.setattr(
+        agentLayerSeparation, "fdictCheckAgentLayerSeparation",
+        lambda sBaseImageId, sStackedImageId: {"listViolations": []},
+    )
 
 
 def fnStubBuildContextPreparation(monkeypatch):
@@ -294,15 +322,18 @@ def testAStackedOverlayIsBuiltOnTheBaseIdForThePinnedPlatform(
         dictProject, False, dockerDisposable=storeFake,
     )
     sBaseTag = f"{S_PROJECT_NAME}:pinned-base"
-    assert len(listBuilds) == 2
+    assert len(listBuilds) == 3
     assert listBuilds[0] == ["docker", "tag", S_BASE_ID, sBaseTag]
-    saBuild = listBuilds[1]
+    saTools, saBuild = listBuilds[1], listBuilds[2]
+    assert f"BASE_IMAGE={sBaseTag}" in saTools
+    assert saTools[saTools.index("-t") + 1] == f"{S_PROJECT_NAME}:tools"
     assert saBuild[:3] == ["docker", "buildx", "build"]
-    assert f"BASE_IMAGE={sBaseTag}" in saBuild
+    assert f"BASE_IMAGE={S_PROJECT_NAME}:tools" in saBuild
     assert saBuild[saBuild.index("-t") + 1] == f"{S_PROJECT_NAME}:claude"
     assert saBuild[saBuild.index("--platform") + 1] == "linux/amd64"
     assert f"{S_PINNED_BASE_LABEL}={S_BASE_ID}" in saBuild
-    assert f"{S_OVERLAYS_IMAGE_LABEL}=claude" in saBuild
+    assert f"{S_OVERLAYS_IMAGE_LABEL}=tools,claude" in saBuild
+    assert f"vaibify-tools-image-id={S_TOOLS_ID}" in saBuild
     assert os.path.isdir(saBuild[-1]) is False
     assert storeFake.dictHeld[S_BASE_ID].listTags == []
     assert storeFake.dictHeld[S_DERIVED_ID].listTags == [
@@ -310,7 +341,7 @@ def testAStackedOverlayIsBuiltOnTheBaseIdForThePinnedPlatform(
     ]
     assert dictRecord["sBaseImageId"] == S_BASE_ID
     assert dictRecord["sRunningImageId"] == S_DERIVED_ID
-    assert dictRecord["listResolvedOverlays"] == ["claude"]
+    assert dictRecord["listResolvedOverlays"] == ["tools", "claude"]
     with open(dictProject["sConfigPath"]) as fileHandle:
         assert "claude: true" in fileHandle.read()
 
