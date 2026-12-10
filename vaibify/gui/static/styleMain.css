@@ -10468,3 +10468,58 @@ body.council-workspace-open #mainLayout {
     display: block;
     margin-top: 4px;
 }
+
+/* The build progress panel: docked in a corner, never a window over
+   the dashboard, so a researcher keeps working while an image builds. */
+.build-progress-panel {
+    position: fixed;
+    right: 16px;
+    bottom: 16px;
+    width: min(560px, calc(100vw - 32px));
+    max-height: calc(100vh - 32px);
+    z-index: 900;
+    flex-direction: column;
+    background: var(--bg-modal);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+    overflow: auto;
+}
+
+.build-progress-panel-body {
+    padding: 16px;
+}
+
+.build-progress-panel-body h2 {
+    font-size: 15px;
+    margin: 0 0 8px;
+}
+
+/* The failure card's headline is plain type: what happened, not alarm. */
+.build-failure-headline {
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--text-primary);
+    margin-bottom: 8px;
+}
+
+.build-failure-line {
+    font-size: 13px;
+    color: var(--text-primary);
+    margin-top: 6px;
+}
+
+.build-failure-time {
+    color: var(--text-secondary);
+    font-size: 12px;
+}
+
+.build-failure-details {
+    margin-top: 12px;
+}
+
+.build-failure-details summary {
+    cursor: pointer;
+    font-size: 13px;
+    color: var(--text-secondary);
+}

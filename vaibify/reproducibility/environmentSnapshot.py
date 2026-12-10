@@ -279,6 +279,13 @@ def _fsInspectFormatValue(sTarget, sFormat):
     )
 
 
+def fsReadContainerName(sContainerReference):
+    """Return a container's own name (no leading slash) for an ID or name."""
+    return _fsInspectFormatValue(
+        sContainerReference, "{{.Name}}",
+    ).strip().lstrip("/")
+
+
 def fdictCaptureLiveImageIdentity(sContainerName):
     """Return both identities of the image a container is running NOW.
 

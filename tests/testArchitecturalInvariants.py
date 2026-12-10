@@ -7669,7 +7669,9 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 1644 -> 1649 (2026-11-25): the expiry-warning report is excluded from the agent lane, with why.
     # 1649 -> 1651 (2026-12-03): restoring an environment's name in vaibify.yml is excluded from the agent lane, with why.
     # 1651 -> 1654 (2026-12-08): the build-config patch route is excluded from the agent lane, with why (merged with main, re-measured).
-    "actionCatalog.py": 1654,
+    # 1654 -> 1656 (2026-12-09): switch-to-rebuilt-image is excluded from the agent lane (rebuild-and-tools-tier plan, A1); merged with main, re-measured.
+    # 1656 -> 1658 (2026-12-09): update-tools is excluded from the agent lane (rebuild-and-tools-tier plan, A1).
+    "actionCatalog.py": 1658,
     # +105 (2026-07-26): reconcile-remote-state — the one action that
     # repairs the dashboard after a push vaibify did not make (an
     # agent or a terminal 'git push'). It is fetch + verify-cache
@@ -8245,7 +8247,10 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 1277 -> 1281 (2026-11-25): the expiry-warning report's browser-hub scope.
     # 1281 -> 1284 (2026-12-03): the environment-name restore route's container-lifecycle scope, with why.
     # 1284 -> 1288 (2026-12-08): the build-config patch route's container-lifecycle scope (merged with main, re-measured).
-    "routeScope.py": 1288,
+    # 1288 -> 1296 (2026-12-09): switch-to-rebuilt-image's and rebuild-consequences' browser-hub scopes (rebuild-and-tools-tier plan, A1); merged with main, re-measured.
+    # 1296 -> 1299 (2026-12-09): build-sources' browser-hub scope (rebuild-and-tools-tier plan, A1, A2).
+    # 1299 -> 1301 (2026-12-09): update-tools' browser-hub scope (rebuild-and-tools-tier plan, A1).
+    "routeScope.py": 1301,
 }
 
 

@@ -20379,7 +20379,7 @@ LIST_FALSIFICATIONS = [
     Falsification(
         nodeid=(
             'tests/testPinnedImageAcquisition.py::'
-            'test_an_unproven_base_with_no_additions_stacks_nothing'
+            'test_an_unproven_base_with_no_additions_stacks_only_the_tools_tier'
         ),
         source='vaibify/docker/pinnedImageAcquisition.py',
         # unproven reads as "proven to hold nothing", so the author's
@@ -20659,7 +20659,7 @@ LIST_FALSIFICATIONS = [
         ),
         source='vaibify/gui/static/scriptContainerManager.js',
         # a dropped connection is reported as a failed build again
-        old='            } else if (error.sKind === "network") {\n                bBuiltAndRunning = await _fnWatchRunningBuild(\n                    sName, _S_BUILD_LOST_THE_REQUEST);\n',
+        old='            } else if (error.sKind === "network") {\n                bBuiltAndRunning = await _fnWatchRunningBuild(\n                    sName, _S_BUILD_LOST_THE_REQUEST, false, fnRetry);\n',
         new='',
     ),
     Falsification(
@@ -20669,7 +20669,7 @@ LIST_FALSIFICATIONS = [
         ),
         source='vaibify/gui/static/scriptContainerManager.js',
         # nothing attaches, so the running build is never consulted
-        old='            } else if (error.sKind === "network") {\n                bBuiltAndRunning = await _fnWatchRunningBuild(\n                    sName, _S_BUILD_LOST_THE_REQUEST);\n',
+        old='            } else if (error.sKind === "network") {\n                bBuiltAndRunning = await _fnWatchRunningBuild(\n                    sName, _S_BUILD_LOST_THE_REQUEST, false, fnRetry);\n',
         new='',
     ),
     Falsification(
@@ -22845,8 +22845,8 @@ LIST_FALSIFICATIONS = [
         ),
         # the disk branch is gone; the banner's own words are the sentence
         source='vaibify/docker/dockerErrorDiagnosis.py',
-        old='    if fbErrorIsDiskFull(sLower):\n        # Judged before every other cause',
-        new='    if False:\n        # Judged before every other cause',
+        old='    if not fbErrorIsDiskFull(sLower):\n        return None\n    return dict(',
+        new='    if True:\n        return None\n    return dict(',
     ),
     Falsification(
         nodeid=(
@@ -22932,11 +22932,10 @@ LIST_FALSIFICATIONS = [
             'tests/browser/testABuildRefusalIsNotARunningBuild.py::'
             'testARefusedRebuildNeverStopsTheContainer'
         ),
-        # both Rebuild flows stop first and hear the refusal after
+        # the Rebuild asks no preflight, so a refusal is never heard first
         source='vaibify/gui/static/scriptContainerManager.js',
-        old='                if (!(await _fbBuildPreflightPasses(sName))) return;\n',
-        new='',
-        iExpectedOccurrences=2,
+        old='        var dictPreflight = await _fdictRebuildPreflight(sName);\n',
+        new='        var dictPreflight = {};\n',
     ),
     Falsification(
         nodeid=(
@@ -28279,7 +28278,10 @@ LIST_FALSIFICATIONS = [
         # Compare the pin against :latest, so every rebuild with an
         # agent reports that the environment moved.
         source='vaibify/cli/commandBuild.py',
-        old='    sImageReference = _fsBuiltEnvironmentReference(config.sProjectName)\n',
+        old=(
+            '    sImageReference = _fsBuiltEnvironmentReference(\n'
+            '        config.sProjectName, sFinalTag)\n'
+        ),
         new='    sImageReference = f"{config.sProjectName}:latest"\n',
     ),
     Falsification(
@@ -28382,7 +28384,7 @@ LIST_FALSIFICATIONS = [
         source='vaibify/docker/pinnedImageAcquisition.py',
         old=(
             '    _fnRefuseAgentsThatReachTheEnvironment(\n'
-            '        sBaseImageId, sRunningImageId, fnReport,\n'
+            '        sBaseImageId, sRunningImageId, fnReport, listChain,\n'
             '    )\n'
         ),
         new='',
@@ -32546,7 +32548,10 @@ LIST_FALSIFICATIONS = [
         ),
         source='vaibify/docker/imageBuilder.py',
         # the first stage builds FROM the bare ID, which BuildKit pulls
-        old='    sPreviousReference = _fsTagObtainedBase(sProjectName, sBaseImageId)\n',
+        old=(
+            '    sPreviousReference = _fsTagObtainedBase(\n'
+            '        sProjectName, sBaseImageId, dictRestack["sBaseTag"])\n'
+        ),
         new='    sPreviousReference = sBaseImageId\n',
     ),
     Falsification(
@@ -41445,10 +41450,13 @@ LIST_FALSIFICATIONS = [
         # the 503 falls through to the "daemon's network failed" reading
         source='vaibify/docker/dockerErrorDiagnosis.py',
         old=(
-            '    if dictArchiveAnswer is not None:\n'
-            '        return dictArchiveAnswer\n'
+            '    """An archive server that answered the fetch with an error status."""\n'
+            '    return _fdictDiagnoseArchiveAnswer(listDecisive)\n'
         ),
-        new='',
+        new=(
+            '    """An archive server that answered the fetch with an error status."""\n'
+            '    return None\n'
+        ),
     ),
     Falsification(
         nodeid=(
@@ -41470,11 +41478,8 @@ LIST_FALSIFICATIONS = [
         ),
         # the window ignores the server's verdict and always offers it
         source='vaibify/gui/static/scriptContainerManager.js',
-        old=(
-            '            elDiagnose.style.display =\n'
-            '                bOfferDiagnosis === false ? "none" : "";\n'
-        ),
-        new='',
+        old='                sKind: bOfferDiagnosis === false ? "" : "diagnose",\n',
+        new='                sKind: "diagnose",\n',
     ),
     Falsification(
         nodeid=(
@@ -41484,10 +41489,10 @@ LIST_FALSIFICATIONS = [
         # the re-attached tab drops the record's verdict
         source='vaibify/gui/static/scriptContainerManager.js',
         old=(
-            '            bObtaining ? "Obtaining failed" : null,\n'
-            '            dictProgress.bOfferDiagnosis);\n'
+            '            dictProgress.bOfferDiagnosis, dictProgress.dictOutcome, '
+            'fnRetry);\n'
         ),
-        new='            bObtaining ? "Obtaining failed" : null);\n',
+        new='            undefined, undefined, fnRetry);\n',
     ),
     # --- 2026-11-30: a sealed container's failed name lookup is the
     # seal working, never a start warning or a resolver to repair ---
@@ -42183,5 +42188,299 @@ LIST_FALSIFICATIONS = [
         source='vaibify/gui/buildConfigPatch.py',
         old='        projectConfig.fconfigLoadFromFile(sTemporaryPath)\n',
         new='        pass\n',
+    ),
+    # --- 2026-12-09: a build reads and writes the pin of the project it
+    # builds, and protects that pin from the prune ---
+    Falsification(
+        nodeid=(
+            'tests/testABuildReadsItsOwnProjectsPin.py::'
+            'testAHubBuildReadsAndWritesItsOwnProjectsPin'
+        ),
+        source='vaibify/cli/commandBuild.py',
+        old='    return sProjectDirectory or _fsProjectDirectory()\n',
+        new='    return _fsProjectDirectory()\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testThePinnedEnvironmentSurvivesThePrune.py::'
+            'testTheBuildTagsThePinBeforeAnythingPrunes'
+        ),
+        source='vaibify/cli/commandBuild.py',
+        old=(
+            '    fnProtectPinnedEnvironment(config.sProjectName, '
+            'tPinnedBefore[0])\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testThePinnedEnvironmentSurvivesThePrune.py::'
+            'testTheEnvelopeWriteTagsThePinUnderTheRegisteredName'
+        ),
+        source='vaibify/reproducibility/dataArchiver.py',
+        old='            fbTagPinnedEnvironment(sRepository, sPinned)\n',
+        new='            fbTagPinnedEnvironment(sContainerName, sPinned)\n',
+    ),
+    # --- 2026-12-09: one build outcome, read by the dashboard and the CLI ---
+    Falsification(
+        nodeid=(
+            'tests/testOneBuildOutcomeForEverySurface.py::'
+            'testTheDecemberOutageReadsAsTryAgainLater'
+        ),
+        source='vaibify/docker/dockerErrorDiagnosis.py',
+        old='                "sBranch": S_BRANCH_ARCHIVE_UNAVAILABLE, "sHost": sHost}',
+        new='                "sBranch": S_BRANCH_ARCHIVE_FILE_MISSING, "sHost": sHost}',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testOneBuildOutcomeForEverySurface.py::'
+            'testTheSafetyLineNeverClaimsWhatItDidNotMeasure'
+        ),
+        source='vaibify/docker/dockerErrorDiagnosis.py',
+        old='    dictFacts = dictFacts or {}\n    bRunning, bImage, bVolume = (',
+        new=(
+            '    return ("Nothing changed: your container is still running '
+            'on its previous image, and your files are untouched.")\n'
+            '    bRunning, bImage, bVolume = ('
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testOneBuildOutcomeForEverySurface.py::'
+            'testTheCliPrintsTheDashboardsOutcome'
+        ),
+        source='vaibify/cli/commandBuild.py',
+        old='        _fnPrintBuildOutcome(error, sProjectName, sAttemptedIso)\n',
+        new='        click.echo("Error: Docker build failed.", err=True)\n',
+    ),
+    # --- 2026-12-09: every refusal answers the preflight, before the
+    # Rebuild touches the container ---
+    Falsification(
+        nodeid=(
+            'tests/testThePreflightAnswersEveryRefusalFirst.py::'
+            'testTheGpuFeatureOnAppleSiliconIsAPreflightRefusal'
+        ),
+        source='vaibify/gui/buildRoutes.py',
+        old=(
+            '        await asyncio.to_thread(_fnRefuseWhileTheNameIsLocked, sName)\n'
+            '        listHostWarnings = await asyncio.to_thread(\n'
+        ),
+        new=(
+            '        await asyncio.to_thread(_fnRefuseWhileTheNameIsLocked, sName)\n'
+            '        if bPreflightOnly:\n'
+            '            return {"bReady": True}\n'
+            '        listHostWarnings = await asyncio.to_thread(\n'
+        ),
+    ),
+    # --- 2026-12-09: a Rebuild builds beside the running container and
+    # switches only on success ---
+    Falsification(
+        nodeid=(
+            'tests/testARebuildBuildsBesideTheContainer.py::'
+            'testAStagedBuildLeavesTheLiveTagsAndTheClaimAlone'
+        ),
+        source='vaibify/cli/commandBuild.py',
+        old=(
+            '    with fcontextHoldStagingLock(config.sProjectName):\n'
+            '        return flistBuildChain(\n'
+        ),
+        new=(
+            '    from vaibify.config.containerLock import '
+            'fcontextHoldLifecycleLock\n'
+            '    with fcontextHoldLifecycleLock(config.sProjectName, "built"):\n'
+            '        return flistBuildChain(\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testARebuildBuildsBesideTheContainer.py::'
+            'testAStagedBuildWritesNothingOnTheHostUntilTheSwitch'
+        ),
+        source='vaibify/cli/commandBuild.py',
+        old=(
+            '    with fcontextHoldStagingLock(config.sProjectName):\n'
+            '        return flistBuildChain(\n'
+        ),
+        new=(
+            '    with fcontextHoldStagingLock(config.sProjectName):\n'
+            '        fnRecordBuildOnHost(config, sProjectRepo)\n'
+            '        return flistBuildChain(\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testARebuildBuildsBesideTheContainer.py::'
+            'testTheSwitchRefusesWhileARunIsLiveAndNamesIt'
+        ),
+        source='vaibify/gui/routes/rebuildRoutes.py',
+        # the guard itself answers nothing while a run is live
+        old=(
+            '    if sLiveWork:\n'
+            '        raise HTTPException(409, detail={\n'
+        ),
+        new=(
+            '    if False:\n'
+            '        raise HTTPException(409, detail={\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testARebuildBuildsBesideTheContainer.py::'
+            'testTheSwitchRefusesWhileAnotherOperationHoldsTheName'
+        ),
+        source='vaibify/gui/routes/rebuildRoutes.py',
+        # a held name escapes the switch as a server error
+        old=(
+            '        await asyncio.to_thread(_fnSwitch, dictProject)\n'
+            '    except LifecycleLockedError as error:\n'
+        ),
+        new=(
+            '        await asyncio.to_thread(_fnSwitch, dictProject)\n'
+            '    except ImportError as error:\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testOneBuildOutcomeForEverySurface.py::'
+            'testALockedNameIsARefusalBeforeAnyRecordOpens'
+        ),
+        source='vaibify/gui/buildRoutes.py',
+        # the build route asks the lifecycle lock nothing
+        old=(
+            '        fnRefuseWhileLifecycleLockHeld(sName)\n'
+            '    except LifecycleLockedError as error:\n'
+            '        raise _ferrorLifecycleRefusal(error)\n'
+        ),
+        new=(
+            '        pass\n'
+            '    except LifecycleLockedError as error:\n'
+            '        raise _ferrorLifecycleRefusal(error)\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testThePreflightAnswersEveryRefusalFirst.py::'
+            'testAnUnreadableConfigurationIsAPreflightRefusal'
+        ),
+        source='vaibify/gui/buildRoutes.py',
+        # the loader's error escapes the preflight
+        old='    except BaseException as error:  # noqa: BLE001 -- the loader may exit\n',
+        new='    except ImportError as error:  # noqa: BLE001 -- the loader may exit\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testThePreflightAnswersEveryRefusalFirst.py::'
+            'testAChainNeedingBuildxOnAMachineWithoutItIsAPreflightRefusal'
+        ),
+        source='vaibify/gui/buildRoutes.py',
+        # the buildx refusal escapes the preflight as a server error
+        old=(
+            '    except BuildKitRequiredError as error:\n'
+            '        raise HTTPException(409, detail={\n'
+            '            "sMessage": str(error), "sRefusal": S_REFUSAL_BUILDX_MISSING,\n'
+        ),
+        new=(
+            '    except ImportError as error:\n'
+            '        raise HTTPException(409, detail={\n'
+            '            "sMessage": str(error), "sRefusal": S_REFUSAL_BUILDX_MISSING,\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testDoctorPredictsTheBuildsRefusals.py::'
+            'testAChainOnlyBuildxCanBuildFailsWhereBuildxIsMissing'
+        ),
+        source='vaibify/docker/imageBuilder.py',
+        # the chain check reads no Dockerfile
+        old=(
+            '    for sDockerfile in flistChainDockerfiles(config, sDockerDir):\n'
+            '        fnRefuseWhenBuildKitIsNeeded(sDockerfile)\n'
+        ),
+        new=(
+            '    for sDockerfile in flistChainDockerfiles(config, sDockerDir)[:0]:\n'
+            '        fnRefuseWhenBuildKitIsNeeded(sDockerfile)\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testUpdateVaibifyTools.py::'
+            'testARestackThatReachesTheEnvironmentIsUntaggedAndRefused'
+        ),
+        source='vaibify/cli/commandBuild.py',
+        # a restack that overwrites the environment is accepted
+        old=(
+            '    if not dictCheck["listViolations"]:\n'
+            '        return\n'
+            '    disposableContainer.fnRemoveImageTag(\n'
+        ),
+        new=(
+            '    if True:\n'
+            '        return\n'
+            '    disposableContainer.fnRemoveImageTag(\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testARebuildBuildsBesideTheContainer.py::'
+            'testTheMemoryCheckChoosesTheOrder'
+        ),
+        source='vaibify/cli/commandBuild.py',
+        old=(
+            '            iDaemonBytes - iReserveBytes >= '
+            '_I_DOCKER_MEMORY_MIN_BYTES)\n'
+        ),
+        new='            iDaemonBytes >= _I_DOCKER_MEMORY_MIN_BYTES)\n',
+    ),
+    # --- 2026-12-09: a Rebuild asks twice, the second always ---
+    Falsification(
+        nodeid=(
+            'tests/browser/testARebuildConfirmsTwiceAndSwitches.py::'
+            'testARebuildAsksTwiceAndTheSecondNamesWhatIsAtStake'
+        ),
+        source='vaibify/gui/static/scriptContainerManager.js',
+        old=(
+            '                _fnConfirmRebuildSecond(sName, function () {\n'
+            '                    _fnRunRebuild(sName, bNoCache, '
+            'dictBeside.bBeside === true);\n'
+            '                });\n'
+        ),
+        new=(
+            '                _fnRunRebuild(sName, bNoCache, '
+            'dictBeside.bBeside === true);\n'
+        ),
+    ),
+    # --- 2026-12-09: doctor asks the build's sources only under --online ---
+    Falsification(
+        nodeid=(
+            'tests/testDoctorPredictsTheBuildsRefusals.py::'
+            'testTheBuildSourcesProbeRunsOnlyWhenAsked'
+        ),
+        source='vaibify/cli/commandDoctor.py',
+        old='    if bOnline and (bBuildScope or bEveryScope):\n',
+        new='    if bBuildScope or bEveryScope:\n',
+    ),
+    # --- 2026-12-09: the tools tier's layer exception is its own alone ---
+    Falsification(
+        nodeid=(
+            'tests/testTheToolsTierMayTouchOnlyItsPaths.py::'
+            'testAnAgentStageMayNotOverwriteAToolPath'
+        ),
+        source='vaibify/reproducibility/agentLayerSeparation.py',
+        old='        bToolsStage = iIndex < iToolsLayers\n',
+        new='        bToolsStage = True\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testTheToolsTierMayTouchOnlyItsPaths.py::'
+            'testTheToolsStageKeepsAForeignImagesUserLive'
+        ),
+        source='vaibify/containerImage/Dockerfile.tools',
+        # the shipped defect: switching back by a variable a foreign
+        # image does not set changes the image's user
+        old='COPY credentialRedactor.py /usr/share/vaibify/credentialRedactor.py\n',
+        new=(
+            'COPY credentialRedactor.py /usr/share/vaibify/credentialRedactor.py\n'
+            'USER ${CONTAINER_USER}\n'
+        ),
     ),
 ]

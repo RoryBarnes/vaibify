@@ -34,7 +34,8 @@ def listLogAtBuildStart(monkeypatch):
     monkeypatch.setattr(buildRoutes, "_fnRefuseWhenDaemonDiskIsFull",
                         lambda: None)
 
-    def fnRecordBuild(dictProject, bNoCache=False, dictProgress=None):
+    def fnRecordBuild(dictProject, bNoCache=False, dictProgress=None,
+                      bStaged=False):
         listLog.extend(dictProgress["dequeTail"])
 
     monkeypatch.setattr(buildRoutes, "_fnExecuteBuild", fnRecordBuild)

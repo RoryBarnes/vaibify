@@ -7,11 +7,9 @@ from unittest.mock import patch
 
 import pytest
 
-from vaibify.cli.commandBuild import (
-    _LIST_BUILD_ERROR_PATTERNS,
-    _fnHandleBuildError,
-    _fsBuildErrorHint,
-    _fsClassifyBuildError,
+from vaibify.cli.commandBuild import _T_FAILURE_FACT_KEYS, _fnHandleBuildError
+from vaibify.docker.dockerErrorDiagnosis import (
+    fdictDescribeBuildOutcome, fdictDiagnoseBuildFailure,
 )
 from vaibify.docker.imageBuilder import (
     _fnRunDockerBuildCapturing,
@@ -20,144 +18,80 @@ from vaibify.docker.imageBuilder import (
 
 
 # -------------------------------------------------------------------
-# _fsClassifyBuildError -- pattern detection
+# Every case the CLI's own pattern table knew, through the ONE
+# classifier the dashboard and `vaibify build` now share. The table was
+# deleted (2026-12-09) only once each of these landed in a branch.
 # -------------------------------------------------------------------
 
-def test_fsClassifyBuildError_empty_returns_blank():
-    assert _fsClassifyBuildError("") == ""
+@pytest.mark.parametrize("sStderr, sBranch", [
+    ("ERROR: failed to solve: ubuntu:24.04: failed to authorize: "
+     "toomanyrequests: You have reached your pull rate limit. You may "
+     "increase the limit by authenticating ...", "registry-rate-limit"),
+    ("Error response from daemon: pull rate limit exceeded",
+     "registry-rate-limit"),
+    ("ERROR: failed to solve: ubuntu:99.99: manifest unknown: manifest "
+     "unknown", "base-image-unavailable"),
+    ("docker: not found: manifest for fake/image:tag",
+     "base-image-unavailable"),
+    ("curl: (35) error:0A00010B:SSL routines::wrong version number",
+     "network"),
+    ("Python error: ssl.SSLEOFError: EOF occurred in violation", "network"),
+    ("  - Download failed (likely a TLS or network failure between",
+     "network"),
+    ("      gcc: error: unrecognized command-line option '-Wfoo'\n"
+     "      error: command '/usr/bin/gcc' failed with exit code 1\n",
+     "python-package-build"),
+    ("ERROR: Failed building wheel for h5py\n"
+     "ERROR: Could not build wheels for h5py", "python-package-build"),
+    ("error: invalid command 'bdist_wheel'", "python-package-build"),
+    ("process was Killed signal 9", "out-of-memory"),
+    ("ssl: warning ... toomanyrequests for image", "registry-rate-limit"),
+])
+def testTheSharedClassifierKnowsEveryCaseTheCliTableKnew(sStderr, sBranch):
+    dictDiagnosis = fdictDiagnoseBuildFailure(sStderr, "proj", {})
+    assert (dictDiagnosis or {}).get("sBranch") == sBranch
 
 
-def test_fsClassifyBuildError_unknown_returns_blank():
-    assert _fsClassifyBuildError("nothing matches here") == ""
+def testAKilledBuildIsNamedFromTheErrorAlone():
+    """The exit status a killed docker client reports, with no tail."""
+    dictDiagnosis = fdictDiagnoseBuildFailure(
+        "", "proj", {}, sRawError="Docker command failed (exit 137): ...")
+    assert dictDiagnosis["sBranch"] == "out-of-memory"
 
 
-def test_fsClassifyBuildError_docker_hub_rate_limit():
-    sStderr = (
-        "ERROR: failed to solve: ubuntu:24.04: failed to authorize: "
-        "toomanyrequests: You have reached your pull rate limit. "
-        "You may increase the limit by authenticating ..."
-    )
-    assert _fsClassifyBuildError(sStderr) == "docker-hub-rate-limit"
+def testNothingRecognisedIsUnrecognised():
+    assert fdictDiagnoseBuildFailure("nothing matches here", "proj", {}) is None
+    assert fdictDiagnoseBuildFailure("", "proj", {}) is None
 
 
-def test_fsClassifyBuildError_pull_rate_limit_phrase():
-    sStderr = "Error response from daemon: pull rate limit exceeded"
-    assert _fsClassifyBuildError(sStderr) == "docker-hub-rate-limit"
-
-
-def test_fsClassifyBuildError_manifest_unknown():
-    sStderr = (
-        "ERROR: failed to solve: ubuntu:99.99: "
-        "manifest unknown: manifest unknown"
-    )
-    assert _fsClassifyBuildError(sStderr) == "manifest-not-found"
-
-
-def test_fsClassifyBuildError_not_found_manifest():
-    sStderr = "docker: not found: manifest for fake/image:tag"
-    assert _fsClassifyBuildError(sStderr) == "manifest-not-found"
-
-
-def test_fsClassifyBuildError_network_tls():
-    sStderr = (
-        "curl: (35) error:0A00010B:SSL routines::wrong version number"
-    )
-    assert _fsClassifyBuildError(sStderr) == "network-tls"
-
-
-def test_fsClassifyBuildError_ssl_eof_error():
-    sStderr = "Python error: ssl.SSLEOFError: EOF occurred in violation"
-    assert _fsClassifyBuildError(sStderr) == "network-tls"
-
-
-def test_fsClassifyBuildError_tls_or_network_failure_phrase():
-    """The Dockerfile diagnostic phrase routes to network-tls (Round 4)."""
-    sStderr = (
-        "Possible TLS or network failure during apt update; "
-        "see network workarounds in the README."
-    )
-    assert _fsClassifyBuildError(sStderr) == "network-tls"
-
-
-def test_fsClassifyBuildError_pip_source_build_gcc():
-    sStderr = (
-        "      gcc: error: unrecognized command-line option '-Wfoo'\n"
-        "      error: command '/usr/bin/gcc' failed with exit code 1\n"
-    )
-    assert _fsClassifyBuildError(sStderr) == "pip-source-build"
-
-
-def test_fsClassifyBuildError_pip_source_build_failed_wheel():
-    sStderr = (
-        "ERROR: Failed building wheel for h5py\n"
-        "ERROR: Could not build wheels for h5py"
-    )
-    assert _fsClassifyBuildError(sStderr) == "pip-source-build"
-
-
-def test_fsClassifyBuildError_pip_source_build_legacy_bdist():
-    sStderr = "error: invalid command 'bdist_wheel'"
-    assert _fsClassifyBuildError(sStderr) == "pip-source-build"
-
-
-def test_fsClassifyBuildError_oom_exit_137():
-    sStderr = "Docker command failed (exit 137): docker build ..."
-    assert _fsClassifyBuildError(sStderr) == "oom"
-
-
-def test_fsClassifyBuildError_oom_killed_signal():
-    sStderr = "process was Killed signal 9"
-    assert _fsClassifyBuildError(sStderr) == "oom"
-
-
-def test_fsClassifyBuildError_rate_limit_takes_priority_over_tls():
-    # Order matters: rate-limit comes before network-tls in the list,
-    # so a stderr that mentions both should classify as the
-    # actionable rate-limit.
-    sStderr = "ssl: warning ... toomanyrequests for image"
-    assert _fsClassifyBuildError(sStderr) == "docker-hub-rate-limit"
-
-
-def test_LIST_BUILD_ERROR_PATTERNS_keys_unique():
-    listKeys = [sKey for sKey, _ in _LIST_BUILD_ERROR_PATTERNS]
-    assert len(listKeys) == len(set(listKeys))
+@pytest.mark.parametrize("sStderr, sExpected", [
+    ("ERROR: toomanyrequests: You have reached your pull rate limit",
+     "docker login"),
+    ("      error: command '/usr/bin/gcc' failed with exit code 1\n",
+     "--prefer-binary"),
+])
+def testTheDetailsKeepTheRemedyTheTableGave(sStderr, sExpected):
+    dictOutcome = fdictDescribeBuildOutcome(
+        "proj", RuntimeError("Docker command failed (exit 1)"), sStderr,
+        dict.fromkeys(_T_FAILURE_FACT_KEYS), "", "")
+    assert sExpected in dictOutcome["sDetails"]
 
 
 # -------------------------------------------------------------------
-# _fsBuildErrorHint -- hint text per classification
+# _fnHandleBuildError -- prints the shared outcome
 # -------------------------------------------------------------------
 
-def test_fsBuildErrorHint_each_classification_has_hint():
-    for sKey, _ in _LIST_BUILD_ERROR_PATTERNS:
-        assert _fsBuildErrorHint(sKey), (
-            f"Missing hint for classification key '{sKey}'"
-        )
+@pytest.fixture
+def fnUnmeasuredFacts(monkeypatch):
+    from vaibify.cli import commandBuild
+    monkeypatch.setattr(
+        commandBuild, "fdictMeasureBuildFailureFacts",
+        lambda sName: dict.fromkeys(_T_FAILURE_FACT_KEYS))
 
 
-def test_fsBuildErrorHint_blank_for_empty_classification():
-    assert _fsBuildErrorHint("") == ""
-
-
-def test_fsBuildErrorHint_rate_limit_mentions_docker_login():
-    sHint = _fsBuildErrorHint("docker-hub-rate-limit")
-    assert "docker login" in sHint.lower()
-
-
-def test_fsBuildErrorHint_pip_mentions_prefer_binary():
-    sHint = _fsBuildErrorHint("pip-source-build")
-    assert "--prefer-binary" in sHint
-
-
-def test_fsBuildErrorHint_oom_mentions_memory():
-    sHint = _fsBuildErrorHint("oom")
-    assert "OOM" in sHint or "memory" in sHint.lower()
-
-
-# -------------------------------------------------------------------
-# _fnHandleBuildError -- end-to-end appending
-# -------------------------------------------------------------------
-
-def test_fnHandleBuildError_appends_rate_limit_hint(capsys):
+def test_fnHandleBuildError_prints_the_rate_limit_outcome(
+    capsys, fnUnmeasuredFacts,
+):
     error = RuntimeError("Docker command failed (exit 1): docker build ...")
     error.sStderrTail = (
         "ERROR: toomanyrequests: You have reached your pull rate limit"
@@ -165,49 +99,20 @@ def test_fnHandleBuildError_appends_rate_limit_hint(capsys):
     with pytest.raises(SystemExit):
         _fnHandleBuildError(error)
     sCaptured = capsys.readouterr().err
-    assert "Docker build failed" in sCaptured
-    assert "rate-limited" in sCaptured.lower()
+    assert "Docker Hub has limited how many images" in sCaptured
+    assert "Docker build failed" not in sCaptured
 
 
-def test_fnHandleBuildError_appends_pip_source_hint(capsys):
-    error = RuntimeError("Docker command failed (exit 1): docker build ...")
-    error.sStderrTail = (
-        "      error: command '/usr/bin/gcc' failed with exit code 1\n"
-    )
-    with pytest.raises(SystemExit):
-        _fnHandleBuildError(error)
-    sCaptured = capsys.readouterr().err
-    assert "Docker build failed" in sCaptured
-    assert "pip package" in sCaptured.lower()
-
-
-def test_fnHandleBuildError_oom_still_works_via_message_only(capsys):
-    # The Round 2 OOM path: message contains "exit 137", no stderr tail.
-    error = RuntimeError("Docker command failed (exit 137): docker build ...")
-    with pytest.raises(SystemExit):
-        _fnHandleBuildError(error)
-    sCaptured = capsys.readouterr().err
-    assert "OOM" in sCaptured
-
-
-def test_fnHandleBuildError_no_classification_emits_base_message(capsys):
-    error = RuntimeError("Docker command failed (exit 1): docker build ...")
-    with pytest.raises(SystemExit):
-        _fnHandleBuildError(error)
-    sCaptured = capsys.readouterr().err
-    assert "Docker build failed" in sCaptured
-    # No parenthetical hint suffix when nothing matches.
-    assert "(" not in sCaptured.split("Docker build failed")[1]
-
-
-def test_fnHandleBuildError_handles_missing_stderr_tail_attribute(capsys):
-    # Errors without sStderrTail must not crash the handler.
+def test_fnHandleBuildError_without_a_tail_still_explains(
+    capsys, fnUnmeasuredFacts,
+):
     error = RuntimeError("Docker command failed (exit 1): docker build ...")
     assert not hasattr(error, "sStderrTail")
     with pytest.raises(SystemExit):
         _fnHandleBuildError(error)
     sCaptured = capsys.readouterr().err
-    assert "Docker build failed" in sCaptured
+    assert "stopped for a reason vaibify doesn't recognize" in sCaptured
+    assert "Details:" in sCaptured
 
 
 # -------------------------------------------------------------------
@@ -249,13 +154,18 @@ def test_fnRunDockerBuildCapturing_classifies_rate_limit_via_handler(capsys):
         "sys.exit(1)\n"
     )
     saCommand = [sys.executable, "-c", sScript]
-    try:
-        _fnRunDockerBuildCapturing(saCommand)
-    except RuntimeError as error:
-        with pytest.raises(SystemExit):
-            _fnHandleBuildError(error)
+    from vaibify.cli import commandBuild
+    with patch.object(
+        commandBuild, "fdictMeasureBuildFailureFacts",
+        lambda sName: dict.fromkeys(_T_FAILURE_FACT_KEYS),
+    ):
+        try:
+            _fnRunDockerBuildCapturing(saCommand)
+        except RuntimeError as error:
+            with pytest.raises(SystemExit):
+                _fnHandleBuildError(error)
     sCaptured = capsys.readouterr().err
-    assert "rate-limited" in sCaptured.lower()
+    assert "Docker Hub has limited how many images" in sCaptured
 
 
 # -------------------------------------------------------------------

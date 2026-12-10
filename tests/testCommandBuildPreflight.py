@@ -25,7 +25,6 @@ from vaibify.cli.commandBuild import (
     _flistPreflightArch,
     _flistPreflightDisk,
     _flistPreflightMemory,
-    _fsBuildErrorHint,
     _fsNormalizeArch,
     flistRunBuildPreflight,
     fsDockerVmArch,
@@ -428,16 +427,16 @@ def test_flistPreflightMemory_not_checked_on_nonzero_returncode(mockRun):
 # Build error hint (exit 137 -> OOM)
 # -------------------------------------------------------------------
 
-def test_fsBuildErrorHint_returns_oom_for_oom_classification():
-    assert "OOM" in _fsBuildErrorHint("oom")
+def test_fnHandleBuildError_names_an_out_of_memory_kill(capsys, monkeypatch):
+    """The exit status the kernel gives a killed step names the cause.
 
-
-def test_fsBuildErrorHint_blank_for_unknown_classification():
-    assert _fsBuildErrorHint("") == ""
-    assert _fsBuildErrorHint("not-a-known-classification") == ""
-
-
-def test_fnHandleBuildError_appends_oom_hint(capsys):
+    The CLI's own pattern table answered this before the dashboard's
+    classifier knew it; the classifier now does, and both print it.
+    """
+    from vaibify.cli import commandBuild
+    monkeypatch.setattr(
+        commandBuild, "fdictMeasureBuildFailureFacts",
+        lambda sProjectName: dict.fromkeys(commandBuild._T_FAILURE_FACT_KEYS))
     error = RuntimeError(
         "Docker command failed (exit 137): docker build ..."
     )
@@ -446,7 +445,8 @@ def test_fnHandleBuildError_appends_oom_hint(capsys):
     except SystemExit:
         pass
     sCaptured = capsys.readouterr().err
-    assert "OOM" in sCaptured
+    assert "ran out of memory" in sCaptured
+    assert "exit 137" in sCaptured
 
 
 # -------------------------------------------------------------------

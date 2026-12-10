@@ -51,7 +51,11 @@ def _fdictParseFrontmatter(sSource):
 def test_dockerfile_bakes_skills_and_monitor():
     """The image carries the skills directory and the usage monitor."""
     sDockerfile = _fsReadDockerFile("Dockerfile")
-    assert "COPY skills /usr/share/vaibify/skills" in sDockerfile
+    # The skills are vaibify's own files: the tools tier copies them,
+    # above the environment a Level 3 envelope pins (2026-12-09).
+    assert "COPY skills /usr/share/vaibify/skills" in _fsReadDockerFile(
+        "Dockerfile.tools")
+    assert "COPY skills" not in sDockerfile
     assert "pip install --no-cache-dir claude-monitor" in sDockerfile
 
 
@@ -299,8 +303,9 @@ def test_claude_md_delegates_ladder_and_step_authoring_to_skills():
 
 def test_dockerfile_copies_staged_docs():
     """The image must COPY the curated docs to /usr/share/vaibify/docs."""
-    sDockerfile = _fsReadDockerFile("Dockerfile")
-    assert "COPY docs-staged /usr/share/vaibify/docs" in sDockerfile
+    assert "COPY docs-staged /usr/share/vaibify/docs" in _fsReadDockerFile(
+        "Dockerfile.tools")
+    assert "COPY docs-staged" not in _fsReadDockerFile("Dockerfile")
 
 
 def test_build_stages_the_curated_doc_set():

@@ -247,6 +247,11 @@ def testRebuildModalAbortsBeforeStopWhenConfigPatchFails(pageDashboard, serverHu
     pageDashboard.click("#btnConfirmOk")
     pageDashboard.wait_for_timeout(400)
 
-    assert listPreflightCalls == []
+    # The Rebuild asks its preflight before the first confirmation
+    # (2026-12-09); a failed patch then sends no build, stops nothing,
+    # and never reaches the second confirmation.
+    assert all("bPreflightOnly=true" in sUrl for sUrl in listPreflightCalls)
     assert listStopCalls == []
+    assert pageDashboard.locator(
+        "#modalConfirm h2:has-text('Rebuild the environment?')").count() == 0
     assert pageDashboard.listPageErrors == []

@@ -1,4 +1,10 @@
-"""Whether a container's ``vaibify-do`` is the one this hub ships.
+"""Whether a container's vaibify tools are the ones this hub ships.
+
+Since the tools tier (2026-12-09) an image records the fingerprint of
+the tools it installs (``vaibify-tools-sha256``), and that label is the
+answer: different from the installed vaibify's fingerprint is stale.
+An image built before the tier carries no such label, and for it the
+older signal below still decides.
 
 ``vaibify-do`` is baked into the container image when it is built, so a
 container keeps the client it was built with however many times vaibify
@@ -28,6 +34,8 @@ __all__ = [
     "S_STALE_CLIENT_WARNING",
     "fsShippedClientDigest",
     "fbClientIsStale",
+    "fsInstalledToolsFingerprint",
+    "fbContainerToolsAreStale",
     "fsStaleClientWarning",
     "fsStaleClientWarningForSocket",
     "S_STALE_CLIENT_NOTICE",
@@ -41,13 +49,14 @@ S_CLIENT_DIGEST_QUERY = "sClientDigest"
 S_CLIENT_WARNING_HEADER = "X-Vaibify-Client-Warning"
 S_VAIBIFY_DO_FILENAME = "vaibifyDo.py"
 S_STALE_CLIENT_WARNING = (
-    "This container's vaibify-do is older than the installed vaibify; "
-    "ask the researcher to rebuild the container image."
+    "This container's vaibify tools are older than the installed vaibify; "
+    "ask the researcher to choose Update vaibify tools on the Rebuild "
+    "menu, which keeps the environment and Level 3."
 )
 S_STALE_CLIENT_NOTICE = (
-    "This container's vaibify-do is older than the installed vaibify, "
-    "so the in-container agent is using an outdated client. Rebuild "
-    "the container image to update it."
+    "This container's vaibify tools are older than the installed vaibify. "
+    "Update vaibify tools (Rebuild menu) to refresh them; your environment "
+    "and Level 3 are kept."
 )
 S_STALE_CLIENT_NOTICE_KEY = "stale-vaibify-do"
 
@@ -85,9 +94,59 @@ def fbClientIsStale(sPresentedDigest):
     return sPresentedDigest != sShippedDigest
 
 
-def fsStaleClientWarning(sPresentedDigest):
-    """Return the warning for a stale client, or "" for a current one."""
-    if fbClientIsStale(sPresentedDigest):
+@functools.lru_cache(maxsize=1)
+def fsInstalledToolsFingerprint():
+    """Return the installed vaibify's tools fingerprint, once per process.
+
+    "" when the packaged tools cannot be read, so a broken installation
+    reports nothing rather than calling every container stale.
+    """
+    from vaibify.docker.vaibifyToolsTier import fsComputeVaibifyToolsFingerprint
+    try:
+        return fsComputeVaibifyToolsFingerprint()
+    except Exception as errorRead:  # noqa: BLE001 -- judge nothing
+        logger.warning("Cannot fingerprint the packaged tools (%s)", errorRead)
+        return ""
+
+
+# A container's image never changes, so its label is read once per ID.
+_DICT_TOOLS_LABEL_BY_CONTAINER = {}
+
+
+def fsReadContainerToolsFingerprint(dictCtx, sContainerId):
+    """Return the tools label of a container's image; "" absent, None unread."""
+    from vaibify.docker.vaibifyToolsTier import S_TOOLS_FINGERPRINT_LABEL
+    if sContainerId in _DICT_TOOLS_LABEL_BY_CONTAINER:
+        return _DICT_TOOLS_LABEL_BY_CONTAINER[sContainerId]
+    try:
+        containerRead = dictCtx["docker"].fcontainerGetById(sContainerId)
+        dictLabels = (containerRead.attrs.get("Config") or {}).get(
+            "Labels") or {}
+    except Exception:  # noqa: BLE001 -- unread decides nothing
+        return None
+    sLabel = str(dictLabels.get(S_TOOLS_FINGERPRINT_LABEL) or "")
+    _DICT_TOOLS_LABEL_BY_CONTAINER[sContainerId] = sLabel
+    return sLabel
+
+
+def fbContainerToolsAreStale(dictCtx, sContainerId, sPresentedDigest):
+    """True when the container's tools are older than the installed vaibify's.
+
+    The image's tools label answers when it carries one; otherwise the
+    agent's presented client digest does, as before the tools tier.
+    """
+    sLabel = None
+    if dictCtx and dictCtx.get("docker") is not None and sContainerId:
+        sLabel = fsReadContainerToolsFingerprint(dictCtx, sContainerId)
+    if sLabel:
+        sInstalled = fsInstalledToolsFingerprint()
+        return bool(sInstalled) and sLabel != sInstalled
+    return fbClientIsStale(sPresentedDigest)
+
+
+def fsStaleClientWarning(sPresentedDigest, dictCtx=None, sContainerId=""):
+    """Return the warning for stale tools, or "" for current ones."""
+    if fbContainerToolsAreStale(dictCtx, sContainerId, sPresentedDigest):
         return S_STALE_CLIENT_WARNING
     return ""
 
@@ -102,14 +161,14 @@ def fsStaleClientWarningForSocket(websocket):
 
     if not serverMiddleware.fbRequestRidesAgentLane(websocket):
         return ""
+    dictCtx = getattr(websocket.app.state, "dictRouteContext", None)
+    sContainerId = websocket.path_params.get("sContainerId", "")
     sWarning = fsStaleClientWarning(
         websocket.query_params.get(S_CLIENT_DIGEST_QUERY, ""),
+        dictCtx, sContainerId,
     )
     if sWarning:
-        fnNoticeStaleClientOnce(
-            getattr(websocket.app.state, "dictRouteContext", None),
-            websocket.path_params.get("sContainerId", ""),
-        )
+        fnNoticeStaleClientOnce(dictCtx, sContainerId)
     return sWarning
 
 

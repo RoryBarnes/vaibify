@@ -26,6 +26,16 @@ The five rules are those two routes, spelled out:
 5. the image's own settings are unchanged, except ``PATH`` gaining
    directories in front.
 
+**One closed exception: the tools tier.** vaibify's own files -- the
+startup script, ``vaibify-do``, the isolation check, the skills, docs
+and helpers -- sit in a stage of their own directly above the
+environment (``Dockerfile.tools``). An environment built before that
+tier existed holds old copies of every one of them, and a newer one
+holds a stub startup script, so the tools stage alone may add or
+overwrite exactly the paths in ``T_VAIBIFY_TOOL_PATHS``. Every other
+path in that stage, and every path in every stage above it, is judged
+by the five rules unchanged.
+
 The rules enumerate the search mechanisms vaibify knows, so a pass is
 strong evidence rather than a proof of equivalence. The proof is the
 Level 3 rerun, which regenerates the results in the agent-free image
@@ -48,6 +58,8 @@ from vaibify.reproducibility.environmentSnapshot import (
 
 
 __all__ = [
+    "T_VAIBIFY_TOOL_PATHS",
+    "fbIsVaibifyToolPath",
     "AgentLayerSeparationError",
     "fdictCheckAgentLayerSeparation",
     "fdictVerifyAgentsLeaveThePinAlone",
@@ -80,6 +92,21 @@ T_LIBRARY_DIRECTORIES = (
     "/lib", "/lib64", "/usr/lib", "/usr/lib64", "/usr/local/lib",
 )
 T_UNCHANGED_SETTINGS = ("Entrypoint", "Cmd", "User", "WorkingDir")
+
+# The paths the tools stage may add or overwrite, and no other stage.
+# A trailing "/" covers a directory and everything below it; "*" is one
+# path component (the container user's home directory).
+T_VAIBIFY_TOOL_PATHS = (
+    "/usr/local/bin/entrypoint.sh",
+    "/usr/local/bin/vaibify-do",
+    "/home/*/checkIsolation.sh",
+    "/usr/share/vaibify/skills/",
+    "/usr/share/vaibify/docs/",
+    "/usr/share/vaibify/overleafSync.py",
+    "/usr/share/vaibify/latexConnector.py",
+    "/usr/share/vaibify/zenodoClient.py",
+    "/usr/share/vaibify/credentialRedactor.py",
+)
 # Variables an agent-side overlay may introduce because they steer
 # only that overlay's own package manager.
 T_AGENT_ENVIRONMENT_VARIABLES = ("NPM_CONFIG_PREFIX",)
@@ -217,22 +244,44 @@ def _ffileZstandardReader(fileBlob):
 # ------------------------------------------------------------------
 
 
+def fbIsVaibifyToolPath(sPath):
+    """True iff ``sPath`` is one the tools stage may add or overwrite."""
+    listParts = sPath.split("/")
+    for sToolPath in T_VAIBIFY_TOOL_PATHS:
+        if sToolPath.endswith("/"):
+            if sPath.startswith(sToolPath) or sPath == sToolPath.rstrip("/"):
+                return True
+            continue
+        listTool = sToolPath.split("/")
+        if len(listTool) == len(listParts) and all(
+                sTool in ("*", sPart) for sTool, sPart in zip(
+                    listTool, listParts)):
+            return True
+    return False
+
+
 def flistFindSeparationViolations(
     listBaseLayers, listAgentLayers, dictBaseConfig, dictAgentConfig,
+    iToolsLayers=0,
 ):
     """Return every way the agent layers could reach the environment.
 
     Each layer is ``{sPath: dictEntry}``, bottom first; each config is
     the image's Docker ``Config``. Returns ``[{sRule, sPath, sDetail}]``,
-    empty when the agents are provably separate by these rules.
+    empty when the agents are provably separate by these rules. The
+    first ``iToolsLayers`` layers above the environment are the tools
+    stage's, which may touch the tool paths and nothing else.
     """
     dictBase = _fdictMergeLayers(listBaseLayers)
     listViolations, listPrependedDirectories = _ftCompareSettings(
         dictBaseConfig, dictAgentConfig,
     )
     dictAgentFinal = {}
-    for dictLayer in listAgentLayers:
+    for iIndex, dictLayer in enumerate(listAgentLayers):
+        bToolsStage = iIndex < iToolsLayers
         for sPath, dictEntry in dictLayer.items():
+            if bToolsStage and fbIsVaibifyToolPath(sPath):
+                continue
             listViolations += _flistJudgeEntry(sPath, dictEntry, dictBase)
             dictAgentFinal[sPath] = dictEntry
     listStartup, listRcDirectories = _ftJudgeStartupFiles(
@@ -571,10 +620,45 @@ def fdictCheckAgentLayerSeparation(sEnvironmentImageId, sAgentImageId):
             [dictLayers[s] for s in listBaseIds], listAgentLayers,
             dictEnvironment.get("Config") or {},
             dictAgents.get("Config") or {},
+            fiCountToolsLayers(dictAgents, listBaseIds),
         ),
         "iAgentLayers": len(listAgentLayers),
         "iAddedPaths": sum(len(dictLayer) for dictLayer in listAgentLayers),
     }
+
+
+def fiCountToolsLayers(dictAgents, listBaseIds):
+    """Return how many layers above the environment are the tools stage's.
+
+    Read from the labels the build stamps: every stage above the tools
+    stage names it (``vaibify-tools-image-id``), and the tools stage
+    itself names nothing and lists ``tools`` as its LAST overlay. An
+    image with neither -- built before the tools had a tier, or holding
+    no tools -- has none, and every layer meets the five rules. A named
+    tools image the daemon cannot vouch for as a stage between the two
+    also counts none: the exception is never granted on a label alone.
+    """
+    from vaibify.docker.vaibifyToolsTier import (
+        S_TOOLS_IMAGE_LABEL, S_TOOLS_OVERLAY,
+    )
+    from vaibify.reproducibility.dockerfileComposer import (
+        S_OVERLAYS_IMAGE_LABEL,
+    )
+    dictLabels = (dictAgents.get("Config") or {}).get("Labels") or {}
+    listAgentIds = dictAgents["RootFS"]["Layers"]
+    sToolsImage = (dictLabels.get(S_TOOLS_IMAGE_LABEL) or "").strip()
+    if not sToolsImage:
+        listOverlays = (dictLabels.get(S_OVERLAYS_IMAGE_LABEL) or "").split(",")
+        bIsTools = listOverlays[-1] == S_TOOLS_OVERLAY
+        return len(listAgentIds) - len(listBaseIds) if bIsTools else 0
+    try:
+        listToolsIds = _fdictInspectImage(sToolsImage)["RootFS"]["Layers"]
+    except (AgentLayerSeparationError, KeyError):
+        return 0
+    if listToolsIds[:len(listBaseIds)] != listBaseIds or (
+            listAgentIds[:len(listToolsIds)] != listToolsIds):
+        return 0
+    return len(listToolsIds) - len(listBaseIds)
 
 
 def _fdictInspectImage(sImageReference):

@@ -37,6 +37,8 @@ _DICT_BUILD_PROGRESS = {}
 
 def fnRegisterAll(app, dictCtx):
     """Register the build, acquire, switch and build-progress routes."""
+    from vaibify.gui.routes import rebuildRoutes
+    rebuildRoutes.fnRegisterAll(app, dictCtx)
     _fnRegisterBuildContainer(app, dictCtx)
     _fnRegisterAcquireImage(app, dictCtx)
     _fnRegisterSwitchToBuilding(app, dictCtx)
@@ -66,7 +68,13 @@ def _fnRefuseBuildOfObtainedImage(dictProject):
 
 
 def _fdictOpenBuildProgress(sName):
-    """Create and register the live progress record for one build."""
+    """Create and register the live progress record for one build.
+
+    The record carries when the build started and, once it ends, when
+    it stopped: a failure card that cannot say when the attempt was
+    reads the same an hour later as a minute later.
+    """
+    from vaibify.cli.commandBuild import fsNowIso
     dictProgress = {
         "bLive": True,
         "dequeTail": deque(maxlen=_I_BUILD_PROGRESS_TAIL_LINES),
@@ -74,6 +82,10 @@ def _fdictOpenBuildProgress(sName):
         "sOutcome": "",
         "sFailureMessage": "",
         "bOfferDiagnosis": True,
+        "sStartedIso": fsNowIso(),
+        "sFinishedIso": "",
+        "dictOutcome": None,
+        "listDriftLines": [],
     }
     _DICT_BUILD_PROGRESS[sName] = dictProgress
     return dictProgress
@@ -87,28 +99,41 @@ def _fnRecordBuildLine(dictProgress, sLine):
 
 def _fnCloseBuildProgress(dictProgress, sOutcome):
     """Mark the build finished; outcome lands before the live flag drops."""
+    from vaibify.cli.commandBuild import fsNowIso
+    dictProgress["sFinishedIso"] = dictProgress.get("sFinishedIso") or (
+        fsNowIso())
     dictProgress["sOutcome"] = sOutcome
     dictProgress["bLive"] = False
 
 
 def _fnRecordBuildFailureExplanation(dictProgress, error, dictProject):
-    """Give the record the sentence the build route answers with.
+    """Give the record the outcome the build route answers with.
 
     A page that re-attached to the build reads it from here, so both
-    ways to the failure window say the same thing and offer the same
-    diagnosis. A fault in the explaining keeps the defaults (no
-    sentence, diagnosis offered) and is logged: it must never keep the
-    record from closing, or a watching page would poll forever.
+    ways to the failure card say the same thing and offer the same
+    next step. The safety line's facts are measured here, after the
+    failure, because what is safe is a measurement and not a promise.
+    A fault in the explaining keeps the defaults (no sentence,
+    diagnosis offered) and is logged: it must never keep the record
+    from closing, or a watching page would poll forever.
     """
+    from vaibify.cli.commandBuild import fdictMeasureBuildFailureFacts, fsNowIso
+    from vaibify.docker.dockerErrorDiagnosis import fdictDescribeBuildOutcome
+    dictProgress["sFinishedIso"] = fsNowIso()
     try:
-        dictDetail = _fdictBuildFailureDetail(
-            error, getattr(error, "sStderrTail", "") or "",
-            dictProject["sName"])
+        sImageRepository = (
+            dictProject.get("sContainerName") or dictProject["sName"])
+        dictOutcome = fdictDescribeBuildOutcome(
+            dictProject["sName"], error,
+            getattr(error, "sStderrTail", "") or "",
+            fdictMeasureBuildFailureFacts(sImageRepository),
+            dictProgress["sStartedIso"], dictProgress["sFinishedIso"])
     except Exception:
         logger.exception("Could not explain a failed build")
         return
-    dictProgress["sFailureMessage"] = dictDetail["sMessage"]
-    dictProgress["bOfferDiagnosis"] = dictDetail["bOfferDiagnosis"]
+    dictProgress["dictOutcome"] = dictOutcome
+    dictProgress["sFailureMessage"] = dictOutcome["sDetails"]
+    dictProgress["bOfferDiagnosis"] = dictOutcome["bOfferDiagnosis"]
 
 
 def _fnRegisterBuildContainer(app, dictCtx):
@@ -117,6 +142,7 @@ def _fnRegisterBuildContainer(app, dictCtx):
     @app.post("/api/containers/{sName}/build")
     async def fdictBuildContainer(
         sName: str, bNoCache: bool = False, bPreflightOnly: bool = False,
+        bStaged: bool = False,
     ):
         from vaibify.gui.registryRoutes import _fdictRequireProject
         from vaibify.gui.routeContext import (
@@ -133,23 +159,27 @@ def _fnRegisterBuildContainer(app, dictCtx):
         _fnRefuseWhileABuildIsLive(sName)
         await asyncio.to_thread(_fnRefuseUnbuildableConfiguration, dictProject)
         await asyncio.to_thread(_fnRefuseWhenDaemonDiskIsFull)
-        if bPreflightOnly:
-            # The Rebuild flow stops the container -- a `docker rm` --
-            # before it builds, so a refusal raised only by the build
-            # left the researcher with no container and no build
-            # (2026-09-21). Asked first, the same refusals cost nothing.
-            return {"bReady": True}
+        await asyncio.to_thread(_fnRefuseWhileTheNameIsLocked, sName)
         listHostWarnings = await asyncio.to_thread(
             _flistHostResourceWarnings, dictProject)
+        await asyncio.to_thread(_fnRefuseWhenBuildxIsNeeded, dictProject)
+        if bPreflightOnly:
+            # A Rebuild may stop the container before it builds, so a
+            # refusal raised only by the build left no container and no
+            # build (2026-09-21). EVERY refusal is asked before this
+            # answer, which also says whether the build fits beside it.
+            from .routes.rebuildRoutes import fdictAssessBuildBesideForHub
+            return {"bReady": True, "dictBuildBeside": await asyncio.to_thread(
+                fdictAssessBuildBesideForHub, app.state, dictProject)}
         dictProgress = _fdictOpenBuildProgress(sName)
         for sWarning in listHostWarnings:
             _fnRecordBuildLine(dictProgress, sWarning)
         try:
             await asyncio.to_thread(
-                _fnExecuteBuild, dictProject, bNoCache, dictProgress,
+                _fnExecuteBuild, dictProject, bNoCache, dictProgress, bStaged,
             )
         except LifecycleLockedError as error:
-            raise HTTPException(409, detail={"sMessage": str(error)})
+            raise _ferrorLifecycleRefusal(error)
         except Exception as error:
             sTail = getattr(error, "sStderrTail", "") or ""
             logger.error(
@@ -157,10 +187,36 @@ def _fnRegisterBuildContainer(app, dictCtx):
                 sName, error,
                 "\nstderr tail:\n" + sTail if sTail else "",
             )
-            raise HTTPException(
-                500, detail=_fdictBuildFailureDetail(error, sTail, sName),
-            )
-        return {"bSuccess": True, "sMessage": "Build complete"}
+            dictDetail = _fdictBuildFailureDetail(error, sTail, sName)
+            dictDetail["dictOutcome"] = dictProgress.get("dictOutcome")
+            raise HTTPException(500, detail=dictDetail)
+        return {"bSuccess": True, "sMessage": "Build complete",
+                "listDriftLines": dictProgress["listDriftLines"]}
+
+
+
+S_REFUSAL_LIFECYCLE_LOCKED = "lifecycle-locked"
+
+
+def _ferrorLifecycleRefusal(error):
+    """Return the 409 for a name another operation holds, as a REFUSAL.
+
+    It carries a refusal code because the page reads a bare 409 from
+    this route as "a build is already running" and attaches to it: a
+    rename or a deletion holding the name is not a build.
+    """
+    return HTTPException(409, detail={
+        "sMessage": str(error), "sRefusal": S_REFUSAL_LIFECYCLE_LOCKED,
+    })
+
+
+def _fnRefuseWhileTheNameIsLocked(sName):
+    """409 before anything starts when another operation holds the name."""
+    from vaibify.config.containerLock import fnRefuseWhileLifecycleLockHeld
+    try:
+        fnRefuseWhileLifecycleLockHeld(sName)
+    except LifecycleLockedError as error:
+        raise _ferrorLifecycleRefusal(error)
 
 
 S_REFUSAL_UNKNOWN_PYTHON_PACKAGE = "unknown-python-package"
@@ -225,18 +281,52 @@ def _fnRefuseOnFailedPreflight(preflightResult, sRefusal, iStatus=409):
 def _fnRefuseUnbuildableConfiguration(dictProject):
     """409 a build whose own vaibify.yml cannot produce a container.
 
-    The config is loaded ONCE for every check. An unreadable
-    vaibify.yml is the build's own failure to report, inside the
-    progress record the researcher watches; these checks have nothing
-    to say about a file they cannot read.
+    The config is loaded ONCE for every check. An unreadable or missing
+    vaibify.yml is refused here, by name, before anything happens: it
+    used to be left for the build to report, which it did only after
+    the Rebuild had already removed the container.
     """
-    from vaibify.cli.configLoader import fconfigLoadFromPath
-    try:
-        configProject = fconfigLoadFromPath(dictProject["sConfigPath"])
-    except Exception:
-        return
+    configProject = _fconfigLoadOrRefuse(dictProject)
     for fnPreflight, sRefusal in _flistConfigurationPreflights():
         _fnRefuseOnFailedPreflight(fnPreflight(configProject), sRefusal)
+
+
+def _fconfigLoadOrRefuse(dictProject):
+    """Return the project's loaded vaibify.yml, or 409 naming why it cannot be."""
+    from vaibify.cli.configLoader import fconfigLoadFromPath
+    try:
+        return fconfigLoadFromPath(dictProject["sConfigPath"])
+    except BaseException as error:  # noqa: BLE001 -- the loader may exit
+        sReason = str(error) or type(error).__name__
+        raise HTTPException(409, detail={
+            "sMessage": (
+                f"vaibify.yml for '{dictProject.get('sName', '')}' could not "
+                f"be read: {sReason}. Fix it, then rebuild."),
+            "sRefusal": S_REFUSAL_UNUSABLE_CONFIGURATION,
+        })
+
+
+S_REFUSAL_BUILDX_MISSING = "buildx-missing"
+
+
+def _fnRefuseWhenBuildxIsNeeded(dictProject):
+    """409 a build whose chain only buildx can build, on a machine without it.
+
+    The build raises the same refusal, but only once it reaches the
+    Dockerfile in question -- after the Rebuild has stopped the
+    container. Asked here, it costs a file read, and a buildx probe
+    only when some Dockerfile in the chain needs one.
+    """
+    from vaibify.cli.configLoader import fsDockerDir
+    from vaibify.docker.buildKitRequirement import BuildKitRequiredError
+    from vaibify.docker.imageBuilder import fnRefuseWhenChainNeedsBuildKit
+    try:
+        fnRefuseWhenChainNeedsBuildKit(
+            _fconfigLoadOrRefuse(dictProject), fsDockerDir())
+    except BuildKitRequiredError as error:
+        raise HTTPException(409, detail={
+            "sMessage": str(error), "sRefusal": S_REFUSAL_BUILDX_MISSING,
+        })
 
 
 S_REFUSAL_HOST_CANNOT_BUILD = "host-cannot-build"
@@ -537,37 +627,42 @@ def _fnRegisterBuildProgress(app, dictCtx):
     @app.get("/api/containers/{sName}/build/progress")
     async def fdictGetBuildProgress(sName: str):
         dictCtx["require"]()
-        dictProgress = _DICT_BUILD_PROGRESS.get(sName)
-        if dictProgress is None:
-            return {
-                "bKnown": False, "bLive": False, "saTailLines": [],
-                "iLineCount": 0, "sOutcome": "",
-                "sFailureMessage": "", "bOfferDiagnosis": True,
-            }
-        return {
-            "bKnown": True,
-            "bLive": dictProgress["bLive"],
-            "saTailLines": list(dictProgress["dequeTail"]),
-            "iLineCount": dictProgress["iLineCount"],
-            "sOutcome": dictProgress["sOutcome"],
-            "sFailureMessage": dictProgress["sFailureMessage"],
-            "bOfferDiagnosis": dictProgress["bOfferDiagnosis"],
+        dictProgress = _DICT_BUILD_PROGRESS.get(sName) or {}
+        dictView = {
+            sKey: dictProgress.get(sKey, _DICT_PROGRESS_VIEW_DEFAULTS[sKey])
+            for sKey in _DICT_PROGRESS_VIEW_DEFAULTS
         }
+        dictView["bKnown"] = bool(dictProgress)
+        dictView["saTailLines"] = list(dictProgress.get("dequeTail", []))
+        return dictView
 
 
-def _fnExecuteBuild(dictProject, bNoCache=False, dictProgress=None):
+# What the progress view shows of a record, and what it shows with none.
+_DICT_PROGRESS_VIEW_DEFAULTS = {
+    "bLive": False, "iLineCount": 0, "sOutcome": "", "sFailureMessage": "",
+    "bOfferDiagnosis": True, "dictOutcome": None, "sStartedIso": "",
+    "sFinishedIso": "", "listDriftLines": (),
+}
+
+
+def _fnExecuteBuild(
+    dictProject, bNoCache=False, dictProgress=None, bStaged=False,
+    fnBuild=None,
+):
     """Load config and run the Docker image build.
 
     Runs in a worker thread. When ``dictProgress`` is given, this
     thread routes each redacted docker output line into it and closes
     it on the way out — in this function rather than the route,
     because the route's await can be cancelled by a disconnecting
-    client while the build (and this thread) carry on.
+    client while the build (and this thread) carry on. ``bStaged``
+    builds beside the running container under staged tags, which the
+    switch makes live; its drift warning lands on the record.
     """
     from vaibify.cli.configLoader import (
         fconfigLoadFromPath, fsDockerDir,
     )
-    from vaibify.cli.commandBuild import fnBuildFromConfig
+    from vaibify.cli import commandBuild
     from vaibify.docker.imageBuilder import fnSetThreadBuildLineSink
     try:
         configProject = fconfigLoadFromPath(
@@ -583,7 +678,10 @@ def _fnExecuteBuild(dictProject, bNoCache=False, dictProgress=None):
             # directory, so the build must be told which project it is
             # building; left to resolve for itself it reads the git
             # remote of whatever directory the hub was started in.
-            fnBuildFromConfig(
+            fnBuild = fnBuild or (
+                commandBuild.flistBuildStagedFromConfig if bStaged
+                else commandBuild.fnBuildFromConfig)
+            listDrift = fnBuild(
                 configProject, sDockerDir, bNoCache=bNoCache,
                 sProjectDirectory=os.path.dirname(
                     dictProject["sConfigPath"],
@@ -598,6 +696,7 @@ def _fnExecuteBuild(dictProject, bNoCache=False, dictProgress=None):
             _fnCloseBuildProgress(dictProgress, "failed")
         raise
     if dictProgress is not None:
+        dictProgress["listDriftLines"] = list(listDrift or [])
         _fnCloseBuildProgress(dictProgress, "succeeded")
 
 

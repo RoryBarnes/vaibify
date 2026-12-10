@@ -354,6 +354,10 @@ SET_LIFECYCLE_PRIMITIVES = {
 SET_LOCK_TAKERS = {
     "ffileTakeLifecycleLock", "fcontextHoldLifecycleLock",
     "fcontextHoldLifecycleLocks",
+    # A staged rebuild writes only <name>:next-* tags beside the live
+    # ones; the staging lock is what protects them, and every operation
+    # that rewrites the name's tags refuses while it is held.
+    "ffileTakeStagingLock", "fcontextHoldStagingLock",
 }
 # Takes and releases at once to ASK; holding nothing, it covers nothing.
 SET_NOT_A_HOLD = {"fnRefuseWhileLifecycleLockHeld"}
@@ -361,6 +365,10 @@ SET_NOT_A_HOLD = {"fnRefuseWhileLifecycleLockHeld"}
 # Helpers whose every caller in the same file must take the lock.
 SET_HELPERS_UNDER_A_CALLER_LOCK = {
     ("cli/commandBuild.py", "_ffnImportBuildOrExit"),
+    ("cli/commandBuild.py", "flistBuildChain"),
+    ("cli/commandBuild.py", "_fnPromoteStagedTags"),
+    ("cli/commandBuild.py", "_fnRestackToolsOnTheEnvironment"),
+    ("cli/commandBuild.py", "_fnRefuseARestackThatReachesTheEnvironment"),
     ("cli/commandDestroy.py", "flistRemoveProjectImages"),
     ("cli/commandStart.py", "_fnStartContainer"),
     ("cli/commandStart.py", "_fnStartContainerDetached"),
@@ -404,6 +412,11 @@ DICT_ALLOWED_WITHOUT_THE_LOCK = {
         "clears a rename's stamp only once its journal is gone, which is "
         "the step the rename itself takes last; doing it twice is "
         "harmless",
+    ("docker/imageBuilder.py", "fbTagPinnedEnvironment"):
+        "adds only <name>:pinned-environment, by image ID; its callers "
+        "hold the name's lock -- commandBuild.fnProtectPinnedEnvironment "
+        "inside the build and the switch, dataArchiver._fnTagTheNewPin "
+        "under 'pinned' -- which this file-local scan cannot follow",
     ("gui/conversionLifecycle.py", "_fnDropStagingTagQuietly"):
         "removes only the conversion's own <name>:vaibify-staging tag, "
         "which nothing else reads or writes, under the conversion's "

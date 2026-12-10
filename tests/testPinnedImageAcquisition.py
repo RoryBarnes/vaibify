@@ -208,9 +208,10 @@ def test_the_build_stamps_the_overlays_label_beside_the_recipe():
 def test_every_overlay_is_classified_and_every_dockerfile_is_an_overlay():
     """Adding an overlay Dockerfile without classifying it fails here."""
     from vaibify.resources import fpathContainerImageRoot
+    from vaibify.docker.imageBuilder import T_TOOLS_OVERLAY_NAMES
     setClassified = (
         set(T_AGENT_OVERLAY_NAMES) | set(T_BASE_OVERLAY_NAMES)
-        | set(T_PREREQUISITE_OVERLAY_NAMES)
+        | set(T_PREREQUISITE_OVERLAY_NAMES) | set(T_TOOLS_OVERLAY_NAMES)
     )
     assert setClassified == set(_LIST_OVERLAY_ORDER)
     assert set(_DICT_OVERLAY_DOCKERFILE_MAP) == set(_LIST_OVERLAY_ORDER)
@@ -315,13 +316,16 @@ def _fsWriteAuthorConfig(tmp_path, dictFeatures):
 def test_the_chain_is_differential_against_the_proven_set(tmp_path):
     """Kills: stacking the whole merged chain instead of the difference."""
     sConfigPath = _fsWriteAuthorConfig(tmp_path, {"claude": True})
+    # The tools tier is no part of any pinned environment, so it is
+    # always in the difference (2026-12-09).
     assert flistResolveDifferentialChain(sConfigPath, ["claude"], ["gemini"]) == [
-        "node", "gemini",
+        "tools", "node", "gemini",
     ]
     assert flistResolveDifferentialChain(
         sConfigPath, ["node", "claude"], ["gemini"],
-    ) == ["gemini"]
-    assert flistResolveDifferentialChain(sConfigPath, ["claude"], []) == []
+    ) == ["tools", "gemini"]
+    assert flistResolveDifferentialChain(sConfigPath, ["claude"], []) == [
+        "tools"]
     assert flistOverlaysForFeatures({"bGemini": True}) == ["node", "gemini"]
 
 
@@ -415,9 +419,10 @@ def _fnPatchTheChain(monkeypatch, listAcquisitionCalls):
     )
 
 
-def test_an_image_with_no_additions_runs_as_obtained_and_is_committed(
+def test_an_image_with_no_additions_gets_only_the_tools_tier_and_is_committed(
     tmp_path, monkeypatch,
 ):
+    """No agent is added; vaibify's tools tier still is (2026-12-09)."""
     dictProject = _fdictRegisterObtainedProject(tmp_path, ["claude"], [])
     listCalls = []
     _fnPatchTheChain(monkeypatch, listCalls)
@@ -433,13 +438,13 @@ def test_an_image_with_no_additions_runs_as_obtained_and_is_committed(
     )
     assert dictRecord["sBaseImageId"] == S_BASE_ID
     assert dictRecord["sRunningImageId"] == S_BASE_ID
-    assert dictRecord["listResolvedOverlays"] == ["claude"]
+    assert dictRecord["listResolvedOverlays"] == ["tools", "claude"]
     assert store.dictHeld[S_BASE_ID].listTags == ["proj:latest"]
     assert fdictReadOriginRecord("proj")["sObtainedFrom"] == "archive"
     assert registryManager.fdictGetProject("proj")["dictImageSource"][
         "listResolvedOverlays"
-    ] == ["claude"]
-    assert listStacked == [] or listStacked[0][2] == []
+    ] == ["tools", "claude"]
+    assert [tArgs[2] for tArgs in listStacked] == [["tools"]]
 
 
 @pytest.mark.falsification
@@ -515,6 +520,39 @@ def test_added_agents_that_reach_the_environment_are_never_tagged(
     assert excinfo.value.sAction == S_ACTION_REOBTAIN_WITHOUT_ADDITIONS
     assert store.dictHeld[S_DERIVED_ID].listTags == []
     assert fdictReadOriginRecord("proj") is None
+
+
+def test_a_tools_stack_that_reaches_the_environment_blames_no_agent(
+    tmp_path, monkeypatch,
+):
+    """vaibify's tools tier is stacked on every obtained image; it is no
+    choice of the reader's, so its refusal names vaibify and offers no
+    re-obtain-without-agents (which would stack the same tools again)."""
+    dictProject = _fdictRegisterObtainedProject(tmp_path, ["claude"], [])
+    _fnPatchTheChain(monkeypatch, [])
+    store = _FakeStore({S_OVERLAYS_IMAGE_LABEL: "claude"})
+    store.dictHeld[S_DERIVED_ID] = _FakeImage(
+        S_DERIVED_ID, {S_PINNED_BASE_LABEL: S_BASE_ID},
+    )
+    listStacked = []
+
+    def fsStackAndRecord(dictProjectArgument, sBase, listChain, *aArgs):
+        listStacked.append(list(listChain))
+        return S_DERIVED_ID
+
+    monkeypatch.setattr(
+        pinnedImageAcquisition, "_fsStackAndResolve", fsStackAndRecord)
+    _flistPatchTheSeparationCheck(monkeypatch, [
+        {"sRule": "settings", "sPath": "User", "sDetail": "changes the image's User"},
+    ])
+    with pytest.raises(PinnedImageAcquisitionRefusedError) as excinfo:
+        fdictAcquireForProject(dictProject, False, dockerDisposable=store)
+    assert listStacked == [["tools"]]
+    assert str(excinfo.value).startswith("vaibify's own tools reach into")
+    assert "please report it" in str(excinfo.value)
+    assert "agents" not in str(excinfo.value)
+    assert excinfo.value.sAction == ""
+    assert store.dictHeld[S_DERIVED_ID].listTags == []
 
 
 @pytest.mark.falsification
@@ -1020,6 +1058,8 @@ def test_a_derived_image_is_labelled_with_the_set_in_canonical_order(
         imageBuilder, "fnRunDockerCommand",
         lambda saCommand, **kwargs: listBuildCommands.append(list(saCommand)),
     )
+    monkeypatch.setattr(
+        imageBuilder, "fsReadImageId", lambda sRef: "sha256:" + "7" * 64)
     _flistPatchTheSeparationCheck(monkeypatch)
     dictRecord = fdictAcquireForProject(
         dictProject, False, dockerDisposable=store, sDockerDir=str(tmp_path),
@@ -1031,13 +1071,15 @@ def test_a_derived_image_is_labelled_with_the_set_in_canonical_order(
         _fdictLabelsOfBuild(saCommand) for saCommand in listBuildCommands
     ]
     assert [saCommand[saCommand.index("-t") + 1] for saCommand in
-            listBuildCommands] == ["proj:node", "proj:gemini"], (
-        "build order: the prerequisite first"
+            listBuildCommands] == ["proj:tools", "proj:node", "proj:gemini"], (
+        "build order: the tools tier, then the prerequisite"
     )
-    listCanonical = imageBuilder.flistCanonicalizeOverlaySet(["claude", "node", "gemini"])
-    assert listCanonical == ["node", "claude", "gemini"]
-    assert listStages[0][S_OVERLAYS_IMAGE_LABEL] == "node,claude"
-    assert listStages[1][S_OVERLAYS_IMAGE_LABEL] == "node,claude,gemini"
+    listCanonical = imageBuilder.flistCanonicalizeOverlaySet(
+        ["claude", "tools", "node", "gemini"])
+    assert listCanonical == ["tools", "node", "claude", "gemini"]
+    assert listStages[0][S_OVERLAYS_IMAGE_LABEL] == "tools,claude"
+    assert listStages[1][S_OVERLAYS_IMAGE_LABEL] == "tools,node,claude"
+    assert listStages[2][S_OVERLAYS_IMAGE_LABEL] == "tools,node,claude,gemini"
     for dictLabels in listStages:
         assert flistParseOverlaysLabel(
             dictLabels[S_OVERLAYS_IMAGE_LABEL],
@@ -1083,22 +1125,33 @@ def test_the_retry_without_additions_drops_them_before_obtaining(
     ] == S_ACTION_REOBTAIN_WITHOUT_ADDITIONS
     assert store.dictHeld[S_BASE_ID].listTags == [], "refused before tagging"
 
-    def fsNeverStack(*aArgs, **dictKwargs):
-        raise AssertionError("an unproven base must not be stacked on")
-    monkeypatch.setattr(imageBuilder, "fsStackOverlaysOnObtainedBase", fsNeverStack)
+    sToolsId = "sha256:" + "5" * 64
+    store.dictHeld["proj:tools"] = _FakeImage(sToolsId, {})
+    store.dictHeld[sToolsId] = store.dictHeld["proj:tools"]
+
+    def fsStackOnlyTools(sName, sBase, listChain, *aArgs, **dictKwargs):
+        assert listChain == ["tools"], (
+            "an unproven base may receive vaibify's tools and nothing else")
+        return "proj:tools"
+    monkeypatch.setattr(
+        imageBuilder, "fsStackOverlaysOnObtainedBase", fsStackOnlyTools)
+    _fnPatchTheBuildContext(monkeypatch, tmp_path)
+    _flistPatchTheSeparationCheck(monkeypatch)
     dictRecord = fdictAcquireForProject(
         dictProject, False, dockerDisposable=store, sDockerDir=str(tmp_path),
         bWithoutAdditions=True,
     )
-    assert dictRecord["sRunningImageId"] == S_BASE_ID
-    assert dictRecord["listResolvedOverlays"] == []
+    assert dictRecord["sRunningImageId"] == sToolsId
+    assert dictRecord["listResolvedOverlays"] == ["tools"]
     assert registryManager.fdictGetProject("proj")["dictImageSource"][
         "listAdditionalAgents"
     ] == []
 
 
 @pytest.mark.falsification
-def test_an_unproven_base_with_no_additions_stacks_nothing(tmp_path, monkeypatch):
+def test_an_unproven_base_with_no_additions_stacks_only_the_tools_tier(
+    tmp_path, monkeypatch,
+):
     """Kills: reading an unproven baseline as an empty PROVEN one, which
     makes the differential resolver stack the author's own agents
     onto the image that already holds them."""
@@ -1113,7 +1166,7 @@ def test_an_unproven_base_with_no_additions_stacks_nothing(tmp_path, monkeypatch
     dictRecord = fdictAcquireForProject(
         dictProject, False, dockerDisposable=store, sDockerDir=str(tmp_path),
     )
-    assert listStacked == [[]]
+    assert listStacked == [["tools"]]
     assert dictRecord["sRunningImageId"] == S_BASE_ID
 
 

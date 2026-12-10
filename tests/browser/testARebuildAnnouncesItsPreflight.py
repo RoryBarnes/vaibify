@@ -35,9 +35,9 @@ def testTheRebuildPreflightIsAnnouncedWhileItIsUnanswered(
     pageDashboard.wait_for_selector(
         f"{S_TILE} .container-tile-menu", state="visible", timeout=5000,
     )
+    # The preflight is asked before either confirmation (2026-12-09),
+    # so a refusal arrives with no dialog in between.
     pageDashboard.click(f'{S_TILE} [data-action="rebuild"]')
-    pageDashboard.wait_for_selector("#modalConfirm", timeout=5000)
-    pageDashboard.click("#btnConfirmOk")
     pageDashboard.wait_for_function(
         "() => Array.from(document.querySelectorAll('.toast.info')).some("
         "function (el) { return el.textContent.indexOf("
