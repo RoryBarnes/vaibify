@@ -20,7 +20,7 @@ DICT_EXPECTED_TYPE_FAMILIES = {
     "json": {"DecodedJournalValue", "Value", "TruthValue"},
     "dict": {"DecodedJournalObject", "HashMap", "BTreeMap", "Map", "TruthObject"},
     "list": {"Vec", "VecDeque"}, "set": {"HashSet", "BTreeSet"},
-    "record": {"RecordState", "JournalCommitIntent", "HolderUpdate", "HolderField", "JournalRecord", "JournalDecision", "DecodedCloneFrame", "WireBudget", "PendingValue", "PureJournalTransition", "PureJournalTransitionResult", "CanonicalFrame", "KnownOperationKind", "LiteralValue", "TestAxes"},
+    "record": {"RecordState", "JournalCommitIntent", "HolderUpdate", "HolderField", "JournalRecord", "JournalRecordField", "JournalDecision", "DecodedCloneFrame", "WireBudget", "PendingValue", "PureJournalTransition", "PureJournalTransitionResult", "CanonicalFrame", "KnownOperationKind", "LiteralValue", "TestAxes"},
     "identity": {"OperationIdentity", "JournalHolderIdentity", "BrowserSessionIdentity", "LeaseIdentity", "ResourceId"},
     "journal": {"JournalV1"},
     "error": {"JournalReadError", "JournalReadRefusal", "JournalDecisionRefusal", "JournalMutationRefusal", "JournalBridgeError", "Error"},
@@ -160,6 +160,9 @@ def testRustHouseStyleDoesNotIgnoreRenamedStructArmBinding(moduleChecker):
 @pytest.mark.parametrize("sSource,bAccepted", [
     ("fn fnUse(iValue: TruthInteger, sValue: TruthString, jsonValue: TruthValue, dictValue: TruthObject) {}", True),
     ("fn fnUse(recordKind: KnownOperationKind, recordAxes: TestAxes, recordExpected: LiteralValue) {}", True),
+    ("fn fnUse(recordField: JournalRecordField) {}", True),
+    ("fn frecordReadField() -> JournalRecordField { todo!() }", True),
+    ("impl JournalRecordField { fn foptionalrecordRecognize() -> Option<Self> { None } }", True),
     ("fn fnUse(identityResource: ResourceId, identityLease: LeaseIdentity, identitySession: BrowserSessionIdentity, iGeneration: LeaseGeneration) {}", True),
     ("impl ResourceName { fn fsCreate(sName: String) -> Self { Self(sName) } }", True),
     ("impl ResourceId { fn fidentityCreate(sId: String) -> Self { Self(sId) } }", True),
@@ -168,6 +171,9 @@ def testRustHouseStyleDoesNotIgnoreRenamedStructArmBinding(moduleChecker):
     ("fn fnUse(jsonValue: TruthObject) {}", False),
     ("fn fnUse(recordLease: LeaseIdentity) {}", False),
     ("fn fnUse(recordUnknown: UnregisteredConcreteType) {}", False),
+    ("fn fnUse(sField: JournalRecordField) {}", False),
+    ("fn fsReadField() -> JournalRecordField { todo!() }", False),
+    ("impl JournalRecordField { fn foptionalsRecognize() -> Option<Self> { None } }", False),
     ("impl ResourceId { fn fsCreate(sId: String) -> Self { Self(sId) } }", False),
     ("fn flistEncode() -> Result<Value, JournalBridgeError> { todo!() }", False),
 ])

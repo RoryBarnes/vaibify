@@ -22,7 +22,7 @@ DICT_RUST_TYPE_FAMILIES = {
     "json": {"DecodedJournalValue", "Value", "TruthValue"},
     "dict": {"DecodedJournalObject", "HashMap", "BTreeMap", "Map", "TruthObject"},
     "list": {"Vec", "VecDeque"}, "set": {"HashSet", "BTreeSet"},
-    "record": {"RecordState", "JournalCommitIntent", "HolderUpdate", "HolderField", "JournalRecord", "JournalDecision", "DecodedCloneFrame", "WireBudget", "PendingValue", "PureJournalTransition", "PureJournalTransitionResult", "CanonicalFrame", "KnownOperationKind", "TestAxes", "LiteralValue"},
+    "record": {"RecordState", "JournalCommitIntent", "HolderUpdate", "HolderField", "JournalRecord", "JournalRecordField", "JournalDecision", "DecodedCloneFrame", "WireBudget", "PendingValue", "PureJournalTransition", "PureJournalTransitionResult", "CanonicalFrame", "KnownOperationKind", "TestAxes", "LiteralValue"},
     "identity": {"OperationIdentity", "JournalHolderIdentity", "ResourceId", "LeaseIdentity", "BrowserSessionIdentity"},
     "journal": {"JournalV1"},
     "error": {"JournalReadError", "JournalReadRefusal", "JournalDecisionRefusal", "JournalMutationRefusal", "JournalBridgeError", "Error"},
