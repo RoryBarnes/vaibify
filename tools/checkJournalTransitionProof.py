@@ -33,39 +33,39 @@ DICT_GROUP_CONTEXTS = {
 }
 DICT_GROUP_SOURCE_LINES = {
     'operationJournal::journalProof::fnCancelBaselineGroupZero': {
-        'iDomainLine': 1124,
-        'iaCoverFirstLines': (1045, 1059, 1073, 1087, 1101),
-        'iaCaseEndLines': (1141, 1142, 1143, 1144, 1145),
+        'iDomainLine': 1154,
+        'iaCoverFirstLines': (1075, 1089, 1103, 1117, 1131),
+        'iaCaseEndLines': (1171, 1172, 1173, 1174, 1175),
     },
     'operationJournal::journalProof::fnCancelBaselineGroupOne': {
-        'iDomainLine': 1231,
-        'iaCoverFirstLines': (1152, 1166, 1180, 1194, 1208),
-        'iaCaseEndLines': (1248, 1249, 1250, 1251, 1252),
+        'iDomainLine': 1261,
+        'iaCoverFirstLines': (1182, 1196, 1210, 1224, 1238),
+        'iaCaseEndLines': (1278, 1279, 1280, 1281, 1282),
     },
     'operationJournal::journalProof::fnCancelBaselineGroupTwo': {
-        'iDomainLine': 1338,
-        'iaCoverFirstLines': (1259, 1273, 1287, 1301, 1315),
-        'iaCaseEndLines': (1355, 1356, 1357, 1358, 1359),
+        'iDomainLine': 1368,
+        'iaCoverFirstLines': (1289, 1303, 1317, 1331, 1345),
+        'iaCaseEndLines': (1385, 1386, 1387, 1388, 1389),
     },
     'operationJournal::journalProof::fnCancelBaselineGroupThree': {
-        'iDomainLine': 1445,
-        'iaCoverFirstLines': (1366, 1380, 1394, 1408, 1422),
-        'iaCaseEndLines': (1462, 1463, 1464, 1465, 1466),
+        'iDomainLine': 1475,
+        'iaCoverFirstLines': (1396, 1410, 1424, 1438, 1452),
+        'iaCaseEndLines': (1492, 1493, 1494, 1495, 1496),
     },
 }
 DICT_COMMON_ASSERTION_LOCATIONS = {
-    'cancel-preserves-operation-identity': ((105, 5),),
-    'cancel-preserves-record-state': ((107, 5),),
-    'cancel-preserves-required-metadata': ((108, 5),),
-    'cancel-preserves-optional-metadata': ((112, 5),),
-    'cancel-preserves-holder-identity': ((116, 5),),
-    'cancel-preserves-absent-holder-fields': ((121, 5),),
-    'cancel-preserves-whole-field-set': ((131, 5),),
-    'cancel-preserves-field-order': ((151, 9), (154, 13)),
-    'cancel-preserves-record-count': ((165, 5),),
-    'cancel-comparison-rejects-wrong-final-codepoint': ((196, 9),),
-    'cancel-preserves-write-intent': ((210, 9),),
-    'cancel-requires-in-flight': ((216, 9),),
+    'cancel-preserves-operation-identity': ((135, 5),),
+    'cancel-preserves-record-state': ((137, 5),),
+    'cancel-preserves-required-metadata': ((138, 5),),
+    'cancel-preserves-optional-metadata': ((142, 5),),
+    'cancel-preserves-holder-identity': ((146, 5),),
+    'cancel-preserves-absent-holder-fields': ((151, 5),),
+    'cancel-preserves-whole-field-set': ((161, 5),),
+    'cancel-preserves-field-order': ((181, 9), (184, 13)),
+    'cancel-preserves-record-count': ((195, 5),),
+    'cancel-comparison-rejects-wrong-final-codepoint': ((226, 9),),
+    'cancel-preserves-write-intent': ((240, 9),),
+    'cancel-requires-in-flight': ((246, 9),),
 }
 S_MUTANT_HARNESS = "operationJournal::journalProof::fnCancelCase00"
 S_COMPARISON_COVER = "cancel-comparison-index-12-entered"
@@ -80,7 +80,7 @@ S_BUNDLE_SHA256 = "32e2b484d73ede0bbf64a2cf0879c4259422497d8aec4ee67d448de9ae784
 S_GUARD = "        if recordOperation.recordState != RecordState::InFlight { return Err(JournalMutationRefusal::NotInFlight); }"
 S_MUTANT = "        if false { return Err(JournalMutationRefusal::NotInFlight); }"
 DICT_FIXED_SOURCE = {
-    S_PROOF: "8132c3e42629e3dfebdcb500f3d5da6ba0998af3c4e4f66c2b88a27e5903835a",
+    S_PROOF: "e043648b3fcf5f21752e69bbd29be9309fb8813c13e2db59476077bd8cbc77cd",
     S_TRANSITIONS: "4e2dcdc36686caeaaa4d46fbb904ebfe4b2d9f08142c6de7b88bab753c7eb2b0",
     "rust/vaibify-domain/src/operationJournal/journalDecisions.rs": "74d0d61b67dd97106c9b833de2f79465ae75f50f7a7f8d8601f4b31fa16d92d8",
 }

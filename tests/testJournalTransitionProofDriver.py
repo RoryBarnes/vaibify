@@ -37,24 +37,24 @@ SA_HARNESSES = (
 TA_GROUP_CASES = ((0, 4, 8, 12, 16), (1, 5, 9, 13, 17), (2, 6, 10, 14, 18), (3, 7, 11, 15, 19))
 TA_SYNTHETIC_DURATIONS = (131, 137, 149, 157)
 TA_SYNTHETIC_GROUP_SOURCES = (
-    (1124, (1045, 1059, 1073, 1087, 1101), (1141, 1142, 1143, 1144, 1145)),
-    (1231, (1152, 1166, 1180, 1194, 1208), (1248, 1249, 1250, 1251, 1252)),
-    (1338, (1259, 1273, 1287, 1301, 1315), (1355, 1356, 1357, 1358, 1359)),
-    (1445, (1366, 1380, 1394, 1408, 1422), (1462, 1463, 1464, 1465, 1466)),
+    (1154, (1075, 1089, 1103, 1117, 1131), (1171, 1172, 1173, 1174, 1175)),
+    (1261, (1182, 1196, 1210, 1224, 1238), (1278, 1279, 1280, 1281, 1282)),
+    (1368, (1289, 1303, 1317, 1331, 1345), (1385, 1386, 1387, 1388, 1389)),
+    (1475, (1396, 1410, 1424, 1438, 1452), (1492, 1493, 1494, 1495, 1496)),
 )
 DICT_SYNTHETIC_COMMON_LOCATIONS = {
-    'cancel-preserves-operation-identity': (105, 5),
-    'cancel-preserves-record-state': (107, 5),
-    'cancel-preserves-required-metadata': (108, 5),
-    'cancel-preserves-optional-metadata': (112, 5),
-    'cancel-preserves-holder-identity': (116, 5),
-    'cancel-preserves-absent-holder-fields': (121, 5),
-    'cancel-preserves-whole-field-set': (131, 5),
-    'cancel-preserves-field-order': (151, 9),
-    'cancel-preserves-record-count': (165, 5),
-    'cancel-comparison-rejects-wrong-final-codepoint': (196, 9),
-    'cancel-preserves-write-intent': (210, 9),
-    'cancel-requires-in-flight': (216, 9),
+    'cancel-preserves-operation-identity': (135, 5),
+    'cancel-preserves-record-state': (137, 5),
+    'cancel-preserves-required-metadata': (138, 5),
+    'cancel-preserves-optional-metadata': (142, 5),
+    'cancel-preserves-holder-identity': (146, 5),
+    'cancel-preserves-absent-holder-fields': (151, 5),
+    'cancel-preserves-whole-field-set': (161, 5),
+    'cancel-preserves-field-order': (181, 9),
+    'cancel-preserves-record-count': (195, 5),
+    'cancel-comparison-rejects-wrong-final-codepoint': (226, 9),
+    'cancel-preserves-write-intent': (240, 9),
+    'cancel-requires-in-flight': (246, 9),
 }
 S_MUTANT_HARNESS = "operationJournal::journalProof::fnCancelCase00"
 BA_SYNTHETIC_MUTANT_ENCODING = ("Checking harness " + S_MUTANT_HARNESS + "...\n").encode() + BA_SYNTHETIC_ENCODING_HEADER
@@ -175,7 +175,7 @@ def _fdictBuildSyntheticCaseZeroExport():
     listChecks = [{"id": iIndex, "status": "Success", "description": sName,
         "category": "assertion", "location": dict(dictLocation)}
         for iIndex, sName in enumerate(SA_PRESERVATION + ("cancel-requires-in-flight",), 1)]
-    listChecks[9]["location"].update(line="216", column="9")
+    listChecks[9]["location"].update(line="246", column="9")
     listChecks += [
         {"id": 11, "status": "Success", "description": "cancel-case-00-preserved", "category": "assertion", "location": dict(dictLocation)},
         {"id": 12, "status": "Satisfied", "description": "cancel-case-00-entered:selected=0;sibling=none;records=1",
@@ -2138,11 +2138,13 @@ DICT_RETAINED_PROOF_FUNCTION_DIGESTS = {
 }
 
 
-def test_partitioned_specialization_retains_all_legacy_functions_except_the_delegating_kernel_wrapper():
+def test_literal_codepoint_encoding_retains_legacy_functions_through_exact_inverses():
     pathProof = Path(__file__).resolve().parents[1] / "rust/vaibify-domain/src/operationJournal/journalProof.rs"
     sProof = pathProof.read_text(encoding="utf-8")
     for sName, sDigest in DICT_RETAINED_PROOF_FUNCTION_DIGESTS.items():
-        assert hashlib.sha256(_fsReadRustProofFunction(sProof, sName).encode("utf-8")).hexdigest() == sDigest
+        sFunction = (_fsRestoreOriginalCodepointComparison(sProof, sName)
+            if sName in DICT_CODEPOINT_COMPARISON_EXPRESSIONS else _fsReadRustProofFunction(sProof, sName))
+        assert hashlib.sha256(sFunction.encode("utf-8")).hexdigest() == sDigest
 
 
 def test_partitioned_shared_kernel_is_the_original_body_with_only_the_static_observer_call():
@@ -2166,3 +2168,126 @@ def test_named_guard_mutant_failure_requires_the_actual_refusal_assertion_site(s
     with pytest.raises(checkJournalTransitionProof.JournalProofError):
         checkJournalTransitionProof.fdictReadProof(dictExport, dictCapture,
             "mutant", _fbaBuildSyntheticPlayback(), S_SYNTHETIC_RUSTC)
+
+
+
+DICT_CODEPOINT_COMPARISON_EXPRESSIONS = {
+    "fbProofStringEquals": ("listActual", "listActual[{iIndex}] == u32::from(baExpected[{iIndex}])"),
+    "fbProofFieldNameEquals": ("baActual", "u32::from(baActual[{iIndex}]) == u32::from(baExpected[{iIndex}])"),
+}
+
+
+def _fsRestoreOriginalCodepointComparison(sProof, sName):
+    sFunction = _fsReadRustProofFunction(sProof, sName)
+    sActual, sExpression = DICT_CODEPOINT_COMPARISON_EXPRESSIONS[sName]
+    sDynamic = sExpression.format(iIndex="iCodepointIndex")
+    sOriginal = ("        return iCodepointIndex >= " + sActual + ".len()\n"
+        + "            || " + sDynamic + ";")
+    sDispatch = ("        return iCodepointIndex >= " + sActual + ".len()\n"
+        + "            || match iCodepointIndex {\n"
+        + "".join("                " + str(iIndex) + " => "
+            + sExpression.format(iIndex=iIndex) + ",\n" for iIndex in range(13))
+        + "                _ => " + sDynamic + ",\n            };")
+    assert sFunction.count(sDispatch) == 1
+    sRestored = sFunction.replace(sDispatch, sOriginal, 1)
+    assert hashlib.sha256(sRestored.encode("utf-8")).hexdigest() == DICT_RETAINED_PROOF_FUNCTION_DIGESTS[sName]
+    return sRestored
+
+
+def test_literal_codepoint_dispatch_reverses_to_both_complete_original_comparators():
+    """Source identity check only; no Rust execution or Kani proof claim."""
+    pathProof = Path(__file__).resolve().parents[1] / "rust/vaibify-domain/src/operationJournal/journalProof.rs"
+    sProof = pathProof.read_text(encoding="utf-8")
+    for sName in DICT_CODEPOINT_COMPARISON_EXPRESSIONS:
+        sOriginal = _fsRestoreOriginalCodepointComparison(sProof, sName)
+        assert 'kani::assert(baExpected.len() <= 256, "cancel-comparison-domain-complete");' in sOriginal
+        assert "while iIndex < baExpected.len()" in sOriginal
+
+
+@pytest.mark.parametrize("sName", ["fbProofStringEquals", "fbProofFieldNameEquals"])
+@pytest.mark.parametrize("iLiteral", range(13))
+@pytest.mark.parametrize("sPoison", ["selector", "actual-index", "expected-index", "actual-operand", "actual-cast", "expected-cast"])
+def test_each_literal_codepoint_arm_retains_its_index_operands_and_casts(sName, iLiteral, sPoison):
+    """Source sensitivity controls, not behavioral mutation kills."""
+    pathProof = Path(__file__).resolve().parents[1] / "rust/vaibify-domain/src/operationJournal/journalProof.rs"
+    sProof = pathProof.read_text(encoding="utf-8")
+    sFunction = _fsReadRustProofFunction(sProof, sName)
+    sActual, sExpression = DICT_CODEPOINT_COMPARISON_EXPRESSIONS[sName]
+    sIndex, sNextIndex = str(iLiteral), str((iLiteral + 1) % 13)
+    sOld = "                " + sIndex + " => " + sExpression.format(iIndex=iLiteral) + ","
+    if sPoison == "selector":
+        sNew = sOld.replace(sIndex + " =>", sNextIndex + " =>", 1)
+    elif sPoison == "actual-index":
+        sNew = sOld.replace(sActual + "[" + sIndex + "]", sActual + "[" + sNextIndex + "]", 1)
+    elif sPoison == "expected-index":
+        sNew = sOld.replace("baExpected[" + sIndex + "]", "baExpected[" + sNextIndex + "]", 1)
+    elif sPoison == "actual-operand":
+        sNew = sOld.replace(sActual + "[" + sIndex + "]", "baExpected[" + sIndex + "]", 1)
+    elif sPoison == "actual-cast":
+        sActualAccess = sActual + "[" + sIndex + "]"
+        sNew = (sOld.replace("u32::from(" + sActualAccess + ")", sActualAccess, 1)
+            if sActual == "baActual" else sOld.replace(sActualAccess, "u32::from(" + sActualAccess + ")", 1))
+    else:
+        sNew = sOld.replace("u32::from(baExpected[" + sIndex + "])", "baExpected[" + sIndex + "]", 1)
+    assert sFunction.count(sOld) == 1 and sNew != sOld
+    with pytest.raises(AssertionError):
+        _fsRestoreOriginalCodepointComparison(sProof.replace(sFunction, sFunction.replace(sOld, sNew, 1), 1), sName)
+
+
+@pytest.mark.parametrize("sName,sPoison", [
+    (sName, sPoison) for sName in ("fbProofStringEquals", "fbProofFieldNameEquals")
+    for sPoison in ("missing-default", "default-true", "default-zero", "default-cast", "selector-clamp",
+        "guard-lost", "guard-inverted", "guard-and", "length-guard-lost", "domain-lost", "domain-narrowed",
+        "domain-after-comparison", "nonquantified-loop", "byte-zero-arms")
+] + [("fbProofFieldNameEquals", "wrong-actual-getter")])
+def test_literal_codepoint_dispatch_refuses_fallback_domain_guard_and_body_changes(sName, sPoison):
+    """Preserve the all-usize source identity through adversarial source changes."""
+    pathProof = Path(__file__).resolve().parents[1] / "rust/vaibify-domain/src/operationJournal/journalProof.rs"
+    sProof = pathProof.read_text(encoding="utf-8")
+    sFunction = _fsReadRustProofFunction(sProof, sName)
+    sActual, sExpression = DICT_CODEPOINT_COMPARISON_EXPRESSIONS[sName]
+    sDynamic = sExpression.format(iIndex="iCodepointIndex")
+    sDefault = "                _ => " + sDynamic + ",\n"
+    if sPoison == "byte-zero-arms":
+        sChanged = sFunction
+        for iLiteral in range(1, 13):
+            sOld = "                " + str(iLiteral) + " => " + sExpression.format(iIndex=iLiteral) + ","
+            sNew = "                " + str(iLiteral) + " => " + sExpression.format(iIndex=0) + ","
+            assert sChanged.count(sOld) == 1
+            sChanged = sChanged.replace(sOld, sNew, 1)
+    elif sPoison == "domain-after-comparison":
+        sDomain = '        kani::assert(baExpected.len() <= 256, "cancel-comparison-domain-complete");'
+        assert sFunction.count(sDomain) == 1 and sFunction.count("            };") == 1
+        sChanged = sFunction.replace(sDomain + "\n", "", 1).replace("            };", "            };\n" + sDomain, 1)
+    else:
+        if sPoison == "missing-default":
+            sOld, sNew = sDefault, ""
+        elif sPoison == "default-true":
+            sOld, sNew = sDefault, "                _ => true,\n"
+        elif sPoison == "default-zero":
+            sOld, sNew = sDefault, "                _ => " + sExpression.format(iIndex=0) + ",\n"
+        elif sPoison == "default-cast":
+            sOld = sDefault
+            sNew = sDefault.replace("u32::from(baExpected[iCodepointIndex])", "baExpected[iCodepointIndex]", 1)
+        elif sPoison == "selector-clamp":
+            sOld, sNew = "match iCodepointIndex {", "match iCodepointIndex.min(12) {"
+        elif sPoison == "guard-and":
+            sOld, sNew = "            || match iCodepointIndex {", "            && match iCodepointIndex {"
+        elif sPoison in ("guard-lost", "guard-inverted"):
+            sOld = "return iCodepointIndex >= " + sActual + ".len()"
+            sNew = "return false" if sPoison == "guard-lost" else "return iCodepointIndex < " + sActual + ".len()"
+        elif sPoison == "length-guard-lost":
+            sOld = "if " + sActual + ".len() != baExpected.len() {"
+            sNew = "if false {"
+        elif sPoison in ("domain-lost", "domain-narrowed"):
+            sOld = '        kani::assert(baExpected.len() <= 256, "cancel-comparison-domain-complete");'
+            sNew = "" if sPoison == "domain-lost" else sOld.replace("<= 256", "<= 13", 1)
+        elif sPoison == "nonquantified-loop":
+            sOld, sNew = "while iIndex < baExpected.len()", "while iIndex < 1"
+        else:
+            sOld = "recordField.fsReadName().as_bytes()"
+            sNew = "JournalRecordField::State.fsReadName().as_bytes()"
+        assert sFunction.count(sOld) == 1 and sNew != sOld
+        sChanged = sFunction.replace(sOld, sNew, 1)
+    with pytest.raises(AssertionError):
+        _fsRestoreOriginalCodepointComparison(sProof.replace(sFunction, sChanged, 1), sName)

@@ -63,7 +63,22 @@ fn fbProofStringEquals<const B_QUANTIFIED: bool>(
     if B_QUANTIFIED {
         kani::assert(baExpected.len() <= 256, "cancel-comparison-domain-complete");
         return iCodepointIndex >= listActual.len()
-            || listActual[iCodepointIndex] == u32::from(baExpected[iCodepointIndex]);
+            || match iCodepointIndex {
+                0 => listActual[0] == u32::from(baExpected[0]),
+                1 => listActual[1] == u32::from(baExpected[1]),
+                2 => listActual[2] == u32::from(baExpected[2]),
+                3 => listActual[3] == u32::from(baExpected[3]),
+                4 => listActual[4] == u32::from(baExpected[4]),
+                5 => listActual[5] == u32::from(baExpected[5]),
+                6 => listActual[6] == u32::from(baExpected[6]),
+                7 => listActual[7] == u32::from(baExpected[7]),
+                8 => listActual[8] == u32::from(baExpected[8]),
+                9 => listActual[9] == u32::from(baExpected[9]),
+                10 => listActual[10] == u32::from(baExpected[10]),
+                11 => listActual[11] == u32::from(baExpected[11]),
+                12 => listActual[12] == u32::from(baExpected[12]),
+                _ => listActual[iCodepointIndex] == u32::from(baExpected[iCodepointIndex]),
+            };
     }
     let mut iIndex = 0;
     while iIndex < baExpected.len() {
@@ -86,7 +101,22 @@ fn fbProofFieldNameEquals<const B_QUANTIFIED: bool>(
     if B_QUANTIFIED {
         kani::assert(baExpected.len() <= 256, "cancel-comparison-domain-complete");
         return iCodepointIndex >= baActual.len()
-            || u32::from(baActual[iCodepointIndex]) == u32::from(baExpected[iCodepointIndex]);
+            || match iCodepointIndex {
+                0 => u32::from(baActual[0]) == u32::from(baExpected[0]),
+                1 => u32::from(baActual[1]) == u32::from(baExpected[1]),
+                2 => u32::from(baActual[2]) == u32::from(baExpected[2]),
+                3 => u32::from(baActual[3]) == u32::from(baExpected[3]),
+                4 => u32::from(baActual[4]) == u32::from(baExpected[4]),
+                5 => u32::from(baActual[5]) == u32::from(baExpected[5]),
+                6 => u32::from(baActual[6]) == u32::from(baExpected[6]),
+                7 => u32::from(baActual[7]) == u32::from(baExpected[7]),
+                8 => u32::from(baActual[8]) == u32::from(baExpected[8]),
+                9 => u32::from(baActual[9]) == u32::from(baExpected[9]),
+                10 => u32::from(baActual[10]) == u32::from(baExpected[10]),
+                11 => u32::from(baActual[11]) == u32::from(baExpected[11]),
+                12 => u32::from(baActual[12]) == u32::from(baExpected[12]),
+                _ => u32::from(baActual[iCodepointIndex]) == u32::from(baExpected[iCodepointIndex]),
+            };
     }
     let mut iIndex = 0;
     while iIndex < baExpected.len() {
