@@ -12,7 +12,9 @@ property they protect must hold whether or not Playwright is
 installed.
 """
 
+import errno
 import inspect
+import io
 import json
 import os
 import shlex
@@ -408,3 +410,471 @@ def testReadinessRefusesMalformedProbesAndUnsupportedFacts(sPoison):
         connectionDocker.fnWriteFile(fakeDockerAdapter.S_CONTAINER_ID, sMarker, b"\xff")
     with pytest.raises(fakeDockerAdapter.UnmodelledContainerCall):
         connectionDocker.ftResultExecuteCommand(fakeDockerAdapter.S_CONTAINER_ID, sCommand)
+
+
+def testStreamedReadinessWritesReachEveryFileReader():
+    connectionDocker = fakeDockerAdapter.FailClosedDockerAdapter()
+    sContainer = fakeDockerAdapter.S_CONTAINER_ID
+    sMarker = fakeDockerAdapter.S_READY_MARKER_PATH
+    baExpected = b"streamed-marker-bytes"
+    connectionDocker.fnWriteFileFromStream(
+        sContainer, sMarker, io.BytesIO(baExpected),
+        iExpectedBytes=21, bReplaceAllowed=True,
+        sAuthorizedRoot="/workspace")
+    assert connectionDocker.fbaFetchFile(sContainer, sMarker) == baExpected
+    assert b"".join(connectionDocker.fiterReadFileConfined(
+        sContainer, sMarker, sAuthorizedRoot="/workspace")) == baExpected
+    assert connectionDocker.ftResultExecuteCommand(
+        sContainer, fakeDockerAdapter.S_READINESS_PROBE_COMMAND) == (
+            0, "MARKER_PRESENT\nstreamed-marker-bytes")
+    assert connectionDocker.flistContainerPathsExist(sContainer, [sMarker]) == [True]
+    assert connectionDocker.flistContainerDirectoriesExist(sContainer, [sMarker]) == [False]
+    assert sMarker not in connectionDocker.dictProjectFiles
+    assert connectionDocker.listStreamedWrites == [{
+        "sPath": sMarker, "iBytes": 21, "bReplaceAllowed": True,
+        "sAuthorizedRoot": "/workspace", "tForbiddenNames": (),
+        "bCreateParents": False}]
+    connectionDocker._dictFiles.pop(sMarker)
+    connectionDocker.fnWriteFileFromStream(
+        sContainer, sMarker, io.BytesIO(b"created-marker"),
+        iExpectedBytes=14, bReplaceAllowed=False,
+        sAuthorizedRoot="/workspace")
+    assert connectionDocker.fbaFetchFile(sContainer, sMarker) == b"created-marker"
+    assert b"".join(connectionDocker.fiterReadFileConfined(
+        sContainer, sMarker, sAuthorizedRoot="/workspace")) == b"created-marker"
+    assert connectionDocker.ftResultExecuteCommand(
+        sContainer, fakeDockerAdapter.S_READINESS_PROBE_COMMAND) == (
+            0, "MARKER_PRESENT\ncreated-marker")
+    assert len(connectionDocker.listStreamedWrites) == 2
+    assert connectionDocker.listStreamedWrites[-1]["bReplaceAllowed"] is False
+
+
+def testReadinessNoReplaceRefusesBeforeReadingAStream():
+    connectionDocker = fakeDockerAdapter.FailClosedDockerAdapter()
+    sContainer = fakeDockerAdapter.S_CONTAINER_ID
+    sMarker = fakeDockerAdapter.S_READY_MARKER_PATH
+    baExpected = (b'{"sStatus":"ok","saWarnings":[],"listObservations":[],'
+        b'"sEntrypointVersion":"2"}')
+    fileSource = io.BytesIO(b"must-remain-unread")
+    with pytest.raises(fakeDockerAdapter.ContainerWriteExistsError):
+        connectionDocker.fnWriteFileFromStream(
+            sContainer, sMarker, fileSource, iExpectedBytes=18,
+            bReplaceAllowed=False, sAuthorizedRoot="/workspace")
+    assert fileSource.tell() == 0
+    assert connectionDocker.fbaFetchFile(sContainer, sMarker) == baExpected
+    assert b"".join(connectionDocker.fiterReadFileConfined(
+        sContainer, sMarker, sAuthorizedRoot="/workspace")) == baExpected
+    assert connectionDocker.ftResultExecuteCommand(
+        sContainer, fakeDockerAdapter.S_READINESS_PROBE_COMMAND) == (
+            0, "MARKER_PRESENT\n" + baExpected.decode())
+    assert connectionDocker.dictProjectFiles == {}
+    assert connectionDocker.listStreamedWrites == []
+
+
+@pytest.mark.parametrize("sRefusal", ["short-body", "no-space"])
+def testRefusedReadinessStreamsPreserveEveryPreviousByte(sRefusal):
+    connectionDocker = fakeDockerAdapter.FailClosedDockerAdapter()
+    sContainer = fakeDockerAdapter.S_CONTAINER_ID
+    sMarker = fakeDockerAdapter.S_READY_MARKER_PATH
+    connectionDocker.fnSeedFile(sMarker, b"before-refused-stream")
+    setDirectoriesBefore = set(connectionDocker.setProjectDirectories)
+    if sRefusal == "short-body":
+        with pytest.raises(fakeDockerAdapter.ContainerWriteRefusedError):
+            connectionDocker.fnWriteFileFromStream(
+                sContainer, sMarker, io.BytesIO(b"replacement"),
+                iExpectedBytes=12, sAuthorizedRoot="/workspace")
+    else:
+        connectionDocker.iFreeBytes = 10
+        with pytest.raises(OSError) as errorFull:
+            connectionDocker.fnWriteFileFromStream(
+                sContainer, sMarker, io.BytesIO(b"replacement"),
+                iExpectedBytes=11, sAuthorizedRoot="/workspace")
+        assert errorFull.value.errno == errno.ENOSPC
+    assert connectionDocker.fbaFetchFile(sContainer, sMarker) == b"before-refused-stream"
+    assert b"".join(connectionDocker.fiterReadFileConfined(
+        sContainer, sMarker, sAuthorizedRoot="/workspace")) == b"before-refused-stream"
+    assert connectionDocker.ftResultExecuteCommand(
+        sContainer, fakeDockerAdapter.S_READINESS_PROBE_COMMAND) == (
+            0, "MARKER_PRESENT\nbefore-refused-stream")
+    assert connectionDocker.dictReadinessDirectoryAges == {
+        fakeDockerAdapter.S_VAIBIFY_MARKER_DIRECTORY: 0}
+    assert connectionDocker.setProjectDirectories == setDirectoriesBefore
+    assert connectionDocker.dictProjectFiles == {}
+    assert connectionDocker.listStreamedWrites == []
+
+
+def testAReadinessMarkerCannotBecomeAModelledDirectory():
+    connectionDocker = fakeDockerAdapter.FailClosedDockerAdapter()
+    sContainer = fakeDockerAdapter.S_CONTAINER_ID
+    sMarker = fakeDockerAdapter.S_READY_MARKER_PATH
+    connectionDocker.fnSeedFile(sMarker, b"existing-regular-marker")
+    setDirectoriesBefore = set(connectionDocker.setProjectDirectories)
+    with pytest.raises(fakeDockerAdapter.ContainerWriteRefusedError):
+        connectionDocker.fnMakeDirectory(
+            sContainer, sMarker, sAuthorizedRoot="/workspace")
+    assert connectionDocker.setProjectDirectories == setDirectoriesBefore
+    assert connectionDocker.flistContainerDirectoriesExist(sContainer, [sMarker]) == [False]
+    assert connectionDocker.fbaFetchFile(sContainer, sMarker) == b"existing-regular-marker"
+    assert b"".join(connectionDocker.fiterReadFileConfined(
+        sContainer, sMarker, sAuthorizedRoot="/workspace")) == b"existing-regular-marker"
+    assert connectionDocker.listStreamedWrites == []
+
+
+def testReadinessWriterInterleavingKeepsOneMarkerAndResetRestoresIt():
+    connectionDocker = fakeDockerAdapter.FailClosedDockerAdapter()
+    sContainer = fakeDockerAdapter.S_CONTAINER_ID
+    sMarker = fakeDockerAdapter.S_READY_MARKER_PATH
+    dictPayloads = {"seed": b"seed-v3", "legacy": b"legacy-v3",
+        "tar": b"tar-v3", "stream": b"stream-v3"}
+    for sWriter, baExpected in dictPayloads.items():
+        if sWriter == "seed":
+            connectionDocker.fnSeedFile(sMarker, baExpected)
+        elif sWriter == "legacy":
+            connectionDocker.fnWriteFile(sContainer, sMarker, baExpected)
+        elif sWriter == "tar":
+            connectionDocker.fnWriteFileViaTar(sContainer, sMarker, baExpected)
+        else:
+            connectionDocker.fnWriteFileFromStream(
+                sContainer, sMarker, io.BytesIO(baExpected),
+                iExpectedBytes=9, sAuthorizedRoot="/workspace")
+        assert connectionDocker.fbaFetchFile(sContainer, sMarker) == baExpected
+        assert b"".join(connectionDocker.fiterReadFileConfined(
+            sContainer, sMarker, sAuthorizedRoot="/workspace")) == baExpected
+        assert connectionDocker.ftResultExecuteCommand(
+            sContainer, fakeDockerAdapter.S_READINESS_PROBE_COMMAND) == (
+                0, "MARKER_PRESENT\n" + baExpected.decode())
+        assert sMarker not in connectionDocker.dictProjectFiles
+        fileSource = io.BytesIO(b"unread-after-writer")
+        with pytest.raises(fakeDockerAdapter.ContainerWriteExistsError):
+            connectionDocker.fnWriteFileFromStream(
+                sContainer, sMarker, fileSource, bReplaceAllowed=False,
+                sAuthorizedRoot="/workspace")
+        assert fileSource.tell() == 0
+    connectionDocker.fnResetProjectFiles()
+    baDefault = (b'{"sStatus":"ok","saWarnings":[],"listObservations":[],'
+        b'"sEntrypointVersion":"2"}')
+    assert connectionDocker.fbaFetchFile(sContainer, sMarker) == baDefault
+    assert b"".join(connectionDocker.fiterReadFileConfined(
+        sContainer, sMarker, sAuthorizedRoot="/workspace")) == baDefault
+    assert connectionDocker.ftResultExecuteCommand(
+        sContainer, fakeDockerAdapter.S_READINESS_PROBE_COMMAND) == (
+            0, "MARKER_PRESENT\n" + baDefault.decode())
+    assert connectionDocker.dictProjectFiles == {}
+    assert connectionDocker.setProjectDirectories == set()
+    assert connectionDocker.listStreamedWrites == []
+
+
+@pytest.mark.parametrize("sState,bImageExists,sDisplay", [
+    ("not found", False, "not built"),
+    ("exited", False, "not built"),
+    ("running", False, "running"),
+    ("not found", True, "stopped"),
+    ("exited", True, "stopped"),
+    ("running", True, "running"),
+])
+@pytest.mark.parametrize("sStagedCreatedIso", ["", "2000-01-02T03:04:05Z"])
+def testLifecycleReadsAndDiscoveryShareExplicitFacts(sState, bImageExists, sDisplay, sStagedCreatedIso):
+    from tests.browser import conftest as moduleBrowserConftest
+    from vaibify.config import registryManager as moduleRegistryManager
+    from vaibify.docker import (
+        containerManager as moduleContainerManager,
+        imageBuilder as moduleImageBuilder,
+    )
+    connectionDocker = fakeDockerAdapter.FailClosedDockerAdapter()
+    dictFacts = connectionDocker.dictLifecycleFacts[fakeDockerAdapter.S_CONTAINER_NAME]
+    dictFacts.update(sState=sState, bImageExists=bImageExists, sStagedCreatedIso=sStagedCreatedIso)
+    dictExpectedStatus = {
+        "bExists": sState != "not found", "bRunning": sState == "running", "sStatus": sState,
+    }
+    assert connectionDocker.fdictGetContainerStatus(fakeDockerAdapter.S_CONTAINER_NAME) == dictExpectedStatus
+    assert connectionDocker.fbImageExists(fakeDockerAdapter.S_CONTAINER_NAME + ":latest") is bImageExists
+    assert connectionDocker.fsReadStagedImageCreatedIso(fakeDockerAdapter.S_CONTAINER_NAME) == sStagedCreatedIso
+    assert len(connectionDocker.flistGetRunningContainers()) == (1 if sState == "running" else 0)
+    assert len(connectionDocker.flistListAllContainers()) == (0 if sState == "not found" else 1)
+    with moduleBrowserConftest._fnIsolateProjectRegistry(), moduleBrowserConftest._fcontextKeepHubHooksOffTheRealDaemon(connectionDocker):
+        listProjects = moduleRegistryManager.flistGetAllProjectsWithStatus()
+        dictProject = next(dictRow for dictRow in listProjects if dictRow["sName"] == fakeDockerAdapter.S_CONTAINER_NAME)
+        assert dictProject["bImageExists"] is bImageExists
+        assert dictProject["bRunning"] is (sState == "running")
+        assert dictProject["sStatus"] == sDisplay
+        assert moduleImageBuilder.fbImageExists(fakeDockerAdapter.S_CONTAINER_NAME + ":latest") is bImageExists
+        assert moduleContainerManager.fdictGetContainerStatus(fakeDockerAdapter.S_CONTAINER_NAME) == dictExpectedStatus
+        assert moduleImageBuilder.fsReadStagedImageCreatedIso(fakeDockerAdapter.S_CONTAINER_NAME) == sStagedCreatedIso
+
+
+def testLifecycleStageAndRecordedStartAreFiniteFacts():
+    connectionDocker = fakeDockerAdapter.FailClosedDockerAdapter()
+    sName = fakeDockerAdapter.S_CONTAINER_NAME
+    assert connectionDocker.fsReadStagedImageCreatedIso(sName) == ""
+    connectionDocker.dictLifecycleFacts[sName]["sStagedCreatedIso"] = "2000-01-02T03:04:05Z"
+    assert connectionDocker.fsReadStagedImageCreatedIso(sName) == "2000-01-02T03:04:05Z"
+    dictBefore = {sKey: dict(dictValue) for sKey, dictValue in connectionDocker.dictLifecycleFacts.items()}
+    connectionDocker.fnResetProjectFiles()
+    assert connectionDocker.dictLifecycleFacts == dictBefore
+    with pytest.raises(fakeDockerAdapter.UnmodelledContainerCall):
+        connectionDocker.fdictGetContainerStatus("recorded-project")
+    connectionDocker.fnRecordContainerStarted("recorded-project", "recorded-container-id")
+    assert connectionDocker.fdictGetContainerStatus("recorded-project") == {
+        "bExists": True, "bRunning": True, "sStatus": "running"}
+    assert connectionDocker.fbImageExists("recorded-project:latest") is True
+    assert connectionDocker.fsReadStagedImageCreatedIso("recorded-project") == ""
+    assert [(dictRow["sName"], dictRow["sContainerId"]) for dictRow in connectionDocker.flistGetRunningContainers()] == [
+        (fakeDockerAdapter.S_CONTAINER_NAME, fakeDockerAdapter.S_CONTAINER_ID),
+        ("recorded-project", "recorded-container-id")]
+
+
+@pytest.mark.parametrize("sMethod,jsonArgument", [
+    ("fbImageExists", "foreign:latest"),
+    ("fbImageExists", fakeDockerAdapter.S_CONTAINER_NAME + ":rebuilt"),
+    ("fbImageExists", fakeDockerAdapter.S_CONTAINER_NAME),
+    ("fbImageExists", None),
+    ("fbImageExists", True),
+    ("fdictGetContainerStatus", "foreign"),
+    ("fdictGetContainerStatus", fakeDockerAdapter.S_CONTAINER_ID),
+    ("fdictGetContainerStatus", None),
+    ("fsReadStagedImageCreatedIso", "foreign"),
+    ("fsReadStagedImageCreatedIso", fakeDockerAdapter.S_CONTAINER_ID),
+    ("fsReadStagedImageCreatedIso", []),
+])
+def testLifecycleReadsRefuseForeignOrMalformedInputs(sMethod, jsonArgument):
+    connectionDocker = fakeDockerAdapter.FailClosedDockerAdapter()
+    with pytest.raises(fakeDockerAdapter.UnmodelledContainerCall):
+        getattr(connectionDocker, sMethod)(jsonArgument)
+
+
+@pytest.mark.parametrize("sField,jsonValue", [
+    ("bImageExists", 1),
+    ("sState", "ready"),
+    ("sContainerId", fakeDockerAdapter.S_CONTAINER_NAME),
+    ("sImageIdentity", "sha256:foreign"),
+    ("sStagedCreatedIso", None),
+    ("sStagedCreatedIso", " trailing "),
+    ("sStagedCreatedIso", "line\nbreak"),
+])
+def testLifecycleReadsRefuseMalformedSharedFacts(sField, jsonValue):
+    connectionDocker = fakeDockerAdapter.FailClosedDockerAdapter()
+    connectionDocker.dictLifecycleFacts[fakeDockerAdapter.S_CONTAINER_NAME][sField] = jsonValue
+    with pytest.raises(fakeDockerAdapter.UnmodelledContainerCall):
+        connectionDocker.fbImageExists(fakeDockerAdapter.S_CONTAINER_NAME + ":latest")
+    with pytest.raises(fakeDockerAdapter.UnmodelledContainerCall):
+        connectionDocker.fdictGetContainerStatus(fakeDockerAdapter.S_CONTAINER_NAME)
+    with pytest.raises(fakeDockerAdapter.UnmodelledContainerCall):
+        connectionDocker.fsReadStagedImageCreatedIso(fakeDockerAdapter.S_CONTAINER_NAME)
+    with pytest.raises(fakeDockerAdapter.UnmodelledContainerCall):
+        connectionDocker.flistGetRunningContainers()
+    with pytest.raises(fakeDockerAdapter.UnmodelledContainerCall):
+        connectionDocker.flistListAllContainers()
+
+
+@pytest.mark.parametrize("sPoison", ["missing-field", "extra-field", "missing-name", "wrong-map"])
+def testLifecycleReadsRefuseIncompleteWorlds(sPoison):
+    connectionDocker = fakeDockerAdapter.FailClosedDockerAdapter()
+    if sPoison == "missing-field":
+        connectionDocker.dictLifecycleFacts[fakeDockerAdapter.S_CONTAINER_NAME].pop("bImageExists")
+    elif sPoison == "extra-field":
+        connectionDocker.dictLifecycleFacts[fakeDockerAdapter.S_CONTAINER_NAME]["bInvented"] = True
+    elif sPoison == "missing-name":
+        connectionDocker.dictLifecycleFacts.clear()
+    else:
+        connectionDocker.dictLifecycleFacts = None
+    with pytest.raises(fakeDockerAdapter.UnmodelledContainerCall):
+        connectionDocker.fdictGetContainerStatus(fakeDockerAdapter.S_CONTAINER_NAME)
+    with pytest.raises(fakeDockerAdapter.UnmodelledContainerCall):
+        connectionDocker.flistGetRunningContainers()
+
+
+def testPublicLifecycleBridgeHasNoNativeFallback(monkeypatch):
+    from tests.browser import conftest as moduleBrowserConftest
+    from vaibify.docker import (
+        containerManager as moduleContainerManager,
+        imageBuilder as moduleImageBuilder,
+    )
+    listUnexpectedReads = []
+
+    def fnRefuseUnexpectedRead(*args, **kwargs):
+        listUnexpectedReads.append(1)
+        raise AssertionError("the bridge reached a real daemon reader")
+
+    monkeypatch.setattr(moduleImageBuilder, "fbImageExists", fnRefuseUnexpectedRead)
+    monkeypatch.setattr(moduleImageBuilder, "fsReadStagedImageCreatedIso", fnRefuseUnexpectedRead)
+    monkeypatch.setattr(moduleContainerManager, "fdictGetContainerStatus", fnRefuseUnexpectedRead)
+    connectionDocker = fakeDockerAdapter.FailClosedDockerAdapter()
+    with moduleBrowserConftest._fcontextKeepHubHooksOffTheRealDaemon(connectionDocker):
+        assert moduleImageBuilder.fbImageExists(fakeDockerAdapter.S_CONTAINER_NAME + ":latest") is True
+        assert moduleImageBuilder.fsReadStagedImageCreatedIso(fakeDockerAdapter.S_CONTAINER_NAME) == ""
+        assert moduleContainerManager.fdictGetContainerStatus(fakeDockerAdapter.S_CONTAINER_NAME) == {
+            "bExists": True, "bRunning": True, "sStatus": "running"}
+        with pytest.raises(fakeDockerAdapter.UnmodelledContainerCall):
+            moduleImageBuilder.fbImageExists("foreign:latest")
+        with pytest.raises(fakeDockerAdapter.UnmodelledContainerCall):
+            moduleImageBuilder.fsReadStagedImageCreatedIso("foreign")
+        with pytest.raises(fakeDockerAdapter.UnmodelledContainerCall):
+            moduleContainerManager.fdictGetContainerStatus("foreign")
+    assert listUnexpectedReads == []
+    assert moduleImageBuilder.fbImageExists is fnRefuseUnexpectedRead
+    assert moduleContainerManager.fdictGetContainerStatus is fnRefuseUnexpectedRead
+
+
+def testTheDefaultDockerRegistryConfigIsRealAndPrivate():
+    from tests.browser import conftest as moduleBrowserConftest
+    from vaibify.cli.configLoader import fconfigLoadFromPath
+    from vaibify.config import registryManager as moduleRegistryManager
+    with moduleBrowserConftest._fnIsolateProjectRegistry() as sHome:
+        dictProject = moduleRegistryManager.fdictGetProject(fakeDockerAdapter.S_CONTAINER_NAME)
+        sPath = dictProject["sConfigPath"]
+        assert os.path.commonpath([sHome, sPath]) == sHome
+        configProject = fconfigLoadFromPath(sPath)
+        assert configProject.sProjectName == fakeDockerAdapter.S_CONTAINER_NAME
+        assert dictProject["sContainerName"] == fakeDockerAdapter.S_CONTAINER_NAME
+        assert os.path.isfile(sPath)
+        os.unlink(sPath)
+        with pytest.raises(ValueError):
+            fconfigLoadFromPath(sPath)
+    assert not os.path.exists(sHome)
+
+
+def testLifecycleReadDeclarationsNameTheActualPublicApiWitness():
+    from tests import testContainerAcceptance as moduleContainerAcceptance
+    setMethods = {"fbImageExists", "fsReadStagedImageCreatedIso", "fdictGetContainerStatus"}
+    listDeclarations = [dictRow for dictRow in fakeDockerAdapter.LIST_MODELLED_FILE_OPERATIONS
+        if dictRow["sMethod"] in setMethods]
+    assert {dictRow["sMethod"] for dictRow in listDeclarations} == setMethods
+    for dictRow in listDeclarations:
+        assert dictRow["sLaneTwoAssertion"] == "testRealContainerPublicLifecycleReadsMatchKnownFacts"
+        assert callable(getattr(moduleContainerAcceptance, dictRow["sLaneTwoAssertion"]))
+
+
+@pytest.mark.parametrize("sCallShape", ["positional", "mixed", "keywords"])
+def testConvertedIdentityIsAdmittedAfterTheUnchangedOriginalReturns(monkeypatch, sCallShape):
+    from tests.browser import conftest as moduleBrowserConftest
+    from vaibify.config import registryManager as moduleRegistryManager
+    listCalls = []
+    fnOriginal = moduleRegistryManager.fnConvertProjectToContainer
+
+    def fnRecordOriginalCall(*args, **kwargs):
+        listCalls.append((args, kwargs))
+        fnOriginal(*args, **kwargs)
+
+    monkeypatch.setattr(moduleRegistryManager, "fnConvertProjectToContainer", fnRecordOriginalCall)
+    connectionDocker = fakeDockerAdapter.FailClosedDockerAdapter()
+    sNewName = "converted-lifecycle-project"
+    dictImageSource = {"sSource": "archive"}
+    dictImageTrust = {"sChoice": "inspect"}
+    dictPendingSeed = {"saPaths": []}
+    dictReachApproval = {"sFingerprint": "fixture"}
+    with moduleBrowserConftest._fnIsolateProjectRegistry(), moduleBrowserConftest._fcontextKeepHubHooksOffTheRealDaemon(connectionDocker):
+        assert sNewName not in connectionDocker.dictLifecycleFacts
+        tAllArguments = (moduleBrowserConftest.S_HOST_PROJECT_READY, sNewName,
+            dictImageSource, dictImageTrust, dictPendingSeed, dictReachApproval)
+        saKeys = ("sOldName", "sNewName", "dictImageSource", "dictImageTrust", "dictPendingSeed", "dictReachApproval")
+        iPositional = 6 if sCallShape == "positional" else 3 if sCallShape == "mixed" else 0
+        tArguments = tAllArguments[:iPositional]
+        dictKeywords = dict(zip(saKeys[iPositional:], tAllArguments[iPositional:]))
+        assert moduleRegistryManager.fnConvertProjectToContainer(*tArguments, **dictKeywords) is None
+        assert listCalls == [(tArguments, dictKeywords)]
+        for iIndex, dictExpected in enumerate((dictImageSource, dictImageTrust, dictPendingSeed, dictReachApproval), 2):
+            if iIndex < iPositional:
+                assert listCalls[0][0][iIndex] is dictExpected
+            else:
+                assert listCalls[0][1][saKeys[iIndex]] is dictExpected
+        assert moduleRegistryManager.fdictGetProject(sNewName)["sMode"] == "container"
+        assert connectionDocker.dictLifecycleFacts[sNewName] == {
+            "sContainerId": "", "sImageIdentity": "", "bImageExists": False,
+            "sState": "not found", "sStagedCreatedIso": ""}
+        assert connectionDocker.fdictGetContainerStatus(sNewName) == {
+            "bExists": False, "bRunning": False, "sStatus": "not found"}
+        assert connectionDocker.fbImageExists(sNewName + ":latest") is False
+        assert connectionDocker.fsReadStagedImageCreatedIso(sNewName) == ""
+        connectionDocker.fnRecordContainerStarted(sNewName, "converted-container-id")
+        assert connectionDocker.fdictGetContainerStatus(sNewName) == {
+            "bExists": True, "bRunning": True, "sStatus": "running"}
+        assert connectionDocker.fbImageExists(sNewName + ":latest") is True
+        assert connectionDocker.fsReadStagedImageCreatedIso(sNewName) == ""
+    assert moduleRegistryManager.fnConvertProjectToContainer is fnRecordOriginalCall
+
+
+@pytest.mark.parametrize("sCase", ["missing-host", "non-host", "registry-collision"])
+def testFailedOriginalConversionAdmitsNoLifecycleFact(sCase):
+    from tests.browser import conftest as moduleBrowserConftest
+    from vaibify.config import registryManager as moduleRegistryManager
+    connectionDocker = fakeDockerAdapter.FailClosedDockerAdapter()
+    dictBefore = {sName: dict(dictFacts) for sName, dictFacts in connectionDocker.dictLifecycleFacts.items()}
+    with moduleBrowserConftest._fnIsolateProjectRegistry(), moduleBrowserConftest._fcontextKeepHubHooksOffTheRealDaemon(connectionDocker):
+        sOldName = ("missing-host" if sCase == "missing-host" else
+            fakeDockerAdapter.S_CONTAINER_NAME if sCase == "non-host" else moduleBrowserConftest.S_HOST_PROJECT_READY)
+        sNewName = fakeDockerAdapter.S_CONTAINER_NAME if sCase == "registry-collision" else "refused-lifecycle-project"
+        with pytest.raises(KeyError if sCase == "missing-host" else ValueError):
+            moduleRegistryManager.fnConvertProjectToContainer(sOldName=sOldName, sNewName=sNewName)
+        assert connectionDocker.dictLifecycleFacts == dictBefore
+        assert moduleRegistryManager.fdictGetProject(moduleBrowserConftest.S_HOST_PROJECT_READY)["sMode"] == "host"
+        with pytest.raises(fakeDockerAdapter.UnmodelledContainerCall):
+            connectionDocker.fdictGetContainerStatus("refused-lifecycle-project")
+
+
+def testConvertedIdentityPreservesExistingRunningAndStagedFacts():
+    from tests.browser import conftest as moduleBrowserConftest
+    from vaibify.config import registryManager as moduleRegistryManager
+    connectionDocker = fakeDockerAdapter.FailClosedDockerAdapter()
+    sName = "existing-lifecycle-project"
+    connectionDocker.fnRecordContainerStarted(sName, "existing-container-id")
+    connectionDocker.dictLifecycleFacts[sName]["sStagedCreatedIso"] = "2000-01-02T03:04:05Z"
+    dictExisting = connectionDocker.dictLifecycleFacts[sName]
+    dictBefore = dict(dictExisting)
+    with moduleBrowserConftest._fnIsolateProjectRegistry(), moduleBrowserConftest._fcontextKeepHubHooksOffTheRealDaemon(connectionDocker):
+        moduleRegistryManager.fnConvertProjectToContainer(
+            sOldName=moduleBrowserConftest.S_HOST_PROJECT_READY, sNewName=sName)
+        assert connectionDocker.dictLifecycleFacts[sName] is dictExisting
+        assert connectionDocker.dictLifecycleFacts[sName] == dictBefore
+        assert connectionDocker.fsReadStagedImageCreatedIso(sName) == "2000-01-02T03:04:05Z"
+        connectionDocker.fnRecordContainerStarted(sName, "replacement-container-id")
+        assert connectionDocker.fsReadStagedImageCreatedIso(sName) == "2000-01-02T03:04:05Z"
+
+
+@pytest.mark.parametrize("jsonProject", [
+    None,
+    {"sMode": "host", "sName": "foreign", "sContainerName": "foreign"},
+    {"sMode": "container", "sName": "foreign", "sContainerName": "different"},
+    {"sMode": "container", "sName": "", "sContainerName": ""},
+    {"sMode": "container", "sName": "bad/name", "sContainerName": "bad/name"},
+    {"sMode": "container", "sName": fakeDockerAdapter.S_CONTAINER_ID,
+        "sContainerName": fakeDockerAdapter.S_CONTAINER_ID},
+])
+def testConvertedFactsRefuseInvalidIdentityWithoutChangingTheWorld(jsonProject):
+    connectionDocker = fakeDockerAdapter.FailClosedDockerAdapter()
+    dictBefore = {sName: dict(dictFacts) for sName, dictFacts in connectionDocker.dictLifecycleFacts.items()}
+    with pytest.raises(fakeDockerAdapter.UnmodelledContainerCall):
+        connectionDocker.fnRecordConvertedContainer(jsonProject)
+    assert connectionDocker.dictLifecycleFacts == dictBefore
+    with pytest.raises(fakeDockerAdapter.UnmodelledContainerCall):
+        connectionDocker.fdictGetContainerStatus("foreign")
+
+
+@pytest.mark.parametrize("sName,sContainerId", [
+    ("foreign", fakeDockerAdapter.S_CONTAINER_ID),
+    (fakeDockerAdapter.S_CONTAINER_ID, "foreign-container-id"),
+    ("foreign", fakeDockerAdapter.S_CONTAINER_NAME),
+])
+def testStartedIdentityCollisionRefusesBeforeRecording(sName, sContainerId):
+    connectionDocker = fakeDockerAdapter.FailClosedDockerAdapter()
+    dictBefore = {sName: dict(dictFacts) for sName, dictFacts in connectionDocker.dictLifecycleFacts.items()}
+    with pytest.raises(fakeDockerAdapter.UnmodelledContainerCall):
+        connectionDocker.fnRecordContainerStarted(sName, sContainerId)
+    assert connectionDocker.dictLifecycleFacts == dictBefore
+    assert connectionDocker.listStartedContainers == []
+
+
+
+def testUnexpectedOriginalConversionFailureAdmitsNothing(monkeypatch):
+    from tests.browser import conftest as moduleBrowserConftest
+    from vaibify.config import registryManager as moduleRegistryManager
+
+    def fnRefuseOriginal(*args, **kwargs):
+        raise OSError("injected registry write refusal")
+
+    monkeypatch.setattr(moduleRegistryManager, "fnConvertProjectToContainer", fnRefuseOriginal)
+    connectionDocker = fakeDockerAdapter.FailClosedDockerAdapter()
+    dictBefore = {sName: dict(dictFacts) for sName, dictFacts in connectionDocker.dictLifecycleFacts.items()}
+    with moduleBrowserConftest._fnIsolateProjectRegistry(), moduleBrowserConftest._fcontextKeepHubHooksOffTheRealDaemon(connectionDocker):
+        with pytest.raises(OSError):
+            moduleRegistryManager.fnConvertProjectToContainer("old-project", "refused-lifecycle-project")
+        assert connectionDocker.dictLifecycleFacts == dictBefore

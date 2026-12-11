@@ -24,6 +24,7 @@ import json
 import os
 import re
 import shlex
+import uuid as moduleUuid
 
 import pytest
 
@@ -833,3 +834,27 @@ os.rmdir(dictSnapshot['sBackup'])
         _fnRunInContainer(connection, sContainer,
             "python3 -I -c " + shlex.quote(sRestoreScript) + " <<< "
             + shlex.quote(json.dumps(dictSnapshot)))
+
+
+def testRealContainerPublicLifecycleReadsMatchKnownFacts():
+    """Compare public lifecycle read shapes with the real acceptance container."""
+    from vaibify.docker import (
+        containerManager as moduleContainerManager,
+        imageBuilder as moduleImageBuilder,
+    )
+    sContainer = _fsRequireAcceptanceContainer()
+    connection = _fconnectionOpen()
+    container = connection.fcontainerGetById(sContainer)
+    container.reload()
+    sName = container.name
+    sImageIdentity = container.attrs["Image"]
+    assert sName and sName != container.id
+    assert container.status == "running"
+    assert moduleImageBuilder.fbImageExists(sImageIdentity) is True
+    assert moduleContainerManager.fdictGetContainerStatus(sName) == {
+        "bExists": True, "bRunning": True, "sStatus": "running"}
+    sAbsentName = "vaibify-absent-" + moduleUuid.uuid4().hex
+    assert moduleImageBuilder.fbImageExists(sAbsentName + ":latest") is False
+    assert moduleContainerManager.fdictGetContainerStatus(sAbsentName) == {
+        "bExists": False, "bRunning": False, "sStatus": "not found"}
+    assert moduleImageBuilder.fsReadStagedImageCreatedIso(sAbsentName) == ""

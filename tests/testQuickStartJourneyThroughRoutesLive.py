@@ -462,7 +462,7 @@ def _fsDescribeVerificationPoll(iPollCount, iLastHttpStatus, dictStatus):
     return sSummary
 
 
-def _fdictAwaitVerification(client, sContainerId, dictHeaders):
+def _fdictAwaitVerification(client, sContainerId, dictHeaders, dictPresence):
     """Poll the attestation route until the run has left a verdict or a refusal."""
     import time
     fDeadline = time.monotonic() + 150
@@ -470,16 +470,23 @@ def _fdictAwaitVerification(client, sContainerId, dictHeaders):
     iLastHttpStatus = None
     dictStatus = {}
     while time.monotonic() < fDeadline:
+        _fdictNextAnswerTo(dictPresence, None, fDeadline)
         responseStatus = client.get(
             f"/api/workflow/{sContainerId}/level3/attestation",
             headers=dictHeaders)
-        dictStatus = responseStatus.json()
         iPollCount = min(iPollCount + 1, 1000000)
         iLastHttpStatus = responseStatus.status_code
+        if iLastHttpStatus != 200:
+            raise AssertionError(
+                "verification HTTP was refused: "
+                + _fsDescribeVerificationPoll(iPollCount, iLastHttpStatus, {})
+            )
+        dictStatus = responseStatus.json()
         if not dictStatus.get("dictInFlight") and (
             dictStatus.get("dictLatestReproduction")
             or dictStatus.get("dictLastNoVerdict")
         ):
+            _fdictNextAnswerTo(dictPresence, None)
             return dictStatus
         time.sleep(3)
     raise AssertionError(
@@ -488,33 +495,33 @@ def _fdictAwaitVerification(client, sContainerId, dictHeaders):
     )
 
 
-def _flistRunPipelineAction(client, sContainerId, sLeaseId, sAction):
-    """Drive one action through the real pipeline socket; return its events."""
+def _flistRunPipelineAction(dictPresence, sAction):
+    """Drive one action through the Reader's real pipeline socket."""
     import time
-    from websockets.sync.client import connect
-    sUrl = (f"ws://127.0.0.1:{client.iPort}/ws/pipeline/{sContainerId}"
-            f"?sToken={client.sCredential}&sLeaseId={sLeaseId}")
+    websocket = dictPresence["websocket"]
+    dictBound = dictPresence["dictBound"]
+    assert dictBound["sType"] == "workflowBound", dictBound
     listEvents = []
-    with connect(
-        sUrl, origin=f"http://127.0.0.1:{client.iPort}", open_timeout=30,
-    ) as websocket:
-        dictBound = json.loads(websocket.recv(timeout=60))
-        assert dictBound["sType"] == "workflowBound", dictBound
-        # What the dashboard does: acknowledge the workflow it displays.
-        websocket.send(json.dumps({
-            "sAction": sAction,
-            "sAcknowledgedSourceFingerprint":
-                dictBound["sExactSourceFingerprint"],
-            "sAcknowledgedWorkflowPath": dictBound["sWorkflowPath"],
-        }))
-        fDeadline = time.monotonic() + 600
-        while time.monotonic() < fDeadline:
-            dictEvent = json.loads(websocket.recv(timeout=600))
-            listEvents.append(dictEvent)
-            if dictEvent.get("sType") in (
-                "completed", "failed", "runRefused", "error",
-            ):
-                break
+    iEventBytes = 0
+    # What the dashboard does: acknowledge the workflow it displays.
+    websocket.send(json.dumps({
+        "sAction": sAction,
+        "sAcknowledgedSourceFingerprint":
+            dictBound["sExactSourceFingerprint"],
+        "sAcknowledgedWorkflowPath": dictBound["sWorkflowPath"],
+    }))
+    fDeadline = time.monotonic() + 600
+    while time.monotonic() < fDeadline:
+        dictEvent = _fdictNextAnswerTo(dictPresence, "", fDeadline)
+        iEventBytes += dictPresence["iLastFrameBytes"]
+        if len(listEvents) >= 256 or iEventBytes > 1048576:
+            raise AssertionError(
+                f"QS_RUN_EVENT_CAP events={len(listEvents) + 1} bytes={iEventBytes}")
+        listEvents.append(dictEvent)
+        if dictEvent.get("sType") in (
+            "completed", "failed", "runRefused", "error",
+        ):
+            break
     return listEvents
 
 
@@ -529,16 +536,83 @@ def _fbContainerIsBusy(appHub):
             appHub.state, S_PROJECT_NAME))
 
 
-def _fdictNextAnswerTo(websocket, sType):
-    """Return the next event of one type, past heartbeats and progress."""
+def _fdictNextAnswerTo(dictPresence, sType, fDeadline=None):
+    """Receive one expected event, or drain bounded already-received events."""
+    import time
+    from websockets.exceptions import ConnectionClosed
+    fDeadline = time.monotonic() + 60 if fDeadline is None else fDeadline
+    iEvents, iBytes = 0, 0
     while True:
-        dictEvent = json.loads(websocket.recv(timeout=60))
-        if dictEvent.get("sType") == sType:
+        recordOwner = dictPresence["appHub"].state.dictContainerOwners.get(
+            S_PROJECT_NAME)
+        if (recordOwner is not dictPresence["recordOwner"]
+                or recordOwner.sState != "ACTIVE"
+                or recordOwner.sLeaseId != dictPresence["sLeaseId"]
+                or type(recordOwner.iOwnerGeneration) is not int
+                or recordOwner.iOwnerGeneration != dictPresence["iOwnerGeneration"]
+                or type(recordOwner.iLiveConnectionCount) is not int
+                or recordOwner.iLiveConnectionCount != 1
+                or type(recordOwner.iLivePipelineConnectionCount) is not int
+                or recordOwner.iLivePipelineConnectionCount != 1):
+            raise AssertionError("QS_WS_OWNER_OR_COUNTER_CHANGED")
+        recordConnection = dictPresence["recordConnection"]
+        setConnections = dictPresence["appHub"].state.dictSessionSockets.get(
+            recordOwner.sBrowserSessionId, set())
+        if (len(setConnections) != 1 or recordConnection not in setConnections
+                or recordConnection.sLane != "pipeline"
+                or recordConnection.iOwnerGeneration != dictPresence["iOwnerGeneration"]
+                or recordConnection.sBrowserSessionId != recordOwner.sBrowserSessionId):
+            raise AssertionError("QS_WS_LANE_OR_SESSION_CHANGED")
+        fRemaining = fDeadline - time.monotonic()
+        if fRemaining <= 0:
+            raise AssertionError("QS_WS_EVENT_DEADLINE")
+        try:
+            sFrame = dictPresence["websocket"].recv(
+                timeout=0 if sType is None else fRemaining)
+        except TimeoutError:
+            if sType is None:
+                return {"iEvents": iEvents, "iBytes": iBytes}
+            raise AssertionError("QS_WS_EVENT_TIMEOUT") from None
+        except ConnectionClosed:
+            raise AssertionError("QS_WS_CLOSED") from None
+        if type(sFrame) is not str:
+            raise AssertionError("QS_WS_EXPECTED_TEXT_FRAME")
+        iFrameBytes = len(sFrame.encode("utf-8"))
+        iEvents += 1
+        iBytes += iFrameBytes
+        if iEvents > 256 or iBytes > 1048576:
+            raise AssertionError(
+                f"QS_WS_EVENT_CAP events={iEvents} bytes={iBytes}")
+        try:
+            dictEvent = json.loads(sFrame)
+        except (ValueError, TypeError):
+            raise AssertionError("QS_WS_EXPECTED_JSON_EVENT") from None
+        if type(dictEvent) is not dict or type(dictEvent.get("sType")) is not str:
+            raise AssertionError("QS_WS_EXPECTED_TYPED_EVENT")
+        sEventType = dictEvent["sType"]
+        if sEventType not in (
+            "workflowBound", "runRefused", "error", "failed", "completed",
+            "concurrentRunWarning", "started", "preflightFailed",
+            "preflightWarning", "output", "outputBatch", "commandFailed",
+            "wsHeartbeat", "stepStarted", "stepPass", "stepFail",
+            "stepStats", "discoveredOutputs",
+        ):
+            raise AssertionError("QS_WS_UNSUPPORTED_EVENT_TYPE")
+        if sEventType == "workflowBound":
+            if (dictEvent.get("sWorkflowPath") != dictPresence["sWorkflowPath"]
+                    or type(dictEvent.get("sExactSourceFingerprint")) is not str
+                    or not dictEvent["sExactSourceFingerprint"]):
+                raise AssertionError("QS_WS_WORKFLOW_BINDING_CHANGED")
+            dictPresence["dictBound"] = dictEvent
+        if sEventType in ("failed", "error", "runRefused") and sEventType != sType:
+            raise AssertionError("QS_WS_UNEXPECTED_FAILURE_EVENT")
+        dictPresence["iLastFrameBytes"] = iFrameBytes
+        if sType == "" or sEventType == sType:
             return dictEvent
 
 
 def _fnAssertTheProjectHubRoundTripKeepsTheClaim(
-    client, appHub, sContainerId, sLeaseId, sWorkflowPath,
+    client, appHub, sContainerId, sLeaseId, sWorkflowPath, dictPresence,
 ):
     """Admin > Projects and back, with the pipeline socket open throughout.
 
@@ -548,27 +622,21 @@ def _fnAssertTheProjectHubRoundTripKeepsTheClaim(
     stays, the socket stays authorized, and no work is left live.
     """
     import time
-    from websockets.sync.client import connect
     dictHeaders = {"X-Vaibify-Lease": sLeaseId}
-    sUrl = (f"ws://127.0.0.1:{client.iPort}/ws/pipeline/{sContainerId}"
-            f"?sToken={client.sCredential}&sLeaseId={sLeaseId}")
-    with connect(
-        sUrl, origin=f"http://127.0.0.1:{client.iPort}", open_timeout=30,
-    ) as websocket:
-        _fdictNextAnswerTo(websocket, "workflowBound")
-        responseList = client.get(
-            f"/api/workflows/{sContainerId}", headers=dictHeaders)
-        assert responseList.status_code == 200, responseList.text
-        responseReopen = client.post(
-            f"/api/connect/{sContainerId}", headers=dictHeaders,
-            params={"sWorkflowPath": sWorkflowPath})
-        assert responseReopen.status_code == 200, responseReopen.text
-        assert appHub.state.dictContainerOwners[S_PROJECT_NAME].sLeaseId == (
-            sLeaseId)
-        # Answered only after the per-frame credential check passes.
-        websocket.send("not a JSON object")
-        assert _fdictNextAnswerTo(websocket, "runRefused")["sMessage"] == (
-            "Refused: the request was not a JSON object.")
+    websocket = dictPresence["websocket"]
+    responseList = client.get(
+        f"/api/workflows/{sContainerId}", headers=dictHeaders)
+    assert responseList.status_code == 200, responseList.text
+    responseReopen = client.post(
+        f"/api/connect/{sContainerId}", headers=dictHeaders,
+        params={"sWorkflowPath": sWorkflowPath})
+    assert responseReopen.status_code == 200, responseReopen.text
+    assert appHub.state.dictContainerOwners[S_PROJECT_NAME].sLeaseId == (
+        sLeaseId)
+    # Answered only after the per-frame credential check passes.
+    websocket.send("not a JSON object")
+    assert _fdictNextAnswerTo(dictPresence, "runRefused")["sMessage"] == (
+        "Refused: the request was not a JSON object.")
     fDeadline = time.monotonic() + 30
     while _fbContainerIsBusy(appHub) and time.monotonic() < fDeadline:
         time.sleep(0.5)
@@ -664,6 +732,8 @@ def test_the_readers_journey_through_the_real_hub(
     assertion is that the level never rises above 1, because Level 2
     and Level 3 record the author's publication.
     """
+    import time
+    from websockets.sync.client import connect
     client, appHub, sHome = hubClient
     sRepo = dictPublished["sRepo"]
     _fnCorruptEveryOutput(sRepo)
@@ -679,81 +749,126 @@ def test_the_readers_journey_through_the_real_hub(
         f"/api/connect/{sContainerId}", headers=dictHeaders,
         params={"sWorkflowPath": sWorkflowPath})
     print("CONNECT", responseConnect.status_code, responseConnect.text[:300])
-    _fnAssertTheProjectHubRoundTripKeepsTheClaim(
-        client, appHub, sContainerId, sLeaseId, sWorkflowPath)
-    responseVerify = client.post(
-        f"/api/workflow/{sContainerId}/manifest/verify", headers=dictHeaders)
-    assert responseVerify.status_code == 200, responseVerify.text
-    dictBefore = responseVerify.json()
-    assert sorted(d["sPath"] for d in dictBefore["listMismatches"]) == sorted(
-        LIST_OUTPUTS)
-    assert dictBefore["sManifestOwnership"] == "foreign"
-    listEvents = _flistRunPipelineAction(
-        client, sContainerId, sLeaseId, "runAll")
-    assert listEvents[-1]["sType"] == "completed", listEvents[-3:]
-    sRunLog = "\n".join(
-        str(e.get("sLine") or e.get("sText") or "") for e in listEvents)
-    assert (f"Run date pinned to epoch {I_RECORDED_EPOCH}: replaying the "
-            "author's recorded epoch") in sRunLog, sRunLog
-    responseAfter = client.post(
-        f"/api/workflow/{sContainerId}/manifest/verify", headers=dictHeaders)
-    assert responseAfter.status_code == 200, responseAfter.text
-    dictAfter = responseAfter.json()
-    assert dictAfter["listMismatches"] == [], dictAfter
-    iEntriesTheAuthorPinned = len([
-        sLine for sLine in fsRunGit(
-            ["show", "HEAD:MANIFEST.sha256"], sRepo).splitlines()
-        if sLine and not sLine.startswith("#")])
-    assert dictAfter["iMatching"] == dictAfter["iTotal"] == (
-        iEntriesTheAuthorPinned)
-    dictLabelBefore = client.get(
-        f"/api/pipeline/{sContainerId}/file-status",
-        headers=dictHeaders).json()["dictReproductionLabel"]
-    assert dictLabelBefore["bShow"] is False
-    assert dictLabelBefore["sState"] == "absent"
-    responseVerifyL3 = client.post(
-        f"/api/workflow/{sContainerId}/level3/verify", headers=dictHeaders)
-    assert responseVerifyL3.status_code == 200, responseVerifyL3.text
-    dictSettled = _fdictAwaitVerification(client, sContainerId, dictHeaders)
-    dictPoll = client.get(
-        f"/api/pipeline/{sContainerId}/file-status",
-        headers=dictHeaders).json()
-    # A reader reaches no new level: the level gates are the author's.
-    assert dictPoll["iProofLevel"] <= 1
-    dictLabel = dictPoll["dictReproductionLabel"]
-    assert dictLabel["bShow"] is True, dictLabel
-    assert dictLabel["sState"] == "reproduced"
-    assert dictLabel["bEmulated"] is False
-    assert dictLabel["sPlatform"] == "linux/" + dictPublished["sArchitecture"]
-    dictRecord = dictSettled["dictLatestReproduction"]
-    # Every output regenerates byte for byte, so the comparison policy's
-    # verdict is the strongest one it gives (design, "Verdicts as shown").
-    assert dictRecord["sVerdict"] == "byte-identical"
-    assert dictRecord["sVerdictRendered"] == (
-        "Reproduced: every file byte-identical")
-    assert dictRecord["bBaselineKnown"] is True
-    assert dictRecord["dictSource"]["sResolvedCommit"] == (
-        dictPublished["sHeadCommit"])
-    assert dictRecord["sReproducedManifestPath"].startswith(
-        ".vaibify/reproducedManifests/")
-    listPinnedOrPublished = set(LIST_OUTPUTS) | {
-        "MANIFEST.sha256", ".vaibify/l3_attestation.json",
-        ".vaibify/environment.json"}
-    assert not listPinnedOrPublished & set(
-        dictRecord["listPathsDifferingFromBaseline"])
-    # The author's claim is untouched, byte for byte.
-    containerProject = dictPublished["dockerClient"].containers.get(
-        S_PROJECT_NAME)
-    for sRelative in ("MANIFEST.sha256", ".vaibify/l3_attestation.json"):
-        iExit, baInContainer = containerProject.exec_run(
-            ["cat", "/workspace/" + S_PROJECT_NAME + "/" + sRelative])
-        assert iExit == 0
-        baAuthors = subprocess.run(
-            ["git", "-C", sRepo, "show",
-             dictPublished["sHeadCommit"] + ":" + sRelative],
-            capture_output=True, check=True).stdout
-        assert baInContainer == baAuthors, sRelative
-    assert dictSettled["dictCurrentAttestation"]["fDurationSeconds"] == 1.0
+    assert sContainerId != S_PROJECT_NAME, "QS_CONTAINER_NAME_EQUALS_ID"
+    recordOwner = appHub.state.dictContainerOwners.get(S_PROJECT_NAME)
+    assert recordOwner is not None, "QS_MISSING_OWNER"
+    iOwnerGeneration = recordOwner.iOwnerGeneration
+    assert type(iOwnerGeneration) is int and iOwnerGeneration > 0, "QS_OWNER_GENERATION"
+    sUrl = (f"ws://127.0.0.1:{client.iPort}/ws/pipeline/{sContainerId}"
+            f"?sToken={client.sCredential}&sLeaseId={sLeaseId}")
+    try:
+        with connect(
+            sUrl, origin=f"http://127.0.0.1:{client.iPort}", open_timeout=30,
+        ) as websocket:
+            listConnections = list(appHub.state.dictSessionSockets.get(
+                recordOwner.sBrowserSessionId, set()))
+            assert len(listConnections) == 1, "QS_EXPECTED_ONE_TRACKED_SOCKET"
+            dictPresence = {"websocket": websocket, "appHub": appHub,
+                "recordOwner": recordOwner, "recordConnection": listConnections[0],
+                "iOwnerGeneration": iOwnerGeneration, "sLeaseId": sLeaseId,
+                "sWorkflowPath": sWorkflowPath, "dictBound": None,
+                "iLastFrameBytes": 0}
+            _fdictNextAnswerTo(dictPresence, "workflowBound")
+            _fnAssertTheProjectHubRoundTripKeepsTheClaim(
+                client, appHub, sContainerId, sLeaseId, sWorkflowPath, dictPresence)
+            responseVerify = client.post(
+                f"/api/workflow/{sContainerId}/manifest/verify", headers=dictHeaders)
+            assert responseVerify.status_code == 200, responseVerify.text
+            dictBefore = responseVerify.json()
+            assert sorted(d["sPath"] for d in dictBefore["listMismatches"]) == sorted(
+                LIST_OUTPUTS)
+            assert dictBefore["sManifestOwnership"] == "foreign"
+            listEvents = _flistRunPipelineAction(
+                dictPresence, "runAll")
+            assert listEvents[-1]["sType"] == "completed", listEvents[-3:]
+            sRunLog = "\n".join(
+                str(e.get("sLine") or e.get("sText") or "") for e in listEvents)
+            assert (f"Run date pinned to epoch {I_RECORDED_EPOCH}: replaying the "
+                    "author's recorded epoch") in sRunLog, sRunLog
+            responseAfter = client.post(
+                f"/api/workflow/{sContainerId}/manifest/verify", headers=dictHeaders)
+            assert responseAfter.status_code == 200, responseAfter.text
+            dictAfter = responseAfter.json()
+            assert dictAfter["listMismatches"] == [], dictAfter
+            iEntriesTheAuthorPinned = len([
+                sLine for sLine in fsRunGit(
+                    ["show", "HEAD:MANIFEST.sha256"], sRepo).splitlines()
+                if sLine and not sLine.startswith("#")])
+            assert dictAfter["iMatching"] == dictAfter["iTotal"] == (
+                iEntriesTheAuthorPinned)
+            dictLabelBefore = client.get(
+                f"/api/pipeline/{sContainerId}/file-status",
+                headers=dictHeaders).json()["dictReproductionLabel"]
+            assert dictLabelBefore["bShow"] is False
+            assert dictLabelBefore["sState"] == "absent"
+            responseVerifyL3 = client.post(
+                f"/api/workflow/{sContainerId}/level3/verify", headers=dictHeaders)
+            assert responseVerifyL3.status_code == 200, responseVerifyL3.text
+            dictSettled = _fdictAwaitVerification(
+                client, sContainerId, dictHeaders, dictPresence)
+            dictPoll = client.get(
+                f"/api/pipeline/{sContainerId}/file-status",
+                headers=dictHeaders).json()
+            # A reader reaches no new level: the level gates are the author's.
+            assert dictPoll["iProofLevel"] <= 1
+            dictLabel = dictPoll["dictReproductionLabel"]
+            assert dictLabel["bShow"] is True, dictLabel
+            assert dictLabel["sState"] == "reproduced"
+            assert dictLabel["bEmulated"] is False
+            assert dictLabel["sPlatform"] == "linux/" + dictPublished["sArchitecture"]
+            dictRecord = dictSettled["dictLatestReproduction"]
+            # Every output regenerates byte for byte, so the comparison policy's
+            # verdict is the strongest one it gives (design, "Verdicts as shown").
+            assert dictRecord["sVerdict"] == "byte-identical"
+            assert dictRecord["sVerdictRendered"] == (
+                "Reproduced: every file byte-identical")
+            assert dictRecord["bBaselineKnown"] is True
+            assert dictRecord["dictSource"]["sResolvedCommit"] == (
+                dictPublished["sHeadCommit"])
+            assert dictRecord["sReproducedManifestPath"].startswith(
+                ".vaibify/reproducedManifests/")
+            listPinnedOrPublished = set(LIST_OUTPUTS) | {
+                "MANIFEST.sha256", ".vaibify/l3_attestation.json",
+                ".vaibify/environment.json"}
+            assert not listPinnedOrPublished & set(
+                dictRecord["listPathsDifferingFromBaseline"])
+            # The author's claim is untouched, byte for byte.
+            containerProject = dictPublished["dockerClient"].containers.get(
+                S_PROJECT_NAME)
+            for sRelative in ("MANIFEST.sha256", ".vaibify/l3_attestation.json"):
+                iExit, baInContainer = containerProject.exec_run(
+                    ["cat", "/workspace/" + S_PROJECT_NAME + "/" + sRelative])
+                assert iExit == 0
+                baAuthors = subprocess.run(
+                    ["git", "-C", sRepo, "show",
+                     dictPublished["sHeadCommit"] + ":" + sRelative],
+                    capture_output=True, check=True).stdout
+                assert baInContainer == baAuthors, sRelative
+            assert dictSettled["dictCurrentAttestation"]["fDurationSeconds"] == 1.0
+            _fdictNextAnswerTo(dictPresence, None)
+    finally:
+        fCloseDeadline = time.monotonic() + 5
+        recordAfter = None
+        bCountersSettled = False
+        while time.monotonic() < fCloseDeadline:
+            recordAfter = appHub.state.dictContainerOwners.get(S_PROJECT_NAME)
+            if (recordAfter is recordOwner
+                    and type(recordAfter.iOwnerGeneration) is int
+                    and recordAfter.iOwnerGeneration == iOwnerGeneration
+                    and type(recordAfter.iLiveConnectionCount) is int
+                    and recordAfter.iLiveConnectionCount == 0
+                    and type(recordAfter.iLivePipelineConnectionCount) is int
+                    and recordAfter.iLivePipelineConnectionCount == 0
+                    and not appHub.state.dictSessionSockets.get(
+                        recordAfter.sBrowserSessionId)):
+                bCountersSettled = True
+                break
+            time.sleep(0.05)
+        assert recordAfter is recordOwner and (
+            appHub.state.dictContainerOwners.get(S_PROJECT_NAME) is recordOwner), "QS_CLOSE_OWNER_CHANGED"
+        assert type(recordAfter.iOwnerGeneration) is int and (
+            recordAfter.iOwnerGeneration == iOwnerGeneration), "QS_CLOSE_GENERATION_CHANGED"
+        assert bCountersSettled, "QS_CLOSE_COUNTERS_DID_NOT_SETTLE"
 
 
 T_AGENT_DOC_NAMES = ("AGENTS.md", "CLAUDE.md", "GEMINI.md")

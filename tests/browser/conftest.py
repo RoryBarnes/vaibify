@@ -425,6 +425,12 @@ def _fnIsolateProjectRegistry():
         ) as fileConfig:
             fileConfig.write(f"projectName: {S_HOST_PROJECT_READY}\n")
         fnSeedRunnableHostWorkflow(sReadyDirectory)
+        sContainerDirectory = os.path.join(sHome, "browserLaneProject")
+        os.makedirs(sContainerDirectory, exist_ok=True)
+        with open(
+            os.path.join(sContainerDirectory, "vaibify.yml"), "w",
+        ) as fileConfig:
+            fileConfig.write(f"projectName: {S_CONTAINER_NAME}\n")
         with open(sRegistry, "w") as fileHandle:
             json.dump({"listProjects": [{
                 "sName": S_CONTAINER_NAME,
@@ -525,10 +531,11 @@ def _fnRefuseEgressDockerCall(listArguments, fTimeoutSeconds=None):
 
 
 @contextlib.contextmanager
-def _fcontextKeepHubHooksOffTheRealDaemon():
+def _fcontextKeepHubHooksOffTheRealDaemon(connectionDocker=None):
     """Keep the hub's own daemon clients away from the developer's daemon.
 
-    The fake adapter stands in for ``pipelineServer``'s connection only.
+    The connection factory supplies the fake to ``pipelineServer``;
+    registered-project image and status reads use that same finite world.
     Several startup hooks and reapers build their OWN Docker access, and
     on a developer machine they acted on real resources: the egress
     reconcile removed a running project's proxy (2026-11-08, reproduced
@@ -539,6 +546,21 @@ def _fcontextKeepHubHooksOffTheRealDaemon():
     between tests and at shutdown. The X server check is answered
     "absent" so the lane never runs ``xhost`` against the real display.
     """
+    if connectionDocker is None:
+        connectionDocker = FailClosedDockerAdapter()
+    from vaibify.docker import (
+        containerManager as moduleContainerManager,
+        imageBuilder as moduleImageBuilder,
+    )
+    from vaibify.config import registryManager as moduleRegistryManager
+    fnConvertOriginal = moduleRegistryManager.fnConvertProjectToContainer
+
+    def fnConvertAndRecord(*args, **kwargs):
+        fnConvertOriginal(*args, **kwargs)
+        sNewName = args[1] if len(args) > 1 else kwargs["sNewName"]
+        connectionDocker.fnRecordConvertedContainer(
+            moduleRegistryManager.fdictGetProject(sNewName))
+
     from vaibify.docker import projectEgress
     from vaibify.gui import appFactory, serverLifespan, x11Lifecycle
     with patch.object(
@@ -549,6 +571,14 @@ def _fcontextKeepHubHooksOffTheRealDaemon():
         x11Lifecycle, "fbXServerAvailable", lambda: False,
     ), patch.object(
         serverLifespan, "_fdictReclaimOnce", lambda: {},
+    ), patch.object(
+        moduleImageBuilder, "fbImageExists", connectionDocker.fbImageExists,
+    ), patch.object(
+        moduleImageBuilder, "fsReadStagedImageCreatedIso", connectionDocker.fsReadStagedImageCreatedIso,
+    ), patch.object(
+        moduleContainerManager, "fdictGetContainerStatus", connectionDocker.fdictGetContainerStatus,
+    ), patch.object(
+        moduleRegistryManager, "fnConvertProjectToContainer", fnConvertAndRecord,
     ):
         yield
 
@@ -575,7 +605,7 @@ def serverHub():
     with socketListening, _fnIsolateProjectRegistry() as sHome, patch.object(
         pipelineServer, "_fconnectionCreateDocker",
         lambda *args, **kwargs: adapterDocker,
-    ), _fcontextKeepHubHooksOffTheRealDaemon():
+    ), _fcontextKeepHubHooksOffTheRealDaemon(adapterDocker):
         app = fappCreateHubApplication(iExpectedPort=iPort)
         # The council's durable store root is derived from $HOME, which
         # this lane does NOT override — so without this the test hub

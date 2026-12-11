@@ -256,6 +256,21 @@ LIST_MODELLED_FILE_OPERATIONS = [
         "sLaneTwoAssertion":
             "testAFilePastTheFetchCeilingIsWrittenIntactInBoundedMemory",
     },
+    {
+        "sMethod": "fbImageExists",
+        "sPurpose": "known image tags in the same finite lifecycle world as discovery",
+        "sLaneTwoAssertion": "testRealContainerPublicLifecycleReadsMatchKnownFacts",
+    },
+    {
+        "sMethod": "fsReadStagedImageCreatedIso",
+        "sPurpose": "explicit staged-image timestamp or explicit absence",
+        "sLaneTwoAssertion": "testRealContainerPublicLifecycleReadsMatchKnownFacts",
+    },
+    {
+        "sMethod": "fdictGetContainerStatus",
+        "sPurpose": "known container lifecycle state keyed by name, not id",
+        "sLaneTwoAssertion": "testRealContainerPublicLifecycleReadsMatchKnownFacts",
+    },
 ]
 
 I_FILE_STREAM_CHUNK_BYTES = 1 << 20
@@ -298,6 +313,15 @@ class FailClosedDockerAdapter:
         # Containers a journey started after conversion; see
         # fnRecordContainerStarted.
         self.listStartedContainers = []
+        self.dictLifecycleFacts = {
+            S_CONTAINER_NAME: {
+                "sContainerId": S_CONTAINER_ID,
+                "sImageIdentity": S_IMAGE_IDENTITY,
+                "bImageExists": True,
+                "sState": "running",
+                "sStagedCreatedIso": "",
+            },
+        }
         # Modification times the file-status poll reports, keyed by
         # container path. Mutable on purpose: the stale-state journey
         # ages an upstream artifact by bumping its stamp here, which is
@@ -346,6 +370,44 @@ class FailClosedDockerAdapter:
         self.setProjectDirectories = set()
         self.iFreeBytes = I_DEFAULT_FREE_BYTES
         self.listStreamedWrites = []
+
+    def _fdictRequireLifecycleFacts(self, sName):
+        if (type(self.dictLifecycleFacts) is not dict or type(sName) is not str
+                or sName not in self.dictLifecycleFacts):
+            raise UnmodelledContainerCall("Lifecycle read targets an unknown name")
+        dictFacts = self.dictLifecycleFacts[sName]
+        setFields = {"sContainerId", "sImageIdentity", "bImageExists", "sState", "sStagedCreatedIso"}
+        if (type(dictFacts) is not dict or set(dictFacts) != setFields
+                or type(dictFacts["bImageExists"]) is not bool
+                or type(dictFacts["sContainerId"]) is not str
+                or dictFacts["sContainerId"] == sName
+                or type(dictFacts["sImageIdentity"]) is not str
+                or dictFacts["sImageIdentity"] not in ("", S_IMAGE_IDENTITY)
+                or type(dictFacts["sState"]) is not str
+                or dictFacts["sState"] not in (
+                    "created", "restarting", "running", "removing", "paused", "exited", "dead", "not found")
+                or type(dictFacts["sStagedCreatedIso"]) is not str
+                or dictFacts["sStagedCreatedIso"].strip() != dictFacts["sStagedCreatedIso"]
+                or any(sCharacter in dictFacts["sStagedCreatedIso"] for sCharacter in "\x00\r\n")):
+            raise UnmodelledContainerCall("Lifecycle facts are outside the declared world")
+        if (dictFacts["sState"] != "not found" and (
+                not dictFacts["sContainerId"] or dictFacts["sImageIdentity"] != S_IMAGE_IDENTITY)
+                or dictFacts["bImageExists"] and dictFacts["sImageIdentity"] != S_IMAGE_IDENTITY):
+            raise UnmodelledContainerCall("Present lifecycle facts need the modeled identity")
+        return dictFacts
+
+    def fbImageExists(self, sImageName):
+        if type(sImageName) is not str or not sImageName.endswith(":latest"):
+            raise UnmodelledContainerCall("Lifecycle image reference is unmodeled")
+        sName = sImageName[:-len(":latest")]
+        return self._fdictRequireLifecycleFacts(sName)["bImageExists"]
+
+    def fsReadStagedImageCreatedIso(self, sProjectName):
+        return self._fdictRequireLifecycleFacts(sProjectName)["sStagedCreatedIso"]
+
+    def fdictGetContainerStatus(self, sProjectName):
+        sState = self._fdictRequireLifecycleFacts(sProjectName)["sState"]
+        return {"bExists": sState != "not found", "bRunning": sState == "running", "sStatus": sState}
 
     def fdictReadDaemonCapacity(self):
         """Report an unmeasurable daemon, so the bounds are the floors.
@@ -409,13 +471,19 @@ class FailClosedDockerAdapter:
         self.dictFileModifiedTimes[sPath] = iModifiedTime
 
     def flistGetRunningContainers(self):
-        return [{
-            "sContainerId": S_CONTAINER_ID,
-            "sShortId": S_CONTAINER_ID[:12],
-            "sName": S_CONTAINER_NAME,
-            "sImage": "ubuntu:24.04",
-            "sImageIdentity": S_IMAGE_IDENTITY,
-        }] + list(self.listStartedContainers)
+        self._fdictRequireLifecycleFacts(S_CONTAINER_NAME)
+        listContainers = []
+        for sName in self.dictLifecycleFacts:
+            dictFacts = self._fdictRequireLifecycleFacts(sName)
+            if dictFacts["sState"] == "running":
+                listContainers.append({
+                    "sContainerId": dictFacts["sContainerId"],
+                    "sShortId": dictFacts["sContainerId"][:12],
+                    "sName": sName,
+                    "sImage": "ubuntu:24.04",
+                    "sImageIdentity": dictFacts["sImageIdentity"],
+                })
+        return listContainers
 
     # The reaper loop and the remnant scanner run inside the lane's hub
     # on their own cadence. Each call they make is modelled with a world
@@ -436,10 +504,16 @@ class FailClosedDockerAdapter:
         return EveryPathMountedSet()
 
     def flistListAllContainers(self):
-        return [{
-            "sContainerId": dictRow["sContainerId"], "sName": dictRow["sName"],
-            "sStatus": "running", "dictLabels": {},
-        } for dictRow in self.flistGetRunningContainers()]
+        self._fdictRequireLifecycleFacts(S_CONTAINER_NAME)
+        listContainers = []
+        for sName in self.dictLifecycleFacts:
+            dictFacts = self._fdictRequireLifecycleFacts(sName)
+            if dictFacts["sState"] != "not found":
+                listContainers.append({
+                    "sContainerId": dictFacts["sContainerId"], "sName": sName,
+                    "sStatus": dictFacts["sState"], "dictLabels": {},
+                })
+        return listContainers
 
     def fsReadProcessTable(self, sContainerId):
         self._fnRequireKnownContainer(sContainerId)
@@ -460,6 +534,29 @@ class FailClosedDockerAdapter:
                 f"the hub asked about container {sContainerId!r}, which this "
                 "lane is not running")
 
+    def fnRecordConvertedContainer(self, dictProject):
+        """Admit an explicit absent object only after its registry conversion."""
+        self._fdictRequireLifecycleFacts(S_CONTAINER_NAME)
+        if type(dictProject) is not dict:
+            raise UnmodelledContainerCall("Converted lifecycle identity is missing")
+        sName = dictProject.get("sContainerName")
+        if (dictProject.get("sMode") != "container" or type(sName) is not str
+                or not sName or dictProject.get("sName") != sName
+                or sName[0] not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+                or any(sCharacter not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-"
+                       for sCharacter in sName)):
+            raise UnmodelledContainerCall("Converted lifecycle identity is outside the model")
+        for sKnownName in self.dictLifecycleFacts:
+            if sName == self._fdictRequireLifecycleFacts(sKnownName)["sContainerId"]:
+                raise UnmodelledContainerCall("Converted name collides with a modeled id")
+        if sName in self.dictLifecycleFacts:
+            self._fdictRequireLifecycleFacts(sName)
+            return
+        self.dictLifecycleFacts[sName] = {
+            "sContainerId": "", "sImageIdentity": "", "bImageExists": False,
+            "sState": "not found", "sStagedCreatedIso": "",
+        }
+
     def fnRecordContainerStarted(self, sName, sContainerId):
         """Make a container the lane just STARTED report as running.
 
@@ -470,6 +567,18 @@ class FailClosedDockerAdapter:
         not running, and every follow-on route would 404 for a reason
         that has nothing to do with the behaviour under test.
         """
+        self._fdictRequireLifecycleFacts(S_CONTAINER_NAME)
+        if (type(sName) is not str or not sName or type(sContainerId) is not str
+                or not sContainerId or sName == sContainerId):
+            raise UnmodelledContainerCall("Started lifecycle identity is outside the model")
+        for sKnownName in self.dictLifecycleFacts:
+            dictFacts = self._fdictRequireLifecycleFacts(sKnownName)
+            if sKnownName != sName and (
+                    dictFacts["sContainerId"] == sContainerId or sName == dictFacts["sContainerId"]
+                    or sContainerId == sKnownName):
+                raise UnmodelledContainerCall("Started identity collides with another modeled object")
+        sStagedCreatedIso = (self._fdictRequireLifecycleFacts(sName)["sStagedCreatedIso"]
+            if sName in self.dictLifecycleFacts else "")
         self.listStartedContainers.append({
             "sContainerId": sContainerId,
             "sShortId": sContainerId[:12],
@@ -477,6 +586,10 @@ class FailClosedDockerAdapter:
             "sImage": "ubuntu:24.04",
             "sImageIdentity": S_IMAGE_IDENTITY,
         })
+        self.dictLifecycleFacts[sName] = {
+            "sContainerId": sContainerId, "sImageIdentity": S_IMAGE_IDENTITY,
+            "bImageExists": True, "sState": "running", "sStagedCreatedIso": sStagedCreatedIso,
+        }
 
     def _ftAnswerDirectoryCreate(self, sCommand):
         """Answer `mkdir -p`, but only for paths inside the workspace.
@@ -897,7 +1010,9 @@ class FailClosedDockerAdapter:
             raise ContainerWriteRefusedError(
                 f"Write to {sPath} refused: refused: '{sName}' is a "
                 "symlink or a directory")
-        if sPath in self.dictProjectFiles and not bReplaceAllowed:
+        bExists = (sPath in self.dictProjectFiles or (
+            sPath == S_READY_MARKER_PATH and sPath in self._dictFiles))
+        if bExists and not bReplaceAllowed:
             raise ContainerWriteExistsError(
                 f"Write to {sPath} refused: refused: '{sName}' already "
                 "exists")
@@ -937,7 +1052,11 @@ class FailClosedDockerAdapter:
                 errno.ENOSPC,
                 f"Cannot write {sFilePath} in the container: no space "
                 "left on device")
-        self.dictProjectFiles[sFilePath] = baContent
+        if sFilePath == S_READY_MARKER_PATH:
+            self._dictFiles[sFilePath] = baContent
+            self.dictProjectFiles.pop(sFilePath, None)
+        else:
+            self.dictProjectFiles[sFilePath] = baContent
         self.listStreamedWrites.append({
             "sPath": sFilePath, "iBytes": len(baContent),
             "bReplaceAllowed": bReplaceAllowed,
@@ -957,6 +1076,8 @@ class FailClosedDockerAdapter:
         self._fnRefuseBelowRootOrForbidden(
             sDirectoryPath, sAuthorizedRoot, tForbiddenNames, "Write")
         if (sDirectoryPath in self.dictProjectFiles
+                or (sDirectoryPath == S_READY_MARKER_PATH
+                    and sDirectoryPath in self._dictFiles)
                 or sDirectoryPath in self.dictProjectSymlinks):
             raise ContainerWriteRefusedError(
                 f"Write to {sDirectoryPath} refused: it is not a folder")
@@ -1009,11 +1130,13 @@ class FailClosedDockerAdapter:
             raise ContainerReadRefusedError(
                 f"Read of {sFilePath} refused: refused: "
                 f"'{sFilePath}' is not a regular file")
-        if sReal not in self.dictProjectFiles:
+        dictReadableFiles = (self._dictFiles if sReal == S_READY_MARKER_PATH
+            else self.dictProjectFiles)
+        if sReal not in dictReadableFiles:
             raise FileNotFoundError(
                 errno.ENOENT,
                 f"{sFilePath}: not found: '{posixpath.basename(sReal)}'")
-        baContent = self.dictProjectFiles[sReal]
+        baContent = dictReadableFiles[sReal]
         for iStart in range(0, len(baContent), I_FILE_STREAM_CHUNK_BYTES):
             yield baContent[iStart:iStart + I_FILE_STREAM_CHUNK_BYTES]
 
