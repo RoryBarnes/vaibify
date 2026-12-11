@@ -13,15 +13,6 @@ const I_MAXIMUM_STRING_LENGTH: usize = 512;
 const SA_TOP_LEVEL_KEYS: &[&str] = &[
     "iSchemaVersion", "sContainerName", "dictOperations",
 ];
-const SA_RECORD_STRING_KEYS: &[&str] = &[
-    "sState", "sKind", "sTarget", "sPreparedIso", "sInFlightIso",
-    "sDockerExecId", "sDockerContainerId", "sReservationLabel",
-    "sExpectedSha256", "sPriorSha256", "sNote",
-];
-const SA_RECORD_INTEGER_KEYS: &[&str] = &[
-    "iHolderPid", "iHolderProcessGroup", "iOwnerGeneration",
-];
-
 /// One Python string element per codepoint, including unpaired surrogates.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct PythonString {
@@ -181,6 +172,40 @@ pub enum RecordState {
     NeedsReconciliation,
 }
 
+/// The closed schema-one record keys; each record retains their decoded order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JournalRecordField {
+    State, Kind, Target, PreparedIso, InFlightIso,
+    DockerExecId, DockerContainerId, ReservationLabel, ExpectedSha256, PriorSha256, Note,
+    HolderPid, HolderProcessGroup, OwnerGeneration,
+}
+
+impl JournalRecordField {
+    pub fn fsReadName(self) -> &'static str {
+        match self {
+            Self::State => "sState", Self::Kind => "sKind", Self::Target => "sTarget",
+            Self::PreparedIso => "sPreparedIso", Self::InFlightIso => "sInFlightIso",
+            Self::DockerExecId => "sDockerExecId", Self::DockerContainerId => "sDockerContainerId",
+            Self::ReservationLabel => "sReservationLabel", Self::ExpectedSha256 => "sExpectedSha256",
+            Self::PriorSha256 => "sPriorSha256", Self::Note => "sNote",
+            Self::HolderPid => "iHolderPid", Self::HolderProcessGroup => "iHolderProcessGroup",
+            Self::OwnerGeneration => "iOwnerGeneration",
+        }
+    }
+
+    fn foptionalrecordRecognize(sField: &PythonString) -> Option<Self> {
+        [Self::State, Self::Kind, Self::Target, Self::PreparedIso, Self::InFlightIso,
+            Self::DockerExecId, Self::DockerContainerId, Self::ReservationLabel,
+            Self::ExpectedSha256, Self::PriorSha256, Self::Note,
+            Self::HolderPid, Self::HolderProcessGroup, Self::OwnerGeneration]
+            .into_iter().find(|recordField| sField.fbEqualsUnicode(recordField.fsReadName()))
+    }
+
+    fn fbIsInteger(self) -> bool {
+        matches!(self, Self::HolderPid | Self::HolderProcessGroup | Self::OwnerGeneration)
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct JournalHolderIdentity {
     optionaliHolderPid: Option<JournalInteger>,
@@ -237,11 +262,11 @@ pub struct JournalRecord {
     optionalsInFlightIso: Option<PythonString>,
     identityHolder: JournalHolderIdentity,
     optionalsNote: Option<PythonString>,
-    listFieldNames: Vec<PythonString>,
+    listFieldNames: Vec<JournalRecordField>,
 }
 
 impl JournalRecord {
-    pub fn flistBorrowFieldNames(&self) -> &[PythonString] {
+    pub fn flistBorrowFieldNames(&self) -> &[JournalRecordField] {
         &self.listFieldNames
     }
 
@@ -446,7 +471,7 @@ fn frecordValidateOperationRecord(
         DecodedJournalValue::Object(dictRecord) => dictRecord,
         _ => return Err(JournalReadError::RecordNotObject { sOperationId: sOperationId.clone() }),
     };
-    fnValidateRecordFieldTypes(sOperationId, dictRecord)?;
+    let listFieldNames = flistValidateRecordFieldTypes(sOperationId, dictRecord)?;
     let sState = fsRequireRecordString(sOperationId, dictRecord, "sState")?;
     let sKind = fsRequireRecordString(sOperationId, dictRecord, "sKind")?;
     let sTarget = fsRequireRecordString(sOperationId, dictRecord, "sTarget")?;
@@ -486,33 +511,33 @@ fn frecordValidateOperationRecord(
             optionalsPriorSha256: foptionalsReadRecordString(dictRecord, "sPriorSha256"),
         },
         optionalsNote: foptionalsReadRecordString(dictRecord, "sNote"),
-        listFieldNames: dictRecord.listEntries.iter().map(|tField| tField.0.clone()).collect(),
+        listFieldNames,
     })
 }
 
-fn fnValidateRecordFieldTypes(
+fn flistValidateRecordFieldTypes(
     sOperationId: &PythonString, dictRecord: &DecodedJournalObject,
-) -> Result<(), JournalReadError> {
+) -> Result<Vec<JournalRecordField>, JournalReadError> {
+    let mut listFieldNames = Vec::new();
     for (sField, jsonField) in &dictRecord.listEntries {
-        if SA_RECORD_STRING_KEYS.iter().any(|sAllowed| sField.fbEqualsUnicode(sAllowed)) {
-            if !matches!(jsonField, DecodedJournalValue::String(sText) if sText.fiReadLength() <= I_MAXIMUM_STRING_LENGTH) {
-                return Err(JournalReadError::FieldNotBoundedString {
-                    sOperationId: sOperationId.clone(), sField: sField.clone(),
-                });
-            }
-        } else if SA_RECORD_INTEGER_KEYS.iter().any(|sAllowed| sField.fbEqualsUnicode(sAllowed)) {
+        let recordField = JournalRecordField::foptionalrecordRecognize(sField)
+            .ok_or_else(|| JournalReadError::NonAllowlistedField {
+                sOperationId: sOperationId.clone(), sField: sField.clone(),
+            })?;
+        if recordField.fbIsInteger() {
             if !matches!(jsonField, DecodedJournalValue::Integer(_)) {
                 return Err(JournalReadError::FieldNotInteger {
                     sOperationId: sOperationId.clone(), sField: sField.clone(),
                 });
             }
-        } else {
-            return Err(JournalReadError::NonAllowlistedField {
+        } else if !matches!(jsonField, DecodedJournalValue::String(sText) if sText.fiReadLength() <= I_MAXIMUM_STRING_LENGTH) {
+            return Err(JournalReadError::FieldNotBoundedString {
                 sOperationId: sOperationId.clone(), sField: sField.clone(),
             });
         }
+        listFieldNames.push(recordField);
     }
-    Ok(())
+    Ok(listFieldNames)
 }
 
 fn fsRequireRecordString(

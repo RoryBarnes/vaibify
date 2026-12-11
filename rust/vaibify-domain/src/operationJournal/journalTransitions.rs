@@ -50,11 +50,19 @@ pub enum HolderField {
 
 impl HolderField {
     pub fn fsReadFieldName(&self) -> &'static str {
+        self.frecordReadField().fsReadName()
+    }
+
+    fn frecordReadField(&self) -> JournalRecordField {
         match self {
-            Self::HolderPid(_) => "iHolderPid", Self::HolderProcessGroup(_) => "iHolderProcessGroup",
-            Self::OwnerGeneration(_) => "iOwnerGeneration", Self::DockerExecId(_) => "sDockerExecId",
-            Self::DockerContainerId(_) => "sDockerContainerId", Self::ReservationLabel(_) => "sReservationLabel",
-            Self::ExpectedSha256(_) => "sExpectedSha256", Self::PriorSha256(_) => "sPriorSha256",
+            Self::HolderPid(_) => JournalRecordField::HolderPid,
+            Self::HolderProcessGroup(_) => JournalRecordField::HolderProcessGroup,
+            Self::OwnerGeneration(_) => JournalRecordField::OwnerGeneration,
+            Self::DockerExecId(_) => JournalRecordField::DockerExecId,
+            Self::DockerContainerId(_) => JournalRecordField::DockerContainerId,
+            Self::ReservationLabel(_) => JournalRecordField::ReservationLabel,
+            Self::ExpectedSha256(_) => JournalRecordField::ExpectedSha256,
+            Self::PriorSha256(_) => JournalRecordField::PriorSha256,
         }
     }
 }
@@ -76,7 +84,7 @@ impl HolderUpdate {
             return Err(JournalMutationRefusal::FieldTooLong);
         }
         if let Some(recordExisting) = self.listFields.iter_mut().find(|recordExisting| {
-            recordExisting.fsReadFieldName() == recordField.fsReadFieldName()
+            recordExisting.frecordReadField() == recordField.frecordReadField()
         }) { *recordExisting = recordField; } else { self.listFields.push(recordField); }
         Ok(())
     }
@@ -135,7 +143,8 @@ impl JournalV1 {
             identityHolder: JournalHolderIdentity { optionaliHolderPid: None, optionaliHolderProcessGroup: None,
                 optionaliOwnerGeneration: None, optionalsDockerExecId: None, optionalsDockerContainerId: None,
                 optionalsReservationLabel: None, optionalsExpectedSha256: None, optionalsPriorSha256: None },
-            listFieldNames: ["sState", "sKind", "sTarget", "sPreparedIso"].iter().map(|sField| PythonString::fsCreateFromUnicode(sField)).collect(),
+            listFieldNames: alloc::vec![JournalRecordField::State, JournalRecordField::Kind,
+                JournalRecordField::Target, JournalRecordField::PreparedIso],
         });
         Ok(identityOperation)
     }
@@ -155,7 +164,7 @@ impl JournalV1 {
         for recordField in &recordUpdate.listFields { recordOperation.fnApplyHolderField(recordField); }
         recordOperation.recordState = RecordState::InFlight;
         recordOperation.optionalsInFlightIso = Some(sInFlightIso);
-        recordOperation.fnRetainFieldName("sInFlightIso");
+        recordOperation.fnRetainFieldName(JournalRecordField::InFlightIso);
         Ok(())
     }
 
@@ -187,7 +196,7 @@ impl JournalV1 {
         recordOperation.recordState = RecordState::NeedsReconciliation;
         if sNote.fiReadLength() != 0 {
             recordOperation.optionalsNote = Some(PythonString { listCodepoints: sNote.listCodepoints.iter().copied().take(I_MAXIMUM_STRING_LENGTH).collect() });
-            recordOperation.fnRetainFieldName("sNote");
+            recordOperation.fnRetainFieldName(JournalRecordField::Note);
         }
         Ok(())
     }
@@ -205,9 +214,7 @@ impl JournalRecord {
         &self, recordUpdate: &'a HolderUpdate,
     ) -> Option<&'a HolderField> {
         for recordField in &recordUpdate.listFields {
-            if self.listFieldNames.iter().any(|sField| {
-                sField.fbEqualsUnicode(recordField.fsReadFieldName())
-            }) {
+            if self.listFieldNames.contains(&recordField.frecordReadField()) {
                 let recordOneField = HolderUpdate {
                     listFields: alloc::vec![recordField.clone()],
                 };
@@ -218,14 +225,14 @@ impl JournalRecord {
         }
         None
     }
-    fn fnRetainFieldName(&mut self, sField: &str) {
-        if !self.listFieldNames.iter().any(|sExisting| sExisting.fbEqualsUnicode(sField)) {
-            self.listFieldNames.push(PythonString::fsCreateFromUnicode(sField));
+    fn fnRetainFieldName(&mut self, recordField: JournalRecordField) {
+        if !self.listFieldNames.contains(&recordField) {
+            self.listFieldNames.push(recordField);
         }
     }
     fn fnApplyHolderField(&mut self, recordField: &HolderField) {
         self.identityHolder.fnApplyField(recordField);
-        self.fnRetainFieldName(recordField.fsReadFieldName());
+        self.fnRetainFieldName(recordField.frecordReadField());
     }
 }
 

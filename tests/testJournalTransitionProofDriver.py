@@ -15,14 +15,12 @@ import pytest
 
 from tools import checkJournalTransitionProof
 
-S_EXPECTED_LOOP_UNWINDSET = "_RINvXs2J_NtNtCs8xvirJzNMvV_4core5slice4iterINtB7_4IterNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal13JournalRecordENtNtNtNtBb_4iter6traits8iterator8Iterator4findNCNvMs5_NtBS_18journalTransitionsNtBS_9JournalV126frecordApplyPureTransition0EBU_.0:3,_RINvXNvMNtCs6xMQmN1AWUs_5alloc5sliceSp9to_vec_inNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal13JournalRecordNtB3_10ConvertVec6to_vecNtNtB8_5alloc6GlobalEBO_.0:3,_RINvXNvMNtCs6xMQmN1AWUs_5alloc5sliceSp9to_vec_inNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal12PythonStringNtB3_10ConvertVec6to_vecNtNtB8_5alloc6GlobalEBO_.0:8,_RINvNtCs8xvirJzNMvV_4core3ptr9drop_glueSNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal13JournalRecordEBG_.0:3,_RINvNtCs8xvirJzNMvV_4core3ptr9drop_glueSNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal12PythonStringEBG_.0:8,memcmp.0:5"
+S_EXPECTED_LOOP_UNWINDSET = "_RINvXs2J_NtNtCs8xvirJzNMvV_4core5slice4iterINtB7_4IterNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal13JournalRecordENtNtNtNtBb_4iter6traits8iterator8Iterator4findNCNvMs5_NtBS_18journalTransitionsNtBS_9JournalV126frecordApplyPureTransition0EBU_.0:3,_RINvXNvMNtCs6xMQmN1AWUs_5alloc5sliceSp9to_vec_inNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal13JournalRecordNtB3_10ConvertVec6to_vecNtNtB8_5alloc6GlobalEBO_.0:3,_RINvNtCs8xvirJzNMvV_4core3ptr9drop_glueSNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal13JournalRecordEBG_.0:3,memcmp.0:5"
 
 TA_SYNTHETIC_LOOP_ROWS = (
-    ("_RINvXs2J_NtNtCs8xvirJzNMvV_4core5slice4iterINtB7_4IterNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal13JournalRecordENtNtNtNtBb_4iter6traits8iterator8Iterator4findNCNvMs5_NtBS_18journalTransitionsNtBS_9JournalV126frecordApplyPureTransition0EBU_.0", 3, "<core::slice::Iter<'_, operationJournal::JournalRecord> as core::iter::Iterator>::find::<{closure@rust/vaibify-domain/src/operationJournal/journalTransitions.rs:253:67: 253:84}>", "/core/src/slice/iter/macros.rs", 343),
+    ("_RINvXs2J_NtNtCs8xvirJzNMvV_4core5slice4iterINtB7_4IterNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal13JournalRecordENtNtNtNtBb_4iter6traits8iterator8Iterator4findNCNvMs5_NtBS_18journalTransitionsNtBS_9JournalV126frecordApplyPureTransition0EBU_.0", 3, "<core::slice::Iter<'_, operationJournal::JournalRecord> as core::iter::Iterator>::find::<{closure@rust/vaibify-domain/src/operationJournal/journalTransitions.rs:260:67: 260:84}>", "/core/src/slice/iter/macros.rs", 343),
     ("_RINvXNvMNtCs6xMQmN1AWUs_5alloc5sliceSp9to_vec_inNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal13JournalRecordNtB3_10ConvertVec6to_vecNtNtB8_5alloc6GlobalEBO_.0", 3, "<operationJournal::JournalRecord as alloc::slice::<impl [T]>::to_vec_in::ConvertVec>::to_vec::<alloc::alloc::Global>", "/alloc/src/slice.rs", 430),
-    ("_RINvXNvMNtCs6xMQmN1AWUs_5alloc5sliceSp9to_vec_inNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal12PythonStringNtB3_10ConvertVec6to_vecNtNtB8_5alloc6GlobalEBO_.0", 8, "<operationJournal::PythonString as alloc::slice::<impl [T]>::to_vec_in::ConvertVec>::to_vec::<alloc::alloc::Global>", "/alloc/src/slice.rs", 430),
     ("_RINvNtCs8xvirJzNMvV_4core3ptr9drop_glueSNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal13JournalRecordEBG_.0", 3, "core::ptr::drop_glue::<[operationJournal::JournalRecord]>", "/core/src/ptr/mod.rs", 848),
-    ("_RINvNtCs8xvirJzNMvV_4core3ptr9drop_glueSNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal12PythonStringEBG_.0", 8, "core::ptr::drop_glue::<[operationJournal::PythonString]>", "/core/src/ptr/mod.rs", 848),
     ("memcmp.0", 5, "memcmp", "<builtin-library-memcmp>", 25),
 )
 
@@ -565,11 +563,13 @@ def test_canonical_typed_proof_fixture_keeps_the_independent_literal_codepoints(
     listActual = [[int(sCodepoint.strip()) for sCodepoint in sVector.split(",")]
         for sVector in re.findall(r"PythonString \{ listCodepoints: alloc::vec!\[([0-9, ]+)\] \}", sProof)]
     saExpected = [
-        "b", "a", "helper", "tb", "ta", "p", "f", "xb", "xa",
-        "sState", "sKind", "sTarget", "sPreparedIso", "sInFlightIso", "sDockerExecId", "iHolderPid", "a",
+        "b", "a", "helper", "tb", "ta", "p", "f", "xb", "xa", "a",
     ]
     assert ["".join(chr(iCodepoint) for iCodepoint in iaValue) for iaValue in listActual] == saExpected
     assert "PythonString::fsCreateFromUnicode" not in sProof
+    sFieldFixture = sProof.split("listFieldNames: alloc::vec![", 1)[1].split("],", 1)[0]
+    assert re.findall(r"JournalRecordField::(\w+)", sFieldFixture) == [
+        "State", "Kind", "Target", "PreparedIso", "InFlightIso", "DockerExecId", "HolderPid"]
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="The fixed Kani child RLIMIT_AS contract is Linux-only")
@@ -692,7 +692,7 @@ def test_even_complete_export_cannot_hide_a_rejected_loop_override(sWarning, sSt
 
 
 @pytest.mark.parametrize("bCut", [False, True])
-def test_five_loop_status_records_actual_cut_or_observed_no_cut(bCut):
+def test_four_loop_status_records_actual_cut_or_observed_no_cut(bCut):
     dictActual = checkJournalTransitionProof.fdictReadProof(_fdictBuildSyntheticExport(),
         _fdictBuildSyntheticCapture(), "baseline", _fbaBuildSyntheticLoopStatus(bCut), S_SYNTHETIC_RUSTC)
     dictEvidence = dictActual["dictLoopUnwindEvidence"]
@@ -700,7 +700,7 @@ def test_five_loop_status_records_actual_cut_or_observed_no_cut(bCut):
     assert [(dictLoop["iConfiguredBound"], dictLoop["iMaximumObservedIteration"], dictLoop["bEffectiveCutObserved"],
              dictLoop["sObservation"]) for dictLoop in dictEvidence["listLoops"]] == [
         (iBound, iBound if bCut else 1, bCut, "EFFECTIVE_CUT_AT_CONFIGURED_BOUND" if bCut else "TARGET_OBSERVED_NO_CUT")
-        for iBound in (3, 3, 8, 3, 8, 5)]
+        for iBound in (3, 3, 3, 5)]
 
 
 @pytest.mark.parametrize("bOneTargetOnly", [False, True])
@@ -709,13 +709,13 @@ def test_absent_target_status_is_not_natural_exit_evidence(bOneTargetOnly):
     baStatus = b"".join(baRow for baRow in listRows if baRow.startswith((b"Checking harness ", b"Running with ")))
     if bOneTargetOnly:
         baStatus += next(baRow for baRow in listRows if baRow.startswith(b"Unwinding loop "))
-    with pytest.raises(checkJournalTransitionProof.JournalProofError, match="All six targeted"):
+    with pytest.raises(checkJournalTransitionProof.JournalProofError, match="All four targeted"):
         checkJournalTransitionProof.fdictReadProof(_fdictBuildSyntheticExport(), _fdictBuildSyntheticCapture(),
             "baseline", baStatus, S_SYNTHETIC_RUSTC)
 
 
 @pytest.mark.parametrize("sPoison", ["wrong-id", "wrong-type", "wrong-source", "wrong-cut", "wrong-max", "unwind-at-cut", "past-cut", "malformed-target-status"])
-def test_five_loop_override_cannot_claim_a_changed_or_unapplied_bound(sPoison):
+def test_four_loop_override_cannot_claim_a_changed_or_unapplied_bound(sPoison):
     sStatus = _fbaBuildSyntheticLoopStatus(True).decode("utf-8")
     sIdentifier = TA_SYNTHETIC_LOOP_ROWS[0][0]
     sFunction = TA_SYNTHETIC_LOOP_ROWS[0][2]
@@ -739,7 +739,7 @@ def test_five_loop_override_cannot_claim_a_changed_or_unapplied_bound(sPoison):
         checkJournalTransitionProof.fdictReadLoopBoundEvidence(sStatus.encode("utf-8"), b"")
 
 
-def test_insufficient_five_loop_bound_never_turns_unwinding_failure_into_proof():
+def test_insufficient_four_loop_bound_never_turns_unwinding_failure_into_proof():
     dictExport = _fdictBuildSyntheticExport()
     dictExport["verification_results"]["results"][0]["checks"][0].update(
         status="Failure", category="unwind", description="unwinding assertion loop 0")
@@ -759,12 +759,12 @@ def test_guard_mutant_retains_default_unwind_without_claiming_loop_cut_observati
     assert dictActual["bNamedGuardMutationKilled"] is True
 
 
-@pytest.mark.parametrize("iMissing", range(6))
-def test_every_target_including_both_provisional_drops_must_be_observed(iMissing):
+@pytest.mark.parametrize("iMissing", range(4))
+def test_every_current_source_target_must_be_observed(iMissing):
     listRows = _fbaBuildSyntheticLoopStatus().splitlines(keepends=True)
     sIdentifier = TA_SYNTHETIC_LOOP_ROWS[iMissing][0]
     listRows = [baRow for baRow in listRows if sIdentifier.encode() not in baRow]
-    with pytest.raises(checkJournalTransitionProof.JournalProofError, match="All six targeted"):
+    with pytest.raises(checkJournalTransitionProof.JournalProofError, match="All four targeted"):
         checkJournalTransitionProof.fdictReadProof(_fdictBuildSyntheticExport(), _fdictBuildSyntheticCapture(),
             "baseline", b"".join(listRows), S_SYNTHETIC_RUSTC)
 
@@ -772,7 +772,7 @@ def test_every_target_including_both_provisional_drops_must_be_observed(iMissing
 def test_optional_reported_maximum_is_checked_and_not_invented_when_absent():
     baStatus = _fbaBuildSyntheticLoopStatus(True).replace(b"iteration 3 file", b"iteration 3 (3 max) file", 1)
     dictActual = checkJournalTransitionProof.fdictReadLoopBoundEvidence(baStatus, b"")
-    assert [dictLoop["optionaliReportedMaximum"] for dictLoop in dictActual["listLoops"]] == [3, None, None, None, None, None]
+    assert [dictLoop["optionaliReportedMaximum"] for dictLoop in dictActual["listLoops"]] == [3, None, None, None]
     dictWithout = checkJournalTransitionProof.fdictReadLoopBoundEvidence(_fbaBuildSyntheticLoopStatus(), b"")
     assert all(dictLoop["optionaliReportedMaximum"] is None for dictLoop in dictWithout["listLoops"])
 
@@ -1002,11 +1002,11 @@ def test_fixed_proof_specializes_layout_and_comparison_without_replacing_the_act
         "sState", "sKind", "sTarget", "sPreparedIso", "sInFlightIso", "sDockerExecId", "iHolderPid"]
     assert 'kani::assert(recordOperation.flistBorrowFieldNames().len() == 7, "cancel-preserves-whole-field-set");' in sProof
     assert 'kani::assert(listExpectedFields.len() <= 256, "cancel-field-domain-complete");' in sProof
-    assert "iFieldIndex >= listExpectedFields.len() || fbProofStringEquals::<B_QUANTIFIED>(" in sProof
+    assert "iFieldIndex >= listExpectedFields.len() || fbProofFieldNameEquals::<B_QUANTIFIED>(" in sProof
     assert "for (iIndex, sField) in listExpectedFields.iter().enumerate()" in sProof
     assert "if I_STATE == 1 {" in sProof
     assert "if B_QUANTIFIED && iCodepointIndex == 12 {" in sProof
-    assert '&journalOriginal.flistBorrowOperations()[0].flistBorrowFieldNames()[5],' in sProof
+    assert 'journalOriginal.flistBorrowOperations()[0].flistBorrowFieldNames()[5],' in sProof
     assert '"sDockerExecIX", iCodepointIndex,' in sProof
     assert sProof.count("journalOriginal.frecordApplyPureTransition(") == 1
     assert "&sOperationId, PureJournalTransition::RequestCancel," in sProof
@@ -1385,7 +1385,7 @@ def test_builtin_column_exception_never_allows_a_columnless_rust_loop():
 
 
 @pytest.mark.parametrize("sDuplicate", ["identifier", "function"])
-def test_six_loop_profile_requires_unique_selector_and_function_rows(monkeypatch, sDuplicate):
+def test_four_loop_profile_requires_unique_selector_and_function_rows(monkeypatch, sDuplicate):
     listBounds = list(checkJournalTransitionProof.TA_BASELINE_LOOP_BOUNDS)
     tLast = listBounds[-1]
     tDuplicate = tLast if sDuplicate == "identifier" else ("different.0", *tLast[1:])
@@ -1536,3 +1536,47 @@ def test_unresolved_metadata_does_not_bypass_the_real_model_size_limit(tmp_path,
     assert dictActual["bMetadataIdentityVerified"] is False and dictActual["sMetadataState"] == "UNRESOLVED"
     assert [dictFile["sState"] for dictFile in dictActual["listFiles"]] == ["OVERSIZE"]
     assert {pathEntry.name for pathEntry in (pathEvidence / "baseline.model-data").iterdir()} == {"manifest.json"}
+
+
+def test_field_tag_proof_compares_the_real_spelling_against_the_independent_whole_literal():
+    pathProof = Path(__file__).resolve().parents[1] / "rust/vaibify-domain/src/operationJournal/journalProof.rs"
+    sProof = pathProof.read_text(encoding="utf-8")
+    sComparison = sProof.split("fn fbProofFieldNameEquals<const B_QUANTIFIED: bool>(", 1)[1].split("fn fnRequireWholeProofRecord<", 1)[0]
+    assert "let baActual = recordField.fsReadName().as_bytes();" in sComparison
+    assert "let baExpected = sExpected.as_bytes();" in sComparison
+    assert sComparison.index("if baActual.len() != baExpected.len()") < sComparison.index("if B_QUANTIFIED")
+    assert 'kani::assert(baExpected.len() <= 256, "cancel-comparison-domain-complete");' in sComparison
+    assert "iCodepointIndex >= baActual.len()" in sComparison
+    assert "u32::from(baActual[iCodepointIndex]) == u32::from(baExpected[iCodepointIndex])" in sComparison
+    assert "while iIndex < baExpected.len()" in sComparison
+    assert "u32::from(baActual[iIndex]) != u32::from(baExpected[iIndex])" in sComparison
+    assert "kani::assume" not in sComparison and "JournalRecordField::" not in sComparison
+
+
+def test_current_source_loop_candidates_never_claim_prior_run_observations():
+    assert len(checkJournalTransitionProof.TA_BASELINE_LOOP_BOUNDS) == 4
+    assert [tLoop[1] for tLoop in checkJournalTransitionProof.TA_BASELINE_LOOP_BOUNDS] == [3, 3, 3, 5]
+    assert all(tLoop[5] == "UNOBSERVED_CURRENT_SOURCE_CANDIDATE"
+        for tLoop in checkJournalTransitionProof.TA_BASELINE_LOOP_BOUNDS)
+    dictEvidence = checkJournalTransitionProof.fdictReadLoopBoundEvidence(_fbaBuildSyntheticLoopStatus(), b"")
+    assert all(dictLoop["sPreparationProvenance"] == "UNOBSERVED_CURRENT_SOURCE_CANDIDATE"
+        for dictLoop in dictEvidence["listLoops"])
+    assert all(dictLoop["iObservedStatusRows"] == 1 and dictLoop["sObservation"] == "TARGET_OBSERVED_NO_CUT"
+        for dictLoop in dictEvidence["listLoops"])
+
+
+def test_stale_find_closure_location_is_not_a_current_source_observation():
+    baStatus = _fbaBuildSyntheticLoopStatus().replace(b":260:67: 260:84", b":253:67: 253:84")
+    with pytest.raises(checkJournalTransitionProof.JournalProofError, match="ID/type differs"):
+        checkJournalTransitionProof.fdictReadLoopBoundEvidence(baStatus, b"")
+
+
+@pytest.mark.parametrize("sWarning", [
+    "loop identifier retired_pythonstring.0 for non-existent function provided with unwindset",
+    "loop identifier retired_pythonstring.0 provided with unwindset does not match any loop",
+    "loop identifier retired_pythonstring.0 provided with unwindset is ambiguous",
+])
+def test_retiring_a_container_never_whitelists_unknown_loop_selector_warnings(sWarning):
+    baStatus = _fbaBuildSyntheticLoopStatus() + sWarning.encode() + b"\n"
+    with pytest.raises(checkJournalTransitionProof.JournalProofError, match="Unknown or ambiguous"):
+        checkJournalTransitionProof.fdictReadLoopBoundEvidence(baStatus, b"")

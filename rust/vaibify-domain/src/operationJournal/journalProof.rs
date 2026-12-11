@@ -25,13 +25,9 @@ fn frecordBuildProofRecord<const I_STATE: u8, const B_SIBLING: bool>() -> Journa
         },
         optionalsNote: None,
         listFieldNames: alloc::vec![
-            PythonString { listCodepoints: alloc::vec![115, 83, 116, 97, 116, 101] },
-            PythonString { listCodepoints: alloc::vec![115, 75, 105, 110, 100] },
-            PythonString { listCodepoints: alloc::vec![115, 84, 97, 114, 103, 101, 116] },
-            PythonString { listCodepoints: alloc::vec![115, 80, 114, 101, 112, 97, 114, 101, 100, 73, 115, 111] },
-            PythonString { listCodepoints: alloc::vec![115, 73, 110, 70, 108, 105, 103, 104, 116, 73, 115, 111] },
-            PythonString { listCodepoints: alloc::vec![115, 68, 111, 99, 107, 101, 114, 69, 120, 101, 99, 73, 100] },
-            PythonString { listCodepoints: alloc::vec![105, 72, 111, 108, 100, 101, 114, 80, 105, 100] },
+            JournalRecordField::State, JournalRecordField::Kind, JournalRecordField::Target,
+            JournalRecordField::PreparedIso, JournalRecordField::InFlightIso,
+            JournalRecordField::DockerExecId, JournalRecordField::HolderPid,
         ],
     }
 }
@@ -77,6 +73,29 @@ fn fbProofStringEquals<const B_QUANTIFIED: bool>(
     true
 }
 
+fn fbProofFieldNameEquals<const B_QUANTIFIED: bool>(
+    recordField: JournalRecordField, sExpected: &str, iCodepointIndex: usize,
+) -> bool {
+    let baActual = recordField.fsReadName().as_bytes();
+    let baExpected = sExpected.as_bytes();
+    if baActual.len() != baExpected.len() {
+        return false;
+    }
+    if B_QUANTIFIED {
+        kani::assert(baExpected.len() <= 256, "cancel-comparison-domain-complete");
+        return iCodepointIndex >= baActual.len()
+            || u32::from(baActual[iCodepointIndex]) == u32::from(baExpected[iCodepointIndex]);
+    }
+    let mut iIndex = 0;
+    while iIndex < baExpected.len() {
+        if u32::from(baActual[iIndex]) != u32::from(baExpected[iIndex]) {
+            return false;
+        }
+        iIndex += 1;
+    }
+    true
+}
+
 fn fnRequireWholeProofRecord<const B_SIBLING: bool, const B_QUANTIFIED: bool>(
     recordOperation: &JournalRecord, recordState: RecordState,
     iCodepointIndex: usize, iFieldIndex: usize,
@@ -110,12 +129,12 @@ fn fnRequireWholeProofRecord<const B_SIBLING: bool, const B_QUANTIFIED: bool>(
     kani::assert(recordOperation.flistBorrowFieldNames().len() == 7, "cancel-preserves-whole-field-set");
     if B_QUANTIFIED {
         kani::assert(listExpectedFields.len() <= 256, "cancel-field-domain-complete");
-        kani::assert(iFieldIndex >= listExpectedFields.len() || fbProofStringEquals::<B_QUANTIFIED>(
-            &recordOperation.flistBorrowFieldNames()[iFieldIndex], listExpectedFields[iFieldIndex], iCodepointIndex),
+        kani::assert(iFieldIndex >= listExpectedFields.len() || fbProofFieldNameEquals::<B_QUANTIFIED>(
+            recordOperation.flistBorrowFieldNames()[iFieldIndex], listExpectedFields[iFieldIndex], iCodepointIndex),
             "cancel-preserves-field-order");
     } else {
         for (iIndex, sField) in listExpectedFields.iter().enumerate() {
-            kani::assert(fbProofStringEquals::<B_QUANTIFIED>(&recordOperation.flistBorrowFieldNames()[iIndex], sField, iCodepointIndex),
+            kani::assert(fbProofFieldNameEquals::<B_QUANTIFIED>(recordOperation.flistBorrowFieldNames()[iIndex], sField, iCodepointIndex),
                 "cancel-preserves-field-order");
         }
     }
@@ -144,8 +163,8 @@ fn fiProveCancelCase<const I_STATE: u8, const I_SIBLING_STATE: u8, const B_INCLU
         &journalOriginal, recordState, recordSiblingState, iCodepointIndex, iFieldIndex,
     );
     if B_QUANTIFIED && iCodepointIndex == 12 {
-        kani::assert(!fbProofStringEquals::<B_QUANTIFIED>(
-            &journalOriginal.flistBorrowOperations()[0].flistBorrowFieldNames()[5],
+        kani::assert(!fbProofFieldNameEquals::<B_QUANTIFIED>(
+            journalOriginal.flistBorrowOperations()[0].flistBorrowFieldNames()[5],
             "sDockerExecIX", iCodepointIndex,
         ), "cancel-comparison-rejects-wrong-final-codepoint");
     }

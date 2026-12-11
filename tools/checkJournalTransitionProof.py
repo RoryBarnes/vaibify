@@ -28,9 +28,9 @@ S_BUNDLE_SHA256 = "32e2b484d73ede0bbf64a2cf0879c4259422497d8aec4ee67d448de9ae784
 S_GUARD = "        if recordOperation.recordState != RecordState::InFlight { return Err(JournalMutationRefusal::NotInFlight); }"
 S_MUTANT = "        if false { return Err(JournalMutationRefusal::NotInFlight); }"
 DICT_FIXED_SOURCE = {
-    S_PROOF: "611b10faa22945022735edd4548f8fbe6a0b3e37732bca48ba94f93e62ad9bd7",
-    S_TRANSITIONS: "0193ba3ef10c0f5ba4cf952434a5bfcf4a7bc2d8f2f1c737d3123421d4a0ae8e",
-    "rust/vaibify-domain/src/operationJournal/journalDecisions.rs": "ccf767792a8e1e74bedbce35f8dce081561ea8260660b56a45f424989788b14c",
+    S_PROOF: "a05aeaf83515fb235f2e17917b7f2809daaa6b9b0100a53c087c2d9a05a3ed93",
+    S_TRANSITIONS: "4e2dcdc36686caeaaa4d46fbb904ebfe4b2d9f08142c6de7b88bab753c7eb2b0",
+    "rust/vaibify-domain/src/operationJournal/journalDecisions.rs": "74d0d61b67dd97106c9b833de2f79465ae75f50f7a7f8d8601f4b31fa16d92d8",
 }
 SA_REQUIRED_ASSERTIONS = (
     "cancel-preserves-operation-identity", "cancel-preserves-record-state",
@@ -64,13 +64,13 @@ I_MAXIMUM_MODEL_FILE_BYTES = 67108864
 I_MAXIMUM_MODEL_BUNDLE_BYTES = 67108864
 I_MAXIMUM_MODEL_MANIFEST_BYTES = 262144
 I_MAXIMUM_MODEL_DIRECTORY_ENTRIES = 4096
+# These same-toolchain symbols are predictions for the field-tag source.
+# Exact current-run rows remain mandatory; this provenance is not an observation.
 TA_BASELINE_LOOP_BOUNDS = (
-    ("_RINvXs2J_NtNtCs8xvirJzNMvV_4core5slice4iterINtB7_4IterNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal13JournalRecordENtNtNtNtBb_4iter6traits8iterator8Iterator4findNCNvMs5_NtBS_18journalTransitionsNtBS_9JournalV126frecordApplyPureTransition0EBU_.0", 3, "<core::slice::Iter<'_, operationJournal::JournalRecord> as core::iter::Iterator>::find::<{closure@rust/vaibify-domain/src/operationJournal/journalTransitions.rs:253:67: 253:84}>", "/core/src/slice/iter/macros.rs", 343, "OBSERVED_REFERENCE_LOOP"),
-    ("_RINvXNvMNtCs6xMQmN1AWUs_5alloc5sliceSp9to_vec_inNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal13JournalRecordNtB3_10ConvertVec6to_vecNtNtB8_5alloc6GlobalEBO_.0", 3, "<operationJournal::JournalRecord as alloc::slice::<impl [T]>::to_vec_in::ConvertVec>::to_vec::<alloc::alloc::Global>", "/alloc/src/slice.rs", 430, "OBSERVED_REFERENCE_LOOP"),
-    ("_RINvXNvMNtCs6xMQmN1AWUs_5alloc5sliceSp9to_vec_inNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal12PythonStringNtB3_10ConvertVec6to_vecNtNtB8_5alloc6GlobalEBO_.0", 8, "<operationJournal::PythonString as alloc::slice::<impl [T]>::to_vec_in::ConvertVec>::to_vec::<alloc::alloc::Global>", "/alloc/src/slice.rs", 430, "OBSERVED_REFERENCE_LOOP"),
-    ("_RINvNtCs8xvirJzNMvV_4core3ptr9drop_glueSNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal13JournalRecordEBG_.0", 3, "core::ptr::drop_glue::<[operationJournal::JournalRecord]>", "/core/src/ptr/mod.rs", 848, "CANDIDATE_REFERENCE_LOOP"),
-    ("_RINvNtCs8xvirJzNMvV_4core3ptr9drop_glueSNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal12PythonStringEBG_.0", 8, "core::ptr::drop_glue::<[operationJournal::PythonString]>", "/core/src/ptr/mod.rs", 848, "CANDIDATE_REFERENCE_LOOP"),
-    ("memcmp.0", 5, "memcmp", "<builtin-library-memcmp>", 25, "OBSERVED_BUILTIN_COLUMN_ABSENT"),
+    ("_RINvXs2J_NtNtCs8xvirJzNMvV_4core5slice4iterINtB7_4IterNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal13JournalRecordENtNtNtNtBb_4iter6traits8iterator8Iterator4findNCNvMs5_NtBS_18journalTransitionsNtBS_9JournalV126frecordApplyPureTransition0EBU_.0", 3, "<core::slice::Iter<'_, operationJournal::JournalRecord> as core::iter::Iterator>::find::<{closure@rust/vaibify-domain/src/operationJournal/journalTransitions.rs:260:67: 260:84}>", "/core/src/slice/iter/macros.rs", 343, "UNOBSERVED_CURRENT_SOURCE_CANDIDATE"),
+    ("_RINvXNvMNtCs6xMQmN1AWUs_5alloc5sliceSp9to_vec_inNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal13JournalRecordNtB3_10ConvertVec6to_vecNtNtB8_5alloc6GlobalEBO_.0", 3, "<operationJournal::JournalRecord as alloc::slice::<impl [T]>::to_vec_in::ConvertVec>::to_vec::<alloc::alloc::Global>", "/alloc/src/slice.rs", 430, "UNOBSERVED_CURRENT_SOURCE_CANDIDATE"),
+    ("_RINvNtCs8xvirJzNMvV_4core3ptr9drop_glueSNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal13JournalRecordEBG_.0", 3, "core::ptr::drop_glue::<[operationJournal::JournalRecord]>", "/core/src/ptr/mod.rs", 848, "UNOBSERVED_CURRENT_SOURCE_CANDIDATE"),
+    ("memcmp.0", 5, "memcmp", "<builtin-library-memcmp>", 25, "UNOBSERVED_CURRENT_SOURCE_CANDIDATE"),
 )
 I_TIMEOUT_SECONDS = 300
 I_CBMC_OBJECT_BITS = 12
@@ -370,7 +370,7 @@ def fdictReadLoopBoundEvidence(baStdout, baStderr, bBaseline=True):
         return {"iConfiguredDefaultUnwind": 16, "listLoops": [],
             "sLimit": "Case00 mutant has no per-loop overrides or target-cut observation claim; unknown-selector warnings still refuse."}
     fnRequire(all(dictLoop["iObservedStatusRows"] > 0 for dictLoop in dictObserved.values()),
-              "All six targeted loops require actual same-run ID/type/status observations")
+              "All four targeted loops require actual same-run ID/type/status observations")
     for dictLoop in dictObserved.values():
         dictLoop["sObservation"] = "EFFECTIVE_CUT_AT_CONFIGURED_BOUND" if dictLoop["bEffectiveCutObserved"] else "TARGET_OBSERVED_NO_CUT"
     return {"iConfiguredDefaultUnwind": 16, "listLoops": list(dictObserved.values()),

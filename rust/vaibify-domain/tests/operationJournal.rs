@@ -659,3 +659,75 @@ fn fnOracleHExposeMalformedAndRequiresUpgradeReadStates() -> Result<(), String> 
     }
     Ok(())
 }
+
+
+#[test]
+fn fnContractRetainAllClosedFieldNamesAndProjectedValues() -> Result<(), String> {
+    let listExpected = [
+        ("sNote", "note", false), ("iOwnerGeneration", "18446744073709551616", true),
+        ("sDockerContainerId", "container", false), ("sState", "IN_FLIGHT", false),
+        ("iHolderProcessGroup", "-20", true), ("sPriorSha256", "prior", false),
+        ("sTarget", "target", false), ("sInFlightIso", "flight", false),
+        ("sKind", "custom-kind", false), ("sReservationLabel", "reservation", false),
+        ("sExpectedSha256", "expected", false), ("iHolderPid", "0", true),
+        ("sPreparedIso", "prepared", false), ("sDockerExecId", "exec", false),
+    ];
+    let mut dictRecord = DecodedJournalObject::fdictCreateEmpty();
+    for (sField, sValue, bInteger) in listExpected {
+        let jsonValue = if bInteger { DecodedJournalValue::Integer(fiBuildInteger(sValue)?) }
+            else { DecodedJournalValue::String(PythonString::fsCreateFromUnicode(sValue)) };
+        dictRecord.fnInsertDecoded(PythonString::fsCreateFromUnicode(sField), jsonValue);
+    }
+    let jsonPayload = fjsonBuildRecordJournal("distinct-operation", dictRecord)?;
+    let journalOriginal = fjournalValidateDecodedJournal(&jsonPayload)
+        .map_err(|errorRefusal| format!("closed field fixture refused: {errorRefusal:?}"))?;
+    let recordOperation = &journalOriginal.flistBorrowOperations()[0];
+    assert_eq!(recordOperation.flistBorrowFieldNames().iter().map(|recordField| recordField.fsReadName()).collect::<Vec<_>>(),
+        listExpected.iter().map(|(sField, _, _)| *sField).collect::<Vec<_>>());
+    let dictProjected = recordOperation.fdictProjectDecoded();
+    assert_eq!(dictProjected.flistBorrowEntries().len(), 14);
+    for ((sActualKey, jsonActual), (sField, sValue, bInteger)) in dictProjected.flistBorrowEntries().iter().zip(listExpected) {
+        fnAssertUnicodeString(sActualKey, sField);
+        match (jsonActual, bInteger) {
+            (DecodedJournalValue::Integer(iActual), true) => assert_eq!(iActual.fsBorrowCanonicalDecimal(), sValue),
+            (DecodedJournalValue::String(sActual), false) => fnAssertUnicodeString(sActual, sValue),
+            _ => return Err(format!("projection changed the type of {sField}")),
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn fnContractAppendTypedFieldNamesOnceAndKeepCloneIndependent() -> Result<(), String> {
+    use vaibify_domain::operationJournal::{HolderField, HolderUpdate, JournalV1, KnownOperationKind};
+    let mut journalOriginal = JournalV1::fjournalCreateEmpty();
+    let identityOperation = journalOriginal.fidentityPrepareOperation(
+        PythonString::fsCreateFromUnicode("a"), KnownOperationKind::Helper,
+        PythonString::fsCreateFromUnicode("target"), PythonString::fsCreateFromUnicode("prepared"),
+    ).map_err(|errorRefusal| format!("prepare failed: {errorRefusal:?}"))?;
+    let mut recordUpdate = HolderUpdate::frecordCreateEmpty();
+    recordUpdate.fnInsert(HolderField::DockerExecId(PythonString::fsCreateFromUnicode("exec")))
+        .map_err(|errorRefusal| format!("exec update failed: {errorRefusal:?}"))?;
+    recordUpdate.fnInsert(HolderField::HolderPid(fiBuildInteger("-1")?))
+        .map_err(|errorRefusal| format!("pid update failed: {errorRefusal:?}"))?;
+    journalOriginal.fnPromoteOperation(&identityOperation, &recordUpdate, PythonString::fsCreateFromUnicode("flight"))
+        .map_err(|errorRefusal| format!("promote failed: {errorRefusal:?}"))?;
+    journalOriginal.fnAmendHolder(&identityOperation, &recordUpdate)
+        .map_err(|errorRefusal| format!("same holder amendment failed: {errorRefusal:?}"))?;
+    let journalClone = journalOriginal.clone();
+    for sNote in ["first", "second"] {
+        journalOriginal.fnMarkNeedsReconciliation(&identityOperation, &PythonString::fsCreateFromUnicode(sNote))
+            .map_err(|errorRefusal| format!("mark failed: {errorRefusal:?}"))?;
+    }
+    let recordOriginal = &journalOriginal.flistBorrowOperations()[0];
+    let recordClone = &journalClone.flistBorrowOperations()[0];
+    assert_eq!(recordOriginal.flistBorrowFieldNames().iter().map(|recordField| recordField.fsReadName()).collect::<Vec<_>>(),
+        ["sState", "sKind", "sTarget", "sPreparedIso", "sDockerExecId", "iHolderPid", "sInFlightIso", "sNote"]);
+    assert_eq!(recordClone.flistBorrowFieldNames().iter().map(|recordField| recordField.fsReadName()).collect::<Vec<_>>(),
+        ["sState", "sKind", "sTarget", "sPreparedIso", "sDockerExecId", "iHolderPid", "sInFlightIso"]);
+    assert_eq!(recordClone.frecordReadState(), RecordState::InFlight);
+    assert!(recordClone.foptionalsBorrowNote().is_none());
+    let sNote = recordOriginal.foptionalsBorrowNote().ok_or("updated note missing")?;
+    fnAssertUnicodeString(sNote, "second");
+    Ok(())
+}

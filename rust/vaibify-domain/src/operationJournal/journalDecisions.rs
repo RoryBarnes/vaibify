@@ -131,60 +131,35 @@ fn fnInstallDecidedRecord(
 impl JournalRecord {
     pub fn fdictProjectDecoded(&self) -> DecodedJournalObject {
         let mut dictRecord = DecodedJournalObject::fdictCreateEmpty();
-        for sField in &self.listFieldNames {
-            if let Some(jsonField) = self.foptionaljsonProjectField(sField) {
-                dictRecord.fnInsertDecoded(sField.clone(), jsonField);
+        for recordField in &self.listFieldNames {
+            if let Some(jsonField) = self.foptionaljsonProjectField(*recordField) {
+                dictRecord.fnInsertDecoded(
+                    PythonString::fsCreateFromUnicode(recordField.fsReadName()), jsonField,
+                );
             }
         }
         dictRecord
     }
 
-    fn foptionaljsonProjectField(&self, sField: &PythonString) -> Option<DecodedJournalValue> {
-        if sField.fbEqualsUnicode("sState") {
-            return Some(DecodedJournalValue::String(
-                PythonString::fsCreateFromUnicode(self.recordState.fsReadName()),
-            ));
-        }
-        if sField.fbEqualsUnicode("sKind") {
-            return Some(DecodedJournalValue::String(self.sKind.clone()));
-        }
-        if sField.fbEqualsUnicode("sTarget") {
-            return Some(DecodedJournalValue::String(self.sTarget.clone()));
-        }
-        if sField.fbEqualsUnicode("sPreparedIso") {
-            return Some(DecodedJournalValue::String(self.sPreparedIso.clone()));
-        }
-        if sField.fbEqualsUnicode("sInFlightIso") {
-            return self.optionalsInFlightIso.clone().map(DecodedJournalValue::String);
-        }
-        if sField.fbEqualsUnicode("sNote") {
-            return self.optionalsNote.clone().map(DecodedJournalValue::String);
-        }
+    fn foptionaljsonProjectField(&self, recordField: JournalRecordField) -> Option<DecodedJournalValue> {
         let identityHolder = &self.identityHolder;
-        if sField.fbEqualsUnicode("iHolderPid") {
-            return identityHolder.optionaliHolderPid.clone().map(DecodedJournalValue::Integer);
+        match recordField {
+            JournalRecordField::State => Some(DecodedJournalValue::String(
+                PythonString::fsCreateFromUnicode(self.recordState.fsReadName()),
+            )),
+            JournalRecordField::Kind => Some(DecodedJournalValue::String(self.sKind.clone())),
+            JournalRecordField::Target => Some(DecodedJournalValue::String(self.sTarget.clone())),
+            JournalRecordField::PreparedIso => Some(DecodedJournalValue::String(self.sPreparedIso.clone())),
+            JournalRecordField::InFlightIso => self.optionalsInFlightIso.clone().map(DecodedJournalValue::String),
+            JournalRecordField::Note => self.optionalsNote.clone().map(DecodedJournalValue::String),
+            JournalRecordField::HolderPid => identityHolder.optionaliHolderPid.clone().map(DecodedJournalValue::Integer),
+            JournalRecordField::HolderProcessGroup => identityHolder.optionaliHolderProcessGroup.clone().map(DecodedJournalValue::Integer),
+            JournalRecordField::OwnerGeneration => identityHolder.optionaliOwnerGeneration.clone().map(DecodedJournalValue::Integer),
+            JournalRecordField::DockerExecId => identityHolder.optionalsDockerExecId.clone().map(DecodedJournalValue::String),
+            JournalRecordField::DockerContainerId => identityHolder.optionalsDockerContainerId.clone().map(DecodedJournalValue::String),
+            JournalRecordField::ReservationLabel => identityHolder.optionalsReservationLabel.clone().map(DecodedJournalValue::String),
+            JournalRecordField::ExpectedSha256 => identityHolder.optionalsExpectedSha256.clone().map(DecodedJournalValue::String),
+            JournalRecordField::PriorSha256 => identityHolder.optionalsPriorSha256.clone().map(DecodedJournalValue::String),
         }
-        if sField.fbEqualsUnicode("iHolderProcessGroup") {
-            return identityHolder.optionaliHolderProcessGroup.clone().map(DecodedJournalValue::Integer);
-        }
-        if sField.fbEqualsUnicode("iOwnerGeneration") {
-            return identityHolder.optionaliOwnerGeneration.clone().map(DecodedJournalValue::Integer);
-        }
-        if sField.fbEqualsUnicode("sDockerExecId") {
-            return identityHolder.optionalsDockerExecId.clone().map(DecodedJournalValue::String);
-        }
-        if sField.fbEqualsUnicode("sDockerContainerId") {
-            return identityHolder.optionalsDockerContainerId.clone().map(DecodedJournalValue::String);
-        }
-        if sField.fbEqualsUnicode("sReservationLabel") {
-            return identityHolder.optionalsReservationLabel.clone().map(DecodedJournalValue::String);
-        }
-        if sField.fbEqualsUnicode("sExpectedSha256") {
-            return identityHolder.optionalsExpectedSha256.clone().map(DecodedJournalValue::String);
-        }
-        if sField.fbEqualsUnicode("sPriorSha256") {
-            return identityHolder.optionalsPriorSha256.clone().map(DecodedJournalValue::String);
-        }
-        None
     }
 }
