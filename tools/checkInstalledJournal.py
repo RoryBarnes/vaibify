@@ -80,6 +80,31 @@ def _fdictRetainCommandOutput(dictObservation, baStdout, baStderr):
             "iBytes": len(baMetadata), "sSha256": hashlib.sha256(baMetadata).hexdigest()}}
 
 
+def _fnRetainWarmObservation(dictObservation):
+    if dictObservation["sMode"] not in {"warm", "warmup"}:
+        return
+    sRunnerTemporary = os.environ.get("RUNNER_TEMP")
+    if not sRunnerTemporary:
+        return
+    pathEvidence = pathlib.Path(sRunnerTemporary).resolve(strict=True)
+    for sPart in ("vaibify-installed-journal", "evidence"):
+        pathEvidence = pathEvidence / sPart
+        pathEvidence.mkdir(mode=0o700, exist_ok=True)
+        tMetadata = pathEvidence.lstat()
+        if (not stat.S_ISDIR(tMetadata.st_mode) or tMetadata.st_uid != os.getuid()
+                or stat.S_IMODE(tMetadata.st_mode) != 0o700):
+            raise RuntimeError("Installed journal evidence requires an owned private directory")
+    pathObservation = pathlib.Path(tempfile.mkdtemp(prefix="observation-", dir=pathEvidence))
+    baObservation = (json.dumps(dictObservation, sort_keys=True, ensure_ascii=True) + "\n").encode("utf-8")
+    iDescriptor = os.open(pathObservation / "latencyObservation.json",
+        os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    with os.fdopen(iDescriptor, "wb") as fileOutput:
+        os.fchmod(fileOutput.fileno(), 0o600)
+        fileOutput.write(baObservation)
+        fileOutput.flush()
+        os.fsync(fileOutput.fileno())
+
+
 def _fbaRun(listArgv, pathCwd, dictEnvironment, sOperation, iTimeout=600, bMetadataOutput=False):
     iBefore = time.perf_counter_ns()
     errorTimeout = None
@@ -800,6 +825,7 @@ def _fdictObserveLatency(pathCase, pathFixtures, dictCase, sMode, iOrdinal, bRef
             "listChildren": [] if bReference else genericObserver.flistReadChildren(0)})
         _fnEmit(dictResult)
         raise
+    _fnRetainWarmObservation(dictResult)
     _fnEmit(dictResult)
     return dictResult
 

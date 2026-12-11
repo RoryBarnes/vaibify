@@ -1,9 +1,12 @@
 """Independent synthetic twenty-harness controls, never actual Kani proofs."""
 import copy
 import errno
+import hashlib
 import json
+import os
 import re
 import resource
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -12,7 +15,7 @@ import pytest
 
 from tools import checkJournalTransitionProof
 
-S_EXPECTED_LOOP_UNWINDSET = "_RINvXs2J_NtNtCs8xvirJzNMvV_4core5slice4iterINtB7_4IterNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal13JournalRecordENtNtNtNtBb_4iter6traits8iterator8Iterator4findNCNvMs5_NtBS_18journalTransitionsNtBS_9JournalV126frecordApplyPureTransition0EBU_.0:3,_RINvXNvMNtCs6xMQmN1AWUs_5alloc5sliceSp9to_vec_inNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal13JournalRecordNtB3_10ConvertVec6to_vecNtNtB8_5alloc6GlobalEBO_.0:3,_RINvXNvMNtCs6xMQmN1AWUs_5alloc5sliceSp9to_vec_inNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal12PythonStringNtB3_10ConvertVec6to_vecNtNtB8_5alloc6GlobalEBO_.0:8,_RINvNtCs8xvirJzNMvV_4core3ptr9drop_glueSNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal13JournalRecordEBG_.0:3,_RINvNtCs8xvirJzNMvV_4core3ptr9drop_glueSNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal12PythonStringEBG_.0:8"
+S_EXPECTED_LOOP_UNWINDSET = "_RINvXs2J_NtNtCs8xvirJzNMvV_4core5slice4iterINtB7_4IterNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal13JournalRecordENtNtNtNtBb_4iter6traits8iterator8Iterator4findNCNvMs5_NtBS_18journalTransitionsNtBS_9JournalV126frecordApplyPureTransition0EBU_.0:3,_RINvXNvMNtCs6xMQmN1AWUs_5alloc5sliceSp9to_vec_inNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal13JournalRecordNtB3_10ConvertVec6to_vecNtNtB8_5alloc6GlobalEBO_.0:3,_RINvXNvMNtCs6xMQmN1AWUs_5alloc5sliceSp9to_vec_inNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal12PythonStringNtB3_10ConvertVec6to_vecNtNtB8_5alloc6GlobalEBO_.0:8,_RINvNtCs8xvirJzNMvV_4core3ptr9drop_glueSNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal13JournalRecordEBG_.0:3,_RINvNtCs8xvirJzNMvV_4core3ptr9drop_glueSNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal12PythonStringEBG_.0:8,memcmp.0:5"
 
 TA_SYNTHETIC_LOOP_ROWS = (
     ("_RINvXs2J_NtNtCs8xvirJzNMvV_4core5slice4iterINtB7_4IterNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal13JournalRecordENtNtNtNtBb_4iter6traits8iterator8Iterator4findNCNvMs5_NtBS_18journalTransitionsNtBS_9JournalV126frecordApplyPureTransition0EBU_.0", 3, "<core::slice::Iter<'_, operationJournal::JournalRecord> as core::iter::Iterator>::find::<{closure@rust/vaibify-domain/src/operationJournal/journalTransitions.rs:253:67: 253:84}>", "/core/src/slice/iter/macros.rs", 343),
@@ -20,6 +23,7 @@ TA_SYNTHETIC_LOOP_ROWS = (
     ("_RINvXNvMNtCs6xMQmN1AWUs_5alloc5sliceSp9to_vec_inNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal12PythonStringNtB3_10ConvertVec6to_vecNtNtB8_5alloc6GlobalEBO_.0", 8, "<operationJournal::PythonString as alloc::slice::<impl [T]>::to_vec_in::ConvertVec>::to_vec::<alloc::alloc::Global>", "/alloc/src/slice.rs", 430),
     ("_RINvNtCs8xvirJzNMvV_4core3ptr9drop_glueSNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal13JournalRecordEBG_.0", 3, "core::ptr::drop_glue::<[operationJournal::JournalRecord]>", "/core/src/ptr/mod.rs", 848),
     ("_RINvNtCs8xvirJzNMvV_4core3ptr9drop_glueSNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal12PythonStringEBG_.0", 8, "core::ptr::drop_glue::<[operationJournal::PythonString]>", "/core/src/ptr/mod.rs", 848),
+    ("memcmp.0", 5, "memcmp", "<builtin-library-memcmp>", 25),
 )
 
 S_SYNTHETIC_RUSTC = "synthetic nightly compiler, not an installed-tool observation"
@@ -49,8 +53,9 @@ def _fbaBuildSyntheticLoopStatus(bCut=False):
     for sIdentifier, iBound, sFunction, sSuffix, iLine in TA_SYNTHETIC_LOOP_ROWS:
         listRows.append(("Not unwinding" if bCut else "Unwinding") + " loop " + sIdentifier
             + " iteration " + str(iBound if bCut else 1)
-            + " file /toolchain/lib/rustlib/src/rust/library" + sSuffix + " line " + str(iLine)
-            + " column 1 function " + sFunction + " thread 0\n")
+            + " file " + (sSuffix if sIdentifier == "memcmp.0" else "/toolchain/lib/rustlib/src/rust/library" + sSuffix)
+            + " line " + str(iLine) + (" function " if sIdentifier == "memcmp.0" else " column 1 function ")
+            + sFunction + " thread 0\n")
     baSections = b"".join(("Checking harness " + sHarness + "...\n").encode()
         + BA_SYNTHETIC_ENCODING_HEADER for sHarness in SA_HARNESSES)
     return baSections + "".join(listRows).encode("utf-8")
@@ -695,7 +700,7 @@ def test_five_loop_status_records_actual_cut_or_observed_no_cut(bCut):
     assert [(dictLoop["iConfiguredBound"], dictLoop["iMaximumObservedIteration"], dictLoop["bEffectiveCutObserved"],
              dictLoop["sObservation"]) for dictLoop in dictEvidence["listLoops"]] == [
         (iBound, iBound if bCut else 1, bCut, "EFFECTIVE_CUT_AT_CONFIGURED_BOUND" if bCut else "TARGET_OBSERVED_NO_CUT")
-        for iBound in (3, 3, 8, 3, 8)]
+        for iBound in (3, 3, 8, 3, 8, 5)]
 
 
 @pytest.mark.parametrize("bOneTargetOnly", [False, True])
@@ -704,7 +709,7 @@ def test_absent_target_status_is_not_natural_exit_evidence(bOneTargetOnly):
     baStatus = b"".join(baRow for baRow in listRows if baRow.startswith((b"Checking harness ", b"Running with ")))
     if bOneTargetOnly:
         baStatus += next(baRow for baRow in listRows if baRow.startswith(b"Unwinding loop "))
-    with pytest.raises(checkJournalTransitionProof.JournalProofError, match="All five targeted"):
+    with pytest.raises(checkJournalTransitionProof.JournalProofError, match="All six targeted"):
         checkJournalTransitionProof.fdictReadProof(_fdictBuildSyntheticExport(), _fdictBuildSyntheticCapture(),
             "baseline", baStatus, S_SYNTHETIC_RUSTC)
 
@@ -754,12 +759,12 @@ def test_guard_mutant_retains_default_unwind_without_claiming_loop_cut_observati
     assert dictActual["bNamedGuardMutationKilled"] is True
 
 
-@pytest.mark.parametrize("iMissing", range(5))
+@pytest.mark.parametrize("iMissing", range(6))
 def test_every_target_including_both_provisional_drops_must_be_observed(iMissing):
     listRows = _fbaBuildSyntheticLoopStatus().splitlines(keepends=True)
     sIdentifier = TA_SYNTHETIC_LOOP_ROWS[iMissing][0]
     listRows = [baRow for baRow in listRows if sIdentifier.encode() not in baRow]
-    with pytest.raises(checkJournalTransitionProof.JournalProofError, match="All five targeted"):
+    with pytest.raises(checkJournalTransitionProof.JournalProofError, match="All six targeted"):
         checkJournalTransitionProof.fdictReadProof(_fdictBuildSyntheticExport(), _fdictBuildSyntheticCapture(),
             "baseline", b"".join(listRows), S_SYNTHETIC_RUSTC)
 
@@ -767,7 +772,7 @@ def test_every_target_including_both_provisional_drops_must_be_observed(iMissing
 def test_optional_reported_maximum_is_checked_and_not_invented_when_absent():
     baStatus = _fbaBuildSyntheticLoopStatus(True).replace(b"iteration 3 file", b"iteration 3 (3 max) file", 1)
     dictActual = checkJournalTransitionProof.fdictReadLoopBoundEvidence(baStatus, b"")
-    assert [dictLoop["optionaliReportedMaximum"] for dictLoop in dictActual["listLoops"]] == [3, None, None, None, None]
+    assert [dictLoop["optionaliReportedMaximum"] for dictLoop in dictActual["listLoops"]] == [3, None, None, None, None, None]
     dictWithout = checkJournalTransitionProof.fdictReadLoopBoundEvidence(_fbaBuildSyntheticLoopStatus(), b"")
     assert all(dictLoop["optionaliReportedMaximum"] is None for dictLoop in dictWithout["listLoops"])
 
@@ -1009,3 +1014,525 @@ def test_fixed_proof_specializes_layout_and_comparison_without_replacing_the_act
     assert "&recordNext.journalNext, RecordState::CancelRequested, recordSiblingState, iCodepointIndex, iFieldIndex," in sProof
     assert "alloc::vec![frecordBuildProofRecord::<I_STATE, false>(), frecordBuildProofRecord::<I_SIBLING_STATE, true>()]" in sProof
     assert "listOperations.push(" not in sProof
+
+
+
+def _ftBuildRealModelRetentionFiles(tmp_path, iCase=17):
+    pathRoot = tmp_path.resolve()
+    pathTarget = pathRoot / "model-target"
+    pathModels = pathTarget / "observed-layout" / "objects"
+    pathModels.mkdir(parents=True)
+    pathCopy = pathRoot / "source-copy"
+    pathCopy.mkdir()
+    pathEvidence = pathRoot / "evidence"
+    pathEvidence.mkdir(mode=0o700)
+    pathModel = pathModels / "shared.basename.out"
+    pathPrelink = pathModels / "shared.basename.symtab.out"
+    pathMetadata = pathModels / "domain.kani-metadata.json"
+    pathModel.write_bytes(b"opaque instrumented model fixture; not an executed GOTO model")
+    pathPrelink.write_bytes(b"opaque prelink type fixture; not an executed GOTO model")
+    dictMetadata = {"crate_name": "vaibify_domain", "proof_harnesses": [{
+        "pretty_name": SA_HARNESSES[iCase], "mangled_name": "symbol_without_filename_assumption",
+        "goto_file": str(pathPrelink)}]}
+    pathMetadata.write_text(json.dumps(dictMetadata), encoding="utf-8")
+    baStdout = ("Checking harness " + SA_HARNESSES[iCase] + "...\nReading GOTO program from file "
+        + str(pathModel) + "\nSolver ran out of memory during propositional reduction.\nChecking harness "
+        + SA_HARNESSES[0] + "...\nReading GOTO program from file /unrelated/unstarted-model.out\n").encode()
+    pathStdout = pathEvidence / "baseline.stdout.bin"
+    pathStdout.write_bytes(baStdout)
+    dictCapture = {"sCwd": str(pathCopy), "bDirectChildReaped": True, "bOwnedProcessGroupAbsent": True,
+        "saCleanupErrors": [], "iExitCode": -15, "bTimedOut": True, "sCaptureError": "synthetic settled timeout",
+        "dictStdoutPin": {"sPath": str(pathStdout), "iBytes": len(baStdout), "sSha256": hashlib.sha256(baStdout).hexdigest()}}
+    (pathEvidence / "baseline.capture.json").write_text(json.dumps(dictCapture), encoding="utf-8")
+    for sName in ("source-before.json", "actual-proof-tools.json", "journalProof.rs"):
+        (pathEvidence / sName).write_bytes(b"synthetic retention provenance, never an actual proof receipt")
+    return pathTarget, pathCopy, pathEvidence, dictCapture, pathModel, pathPrelink, pathMetadata
+
+
+def test_model_retention_uses_actual_first_harness_and_tagged_prelink_conversion(tmp_path):
+    pathTarget, pathCopy, pathEvidence, dictCapture, pathModel, pathPrelink, pathMetadata = _ftBuildRealModelRetentionFiles(tmp_path)
+    dictActual = checkJournalTransitionProof.fdictRetainBaselineModel(pathTarget, pathCopy, pathEvidence, dictCapture, "INCONCLUSIVE")
+    assert dictActual["sState"] == "CORE_MODEL_DATA_RETAINED" and dictActual["bManifestWritten"] is True
+    assert dictActual["bProofCredit"] is False and dictActual["bRuntimeSsaCaptured"] is False
+    assert dictActual["bMetadataIdentityVerified"] is True and dictActual["sMetadataState"] == "VERIFIED_UNIQUE_JOIN"
+    assert dictActual["dictSelection"]["sHarness"] == SA_HARNESSES[17]
+    assert dictActual["dictSelection"]["sPrelinkPath"] == str(pathPrelink) != str(pathModel)
+    assert "fnCancelBaselineCase" not in pathModel.name
+    assert len(dictActual["listFiles"]) == 7
+    assert [dictFile["sState"] for dictFile in dictActual["listFiles"]] == ["RETAINED"] * 3 + ["MISSING"] * 4
+    pathData = pathEvidence / "baseline.model-data"
+    assert stat.S_IMODE(pathData.stat().st_mode) == 0o700
+    for iIndex, pathOriginal in enumerate((pathModel, pathPrelink, pathMetadata)):
+        pathSaved = pathData / (str(iIndex).zfill(3) + ".bin")
+        assert pathSaved.read_bytes() == pathOriginal.read_bytes()
+        assert stat.S_IMODE(pathSaved.stat().st_mode) == 0o600
+    assert {pathEntry.name for pathEntry in pathData.iterdir()} == {"000.bin", "001.bin", "002.bin", "manifest.json"}
+    dictManifest = json.loads((pathData / "manifest.json").read_text(encoding="utf-8"))
+    assert dictManifest["sState"] == "CORE_MODEL_DATA_RETAINED" and dictManifest["bProofCredit"] is False
+    assert sum(pathEntry.stat().st_size for pathEntry in pathData.iterdir()) <= 67108864
+
+
+def test_model_retention_copies_existing_optional_maps_without_generating_them(tmp_path):
+    pathTarget, pathCopy, pathEvidence, dictCapture, _, pathPrelink, _ = _ftBuildRealModelRetentionFiles(tmp_path)
+    for sSuffix in ("symtab.json", "type_map.json", "pretty_name_map.json", "restrictions.json"):
+        pathPrelink.with_suffix("").with_suffix("." + sSuffix).write_text('{"opaque":"fixture"}', encoding="utf-8")
+    dictActual = checkJournalTransitionProof.fdictRetainBaselineModel(pathTarget, pathCopy, pathEvidence, dictCapture, "FAIL")
+    assert dictActual["sState"] == "CORE_MODEL_DATA_RETAINED"
+    assert [dictFile["sState"] for dictFile in dictActual["listFiles"]] == ["RETAINED"] * 7
+    assert len(list((pathEvidence / "baseline.model-data").iterdir())) == 8
+
+
+def test_model_metadata_may_be_an_ancestor_and_relative_to_capture_working_directory(tmp_path):
+    pathTarget, _, pathEvidence, dictCapture, _, pathPrelink, pathMetadata = _ftBuildRealModelRetentionFiles(tmp_path)
+    pathCopy = tmp_path.resolve()
+    dictCapture["sCwd"] = str(pathCopy)
+    (pathEvidence / "baseline.capture.json").write_text(json.dumps(dictCapture), encoding="utf-8")
+    dictMetadata = json.loads(pathMetadata.read_text(encoding="utf-8"))
+    dictMetadata["proof_harnesses"][0]["goto_file"] = str(pathPrelink.relative_to(pathCopy))
+    pathMetadata.unlink()
+    (pathTarget / "actual.kani-metadata.json").write_text(json.dumps(dictMetadata), encoding="utf-8")
+    dictActual = checkJournalTransitionProof.fdictRetainBaselineModel(pathTarget, pathCopy, pathEvidence, dictCapture, "INCONCLUSIVE")
+    assert dictActual["sState"] == "CORE_MODEL_DATA_RETAINED"
+    assert dictActual["dictSelection"]["sPrelinkPath"] == str(pathPrelink)
+
+
+@pytest.mark.parametrize("sPoison", ["direct-child", "group", "cleanup", "proved"])
+def test_model_retention_does_nothing_without_settled_nonpass(tmp_path, sPoison):
+    pathTarget, pathCopy, pathEvidence, dictCapture, _, _, _ = _ftBuildRealModelRetentionFiles(tmp_path)
+    sOutcome = "INCONCLUSIVE"
+    if sPoison == "direct-child":
+        dictCapture["bDirectChildReaped"] = False
+    elif sPoison == "group":
+        dictCapture["bOwnedProcessGroupAbsent"] = False
+    elif sPoison == "cleanup":
+        dictCapture["saCleanupErrors"] = ["unresolved cleanup"]
+    else:
+        sOutcome = "PASS"
+    dictActual = checkJournalTransitionProof.fdictRetainBaselineModel(pathTarget, pathCopy, pathEvidence, dictCapture, sOutcome)
+    assert dictActual["sState"] == "MODEL_DATA_NOT_RETAINED" and dictActual["bProofCredit"] is False
+    assert not (pathEvidence / "baseline.model-data").exists()
+
+
+@pytest.mark.parametrize("sPoison", ["wrong-goto", "instrumented-as-prelink", "duplicate-row", "duplicate-metadata", "missing-metadata", "changed-stdout"])
+def test_model_retention_refuses_unattributed_or_ambiguous_input(tmp_path, sPoison):
+    pathTarget, pathCopy, pathEvidence, dictCapture, pathModel, _, pathMetadata = _ftBuildRealModelRetentionFiles(tmp_path)
+    dictMetadata = json.loads(pathMetadata.read_text(encoding="utf-8"))
+    if sPoison == "wrong-goto":
+        dictMetadata["proof_harnesses"][0]["goto_file"] = str(pathModel.parent / "different.symtab.out")
+    elif sPoison == "instrumented-as-prelink":
+        dictMetadata["proof_harnesses"][0]["goto_file"] = str(pathModel)
+    elif sPoison == "duplicate-row":
+        dictMetadata["proof_harnesses"].append(dict(dictMetadata["proof_harnesses"][0]))
+    pathMetadata.write_text(json.dumps(dictMetadata), encoding="utf-8")
+    if sPoison == "duplicate-metadata":
+        (pathTarget / "duplicate.kani-metadata.json").write_bytes(pathMetadata.read_bytes())
+    elif sPoison == "missing-metadata":
+        pathMetadata.unlink()
+    elif sPoison == "changed-stdout":
+        (pathEvidence / "baseline.stdout.bin").write_bytes(b"changed actual capture bytes")
+    dictActual = checkJournalTransitionProof.fdictRetainBaselineModel(pathTarget, pathCopy, pathEvidence, dictCapture, "INCONCLUSIVE")
+    assert dictActual["bManifestWritten"] is True and dictActual["bProofCredit"] is False
+    pathData = pathEvidence / "baseline.model-data"
+    if sPoison == "changed-stdout":
+        assert dictActual["sState"] == "MODEL_DATA_NOT_RETAINED" and dictActual["listFiles"] == []
+        assert {pathEntry.name for pathEntry in pathData.iterdir()} == {"manifest.json"}
+    else:
+        assert dictActual["sState"] == "PARTIAL_MODEL_DATA" and dictActual["bMetadataIdentityVerified"] is False
+        assert dictActual["sMetadataState"] == "UNRESOLVED" and dictActual["sMetadataFailureReason"]
+        assert [dictFile["sRole"] for dictFile in dictActual["listFiles"]] == ["instrumented-cbmc-input"]
+        assert dictActual["listFiles"][0]["sState"] == "RETAINED"
+        assert (pathData / "000.bin").read_bytes() == pathModel.read_bytes()
+        assert {pathEntry.name for pathEntry in pathData.iterdir()} == {"000.bin", "manifest.json"}
+        dictManifest = json.loads((pathData / "manifest.json").read_text(encoding="utf-8"))
+        assert dictManifest["sMetadataFailureReason"] == dictActual["sMetadataFailureReason"]
+        assert dictManifest["bMetadataIdentityVerified"] is False and dictManifest["bProofCredit"] is False
+
+
+@pytest.mark.parametrize("sPoison", ["escape", "parent-symlink", "symlink", "hardlink", "directory", "fifo", "oversize"])
+def test_model_data_reader_refuses_real_filesystem_boundary_faults(tmp_path, sPoison):
+    pathRoot = tmp_path.resolve() / "confined"
+    pathRoot.mkdir()
+    pathFile = pathRoot / "input.bin"
+    pathFile.write_bytes(b"unchanged model bytes")
+    if sPoison == "escape":
+        pathFile = tmp_path.resolve() / "outside.bin"
+        pathFile.write_bytes(b"outside bytes")
+    elif sPoison == "parent-symlink":
+        pathOutside = tmp_path.resolve() / "outside"
+        pathOutside.mkdir()
+        (pathOutside / "input.bin").write_bytes(b"outside bytes")
+        (pathRoot / "redirect").symlink_to(pathOutside, target_is_directory=True)
+        pathFile = pathRoot / "redirect" / "input.bin"
+    elif sPoison == "symlink":
+        pathFile.unlink()
+        pathFile.symlink_to(tmp_path.resolve() / "not-opened")
+    elif sPoison == "hardlink":
+        os.link(pathFile, tmp_path.resolve() / "second-link")
+    elif sPoison in ("directory", "fifo"):
+        pathFile.unlink()
+        pathFile.mkdir() if sPoison == "directory" else os.mkfifo(pathFile)
+    with pytest.raises((checkJournalTransitionProof.JournalProofError, OSError, OverflowError)):
+        checkJournalTransitionProof.ftReadModelData(pathFile, pathRoot, 1 if sPoison == "oversize" else 4096)
+
+
+def test_model_data_reader_detects_a_real_file_change_before_named_recheck(tmp_path, monkeypatch):
+    pathRoot = tmp_path.resolve()
+    pathFile = pathRoot / "changing.bin"
+    pathFile.write_bytes(b"before")
+    frecordOriginalStat = checkJournalTransitionProof.os.stat
+    def frecordStatAfterMutation(sPath, *args, **kwargs):
+        if sPath == pathFile.name and kwargs.get("dir_fd") is not None:
+            pathFile.write_bytes(b"different bytes after descriptor read")
+        return frecordOriginalStat(sPath, *args, **kwargs)
+    monkeypatch.setattr(checkJournalTransitionProof.os, "stat", frecordStatAfterMutation)
+    with pytest.raises(checkJournalTransitionProof.JournalProofError, match="changed during"):
+        checkJournalTransitionProof.ftReadModelData(pathFile, pathRoot, 4096)
+    assert pathFile.read_bytes() == b"different bytes after descriptor read"
+
+
+def test_model_retention_keeps_a_manifest_when_a_core_file_is_missing(tmp_path):
+    pathTarget, pathCopy, pathEvidence, dictCapture, _, pathPrelink, _ = _ftBuildRealModelRetentionFiles(tmp_path)
+    pathPrelink.unlink()
+    dictActual = checkJournalTransitionProof.fdictRetainBaselineModel(pathTarget, pathCopy, pathEvidence, dictCapture, "INCONCLUSIVE")
+    assert dictActual["sState"] == "PARTIAL_MODEL_DATA" and dictActual["bManifestWritten"] is True
+    assert [dictFile["sState"] for dictFile in dictActual["listFiles"][:3]] == ["RETAINED", "MISSING", "RETAINED"]
+
+
+@pytest.mark.parametrize("sLimit", ["individual", "aggregate"])
+def test_model_retention_limits_real_bytes_and_records_oversize(tmp_path, monkeypatch, sLimit):
+    pathTarget, pathCopy, pathEvidence, dictCapture, pathModel, pathPrelink, pathMetadata = _ftBuildRealModelRetentionFiles(tmp_path)
+    if sLimit == "individual":
+        monkeypatch.setattr(checkJournalTransitionProof, "I_MAXIMUM_MODEL_FILE_BYTES", 32768)
+        pathModel.write_bytes(b"x" * 32769)
+    else:
+        iCoreBytes = sum(pathFile.stat().st_size for pathFile in (pathModel, pathPrelink, pathMetadata))
+        monkeypatch.setattr(checkJournalTransitionProof, "I_MAXIMUM_MODEL_BUNDLE_BYTES",
+            checkJournalTransitionProof.I_MAXIMUM_MODEL_MANIFEST_BYTES + iCoreBytes - 1)
+    dictActual = checkJournalTransitionProof.fdictRetainBaselineModel(pathTarget, pathCopy, pathEvidence, dictCapture, "INCONCLUSIVE")
+    assert dictActual["sState"] == "PARTIAL_MODEL_DATA" and dictActual["bManifestWritten"] is True
+    assert any(dictFile["sState"] == "OVERSIZE" for dictFile in dictActual["listFiles"])
+    assert sum(pathEntry.stat().st_size for pathEntry in (pathEvidence / "baseline.model-data").iterdir()) <= checkJournalTransitionProof.I_MAXIMUM_MODEL_BUNDLE_BYTES
+
+
+def test_model_retention_preserves_actual_partial_output_and_its_manifest(tmp_path, monkeypatch):
+    pathTarget, pathCopy, pathEvidence, dictCapture, _, _, _ = _ftBuildRealModelRetentionFiles(tmp_path)
+    fdictOriginalWrite = checkJournalTransitionProof.fdictWriteModelData
+    def fdictWriteThenFail(pathDirectory, iDirectory, sName, baContent):
+        if sName == "001.bin":
+            iOutput = os.open(sName, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=iDirectory)
+            try:
+                os.write(iOutput, baContent[:5])
+            finally:
+                os.close(iOutput)
+            raise OSError("injected failure after a real partial write")
+        return fdictOriginalWrite(pathDirectory, iDirectory, sName, baContent)
+    monkeypatch.setattr(checkJournalTransitionProof, "fdictWriteModelData", fdictWriteThenFail)
+    dictActual = checkJournalTransitionProof.fdictRetainBaselineModel(pathTarget, pathCopy, pathEvidence, dictCapture, "INCONCLUSIVE")
+    assert dictActual["sState"] == "PARTIAL_MODEL_DATA" and dictActual["bManifestWritten"] is True
+    assert dictActual["listFiles"][1]["sState"] == "REFUSED_OR_COPY_ERROR"
+    assert dictActual["listFiles"][1]["bWriteAttempted"] is True
+    assert (pathEvidence / "baseline.model-data" / "001.bin").stat().st_size == 5
+    dictManifest = json.loads((pathEvidence / "baseline.model-data" / "manifest.json").read_text(encoding="utf-8"))
+    assert dictManifest["listFiles"][1]["bWriteAttempted"] is True and dictManifest["bProofCredit"] is False
+
+
+def test_model_retention_never_reuses_an_occupied_destination(tmp_path):
+    pathTarget, pathCopy, pathEvidence, dictCapture, _, _, _ = _ftBuildRealModelRetentionFiles(tmp_path)
+    pathData = pathEvidence / "baseline.model-data"
+    pathData.mkdir(mode=0o700)
+    (pathData / "manifest.json").write_bytes(b"occupied original receipt")
+    dictActual = checkJournalTransitionProof.fdictRetainBaselineModel(pathTarget, pathCopy, pathEvidence, dictCapture, "INCONCLUSIVE")
+    assert dictActual["sState"] == "MODEL_DATA_NOT_RETAINED" and dictActual["bManifestWritten"] is False
+    assert (pathData / "manifest.json").read_bytes() == b"occupied original receipt"
+    assert len(list(pathData.iterdir())) == 1
+
+
+@pytest.mark.parametrize("sVariant", ["baseline", "mutant"])
+def test_absent_export_never_becomes_proof_through_diagnostic_retention(tmp_path, monkeypatch, sVariant):
+    pathTarget, pathCopy, pathEvidence, dictCapture, _, _, _ = _ftBuildRealModelRetentionFiles(tmp_path)
+    def fdictCaptureWithoutChild(*args, **kwargs):
+        (pathEvidence / (sVariant + ".child-address-space.json")).write_text(json.dumps({
+            "sResource": "RLIMIT_AS", "iConfiguredCapBytes": 12884901888, "listInheritedLimits": [-1, -1],
+            "listAppliedLimits": [12884901888, 12884901888], "bMemoryUsageMeasured": False,
+            "sScope": "Per-process virtual address space inherited by descendants; not aggregate job memory or RSS"}), encoding="utf-8")
+        return dictCapture
+    monkeypatch.setattr(checkJournalTransitionProof, "fdictCapture", fdictCaptureWithoutChild)
+    monkeypatch.setattr(checkJournalTransitionProof.subprocess, "Popen", lambda *args, **kwargs: pytest.fail("No child invocation permitted by this retention control"))
+    dictActual = checkJournalTransitionProof.fdictRunVariant(tmp_path / "unused-tool", pathCopy, pathTarget,
+        pathEvidence, sVariant, {"sExpectedRustcVersion": S_SYNTHETIC_RUSTC})
+    assert dictActual["sOutcome"] == "INCONCLUSIVE"
+    assert dictActual["bFiniteBaselineProved"] is False and dictActual["bNamedGuardMutationKilled"] is False
+    assert ("dictModelData" in dictActual) is (sVariant == "baseline")
+    if sVariant == "baseline":
+        assert dictActual["dictModelData"]["sState"] == "CORE_MODEL_DATA_RETAINED"
+    else:
+        assert not (pathEvidence / "baseline.model-data").exists()
+
+
+def test_model_retention_cannot_substitute_its_payload_for_a_missing_proof(tmp_path, monkeypatch):
+    pathTarget, pathCopy, pathEvidence, dictCapture, _, _, _ = _ftBuildRealModelRetentionFiles(tmp_path)
+    def fdictCaptureWithoutChild(*args, **kwargs):
+        return dictCapture
+    monkeypatch.setattr(checkJournalTransitionProof, "fdictCapture", fdictCaptureWithoutChild)
+    monkeypatch.setattr(checkJournalTransitionProof, "fdictRetainBaselineModel", lambda *args: {
+        "sOutcome": "PASS", "bFiniteBaselineProved": True, "bNamedGuardMutationKilled": True})
+    dictActual = checkJournalTransitionProof.fdictRunVariant(tmp_path / "unused-tool", pathCopy, pathTarget,
+        pathEvidence, "baseline", {"sExpectedRustcVersion": S_SYNTHETIC_RUSTC})
+    assert dictActual["sOutcome"] == "INCONCLUSIVE"
+    assert dictActual["bFiniteBaselineProved"] is False and dictActual["bNamedGuardMutationKilled"] is False
+    assert dictActual["dictModelData"]["sOutcome"] == "PASS"
+
+
+
+
+
+def test_successful_complete_baseline_does_not_enter_diagnostic_retention(tmp_path, monkeypatch):
+    pathTarget, pathCopy, pathEvidence, _, _, _, _ = _ftBuildRealModelRetentionFiles(tmp_path)
+    def fdictCaptureWithCompleteSyntheticExport(*args, **kwargs):
+        (pathEvidence / "baseline.child-address-space.json").write_text(json.dumps({
+            "sResource": "RLIMIT_AS", "iConfiguredCapBytes": 12884901888, "listInheritedLimits": [-1, -1],
+            "listAppliedLimits": [12884901888, 12884901888], "bMemoryUsageMeasured": False,
+            "sScope": "Per-process virtual address space inherited by descendants; not aggregate job memory or RSS"}), encoding="utf-8")
+        (pathEvidence / "baseline.kani.json").write_text(json.dumps(_fdictBuildSyntheticExport()), encoding="utf-8")
+        (pathEvidence / "baseline.stdout.bin").write_bytes(_fbaBuildSyntheticLoopStatus())
+        (pathEvidence / "baseline.stderr.bin").write_bytes(b"")
+        return {**_fdictBuildSyntheticCapture(),
+            "dictStdoutPin": checkJournalTransitionProof.fdictPin(pathEvidence / "baseline.stdout.bin"),
+            "dictStderrPin": checkJournalTransitionProof.fdictPin(pathEvidence / "baseline.stderr.bin")}
+    monkeypatch.setattr(checkJournalTransitionProof, "fdictCapture", fdictCaptureWithCompleteSyntheticExport)
+    monkeypatch.setattr(checkJournalTransitionProof, "fdictRetainBaselineModel",
+        lambda *args: pytest.fail("A completed successful baseline must not collect failure diagnostics"))
+    dictActual = checkJournalTransitionProof.fdictRunVariant(tmp_path / "unused-tool", pathCopy, pathTarget,
+        pathEvidence, "baseline", {"sExpectedRustcVersion": S_SYNTHETIC_RUSTC})
+    assert dictActual["sOutcome"] == "PASS" and dictActual["bFiniteBaselineProved"] is True
+    assert "dictModelData" not in dictActual and not (pathEvidence / "baseline.model-data").exists()
+
+
+def test_model_metadata_discovery_is_bounded_without_guessing_cargo_layout(tmp_path, monkeypatch):
+    pathTarget, pathCopy, pathEvidence, dictCapture, _, _, _ = _ftBuildRealModelRetentionFiles(tmp_path)
+    monkeypatch.setattr(checkJournalTransitionProof, "I_MAXIMUM_MODEL_DIRECTORY_ENTRIES", 1)
+    dictActual = checkJournalTransitionProof.fdictRetainBaselineModel(pathTarget, pathCopy, pathEvidence, dictCapture, "INCONCLUSIVE")
+    assert dictActual["sState"] == "PARTIAL_MODEL_DATA" and dictActual["bManifestWritten"] is True
+    assert "finite entry bound" in dictActual["sMetadataFailureReason"]
+    assert dictActual["sMetadataState"] == "UNRESOLVED" and dictActual["bMetadataIdentityVerified"] is False
+    assert dictActual["listFiles"][0]["sState"] == "RETAINED"
+
+
+@pytest.mark.parametrize("sName", ["../escape.bin", "nested/000.bin", "000.bin"])
+def test_private_model_writer_refuses_components_and_existing_names(tmp_path, sName):
+    pathData = tmp_path.resolve() / "data"
+    pathData.mkdir(mode=0o700)
+    (pathData / "000.bin").write_bytes(b"keep original")
+    iDirectory = os.open(pathData, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        with pytest.raises((checkJournalTransitionProof.JournalProofError, OSError)):
+            checkJournalTransitionProof.fdictWriteModelData(pathData, iDirectory, sName, b"replacement")
+    finally:
+        os.close(iDirectory)
+    assert (pathData / "000.bin").read_bytes() == b"keep original"
+    assert not (tmp_path / "escape.bin").exists()
+
+
+def test_builtin_loop_accepts_the_observed_columnless_grammar_without_inventing_a_cut():
+    baObserved = b"Unwinding loop memcmp.0 iteration 1 file <builtin-library-memcmp> line 25 function memcmp thread 0\n"
+    baOther = b"".join(baLine for baLine in _fbaBuildSyntheticLoopStatus().splitlines(keepends=True)
+        if b"memcmp.0" not in baLine)
+    dictActual = checkJournalTransitionProof.fdictReadLoopBoundEvidence(baOther + baObserved + baObserved, b"")
+    dictBuiltin = next(dictLoop for dictLoop in dictActual["listLoops"] if dictLoop["sLoopId"] == "memcmp.0")
+    assert dictBuiltin["iConfiguredBound"] == 5 and dictBuiltin["iObservedStatusRows"] == 2
+    assert dictBuiltin["iMaximumObservedIteration"] == 1 and dictBuiltin["optionaliReportedMaximum"] is None
+    assert dictBuiltin["sColumnPolicy"] == "ABSENT" and dictBuiltin["bEffectiveCutObserved"] is False
+    assert dictBuiltin["sObservation"] == "TARGET_OBSERVED_NO_CUT"
+
+
+@pytest.mark.parametrize("sPoison", ["wrong-id", "wrong-function", "wrong-source", "prefixed-source", "wrong-line", "column-present", "malformed-column", "wrong-bound", "zero-iteration", "past-bound", "unwind-at-bound", "old-cut"])
+def test_builtin_loop_profile_refuses_mismatched_identity_location_and_bound(sPoison):
+    baOther = b"".join(baLine for baLine in _fbaBuildSyntheticLoopStatus().splitlines(keepends=True)
+        if b"memcmp.0" not in baLine)
+    sBuiltin = "Unwinding loop memcmp.0 iteration 1 file <builtin-library-memcmp> line 25 function memcmp thread 0\n"
+    if sPoison == "wrong-id":
+        sBuiltin = sBuiltin.replace("memcmp.0", "memcmp.1")
+    elif sPoison == "wrong-function":
+        sBuiltin = sBuiltin.replace("function memcmp", "function another")
+    elif sPoison == "wrong-source":
+        sBuiltin = sBuiltin.replace("<builtin-library-memcmp>", "<builtin-library-memcpy>")
+    elif sPoison == "prefixed-source":
+        sBuiltin = sBuiltin.replace("<builtin-library-memcmp>", "/unrelated/<builtin-library-memcmp>")
+    elif sPoison == "wrong-line":
+        sBuiltin = sBuiltin.replace("line 25", "line 26")
+    elif sPoison == "column-present":
+        sBuiltin = sBuiltin.replace("line 25", "line 25 column 1")
+    elif sPoison == "malformed-column":
+        sBuiltin = sBuiltin.replace("line 25", "line 25 column unknown")
+    elif sPoison == "wrong-bound":
+        sBuiltin = sBuiltin.replace("iteration 1", "iteration 1 (16 max)")
+    elif sPoison == "zero-iteration":
+        sBuiltin = sBuiltin.replace("iteration 1", "iteration 0")
+    elif sPoison == "past-bound":
+        sBuiltin = sBuiltin.replace("iteration 1", "iteration 6")
+    elif sPoison == "unwind-at-bound":
+        sBuiltin = sBuiltin.replace("iteration 1", "iteration 5")
+    else:
+        sBuiltin = "Not unwinding loop memcmp.0 iteration 16 file <builtin-library-memcmp> line 25 function memcmp thread 0\n"
+    with pytest.raises(checkJournalTransitionProof.JournalProofError):
+        checkJournalTransitionProof.fdictReadLoopBoundEvidence(baOther + sBuiltin.encode(), b"")
+
+
+def test_builtin_column_exception_never_allows_a_columnless_rust_loop():
+    baStatus = _fbaBuildSyntheticLoopStatus().replace(b" column 1 function ", b" function ", 1)
+    with pytest.raises(checkJournalTransitionProof.JournalProofError, match="omit its source column"):
+        checkJournalTransitionProof.fdictReadLoopBoundEvidence(baStatus, b"")
+
+
+@pytest.mark.parametrize("sDuplicate", ["identifier", "function"])
+def test_six_loop_profile_requires_unique_selector_and_function_rows(monkeypatch, sDuplicate):
+    listBounds = list(checkJournalTransitionProof.TA_BASELINE_LOOP_BOUNDS)
+    tLast = listBounds[-1]
+    tDuplicate = tLast if sDuplicate == "identifier" else ("different.0", *tLast[1:])
+    monkeypatch.setattr(checkJournalTransitionProof, "TA_BASELINE_LOOP_BOUNDS", tuple(listBounds + [tDuplicate]))
+    with pytest.raises(checkJournalTransitionProof.JournalProofError, match="must be unique"):
+        checkJournalTransitionProof.fdictReadLoopBoundEvidence(_fbaBuildSyntheticLoopStatus(), b"")
+
+
+
+
+def test_model_retention_requires_the_same_actual_capture_receipt(tmp_path):
+    pathTarget, pathCopy, pathEvidence, dictCapture, _, _, _ = _ftBuildRealModelRetentionFiles(tmp_path)
+    dictReceipt = json.loads((pathEvidence / "baseline.capture.json").read_text(encoding="utf-8"))
+    dictReceipt["iExitCode"] = 0
+    (pathEvidence / "baseline.capture.json").write_text(json.dumps(dictReceipt), encoding="utf-8")
+    dictActual = checkJournalTransitionProof.fdictRetainBaselineModel(pathTarget, pathCopy, pathEvidence, dictCapture, "INCONCLUSIVE")
+    assert dictActual["sState"] == "MODEL_DATA_NOT_RETAINED" and dictActual["bManifestWritten"] is True
+    assert "receipt and model-retention input differ" in dictActual["sReason"]
+    assert dictActual["listFiles"] == []
+
+
+def test_model_metadata_rejects_duplicate_json_keys_in_real_bytes(tmp_path):
+    pathTarget, pathCopy, pathEvidence, dictCapture, _, _, pathMetadata = _ftBuildRealModelRetentionFiles(tmp_path)
+    pathMetadata.write_bytes(b'{"crate_name":"vaibify_domain","crate_name":"other","proof_harnesses":[]}')
+    dictActual = checkJournalTransitionProof.fdictRetainBaselineModel(pathTarget, pathCopy, pathEvidence, dictCapture, "INCONCLUSIVE")
+    assert dictActual["sState"] == "PARTIAL_MODEL_DATA" and dictActual["bManifestWritten"] is True
+    assert "Duplicate JSON evidence key" in dictActual["sMetadataFailureReason"]
+    assert dictActual["sMetadataState"] == "UNRESOLVED" and dictActual["bMetadataIdentityVerified"] is False
+    assert [dictFile["sState"] for dictFile in dictActual["listFiles"]] == ["RETAINED"]
+
+
+def test_builtin_loop_records_only_a_synthetic_reported_five_cut():
+    baStatus = _fbaBuildSyntheticLoopStatus(True).replace(
+        b"iteration 5 file <builtin-library-memcmp>", b"iteration 5 (5 max) file <builtin-library-memcmp>")
+    dictActual = checkJournalTransitionProof.fdictReadLoopBoundEvidence(baStatus, b"")
+    dictBuiltin = next(dictLoop for dictLoop in dictActual["listLoops"] if dictLoop["sLoopId"] == "memcmp.0")
+    assert dictBuiltin["optionaliReportedMaximum"] == 5 and dictBuiltin["iMaximumObservedIteration"] == 5
+    assert dictBuiltin["iObservedStatusRows"] == 1 and dictBuiltin["bEffectiveCutObserved"] is True
+
+
+def test_observed_default_sixteen_builtin_rows_cannot_satisfy_the_selected_five():
+    baObserved = (
+        b'Unwinding loop memcmp.0 iteration 1 file <builtin-library-memcmp> line 25 function memcmp thread 0\n'
+        b'Unwinding loop memcmp.0 iteration 2 file <builtin-library-memcmp> line 25 function memcmp thread 0\n'
+        b'Unwinding loop memcmp.0 iteration 3 file <builtin-library-memcmp> line 25 function memcmp thread 0\n'
+        b'Unwinding loop memcmp.0 iteration 4 file <builtin-library-memcmp> line 25 function memcmp thread 0\n'
+        b'Unwinding loop memcmp.0 iteration 5 file <builtin-library-memcmp> line 25 function memcmp thread 0\n'
+        b'Unwinding loop memcmp.0 iteration 6 file <builtin-library-memcmp> line 25 function memcmp thread 0\n'
+        b'Unwinding loop memcmp.0 iteration 7 file <builtin-library-memcmp> line 25 function memcmp thread 0\n'
+        b'Unwinding loop memcmp.0 iteration 8 file <builtin-library-memcmp> line 25 function memcmp thread 0\n'
+        b'Unwinding loop memcmp.0 iteration 9 file <builtin-library-memcmp> line 25 function memcmp thread 0\n'
+        b'Unwinding loop memcmp.0 iteration 10 file <builtin-library-memcmp> line 25 function memcmp thread 0\n'
+        b'Unwinding loop memcmp.0 iteration 11 file <builtin-library-memcmp> line 25 function memcmp thread 0\n'
+        b'Unwinding loop memcmp.0 iteration 12 file <builtin-library-memcmp> line 25 function memcmp thread 0\n'
+        b'Unwinding loop memcmp.0 iteration 13 file <builtin-library-memcmp> line 25 function memcmp thread 0\n'
+        b'Unwinding loop memcmp.0 iteration 14 file <builtin-library-memcmp> line 25 function memcmp thread 0\n'
+        b'Unwinding loop memcmp.0 iteration 15 file <builtin-library-memcmp> line 25 function memcmp thread 0\n'
+        b'Not unwinding loop memcmp.0 iteration 16 file <builtin-library-memcmp> line 25 function memcmp thread 0\n'
+    )
+    with pytest.raises(checkJournalTransitionProof.JournalProofError, match="configured override"):
+        checkJournalTransitionProof.fdictReadLoopBoundEvidence(baObserved, b"")
+
+
+@pytest.mark.parametrize("sPoison", ["malformed-json", "wrong-schema", "symlink", "hardlink", "oversize"])
+def test_unresolved_metadata_keeps_only_the_actual_model_and_never_claims_core(tmp_path, monkeypatch, sPoison):
+    pathTarget, pathCopy, pathEvidence, dictCapture, pathModel, _, pathMetadata = _ftBuildRealModelRetentionFiles(tmp_path)
+    if sPoison == "malformed-json":
+        pathMetadata.write_bytes(b'{"incomplete":')
+    elif sPoison == "wrong-schema":
+        pathMetadata.write_bytes(b'{"crate_name":"vaibify_domain","proof_harnesses":{}}')
+    elif sPoison == "symlink":
+        pathOutside = tmp_path.resolve() / "outside-metadata.json"
+        pathOutside.write_bytes(pathMetadata.read_bytes())
+        pathMetadata.unlink()
+        pathMetadata.symlink_to(pathOutside)
+    elif sPoison == "hardlink":
+        os.link(pathMetadata, tmp_path.resolve() / "second-metadata-link")
+    else:
+        monkeypatch.setattr(checkJournalTransitionProof, "I_MAXIMUM_MODEL_FILE_BYTES", 8192)
+        pathMetadata.write_bytes(b"x" * 8193)
+    dictActual = checkJournalTransitionProof.fdictRetainBaselineModel(pathTarget, pathCopy, pathEvidence, dictCapture, "INCONCLUSIVE")
+    assert dictActual["sState"] == "PARTIAL_MODEL_DATA" and dictActual["bManifestWritten"] is True
+    assert dictActual["bMetadataIdentityVerified"] is False and dictActual["bProofCredit"] is False
+    assert dictActual["sMetadataState"] == "UNRESOLVED" and dictActual["sMetadataFailureReason"]
+    assert [dictFile["sRole"] for dictFile in dictActual["listFiles"]] == ["instrumented-cbmc-input"]
+    assert dictActual["listFiles"][0]["sState"] == "RETAINED"
+    pathData = pathEvidence / "baseline.model-data"
+    assert (pathData / "000.bin").read_bytes() == pathModel.read_bytes()
+    assert {pathEntry.name for pathEntry in pathData.iterdir()} == {"000.bin", "manifest.json"}
+    assert "sPrelinkPath" not in dictActual["dictSelection"]
+
+
+@pytest.mark.parametrize("sPoison", ["cwd", "first-harness", "no-read-path", "two-read-paths", "outside", "relative", "traversal", "parent-symlink", "model-symlink", "model-hardlink", "model-directory", "model-fifo"])
+def test_invalid_trusted_model_selection_never_falls_back_to_any_model_bytes(tmp_path, sPoison):
+    pathTarget, pathCopy, pathEvidence, dictCapture, pathModel, _, _ = _ftBuildRealModelRetentionFiles(tmp_path)
+    pathStdout = pathEvidence / "baseline.stdout.bin"
+    sStdout = pathStdout.read_text(encoding="utf-8")
+    if sPoison == "cwd":
+        dictCapture["sCwd"] = str(tmp_path.resolve())
+    elif sPoison == "first-harness":
+        sStdout = sStdout.replace(SA_HARNESSES[17], "unattributed::harness", 1)
+    elif sPoison == "no-read-path":
+        sStdout = sStdout.replace("Reading GOTO program from file " + str(pathModel) + "\n", "", 1)
+    elif sPoison == "two-read-paths":
+        sStdout = sStdout.replace(str(pathModel) + "\n", str(pathModel) + "\nReading GOTO program from file " + str(pathModel) + "\n", 1)
+    elif sPoison in ("outside", "relative", "traversal", "parent-symlink"):
+        if sPoison == "outside":
+            pathOutside = tmp_path.resolve() / "outside-model.out"
+            pathOutside.write_bytes(b"outside model must not be retained")
+            sPath = str(pathOutside)
+        elif sPoison == "relative":
+            sPath = str(pathModel.relative_to(tmp_path.resolve()))
+        elif sPoison == "traversal":
+            sPath = str(pathModel.parent / ".." / pathModel.parent.name / pathModel.name)
+        else:
+            (pathTarget / "redirect").symlink_to(pathModel.parent, target_is_directory=True)
+            sPath = str(pathTarget / "redirect" / pathModel.name)
+        sStdout = sStdout.replace(str(pathModel), sPath, 1)
+    elif sPoison == "model-hardlink":
+        os.link(pathModel, tmp_path.resolve() / "second-model-link")
+    else:
+        pathModel.unlink()
+        if sPoison == "model-symlink":
+            pathOutside = tmp_path.resolve() / "outside-model.out"
+            pathOutside.write_bytes(b"outside model must not be retained")
+            pathModel.symlink_to(pathOutside)
+        elif sPoison == "model-directory":
+            pathModel.mkdir()
+        else:
+            os.mkfifo(pathModel)
+    pathStdout.write_text(sStdout, encoding="utf-8")
+    dictCapture["dictStdoutPin"] = checkJournalTransitionProof.fdictPin(pathStdout)
+    (pathEvidence / "baseline.capture.json").write_text(json.dumps(dictCapture), encoding="utf-8")
+    dictActual = checkJournalTransitionProof.fdictRetainBaselineModel(pathTarget, pathCopy, pathEvidence, dictCapture, "INCONCLUSIVE")
+    assert dictActual["sState"] == "MODEL_DATA_NOT_RETAINED" and dictActual["bManifestWritten"] is True
+    assert dictActual["listFiles"] == [] and dictActual["bProofCredit"] is False
+    assert dictActual["sMetadataState"] == "NOT_ATTEMPTED" and dictActual["bMetadataIdentityVerified"] is False
+    assert {pathEntry.name for pathEntry in (pathEvidence / "baseline.model-data").iterdir()} == {"manifest.json"}
+
+
+def test_unresolved_metadata_does_not_bypass_the_real_model_size_limit(tmp_path, monkeypatch):
+    pathTarget, pathCopy, pathEvidence, dictCapture, pathModel, _, pathMetadata = _ftBuildRealModelRetentionFiles(tmp_path)
+    monkeypatch.setattr(checkJournalTransitionProof, "I_MAXIMUM_MODEL_FILE_BYTES", 32768)
+    pathMetadata.unlink()
+    pathModel.write_bytes(b"x" * 32769)
+    dictActual = checkJournalTransitionProof.fdictRetainBaselineModel(pathTarget, pathCopy, pathEvidence, dictCapture, "INCONCLUSIVE")
+    assert dictActual["sState"] == "MODEL_DATA_NOT_RETAINED" and dictActual["bManifestWritten"] is True
+    assert dictActual["bMetadataIdentityVerified"] is False and dictActual["sMetadataState"] == "UNRESOLVED"
+    assert [dictFile["sState"] for dictFile in dictActual["listFiles"]] == ["OVERSIZE"]
+    assert {pathEntry.name for pathEntry in (pathEvidence / "baseline.model-data").iterdir()} == {"manifest.json"}

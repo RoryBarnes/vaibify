@@ -16,17 +16,21 @@ BA_INDEX = gzip.compress(b"Package: libc6\nVersion: 2.39-0ubuntu8.8\n")
 
 
 @pytest.mark.parametrize("iStatus", [500, 502, 503, 504])
+@pytest.mark.parametrize("bErrorBody", [False, True])
 def testTransientServerErrorsRetryTheSamePinnedIndexAndRecover(
-    monkeypatch, iStatus,
+    monkeypatch, iStatus, bErrorBody,
 ):
     listAttempts = []
     listDelays = []
+    listErrorBodies = []
     dictClock = {"fNow": 0.0}
 
     def ffileOpenSnapshotResponse(sUrl, timeout):
         listAttempts.append((sUrl, timeout))
         if len(listAttempts) < 3:
-            raise urllib.error.HTTPError(sUrl, iStatus, "server unavailable", {}, None)
+            fileBody = io.BytesIO(b"temporary server failure") if bErrorBody else None
+            listErrorBodies.append(fileBody)
+            raise urllib.error.HTTPError(sUrl, iStatus, "server unavailable", {}, fileBody)
         return io.BytesIO(BA_INDEX)
 
     def fnWait(fDelay):
@@ -40,6 +44,8 @@ def testTransientServerErrorsRetryTheSamePinnedIndexAndRecover(
     assert listAttempts == [(S_FIXED_URL, 120.0), (S_FIXED_URL, 119.0),
                             (S_FIXED_URL, 117.0)]
     assert listDelays == [1.0, 2.0]
+    assert len(listErrorBodies) == 2
+    assert all(fileBody.closed for fileBody in listErrorBodies if fileBody is not None)
 
 
 def testPersistentServerErrorsLeaveTheWholeArchitectureUnchecked(monkeypatch):

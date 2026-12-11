@@ -149,7 +149,8 @@ def _fbaReadSnapshotIndex(sUrl):
             with urllib.request.urlopen(sUrl, timeout=fRemaining) as fileResponse:
                 return fileResponse.read()
         except urllib.error.HTTPError as errorFetch:
-            errorFetch.close()
+            if errorFetch.fp is not None:
+                errorFetch.close()
             if (errorFetch.code not in T_RETRYABLE_INDEX_HTTP_CODES
                     or iAttempt + 1 == I_INDEX_FETCH_ATTEMPTS):
                 raise

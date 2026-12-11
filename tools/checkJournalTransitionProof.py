@@ -60,12 +60,17 @@ DICT_STATUS_COUNTS = {
 I_MAXIMUM_FILE_BYTES = 67108864
 I_MAXIMUM_SOURCE_BYTES = 134217728
 I_MAXIMUM_FILES = 10000
+I_MAXIMUM_MODEL_FILE_BYTES = 67108864
+I_MAXIMUM_MODEL_BUNDLE_BYTES = 67108864
+I_MAXIMUM_MODEL_MANIFEST_BYTES = 262144
+I_MAXIMUM_MODEL_DIRECTORY_ENTRIES = 4096
 TA_BASELINE_LOOP_BOUNDS = (
     ("_RINvXs2J_NtNtCs8xvirJzNMvV_4core5slice4iterINtB7_4IterNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal13JournalRecordENtNtNtNtBb_4iter6traits8iterator8Iterator4findNCNvMs5_NtBS_18journalTransitionsNtBS_9JournalV126frecordApplyPureTransition0EBU_.0", 3, "<core::slice::Iter<'_, operationJournal::JournalRecord> as core::iter::Iterator>::find::<{closure@rust/vaibify-domain/src/operationJournal/journalTransitions.rs:253:67: 253:84}>", "/core/src/slice/iter/macros.rs", 343, "OBSERVED_REFERENCE_LOOP"),
     ("_RINvXNvMNtCs6xMQmN1AWUs_5alloc5sliceSp9to_vec_inNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal13JournalRecordNtB3_10ConvertVec6to_vecNtNtB8_5alloc6GlobalEBO_.0", 3, "<operationJournal::JournalRecord as alloc::slice::<impl [T]>::to_vec_in::ConvertVec>::to_vec::<alloc::alloc::Global>", "/alloc/src/slice.rs", 430, "OBSERVED_REFERENCE_LOOP"),
     ("_RINvXNvMNtCs6xMQmN1AWUs_5alloc5sliceSp9to_vec_inNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal12PythonStringNtB3_10ConvertVec6to_vecNtNtB8_5alloc6GlobalEBO_.0", 8, "<operationJournal::PythonString as alloc::slice::<impl [T]>::to_vec_in::ConvertVec>::to_vec::<alloc::alloc::Global>", "/alloc/src/slice.rs", 430, "OBSERVED_REFERENCE_LOOP"),
     ("_RINvNtCs8xvirJzNMvV_4core3ptr9drop_glueSNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal13JournalRecordEBG_.0", 3, "core::ptr::drop_glue::<[operationJournal::JournalRecord]>", "/core/src/ptr/mod.rs", 848, "CANDIDATE_REFERENCE_LOOP"),
     ("_RINvNtCs8xvirJzNMvV_4core3ptr9drop_glueSNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal12PythonStringEBG_.0", 8, "core::ptr::drop_glue::<[operationJournal::PythonString]>", "/core/src/ptr/mod.rs", 848, "CANDIDATE_REFERENCE_LOOP"),
+    ("memcmp.0", 5, "memcmp", "<builtin-library-memcmp>", 25, "OBSERVED_BUILTIN_COLUMN_ABSENT"),
 )
 I_TIMEOUT_SECONDS = 300
 I_CBMC_OBJECT_BITS = 12
@@ -314,9 +319,13 @@ def fdictCheckTools(pathTool, pathEvidence):
 
 
 def fdictReadLoopBoundEvidence(baStdout, baStderr, bBaseline=True):
+    fnRequire(not bBaseline or (len({tLoop[0] for tLoop in TA_BASELINE_LOOP_BOUNDS}) == len(TA_BASELINE_LOOP_BOUNDS)
+              and len({tLoop[2] for tLoop in TA_BASELINE_LOOP_BOUNDS}) == len(TA_BASELINE_LOOP_BOUNDS)),
+              "Fixed targeted loop IDs and functions must be unique")
     dictObserved = {sIdentifier: {"sLoopId": sIdentifier, "iConfiguredBound": iBound,
         "sExpectedFunction": sFunction, "sSourceSuffix": sSuffix, "iSourceLine": iLine,
-        "sPreparationProvenance": sOrigin, "iObservedStatusRows": 0,
+        "sPreparationProvenance": sOrigin, "sColumnPolicy": "ABSENT" if sIdentifier == "memcmp.0" else "REQUIRED",
+        "iObservedStatusRows": 0,
         "iMaximumObservedIteration": None, "optionaliReportedMaximum": None, "bEffectiveCutObserved": False}
         for sIdentifier, iBound, sFunction, sSuffix, iLine, sOrigin in TA_BASELINE_LOOP_BOUNDS}
     dictFunctions = {sFunction: sIdentifier for sIdentifier, _, sFunction, _, _, _ in TA_BASELINE_LOOP_BOUNDS}
@@ -326,20 +335,25 @@ def fdictReadLoopBoundEvidence(baStdout, baStderr, bBaseline=True):
             "provided with unwindset is ambiguous"))), "Unknown or ambiguous per-loop unwind selector is inconclusive")
         if not bBaseline:
             continue
-        matchStatus = re.fullmatch(r"(Unwinding|Not unwinding) loop (\S+) iteration (\d+)(?: \((\d+) max\))? file (.+) line (\d+) column \d+ function (.+) thread \d+", sLine)
+        matchStatus = re.fullmatch(r"(Unwinding|Not unwinding) loop (\S+) iteration (\d+)(?: \((\d+) max\))? file (.+) line (\d+)(?: column (\d+))? function (.+) thread \d+", sLine)
         if matchStatus is None:
             fnRequire(not (sLine.startswith(("Unwinding loop ", "Not unwinding loop "))
                 and any(sIdentifier in sLine or sFunction in sLine for sIdentifier, _, sFunction, _, _, _ in TA_BASELINE_LOOP_BOUNDS)),
                 "Unrecognized targeted loop status format")
             continue
         sIdentifier = matchStatus[2]
-        sFunction = matchStatus[7]
+        sFunction = matchStatus[8]
         if sIdentifier not in dictObserved and sFunction not in dictFunctions:
             continue
         fnRequire(sIdentifier in dictObserved and dictFunctions.get(sFunction) == sIdentifier,
                   "Targeted loop ID/type differs from the reviewed fixed profile")
         dictLoop = dictObserved[sIdentifier]
-        fnRequire(matchStatus[5].endswith(dictLoop["sSourceSuffix"]) and int(matchStatus[6]) == dictLoop["iSourceLine"],
+        bBuiltin = sIdentifier == "memcmp.0"
+        fnRequire((matchStatus[7] is None if bBuiltin else matchStatus[7] is not None),
+                  "Only the fixed builtin loop must omit its source column")
+        fnRequire((matchStatus[5] == dictLoop["sSourceSuffix"] if bBuiltin
+                   else matchStatus[5].endswith(dictLoop["sSourceSuffix"]))
+                  and int(matchStatus[6]) == dictLoop["iSourceLine"],
                   "Targeted loop source differs from the reviewed fixed profile")
         if matchStatus[4] is not None:
             iReportedMaximum = int(matchStatus[4])
@@ -356,7 +370,7 @@ def fdictReadLoopBoundEvidence(baStdout, baStderr, bBaseline=True):
         return {"iConfiguredDefaultUnwind": 16, "listLoops": [],
             "sLimit": "Case00 mutant has no per-loop overrides or target-cut observation claim; unknown-selector warnings still refuse."}
     fnRequire(all(dictLoop["iObservedStatusRows"] > 0 for dictLoop in dictObserved.values()),
-              "All five targeted loops require actual same-run ID/type/status observations")
+              "All six targeted loops require actual same-run ID/type/status observations")
     for dictLoop in dictObserved.values():
         dictLoop["sObservation"] = "EFFECTIVE_CUT_AT_CONFIGURED_BOUND" if dictLoop["bEffectiveCutObserved"] else "TARGET_OBSERVED_NO_CUT"
     return {"iConfiguredDefaultUnwind": 16, "listLoops": list(dictObserved.values()),
@@ -600,6 +614,211 @@ def fdictRequireUniqueJsonKeys(listPairs):
     return dictValues
 
 
+def ftReadModelData(pathFile, pathRoot, iMaximum):
+    fnRequire(pathFile.is_absolute() and pathRoot.is_absolute() and pathFile.is_relative_to(pathRoot)
+              and ".." not in pathFile.parts and type(iMaximum) is int and 0 <= iMaximum <= I_MAXIMUM_MODEL_FILE_BYTES,
+              "Model DATA must remain inside its fixed absolute root")
+    tFields = ("st_dev", "st_ino", "st_mode", "st_uid", "st_gid", "st_nlink", "st_size", "st_mtime_ns", "st_ctime_ns")
+    iDirectory = os.open(pathFile.anchor, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+    try:
+        for sPart in pathFile.parts[1:-1]:
+            iNext = os.open(sPart, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=iDirectory)
+            os.close(iDirectory)
+            iDirectory = iNext
+        iInput = os.open(pathFile.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=iDirectory)
+        with os.fdopen(iInput, "rb") as fileInput:
+            tBefore = os.fstat(fileInput.fileno())
+            fnRequire(stat.S_ISREG(tBefore.st_mode) and tBefore.st_nlink == 1, "Model DATA must be regular and have one link")
+            if tBefore.st_size > iMaximum:
+                raise OverflowError("Model DATA size " + str(tBefore.st_size) + " exceeds read allowance " + str(iMaximum))
+            baContent = fileInput.read(iMaximum + 1)
+            tAfter = os.fstat(fileInput.fileno())
+            tNamed = os.stat(pathFile.name, dir_fd=iDirectory, follow_symlinks=False)
+        fnRequire(len(baContent) == tBefore.st_size and len(baContent) <= iMaximum
+                  and all(getattr(tBefore, sField) == getattr(tAfter, sField) == getattr(tNamed, sField)
+                          for sField in tFields), "Model DATA changed during the read")
+        return baContent, {"sPath": str(pathFile), "iBytes": len(baContent),
+            "sSha256": hashlib.sha256(baContent).hexdigest(), "dictMetadata": {sField: getattr(tBefore, sField) for sField in tFields}}
+    finally:
+        os.close(iDirectory)
+
+
+def fdictWriteModelData(pathDirectory, iDirectory, sName, baContent):
+    fnRequire(re.fullmatch(r"(?:[0-9]{3}\.bin|manifest\.json)", sName) is not None,
+              "Only fixed flat model DATA names")
+    tOpened = os.fstat(iDirectory)
+    tNamed = pathDirectory.lstat()
+    fnRequire(stat.S_ISDIR(tOpened.st_mode) and stat.S_IMODE(tOpened.st_mode) == 0o700
+              and all(getattr(tOpened, sField) == getattr(tNamed, sField)
+                      for sField in ("st_dev", "st_ino", "st_mode", "st_uid", "st_gid")), "Model destination identity changed")
+    iOutput = os.open(sName, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=iDirectory)
+    with os.fdopen(iOutput, "wb") as fileOutput:
+        fileOutput.write(baContent)
+        fileOutput.flush()
+        os.fsync(fileOutput.fileno())
+        tWritten = os.fstat(fileOutput.fileno())
+        fnRequire(stat.S_ISREG(tWritten.st_mode) and tWritten.st_nlink == 1
+                  and stat.S_IMODE(tWritten.st_mode) == 0o600 and tWritten.st_size == len(baContent), "Exact private model DATA output")
+    baSaved, dictSaved = ftReadModelData(pathDirectory / sName, pathDirectory, len(baContent))
+    fnRequire(baSaved == baContent and dictSaved["dictMetadata"]["st_dev"] == tWritten.st_dev
+              and dictSaved["dictMetadata"]["st_ino"] == tWritten.st_ino, "Model DATA saved readback differs")
+    return dictSaved
+
+
+def fdictSelectStartedBaselineModel(pathTarget, pathCopy, pathEvidence, dictCapture):
+    fnRequire(dictCapture.get("sCwd") == str(pathCopy), "Model metadata resolves against the actual capture working directory")
+    pathStdout = pathEvidence / "baseline.stdout.bin"
+    baStdout, dictStdout = ftReadModelData(pathStdout, pathEvidence, min(16777216, I_MAXIMUM_MODEL_FILE_BYTES))
+    fnRequire(dictCapture.get("dictStdoutPin") == {sKey: dictStdout[sKey] for sKey in ("sPath", "iBytes", "sSha256")},
+              "Model selection requires the exact captured stdout bytes")
+    sStdout = baStdout.decode("utf-8", "strict")
+    listHeaders = list(re.finditer(r"^Checking harness (\S+)\.\.\.$", sStdout, re.MULTILINE))
+    fnRequire(bool(listHeaders) and listHeaders[0][1] in SA_HARNESSES, "First actual started harness must be a baseline identity")
+    sHarness = listHeaders[0][1]
+    sSection = sStdout[listHeaders[0].end():listHeaders[1].start() if len(listHeaders) > 1 else len(sStdout)]
+    listModels = re.findall(r"^Reading GOTO program from file ([^\r\n]+)$", sSection, re.MULTILINE)
+    fnRequire(len(listModels) == 1, "First started baseline must name exactly one actual CBMC input")
+    pathModel = Path(listModels[0])
+    fnRequire(pathModel.is_absolute() and pathModel.is_relative_to(pathTarget) and ".." not in pathModel.parts
+              and pathTarget.resolve(strict=True) == pathTarget, "Actual model path must remain in the fixed real target")
+    fnRequire(pathModel.parent.resolve(strict=True) == pathModel.parent, "No actual model directory symlinks")
+    tModel = pathModel.lstat()
+    fnRequire(stat.S_ISREG(tModel.st_mode) and tModel.st_nlink == 1, "Actual model must be a regular single-link file")
+    return {"sHarness": sHarness, "sModelPath": str(pathModel)}
+
+
+def fdictJoinBaselineModelMetadata(pathTarget, pathCopy, dictSelection):
+    sHarness = dictSelection["sHarness"]
+    pathModel = Path(dictSelection["sModelPath"])
+    listMatches = []
+    iEntries = 0
+    iMetadataBytes = 0
+    pathDirectory = pathModel.parent
+    while pathDirectory.is_relative_to(pathTarget):
+        fnRequire(pathDirectory.resolve(strict=True) == pathDirectory, "No model metadata directory symlinks")
+        listMetadata = []
+        for pathEntry in pathDirectory.iterdir():
+            iEntries += 1
+            fnRequire(iEntries <= I_MAXIMUM_MODEL_DIRECTORY_ENTRIES, "Model metadata discovery exceeds its finite entry bound")
+            if pathEntry.name.endswith(".kani-metadata.json"):
+                listMetadata.append(pathEntry)
+        for pathMetadata in sorted(listMetadata):
+            baMetadata, dictMetadataPin = ftReadModelData(pathMetadata, pathTarget,
+                min(8388608, I_MAXIMUM_MODEL_FILE_BYTES, I_MAXIMUM_MODEL_BUNDLE_BYTES - iMetadataBytes))
+            iMetadataBytes += len(baMetadata)
+            dictMetadata = json.loads(baMetadata, object_pairs_hook=fdictRequireUniqueJsonKeys)
+            fnRequire(type(dictMetadata) is dict, "Kani model metadata must be an object")
+            if dictMetadata.get("crate_name") != "vaibify_domain":
+                continue
+            listHarnesses = dictMetadata.get("proof_harnesses")
+            fnRequire(type(listHarnesses) is list and len(listHarnesses) <= 64, "Finite domain proof metadata required")
+            for dictHarness in listHarnesses:
+                fnRequire(type(dictHarness) is dict, "Typed model harness metadata required")
+                if dictHarness.get("pretty_name") != sHarness:
+                    continue
+                fnRequire(type(dictHarness.get("goto_file")) is str and type(dictHarness.get("mangled_name")) is str
+                          and 0 < len(dictHarness["mangled_name"]) <= 4096 and 0 < len(dictHarness["goto_file"]) <= 4096,
+                          "Actual bounded metadata model path and mangled identity required")
+                pathPrelink = Path(dictHarness["goto_file"])
+                if not pathPrelink.is_absolute():
+                    pathPrelink = pathCopy / pathPrelink
+                fnRequire(pathPrelink.is_relative_to(pathTarget) and ".." not in pathPrelink.parts
+                          and pathPrelink.name.endswith(".symtab.out")
+                          and pathPrelink.with_suffix("").with_suffix(".out") == pathModel,
+                          "Tagged SymTabGoto-to-Goto relationship must match the actual CBMC input")
+                listMatches.append({"sHarness": sHarness, "dictHarnessMetadata": {sKey: dictHarness[sKey]
+                    for sKey in ("pretty_name", "mangled_name", "goto_file")},
+                    "sModelPath": str(pathModel), "sPrelinkPath": str(pathPrelink),
+                    "sMetadataPath": str(pathMetadata), "dictMetadataPin": dictMetadataPin})
+        if pathDirectory == pathTarget:
+            break
+        pathDirectory = pathDirectory.parent
+    fnRequire(len(listMatches) == 1, "Exactly one actual metadata mapping must identify the started baseline model")
+    return listMatches[0]
+
+
+def fdictRetainBaselineModel(pathTarget, pathCopy, pathEvidence, dictCapture, sOutcome):
+    dictDiagnostic = {"sState": "MODEL_DATA_NOT_RETAINED", "bProofCredit": False, "bRuntimeSsaCaptured": False,
+        "iMaximumFileBytes": I_MAXIMUM_MODEL_FILE_BYTES, "iMaximumBundleBytes": I_MAXIMUM_MODEL_BUNDLE_BYTES,
+        "listFiles": [], "dictContextPins": {}, "bManifestWritten": False,
+        "bMetadataIdentityVerified": False, "sMetadataState": "NOT_ATTEMPTED",
+        "sScope": "Settled static model/type/allocation-expression DATA; not a historical byte snapshot or runtime SSA/alias evidence"}
+    if sOutcome not in ("FAIL", "INCONCLUSIVE") or not (dictCapture.get("bDirectChildReaped") is True
+            and dictCapture.get("bOwnedProcessGroupAbsent") is True and dictCapture.get("saCleanupErrors") == []):
+        dictDiagnostic["sReason"] = "Only known-settled baseline NONPASS may retain diagnostic DATA"
+        return dictDiagnostic
+    pathData = pathEvidence / "baseline.model-data"
+    iDirectory = None
+    try:
+        fnRequire(pathEvidence.resolve(strict=True) == pathEvidence, "Canonical real evidence destination required")
+        pathData.mkdir(mode=0o700)
+        iDirectory = os.open(pathData, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        for sName in ("baseline.capture.json", "source-before.json", "actual-proof-tools.json", "journalProof.rs"):
+            baContext, dictPin = ftReadModelData(pathEvidence / sName, pathEvidence, I_MAXIMUM_MODEL_FILE_BYTES)
+            if sName == "baseline.capture.json":
+                fnRequire(json.loads(baContext, object_pairs_hook=fdictRequireUniqueJsonKeys) == dictCapture,
+                          "Actual capture receipt and model-retention input differ")
+            dictDiagnostic["dictContextPins"][sName] = dictPin
+        dictSelection = fdictSelectStartedBaselineModel(pathTarget, pathCopy, pathEvidence, dictCapture)
+        dictDiagnostic["dictSelection"] = dictSelection
+        listFiles = [("instrumented-cbmc-input", Path(dictSelection["sModelPath"]), True)]
+        try:
+            dictSelection = fdictJoinBaselineModelMetadata(pathTarget, pathCopy, dictSelection)
+            dictDiagnostic.update(dictSelection=dictSelection, bMetadataIdentityVerified=True, sMetadataState="VERIFIED_UNIQUE_JOIN")
+            pathPrelink = Path(dictSelection["sPrelinkPath"])
+            listFiles += [("prelink-symbol-table", pathPrelink, True),
+                          ("harness-metadata", Path(dictSelection["sMetadataPath"]), True)]
+            listFiles += [("optional-" + sSuffix, pathPrelink.with_suffix("").with_suffix("." + sSuffix), False)
+                          for sSuffix in ("symtab.json", "type_map.json", "pretty_name_map.json", "restrictions.json")]
+        except (JournalProofError, OSError, ValueError, TypeError, KeyError, OverflowError, RecursionError) as errorMetadata:
+            dictDiagnostic.update(sMetadataState="UNRESOLVED", sMetadataFailureReason=type(errorMetadata).__name__ + ": " + str(errorMetadata))
+        iRetainedBytes = 0
+        iReservedBytes = min(I_MAXIMUM_MODEL_MANIFEST_BYTES, I_MAXIMUM_MODEL_BUNDLE_BYTES)
+        for iIndex, (sRole, pathInput, bRequired) in enumerate(listFiles):
+            dictFile = {"sRole": sRole, "sSourcePath": str(pathInput), "bRequired": bRequired, "sState": "NOT_RETAINED",
+                        "sSavedName": str(iIndex).zfill(3) + ".bin", "bWriteAttempted": False}
+            dictDiagnostic["listFiles"].append(dictFile)
+            try:
+                baContent, dictOrigin = ftReadModelData(pathInput, pathTarget,
+                    min(I_MAXIMUM_MODEL_FILE_BYTES, I_MAXIMUM_MODEL_BUNDLE_BYTES - iReservedBytes))
+                if sRole == "harness-metadata":
+                    fnRequire(dictOrigin == dictSelection["dictMetadataPin"], "Model metadata changed after its identity join")
+                dictFile["dictSourcePin"] = dictOrigin
+                iReservedBytes += len(baContent)
+                dictFile["bWriteAttempted"] = True
+                dictFile["dictSavedPin"] = fdictWriteModelData(pathData, iDirectory, dictFile["sSavedName"], baContent)
+                dictFile["sState"] = "RETAINED"
+                iRetainedBytes += len(baContent)
+            except FileNotFoundError as errorMissing:
+                dictFile.update(sState="MISSING", sReason=str(errorMissing))
+            except OverflowError as errorLimit:
+                dictFile.update(sState="OVERSIZE", sReason=str(errorLimit))
+            except (JournalProofError, OSError, ValueError, TypeError) as errorCopy:
+                dictFile.update(sState="REFUSED_OR_COPY_ERROR", sReason=type(errorCopy).__name__ + ": " + str(errorCopy))
+        dictDiagnostic["iRetainedBytes"] = iRetainedBytes
+        dictDiagnostic["iReservedBytesIncludingManifest"] = iReservedBytes
+        bCoreRetained = dictDiagnostic["bMetadataIdentityVerified"] and all(
+            dictFile["sState"] == "RETAINED" for dictFile in dictDiagnostic["listFiles"] if dictFile["bRequired"])
+        bOptionalClean = all(dictFile["sState"] in ("RETAINED", "MISSING") for dictFile in dictDiagnostic["listFiles"] if not dictFile["bRequired"])
+        dictDiagnostic["sState"] = "CORE_MODEL_DATA_RETAINED" if bCoreRetained and bOptionalClean else (
+            "PARTIAL_MODEL_DATA" if any(dictFile["bWriteAttempted"] for dictFile in dictDiagnostic["listFiles"]) else "MODEL_DATA_NOT_RETAINED")
+    except (JournalProofError, OSError, ValueError, TypeError, KeyError, OverflowError, RecursionError) as errorRetention:
+        dictDiagnostic["sReason"] = type(errorRetention).__name__ + ": " + str(errorRetention)
+    finally:
+        if iDirectory is not None:
+            try:
+                baManifest = (json.dumps({**dictDiagnostic, "bManifestWritten": True}, indent=2, sort_keys=True) + "\n").encode("utf-8")
+                fnRequire(len(baManifest) <= min(I_MAXIMUM_MODEL_MANIFEST_BYTES, I_MAXIMUM_MODEL_BUNDLE_BYTES),
+                          "Model manifest exceeds its reserved byte allowance")
+                dictDiagnostic["dictManifestPin"] = fdictWriteModelData(pathData, iDirectory, "manifest.json", baManifest)
+                dictDiagnostic["bManifestWritten"] = True
+            except (JournalProofError, OSError, ValueError, TypeError) as errorManifest:
+                dictDiagnostic["sManifestError"] = type(errorManifest).__name__ + ": " + str(errorManifest)
+            finally:
+                os.close(iDirectory)
+    return dictDiagnostic
+
+
 def fdictRunVariant(pathTool, pathCopy, pathTarget, pathEvidence, sVariant, dictTools):
     pathExport = pathEvidence / (sVariant + ".kani.json")
     fnRequire(not pathExport.exists(), "Stale proof JSON cannot be reused")
@@ -623,6 +842,8 @@ def fdictRunVariant(pathTool, pathCopy, pathTarget, pathEvidence, sVariant, dict
     except (JournalProofError, OSError, ValueError, KeyError, TypeError, AttributeError) as errorEvidence:
         dictAssessment = {"sOutcome": "INCONCLUSIVE", "sReason": type(errorEvidence).__name__ + ": " + str(errorEvidence),
                           "bFiniteBaselineProved": False, "bNamedGuardMutationKilled": False}
+    if sVariant == "baseline" and dictAssessment["sOutcome"] != "PASS":
+        dictAssessment["dictModelData"] = fdictRetainBaselineModel(pathTarget, pathCopy, pathEvidence, dictCapture, dictAssessment["sOutcome"])
     dictAssessment["dictCapture"] = dictCapture
     if pathLimitReceipt.is_file():
         dictAssessment["dictChildAddressSpaceLimitPin"] = fdictPin(pathLimitReceipt)
