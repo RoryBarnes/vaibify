@@ -35,22 +35,22 @@ DICT_GROUP_SOURCE_LINES = {
     'operationJournal::journalProof::fnCancelBaselineGroupZero': {
         'iDomainLine': 1122,
         'iaCoverFirstLines': (1043, 1057, 1071, 1085, 1099),
-        'iaCaseEndLines': (1139, 1140, 1141, 1142, 1143),
+        'iaCaseEndLines': (1145, 1146, 1147, 1148, 1149),
     },
     'operationJournal::journalProof::fnCancelBaselineGroupOne': {
-        'iDomainLine': 1229,
-        'iaCoverFirstLines': (1150, 1164, 1178, 1192, 1206),
-        'iaCaseEndLines': (1246, 1247, 1248, 1249, 1250),
+        'iDomainLine': 1235,
+        'iaCoverFirstLines': (1156, 1170, 1184, 1198, 1212),
+        'iaCaseEndLines': (1258, 1259, 1260, 1261, 1262),
     },
     'operationJournal::journalProof::fnCancelBaselineGroupTwo': {
-        'iDomainLine': 1336,
-        'iaCoverFirstLines': (1257, 1271, 1285, 1299, 1313),
-        'iaCaseEndLines': (1353, 1354, 1355, 1356, 1357),
+        'iDomainLine': 1348,
+        'iaCoverFirstLines': (1269, 1283, 1297, 1311, 1325),
+        'iaCaseEndLines': (1371, 1372, 1373, 1374, 1375),
     },
     'operationJournal::journalProof::fnCancelBaselineGroupThree': {
-        'iDomainLine': 1443,
-        'iaCoverFirstLines': (1364, 1378, 1392, 1406, 1420),
-        'iaCaseEndLines': (1460, 1461, 1462, 1463, 1464),
+        'iDomainLine': 1461,
+        'iaCoverFirstLines': (1382, 1396, 1410, 1424, 1438),
+        'iaCaseEndLines': (1484, 1485, 1486, 1487, 1488),
     },
 }
 DICT_COMMON_ASSERTION_LOCATIONS = {
@@ -80,7 +80,7 @@ S_BUNDLE_SHA256 = "32e2b484d73ede0bbf64a2cf0879c4259422497d8aec4ee67d448de9ae784
 S_GUARD = "        if recordOperation.recordState != RecordState::InFlight { return Err(JournalMutationRefusal::NotInFlight); }"
 S_MUTANT = "        if false { return Err(JournalMutationRefusal::NotInFlight); }"
 DICT_FIXED_SOURCE = {
-    S_PROOF: "21868a8df7004f44bacaf8ef73f2e366130171ca4b6d783aa32646e52e3696dd",
+    S_PROOF: "831737ccdbb833f2ce08778a4df98785cd87d2c0bb7da8e3703f05594a4fe92b",
     S_TRANSITIONS: "4e2dcdc36686caeaaa4d46fbb904ebfe4b2d9f08142c6de7b88bab753c7eb2b0",
     "rust/vaibify-domain/src/operationJournal/journalDecisions.rs": "74d0d61b67dd97106c9b833de2f79465ae75f50f7a7f8d8601f4b31fa16d92d8",
 }

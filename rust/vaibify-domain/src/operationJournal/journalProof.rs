@@ -1127,15 +1127,21 @@ fn fnCancelBaselineGroupZero() {
         3 => RecordState::CancelRequested,
         _ => RecordState::NeedsReconciliation,
     };
-    let recordSiblingState = RecordState::Prepared;
-    let bIncludeSibling = iLocalContext != 0;
     let iCodepointIndex: u8 = kani::any();
     let iFieldIndex: u8 = kani::any();
-    let iObservedRecords = fiProveObservedCancelContext::<true, true>(
-        recordState, recordSiblingState, bIncludeSibling,
-        usize::from(iCodepointIndex), usize::from(iFieldIndex),
-        fnRequireGroupZeroContextCovers,
-    );
+    let iObservedRecords = if iLocalContext == 0 {
+        fiProveObservedCancelContext::<true, true>(
+            RecordState::Prepared, RecordState::Prepared, false,
+            usize::from(iCodepointIndex), usize::from(iFieldIndex),
+            fnRequireGroupZeroContextCovers,
+        )
+    } else {
+        fiProveObservedCancelContext::<true, true>(
+            recordState, RecordState::Prepared, true,
+            usize::from(iCodepointIndex), usize::from(iFieldIndex),
+            fnRequireGroupZeroContextCovers,
+        )
+    };
     kani::assert(iContext != 0 || iObservedRecords == 1, "cancel-case-00-preserved");
     kani::assert(iContext != 4 || iObservedRecords == 2, "cancel-case-04-preserved");
     kani::assert(iContext != 8 || iObservedRecords == 2, "cancel-case-08-preserved");
@@ -1234,15 +1240,21 @@ fn fnCancelBaselineGroupOne() {
         3 => RecordState::CancelRequested,
         _ => RecordState::NeedsReconciliation,
     };
-    let recordSiblingState = if iLocalContext == 0 { RecordState::Prepared } else { RecordState::InFlight };
-    let bIncludeSibling = iLocalContext != 0;
     let iCodepointIndex: u8 = kani::any();
     let iFieldIndex: u8 = kani::any();
-    let iObservedRecords = fiProveObservedCancelContext::<true, true>(
-        recordState, recordSiblingState, bIncludeSibling,
-        usize::from(iCodepointIndex), usize::from(iFieldIndex),
-        fnRequireGroupOneContextCovers,
-    );
+    let iObservedRecords = if iLocalContext == 0 {
+        fiProveObservedCancelContext::<true, true>(
+            RecordState::InFlight, RecordState::Prepared, false,
+            usize::from(iCodepointIndex), usize::from(iFieldIndex),
+            fnRequireGroupOneContextCovers,
+        )
+    } else {
+        fiProveObservedCancelContext::<true, true>(
+            recordState, RecordState::InFlight, true,
+            usize::from(iCodepointIndex), usize::from(iFieldIndex),
+            fnRequireGroupOneContextCovers,
+        )
+    };
     kani::assert(iContext != 1 || iObservedRecords == 1, "cancel-case-01-preserved");
     kani::assert(iContext != 5 || iObservedRecords == 2, "cancel-case-05-preserved");
     kani::assert(iContext != 9 || iObservedRecords == 2, "cancel-case-09-preserved");
@@ -1341,15 +1353,21 @@ fn fnCancelBaselineGroupTwo() {
         3 => RecordState::CancelRequested,
         _ => RecordState::NeedsReconciliation,
     };
-    let recordSiblingState = if iLocalContext == 0 { RecordState::Prepared } else { RecordState::CancelRequested };
-    let bIncludeSibling = iLocalContext != 0;
     let iCodepointIndex: u8 = kani::any();
     let iFieldIndex: u8 = kani::any();
-    let iObservedRecords = fiProveObservedCancelContext::<true, true>(
-        recordState, recordSiblingState, bIncludeSibling,
-        usize::from(iCodepointIndex), usize::from(iFieldIndex),
-        fnRequireGroupTwoContextCovers,
-    );
+    let iObservedRecords = if iLocalContext == 0 {
+        fiProveObservedCancelContext::<true, true>(
+            RecordState::CancelRequested, RecordState::Prepared, false,
+            usize::from(iCodepointIndex), usize::from(iFieldIndex),
+            fnRequireGroupTwoContextCovers,
+        )
+    } else {
+        fiProveObservedCancelContext::<true, true>(
+            recordState, RecordState::CancelRequested, true,
+            usize::from(iCodepointIndex), usize::from(iFieldIndex),
+            fnRequireGroupTwoContextCovers,
+        )
+    };
     kani::assert(iContext != 2 || iObservedRecords == 1, "cancel-case-02-preserved");
     kani::assert(iContext != 6 || iObservedRecords == 2, "cancel-case-06-preserved");
     kani::assert(iContext != 10 || iObservedRecords == 2, "cancel-case-10-preserved");
@@ -1448,15 +1466,21 @@ fn fnCancelBaselineGroupThree() {
         3 => RecordState::CancelRequested,
         _ => RecordState::NeedsReconciliation,
     };
-    let recordSiblingState = if iLocalContext == 0 { RecordState::Prepared } else { RecordState::NeedsReconciliation };
-    let bIncludeSibling = iLocalContext != 0;
     let iCodepointIndex: u8 = kani::any();
     let iFieldIndex: u8 = kani::any();
-    let iObservedRecords = fiProveObservedCancelContext::<true, true>(
-        recordState, recordSiblingState, bIncludeSibling,
-        usize::from(iCodepointIndex), usize::from(iFieldIndex),
-        fnRequireGroupThreeContextCovers,
-    );
+    let iObservedRecords = if iLocalContext == 0 {
+        fiProveObservedCancelContext::<true, true>(
+            RecordState::NeedsReconciliation, RecordState::Prepared, false,
+            usize::from(iCodepointIndex), usize::from(iFieldIndex),
+            fnRequireGroupThreeContextCovers,
+        )
+    } else {
+        fiProveObservedCancelContext::<true, true>(
+            recordState, RecordState::NeedsReconciliation, true,
+            usize::from(iCodepointIndex), usize::from(iFieldIndex),
+            fnRequireGroupThreeContextCovers,
+        )
+    };
     kani::assert(iContext != 3 || iObservedRecords == 1, "cancel-case-03-preserved");
     kani::assert(iContext != 7 || iObservedRecords == 2, "cancel-case-07-preserved");
     kani::assert(iContext != 11 || iObservedRecords == 2, "cancel-case-11-preserved");
