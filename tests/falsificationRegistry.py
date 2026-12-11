@@ -42870,4 +42870,13 @@ LIST_FALSIFICATIONS = [
             'USER ${CONTAINER_USER}\n'
         ),
     ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testALostClaimRecoversWhereverItIsMet.py::'
+            'test_an_ordinary_socket_close_reaches_the_real_hub'
+        ),
+        source='tests/browser/testALostClaimRecoversWhereverItIsMet.py',
+        old='        if bHoldClose:\n',
+        new='        if True:\n',
+    ),
 ]

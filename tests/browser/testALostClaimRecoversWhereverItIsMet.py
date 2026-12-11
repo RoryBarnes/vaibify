@@ -210,13 +210,12 @@ def _fnAwaitLanding(pageDashboard):
         "#containerLanding", state="visible", timeout=20000)
 
 
-def _fnRouteThePipelineSocket(pageDashboard):
-    """Pass the pipeline socket through to the real hub, holding handles.
+def _fnRouteThePipelineSocket(pageDashboard, bHoldClose=True):
+    """Pass the pipeline socket through, holding closure by default.
 
-    ``connect_to_server`` keeps this honest: every byte still reaches
-    the real hub. The page-side close handler is installed so a close the
-    page asks for is NOT forwarded, which lets a test deliver the hub's
-    own close frame at the moment of its choosing.
+    ``connect_to_server`` carries every byte to the real hub. The default
+    holds both close directions so a test can choose its close frame's
+    timing. Set ``bHoldClose=False`` for ordinary closure forwarding.
     """
     listRoutes = []
 
@@ -224,12 +223,111 @@ def _fnRouteThePipelineSocket(pageDashboard):
         serverSocket = routeSocket.connect_to_server()
         routeSocket.on_message(lambda sMessage: serverSocket.send(sMessage))
         serverSocket.on_message(lambda sMessage: routeSocket.send(sMessage))
-        routeSocket.on_close(lambda iCode, sReason: None)
-        serverSocket.on_close(lambda iCode, sReason: None)
+        if bHoldClose:
+            routeSocket.on_close(lambda iCode, sReason: None)
+            serverSocket.on_close(lambda iCode, sReason: None)
         listRoutes.append(routeSocket)
 
     pageDashboard.route_web_socket(S_PIPELINE_SOCKET_ROUTE, _fnHandle)
     return listRoutes
+
+
+@pytest.mark.falsification
+def test_an_ordinary_socket_close_reaches_the_real_hub(
+    pageDashboard, serverHub,
+):
+    """Kills: holding every routed close instead of forwarding ordinary closure.
+
+    A selected workflow and its server binding precede the observed live
+    counter. The same actual owner must remain present through native
+    closure; ownership release and quiescence are separate claims.
+    """
+    from tests.browser.fakeDockerAdapter import S_WORKFLOW_PATH
+
+    def _ffnCapturePipelineReader():
+        recordOwner = serverHub.app.state.dictContainerOwners.get(
+            S_CONTAINER_NAME)
+        iGeneration = getattr(recordOwner, "iOwnerGeneration", None)
+
+        def fiReadPipelineCount():
+            recordCurrent = serverHub.app.state.dictContainerOwners.get(
+                S_CONTAINER_NAME)
+            if recordOwner is None or recordCurrent is not recordOwner:
+                return -1
+            if type(iGeneration) is not int or getattr(
+                recordCurrent, "iOwnerGeneration", None,
+            ) != iGeneration:
+                return -1
+            iCount = getattr(recordCurrent, "iLivePipelineConnectionCount", -1)
+            return iCount if type(iCount) is int and 0 <= iCount <= 1000000 else -1
+
+        return fiReadPipelineCount
+
+    def _fiWaitForPipelineCount(iExpectedCount):
+        fDeadline = time.monotonic() + 5
+        while True:
+            iCount = serverHub.fgenericCallOnTheHubLoop(fiReadPipelineCount)
+            if iCount == iExpectedCount or time.monotonic() >= fDeadline:
+                return iCount
+            pageDashboard.wait_for_timeout(50)
+
+    bDistinctIdentity = S_CONTAINER_NAME != S_CONTAINER_ID
+    assert bDistinctIdentity
+    listRoutes = _fnRouteThePipelineSocket(pageDashboard, bHoldClose=False)
+    pageDashboard.goto(serverHub.fsBootstrapUrl(), wait_until="load")
+    pageDashboard.wait_for_selector(
+        f'.container-tile[data-name="{S_CONTAINER_NAME}"]', timeout=15000)
+    pageDashboard.evaluate(
+        "(sId) => VaibifyContainerManager.fnConnectToContainer(sId)",
+        S_CONTAINER_ID)
+    sWorkflowCard = (
+        f'#listWorkflows .container-card[data-path="{S_WORKFLOW_PATH}"] .name')
+    pageDashboard.wait_for_selector(sWorkflowCard, timeout=15000)
+    pageDashboard.evaluate("""(sExpectedPath) => {
+        window.bOrdinaryCloseWorkflowBound = false;
+        VaibifyWebSocket.fnOnEvent("*", (dictEvent) => {
+            if (dictEvent.sType === "workflowBound" &&
+                    dictEvent.sWorkflowPath === sExpectedPath) {
+                window.bOrdinaryCloseWorkflowBound = true;
+            }
+        });
+    }""", S_WORKFLOW_PATH)
+    pageDashboard.click(sWorkflowCard)
+    fnAnswerTheEntryDialog(pageDashboard)
+    pageDashboard.wait_for_function("""(saExpected) =>
+        VaibifyApp.fsGetContainerId() === saExpected[0] &&
+        VaibifyApp.fsGetWorkflowPath() === saExpected[1]
+    """, arg=[S_CONTAINER_ID, S_WORKFLOW_PATH], timeout=15000)
+    pageDashboard.evaluate(
+        "() => VaibifyPipelineRunner.fnConnectPipelineWebSocket()")
+    pageDashboard.wait_for_function("""() =>
+        window.bOrdinaryCloseWorkflowBound === true &&
+        VaibifyWebSocket.fbIsOpen()
+    """, timeout=15000)
+    assert len(listRoutes) == 1, {"iRoutedSockets": len(listRoutes)}
+    fiReadPipelineCount = serverHub.fgenericCallOnTheHubLoop(
+        _ffnCapturePipelineReader)
+    iConnectedCount = _fiWaitForPipelineCount(1)
+    assert iConnectedCount == 1, {"iExpectedPipelineConnections": 1,
+                                 "iActualPipelineConnections": iConnectedCount}
+    iPreDisconnectCount = serverHub.fgenericCallOnTheHubLoop(
+        fiReadPipelineCount)
+    assert iPreDisconnectCount == 1, {"iExpectedPipelineConnections": 1,
+                                     "iActualPipelineConnections": iPreDisconnectCount}
+    bCloseRequested = pageDashboard.evaluate("""(saExpected) => {
+        if (window.bOrdinaryCloseWorkflowBound !== true ||
+                !VaibifyWebSocket.fbIsOpen() ||
+                VaibifyApp.fsGetContainerId() !== saExpected[0] ||
+                VaibifyApp.fsGetWorkflowPath() !== saExpected[1]) return false;
+        VaibifyWebSocket.fnDisconnect();
+        return true;
+    }""", [S_CONTAINER_ID, S_WORKFLOW_PATH])
+    assert bCloseRequested
+    pageDashboard.wait_for_function(
+        "() => !VaibifyWebSocket.fbIsOpen()", timeout=5000)
+    iClosedCount = _fiWaitForPipelineCount(0)
+    assert iClosedCount == 0, {"iExpectedPipelineConnections": 0,
+                              "iActualPipelineConnections": iClosedCount}
 
 
 def _fnInstallAnotherSessionsClaim(serverHub):
