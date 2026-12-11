@@ -941,3 +941,67 @@ def testUnexpectedOriginalConversionFailureAdmitsNothing(monkeypatch):
         with pytest.raises(OSError):
             moduleRegistryManager.fnConvertProjectToContainer("old-project", "refused-lifecycle-project")
         assert connectionDocker.dictLifecycleFacts == dictBefore
+
+
+@pytest.mark.parametrize("sName", [
+    "browser-codex", "browser-antigravity", "browser-opencode",
+    "browser-cline", "browser-openhands", "browser-pi",
+])
+def testWizardRegistrationsStayReadableWithoutInventingContainers(sName):
+    from tests.browser import conftest as moduleBrowserConftest
+    from vaibify.config import registryManager as moduleRegistryManager
+    from vaibify.docker import (
+        containerManager as moduleContainerManager,
+        imageBuilder as moduleImageBuilder,
+    )
+    connectionOriginal = fakeDockerAdapter.FailClosedDockerAdapter()
+    listRunningBefore = connectionOriginal.flistGetRunningContainers()
+    listAllBefore = connectionOriginal.flistListAllContainers()
+    connectionDocker = moduleBrowserConftest.fconnectionCreateWizardDockerAdapter()
+    assert fakeDockerAdapter.S_CONTAINER_NAME != fakeDockerAdapter.S_CONTAINER_ID
+    assert connectionDocker.flistGetRunningContainers() == listRunningBefore
+    assert connectionDocker.flistListAllContainers() == listAllBefore
+    dictBefore = {sKey: dict(dictFacts)
+        for sKey, dictFacts in connectionDocker.dictLifecycleFacts.items()}
+    with moduleBrowserConftest._fnIsolateProjectRegistry() as sHome, moduleBrowserConftest._fcontextKeepHubHooksOffTheRealDaemon(connectionDocker):
+        assert moduleRegistryManager.fdictGetProject(sName) is None
+        for sRegisteredName in (sName, "browser-unlisted"):
+            sDirectory = os.path.join(sHome, sRegisteredName)
+            os.makedirs(sDirectory)
+            with open(os.path.join(sDirectory, "vaibify.yml"), "w", encoding="utf-8") as fileConfig:
+                fileConfig.write(f"projectName: {sRegisteredName}\nnetworkMode: isolated\n")
+            moduleRegistryManager.fnAddProject(sDirectory, sMode="container")
+            if sRegisteredName != sName:
+                with pytest.raises(fakeDockerAdapter.UnmodelledContainerCall):
+                    moduleRegistryManager.flistGetAllProjectsWithStatus()
+                continue
+            dictEnriched = next(dictProject for dictProject in
+                moduleRegistryManager.flistGetAllProjectsWithStatus()
+                if dictProject["sName"] == sName)
+            assert dictEnriched["sContainerName"] == sName
+            assert dictEnriched["bImageExists"] is False
+            assert dictEnriched["bRunning"] is False
+            assert dictEnriched["sStatus"] == "not built"
+            assert dictEnriched["sRebuiltImageIso"] == ""
+            assert len(connectionDocker.dictLifecycleFacts) == 7
+            assert connectionDocker.dictLifecycleFacts[fakeDockerAdapter.S_CONTAINER_NAME] == (
+                connectionOriginal.dictLifecycleFacts[fakeDockerAdapter.S_CONTAINER_NAME])
+            assert connectionDocker.dictLifecycleFacts[sName] == {
+                "sContainerId": "", "sImageIdentity": "", "bImageExists": False,
+                "sState": "not found", "sStagedCreatedIso": "",
+            }
+        assert moduleImageBuilder.fbImageExists(sName + ":latest") is False
+        assert moduleImageBuilder.fsReadStagedImageCreatedIso(sName) == ""
+        assert moduleContainerManager.fdictGetContainerStatus(sName) == {
+            "bExists": False, "bRunning": False, "sStatus": "not found",
+        }
+        for sUnknownName in ("browser-unlisted", "browser-codex-extra"):
+            with pytest.raises(fakeDockerAdapter.UnmodelledContainerCall):
+                moduleImageBuilder.fbImageExists(sUnknownName + ":latest")
+            with pytest.raises(fakeDockerAdapter.UnmodelledContainerCall):
+                moduleImageBuilder.fsReadStagedImageCreatedIso(sUnknownName)
+            with pytest.raises(fakeDockerAdapter.UnmodelledContainerCall):
+                moduleContainerManager.fdictGetContainerStatus(sUnknownName)
+        assert connectionDocker.dictLifecycleFacts == dictBefore
+        assert connectionDocker.flistGetRunningContainers() == listRunningBefore
+        assert connectionDocker.flistListAllContainers() == listAllBefore

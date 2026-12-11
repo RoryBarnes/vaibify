@@ -585,6 +585,20 @@ def _fcontextKeepHubHooksOffTheRealDaemon(connectionDocker=None):
         yield
 
 
+def fconnectionCreateWizardDockerAdapter():
+    """Declare the running and unbuilt objects in the browser fixture."""
+    connectionDocker = FailClosedDockerAdapter()
+    for sName in (
+        "browser-codex", "browser-antigravity", "browser-opencode",
+        "browser-cline", "browser-openhands", "browser-pi",
+    ):
+        connectionDocker.dictLifecycleFacts[sName] = {
+            "sContainerId": "", "sImageIdentity": "", "bImageExists": False,
+            "sState": "not found", "sStagedCreatedIso": "",
+        }
+    return connectionDocker
+
+
 # Module scope, NOT session scope. These fixtures hold `patch.object`
 # on pipelineServer and registryManager open across the yield; at
 # session scope those patches stay live while every other test module
@@ -601,7 +615,7 @@ def serverHub():
 
     from vaibify.gui import browserSession
 
-    adapterDocker = FailClosedDockerAdapter()
+    adapterDocker = fconnectionCreateWizardDockerAdapter()
     socketListening = fsocketBindLoopbackPort()
     iPort = socketListening.getsockname()[1]
     with socketListening, _fnIsolateProjectRegistry() as sHome, patch.object(
