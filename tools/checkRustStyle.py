@@ -196,10 +196,99 @@ def _fsReadPrefix(sName, bFunction=False):
     return ""
 
 
+def _flistStripCallableBorrows(listType):
+    while listType and listType[0][0] == "&":
+        listType = listType[1:]
+        if listType and listType[0][0].startswith("'"):
+            listType = listType[1:]
+        if listType and listType[0][0] == "mut":
+            listType = listType[1:]
+    return listType
+
+
+def _fbIsWholeCallableType(listType, sSelfType="", dictGenericTypes=None):
+    listType = _flistStripCallableBorrows(listType)
+    if not listType:
+        return False
+    if listType[0][0] in {"impl", "fn"}:
+        return bool(_fsetReadCallablePrefixes(listType, sSelfType, dictGenericTypes))
+    if listType[0][0] in {"(", "["}:
+        if _fiFindMatching(listType, 0) != len(listType) - 1:
+            return False
+        bTuple = listType[0][0] == "("
+        listParts = _flistSplitTop(listType[1:-1], "," if bTuple else ";")
+        if bTuple:
+            if listParts == [[]]:
+                return True
+            bTrailingComma = not listParts[-1]
+            if bTrailingComma:
+                listParts.pop()
+            return (bTrailingComma or len(listParts) > 1) and all(
+                listPart and _fbIsWholeCallableType(listPart, sSelfType, dictGenericTypes) for listPart in listParts)
+        return (1 <= len(listParts) <= 2
+                and _fbIsWholeCallableType(listParts[0], sSelfType, dictGenericTypes)
+                and (len(listParts) == 1 or len(listParts[1]) == 1
+                     and re.fullmatch(r"[0-9]+", listParts[1][0][0]) is not None))
+    if not _RE_IDENTIFIER.fullmatch(listType[0][0]):
+        return False
+    iPosition = 1
+    while iPosition + 1 < len(listType) and listType[iPosition][0] == "::" and _RE_IDENTIFIER.fullmatch(listType[iPosition + 1][0]):
+        iPosition += 2
+    sBase = listType[iPosition - 1][0]
+    dictArgumentCounts = {"Option": 1, "Result": 2, "Arc": 1, "Box": 1, "Vec": 1,
+        "VecDeque": 1, "HashMap": 2, "BTreeMap": 2, "Map": 2, "HashSet": 1,
+        "BTreeSet": 1, "Mutex": 1, "RwLock": 1, "JoinHandle": 1, "Iter": 1,
+        "IterMut": 1, "IntoIter": 1}
+    if iPosition == len(listType):
+        return sBase not in dictArgumentCounts and bool(_fsetTypePrefixes(listType, sSelfType, False, dictGenericTypes))
+    if sBase not in dictArgumentCounts or listType[iPosition][0] != "<" or _fiFindMatching(listType, iPosition) != len(listType) - 1:
+        return False
+    listArguments = _flistSplitTop(listType[iPosition + 1:-1], ",")
+    if not listArguments[-1]:
+        listArguments.pop()
+    return (len(listArguments) == dictArgumentCounts[sBase]
+            and all(listArgument and _fbIsWholeCallableType(listArgument, sSelfType, dictGenericTypes) for listArgument in listArguments)
+            and bool(_fsetTypePrefixes(listType, sSelfType, False, dictGenericTypes)))
+
+
+def _fsetReadCallablePrefixes(listType, sSelfType="", dictGenericTypes=None):
+    listType = _flistStripCallableBorrows(listType)
+    if [sToken for sToken, _ in listType[:2]] == ["impl", "Fn"]:
+        iOpening = 2
+    elif listType and listType[0][0] == "fn":
+        iOpening = 1
+    else:
+        return set()
+    if iOpening >= len(listType) or listType[iOpening][0] != "(":
+        return set()
+    iClosing = _fiFindMatching(listType, iOpening)
+    listArguments = _flistSplitTop(listType[iOpening + 1:iClosing], ",")
+    if listArguments == [[]]:
+        listArguments = []
+    elif not listArguments[-1]:
+        listArguments.pop()
+    if any(not listArgument or not _fbIsWholeCallableType(listArgument, sSelfType, dictGenericTypes) for listArgument in listArguments):
+        return set()
+    listTail = listType[iClosing + 1:]
+    if not listTail:
+        listReturn = []
+    elif listTail[0][0] == "->" and _fbIsWholeCallableType(listTail[1:], sSelfType, dictGenericTypes):
+        listReturn = listTail[1:]
+    else:
+        return set()
+    listReturn = [(dictGenericTypes.get(sToken, sToken) if dictGenericTypes else sToken, iLine)
+                  for sToken, iLine in listReturn]
+    return {"f" + sPrefix for sPrefix in _fsetTypePrefixes(listReturn, sSelfType, True, dictGenericTypes)}
+
+
 def _fsetTypePrefixes(listType, sSelfType="", bFunctionReturn=False, dictGenericTypes=None):
     listNames = [sToken for sToken, _ in listType if sToken not in {"&", "mut", "const"} and not sToken.startswith("'")]
     if not listNames or listNames == ["(", ")"]:
         return {"n"}
+    if listNames[0] == "impl" and (listNames[1:2] == ["Fn"] or next(
+            (sToken for sToken in listNames[1:] if sToken in {"(", "<", "->"}), "") in {"(", "->"}):
+        setCallablePrefixes = _fsetReadCallablePrefixes(listType, sSelfType, dictGenericTypes)
+        return {"fn"} if bFunctionReturn and setCallablePrefixes else setCallablePrefixes
     if listNames[0] == "(":
         return {"t"}
     if listNames[0] == "[":
