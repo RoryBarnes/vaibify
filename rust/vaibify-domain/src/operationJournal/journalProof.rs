@@ -1,12 +1,12 @@
 //! Bounded typed cancel property; decoding and projection have separate witnesses.
 use super::*;
 
-fn frecordBuildProofRecord<const I_STATE: u8, const B_SIBLING: bool>() -> JournalRecord {
+fn frecordBuildProofRecord<const B_SIBLING: bool>(recordState: RecordState) -> JournalRecord {
     JournalRecord {
         identityOperation: OperationIdentity {
             sOperationId: if B_SIBLING { PythonString { listCodepoints: alloc::vec![98] } } else { PythonString { listCodepoints: alloc::vec![97] } },
         },
-        recordState: frecordChooseProofState(I_STATE),
+        recordState,
         sKind: PythonString { listCodepoints: alloc::vec![104, 101, 108, 112, 101, 114] },
         sTarget: if B_SIBLING { PythonString { listCodepoints: alloc::vec![116, 98] } } else { PythonString { listCodepoints: alloc::vec![116, 97] } },
         sPreparedIso: PythonString { listCodepoints: alloc::vec![112] },
@@ -41,11 +41,13 @@ fn frecordChooseProofState(iState: u8) -> RecordState {
     }
 }
 
-fn fjournalBuildProofJournal<const I_STATE: u8, const I_SIBLING_STATE: u8, const B_INCLUDE_SIBLING: bool>() -> JournalV1 {
-    let listOperations = if B_INCLUDE_SIBLING {
-        alloc::vec![frecordBuildProofRecord::<I_STATE, false>(), frecordBuildProofRecord::<I_SIBLING_STATE, true>()]
+fn fjournalBuildProofJournal(
+    recordState: RecordState, recordSiblingState: RecordState, bIncludeSibling: bool,
+) -> JournalV1 {
+    let listOperations = if bIncludeSibling {
+        alloc::vec![frecordBuildProofRecord::<false>(recordState), frecordBuildProofRecord::<true>(recordSiblingState)]
     } else {
-        alloc::vec![frecordBuildProofRecord::<I_STATE, false>()]
+        alloc::vec![frecordBuildProofRecord::<false>(recordState)]
     };
     JournalV1 { listOperations }
 }
@@ -140,28 +142,30 @@ fn fnRequireWholeProofRecord<const B_SIBLING: bool, const B_QUANTIFIED: bool>(
     }
 }
 
-fn fnRequireWholeProofJournal<const B_INCLUDE_SIBLING: bool, const B_QUANTIFIED: bool>(
+fn fnRequireWholeProofJournal<const B_QUANTIFIED: bool>(
     journalActual: &JournalV1, recordSelectedState: RecordState, recordSiblingState: RecordState,
-    iCodepointIndex: usize, iFieldIndex: usize,
+    bIncludeSibling: bool, iCodepointIndex: usize, iFieldIndex: usize,
 ) {
     let listOperations = journalActual.flistBorrowOperations();
-    kani::assert(listOperations.len() == if B_INCLUDE_SIBLING { 2 } else { 1 },
+    kani::assert(listOperations.len() == if bIncludeSibling { 2 } else { 1 },
         "cancel-preserves-record-count");
     fnRequireWholeProofRecord::<false, B_QUANTIFIED>(&listOperations[0], recordSelectedState, iCodepointIndex, iFieldIndex);
-    if B_INCLUDE_SIBLING {
+    if bIncludeSibling {
         fnRequireWholeProofRecord::<true, B_QUANTIFIED>(&listOperations[1], recordSiblingState, iCodepointIndex, iFieldIndex);
     }
 }
 
-fn fiProveCancelCase<const I_STATE: u8, const I_SIBLING_STATE: u8, const B_INCLUDE_SIBLING: bool, const B_QUANTIFIED: bool>(
+fn fiProveCancelContext<const B_QUANTIFIED: bool, const B_CONTEXT_COVERS: bool>(
+    recordState: RecordState, recordSiblingState: RecordState, bIncludeSibling: bool,
     iCodepointIndex: usize, iFieldIndex: usize,
 ) -> usize {
-    let recordState = frecordChooseProofState(I_STATE);
-    let recordSiblingState = frecordChooseProofState(I_SIBLING_STATE);
-    let journalOriginal = fjournalBuildProofJournal::<I_STATE, I_SIBLING_STATE, B_INCLUDE_SIBLING>();
-    fnRequireWholeProofJournal::<B_INCLUDE_SIBLING, B_QUANTIFIED>(
-        &journalOriginal, recordState, recordSiblingState, iCodepointIndex, iFieldIndex,
+    let journalOriginal = fjournalBuildProofJournal(recordState, recordSiblingState, bIncludeSibling);
+    fnRequireWholeProofJournal::<B_QUANTIFIED>(
+        &journalOriginal, recordState, recordSiblingState, bIncludeSibling, iCodepointIndex, iFieldIndex,
     );
+    if B_CONTEXT_COVERS {
+        fnRequireUniversalContextCovers(&journalOriginal, iCodepointIndex, iFieldIndex);
+    }
     if B_QUANTIFIED && iCodepointIndex == 12 {
         kani::assert(!fbProofFieldNameEquals::<B_QUANTIFIED>(
             journalOriginal.flistBorrowOperations()[0].flistBorrowFieldNames()[5],
@@ -173,13 +177,13 @@ fn fiProveCancelCase<const I_STATE: u8, const I_SIBLING_STATE: u8, const B_INCLU
         &sOperationId, PureJournalTransition::RequestCancel,
     );
     let iObservedRecords;
-    if I_STATE == 1 {
+    if recordState == RecordState::InFlight {
         let Ok(recordNext) = &resultDecision else {
             panic!("cancel-in-flight-produces-write");
         };
         kani::assert(recordNext.recordCommitIntent == JournalCommitIntent::Write, "cancel-preserves-write-intent");
-        fnRequireWholeProofJournal::<B_INCLUDE_SIBLING, B_QUANTIFIED>(
-            &recordNext.journalNext, RecordState::CancelRequested, recordSiblingState, iCodepointIndex, iFieldIndex,
+        fnRequireWholeProofJournal::<B_QUANTIFIED>(
+            &recordNext.journalNext, RecordState::CancelRequested, recordSiblingState, bIncludeSibling, iCodepointIndex, iFieldIndex,
         );
         iObservedRecords = recordNext.journalNext.flistBorrowOperations().len();
     } else {
@@ -187,10 +191,19 @@ fn fiProveCancelCase<const I_STATE: u8, const I_SIBLING_STATE: u8, const B_INCLU
             "cancel-requires-in-flight");
         iObservedRecords = journalOriginal.flistBorrowOperations().len();
     }
-    fnRequireWholeProofJournal::<B_INCLUDE_SIBLING, B_QUANTIFIED>(
-        &journalOriginal, recordState, recordSiblingState, iCodepointIndex, iFieldIndex,
+    fnRequireWholeProofJournal::<B_QUANTIFIED>(
+        &journalOriginal, recordState, recordSiblingState, bIncludeSibling, iCodepointIndex, iFieldIndex,
     );
     iObservedRecords
+}
+
+fn fiProveCancelCase<const I_STATE: u8, const I_SIBLING_STATE: u8, const B_INCLUDE_SIBLING: bool, const B_QUANTIFIED: bool>(
+    iCodepointIndex: usize, iFieldIndex: usize,
+) -> usize {
+    fiProveCancelContext::<B_QUANTIFIED, false>(
+        frecordChooseProofState(I_STATE), frecordChooseProofState(I_SIBLING_STATE),
+        B_INCLUDE_SIBLING, iCodepointIndex, iFieldIndex,
+    )
 }
 
 #[kani::proof]
@@ -661,4 +674,340 @@ fn fnCancelCase00() {
     kani::assume(iCase == 0);
     let iObservedRecords = fiProveCancelCase::<0, 0, false, false>(0, 0);
     kani::assert(iObservedRecords == 1, "cancel-case-00-preserved");
+}
+
+fn ftReadUniversalProofContext(iContext: u8) -> (RecordState, RecordState, bool) {
+    match iContext {
+        0 => (RecordState::Prepared, RecordState::Prepared, false),
+        1 => (RecordState::InFlight, RecordState::Prepared, false),
+        2 => (RecordState::CancelRequested, RecordState::Prepared, false),
+        3 => (RecordState::NeedsReconciliation, RecordState::Prepared, false),
+        4 => (RecordState::Prepared, RecordState::Prepared, true),
+        5 => (RecordState::Prepared, RecordState::InFlight, true),
+        6 => (RecordState::Prepared, RecordState::CancelRequested, true),
+        7 => (RecordState::Prepared, RecordState::NeedsReconciliation, true),
+        8 => (RecordState::InFlight, RecordState::Prepared, true),
+        9 => (RecordState::InFlight, RecordState::InFlight, true),
+        10 => (RecordState::InFlight, RecordState::CancelRequested, true),
+        11 => (RecordState::InFlight, RecordState::NeedsReconciliation, true),
+        12 => (RecordState::CancelRequested, RecordState::Prepared, true),
+        13 => (RecordState::CancelRequested, RecordState::InFlight, true),
+        14 => (RecordState::CancelRequested, RecordState::CancelRequested, true),
+        15 => (RecordState::CancelRequested, RecordState::NeedsReconciliation, true),
+        16 => (RecordState::NeedsReconciliation, RecordState::Prepared, true),
+        17 => (RecordState::NeedsReconciliation, RecordState::InFlight, true),
+        18 => (RecordState::NeedsReconciliation, RecordState::CancelRequested, true),
+        19 => (RecordState::NeedsReconciliation, RecordState::NeedsReconciliation, true),
+        _ => panic!("cancel-context-outside-finite-domain"),
+    }
+}
+
+fn fnRequireUniversalContextCovers(journalOriginal: &JournalV1, iCodepointIndex: usize, iFieldIndex: usize) {
+    let listOperations = journalOriginal.flistBorrowOperations();
+    let bCase00 = listOperations.len() == 1 && listOperations[0].frecordReadState() == RecordState::Prepared
+        && listOperations[0].fidentityBorrowOperation().fsBorrowOperationId().flistBorrowCodepoints() == [97];
+    kani::cover!(bCase00, "cancel-case-00-entered:selected=0;sibling=none;records=1");
+    kani::cover!(bCase00 && iCodepointIndex == 12, "cancel-case-00-comparison-index-12-entered");
+    kani::cover!(bCase00 && iFieldIndex == 0, "cancel-case-00-field-index-0-entered");
+    kani::cover!(bCase00 && iFieldIndex == 1, "cancel-case-00-field-index-1-entered");
+    kani::cover!(bCase00 && iFieldIndex == 2, "cancel-case-00-field-index-2-entered");
+    kani::cover!(bCase00 && iFieldIndex == 3, "cancel-case-00-field-index-3-entered");
+    kani::cover!(bCase00 && iFieldIndex == 4, "cancel-case-00-field-index-4-entered");
+    kani::cover!(bCase00 && iFieldIndex == 5, "cancel-case-00-field-index-5-entered");
+    kani::cover!(bCase00 && iFieldIndex == 6, "cancel-case-00-field-index-6-entered");
+
+    let bCase01 = listOperations.len() == 1 && listOperations[0].frecordReadState() == RecordState::InFlight
+        && listOperations[0].fidentityBorrowOperation().fsBorrowOperationId().flistBorrowCodepoints() == [97];
+    kani::cover!(bCase01, "cancel-case-01-entered:selected=1;sibling=none;records=1");
+    kani::cover!(bCase01 && iCodepointIndex == 12, "cancel-case-01-comparison-index-12-entered");
+    kani::cover!(bCase01 && iFieldIndex == 0, "cancel-case-01-field-index-0-entered");
+    kani::cover!(bCase01 && iFieldIndex == 1, "cancel-case-01-field-index-1-entered");
+    kani::cover!(bCase01 && iFieldIndex == 2, "cancel-case-01-field-index-2-entered");
+    kani::cover!(bCase01 && iFieldIndex == 3, "cancel-case-01-field-index-3-entered");
+    kani::cover!(bCase01 && iFieldIndex == 4, "cancel-case-01-field-index-4-entered");
+    kani::cover!(bCase01 && iFieldIndex == 5, "cancel-case-01-field-index-5-entered");
+    kani::cover!(bCase01 && iFieldIndex == 6, "cancel-case-01-field-index-6-entered");
+
+    let bCase02 = listOperations.len() == 1 && listOperations[0].frecordReadState() == RecordState::CancelRequested
+        && listOperations[0].fidentityBorrowOperation().fsBorrowOperationId().flistBorrowCodepoints() == [97];
+    kani::cover!(bCase02, "cancel-case-02-entered:selected=2;sibling=none;records=1");
+    kani::cover!(bCase02 && iCodepointIndex == 12, "cancel-case-02-comparison-index-12-entered");
+    kani::cover!(bCase02 && iFieldIndex == 0, "cancel-case-02-field-index-0-entered");
+    kani::cover!(bCase02 && iFieldIndex == 1, "cancel-case-02-field-index-1-entered");
+    kani::cover!(bCase02 && iFieldIndex == 2, "cancel-case-02-field-index-2-entered");
+    kani::cover!(bCase02 && iFieldIndex == 3, "cancel-case-02-field-index-3-entered");
+    kani::cover!(bCase02 && iFieldIndex == 4, "cancel-case-02-field-index-4-entered");
+    kani::cover!(bCase02 && iFieldIndex == 5, "cancel-case-02-field-index-5-entered");
+    kani::cover!(bCase02 && iFieldIndex == 6, "cancel-case-02-field-index-6-entered");
+
+    let bCase03 = listOperations.len() == 1 && listOperations[0].frecordReadState() == RecordState::NeedsReconciliation
+        && listOperations[0].fidentityBorrowOperation().fsBorrowOperationId().flistBorrowCodepoints() == [97];
+    kani::cover!(bCase03, "cancel-case-03-entered:selected=3;sibling=none;records=1");
+    kani::cover!(bCase03 && iCodepointIndex == 12, "cancel-case-03-comparison-index-12-entered");
+    kani::cover!(bCase03 && iFieldIndex == 0, "cancel-case-03-field-index-0-entered");
+    kani::cover!(bCase03 && iFieldIndex == 1, "cancel-case-03-field-index-1-entered");
+    kani::cover!(bCase03 && iFieldIndex == 2, "cancel-case-03-field-index-2-entered");
+    kani::cover!(bCase03 && iFieldIndex == 3, "cancel-case-03-field-index-3-entered");
+    kani::cover!(bCase03 && iFieldIndex == 4, "cancel-case-03-field-index-4-entered");
+    kani::cover!(bCase03 && iFieldIndex == 5, "cancel-case-03-field-index-5-entered");
+    kani::cover!(bCase03 && iFieldIndex == 6, "cancel-case-03-field-index-6-entered");
+
+    let bCase04 = listOperations.len() == 2 && listOperations[0].frecordReadState() == RecordState::Prepared
+        && listOperations[1].frecordReadState() == RecordState::Prepared
+        && listOperations[0].fidentityBorrowOperation().fsBorrowOperationId().flistBorrowCodepoints() == [97]
+        && listOperations[1].fidentityBorrowOperation().fsBorrowOperationId().flistBorrowCodepoints() == [98];
+    kani::cover!(bCase04, "cancel-case-04-entered:selected=0;sibling=0;records=2");
+    kani::cover!(bCase04 && iCodepointIndex == 12, "cancel-case-04-comparison-index-12-entered");
+    kani::cover!(bCase04 && iFieldIndex == 0, "cancel-case-04-field-index-0-entered");
+    kani::cover!(bCase04 && iFieldIndex == 1, "cancel-case-04-field-index-1-entered");
+    kani::cover!(bCase04 && iFieldIndex == 2, "cancel-case-04-field-index-2-entered");
+    kani::cover!(bCase04 && iFieldIndex == 3, "cancel-case-04-field-index-3-entered");
+    kani::cover!(bCase04 && iFieldIndex == 4, "cancel-case-04-field-index-4-entered");
+    kani::cover!(bCase04 && iFieldIndex == 5, "cancel-case-04-field-index-5-entered");
+    kani::cover!(bCase04 && iFieldIndex == 6, "cancel-case-04-field-index-6-entered");
+
+    let bCase05 = listOperations.len() == 2 && listOperations[0].frecordReadState() == RecordState::Prepared
+        && listOperations[1].frecordReadState() == RecordState::InFlight
+        && listOperations[0].fidentityBorrowOperation().fsBorrowOperationId().flistBorrowCodepoints() == [97]
+        && listOperations[1].fidentityBorrowOperation().fsBorrowOperationId().flistBorrowCodepoints() == [98];
+    kani::cover!(bCase05, "cancel-case-05-entered:selected=0;sibling=1;records=2");
+    kani::cover!(bCase05 && iCodepointIndex == 12, "cancel-case-05-comparison-index-12-entered");
+    kani::cover!(bCase05 && iFieldIndex == 0, "cancel-case-05-field-index-0-entered");
+    kani::cover!(bCase05 && iFieldIndex == 1, "cancel-case-05-field-index-1-entered");
+    kani::cover!(bCase05 && iFieldIndex == 2, "cancel-case-05-field-index-2-entered");
+    kani::cover!(bCase05 && iFieldIndex == 3, "cancel-case-05-field-index-3-entered");
+    kani::cover!(bCase05 && iFieldIndex == 4, "cancel-case-05-field-index-4-entered");
+    kani::cover!(bCase05 && iFieldIndex == 5, "cancel-case-05-field-index-5-entered");
+    kani::cover!(bCase05 && iFieldIndex == 6, "cancel-case-05-field-index-6-entered");
+
+    let bCase06 = listOperations.len() == 2 && listOperations[0].frecordReadState() == RecordState::Prepared
+        && listOperations[1].frecordReadState() == RecordState::CancelRequested
+        && listOperations[0].fidentityBorrowOperation().fsBorrowOperationId().flistBorrowCodepoints() == [97]
+        && listOperations[1].fidentityBorrowOperation().fsBorrowOperationId().flistBorrowCodepoints() == [98];
+    kani::cover!(bCase06, "cancel-case-06-entered:selected=0;sibling=2;records=2");
+    kani::cover!(bCase06 && iCodepointIndex == 12, "cancel-case-06-comparison-index-12-entered");
+    kani::cover!(bCase06 && iFieldIndex == 0, "cancel-case-06-field-index-0-entered");
+    kani::cover!(bCase06 && iFieldIndex == 1, "cancel-case-06-field-index-1-entered");
+    kani::cover!(bCase06 && iFieldIndex == 2, "cancel-case-06-field-index-2-entered");
+    kani::cover!(bCase06 && iFieldIndex == 3, "cancel-case-06-field-index-3-entered");
+    kani::cover!(bCase06 && iFieldIndex == 4, "cancel-case-06-field-index-4-entered");
+    kani::cover!(bCase06 && iFieldIndex == 5, "cancel-case-06-field-index-5-entered");
+    kani::cover!(bCase06 && iFieldIndex == 6, "cancel-case-06-field-index-6-entered");
+
+    let bCase07 = listOperations.len() == 2 && listOperations[0].frecordReadState() == RecordState::Prepared
+        && listOperations[1].frecordReadState() == RecordState::NeedsReconciliation
+        && listOperations[0].fidentityBorrowOperation().fsBorrowOperationId().flistBorrowCodepoints() == [97]
+        && listOperations[1].fidentityBorrowOperation().fsBorrowOperationId().flistBorrowCodepoints() == [98];
+    kani::cover!(bCase07, "cancel-case-07-entered:selected=0;sibling=3;records=2");
+    kani::cover!(bCase07 && iCodepointIndex == 12, "cancel-case-07-comparison-index-12-entered");
+    kani::cover!(bCase07 && iFieldIndex == 0, "cancel-case-07-field-index-0-entered");
+    kani::cover!(bCase07 && iFieldIndex == 1, "cancel-case-07-field-index-1-entered");
+    kani::cover!(bCase07 && iFieldIndex == 2, "cancel-case-07-field-index-2-entered");
+    kani::cover!(bCase07 && iFieldIndex == 3, "cancel-case-07-field-index-3-entered");
+    kani::cover!(bCase07 && iFieldIndex == 4, "cancel-case-07-field-index-4-entered");
+    kani::cover!(bCase07 && iFieldIndex == 5, "cancel-case-07-field-index-5-entered");
+    kani::cover!(bCase07 && iFieldIndex == 6, "cancel-case-07-field-index-6-entered");
+
+    let bCase08 = listOperations.len() == 2 && listOperations[0].frecordReadState() == RecordState::InFlight
+        && listOperations[1].frecordReadState() == RecordState::Prepared
+        && listOperations[0].fidentityBorrowOperation().fsBorrowOperationId().flistBorrowCodepoints() == [97]
+        && listOperations[1].fidentityBorrowOperation().fsBorrowOperationId().flistBorrowCodepoints() == [98];
+    kani::cover!(bCase08, "cancel-case-08-entered:selected=1;sibling=0;records=2");
+    kani::cover!(bCase08 && iCodepointIndex == 12, "cancel-case-08-comparison-index-12-entered");
+    kani::cover!(bCase08 && iFieldIndex == 0, "cancel-case-08-field-index-0-entered");
+    kani::cover!(bCase08 && iFieldIndex == 1, "cancel-case-08-field-index-1-entered");
+    kani::cover!(bCase08 && iFieldIndex == 2, "cancel-case-08-field-index-2-entered");
+    kani::cover!(bCase08 && iFieldIndex == 3, "cancel-case-08-field-index-3-entered");
+    kani::cover!(bCase08 && iFieldIndex == 4, "cancel-case-08-field-index-4-entered");
+    kani::cover!(bCase08 && iFieldIndex == 5, "cancel-case-08-field-index-5-entered");
+    kani::cover!(bCase08 && iFieldIndex == 6, "cancel-case-08-field-index-6-entered");
+
+    let bCase09 = listOperations.len() == 2 && listOperations[0].frecordReadState() == RecordState::InFlight
+        && listOperations[1].frecordReadState() == RecordState::InFlight
+        && listOperations[0].fidentityBorrowOperation().fsBorrowOperationId().flistBorrowCodepoints() == [97]
+        && listOperations[1].fidentityBorrowOperation().fsBorrowOperationId().flistBorrowCodepoints() == [98];
+    kani::cover!(bCase09, "cancel-case-09-entered:selected=1;sibling=1;records=2");
+    kani::cover!(bCase09 && iCodepointIndex == 12, "cancel-case-09-comparison-index-12-entered");
+    kani::cover!(bCase09 && iFieldIndex == 0, "cancel-case-09-field-index-0-entered");
+    kani::cover!(bCase09 && iFieldIndex == 1, "cancel-case-09-field-index-1-entered");
+    kani::cover!(bCase09 && iFieldIndex == 2, "cancel-case-09-field-index-2-entered");
+    kani::cover!(bCase09 && iFieldIndex == 3, "cancel-case-09-field-index-3-entered");
+    kani::cover!(bCase09 && iFieldIndex == 4, "cancel-case-09-field-index-4-entered");
+    kani::cover!(bCase09 && iFieldIndex == 5, "cancel-case-09-field-index-5-entered");
+    kani::cover!(bCase09 && iFieldIndex == 6, "cancel-case-09-field-index-6-entered");
+
+    let bCase10 = listOperations.len() == 2 && listOperations[0].frecordReadState() == RecordState::InFlight
+        && listOperations[1].frecordReadState() == RecordState::CancelRequested
+        && listOperations[0].fidentityBorrowOperation().fsBorrowOperationId().flistBorrowCodepoints() == [97]
+        && listOperations[1].fidentityBorrowOperation().fsBorrowOperationId().flistBorrowCodepoints() == [98];
+    kani::cover!(bCase10, "cancel-case-10-entered:selected=1;sibling=2;records=2");
+    kani::cover!(bCase10 && iCodepointIndex == 12, "cancel-case-10-comparison-index-12-entered");
+    kani::cover!(bCase10 && iFieldIndex == 0, "cancel-case-10-field-index-0-entered");
+    kani::cover!(bCase10 && iFieldIndex == 1, "cancel-case-10-field-index-1-entered");
+    kani::cover!(bCase10 && iFieldIndex == 2, "cancel-case-10-field-index-2-entered");
+    kani::cover!(bCase10 && iFieldIndex == 3, "cancel-case-10-field-index-3-entered");
+    kani::cover!(bCase10 && iFieldIndex == 4, "cancel-case-10-field-index-4-entered");
+    kani::cover!(bCase10 && iFieldIndex == 5, "cancel-case-10-field-index-5-entered");
+    kani::cover!(bCase10 && iFieldIndex == 6, "cancel-case-10-field-index-6-entered");
+
+    let bCase11 = listOperations.len() == 2 && listOperations[0].frecordReadState() == RecordState::InFlight
+        && listOperations[1].frecordReadState() == RecordState::NeedsReconciliation
+        && listOperations[0].fidentityBorrowOperation().fsBorrowOperationId().flistBorrowCodepoints() == [97]
+        && listOperations[1].fidentityBorrowOperation().fsBorrowOperationId().flistBorrowCodepoints() == [98];
+    kani::cover!(bCase11, "cancel-case-11-entered:selected=1;sibling=3;records=2");
+    kani::cover!(bCase11 && iCodepointIndex == 12, "cancel-case-11-comparison-index-12-entered");
+    kani::cover!(bCase11 && iFieldIndex == 0, "cancel-case-11-field-index-0-entered");
+    kani::cover!(bCase11 && iFieldIndex == 1, "cancel-case-11-field-index-1-entered");
+    kani::cover!(bCase11 && iFieldIndex == 2, "cancel-case-11-field-index-2-entered");
+    kani::cover!(bCase11 && iFieldIndex == 3, "cancel-case-11-field-index-3-entered");
+    kani::cover!(bCase11 && iFieldIndex == 4, "cancel-case-11-field-index-4-entered");
+    kani::cover!(bCase11 && iFieldIndex == 5, "cancel-case-11-field-index-5-entered");
+    kani::cover!(bCase11 && iFieldIndex == 6, "cancel-case-11-field-index-6-entered");
+
+    let bCase12 = listOperations.len() == 2 && listOperations[0].frecordReadState() == RecordState::CancelRequested
+        && listOperations[1].frecordReadState() == RecordState::Prepared
+        && listOperations[0].fidentityBorrowOperation().fsBorrowOperationId().flistBorrowCodepoints() == [97]
+        && listOperations[1].fidentityBorrowOperation().fsBorrowOperationId().flistBorrowCodepoints() == [98];
+    kani::cover!(bCase12, "cancel-case-12-entered:selected=2;sibling=0;records=2");
+    kani::cover!(bCase12 && iCodepointIndex == 12, "cancel-case-12-comparison-index-12-entered");
+    kani::cover!(bCase12 && iFieldIndex == 0, "cancel-case-12-field-index-0-entered");
+    kani::cover!(bCase12 && iFieldIndex == 1, "cancel-case-12-field-index-1-entered");
+    kani::cover!(bCase12 && iFieldIndex == 2, "cancel-case-12-field-index-2-entered");
+    kani::cover!(bCase12 && iFieldIndex == 3, "cancel-case-12-field-index-3-entered");
+    kani::cover!(bCase12 && iFieldIndex == 4, "cancel-case-12-field-index-4-entered");
+    kani::cover!(bCase12 && iFieldIndex == 5, "cancel-case-12-field-index-5-entered");
+    kani::cover!(bCase12 && iFieldIndex == 6, "cancel-case-12-field-index-6-entered");
+
+    let bCase13 = listOperations.len() == 2 && listOperations[0].frecordReadState() == RecordState::CancelRequested
+        && listOperations[1].frecordReadState() == RecordState::InFlight
+        && listOperations[0].fidentityBorrowOperation().fsBorrowOperationId().flistBorrowCodepoints() == [97]
+        && listOperations[1].fidentityBorrowOperation().fsBorrowOperationId().flistBorrowCodepoints() == [98];
+    kani::cover!(bCase13, "cancel-case-13-entered:selected=2;sibling=1;records=2");
+    kani::cover!(bCase13 && iCodepointIndex == 12, "cancel-case-13-comparison-index-12-entered");
+    kani::cover!(bCase13 && iFieldIndex == 0, "cancel-case-13-field-index-0-entered");
+    kani::cover!(bCase13 && iFieldIndex == 1, "cancel-case-13-field-index-1-entered");
+    kani::cover!(bCase13 && iFieldIndex == 2, "cancel-case-13-field-index-2-entered");
+    kani::cover!(bCase13 && iFieldIndex == 3, "cancel-case-13-field-index-3-entered");
+    kani::cover!(bCase13 && iFieldIndex == 4, "cancel-case-13-field-index-4-entered");
+    kani::cover!(bCase13 && iFieldIndex == 5, "cancel-case-13-field-index-5-entered");
+    kani::cover!(bCase13 && iFieldIndex == 6, "cancel-case-13-field-index-6-entered");
+
+    let bCase14 = listOperations.len() == 2 && listOperations[0].frecordReadState() == RecordState::CancelRequested
+        && listOperations[1].frecordReadState() == RecordState::CancelRequested
+        && listOperations[0].fidentityBorrowOperation().fsBorrowOperationId().flistBorrowCodepoints() == [97]
+        && listOperations[1].fidentityBorrowOperation().fsBorrowOperationId().flistBorrowCodepoints() == [98];
+    kani::cover!(bCase14, "cancel-case-14-entered:selected=2;sibling=2;records=2");
+    kani::cover!(bCase14 && iCodepointIndex == 12, "cancel-case-14-comparison-index-12-entered");
+    kani::cover!(bCase14 && iFieldIndex == 0, "cancel-case-14-field-index-0-entered");
+    kani::cover!(bCase14 && iFieldIndex == 1, "cancel-case-14-field-index-1-entered");
+    kani::cover!(bCase14 && iFieldIndex == 2, "cancel-case-14-field-index-2-entered");
+    kani::cover!(bCase14 && iFieldIndex == 3, "cancel-case-14-field-index-3-entered");
+    kani::cover!(bCase14 && iFieldIndex == 4, "cancel-case-14-field-index-4-entered");
+    kani::cover!(bCase14 && iFieldIndex == 5, "cancel-case-14-field-index-5-entered");
+    kani::cover!(bCase14 && iFieldIndex == 6, "cancel-case-14-field-index-6-entered");
+
+    let bCase15 = listOperations.len() == 2 && listOperations[0].frecordReadState() == RecordState::CancelRequested
+        && listOperations[1].frecordReadState() == RecordState::NeedsReconciliation
+        && listOperations[0].fidentityBorrowOperation().fsBorrowOperationId().flistBorrowCodepoints() == [97]
+        && listOperations[1].fidentityBorrowOperation().fsBorrowOperationId().flistBorrowCodepoints() == [98];
+    kani::cover!(bCase15, "cancel-case-15-entered:selected=2;sibling=3;records=2");
+    kani::cover!(bCase15 && iCodepointIndex == 12, "cancel-case-15-comparison-index-12-entered");
+    kani::cover!(bCase15 && iFieldIndex == 0, "cancel-case-15-field-index-0-entered");
+    kani::cover!(bCase15 && iFieldIndex == 1, "cancel-case-15-field-index-1-entered");
+    kani::cover!(bCase15 && iFieldIndex == 2, "cancel-case-15-field-index-2-entered");
+    kani::cover!(bCase15 && iFieldIndex == 3, "cancel-case-15-field-index-3-entered");
+    kani::cover!(bCase15 && iFieldIndex == 4, "cancel-case-15-field-index-4-entered");
+    kani::cover!(bCase15 && iFieldIndex == 5, "cancel-case-15-field-index-5-entered");
+    kani::cover!(bCase15 && iFieldIndex == 6, "cancel-case-15-field-index-6-entered");
+
+    let bCase16 = listOperations.len() == 2 && listOperations[0].frecordReadState() == RecordState::NeedsReconciliation
+        && listOperations[1].frecordReadState() == RecordState::Prepared
+        && listOperations[0].fidentityBorrowOperation().fsBorrowOperationId().flistBorrowCodepoints() == [97]
+        && listOperations[1].fidentityBorrowOperation().fsBorrowOperationId().flistBorrowCodepoints() == [98];
+    kani::cover!(bCase16, "cancel-case-16-entered:selected=3;sibling=0;records=2");
+    kani::cover!(bCase16 && iCodepointIndex == 12, "cancel-case-16-comparison-index-12-entered");
+    kani::cover!(bCase16 && iFieldIndex == 0, "cancel-case-16-field-index-0-entered");
+    kani::cover!(bCase16 && iFieldIndex == 1, "cancel-case-16-field-index-1-entered");
+    kani::cover!(bCase16 && iFieldIndex == 2, "cancel-case-16-field-index-2-entered");
+    kani::cover!(bCase16 && iFieldIndex == 3, "cancel-case-16-field-index-3-entered");
+    kani::cover!(bCase16 && iFieldIndex == 4, "cancel-case-16-field-index-4-entered");
+    kani::cover!(bCase16 && iFieldIndex == 5, "cancel-case-16-field-index-5-entered");
+    kani::cover!(bCase16 && iFieldIndex == 6, "cancel-case-16-field-index-6-entered");
+
+    let bCase17 = listOperations.len() == 2 && listOperations[0].frecordReadState() == RecordState::NeedsReconciliation
+        && listOperations[1].frecordReadState() == RecordState::InFlight
+        && listOperations[0].fidentityBorrowOperation().fsBorrowOperationId().flistBorrowCodepoints() == [97]
+        && listOperations[1].fidentityBorrowOperation().fsBorrowOperationId().flistBorrowCodepoints() == [98];
+    kani::cover!(bCase17, "cancel-case-17-entered:selected=3;sibling=1;records=2");
+    kani::cover!(bCase17 && iCodepointIndex == 12, "cancel-case-17-comparison-index-12-entered");
+    kani::cover!(bCase17 && iFieldIndex == 0, "cancel-case-17-field-index-0-entered");
+    kani::cover!(bCase17 && iFieldIndex == 1, "cancel-case-17-field-index-1-entered");
+    kani::cover!(bCase17 && iFieldIndex == 2, "cancel-case-17-field-index-2-entered");
+    kani::cover!(bCase17 && iFieldIndex == 3, "cancel-case-17-field-index-3-entered");
+    kani::cover!(bCase17 && iFieldIndex == 4, "cancel-case-17-field-index-4-entered");
+    kani::cover!(bCase17 && iFieldIndex == 5, "cancel-case-17-field-index-5-entered");
+    kani::cover!(bCase17 && iFieldIndex == 6, "cancel-case-17-field-index-6-entered");
+
+    let bCase18 = listOperations.len() == 2 && listOperations[0].frecordReadState() == RecordState::NeedsReconciliation
+        && listOperations[1].frecordReadState() == RecordState::CancelRequested
+        && listOperations[0].fidentityBorrowOperation().fsBorrowOperationId().flistBorrowCodepoints() == [97]
+        && listOperations[1].fidentityBorrowOperation().fsBorrowOperationId().flistBorrowCodepoints() == [98];
+    kani::cover!(bCase18, "cancel-case-18-entered:selected=3;sibling=2;records=2");
+    kani::cover!(bCase18 && iCodepointIndex == 12, "cancel-case-18-comparison-index-12-entered");
+    kani::cover!(bCase18 && iFieldIndex == 0, "cancel-case-18-field-index-0-entered");
+    kani::cover!(bCase18 && iFieldIndex == 1, "cancel-case-18-field-index-1-entered");
+    kani::cover!(bCase18 && iFieldIndex == 2, "cancel-case-18-field-index-2-entered");
+    kani::cover!(bCase18 && iFieldIndex == 3, "cancel-case-18-field-index-3-entered");
+    kani::cover!(bCase18 && iFieldIndex == 4, "cancel-case-18-field-index-4-entered");
+    kani::cover!(bCase18 && iFieldIndex == 5, "cancel-case-18-field-index-5-entered");
+    kani::cover!(bCase18 && iFieldIndex == 6, "cancel-case-18-field-index-6-entered");
+
+    let bCase19 = listOperations.len() == 2 && listOperations[0].frecordReadState() == RecordState::NeedsReconciliation
+        && listOperations[1].frecordReadState() == RecordState::NeedsReconciliation
+        && listOperations[0].fidentityBorrowOperation().fsBorrowOperationId().flistBorrowCodepoints() == [97]
+        && listOperations[1].fidentityBorrowOperation().fsBorrowOperationId().flistBorrowCodepoints() == [98];
+    kani::cover!(bCase19, "cancel-case-19-entered:selected=3;sibling=3;records=2");
+    kani::cover!(bCase19 && iCodepointIndex == 12, "cancel-case-19-comparison-index-12-entered");
+    kani::cover!(bCase19 && iFieldIndex == 0, "cancel-case-19-field-index-0-entered");
+    kani::cover!(bCase19 && iFieldIndex == 1, "cancel-case-19-field-index-1-entered");
+    kani::cover!(bCase19 && iFieldIndex == 2, "cancel-case-19-field-index-2-entered");
+    kani::cover!(bCase19 && iFieldIndex == 3, "cancel-case-19-field-index-3-entered");
+    kani::cover!(bCase19 && iFieldIndex == 4, "cancel-case-19-field-index-4-entered");
+    kani::cover!(bCase19 && iFieldIndex == 5, "cancel-case-19-field-index-5-entered");
+    kani::cover!(bCase19 && iFieldIndex == 6, "cancel-case-19-field-index-6-entered");
+}
+
+#[kani::proof]
+#[kani::unwind(16)]
+fn fnCancelBaselineUniversal() {
+    let iRawContext: u8 = kani::any();
+    let iContext = if iRawContext < 20 { iRawContext } else { 19 };
+    kani::assert(iContext < 20, "cancel-context-domain-complete");
+    let (recordState, recordSiblingState, bIncludeSibling) = ftReadUniversalProofContext(iContext);
+    let iCodepointIndex: u8 = kani::any();
+    let iFieldIndex: u8 = kani::any();
+    let iObservedRecords = fiProveCancelContext::<true, true>(
+        recordState, recordSiblingState, bIncludeSibling,
+        usize::from(iCodepointIndex), usize::from(iFieldIndex),
+    );
+    kani::assert(iContext != 0 || iObservedRecords == 1, "cancel-case-00-preserved");
+    kani::assert(iContext != 1 || iObservedRecords == 1, "cancel-case-01-preserved");
+    kani::assert(iContext != 2 || iObservedRecords == 1, "cancel-case-02-preserved");
+    kani::assert(iContext != 3 || iObservedRecords == 1, "cancel-case-03-preserved");
+    kani::assert(iContext != 4 || iObservedRecords == 2, "cancel-case-04-preserved");
+    kani::assert(iContext != 5 || iObservedRecords == 2, "cancel-case-05-preserved");
+    kani::assert(iContext != 6 || iObservedRecords == 2, "cancel-case-06-preserved");
+    kani::assert(iContext != 7 || iObservedRecords == 2, "cancel-case-07-preserved");
+    kani::assert(iContext != 8 || iObservedRecords == 2, "cancel-case-08-preserved");
+    kani::assert(iContext != 9 || iObservedRecords == 2, "cancel-case-09-preserved");
+    kani::assert(iContext != 10 || iObservedRecords == 2, "cancel-case-10-preserved");
+    kani::assert(iContext != 11 || iObservedRecords == 2, "cancel-case-11-preserved");
+    kani::assert(iContext != 12 || iObservedRecords == 2, "cancel-case-12-preserved");
+    kani::assert(iContext != 13 || iObservedRecords == 2, "cancel-case-13-preserved");
+    kani::assert(iContext != 14 || iObservedRecords == 2, "cancel-case-14-preserved");
+    kani::assert(iContext != 15 || iObservedRecords == 2, "cancel-case-15-preserved");
+    kani::assert(iContext != 16 || iObservedRecords == 2, "cancel-case-16-preserved");
+    kani::assert(iContext != 17 || iObservedRecords == 2, "cancel-case-17-preserved");
+    kani::assert(iContext != 18 || iObservedRecords == 2, "cancel-case-18-preserved");
+    kani::assert(iContext != 19 || iObservedRecords == 2, "cancel-case-19-preserved");
 }

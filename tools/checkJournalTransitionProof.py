@@ -1,4 +1,4 @@
-"""Check twenty fixed typed Kani harnesses and one exact guard mutant.
+"""Check one universal finite20-context Kani harness and one exact guard mutant.
 
 The reader follows tagged Kani 0.68 frontend/schema_utils.rs. Printed concrete
 playback associates each failing harness with its constrained finite-case byte.
@@ -16,11 +16,16 @@ import sys
 import tarfile
 import time
 
-SA_HARNESSES = tuple("operationJournal::journalProof::fnCancelBaselineCase" + str(iCase).zfill(2)
+SA_DIAGNOSTIC_HARNESSES = tuple("operationJournal::journalProof::fnCancelBaselineCase" + str(iCase).zfill(2)
     for iCase in range(20))
+S_UNIVERSAL_HARNESS = "operationJournal::journalProof::fnCancelBaselineUniversal"
+SA_HARNESSES = (S_UNIVERSAL_HARNESS,)
 S_MUTANT_HARNESS = "operationJournal::journalProof::fnCancelCase00"
 S_COMPARISON_COVER = "cancel-comparison-index-12-entered"
-SA_FIELD_COVERS = tuple("cancel-field-index-" + str(iField) + "-entered" for iField in range(7))
+SA_CONTEXT_COMPARISON_COVERS = tuple("cancel-case-" + str(iCase).zfill(2)
+    + "-comparison-index-12-entered" for iCase in range(20))
+TA_CONTEXT_FIELD_COVERS = tuple(tuple("cancel-case-" + str(iCase).zfill(2)
+    + "-field-index-" + str(iField) + "-entered" for iField in range(7)) for iCase in range(20))
 S_COMPARISON_ASSERTION = "cancel-comparison-rejects-wrong-final-codepoint"
 S_PROOF = "rust/vaibify-domain/src/operationJournal/journalProof.rs"
 S_TRANSITIONS = "rust/vaibify-domain/src/operationJournal/journalTransitions.rs"
@@ -28,7 +33,7 @@ S_BUNDLE_SHA256 = "32e2b484d73ede0bbf64a2cf0879c4259422497d8aec4ee67d448de9ae784
 S_GUARD = "        if recordOperation.recordState != RecordState::InFlight { return Err(JournalMutationRefusal::NotInFlight); }"
 S_MUTANT = "        if false { return Err(JournalMutationRefusal::NotInFlight); }"
 DICT_FIXED_SOURCE = {
-    S_PROOF: "a05aeaf83515fb235f2e17917b7f2809daaa6b9b0100a53c087c2d9a05a3ed93",
+    S_PROOF: "1e7462df22e1a82d95449e2a5c9a6df163822b62484a451fa8a2b53cd68ebd92",
     S_TRANSITIONS: "4e2dcdc36686caeaaa4d46fbb904ebfe4b2d9f08142c6de7b88bab753c7eb2b0",
     "rust/vaibify-domain/src/operationJournal/journalDecisions.rs": "74d0d61b67dd97106c9b833de2f79465ae75f50f7a7f8d8601f4b31fa16d92d8",
 }
@@ -67,10 +72,10 @@ I_MAXIMUM_MODEL_DIRECTORY_ENTRIES = 4096
 # These same-toolchain symbols are predictions for the field-tag source.
 # Exact current-run rows remain mandatory; this provenance is not an observation.
 TA_BASELINE_LOOP_BOUNDS = (
-    ("_RINvXs2J_NtNtCs8xvirJzNMvV_4core5slice4iterINtB7_4IterNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal13JournalRecordENtNtNtNtBb_4iter6traits8iterator8Iterator4findNCNvMs5_NtBS_18journalTransitionsNtBS_9JournalV126frecordApplyPureTransition0EBU_.0", 3, "<core::slice::Iter<'_, operationJournal::JournalRecord> as core::iter::Iterator>::find::<{closure@rust/vaibify-domain/src/operationJournal/journalTransitions.rs:260:67: 260:84}>", "/core/src/slice/iter/macros.rs", 343, "UNOBSERVED_CURRENT_SOURCE_CANDIDATE"),
-    ("_RINvXNvMNtCs6xMQmN1AWUs_5alloc5sliceSp9to_vec_inNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal13JournalRecordNtB3_10ConvertVec6to_vecNtNtB8_5alloc6GlobalEBO_.0", 3, "<operationJournal::JournalRecord as alloc::slice::<impl [T]>::to_vec_in::ConvertVec>::to_vec::<alloc::alloc::Global>", "/alloc/src/slice.rs", 430, "UNOBSERVED_CURRENT_SOURCE_CANDIDATE"),
-    ("_RINvNtCs8xvirJzNMvV_4core3ptr9drop_glueSNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal13JournalRecordEBG_.0", 3, "core::ptr::drop_glue::<[operationJournal::JournalRecord]>", "/core/src/ptr/mod.rs", 848, "UNOBSERVED_CURRENT_SOURCE_CANDIDATE"),
-    ("memcmp.0", 5, "memcmp", "<builtin-library-memcmp>", 25, "UNOBSERVED_CURRENT_SOURCE_CANDIDATE"),
+    ("_RINvXs2J_NtNtCs8xvirJzNMvV_4core5slice4iterINtB7_4IterNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal13JournalRecordENtNtNtNtBb_4iter6traits8iterator8Iterator4findNCNvMs5_NtBS_18journalTransitionsNtBS_9JournalV126frecordApplyPureTransition0EBU_.0", 3, "<core::slice::Iter<'_, operationJournal::JournalRecord> as core::iter::Iterator>::find::<{closure@rust/vaibify-domain/src/operationJournal/journalTransitions.rs:260:67: 260:84}>", "/core/src/slice/iter/macros.rs", 343, "UNOBSERVED_UNIVERSAL_SOURCE_CANDIDATE"),
+    ("_RINvXNvMNtCs6xMQmN1AWUs_5alloc5sliceSp9to_vec_inNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal13JournalRecordNtB3_10ConvertVec6to_vecNtNtB8_5alloc6GlobalEBO_.0", 3, "<operationJournal::JournalRecord as alloc::slice::<impl [T]>::to_vec_in::ConvertVec>::to_vec::<alloc::alloc::Global>", "/alloc/src/slice.rs", 430, "UNOBSERVED_UNIVERSAL_SOURCE_CANDIDATE"),
+    ("_RINvNtCs8xvirJzNMvV_4core3ptr9drop_glueSNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal13JournalRecordEBG_.0", 3, "core::ptr::drop_glue::<[operationJournal::JournalRecord]>", "/core/src/ptr/mod.rs", 848, "UNOBSERVED_UNIVERSAL_SOURCE_CANDIDATE"),
+    ("memcmp.0", 5, "memcmp", "<builtin-library-memcmp>", 25, "UNOBSERVED_UNIVERSAL_SOURCE_CANDIDATE"),
 )
 I_TIMEOUT_SECONDS = 300
 I_CBMC_OBJECT_BITS = 12
@@ -407,8 +412,9 @@ def fnRequireCompleteCaseEvidence(listChecks, bCompleted, iaCases, bBaseline):
     listCovers = [dictCheck for dictCheck in listChecks if dictCheck["category"] == "cover"]
     setExpectedCovers = {SA_CASE_COVERS[iCase] for iCase in iaCases}
     if bBaseline:
-        setExpectedCovers.add(S_COMPARISON_COVER)
-        setExpectedCovers.update(SA_FIELD_COVERS)
+        fnRequire(iaCases == list(range(20)), "The universal baseline must cover all twenty literal contexts")
+        setExpectedCovers.update(SA_CONTEXT_COMPARISON_COVERS[iCase] for iCase in iaCases)
+        setExpectedCovers.update(sCover for iCase in iaCases for sCover in TA_CONTEXT_FIELD_COVERS[iCase])
     fnRequire(len(listCovers) == len(setExpectedCovers)
               and {dictCheck["description"] for dictCheck in listCovers} == setExpectedCovers
               and all(dictCheck["status"] == "Satisfied"
@@ -471,16 +477,16 @@ def fdictReadHarness(dictResult, dictProperties, dictError, dictCbmc, sHarness, 
               "Unexpected CBMC version/configuration")
     listFailed = [dictCheck for dictCheck in listChecks if dictCheck["status"] == "Failure"]
     bFailed = bool(listFailed)
-    iCase = SA_HARNESSES.index(sHarness) if bBaseline else 0
-    iaCases = [iCase]
+    iaCases = list(range(20)) if bBaseline else [0]
     fnRequireCompleteCaseEvidence(listChecks, not bFailed, iaCases, bBaseline)
     setReached = {fsReadAssertionName(dictCheck["description"]) for dictCheck in listChecks
                   if dictCheck["category"] == "assertion" and dictCheck["status"] == "Success"
                   and dictCheck["location"]["file"].endswith("src/operationJournal/journalProof.rs")}
     setRequired = set(SA_REQUIRED_ASSERTIONS[:9])
     if bBaseline:
-        setRequired.add("cancel-preserves-write-intent" if TA_CASE_CONTEXTS[iCase][0] == 1
-                        else "cancel-requires-in-flight")
+        fnRequire(sHarness == S_UNIVERSAL_HARNESS, "Only the actual universal baseline harness is selected")
+        setRequired.update(("cancel-preserves-write-intent", "cancel-requires-in-flight",
+                            "cancel-context-domain-complete"))
     elif not bFailed:
         setRequired.add("cancel-requires-in-flight")
     fnRequire(setRequired <= setReached, "Required independent common and state-specific preservation predicates are missing or unreachable")
@@ -498,9 +504,19 @@ def fdictReadHarness(dictResult, dictProperties, dictError, dictCbmc, sHarness, 
                       and dictCheck["location"]["file"].endswith("src/operationJournal/journalProof.rs")
                       for dictCheck in listFailed),
                   "Unrelated panic, memory, arithmetic or unwind failure is not the guard counterexample")
-    return {"sHarness": sHarness, "dictCaseContext": fdictReadCaseContext(iCase),
-            "bFailed": bFailed, "iProperties": len(listChecks),
-            "iMeasuredDurationMilliseconds": dictResult["duration_ms"]}
+    dictHarness = {"sHarness": sHarness, "bFailed": bFailed, "iProperties": len(listChecks),
+        "iMeasuredDurationMilliseconds": dictResult["duration_ms"]}
+    if bBaseline:
+        dictHarness["listCaseEvidence"] = [{"dictCaseContext": fdictReadCaseContext(iCase),
+            "listCoverProperties": [{"iPropertyId": dictCheck["id"],
+                "sDescription": dictCheck["description"], "sStatus": dictCheck["status"],
+                "dictSourceLocation": dictCheck["location"]}
+                for dictCheck in listChecks if dictCheck["category"] == "cover"
+                and dictCheck["description"].startswith("cancel-case-" + str(iCase).zfill(2) + "-")]}
+            for iCase in iaCases]
+    else:
+        dictHarness["dictCaseContext"] = fdictReadCaseContext(0)
+    return dictHarness
 
 
 def fdictReadEncodingEvidence(baStdout, baStderr, saExpected):
@@ -573,18 +589,22 @@ def fdictReadProof(dictExport, dictCapture, sVariant, baStdout, sExpectedRustc, 
     iProperties = sum(dictHarness["iProperties"] for dictHarness in listHarnesses)
     listCases = [fdictReadCaseContext(iCase) for iCase in (range(20) if sVariant == "baseline" else (0,))]
     if sVariant == "baseline":
-        fnRequire(iFailed == 0, "All20 baseline cases must prove")
-        return {"sOutcome": "PASS", "bFiniteBaselineProved": True, "iProperties": iProperties,
+        fnRequire(iFailed == 0, "The one universal baseline must prove all twenty contexts and180covers")
+        return {"sOutcome": "PASS", "sEvidenceSchema": "UNIVERSAL_FINITE_CONTEXT_V1",
+                "sCaseEvidenceScope": "TWENTY_CONTEXT_OBLIGATIONS_WITHIN_ONE_ACTUAL_HARNESS",
+                "bFiniteBaselineProved": True, "iProperties": iProperties,
                 "listConcreteInputs": [], "listCases": listCases, "listHarnesses": listHarnesses, "dictLoopUnwindEvidence": dictLoopEvidence, "dictEncodingEvidence": dictEncodingEvidence}
     if not iFailed:
-        return {"sOutcome": "FAIL", "sDisposition": "SURVIVED", "bNamedGuardMutationKilled": False,
+        return {"sOutcome": "FAIL", "sEvidenceSchema": "NAMED_GUARD_CASE00_V1",
+                "sDisposition": "SURVIVED", "bNamedGuardMutationKilled": False,
                 "iProperties": iProperties, "listConcreteInputs": [], "listCases": listCases, "listHarnesses": listHarnesses, "dictLoopUnwindEvidence": dictLoopEvidence, "dictEncodingEvidence": dictEncodingEvidence}
     fnRequire([dictHarness["sHarness"] for dictHarness in listHarnesses if dictHarness["bFailed"]]
               == [S_MUTANT_HARNESS], "Exact guard mutant must fail the already-proved concrete Prepared case00")
     listConcreteInputs = flistReadPlaybackInputs(baStdout)
     fnRequire({listInput[0] for listInput in listConcreteInputs} == {0},
               "Every failed harness requires its own attributable actual case-byte playback")
-    return {"sOutcome": "PASS", "bNamedGuardMutationKilled": True, "iProperties": iProperties,
+    return {"sOutcome": "PASS", "sEvidenceSchema": "NAMED_GUARD_CASE00_V1",
+            "bNamedGuardMutationKilled": True, "iProperties": iProperties,
             "listConcreteInputs": listConcreteInputs, "listCases": listCases, "listHarnesses": listHarnesses, "dictLoopUnwindEvidence": dictLoopEvidence, "dictEncodingEvidence": dictEncodingEvidence,
             "listConcreteCases": [fdictReadCaseContext(listInput[0]) for listInput in listConcreteInputs]}
 
@@ -866,13 +886,15 @@ def fnMain():
     pathEvidence = pathTemporary / "evidence/transition-proof"
     pathEvidence.mkdir(mode=0o700)
     dictFinal = {"sOutcome": "INCONCLUSIVE", "bFiniteBaselineProved": False, "bNamedGuardMutationKilled": False,
+                 "sEvidenceSchema": "UNIVERSAL_FINITE_CONTEXT_V1",
                  "saBaselineHarnesses": list(SA_HARNESSES), "saMutantHarnesses": [S_MUTANT_HARNESS], "iFiniteCaseObligations": 20,
+                 "iBaselineContextCovers": 180, "saRetainedDiagnosticHarnesses": list(SA_DIAGNOSTIC_HARNESSES),
                  "iUnwind": 16, "iConfiguredObjectBits": I_CBMC_OBJECT_BITS, "listBaselineLoopBounds": [{"sLoopId": sIdentifier, "iBound": iBound, "sFunction": sFunction,
                      "sPreparationProvenance": sOrigin, "sSourceSuffix": sSuffix, "iSourceLine": iLine}
                      for sIdentifier, iBound, sFunction, sSuffix, iLine, sOrigin in TA_BASELINE_LOOP_BOUNDS],
                  "listMutantLoopBounds": [], "iInvocationTimeoutSeconds": 300,
                  "iHarnessTimeoutSeconds": 300, "iSequentialJobs": 1,
-                 "sScope": "Twenty measured fixed typed baseline harnesses (4singles+16doubles), each with its unrestricted byte-index field oracle, four states; one300-second total baseline invocation; no parser/wire/FS/concurrency/native-authority proof"}
+                 "sScope": "One actual universal typed baseline harness for20literalcontexts (4singles+16doubles),180actual-initial-journal context-qualified covers and unrestricted independent field/codepoint bytes; old20fixed diagnostic harnesses retained but unselected; one300-second total baseline invocation; no parser/wire/FS/concurrency/native-authority proof"}
     try:
         pathCheckout = pathTemporary.parent / "vaibify-coordinator-proof/checkout-commit.txt"
         sCheckout = fbaRead(pathCheckout, 128).decode("ascii").strip()
