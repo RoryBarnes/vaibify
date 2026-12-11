@@ -1107,7 +1107,8 @@ def test_fixed_proof_specializes_layout_and_comparison_without_replacing_the_act
         "let resultDecision = journalOriginal.frecordApplyPureTransition(")
     assert "&recordNext.journalNext, RecordState::CancelRequested, recordSiblingState, bIncludeSibling, iCodepointIndex, iFieldIndex," in sProof
     assert "alloc::vec![frecordBuildProofRecord::<false>(recordState), frecordBuildProofRecord::<true>(recordSiblingState)]" in _fsRestoreSelectedRecordConstruction(sProof)
-    assert "listOperations.push(" not in sProof
+    assert sProof.count("listOperations.push(") == 2
+    assert sProof.count("alloc::vec::Vec::with_capacity(2)") == 1
 
 
 
@@ -1915,13 +1916,20 @@ def _fsReadRustProofFunction(sProof, sName):
 def _fsRestoreSelectedRecordConstruction(sProof):
     sConstructor = _fsReadRustProofFunction(sProof, "fjournalBuildProofJournal")
     sSelected = "    let recordSelected = frecordBuildProofRecord::<false>(recordState);\n"
+    sAllocation = '    let mut listOperations = alloc::vec::Vec::with_capacity(2);\n    listOperations.push(recordSelected);\n    if bIncludeSibling {\n        listOperations.push(frecordBuildProofRecord::<true>(recordSiblingState));\n    }\n'
+    sPreviousAllocation = '    let listOperations = if bIncludeSibling {\n        alloc::vec![recordSelected, frecordBuildProofRecord::<true>(recordSiblingState)]\n    } else {\n        alloc::vec![recordSelected]\n    };\n'
+    assert len(sConstructor.encode("utf-8")) == 458
+    assert hashlib.sha256(sConstructor.encode("utf-8")).hexdigest() == '1aa7348ef42d4e1933a318b18b8a6ea83add188d6d6ae9e9b7e90d946dcd8acc'
+    assert sConstructor.count(sSelected) == sConstructor.count(sAllocation) == 1
+    assert sConstructor.count("frecordBuildProofRecord::<false>(recordState)") == 1
+    assert sConstructor.count("alloc::vec::Vec::with_capacity(2)") == 1
+    assert sConstructor.count("listOperations.push(") == 2
+    sHoisted = sConstructor.replace(sAllocation, sPreviousAllocation, 1)
+    assert len(sHoisted.encode("utf-8")) == 431
+    assert hashlib.sha256(sHoisted.encode("utf-8")).hexdigest() == "1bb049bf2df19cf944a1fe0b0985bb69689805974b2fe63019f4eb7d82fcc060"
     sTwo = "alloc::vec![recordSelected, frecordBuildProofRecord::<true>(recordSiblingState)]"
     sOne = "alloc::vec![recordSelected]"
-    assert len(sConstructor.encode("utf-8")) == 431
-    assert hashlib.sha256(sConstructor.encode("utf-8")).hexdigest() == "1bb049bf2df19cf944a1fe0b0985bb69689805974b2fe63019f4eb7d82fcc060"
-    assert sConstructor.count(sSelected) == sConstructor.count(sTwo) == sConstructor.count(sOne) == 1
-    assert sConstructor.count("frecordBuildProofRecord::<false>(recordState)") == 1
-    sRestored = sConstructor.replace(sSelected, "", 1).replace(sTwo,
+    sRestored = sHoisted.replace(sSelected, "", 1).replace(sTwo,
         "alloc::vec![frecordBuildProofRecord::<false>(recordState), frecordBuildProofRecord::<true>(recordSiblingState)]", 1).replace(sOne,
         "alloc::vec![frecordBuildProofRecord::<false>(recordState)]", 1)
     assert len(sRestored.encode("utf-8")) == 421
@@ -2564,20 +2572,13 @@ def test_initial_oracle_elision_requires_its_exact_retained_obligations_and_depe
         '    let recordSelected = frecordBuildProofRecord::<true>(recordState);\n'),
     ('selected-state', '    let recordSelected = frecordBuildProofRecord::<false>(recordState);\n',
         '    let recordSelected = frecordBuildProofRecord::<false>(recordSiblingState);\n'),
-    ('sibling-role', 'alloc::vec![recordSelected, frecordBuildProofRecord::<true>(recordSiblingState)]',
-        'alloc::vec![recordSelected, frecordBuildProofRecord::<false>(recordSiblingState)]'),
-    ('sibling-state', 'alloc::vec![recordSelected, frecordBuildProofRecord::<true>(recordSiblingState)]',
-        'alloc::vec![recordSelected, frecordBuildProofRecord::<true>(recordState)]'),
-    ('record-order', 'alloc::vec![recordSelected, frecordBuildProofRecord::<true>(recordSiblingState)]',
-        'alloc::vec![frecordBuildProofRecord::<true>(recordSiblingState), recordSelected]'),
-    ('clone-instead-of-move', 'alloc::vec![recordSelected, frecordBuildProofRecord::<true>(recordSiblingState)]',
-        'alloc::vec![recordSelected.clone(), frecordBuildProofRecord::<true>(recordSiblingState)]'),
-    ('selected-omitted', 'alloc::vec![recordSelected]',
-        'alloc::vec![]'),
-    ('selected-used-twice', 'alloc::vec![recordSelected]',
-        'alloc::vec![recordSelected, recordSelected]'),
-    ('include-inverted', '    let listOperations = if bIncludeSibling {',
-        '    let listOperations = if !bIncludeSibling {'),
+    ('sibling-role', '        listOperations.push(frecordBuildProofRecord::<true>(recordSiblingState));', '        listOperations.push(frecordBuildProofRecord::<false>(recordSiblingState));'),
+    ('sibling-state', '        listOperations.push(frecordBuildProofRecord::<true>(recordSiblingState));', '        listOperations.push(frecordBuildProofRecord::<true>(recordState));'),
+    ('record-order', '    listOperations.push(recordSelected);\n    if bIncludeSibling {\n        listOperations.push(frecordBuildProofRecord::<true>(recordSiblingState));\n    }', '    if bIncludeSibling {\n        listOperations.push(frecordBuildProofRecord::<true>(recordSiblingState));\n    }\n    listOperations.push(recordSelected);'),
+    ('clone-instead-of-move', '    listOperations.push(recordSelected);', '    listOperations.push(recordSelected.clone());'),
+    ('selected-omitted', '    listOperations.push(recordSelected);', '    core::mem::drop(recordSelected);'),
+    ('selected-used-twice', '    listOperations.push(recordSelected);', '    listOperations.push(recordSelected);\n    listOperations.push(recordSelected);'),
+    ('include-inverted', '    if bIncludeSibling {', '    if !bIncludeSibling {'),
     ('extra-selected-construction', '    let recordSelected = frecordBuildProofRecord::<false>(recordState);\n',
         '    let recordSelected = frecordBuildProofRecord::<false>(recordState);\n    let recordDuplicate = frecordBuildProofRecord::<false>(recordState);\n'),
     ('unconditional-sibling', '    let recordSelected = frecordBuildProofRecord::<false>(recordState);\n',
@@ -2592,6 +2593,9 @@ def test_initial_oracle_elision_requires_its_exact_retained_obligations_and_depe
         '    let recordSelected = frecordBuildProofRecord::<false>(recordState);\n    core::mem::forget(recordSelected);\n'),
     ('unsafe-construction', '    let recordSelected = frecordBuildProofRecord::<false>(recordState);\n',
         '    let recordSelected = unsafe { frecordBuildProofRecord::<false>(recordState) };\n'),
+    ('capacity-one', 'alloc::vec::Vec::with_capacity(2)', 'alloc::vec::Vec::with_capacity(1)'),
+    ('capacity-three', 'alloc::vec::Vec::with_capacity(2)', 'alloc::vec::Vec::with_capacity(3)'),
+    ('second-allocation', '    let mut listOperations = alloc::vec::Vec::with_capacity(2);\n', '    let mut listOperations = alloc::vec::Vec::with_capacity(2);\n    let listUnused = alloc::vec::Vec::<JournalRecord>::with_capacity(2);\n'),
 ])
 def test_selected_record_hoist_preserves_owned_construction_and_its_exact_inverse(sPoison, sOld, sNew):
     """Keep constructor source sensitivity separate from behavioral mutation kills."""

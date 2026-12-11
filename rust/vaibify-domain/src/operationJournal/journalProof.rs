@@ -45,11 +45,11 @@ fn fjournalBuildProofJournal(
     recordState: RecordState, recordSiblingState: RecordState, bIncludeSibling: bool,
 ) -> JournalV1 {
     let recordSelected = frecordBuildProofRecord::<false>(recordState);
-    let listOperations = if bIncludeSibling {
-        alloc::vec![recordSelected, frecordBuildProofRecord::<true>(recordSiblingState)]
-    } else {
-        alloc::vec![recordSelected]
-    };
+    let mut listOperations = alloc::vec::Vec::with_capacity(2);
+    listOperations.push(recordSelected);
+    if bIncludeSibling {
+        listOperations.push(frecordBuildProofRecord::<true>(recordSiblingState));
+    }
     JournalV1 { listOperations }
 }
 
