@@ -375,7 +375,7 @@ def test_tagged_kani_selects_one_twenty_case_baseline_and_separate_exact_mutant(
     assert listArguments[listArguments.index("--harness-timeout") + 1] == "300s"
     iForwardingIndex = listArguments.index("--cbmc-args")
     assert "--concrete-playback" not in listArguments[:iForwardingIndex]
-    assert listArguments[iForwardingIndex:] == ["--cbmc-args", "--symex-cache-dereferences", "--max-field-sensitivity-array-size", "0", "--unwindset", S_EXPECTED_LOOP_UNWINDSET, "--object-bits", "12"]
+    assert listArguments[iForwardingIndex:] == ["--cbmc-args", "--symex-cache-dereferences", "--max-field-sensitivity-array-size", "52", "--unwindset", S_EXPECTED_LOOP_UNWINDSET, "--object-bits", "12"]
     assert checkJournalTransitionProof.I_TIMEOUT_SECONDS == 300
     assert "--fail-fast" not in listArguments
     assert not any(sArgument.startswith("--no-") or sArgument == "--prove-safety-only" for sArgument in listArguments)
@@ -387,7 +387,7 @@ def test_tagged_kani_selects_one_twenty_case_baseline_and_separate_exact_mutant(
     assert listMutant[listMutant.index("--harness-timeout") + 1] == "300s"
     iMutantForwardingIndex = listMutant.index("--cbmc-args")
     assert listMutant[iMutantForwardingIndex - 2:iMutantForwardingIndex] == ["--concrete-playback", "print"]
-    assert listMutant[iMutantForwardingIndex:] == ["--cbmc-args", "--symex-cache-dereferences", "--max-field-sensitivity-array-size", "0", "--object-bits", "12"]
+    assert listMutant[iMutantForwardingIndex:] == ["--cbmc-args", "--symex-cache-dereferences", "--max-field-sensitivity-array-size", "52", "--object-bits", "12"]
     assert checkJournalTransitionProof.I_CBMC_OBJECT_BITS == 12
     for listVariant in (listArguments, listMutant):
         assert listVariant.count("--cbmc-args") == listVariant.count("--object-bits") == 1

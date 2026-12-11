@@ -588,7 +588,7 @@ def flistProofArguments(pathTool, pathCopy, pathTarget, pathExport, sVariant="ba
             "--exact", "--jobs", "1", *saNativeUnwind,
             "--target-dir", str(pathTarget), "-Z", "unstable-options", "-Z", "concrete-playback", "--export-json", str(pathExport),
             "--harness-timeout", "300s", "--output-format", "regular", *saPlayback,
-            "--cbmc-args", "--symex-cache-dereferences", "--max-field-sensitivity-array-size", "0",
+            "--cbmc-args", "--symex-cache-dereferences", "--max-field-sensitivity-array-size", "52",
             *saLoopBounds, "--object-bits", str(I_CBMC_OBJECT_BITS)]
 
 
