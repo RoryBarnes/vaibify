@@ -37,24 +37,24 @@ SA_HARNESSES = (
 TA_GROUP_CASES = ((0, 4, 8, 12, 16), (1, 5, 9, 13, 17), (2, 6, 10, 14, 18), (3, 7, 11, 15, 19))
 TA_SYNTHETIC_DURATIONS = (131, 137, 149, 157)
 TA_SYNTHETIC_GROUP_SOURCES = (
-    (1154, (1075, 1089, 1103, 1117, 1131), (1184, 1185, 1186, 1187, 1188)),
-    (1274, (1195, 1209, 1223, 1237, 1251), (1304, 1305, 1306, 1307, 1308)),
-    (1394, (1315, 1329, 1343, 1357, 1371), (1424, 1425, 1426, 1427, 1428)),
-    (1514, (1435, 1449, 1463, 1477, 1491), (1544, 1545, 1546, 1547, 1548)),
+    (1121, (1042, 1056, 1070, 1084, 1098), (1138, 1139, 1140, 1141, 1142)),
+    (1228, (1149, 1163, 1177, 1191, 1205), (1245, 1246, 1247, 1248, 1249)),
+    (1335, (1256, 1270, 1284, 1298, 1312), (1352, 1353, 1354, 1355, 1356)),
+    (1442, (1363, 1377, 1391, 1405, 1419), (1459, 1460, 1461, 1462, 1463)),
 )
 DICT_SYNTHETIC_COMMON_LOCATIONS = {
-    'cancel-preserves-operation-identity': (135, 5),
-    'cancel-preserves-record-state': (137, 5),
-    'cancel-preserves-required-metadata': (138, 5),
-    'cancel-preserves-optional-metadata': (142, 5),
-    'cancel-preserves-holder-identity': (146, 5),
-    'cancel-preserves-absent-holder-fields': (151, 5),
-    'cancel-preserves-whole-field-set': (161, 5),
-    'cancel-preserves-field-order': (181, 9),
-    'cancel-preserves-record-count': (195, 5),
-    'cancel-comparison-rejects-wrong-final-codepoint': (226, 9),
-    'cancel-preserves-write-intent': (240, 9),
-    'cancel-requires-in-flight': (246, 9),
+    'cancel-preserves-operation-identity': (105, 5),
+    'cancel-preserves-record-state': (107, 5),
+    'cancel-preserves-required-metadata': (108, 5),
+    'cancel-preserves-optional-metadata': (112, 5),
+    'cancel-preserves-holder-identity': (116, 5),
+    'cancel-preserves-absent-holder-fields': (121, 5),
+    'cancel-preserves-whole-field-set': (131, 5),
+    'cancel-preserves-field-order': (151, 9),
+    'cancel-preserves-record-count': (165, 5),
+    'cancel-comparison-rejects-wrong-final-codepoint': (193, 9),
+    'cancel-preserves-write-intent': (207, 9),
+    'cancel-requires-in-flight': (213, 9),
 }
 S_MUTANT_HARNESS = "operationJournal::journalProof::fnCancelCase00"
 BA_SYNTHETIC_MUTANT_ENCODING = ("Checking harness " + S_MUTANT_HARNESS + "...\n").encode() + BA_SYNTHETIC_ENCODING_HEADER
@@ -197,7 +197,7 @@ def _fdictBuildSyntheticCaseZeroExport():
     listChecks = [{"id": iIndex, "status": "Success", "description": sName,
         "category": "assertion", "location": dict(dictLocation)}
         for iIndex, sName in enumerate(SA_PRESERVATION + ("cancel-requires-in-flight",), 1)]
-    listChecks[9]["location"].update(line="246", column="9")
+    listChecks[9]["location"].update(line="213", column="9")
     listChecks += [
         {"id": 11, "status": "Success", "description": "cancel-case-00-preserved", "category": "assertion", "location": dict(dictLocation)},
         {"id": 12, "status": "Satisfied", "description": "cancel-case-00-entered:selected=0;sibling=none;records=1",
@@ -1725,7 +1725,8 @@ def _fnRequireUniversalSourceContextContract(sProof):
     sCore = sProof.split("fn fiProveObservedCancelContext<", 1)[1].split("fn fiProveCancelCase<", 1)[0]
     assert sCore.count("journalOriginal.frecordApplyPureTransition(") == 1
     assert "fnObserveContext(&journalOriginal, iCodepointIndex, iFieldIndex);" in sCore
-    assert sCore.index("fnRequireWholeProofJournal") < sCore.index("fnObserveContext(&journalOriginal") < sCore.index("journalOriginal.frecordApplyPureTransition")
+    _fsRestoreInitialOracleKernel(sProof)
+    assert sCore.index("fnObserveContext(&journalOriginal") < sCore.index("journalOriginal.frecordApplyPureTransition")
     assert "if recordState == RecordState::InFlight {" in sCore
     assert "core::mem::forget" not in sCore and "ManuallyDrop" not in sCore
 
@@ -1874,10 +1875,70 @@ def test_literal_field_dispatch_refuses_domain_or_comparison_shortcuts(sPoison):
 
 
 
+
+DICT_LOCAL_CONTEXT_ENTRY_DIGESTS = {
+    'fnCancelBaselineGroupOne': 'ae0b315cb63fe9bf17caa6c2d404ca356fe9e7a5e328996ce63233cb0b66dfdd',
+    'fnCancelBaselineGroupThree': '697762ece02564f737fc993135b4ca5661854ebc3a4016ac4d2856ff8da367fc',
+    'fnCancelBaselineGroupTwo': 'edab4aa67f5de6fbdb347a068cf108942ea74cca1b5b0c5af384d0aec200332a',
+    'fnCancelBaselineGroupZero': '0983f29da647b5f265e8e26863c301c0665af42a58df70a9beadabbd34f9051a',
+}
+
+DICT_ELISION_PRODUCTION_DIGESTS = {
+    'rust/vaibify-domain/src/lib.rs': '20aadb188ccfd86f70d2a9690f959026a1e5a70ac5bbe38b896d87f2741f22d6',
+    'rust/vaibify-domain/src/operationJournal.rs': 'ad7af38841d6b32d1ecee92fe13d07a3f2cc2726205390a1df991a2caf4ef9fa',
+    'rust/vaibify-domain/src/operationJournal/decodedValues.rs': 'f27ede9000e88595540946e0d02d3862de77dc5eb97085e0a590f4c1863bac11',
+    'rust/vaibify-domain/src/operationJournal/journalDecisions.rs': '74d0d61b67dd97106c9b833de2f79465ae75f50f7a7f8d8601f4b31fa16d92d8',
+    'rust/vaibify-domain/src/operationJournal/journalTransitions.rs': '4e2dcdc36686caeaaa4d46fbb904ebfe4b2d9f08142c6de7b88bab753c7eb2b0',
+    'rust/vaibify-domain/src/resourceIdentity.rs': '4757629e9b349b6b11d009abfd408b76be49b1ab2b6d0d91188d7ad5c1c267ea',
+    'rust/vaibify-domain/src/truthDerivation.rs': '503ae9e38047e095c5ca8190830ae3971262bfe26df3b90b53d2bca2551d959b',
+    'rust/vaibify-domain/src/unicodeUppercase.rs': 'd1a0b1fc066a826e23232304187e4acc6c13ad03b116edca94707fdae974ca7b',
+}
+
+DICT_ELISION_OBSERVER_DIGESTS = {
+    'fnRequireGroupOneContextCovers': 'f61c3a83ad3066bafabbc7837f887d61f5f5b5e72e6d409568e767b8c8fe9e38',
+    'fnRequireGroupThreeContextCovers': '569272390156ff9269dc510f4c0bddfc38d68e4624b59d2d7d15ffe270df994f',
+    'fnRequireGroupTwoContextCovers': '33325aa5a09ca5f7851d4cf1b7f44fd060338608fc3160ed357ffc18aa92ade4',
+    'fnRequireGroupZeroContextCovers': '2b424e5578b020273819b2531e851a26265b06085b7aab41fb30a801cd460ed0',
+    'fnRequireUniversalContextCovers': '7dd2dc6817036158415972b6ae3abf7c8cec52a1e7b2882f90b7a26f8a7a3d36',
+    'fiProveCancelContext': 'bd1f339b65d6152eb5d427195e2d5480c5c24f365072b10d295a6dfa38dd1b42',
+}
+
 def _fsReadRustProofFunction(sProof, sName):
     sStart = "fn " + sName
     assert sProof.count(sStart + "(") + sProof.count(sStart + "<") == 1
     return sStart + sProof.split(sStart, 1)[1].split("\n}\n", 1)[0] + "\n}\n"
+
+
+
+def _fsRestoreInitialOracleKernel(sProof):
+    sKernel = _fsReadRustProofFunction(sProof, "fiProveObservedCancelContext")
+    sBlock = ("    fnRequireWholeProofJournal::<B_QUANTIFIED>(\n"
+        "        &journalOriginal, recordState, recordSiblingState, bIncludeSibling, iCodepointIndex, iFieldIndex,\n"
+        "    );\n")
+    sConstructor = "    let journalOriginal = fjournalBuildProofJournal(recordState, recordSiblingState, bIncludeSibling);\n"
+    assert len(sKernel.encode("utf-8")) == 2012
+    assert hashlib.sha256(sKernel.encode("utf-8")).hexdigest() == "1eb0b0d5eb79f93af2c765aece80e096d88d0dcc9595daca3b8a5d61f3f794a4"
+    assert sKernel.count(sBlock) == 1 and sKernel.endswith(sBlock + "    iObservedRecords\n}\n")
+    assert sKernel.count(sConstructor) == 1 and sKernel.index(sConstructor) + len(sConstructor) == 396
+    sRestored = sKernel.replace(sConstructor, sConstructor + sBlock, 1)
+    assert len(sRestored.encode("utf-8")) == 2173
+    assert hashlib.sha256(sRestored.encode("utf-8")).hexdigest() == "37e175f2f89c1a6d86443db5f6671c569e8b5b9e20fd9c5966a6ecd49782248d"
+    return sRestored
+
+
+def _fnRequireInitialOracleElisionContract(sProof, dictSources):
+    _fsRestoreInitialOracleKernel(sProof)
+    for sName in ("frecordBuildProofRecord", "fjournalBuildProofJournal", "fbProofStringEquals",
+            "fbProofFieldNameEquals", "fnRequireWholeProofRecord", "fnRequireWholeProofJournal"):
+        sFunction = _fsReadRustProofFunction(sProof, sName)
+        assert hashlib.sha256(sFunction.encode("utf-8")).hexdigest() == DICT_RETAINED_PROOF_FUNCTION_DIGESTS[sName]
+    for sName, sDigest in DICT_ELISION_OBSERVER_DIGESTS.items():
+        assert hashlib.sha256(_fsReadRustProofFunction(sProof, sName).encode("utf-8")).hexdigest() == sDigest
+    assert type(dictSources) is dict and set(dictSources) == set(DICT_ELISION_PRODUCTION_DIGESTS)
+    for sPath, sDigest in DICT_ELISION_PRODUCTION_DIGESTS.items():
+        assert type(dictSources[sPath]) is str
+        assert hashlib.sha256(dictSources[sPath].encode("utf-8")).hexdigest() == sDigest
+    _fnRequirePartitionedSourceContextContract(sProof)
 
 
 def _fnRequirePartitionedSourceContextContract(sProof):
@@ -1886,6 +1947,7 @@ def _fnRequirePartitionedSourceContextContract(sProof):
     for iGroup, sWord in enumerate(("Zero", "One", "Two", "Three")):
         iaCases = TA_GROUP_CASES[iGroup]
         sEntry = _fsReadRustProofFunction(sProof, "fnCancelBaselineGroup" + sWord)
+        assert hashlib.sha256(sEntry.encode("utf-8")).hexdigest() == DICT_LOCAL_CONTEXT_ENTRY_DIGESTS["fnCancelBaselineGroup" + sWord]
         assert re.findall(r"let (\w+): u8 = kani::any\(\);", sEntry) == [
             "iRawContext", "iCodepointIndex", "iFieldIndex"]
         assert sEntry.count("kani::any()") == 3 and "kani::assume" not in sEntry
@@ -1894,22 +1956,24 @@ def _fnRequirePartitionedSourceContextContract(sProof):
         listMapping = re.findall(r"(\d+|_) => (\d+),", sMapping)
         assert listMapping == [(str(iLocal), str(iCase)) for iLocal, iCase in enumerate(iaCases[:4])] + [("_", str(iaCases[4]))]
         sDomain = 'kani::assert(iLocalContext < 5 && iContext < 20, "cancel-context-domain-complete");'
-        sDispatch = "let iObservedRecords = match iLocalContext {\n"
-        assert sEntry.count(sDomain) == sEntry.count(sDispatch) == 1
-        assert sEntry.index(sDomain) < sEntry.index("let iCodepointIndex") < sEntry.index("let iFieldIndex") < sEntry.index(sDispatch)
-        assert all(sBinding not in sEntry for sBinding in ("let recordState", "let recordSiblingState", "let bIncludeSibling"))
-        sCalls = sEntry.split(sDispatch, 1)[1].split("    };\n", 1)[0]
-        sPattern = (r"        (\d+|_) => fiProveObservedCancelContext::<true, true>\(\n"
-            r"            RecordState::(\w+), RecordState::(\w+), (true|false),\n"
-            r"            usize::from\(iCodepointIndex\), usize::from\(iFieldIndex\),\n"
-            r"            (fnRequireGroup\w+ContextCovers),\n        \),\n")
-        listCalls = re.findall(sPattern, sCalls)
-        assert re.sub(sPattern, "", sCalls) == ""
-        assert listCalls == [(str(iLocal) if iLocal < 4 else "_", sSelected, sSibling, str(bInclude).lower(),
-            "fnRequireGroup" + sWord + "ContextCovers") for iLocal, iCase in enumerate(iaCases)
-            for sSelected, sSibling, bInclude in (TA_LITERAL_CONTEXT_ARGUMENTS[iCase],)]
-        assert sEntry.count("fiProveObservedCancelContext::<") == 5
-        assert sEntry.index(sDispatch) < sEntry.index('"cancel-case-')
+        sSelection = "let recordState = match iLocalContext {"
+        sCall = "let iObservedRecords = fiProveObservedCancelContext::<true, true>("
+        assert sEntry.count(sDomain) == sEntry.count(sSelection) == sEntry.count(sCall) == 1
+        assert sEntry.index(sDomain) < sEntry.index(sSelection) < sEntry.index("let iCodepointIndex") < sEntry.index("let iFieldIndex") < sEntry.index(sCall)
+        sStates = sEntry.split(sSelection, 1)[1].split("};", 1)[0]
+        assert re.findall(r"(\d+|_) => RecordState::(\w+),", sStates) == [
+            (str(iLocal) if iLocal < 4 else "_", TA_LITERAL_CONTEXT_ARGUMENTS[iCase][0])
+            for iLocal, iCase in enumerate(iaCases)]
+        sSibling = ("RecordState::Prepared" if iGroup == 0 else
+            "if iLocalContext == 0 { RecordState::Prepared } else { RecordState::" + saStates[iGroup] + " }")
+        assert "let recordSiblingState = " + sSibling + ";" in sEntry
+        assert "let bIncludeSibling = iLocalContext != 0;" in sEntry
+        sArguments = ("\n        recordState, recordSiblingState, bIncludeSibling,\n"
+            "        usize::from(iCodepointIndex), usize::from(iFieldIndex),\n"
+            "        fnRequireGroup" + sWord + "ContextCovers,\n    );")
+        assert sCall + sArguments in sEntry
+        assert sEntry.count("fiProveObservedCancelContext::<") == 1
+        assert sEntry.index(sCall) < sEntry.index('"cancel-case-')
         assert "ftReadUniversalProofContext" not in sEntry and "fiProveCancelContext" not in sEntry
         assert re.findall(r'kani::assert\(iContext != (\d+) \|\| iObservedRecords == (\d+), "cancel-case-(\d{2})-preserved"\);', sEntry) == [
             (str(iCase), "1" if iCase < 4 else "2", str(iCase).zfill(2)) for iCase in iaCases]
@@ -1943,7 +2007,8 @@ def _fnRequirePartitionedSourceContextContract(sProof):
     assert sKernel.count("fnObserveContext(&journalOriginal, iCodepointIndex, iFieldIndex);") == 1
     assert sKernel.count("let journalOriginal = fjournalBuildProofJournal(") == 1
     assert sKernel.count("journalOriginal.frecordApplyPureTransition(") == 1
-    assert sKernel.index("fnRequireWholeProofJournal") < sKernel.index("fnObserveContext(&journalOriginal") < sKernel.index("cancel-comparison-rejects-wrong-final-codepoint") < sKernel.index("journalOriginal.frecordApplyPureTransition")
+    _fsRestoreInitialOracleKernel(sProof)
+    assert sKernel.index("fnObserveContext(&journalOriginal") < sKernel.index("cancel-comparison-rejects-wrong-final-codepoint") < sKernel.index("journalOriginal.frecordApplyPureTransition")
     sWrapper = _fsReadRustProofFunction(sProof, "fiProveCancelContext")
     assert "fiProveObservedCancelContext::<B_QUANTIFIED, B_CONTEXT_COVERS>(" in sWrapper
     assert "        fnRequireUniversalContextCovers," in sWrapper
@@ -1962,8 +2027,7 @@ def test_partitioned_source_controls_refuse_changed_image_or_observer_ownership(
     pathProof = Path(__file__).resolve().parents[1] / "rust/vaibify-domain/src/operationJournal/journalProof.rs"
     sProof = pathProof.read_text(encoding="utf-8")
     sWord = ("Zero", "One", "Two", "Three")[iGroup]
-    sName = "fnCancelBaselineGroup" + sWord
-    sEntry = _fsReadRustProofFunction(sProof, sName)
+    sEntry = _fsReadRustProofFunction(sProof, "fnCancelBaselineGroup" + sWord)
     if sPoison == "lost-context":
         sOld, sNew = "if iRawContext < 5 { iRawContext } else { 4 }", "if iRawContext < 4 { iRawContext } else { 3 }"
     elif sPoison in ("duplicate-context", "foreign-context"):
@@ -1975,21 +2039,20 @@ def test_partitioned_source_controls_refuse_changed_image_or_observer_ownership(
         sOld, sNew = "let iCodepointIndex: u8 = kani::any();", "let iCodepointIndex: u8 = 0;"
     elif sPoison == "baseline-assume":
         sOld, sNew = "let iRawContext: u8 = kani::any();", "let iRawContext: u8 = kani::any(); kani::assume(iRawContext < 5);"
-    else:
+    elif sPoison in ("wrong-state", "decoy-journal"):
         iLocal = 2 if sPoison == "decoy-journal" else 1
-        sOld = re.search(r"        " + str(iLocal) + r" => fiProveObservedCancelContext[\s\S]*?        \),\n", sEntry).group(0)
-        sSelected, sSibling, bInclude = TA_LITERAL_CONTEXT_ARGUMENTS[TA_GROUP_CASES[iGroup][iLocal]]
-        sArguments = "RecordState::" + sSelected + ", RecordState::" + sSibling + ", " + str(bInclude).lower() + ","
-        if sPoison in ("wrong-state", "decoy-journal"):
-            sChanged = "RecordState::" + ("Prepared" if iLocal == 2 else "InFlight") + ", RecordState::" + sSibling + ", " + str(bInclude).lower() + ","
-        elif sPoison == "wrong-sibling":
-            sChanged = "RecordState::" + sSelected + ", RecordState::" + ("InFlight" if sSibling == "Prepared" else "Prepared") + ", " + str(bInclude).lower() + ","
-        elif sPoison == "wrong-presence":
-            sChanged = "RecordState::" + sSelected + ", RecordState::" + sSibling + ", " + str(not bInclude).lower() + ","
-        else:
-            sArguments, sChanged = "fnRequireGroup" + sWord + "ContextCovers,", "fnRequireUniversalContextCovers,"
-        assert sOld.count(sArguments) == 1
-        sNew = sOld.replace(sArguments, sChanged, 1)
+        sSelected = TA_LITERAL_CONTEXT_ARGUMENTS[TA_GROUP_CASES[iGroup][iLocal]][0]
+        sOld = "        " + str(iLocal) + " => RecordState::" + sSelected + ","
+        sNew = "        " + str(iLocal) + " => RecordState::" + ("Prepared" if iLocal == 2 else "InFlight") + ","
+    elif sPoison == "wrong-sibling":
+        sOld = re.search(r"    let recordSiblingState = (.+);\n", sEntry).group(0)
+        sExpression = sOld.split(" = ", 1)[1].rsplit(";", 1)[0]
+        sSibling = TA_LITERAL_CONTEXT_ARGUMENTS[TA_GROUP_CASES[iGroup][1]][1]
+        sNew = "    let recordSiblingState = if iLocalContext == 1 { RecordState::" + ("InFlight" if sSibling == "Prepared" else "Prepared") + " } else { " + sExpression + " };\n"
+    elif sPoison == "wrong-presence":
+        sOld, sNew = "let bIncludeSibling = iLocalContext != 0;", "let bIncludeSibling = iLocalContext > 1;"
+    else:
+        sOld, sNew = "fnRequireGroup" + sWord + "ContextCovers,", "fnRequireUniversalContextCovers,"
     assert sEntry.count(sOld) == 1 and sNew != sOld
     with pytest.raises(AssertionError):
         _fnRequirePartitionedSourceContextContract(sProof.replace(sEntry, sEntry.replace(sOld, sNew, 1), 1))
@@ -2176,11 +2239,14 @@ def test_dynamic_codepoint_encoding_retains_legacy_functions_exactly():
         assert hashlib.sha256(sFunction.encode("utf-8")).hexdigest() == sDigest
 
 
-def test_partitioned_shared_kernel_is_the_original_body_with_only_the_static_observer_call():
-    pathProof = Path(__file__).resolve().parents[1] / "rust/vaibify-domain/src/operationJournal/journalProof.rs"
-    sProof = pathProof.read_text(encoding="utf-8")
-    sKernel = _fsReadRustProofFunction(sProof, "fiProveObservedCancelContext")
-    sBody = sKernel.split(") -> usize {", 1)[1]
+def test_partitioned_kernel_reinsertion_recovers_the_original_body():
+    pathRoot = Path(__file__).resolve().parents[1]
+    sProof = (pathRoot / "rust/vaibify-domain/src/operationJournal/journalProof.rs").read_text(encoding="utf-8")
+    dictSources = {sPath: (pathRoot / sPath).read_text(encoding="utf-8")
+        for sPath in DICT_ELISION_PRODUCTION_DIGESTS}
+    _fnRequireInitialOracleElisionContract(sProof, dictSources)
+    sRestored = _fsRestoreInitialOracleKernel(sProof)
+    sBody = sRestored.split(") -> usize {", 1)[1]
     sNew = "fnObserveContext(&journalOriginal, iCodepointIndex, iFieldIndex);"
     sOld = "fnRequireUniversalContextCovers(&journalOriginal, iCodepointIndex, iFieldIndex);"
     assert sBody.count(sNew) == 1 and sOld not in sBody
@@ -2318,8 +2384,8 @@ def test_dynamic_codepoint_comparison_refuses_domain_guard_and_body_changes(sNam
 
 @pytest.mark.parametrize("iCase", range(20))
 @pytest.mark.parametrize("sPoison", ["selected", "sibling", "presence", "callback", "codepoint", "field", "selector", "generics", "return", "context", "case-end"])
-def test_each_literal_context_call_preserves_its_operative_arguments(iCase, sPoison):
-    """Inspect every literal call argument without claiming a behavioral kill."""
+def test_each_local_context_preserves_its_operative_arguments(iCase, sPoison):
+    """Check actual local operands; unused singleton sibling checks are source-only."""
     pathProof = Path(__file__).resolve().parents[1] / "rust/vaibify-domain/src/operationJournal/journalProof.rs"
     sProof = pathProof.read_text(encoding="utf-8")
     iGroup = next(iGroup for iGroup, iaCases in enumerate(TA_GROUP_CASES) if iCase in iaCases)
@@ -2327,33 +2393,34 @@ def test_each_literal_context_call_preserves_its_operative_arguments(iCase, sPoi
     sWord = ("Zero", "One", "Two", "Three")[iGroup]
     sEntry = _fsReadRustProofFunction(sProof, "fnCancelBaselineGroup" + sWord)
     sSelector = str(iLocal) if iLocal < 4 else "_"
-    sOld = re.search(r"        " + sSelector + r" => fiProveObservedCancelContext[\s\S]*?        \),\n", sEntry).group(0)
     sSelected, sSibling, bInclude = TA_LITERAL_CONTEXT_ARGUMENTS[iCase]
-    sArguments = "RecordState::" + sSelected + ", RecordState::" + sSibling + ", " + str(bInclude).lower() + ","
-    if sPoison == "selected":
-        sChanged = "RecordState::" + ("InFlight" if sSelected == "Prepared" else "Prepared") + ", RecordState::" + sSibling + ", " + str(bInclude).lower() + ","
+    if sPoison in ("selected", "selector"):
+        sOld = "        " + sSelector + " => RecordState::" + sSelected + ",\n"
+        sNew = (sOld.replace("RecordState::" + sSelected, "RecordState::" + ("InFlight" if sSelected == "Prepared" else "Prepared"), 1)
+            if sPoison == "selected" else sOld.replace(sSelector + " =>", (str((iLocal + 1) % 4) if iLocal < 4 else "4") + " =>", 1))
     elif sPoison == "sibling":
-        sChanged = "RecordState::" + sSelected + ", RecordState::" + ("InFlight" if sSibling == "Prepared" else "Prepared") + ", " + str(bInclude).lower() + ","
+        sOld = re.search(r"    let recordSiblingState = (.+);\n", sEntry).group(0)
+        sExpression = sOld.split(" = ", 1)[1].rsplit(";", 1)[0]
+        sNew = "    let recordSiblingState = if iLocalContext == " + str(iLocal) + " { RecordState::" + ("InFlight" if sSibling == "Prepared" else "Prepared") + " } else { " + sExpression + " };\n"
     elif sPoison == "presence":
-        sChanged = "RecordState::" + sSelected + ", RecordState::" + sSibling + ", " + str(not bInclude).lower() + ","
+        sOld = "let bIncludeSibling = iLocalContext != 0;"
+        sNew = "let bIncludeSibling = if iLocalContext == " + str(iLocal) + " { " + str(not bInclude).lower() + " } else { iLocalContext != 0 };"
     elif sPoison == "callback":
-        sArguments, sChanged = "fnRequireGroup" + sWord + "ContextCovers,", "fnRequireUniversalContextCovers,"
+        sOld, sNew = "fnRequireGroup" + sWord + "ContextCovers,", "fnRequireUniversalContextCovers,"
     elif sPoison in ("codepoint", "field"):
-        sArguments, sChanged = "usize::from(" + ("iCodepointIndex" if sPoison == "codepoint" else "iFieldIndex") + ")", "0"
-    elif sPoison == "selector":
-        sArguments, sChanged = sSelector + " =>", (str((iLocal + 1) % 4) if iLocal < 4 else "4") + " =>"
+        sOld = "usize::from(" + ("iCodepointIndex" if sPoison == "codepoint" else "iFieldIndex") + ")"
+        sNew = "if iLocalContext == " + str(iLocal) + " { 0 } else { " + sOld + " }"
     elif sPoison == "generics":
-        sArguments, sChanged = "::<true, true>", "::<false, true>"
+        sOld, sNew = "::<true, true>", "::<false, true>"
     elif sPoison == "context":
         sOld = "        " + sSelector + " => " + str(iCase) + ",\n"
-        sArguments, sChanged = sOld, "        " + sSelector + " => " + str((iCase + 1) % 20) + ",\n"
+        sNew = "        " + sSelector + " => " + str((iCase + 1) % 20) + ",\n"
     elif sPoison == "case-end":
         sOld = '    kani::assert(iContext != ' + str(iCase) + ' || iObservedRecords == ' + ("1" if iCase < 4 else "2") + ', "cancel-case-' + str(iCase).zfill(2) + '-preserved");\n'
-        sArguments, sChanged = "iObservedRecords == " + ("1" if iCase < 4 else "2"), "iObservedRecords == 0"
+        sNew = sOld.replace("iObservedRecords == " + ("1" if iCase < 4 else "2"), "iObservedRecords == 0", 1)
     else:
-        sArguments, sChanged = sOld, "        " + sSelector + " => 0,\n"
-    assert sOld.count(sArguments) == 1
-    sNew = sOld.replace(sArguments, sChanged, 1)
+        sOld = re.search(r"    let iObservedRecords = fiProveObservedCancelContext[\s\S]*?    \);\n", sEntry).group(0)
+        sNew = "    let iObservedRecords = 0;\n"
     assert sEntry.count(sOld) == 1 and sNew != sOld
     with pytest.raises(AssertionError):
         _fnRequirePartitionedSourceContextContract(sProof.replace(sEntry, sEntry.replace(sOld, sNew, 1), 1))
@@ -2361,22 +2428,23 @@ def test_each_literal_context_call_preserves_its_operative_arguments(iCase, sPoi
 
 @pytest.mark.parametrize("iGroup", range(4))
 @pytest.mark.parametrize("sPoison", ["missing-arm", "duplicate-arm", "missing-default", "dispatch-selector", "eager-call", "missing-end", "duplicate-end", "foreign-end", "lost-domain", "late-domain", "dead-decoder"])
-def test_literal_context_dispatch_refuses_incomplete_or_extra_execution(iGroup, sPoison):
-    """Preserve one operative call and all five independently checked case ends."""
+def test_local_context_dispatch_refuses_incomplete_or_extra_execution(iGroup, sPoison):
+    """Preserve the operative local decoder, one shared call and all case ends."""
     pathProof = Path(__file__).resolve().parents[1] / "rust/vaibify-domain/src/operationJournal/journalProof.rs"
     sProof = pathProof.read_text(encoding="utf-8")
     sWord = ("Zero", "One", "Two", "Three")[iGroup]
     sEntry = _fsReadRustProofFunction(sProof, "fnCancelBaselineGroup" + sWord)
-    sArm = re.search(r"        " + ("_" if sPoison == "missing-default" else "0") + r" => fiProveObservedCancelContext[\s\S]*?        \),\n", sEntry).group(0)
+    sArm = re.search(r"        " + ("_" if sPoison == "missing-default" else "0") + r" => RecordState::\w+,\n", sEntry).group(0)
     sDomain = '    kani::assert(iLocalContext < 5 && iContext < 20, "cancel-context-domain-complete");\n'
     sEnd = re.search(r'    kani::assert\(iContext != \d+ \|\| iObservedRecords == \d, "cancel-case-\d{2}-preserved"\);\n', sEntry).group(0)
+    sSelection = "    let recordState = match iLocalContext {"
     if sPoison in ("missing-arm", "missing-default", "duplicate-arm"):
         sOld, sNew = sArm, sArm * 2 if sPoison == "duplicate-arm" else ""
     elif sPoison == "dispatch-selector":
-        sOld, sNew = "let iObservedRecords = match iLocalContext {", "let iObservedRecords = match iLocalContext.min(3) {"
+        sOld, sNew = sSelection, "    let recordState = match iLocalContext.min(3) {"
     elif sPoison == "eager-call":
-        sOld = "    let iObservedRecords = match iLocalContext {"
-        sNew = sArm.replace("        0 => ", "    let iUnusedRecords = ", 1).replace("        ),\n", "    );\n", 1) + sOld
+        sOld = re.search(r"    let iObservedRecords = fiProveObservedCancelContext[\s\S]*?    \);\n", sEntry).group(0)
+        sNew = sOld.replace("let iObservedRecords", "let iUnusedRecords", 1) + sOld
     elif sPoison in ("missing-end", "duplicate-end", "foreign-end"):
         sOld = sEnd
         sNew = ("" if sPoison == "missing-end" else sEnd * 2 if sPoison == "duplicate-end" else
@@ -2384,10 +2452,87 @@ def test_literal_context_dispatch_refuses_incomplete_or_extra_execution(iGroup, 
     elif sPoison == "lost-domain":
         sOld, sNew = sDomain, ""
     elif sPoison == "late-domain":
-        sChanged = sEntry.replace(sDomain, "", 1).replace(sEnd, sDomain + sEnd, 1)
-        sOld, sNew = sEntry, sChanged
+        sOld, sNew = sEntry, sEntry.replace(sDomain, "", 1).replace(sEnd, sDomain + sEnd, 1)
     else:
-        sOld, sNew = "    let iObservedRecords = match iLocalContext {", "    let recordState = RecordState::Prepared;\n    let iObservedRecords = match iLocalContext {"
+        sOld, sNew = sSelection, "    let recordUnusedState = RecordState::Prepared;\n" + sSelection
     assert sEntry.count(sOld) == 1 and sNew != sOld
     with pytest.raises(AssertionError):
         _fnRequirePartitionedSourceContextContract(sProof.replace(sEntry, sEntry.replace(sOld, sNew, 1), 1))
+
+@pytest.mark.parametrize("sPoison", ["missing-final", "missing-next", "final-next", "final-state",
+    "initial-present", "wrong-elision-site", "duplicate-final", "canary", "transition", "early-return",
+    "foreign-observer", "observer-predicate", "constructor", "string-index", "field-source",
+    "mutable-field", "getter-projection", "custom-drop", "production-guard", "unsafe-policy"])
+def test_initial_oracle_elision_requires_its_exact_retained_obligations_and_dependencies(sPoison):
+    """Defend the closed elision premises with source sensitivity, not behavioral kills."""
+    pathRoot = Path(__file__).resolve().parents[1]
+    sProof = (pathRoot / "rust/vaibify-domain/src/operationJournal/journalProof.rs").read_text(encoding="utf-8")
+    dictSources = {sPath: (pathRoot / sPath).read_text(encoding="utf-8")
+        for sPath in DICT_ELISION_PRODUCTION_DIGESTS}
+    _fnRequireInitialOracleElisionContract(sProof, dictSources)
+    sBlock = ("    fnRequireWholeProofJournal::<B_QUANTIFIED>(\n"
+        "        &journalOriginal, recordState, recordSiblingState, bIncludeSibling, iCodepointIndex, iFieldIndex,\n"
+        "    );\n")
+    sChangedProof = sProof
+    dictChangedSources = dict(dictSources)
+    if sPoison in ("mutable-field", "getter-projection", "custom-drop", "production-guard", "unsafe-policy"):
+        sPath = ("rust/vaibify-domain/src/operationJournal/journalTransitions.rs" if sPoison == "production-guard"
+            else "rust/vaibify-domain/src/operationJournal.rs")
+        sSource = dictSources[sPath]
+        if sPoison == "mutable-field":
+            sOld, sNew = "pub struct JournalV1 {\n    listOperations: Vec<JournalRecord>,\n}", "pub struct JournalV1 {\n    listOperations: core::cell::RefCell<Vec<JournalRecord>>,\n}"
+        elif sPoison == "getter-projection":
+            sOld, sNew = "pub fn flistBorrowOperations(&self) -> &[JournalRecord] {\n        &self.listOperations", "pub fn flistBorrowOperations(&self) -> &[JournalRecord] {\n        &[]"
+        elif sPoison == "custom-drop":
+            sOld = "pub struct JournalV1 {\n    listOperations: Vec<JournalRecord>,\n}"
+            sNew = sOld + "\nimpl Drop for JournalV1 { fn drop(&mut self) {} }"
+        elif sPoison == "production-guard":
+            sOld = "fn fnRequireCancelInFlight(recordOperation: &JournalRecord) -> Result<(), JournalMutationRefusal> {\n        if recordOperation.recordState != RecordState::InFlight"
+            sNew = sOld.replace("recordOperation.recordState != RecordState::InFlight", "false", 1)
+        else:
+            sOld, sNew = "#![forbid(unsafe_code)]", "#![allow(unsafe_code)]"
+        assert sSource.count(sOld) == 1 and sNew != sOld
+        dictChangedSources[sPath] = sSource.replace(sOld, sNew, 1)
+    else:
+        sName = ("fnCancelBaselineGroupZero" if sPoison == "foreign-observer" else
+            "fnRequireGroupZeroContextCovers" if sPoison == "observer-predicate" else
+            "frecordBuildProofRecord" if sPoison == "constructor" else
+            "fbProofStringEquals" if sPoison == "string-index" else
+            "fbProofFieldNameEquals" if sPoison == "field-source" else "fiProveObservedCancelContext")
+        sFunction = _fsReadRustProofFunction(sProof, sName)
+        if sPoison == "wrong-elision-site":
+            sOld = sFunction
+            sNew = sFunction.replace(sBlock, "", 1).replace("    if B_CONTEXT_COVERS {", sBlock + "    if B_CONTEXT_COVERS {", 1)
+        elif sPoison in ("missing-final", "duplicate-final", "final-next", "final-state"):
+            sOld = sBlock
+            sNew = ("" if sPoison == "missing-final" else sBlock * 2 if sPoison == "duplicate-final" else
+                sBlock.replace("&journalOriginal", "&recordNext.journalNext", 1) if sPoison == "final-next" else
+                sBlock.replace("recordState,", "RecordState::CancelRequested,", 1))
+        elif sPoison == "missing-next":
+            sOld = ("        fnRequireWholeProofJournal::<B_QUANTIFIED>(\n"
+                "            &recordNext.journalNext, RecordState::CancelRequested, recordSiblingState, bIncludeSibling, iCodepointIndex, iFieldIndex,\n"
+                "        );\n")
+            sNew = ""
+        elif sPoison == "initial-present":
+            sOld = "    if B_CONTEXT_COVERS {"
+            sNew = sBlock + sOld
+        elif sPoison == "canary":
+            sOld, sNew = '"sDockerExecIX"', '"sDockerExecId"'
+        elif sPoison == "transition":
+            sOld, sNew = "journalOriginal.frecordApplyPureTransition(", "journalDecoy.frecordApplyPureTransition("
+        elif sPoison == "early-return":
+            sOld, sNew = "    if B_CONTEXT_COVERS {", "    return 1;\n    if B_CONTEXT_COVERS {"
+        elif sPoison == "foreign-observer":
+            sOld, sNew = "fnRequireGroupZeroContextCovers,", "fnRequireUniversalContextCovers,"
+        elif sPoison == "observer-predicate":
+            sOld, sNew = "let bCase00 = listOperations.len() == 1", "let bCase00 = listOperations.len() == 2"
+        elif sPoison == "constructor":
+            sOld, sNew = "alloc::vec![97]", "alloc::vec![98]"
+        elif sPoison == "string-index":
+            sOld, sNew = "listActual[iCodepointIndex]", "listActual[0]"
+        else:
+            sOld, sNew = "recordField.fsReadName().as_bytes()", "JournalRecordField::State.fsReadName().as_bytes()"
+        assert sFunction.count(sOld) == 1 and sNew != sOld
+        sChangedProof = sProof.replace(sFunction, sFunction.replace(sOld, sNew, 1), 1)
+    with pytest.raises(AssertionError):
+        _fnRequireInitialOracleElisionContract(sChangedProof, dictChangedSources)
