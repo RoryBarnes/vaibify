@@ -1,4 +1,4 @@
-"""Independent synthetic universal-context controls, never actual Kani proofs."""
+"""Independent synthetic partitioned universal-context controls, never actual Kani proofs."""
 import copy
 import errno
 import hashlib
@@ -28,7 +28,34 @@ S_SYNTHETIC_RUSTC = "synthetic nightly compiler, not an installed-tool observati
 BA_SYNTHETIC_ENCODING_HEADER = b"Running with 12 object bits, 52 offset bits (user-specified)\n"
 SA_DIAGNOSTIC_HARNESSES = tuple("operationJournal::journalProof::fnCancelBaselineCase" + str(iCase).zfill(2)
     for iCase in range(20))
-SA_HARNESSES = ("operationJournal::journalProof::fnCancelBaselineUniversal",)
+SA_HARNESSES = (
+    "operationJournal::journalProof::fnCancelBaselineGroupZero",
+    "operationJournal::journalProof::fnCancelBaselineGroupOne",
+    "operationJournal::journalProof::fnCancelBaselineGroupTwo",
+    "operationJournal::journalProof::fnCancelBaselineGroupThree",
+)
+TA_GROUP_CASES = ((0, 4, 8, 12, 16), (1, 5, 9, 13, 17), (2, 6, 10, 14, 18), (3, 7, 11, 15, 19))
+TA_SYNTHETIC_DURATIONS = (131, 137, 149, 157)
+TA_SYNTHETIC_GROUP_SOURCES = (
+    (1124, (1045, 1059, 1073, 1087, 1101), (1141, 1142, 1143, 1144, 1145)),
+    (1231, (1152, 1166, 1180, 1194, 1208), (1248, 1249, 1250, 1251, 1252)),
+    (1338, (1259, 1273, 1287, 1301, 1315), (1355, 1356, 1357, 1358, 1359)),
+    (1445, (1366, 1380, 1394, 1408, 1422), (1462, 1463, 1464, 1465, 1466)),
+)
+DICT_SYNTHETIC_COMMON_LOCATIONS = {
+    'cancel-preserves-operation-identity': (105, 5),
+    'cancel-preserves-record-state': (107, 5),
+    'cancel-preserves-required-metadata': (108, 5),
+    'cancel-preserves-optional-metadata': (112, 5),
+    'cancel-preserves-holder-identity': (116, 5),
+    'cancel-preserves-absent-holder-fields': (121, 5),
+    'cancel-preserves-whole-field-set': (131, 5),
+    'cancel-preserves-field-order': (151, 9),
+    'cancel-preserves-record-count': (165, 5),
+    'cancel-comparison-rejects-wrong-final-codepoint': (196, 9),
+    'cancel-preserves-write-intent': (210, 9),
+    'cancel-requires-in-flight': (216, 9),
+}
 S_MUTANT_HARNESS = "operationJournal::journalProof::fnCancelCase00"
 BA_SYNTHETIC_MUTANT_ENCODING = ("Checking harness " + S_MUTANT_HARNESS + "...\n").encode() + BA_SYNTHETIC_ENCODING_HEADER
 TA_EXPECTED_CASES = (
@@ -47,7 +74,7 @@ SA_PRESERVATION = (
 SA_ALL_ASSERTIONS = SA_PRESERVATION + ("cancel-preserves-write-intent", "cancel-requires-in-flight")
 
 
-def _fbaBuildSyntheticLoopStatus(bCut=False):
+def _fbaBuildSyntheticLoopStatus(bCut=False, iaGroups=(0, 1, 2, 3)):
     listRows = []
     for sIdentifier, iBound, sFunction, sSuffix, iLine in TA_SYNTHETIC_LOOP_ROWS:
         listRows.append(("Not unwinding" if bCut else "Unwinding") + " loop " + sIdentifier
@@ -55,51 +82,56 @@ def _fbaBuildSyntheticLoopStatus(bCut=False):
             + " file " + (sSuffix if sIdentifier == "memcmp.0" else "/toolchain/lib/rustlib/src/rust/library" + sSuffix)
             + " line " + str(iLine) + (" function " if sIdentifier == "memcmp.0" else " column 1 function ")
             + sFunction + " thread 0\n")
-    baSections = b"".join(("Checking harness " + sHarness + "...\n").encode()
-        + BA_SYNTHETIC_ENCODING_HEADER for sHarness in SA_HARNESSES)
-    return baSections + "".join(listRows).encode("utf-8")
+    baLoops = "".join(listRows).encode("utf-8")
+    return b"".join(("Checking harness " + SA_HARNESSES[iGroup] + "...\n").encode()
+        + BA_SYNTHETIC_ENCODING_HEADER + baLoops for iGroup in iaGroups)
 
 
 
 def _fdictBuildSyntheticExport():
     dictLocation = {"file": "rust/vaibify-domain/src/operationJournal/journalProof.rs", "line": "99", "column": "5"}
-    listChecks = [{"id": iIndex, "status": "Success", "description": sName,
-        "category": "assertion", "location": dict(dictLocation)}
-        for iIndex, sName in enumerate(SA_ALL_ASSERTIONS + (
-            "cancel-comparison-rejects-wrong-final-codepoint", "cancel-context-domain-complete"), 1)]
-    for iCase, tContext in enumerate(TA_EXPECTED_CASES):
-        sCase = str(iCase).zfill(2)
-        sContext = ("selected=" + str(tContext[0]) + ";sibling="
-            + ("none" if tContext[1] is None else str(tContext[1]))
-            + ";records=" + ("1" if tContext[1] is None else "2"))
-        listChecks.append({"id": len(listChecks) + 1, "status": "Success",
-            "description": "cancel-case-" + sCase + "-preserved",
-            "category": "assertion", "location": dict(dictLocation)})
-        listCovers = ["cancel-case-" + sCase + "-entered:" + sContext,
-            "cancel-case-" + sCase + "-comparison-index-12-entered"]
-        listCovers += ["cancel-case-" + sCase + "-field-index-" + str(iField) + "-entered"
-            for iField in range(7)]
-        for sCover in listCovers:
-            listChecks.append({"id": len(listChecks) + 1, "status": "Satisfied",
-                "description": sCover, "category": "cover", "location": dict(dictLocation)})
-    sHarness = SA_HARNESSES[0]
     dictExport = {
         "metadata": {"version": "1.0", "kani_version": "0.68.0", "target": "x86_64-unknown-linux-gnu"},
         "project": {"crate_name": ["vaibify_domain"], "workspace_root": "/owned/fixture"},
         "tools": {"kani": "0.68.0", "rustc": S_SYNTHETIC_RUSTC, "cbmc": "6.11.0"},
-        "harness_metadata": [{"pretty_name": sHarness, "crate_name": "vaibify_domain",
-            "attributes": {"kind": "Proof", "should_panic": False}, "source": dict(dictLocation)}],
-        "error_details": [{"harness_id": sHarness, "has_errors": False}],
-        "property_details": [{"harness_id": sHarness, "property_details": {}}],
-        "cbmc": [{"harness_id": sHarness, "cbmc_metadata": {"version": "6.11.0"},
-            "configuration": {"object_bits": 12, "solver": "cadical"}}],
-        "verification_results": {
-            "summary": {"total_harnesses": 1, "executed": 1, "status": "completed",
-                "successful": 1, "failed": 0, "duration_ms": 530},
-            "results": [{"harness_id": sHarness, "status": "Success", "duration_ms": 530,
-                "checks": listChecks}]},
+        "harness_metadata": [], "error_details": [], "property_details": [], "cbmc": [],
+        "verification_results": {"summary": {"total_harnesses": 4, "executed": 4, "status": "completed",
+            "successful": 4, "failed": 0, "duration_ms": 574}, "results": []},
         "coverage": {"enabled": False},
     }
+    for iGroup, (sHarness, iaCases, iDuration) in enumerate(zip(SA_HARNESSES, TA_GROUP_CASES, TA_SYNTHETIC_DURATIONS)):
+        iDomainLine, iaCoverFirstLines, iaCaseEndLines = TA_SYNTHETIC_GROUP_SOURCES[iGroup]
+        sObserver = "operationJournal::journalProof::fnRequireGroup" + ("Zero", "One", "Two", "Three")[iGroup] + "ContextCovers"
+        listChecks = [{"id": iIndex, "status": "Success", "description": sName,
+            "category": "assertion", "location": {**dictLocation,
+                "line": str(iDomainLine if sName == "cancel-context-domain-complete" else DICT_SYNTHETIC_COMMON_LOCATIONS[sName][0]),
+                "column": str(5 if sName == "cancel-context-domain-complete" else DICT_SYNTHETIC_COMMON_LOCATIONS[sName][1])}, "function": sHarness}
+            for iIndex, sName in enumerate(SA_ALL_ASSERTIONS + (
+                "cancel-comparison-rejects-wrong-final-codepoint", "cancel-context-domain-complete"), 1)]
+        for iLocalCase, iCase in enumerate(iaCases):
+            sCase = str(iCase).zfill(2)
+            iSelected, optionaliSibling = TA_EXPECTED_CASES[iCase]
+            sContext = ("selected=" + str(iSelected) + ";sibling="
+                + ("none" if optionaliSibling is None else str(optionaliSibling))
+                + ";records=" + ("1" if optionaliSibling is None else "2"))
+            listChecks.append({"id": len(listChecks) + 1, "status": "Success",
+                "description": "cancel-case-" + sCase + "-preserved", "function": sHarness,
+                "category": "assertion", "location": {**dictLocation, "line": str(iaCaseEndLines[iLocalCase])}})
+            listCovers = ["cancel-case-" + sCase + "-entered:" + sContext,
+                "cancel-case-" + sCase + "-comparison-index-12-entered"]
+            listCovers += ["cancel-case-" + sCase + "-field-index-" + str(iField) + "-entered" for iField in range(7)]
+            for iCover, sCover in enumerate(listCovers):
+                listChecks.append({"id": len(listChecks) + 1, "status": "Satisfied",
+                    "description": sCover, "category": "cover", "function": sObserver,
+                    "location": {**dictLocation, "line": str(iaCoverFirstLines[iLocalCase] + iCover)}})
+        dictExport["harness_metadata"].append({"pretty_name": sHarness, "crate_name": "vaibify_domain",
+            "attributes": {"kind": "Proof", "should_panic": False}, "source": dict(dictLocation)})
+        dictExport["error_details"].append({"harness_id": sHarness, "has_errors": False})
+        dictExport["property_details"].append({"harness_id": sHarness, "property_details": {}})
+        dictExport["cbmc"].append({"harness_id": sHarness, "cbmc_metadata": {"version": "6.11.0"},
+            "configuration": {"object_bits": 12, "solver": "cadical"}})
+        dictExport["verification_results"]["results"].append({"harness_id": sHarness, "status": "Success",
+            "duration_ms": iDuration, "checks": listChecks})
     _fnRecountSyntheticProperties(dictExport)
     return dictExport
 
@@ -121,8 +153,8 @@ def _fnRecountSyntheticProperties(dictExport):
 
 
 def _fdictFindSyntheticCheck(dictExport, sDescription):
-    return next(dictCheck for dictCheck in dictExport["verification_results"]["results"][0]["checks"]
-        if dictCheck["description"] == sDescription)
+    return next(dictCheck for dictResult in dictExport["verification_results"]["results"]
+        for dictCheck in dictResult["checks"] if dictCheck["description"] == sDescription)
 
 
 def _fsReadSyntheticContextCover(iCase):
@@ -143,6 +175,7 @@ def _fdictBuildSyntheticCaseZeroExport():
     listChecks = [{"id": iIndex, "status": "Success", "description": sName,
         "category": "assertion", "location": dict(dictLocation)}
         for iIndex, sName in enumerate(SA_PRESERVATION + ("cancel-requires-in-flight",), 1)]
+    listChecks[9]["location"].update(line="216", column="9")
     listChecks += [
         {"id": 11, "status": "Success", "description": "cancel-case-00-preserved", "category": "assertion", "location": dict(dictLocation)},
         {"id": 12, "status": "Satisfied", "description": "cancel-case-00-entered:selected=0;sibling=none;records=1",
@@ -188,25 +221,32 @@ def test_complete_synthetic_baseline_requires_each_named_reached_assertion():
     dictActual = checkJournalTransitionProof.fdictReadProof(_fdictBuildSyntheticExport(),
         _fdictBuildSyntheticCapture(), "baseline", _fbaBuildSyntheticLoopStatus(), S_SYNTHETIC_RUSTC)
     assert dictActual["sOutcome"] == "PASS" and dictActual["bFiniteBaselineProved"] is True
-    assert dictActual["sEvidenceSchema"] == "UNIVERSAL_FINITE_CONTEXT_V1"
-    assert dictActual["sCaseEvidenceScope"] == "TWENTY_CONTEXT_OBLIGATIONS_WITHIN_ONE_ACTUAL_HARNESS"
-    assert dictActual["iProperties"] == 213 and dictActual["listConcreteInputs"] == []
+    assert dictActual["sEvidenceSchema"] == "PARTITIONED_UNIVERSAL_FINITE_CONTEXT_V1"
+    assert dictActual["sCaseEvidenceScope"] == "TWENTY_CONTEXT_OBLIGATIONS_WITHIN_FOUR_ACTUAL_HARNESSES"
+    assert dictActual["iProperties"] == 252 and dictActual["listConcreteInputs"] == []
     assert [dictCase["iCase"] for dictCase in dictActual["listCases"]] == list(range(20))
-    assert len(dictActual["listHarnesses"]) == 1
-    dictHarness = dictActual["listHarnesses"][0]
-    assert {sKey: dictHarness[sKey] for sKey in ("sHarness", "bFailed", "iProperties", "iMeasuredDurationMilliseconds")} == {
-        "sHarness": SA_HARNESSES[0], "bFailed": False, "iProperties": 213,
-        "iMeasuredDurationMilliseconds": 530}
-    assert [dictRow["dictCaseContext"] for dictRow in dictHarness["listCaseEvidence"]] == dictActual["listCases"]
-    for iCase, dictEvidence in enumerate(dictHarness["listCaseEvidence"]):
-        assert len(dictEvidence["listCoverProperties"]) == 9
-        assert {dictRow["sDescription"] for dictRow in dictEvidence["listCoverProperties"]} == {
-            _fsReadSyntheticContextCover(iCase),
-            "cancel-case-" + str(iCase).zfill(2) + "-comparison-index-12-entered",
-            *("cancel-case-" + str(iCase).zfill(2) + "-field-index-" + str(iField) + "-entered"
-                for iField in range(7))}
-        assert all(dictRow["sStatus"] == "Satisfied" for dictRow in dictEvidence["listCoverProperties"])
-        assert not any(sKey in dictEvidence for sKey in ("sHarness", "iMeasuredDurationMilliseconds", "bFailed"))
+    assert len(dictActual["listHarnesses"]) == 4
+    setDescriptions = set()
+    setIdentities = set()
+    for iGroup, dictHarness in enumerate(dictActual["listHarnesses"]):
+        assert {sKey: dictHarness[sKey] for sKey in ("sHarness", "bFailed", "iProperties", "iMeasuredDurationMilliseconds")} == {
+            "sHarness": SA_HARNESSES[iGroup], "bFailed": False, "iProperties": 63,
+            "iMeasuredDurationMilliseconds": TA_SYNTHETIC_DURATIONS[iGroup]}
+        assert [dictRow["dictCaseContext"]["iCase"] for dictRow in dictHarness["listCaseEvidence"]] == list(TA_GROUP_CASES[iGroup])
+        for dictEvidence in dictHarness["listCaseEvidence"]:
+            iCase = dictEvidence["dictCaseContext"]["iCase"]
+            assert len(dictEvidence["listCoverProperties"]) == 9
+            assert {dictRow["sDescription"] for dictRow in dictEvidence["listCoverProperties"]} == {
+                _fsReadSyntheticContextCover(iCase),
+                "cancel-case-" + str(iCase).zfill(2) + "-comparison-index-12-entered",
+                *("cancel-case-" + str(iCase).zfill(2) + "-field-index-" + str(iField) + "-entered" for iField in range(7))}
+            for dictCover in dictEvidence["listCoverProperties"]:
+                assert dictCover["sStatus"] == "Satisfied"
+                assert dictCover["dictPropertyIdentity"] == {"sHarness": SA_HARNESSES[iGroup], "iPropertyId": dictCover["iPropertyId"]}
+                setDescriptions.add(dictCover["sDescription"])
+                setIdentities.add((dictCover["dictPropertyIdentity"]["sHarness"], dictCover["iPropertyId"]))
+            assert not any(sKey in dictEvidence for sKey in ("sHarness", "iMeasuredDurationMilliseconds", "bFailed"))
+    assert len(setDescriptions) == len(setIdentities) == 180
     assert all("bFailed" not in dictRow and "iMeasuredDurationMilliseconds" not in dictRow for dictRow in dictActual["listCases"])
 
 
@@ -414,7 +454,8 @@ def test_tagged_kani_selects_one_twenty_case_baseline_and_separate_exact_mutant(
     assert "--default-unwind" not in listArguments and "--unwind" not in listArguments
     sProof = (Path(__file__).resolve().parents[1] / "rust/vaibify-domain/src/operationJournal/journalProof.rs").read_text(encoding="utf-8")
     assert re.findall(r"#\[kani::proof\]\n#\[kani::unwind\((\d+)\)\]\nfn (fnCancel\w+)\(\)", sProof) == [
-        ("16", "fnCancelBaselineCase" + str(iCase).zfill(2)) for iCase in range(20)] + [("16", "fnCancelCase00"), ("16", "fnCancelBaselineUniversal")]
+        ("16", "fnCancelBaselineCase" + str(iCase).zfill(2)) for iCase in range(20)] + [("16", "fnCancelCase00"), ("16", "fnCancelBaselineUniversal")] + [
+        ("16", "fnCancelBaselineGroup" + sWord) for sWord in ("Zero", "One", "Two", "Three")]
     assert listArguments[listArguments.index("--harness-timeout") + 1] == "300s"
     iForwardingIndex = listArguments.index("--cbmc-args")
     assert "--concrete-playback" not in listArguments[:iForwardingIndex]
@@ -479,7 +520,7 @@ def test_inflight_outside_profile_and_extra_playback_inputs_never_count_as_guard
     "unreachable-case-assertion", "wrong-case-source", "wrong-case-label", "all-post-assume-unreachable"])
 def test_complete_case_evidence_refuses_missing_vacuous_or_misattributed_cases(iCase, sPoison):
     dictExport = _fdictBuildSyntheticExport()
-    listChecks = dictExport["verification_results"]["results"][0]["checks"]
+    listChecks = dictExport["verification_results"]["results"][iCase % 4]["checks"]
     dictCover = _fdictFindSyntheticCheck(dictExport, _fsReadSyntheticContextCover(iCase))
     dictCase = _fdictFindSyntheticCheck(dictExport, "cancel-case-" + str(iCase).zfill(2) + "-preserved")
     if sPoison == "missing-cover":
@@ -511,20 +552,23 @@ def test_complete_case_evidence_refuses_missing_vacuous_or_misattributed_cases(i
             "baseline", _fbaBuildSyntheticLoopStatus(), S_SYNTHETIC_RUSTC)
 
 
+@pytest.mark.parametrize("iGroup", range(4))
 @pytest.mark.parametrize("sRows", ["harness_metadata", "error_details", "property_details", "cbmc", "results"])
-@pytest.mark.parametrize("sPoison", ["missing", "duplicate", "extra", "wrong-identity"])
-def test_every_export_family_requires_the_exact_single_baseline_harness_identity(sRows, sPoison):
+@pytest.mark.parametrize("sPoison", ["missing", "duplicate", "extra", "wrong-identity", "repeated-identity"])
+def test_every_export_family_requires_the_exact_single_baseline_harness_identity(iGroup, sRows, sPoison):
     dictExport = _fdictBuildSyntheticExport()
     listRows = dictExport["verification_results"]["results"] if sRows == "results" else dictExport[sRows]
     sKey = "pretty_name" if sRows == "harness_metadata" else "harness_id"
     if sPoison == "missing":
-        listRows.pop()
+        listRows.pop(iGroup)
     elif sPoison == "duplicate":
-        listRows.append(copy.deepcopy(listRows[0]))
+        listRows.append(copy.deepcopy(listRows[iGroup]))
     elif sPoison == "extra":
-        listRows.append({**copy.deepcopy(listRows[0]), sKey: "unrelated::fnOther"})
+        listRows.append({**copy.deepcopy(listRows[iGroup]), sKey: "unrelated::fnOther"})
+    elif sPoison == "repeated-identity":
+        listRows[iGroup][sKey] = SA_HARNESSES[(iGroup + 1) % 4]
     else:
-        listRows[-1][sKey] = "unrelated::fnOther"
+        listRows[iGroup][sKey] = "unrelated::fnOther"
     with pytest.raises(checkJournalTransitionProof.JournalProofError):
         checkJournalTransitionProof.fdictReadProof(dictExport, _fdictBuildSyntheticCapture(), "baseline", _fbaBuildSyntheticLoopStatus(), S_SYNTHETIC_RUSTC)
 
@@ -538,7 +582,7 @@ def test_actual_case_properties_join_by_context_instead_of_unrelated_position():
         dictExport[sFamily] = dictExport[sFamily][1:] + dictExport[sFamily][:1]
     dictActual = checkJournalTransitionProof.fdictReadProof(dictExport, _fdictBuildSyntheticCapture(), "baseline", _fbaBuildSyntheticLoopStatus(), S_SYNTHETIC_RUSTC)
     assert dictActual["sOutcome"] == "PASS" and len(dictActual["listCases"]) == 20
-    assert len(dictActual["listHarnesses"]) == 1
+    assert len(dictActual["listHarnesses"]) == 4
 
 
 @pytest.mark.parametrize("sPoison", ["duration", "successful", "failed", "executed"])
@@ -667,7 +711,7 @@ def test_every_finite_case_requires_both_its_context_cover_and_its_meaningful_en
     dictExport = _fdictBuildSyntheticExport()
     sDescription = (_fsReadSyntheticContextCover(iCase) if sMissing == "entry-context"
         else "cancel-case-" + str(iCase).zfill(2) + "-preserved")
-    dictExport["verification_results"]["results"][0]["checks"].remove(
+    dictExport["verification_results"]["results"][iCase % 4]["checks"].remove(
         _fdictFindSyntheticCheck(dictExport, sDescription))
     _fnRecountSyntheticProperties(dictExport)
     with pytest.raises(checkJournalTransitionProof.JournalProofError):
@@ -728,8 +772,10 @@ def test_four_loop_status_records_actual_cut_or_observed_no_cut(bCut):
         _fdictBuildSyntheticCapture(), "baseline", _fbaBuildSyntheticLoopStatus(bCut), S_SYNTHETIC_RUSTC)
     dictEvidence = dictActual["dictLoopUnwindEvidence"]
     assert dictEvidence["iConfiguredDefaultUnwind"] == 16
-    assert [(dictLoop["iConfiguredBound"], dictLoop["iMaximumObservedIteration"], dictLoop["bEffectiveCutObserved"],
-             dictLoop["sObservation"]) for dictLoop in dictEvidence["listLoops"]] == [
+    assert [dictRow["sHarness"] for dictRow in dictEvidence["listHarnesses"]] == list(SA_HARNESSES)
+    for dictRow in dictEvidence["listHarnesses"]:
+        assert [(dictLoop["iConfiguredBound"], dictLoop["iMaximumObservedIteration"], dictLoop["bEffectiveCutObserved"],
+             dictLoop["sObservation"]) for dictLoop in dictRow["dictLoopUnwindEvidence"]["listLoops"]] == [
         (iBound, iBound if bCut else 1, bCut, "EFFECTIVE_CUT_AT_CONFIGURED_BOUND" if bCut else "TARGET_OBSERVED_NO_CUT")
         for iBound in (3, 3, 3, 5)]
 
@@ -818,7 +864,7 @@ def test_quantified_comparison_requires_its_independent_wrong_final_control(iCas
         if sPoison.endswith("cover") else "cancel-comparison-rejects-wrong-final-codepoint")
     dictControl = _fdictFindSyntheticCheck(dictExport, sDescription)
     if sPoison.startswith("missing"):
-        dictExport["verification_results"]["results"][0]["checks"].remove(dictControl)
+        dictExport["verification_results"]["results"][iCase % 4]["checks"].remove(dictControl)
     else:
         dictControl["status"] = {"unreachable-cover": "Unreachable", "unsatisfied-cover": "Unsatisfiable",
             "unreachable-assertion": "Unreachable", "failed-assertion": "Failure"}[sPoison]
@@ -916,6 +962,8 @@ def test_actual_encoding_header_can_be_observed_in_stderr(sVariant):
     listRows = baBody.splitlines(keepends=True)
     baSections = b"".join(baRow for baRow in listRows if baRow.startswith((b"Checking harness ", b"Running with ")))
     baBody = b"".join(baRow for baRow in listRows if not baRow.startswith((b"Checking harness ", b"Running with ")))
+    if sVariant == "baseline":
+        baSections, baBody = _fbaBuildSyntheticLoopStatus(), b""
     dictActual = checkJournalTransitionProof.fdictReadProof(dictExport, dictCapture, sVariant,
         baBody, S_SYNTHETIC_RUSTC, baStderr=baSections)
     assert dictActual["sOutcome"] == "PASS"
@@ -926,7 +974,7 @@ def test_actual_encoding_header_can_be_observed_in_stderr(sVariant):
 
 
 
-@pytest.mark.parametrize("iCase", range(1))
+@pytest.mark.parametrize("iCase", range(4))
 @pytest.mark.parametrize("sPoison", ["missing", "duplicate", "wrong-identity", "shifted", "unattributed"])
 def test_each_encoding_header_must_belong_to_its_actual_harness(iCase, sPoison):
     baRaw = _fbaBuildSyntheticLoopStatus()
@@ -950,14 +998,14 @@ def test_each_encoding_header_must_belong_to_its_actual_harness(iCase, sPoison):
 
 
 def test_complete_encoding_sections_may_arrive_in_a_different_harness_order():
-    """Historical twenty-harness reordering cannot impersonate one universal section."""
+    """Legacy diagnostic sections refuse; four complete current sections may be reordered."""
     baHistorical = b"".join(("Checking harness " + sHarness + "...\n").encode()
         + BA_SYNTHETIC_ENCODING_HEADER for sHarness in reversed(SA_DIAGNOSTIC_HARNESSES))
     with pytest.raises(checkJournalTransitionProof.JournalProofError):
         checkJournalTransitionProof.fdictReadProof(_fdictBuildSyntheticExport(),
             _fdictBuildSyntheticCapture(), "baseline", baHistorical, S_SYNTHETIC_RUSTC)
     dictActual = checkJournalTransitionProof.fdictReadProof(_fdictBuildSyntheticExport(),
-        _fdictBuildSyntheticCapture(), "baseline", _fbaBuildSyntheticLoopStatus(), S_SYNTHETIC_RUSTC)
+        _fdictBuildSyntheticCapture(), "baseline", _fbaBuildSyntheticLoopStatus(iaGroups=(3, 2, 1, 0)), S_SYNTHETIC_RUSTC)
     assert [dictRow["sHarness"] for dictRow in dictActual["dictEncodingEvidence"]["listHarnesses"]] == list(SA_HARNESSES)
 
 
@@ -976,7 +1024,7 @@ def test_unordered_cross_stream_header_cannot_be_assigned_to_a_harness():
 @pytest.mark.parametrize("sPoison", ["missing", "unreachable", "unsatisfiable", "solver-error", "unknown", "wrong-label", "wrong-source", "duplicate"])
 def test_every_unrestricted_field_selector_requires_its_own_reachable_cover(iCase, iField, sPoison):
     dictExport = _fdictBuildSyntheticExport()
-    listChecks = dictExport["verification_results"]["results"][0]["checks"]
+    listChecks = dictExport["verification_results"]["results"][iCase % 4]["checks"]
     dictCover = _fdictFindSyntheticCheck(dictExport,
         "cancel-case-" + str(iCase).zfill(2) + "-field-index-" + str(iField) + "-entered")
     if sPoison == "missing":
@@ -1440,7 +1488,7 @@ def test_model_metadata_rejects_duplicate_json_keys_in_real_bytes(tmp_path):
 
 
 def test_builtin_loop_records_only_a_synthetic_reported_five_cut():
-    baStatus = _fbaBuildSyntheticLoopStatus(True).replace(
+    baStatus = _fbaBuildSyntheticLoopStatus(True, iaGroups=(0,)).replace(
         b"iteration 5 file <builtin-library-memcmp>", b"iteration 5 (5 max) file <builtin-library-memcmp>")
     dictActual = checkJournalTransitionProof.fdictReadLoopBoundEvidence(baStatus, b"")
     dictBuiltin = next(dictLoop for dictLoop in dictActual["listLoops"] if dictLoop["sLoopId"] == "memcmp.0")
@@ -1578,10 +1626,10 @@ def test_field_tag_proof_compares_the_real_spelling_against_the_independent_whol
 def test_current_source_loop_candidates_never_claim_prior_run_observations():
     assert len(checkJournalTransitionProof.TA_BASELINE_LOOP_BOUNDS) == 4
     assert [tLoop[1] for tLoop in checkJournalTransitionProof.TA_BASELINE_LOOP_BOUNDS] == [3, 3, 3, 5]
-    assert all(tLoop[5] == "UNOBSERVED_UNIVERSAL_SOURCE_CANDIDATE"
+    assert all(tLoop[5] == "UNOBSERVED_PARTITIONED_SOURCE_CANDIDATE"
         for tLoop in checkJournalTransitionProof.TA_BASELINE_LOOP_BOUNDS)
-    dictEvidence = checkJournalTransitionProof.fdictReadLoopBoundEvidence(_fbaBuildSyntheticLoopStatus(), b"")
-    assert all(dictLoop["sPreparationProvenance"] == "UNOBSERVED_UNIVERSAL_SOURCE_CANDIDATE"
+    dictEvidence = checkJournalTransitionProof.fdictReadLoopBoundEvidence(_fbaBuildSyntheticLoopStatus(iaGroups=(0,)), b"")
+    assert all(dictLoop["sPreparationProvenance"] == "UNOBSERVED_PARTITIONED_SOURCE_CANDIDATE"
         for dictLoop in dictEvidence["listLoops"])
     assert all(dictLoop["iObservedStatusRows"] == 1 and dictLoop["sObservation"] == "TARGET_OBSERVED_NO_CUT"
         for dictLoop in dictEvidence["listLoops"])
@@ -1652,10 +1700,10 @@ def _fnRequireUniversalSourceContextContract(sProof):
         "fn frecordChooseProofState(", 1)[0]
     assert ">(recordState: RecordState) -> JournalRecord {" in sConstructor
     assert sConstructor.count("        recordState,\n") == 1
-    sCore = sProof.split("fn fiProveCancelContext<", 1)[1].split("fn fiProveCancelCase<", 1)[0]
+    sCore = sProof.split("fn fiProveObservedCancelContext<", 1)[1].split("fn fiProveCancelCase<", 1)[0]
     assert sCore.count("journalOriginal.frecordApplyPureTransition(") == 1
-    assert "fnRequireUniversalContextCovers(&journalOriginal, iCodepointIndex, iFieldIndex);" in sCore
-    assert sCore.index("fnRequireWholeProofJournal") < sCore.index("fnRequireUniversalContextCovers") < sCore.index("journalOriginal.frecordApplyPureTransition")
+    assert "fnObserveContext(&journalOriginal, iCodepointIndex, iFieldIndex);" in sCore
+    assert sCore.index("fnRequireWholeProofJournal") < sCore.index("fnObserveContext(&journalOriginal") < sCore.index("journalOriginal.frecordApplyPureTransition")
     assert "if recordState == RecordState::InFlight {" in sCore
     assert "core::mem::forget" not in sCore and "ManuallyDrop" not in sCore
 
@@ -1716,7 +1764,7 @@ def test_universal_source_controls_refuse_lost_mapping_or_narrowed_selector(sPoi
 def test_universal_reader_never_credits_a_lost_or_ambiguous_actual_context(iCase, sPoison):
     """Synthetic reports of a lost context are NONPASS, not a real constructor kill."""
     dictExport = _fdictBuildSyntheticExport()
-    listChecks = dictExport["verification_results"]["results"][0]["checks"]
+    listChecks = dictExport["verification_results"]["results"][iCase % 4]["checks"]
     sPrefix = "cancel-case-" + str(iCase).zfill(2) + "-"
     listSelected = [dictRow for dictRow in listChecks if dictRow["category"] == "cover" and dictRow["description"].startswith(sPrefix)]
     assert len(listSelected) == 9
@@ -1801,3 +1849,320 @@ def test_literal_field_dispatch_refuses_domain_or_comparison_shortcuts(sPoison):
     assert sProof.count(sOld) == 1
     with pytest.raises((AssertionError, IndexError)):
         _fnRequireLiteralFieldDispatchContract(sProof.replace(sOld, sNew, 1))
+
+
+
+def _fsReadRustProofFunction(sProof, sName):
+    sStart = "fn " + sName
+    assert sProof.count(sStart + "(") + sProof.count(sStart + "<") == 1
+    return sStart + sProof.split(sStart, 1)[1].split("\n}\n", 1)[0] + "\n}\n"
+
+
+def _fnRequirePartitionedSourceContextContract(sProof):
+    saStates = ("Prepared", "InFlight", "CancelRequested", "NeedsReconciliation")
+    dictStates = {sState: iState for iState, sState in enumerate(saStates)}
+    setUnion = set()
+    for iGroup, sWord in enumerate(("Zero", "One", "Two", "Three")):
+        iaCases = TA_GROUP_CASES[iGroup]
+        sEntry = _fsReadRustProofFunction(sProof, "fnCancelBaselineGroup" + sWord)
+        assert re.findall(r"let (\w+): u8 = kani::any\(\);", sEntry) == [
+            "iRawContext", "iCodepointIndex", "iFieldIndex"]
+        assert sEntry.count("kani::any()") == 3 and "kani::assume" not in sEntry
+        assert "let iLocalContext = if iRawContext < 5 { iRawContext } else { 4 };" in sEntry
+        sMapping = sEntry.split("let iContext = match iLocalContext {", 1)[1].split("};", 1)[0]
+        listMapping = re.findall(r"(\d+|_) => (\d+),", sMapping)
+        assert listMapping == [(str(iLocal), str(iCase)) for iLocal, iCase in enumerate(iaCases[:4])] + [("_", str(iaCases[4]))]
+        sStateMapping = sEntry.split("let recordState = match iLocalContext {", 1)[1].split("};", 1)[0]
+        listStates = re.findall(r"(\d+|_) => RecordState::(\w+),", sStateMapping)
+        assert [(sLocal, dictStates[sState]) for sLocal, sState in listStates] == [
+            (str(iLocal), TA_EXPECTED_CASES[iCase][0]) for iLocal, iCase in enumerate(iaCases[:4])
+        ] + [("_", TA_EXPECTED_CASES[iaCases[4]][0])]
+        sSibling = ("let recordSiblingState = RecordState::Prepared;" if iGroup == 0 else
+            "let recordSiblingState = if iLocalContext == 0 { RecordState::Prepared } else { RecordState::" + saStates[iGroup] + " };")
+        assert sSibling in sEntry and "let bIncludeSibling = iLocalContext != 0;" in sEntry
+        assert 'kani::assert(iLocalContext < 5 && iContext < 20, "cancel-context-domain-complete");' in sEntry
+        assert "let iObservedRecords = fiProveObservedCancelContext::<true, true>(" in sEntry
+        assert "recordState, recordSiblingState, bIncludeSibling," in sEntry
+        assert "usize::from(iCodepointIndex), usize::from(iFieldIndex)," in sEntry
+        assert "        fnRequireGroup" + sWord + "ContextCovers," in sEntry
+        assert "ftReadUniversalProofContext" not in sEntry and "fiProveCancelContext" not in sEntry
+        assert re.findall(r'kani::assert\(iContext != (\d+) \|\| iObservedRecords == (\d+), "cancel-case-(\d{2})-preserved"\);', sEntry) == [
+            (str(iCase), "1" if iCase < 4 else "2", str(iCase).zfill(2)) for iCase in iaCases]
+        sObserver = _fsReadRustProofFunction(sProof, "fnRequireGroup" + sWord + "ContextCovers")
+        assert "let listOperations = journalOriginal.flistBorrowOperations();" in sObserver
+        assert "kani::any" not in sObserver and "kani::assume" not in sObserver
+        assert "iContext" not in sObserver and "fjournalBuildProofJournal" not in sObserver
+        assert sObserver.count("kani::cover!") == 45
+        listPredicates = re.findall(r"let bCase(\d{2}) = (.*?);", sObserver, re.DOTALL)
+        assert [int(sCase) for sCase, _ in listPredicates] == list(iaCases)
+        listExpectedCovers = []
+        for (sCase, sPredicate), iCase in zip(listPredicates, iaCases):
+            iSelected, optionaliSibling = TA_EXPECTED_CASES[iCase]
+            sExpected = ("listOperations.len() == " + ("1" if optionaliSibling is None else "2")
+                + " && listOperations[0].frecordReadState() == RecordState::" + saStates[iSelected])
+            if optionaliSibling is not None:
+                sExpected += " && listOperations[1].frecordReadState() == RecordState::" + saStates[optionaliSibling]
+            sExpected += " && listOperations[0].fidentityBorrowOperation().fsBorrowOperationId().flistBorrowCodepoints() == [97]"
+            if optionaliSibling is not None:
+                sExpected += " && listOperations[1].fidentityBorrowOperation().fsBorrowOperationId().flistBorrowCodepoints() == [98]"
+            assert "".join(sPredicate.split()) == "".join(sExpected.split())
+            listExpectedCovers += [("bCase" + sCase, "", _fsReadSyntheticContextCover(iCase)),
+                ("bCase" + sCase, "iCodepointIndex == 12", "cancel-case-" + sCase + "-comparison-index-12-entered")]
+            listExpectedCovers += [("bCase" + sCase, "iFieldIndex == " + str(iField),
+                "cancel-case-" + sCase + "-field-index-" + str(iField) + "-entered") for iField in range(7)]
+        assert re.findall(r'kani::cover!\((bCase\d{2})(?: && ([^,]+))?, "([^"\n]+)"\);', sObserver) == listExpectedCovers
+        setUnion.update(sDescription for _, _, sDescription in listExpectedCovers)
+    assert len(setUnion) == 180
+    sKernel = _fsReadRustProofFunction(sProof, "fiProveObservedCancelContext")
+    assert "fnObserveContext: impl Fn(&JournalV1, usize, usize)," in sKernel
+    assert sKernel.count("fnObserveContext(&journalOriginal, iCodepointIndex, iFieldIndex);") == 1
+    assert sKernel.count("let journalOriginal = fjournalBuildProofJournal(") == 1
+    assert sKernel.count("journalOriginal.frecordApplyPureTransition(") == 1
+    assert sKernel.index("fnRequireWholeProofJournal") < sKernel.index("fnObserveContext(&journalOriginal") < sKernel.index("cancel-comparison-rejects-wrong-final-codepoint") < sKernel.index("journalOriginal.frecordApplyPureTransition")
+    sWrapper = _fsReadRustProofFunction(sProof, "fiProveCancelContext")
+    assert "fiProveObservedCancelContext::<B_QUANTIFIED, B_CONTEXT_COVERS>(" in sWrapper
+    assert "        fnRequireUniversalContextCovers," in sWrapper
+    assert "unsafe" not in sKernel and "alloc::" not in sWrapper
+
+
+def test_partitioned_source_observers_and_decoders_preserve_the_independent_twenty_context_image():
+    pathProof = Path(__file__).resolve().parents[1] / "rust/vaibify-domain/src/operationJournal/journalProof.rs"
+    _fnRequirePartitionedSourceContextContract(pathProof.read_text(encoding="utf-8"))
+
+
+@pytest.mark.parametrize("iGroup", range(4))
+@pytest.mark.parametrize("sPoison", ["lost-context", "duplicate-context", "foreign-context", "wrong-state", "wrong-sibling", "wrong-presence", "narrowed-field", "narrowed-codepoint", "baseline-assume", "wrong-observer", "decoy-journal"])
+def test_partitioned_source_controls_refuse_changed_image_or_observer_ownership(iGroup, sPoison):
+    """Source sensitivity only; no Kani execution or kill-confirmed claim."""
+    pathProof = Path(__file__).resolve().parents[1] / "rust/vaibify-domain/src/operationJournal/journalProof.rs"
+    sProof = pathProof.read_text(encoding="utf-8")
+    sWord = ("Zero", "One", "Two", "Three")[iGroup]
+    sName = "fnCancelBaselineGroup" + sWord
+    sEntry = _fsReadRustProofFunction(sProof, sName)
+    if sPoison == "lost-context":
+        sOld, sNew = "if iRawContext < 5 { iRawContext } else { 4 }", "if iRawContext < 4 { iRawContext } else { 3 }"
+    elif sPoison in ("duplicate-context", "foreign-context"):
+        sOld = "        1 => " + str(TA_GROUP_CASES[iGroup][1]) + ","
+        sNew = "        1 => " + str(TA_GROUP_CASES[iGroup][0] if sPoison == "duplicate-context" else TA_GROUP_CASES[(iGroup + 1) % 4][1]) + ","
+    elif sPoison == "wrong-state":
+        sOld, sNew = "        1 => RecordState::Prepared,", "        1 => RecordState::InFlight,"
+    elif sPoison == "wrong-sibling":
+        sOld = "let recordSiblingState ="
+        sNew = "let recordOtherState ="
+    elif sPoison == "wrong-presence":
+        sOld, sNew = "iLocalContext != 0", "iLocalContext == 0"
+    elif sPoison == "narrowed-field":
+        sOld, sNew = "let iFieldIndex: u8 = kani::any();", "let iFieldIndex: u8 = 0;"
+    elif sPoison == "narrowed-codepoint":
+        sOld, sNew = "let iCodepointIndex: u8 = kani::any();", "let iCodepointIndex: u8 = 0;"
+    elif sPoison == "baseline-assume":
+        sOld, sNew = "let iRawContext: u8 = kani::any();", "let iRawContext: u8 = kani::any(); kani::assume(iRawContext < 5);"
+    elif sPoison == "wrong-observer":
+        sOld, sNew = "fnRequireGroup" + sWord + "ContextCovers,", "fnRequireUniversalContextCovers,"
+    else:
+        sOld, sNew = "recordState, recordSiblingState, bIncludeSibling,", "RecordState::Prepared, recordSiblingState, bIncludeSibling,"
+    assert sEntry.count(sOld) == 1
+    with pytest.raises(AssertionError):
+        _fnRequirePartitionedSourceContextContract(sProof.replace(sEntry, sEntry.replace(sOld, sNew, 1), 1))
+
+
+@pytest.mark.parametrize("iGroup", range(4))
+@pytest.mark.parametrize("sPoison", ["wrong-predicate-state", "wrong-identity", "missing-cover", "duplicate-cover", "foreign-cover", "ordinal-only-cover"])
+def test_partitioned_source_cover_controls_inspect_actual_initial_records(iGroup, sPoison):
+    """Independent literal source controls; no actual reachability claim."""
+    pathProof = Path(__file__).resolve().parents[1] / "rust/vaibify-domain/src/operationJournal/journalProof.rs"
+    sProof = pathProof.read_text(encoding="utf-8")
+    sWord = ("Zero", "One", "Two", "Three")[iGroup]
+    sObserver = _fsReadRustProofFunction(sProof, "fnRequireGroup" + sWord + "ContextCovers")
+    sCase = str(TA_GROUP_CASES[iGroup][1]).zfill(2)
+    if sPoison == "wrong-predicate-state":
+        sOld = "listOperations[0].frecordReadState() == RecordState::Prepared"
+        sNew = "listOperations[0].frecordReadState() == RecordState::InFlight"
+    elif sPoison == "wrong-identity":
+        sOld, sNew = "flistBorrowCodepoints() == [97]", "flistBorrowCodepoints() == [98]"
+    elif sPoison == "ordinal-only-cover":
+        sOld, sNew = "listOperations.len() == 2", "iFieldIndex < 256"
+    else:
+        sOld = '    kani::cover!(bCase' + sCase + ' && iFieldIndex == 6, "cancel-case-' + sCase + '-field-index-6-entered");\n'
+        sNew = "" if sPoison == "missing-cover" else (sOld * 2 if sPoison == "duplicate-cover" else sOld.replace(sCase, str(TA_GROUP_CASES[(iGroup + 1) % 4][1]).zfill(2)))
+    assert sOld in sObserver
+    with pytest.raises(AssertionError):
+        _fnRequirePartitionedSourceContextContract(sProof.replace(sObserver, sObserver.replace(sOld, sNew, 1), 1))
+
+
+@pytest.mark.parametrize("iGroup", range(4))
+@pytest.mark.parametrize("sName", SA_ALL_ASSERTIONS + ("cancel-comparison-rejects-wrong-final-codepoint", "cancel-context-domain-complete"))
+@pytest.mark.parametrize("sPoison", ["missing", "unreachable", "solver-error", "wrong-source-line", "wrong-source-column"])
+def test_every_physical_group_requires_its_own_thirteen_named_success_rows(iGroup, sName, sPoison):
+    dictExport = _fdictBuildSyntheticExport()
+    listChecks = dictExport["verification_results"]["results"][iGroup]["checks"]
+    dictCheck = next(dictRow for dictRow in listChecks if dictRow["description"] == sName)
+    if sPoison == "missing":
+        listChecks.remove(dictCheck)
+    elif sPoison in ("wrong-source-line", "wrong-source-column"):
+        sKey = "line" if sPoison == "wrong-source-line" else "column"
+        dictCheck["location"][sKey] = str(int(dictCheck["location"][sKey]) + 1)
+    else:
+        dictCheck["status"] = "Unreachable" if sPoison == "unreachable" else "Error"
+    _fnRecountSyntheticProperties(dictExport)
+    with pytest.raises(checkJournalTransitionProof.JournalProofError):
+        checkJournalTransitionProof.fdictReadProof(dictExport, _fdictBuildSyntheticCapture(),
+            "baseline", _fbaBuildSyntheticLoopStatus(), S_SYNTHETIC_RUSTC)
+
+
+@pytest.mark.parametrize("iGroup", range(4))
+@pytest.mark.parametrize("sPoison", ["duplicate-local-id", "foreign-context", "observer-source", "cover-line", "cover-column", "case-function", "case-line", "case-column", "domain-function", "domain-line"])
+def test_physical_group_rows_refuse_property_and_source_transplants(iGroup, sPoison):
+    dictExport = _fdictBuildSyntheticExport()
+    listChecks = dictExport["verification_results"]["results"][iGroup]["checks"]
+    dictCover = next(dictRow for dictRow in listChecks if dictRow["category"] == "cover")
+    dictCase = next(dictRow for dictRow in listChecks if dictRow["description"].endswith("-preserved"))
+    if sPoison == "duplicate-local-id":
+        dictCover["id"] = listChecks[0]["id"]
+    elif sPoison == "foreign-context":
+        dictCover["description"] = _fsReadSyntheticContextCover(TA_GROUP_CASES[(iGroup + 1) % 4][0])
+    elif sPoison == "observer-source":
+        dictCover["function"] = "operationJournal::journalProof::fnRequireGroup" + ("Zero", "One", "Two", "Three")[(iGroup + 1) % 4] + "ContextCovers"
+    elif sPoison.startswith("cover-"):
+        sKey = "line" if sPoison == "cover-line" else "column"
+        dictCover["location"][sKey] = str(int(dictCover["location"][sKey]) + 1)
+    elif sPoison.startswith("case-"):
+        if sPoison == "case-function":
+            dictCase["function"] = SA_HARNESSES[(iGroup + 1) % 4]
+        else:
+            sKey = "line" if sPoison == "case-line" else "column"
+            dictCase["location"][sKey] = str(int(dictCase["location"][sKey]) + 1)
+    else:
+        dictDomain = next(dictRow for dictRow in listChecks if dictRow["description"] == "cancel-context-domain-complete")
+        if sPoison == "domain-function":
+            dictDomain["function"] = SA_HARNESSES[(iGroup + 1) % 4]
+        else:
+            dictDomain["location"]["line"] = str(TA_SYNTHETIC_GROUP_SOURCES[(iGroup + 1) % 4][0])
+    _fnRecountSyntheticProperties(dictExport)
+    with pytest.raises(checkJournalTransitionProof.JournalProofError):
+        checkJournalTransitionProof.fdictReadProof(dictExport, _fdictBuildSyntheticCapture(),
+            "baseline", _fbaBuildSyntheticLoopStatus(), S_SYNTHETIC_RUSTC)
+
+
+@pytest.mark.parametrize("iGroup", range(4))
+@pytest.mark.parametrize("sPoison", ["missing-one", "foreign-header", "cross-stream-rows", "cross-group-move", "transplanted-source", "transplanted-cut", "missing-encoding"])
+def test_each_group_requires_encoding_and_all_four_loop_rows_from_its_own_stream(iGroup, sPoison):
+    baSection = _fbaBuildSyntheticLoopStatus(iaGroups=(iGroup,))
+    listRows = baSection.splitlines(keepends=True)
+    listLoops = [baRow for baRow in listRows if baRow.startswith(b"Unwinding loop ")]
+    baStderr = b""
+    if sPoison in ("missing-one", "cross-stream-rows", "cross-group-move"):
+        baChanged = baSection.replace(listLoops[0], b"", 1)
+        if sPoison == "cross-stream-rows":
+            baStderr = listLoops[0]
+    elif sPoison == "foreign-header":
+        baChanged = baSection.replace(SA_HARNESSES[iGroup].encode(), SA_DIAGNOSTIC_HARNESSES[iGroup].encode(), 1)
+    elif sPoison == "transplanted-source":
+        baChanged = baSection.replace(b"line 343", b"line 344", 1)
+    elif sPoison == "transplanted-cut":
+        baChanged = baSection.replace(b"iteration 1", b"iteration 3", 1)
+    else:
+        baChanged = baSection.replace(BA_SYNTHETIC_ENCODING_HEADER, b"", 1)
+    baRaw = _fbaBuildSyntheticLoopStatus().replace(baSection, baChanged, 1)
+    if sPoison == "cross-group-move":
+        iRecipient = (iGroup + 1) % 4
+        baRecipient = _fbaBuildSyntheticLoopStatus(iaGroups=(iRecipient,))
+        baRaw = baRaw.replace(baRecipient, baRecipient + listLoops[0], 1)
+    with pytest.raises(checkJournalTransitionProof.JournalProofError):
+        checkJournalTransitionProof.fdictReadProof(_fdictBuildSyntheticExport(), _fdictBuildSyntheticCapture(),
+            "baseline", baRaw, S_SYNTHETIC_RUSTC, baStderr=baStderr)
+
+
+@pytest.mark.parametrize("sPoison", ["missing-result", "empty-checks", "solver-error", "unsatisfiable-cover", "missing-raw-section", "incomplete-summary"])
+def test_three_complete_groups_cannot_rescue_an_incomplete_fourth_group(sPoison):
+    dictExport = _fdictBuildSyntheticExport()
+    baRaw = _fbaBuildSyntheticLoopStatus()
+    if sPoison == "missing-result":
+        dictExport["verification_results"]["results"].pop()
+    elif sPoison == "empty-checks":
+        dictExport["verification_results"]["results"][3]["checks"] = []
+    elif sPoison in ("solver-error", "unsatisfiable-cover"):
+        dictCheck = next(dictRow for dictRow in dictExport["verification_results"]["results"][3]["checks"] if dictRow["category"] == "cover")
+        dictCheck["status"] = "Error" if sPoison == "solver-error" else "Unsatisfiable"
+        _fnRecountSyntheticProperties(dictExport)
+    elif sPoison == "missing-raw-section":
+        baRaw = _fbaBuildSyntheticLoopStatus(iaGroups=(0, 1, 2))
+    else:
+        dictExport["verification_results"]["summary"].update(executed=3, successful=3, status="incomplete")
+    with pytest.raises(checkJournalTransitionProof.JournalProofError):
+        checkJournalTransitionProof.fdictReadProof(dictExport, _fdictBuildSyntheticCapture(),
+            "baseline", baRaw, S_SYNTHETIC_RUSTC)
+
+
+def test_local_numeric_property_ids_are_owned_by_the_physical_harness():
+    dictActual = checkJournalTransitionProof.fdictReadProof(_fdictBuildSyntheticExport(),
+        _fdictBuildSyntheticCapture(), "baseline", _fbaBuildSyntheticLoopStatus(), S_SYNTHETIC_RUSTC)
+    listFirstCovers = [dictRow["listCaseEvidence"][0]["listCoverProperties"][0] for dictRow in dictActual["listHarnesses"]]
+    assert len({dictRow["iPropertyId"] for dictRow in listFirstCovers}) == 1
+    assert len({(dictRow["dictPropertyIdentity"]["sHarness"], dictRow["iPropertyId"]) for dictRow in listFirstCovers}) == 4
+
+
+DICT_RETAINED_PROOF_FUNCTION_DIGESTS = {
+    'frecordBuildProofRecord': '63df1526d0242a94972014a2340ac93862ddbf559117cafaf4ad457d80a2e07b',
+    'frecordChooseProofState': 'b444ecd0a14d61b8baca5884b924ae9da8ef257e8248a2010ed5fe1c536033b5',
+    'fjournalBuildProofJournal': '30fef9e6d178611b06ec110cc4532b573b8f3212ffa5a8761098aabe56ff884e',
+    'fbProofStringEquals': '5078ff7e70f29737e5c9c6cbf3ceadd71f390afb5b2a03dd774607abeeb47099',
+    'fbProofFieldNameEquals': '6432bc73540905ffd15d9603a1c7dcc05bb2da7e6eb55865a7d3caa0c0057584',
+    'fnRequireWholeProofRecord': '37bc0ef410546664b57ba67a1fb6f2bcd6060b1019bd78f866f2396d1708f9a1',
+    'fnRequireWholeProofJournal': '0029a601f29b39b126f0e67849d0f15df588742d708bba48783ae3dedf6b996e',
+    'fiProveCancelCase': 'b0e2ba394f4a5520a94f50c0b205348bf03c96131c4c9904d84c5138ee7ca82d',
+    'fnCancelBaselineCase00': '04e3d40924d37fef5ea73a7d09c358fb5534d340789f4370feda0637550236b1',
+    'fnCancelBaselineCase01': '4f27c84b668e85ce751314929c8506ec876822f2395ed1bb7c221c6b2b26c630',
+    'fnCancelBaselineCase02': 'ad6250ed08134034a12c69131e2d2aedef96c63b665b6a1fdfc54b52bd11d676',
+    'fnCancelBaselineCase03': '13b95d3ffb3440ec9e053ad519fb501c9188725bf123786a7ff684a5789077d9',
+    'fnCancelBaselineCase04': 'e2803d1753804e79f50f32f8eee8a6af15f5c142986a4330ba365770ff41f1aa',
+    'fnCancelBaselineCase05': 'b53a03461b1550c475121b6910183aa16db89d474ea9b7c8a160fa66833eef42',
+    'fnCancelBaselineCase06': 'de770d40f281f431f8c7501219b7e2b19a5245c2ddf20f8b9b77701b4359d2ee',
+    'fnCancelBaselineCase07': 'fd60ff63f46ae32997624f6299620b8423a2bd0326714378f71a844120b82282',
+    'fnCancelBaselineCase08': '4dee5c0bb6b2c81fbb4dca815aa6d57eeed7734b3f09d3bbc88fe789c66d04f5',
+    'fnCancelBaselineCase09': 'ad82b9ba79ba581f528d577f456163d8cc683aa47551d7bbcc4a07d5bd4bfd79',
+    'fnCancelBaselineCase10': '275de0f396cfe6fca01ae73f0b76f3c7bf891ac3af6b0f677618f4dcd056d3d6',
+    'fnCancelBaselineCase11': '3ee74a5a2308842d63460749f6d7eefc87d7bed2359ca62b148a55439232f338',
+    'fnCancelBaselineCase12': '61efba8151898cb10bf1254d002673e9a54d5132ccf5ba7d39669d50464358f3',
+    'fnCancelBaselineCase13': '0ce1d1c785a49774118abdd471b2d2706b1d40f0ec5d4603fe9a7bf11047bf68',
+    'fnCancelBaselineCase14': '18599313078d0286df0d73ef2de08b677e6082b3c09233ecfd34c00388c5a3bd',
+    'fnCancelBaselineCase15': '03bb929f62b462caa64deb20e2a0ca049b5e852d007243649b64ea7536d097f2',
+    'fnCancelBaselineCase16': '7007223e491fea53203277e63211ba173f0652535edb7a09e4f3c84344b5f24d',
+    'fnCancelBaselineCase17': 'bd3863d2cb445a671b3136217719552c242f44f9a4fa9a0dc52abf26933246ae',
+    'fnCancelBaselineCase18': '32a8e340141604fd85cb9f6f77b934bfa501d2eecc65ced278567ef5bb11f48a',
+    'fnCancelBaselineCase19': 'f780a0d1b324d5a56e134f12e49501a3b11e5def69cd0e92b12c1276ffa5b0da',
+    'fnCancelCase00': 'a7b3652119086a3a98e9968113a192c985c87043a74d2f708fcfa8467a881382',
+    'ftReadUniversalProofContext': 'f14769a6459bdf69941d024be183eedca6037e1a5c02d7203d8d75205021124c',
+    'fnRequireUniversalContextCovers': '7dd2dc6817036158415972b6ae3abf7c8cec52a1e7b2882f90b7a26f8a7a3d36',
+    'fnCancelBaselineUniversal': '59b64ab16e8fb75bf1fa5084963704f74aa6ede7e06fc72ee6cdcfa122fa14e6',
+}
+
+
+def test_partitioned_specialization_retains_all_legacy_functions_except_the_delegating_kernel_wrapper():
+    pathProof = Path(__file__).resolve().parents[1] / "rust/vaibify-domain/src/operationJournal/journalProof.rs"
+    sProof = pathProof.read_text(encoding="utf-8")
+    for sName, sDigest in DICT_RETAINED_PROOF_FUNCTION_DIGESTS.items():
+        assert hashlib.sha256(_fsReadRustProofFunction(sProof, sName).encode("utf-8")).hexdigest() == sDigest
+
+
+def test_partitioned_shared_kernel_is_the_original_body_with_only_the_static_observer_call():
+    pathProof = Path(__file__).resolve().parents[1] / "rust/vaibify-domain/src/operationJournal/journalProof.rs"
+    sProof = pathProof.read_text(encoding="utf-8")
+    sKernel = _fsReadRustProofFunction(sProof, "fiProveObservedCancelContext")
+    sBody = sKernel.split(") -> usize {", 1)[1]
+    sNew = "fnObserveContext(&journalOriginal, iCodepointIndex, iFieldIndex);"
+    sOld = "fnRequireUniversalContextCovers(&journalOriginal, iCodepointIndex, iFieldIndex);"
+    assert sBody.count(sNew) == 1 and sOld not in sBody
+    assert hashlib.sha256(sBody.replace(sNew, sOld, 1).encode("utf-8")).hexdigest() == 'deb660003b28e7f4d185e3e51913d50e6b1ee693223ff99fc3c5d75a81cee8b0'
+
+
+@pytest.mark.parametrize("sKey", ["line", "column"])
+def test_named_guard_mutant_failure_requires_the_actual_refusal_assertion_site(sKey):
+    dictExport = _fdictBuildSyntheticMutant()
+    dictCheck = dictExport["verification_results"]["results"][0]["checks"][9]
+    dictCheck["location"][sKey] = str(int(dictCheck["location"][sKey]) + 1)
+    dictCapture = _fdictBuildSyntheticCapture()
+    dictCapture["iExitCode"] = 1
+    with pytest.raises(checkJournalTransitionProof.JournalProofError):
+        checkJournalTransitionProof.fdictReadProof(dictExport, dictCapture,
+            "mutant", _fbaBuildSyntheticPlayback(), S_SYNTHETIC_RUSTC)

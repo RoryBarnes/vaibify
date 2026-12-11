@@ -1,4 +1,4 @@
-"""Check one universal finite20-context Kani harness and one exact guard mutant.
+"""Check four partitioned universal finite20-context Kani harnesses and one exact guard mutant.
 
 The reader follows tagged Kani 0.68 frontend/schema_utils.rs. Printed concrete
 playback associates each failing harness with its constrained finite-case byte.
@@ -19,7 +19,54 @@ import time
 SA_DIAGNOSTIC_HARNESSES = tuple("operationJournal::journalProof::fnCancelBaselineCase" + str(iCase).zfill(2)
     for iCase in range(20))
 S_UNIVERSAL_HARNESS = "operationJournal::journalProof::fnCancelBaselineUniversal"
-SA_HARNESSES = (S_UNIVERSAL_HARNESS,)
+SA_HARNESSES = (
+    "operationJournal::journalProof::fnCancelBaselineGroupZero",
+    "operationJournal::journalProof::fnCancelBaselineGroupOne",
+    "operationJournal::journalProof::fnCancelBaselineGroupTwo",
+    "operationJournal::journalProof::fnCancelBaselineGroupThree",
+)
+DICT_GROUP_CONTEXTS = {
+    SA_HARNESSES[0]: (0, 4, 8, 12, 16),
+    SA_HARNESSES[1]: (1, 5, 9, 13, 17),
+    SA_HARNESSES[2]: (2, 6, 10, 14, 18),
+    SA_HARNESSES[3]: (3, 7, 11, 15, 19),
+}
+DICT_GROUP_SOURCE_LINES = {
+    'operationJournal::journalProof::fnCancelBaselineGroupZero': {
+        'iDomainLine': 1124,
+        'iaCoverFirstLines': (1045, 1059, 1073, 1087, 1101),
+        'iaCaseEndLines': (1141, 1142, 1143, 1144, 1145),
+    },
+    'operationJournal::journalProof::fnCancelBaselineGroupOne': {
+        'iDomainLine': 1231,
+        'iaCoverFirstLines': (1152, 1166, 1180, 1194, 1208),
+        'iaCaseEndLines': (1248, 1249, 1250, 1251, 1252),
+    },
+    'operationJournal::journalProof::fnCancelBaselineGroupTwo': {
+        'iDomainLine': 1338,
+        'iaCoverFirstLines': (1259, 1273, 1287, 1301, 1315),
+        'iaCaseEndLines': (1355, 1356, 1357, 1358, 1359),
+    },
+    'operationJournal::journalProof::fnCancelBaselineGroupThree': {
+        'iDomainLine': 1445,
+        'iaCoverFirstLines': (1366, 1380, 1394, 1408, 1422),
+        'iaCaseEndLines': (1462, 1463, 1464, 1465, 1466),
+    },
+}
+DICT_COMMON_ASSERTION_LOCATIONS = {
+    'cancel-preserves-operation-identity': ((105, 5),),
+    'cancel-preserves-record-state': ((107, 5),),
+    'cancel-preserves-required-metadata': ((108, 5),),
+    'cancel-preserves-optional-metadata': ((112, 5),),
+    'cancel-preserves-holder-identity': ((116, 5),),
+    'cancel-preserves-absent-holder-fields': ((121, 5),),
+    'cancel-preserves-whole-field-set': ((131, 5),),
+    'cancel-preserves-field-order': ((151, 9), (154, 13)),
+    'cancel-preserves-record-count': ((165, 5),),
+    'cancel-comparison-rejects-wrong-final-codepoint': ((196, 9),),
+    'cancel-preserves-write-intent': ((210, 9),),
+    'cancel-requires-in-flight': ((216, 9),),
+}
 S_MUTANT_HARNESS = "operationJournal::journalProof::fnCancelCase00"
 S_COMPARISON_COVER = "cancel-comparison-index-12-entered"
 SA_CONTEXT_COMPARISON_COVERS = tuple("cancel-case-" + str(iCase).zfill(2)
@@ -33,7 +80,7 @@ S_BUNDLE_SHA256 = "32e2b484d73ede0bbf64a2cf0879c4259422497d8aec4ee67d448de9ae784
 S_GUARD = "        if recordOperation.recordState != RecordState::InFlight { return Err(JournalMutationRefusal::NotInFlight); }"
 S_MUTANT = "        if false { return Err(JournalMutationRefusal::NotInFlight); }"
 DICT_FIXED_SOURCE = {
-    S_PROOF: "812f8e6a735d4e22522c98c06f6ffe19e32efbf90859ef53d05e6cc21ac075df",
+    S_PROOF: "8132c3e42629e3dfebdcb500f3d5da6ba0998af3c4e4f66c2b88a27e5903835a",
     S_TRANSITIONS: "4e2dcdc36686caeaaa4d46fbb904ebfe4b2d9f08142c6de7b88bab753c7eb2b0",
     "rust/vaibify-domain/src/operationJournal/journalDecisions.rs": "74d0d61b67dd97106c9b833de2f79465ae75f50f7a7f8d8601f4b31fa16d92d8",
 }
@@ -72,10 +119,10 @@ I_MAXIMUM_MODEL_DIRECTORY_ENTRIES = 4096
 # These same-toolchain symbols are predictions for the field-tag source.
 # Exact current-run rows remain mandatory; this provenance is not an observation.
 TA_BASELINE_LOOP_BOUNDS = (
-    ("_RINvXs2J_NtNtCs8xvirJzNMvV_4core5slice4iterINtB7_4IterNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal13JournalRecordENtNtNtNtBb_4iter6traits8iterator8Iterator4findNCNvMs5_NtBS_18journalTransitionsNtBS_9JournalV126frecordApplyPureTransition0EBU_.0", 3, "<core::slice::Iter<'_, operationJournal::JournalRecord> as core::iter::Iterator>::find::<{closure@rust/vaibify-domain/src/operationJournal/journalTransitions.rs:260:67: 260:84}>", "/core/src/slice/iter/macros.rs", 343, "UNOBSERVED_UNIVERSAL_SOURCE_CANDIDATE"),
-    ("_RINvXNvMNtCs6xMQmN1AWUs_5alloc5sliceSp9to_vec_inNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal13JournalRecordNtB3_10ConvertVec6to_vecNtNtB8_5alloc6GlobalEBO_.0", 3, "<operationJournal::JournalRecord as alloc::slice::<impl [T]>::to_vec_in::ConvertVec>::to_vec::<alloc::alloc::Global>", "/alloc/src/slice.rs", 430, "UNOBSERVED_UNIVERSAL_SOURCE_CANDIDATE"),
-    ("_RINvNtCs8xvirJzNMvV_4core3ptr9drop_glueSNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal13JournalRecordEBG_.0", 3, "core::ptr::drop_glue::<[operationJournal::JournalRecord]>", "/core/src/ptr/mod.rs", 848, "UNOBSERVED_UNIVERSAL_SOURCE_CANDIDATE"),
-    ("memcmp.0", 5, "memcmp", "<builtin-library-memcmp>", 25, "UNOBSERVED_UNIVERSAL_SOURCE_CANDIDATE"),
+    ("_RINvXs2J_NtNtCs8xvirJzNMvV_4core5slice4iterINtB7_4IterNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal13JournalRecordENtNtNtNtBb_4iter6traits8iterator8Iterator4findNCNvMs5_NtBS_18journalTransitionsNtBS_9JournalV126frecordApplyPureTransition0EBU_.0", 3, "<core::slice::Iter<'_, operationJournal::JournalRecord> as core::iter::Iterator>::find::<{closure@rust/vaibify-domain/src/operationJournal/journalTransitions.rs:260:67: 260:84}>", "/core/src/slice/iter/macros.rs", 343, "UNOBSERVED_PARTITIONED_SOURCE_CANDIDATE"),
+    ("_RINvXNvMNtCs6xMQmN1AWUs_5alloc5sliceSp9to_vec_inNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal13JournalRecordNtB3_10ConvertVec6to_vecNtNtB8_5alloc6GlobalEBO_.0", 3, "<operationJournal::JournalRecord as alloc::slice::<impl [T]>::to_vec_in::ConvertVec>::to_vec::<alloc::alloc::Global>", "/alloc/src/slice.rs", 430, "UNOBSERVED_PARTITIONED_SOURCE_CANDIDATE"),
+    ("_RINvNtCs8xvirJzNMvV_4core3ptr9drop_glueSNtNtCskHxFLrtx9TZ_14vaibify_domain16operationJournal13JournalRecordEBG_.0", 3, "core::ptr::drop_glue::<[operationJournal::JournalRecord]>", "/core/src/ptr/mod.rs", 848, "UNOBSERVED_PARTITIONED_SOURCE_CANDIDATE"),
+    ("memcmp.0", 5, "memcmp", "<builtin-library-memcmp>", 25, "UNOBSERVED_PARTITIONED_SOURCE_CANDIDATE"),
 )
 I_TIMEOUT_SECONDS = 300
 I_CBMC_OBJECT_BITS = 12
@@ -408,17 +455,28 @@ def fdictReadCaseContext(iCase):
             "bIncludeSibling": tCase[1] is not None, "iRecords": 1 if tCase[1] is None else 2}
 
 
-def fnRequireCompleteCaseEvidence(listChecks, bCompleted, iaCases, bBaseline):
+def fnRequireCompleteCaseEvidence(listChecks, bCompleted, iaCases, bBaseline, sHarness):
     listCovers = [dictCheck for dictCheck in listChecks if dictCheck["category"] == "cover"]
+    if bBaseline:
+        dictLines = DICT_GROUP_SOURCE_LINES[sHarness]
+        listExpectedCovers = [sCover for iCase in iaCases for sCover in (
+            SA_CASE_COVERS[iCase], SA_CONTEXT_COMPARISON_COVERS[iCase], *TA_CONTEXT_FIELD_COVERS[iCase])]
+        dictCoverLines = {sCover: str(iFirstLine + iOffset) for iCaseIndex, iFirstLine in enumerate(dictLines["iaCoverFirstLines"])
+            for iOffset, sCover in enumerate(listExpectedCovers[iCaseIndex * 9:(iCaseIndex + 1) * 9])}
     setExpectedCovers = {SA_CASE_COVERS[iCase] for iCase in iaCases}
     if bBaseline:
-        fnRequire(iaCases == list(range(20)), "The universal baseline must cover all twenty literal contexts")
+        fnRequire(sHarness in DICT_GROUP_CONTEXTS and iaCases == list(DICT_GROUP_CONTEXTS[sHarness]),
+                  "Each partitioned baseline must cover exactly its five literal contexts")
         setExpectedCovers.update(SA_CONTEXT_COMPARISON_COVERS[iCase] for iCase in iaCases)
         setExpectedCovers.update(sCover for iCase in iaCases for sCover in TA_CONTEXT_FIELD_COVERS[iCase])
     fnRequire(len(listCovers) == len(setExpectedCovers)
               and {dictCheck["description"] for dictCheck in listCovers} == setExpectedCovers
               and all(dictCheck["status"] == "Satisfied"
                       and dictCheck["location"]["file"].endswith("src/operationJournal/journalProof.rs")
+                      and (not bBaseline or dictCheck.get("function") == sHarness.rsplit("::", 1)[0]
+                          + "::fnRequire" + sHarness.rsplit("::", 1)[1].removeprefix("fnCancelBaseline") + "ContextCovers"
+                          and dictCheck["location"].get("line") == dictCoverLines.get(dictCheck["description"])
+                          and dictCheck["location"].get("column") == "5")
                       for dictCheck in listCovers), "Every exact selected/sibling/presence context must be actually reachable")
     listCaseChecks = [dictCheck for dictCheck in listChecks
                      if fsReadAssertionName(dictCheck["description"]).startswith("cancel-case-")
@@ -428,6 +486,10 @@ def fnRequireCompleteCaseEvidence(listChecks, bCompleted, iaCases, bBaseline):
                   == {SA_CASE_ASSERTIONS[iCase] for iCase in iaCases}
               and all(dictCheck["status"] == ("Success" if bCompleted else "Unreachable")
                       and dictCheck["location"]["file"].endswith("src/operationJournal/journalProof.rs")
+                      and (not bBaseline or dictCheck.get("function") == sHarness
+                          and dictCheck["location"].get("line") == str(dictLines["iaCaseEndLines"][iaCases.index(
+                              SA_CASE_ASSERTIONS.index(fsReadAssertionName(dictCheck["description"])))])
+                          and dictCheck["location"].get("column") == "5")
                       for dictCheck in listCaseChecks), "Every actual result-preservation case must complete nonvacuously or follow the named mutant panic")
 
 
@@ -477,19 +539,28 @@ def fdictReadHarness(dictResult, dictProperties, dictError, dictCbmc, sHarness, 
               "Unexpected CBMC version/configuration")
     listFailed = [dictCheck for dictCheck in listChecks if dictCheck["status"] == "Failure"]
     bFailed = bool(listFailed)
-    iaCases = list(range(20)) if bBaseline else [0]
-    fnRequireCompleteCaseEvidence(listChecks, not bFailed, iaCases, bBaseline)
+    iaCases = list(DICT_GROUP_CONTEXTS[sHarness]) if bBaseline else [0]
+    fnRequireCompleteCaseEvidence(listChecks, not bFailed, iaCases, bBaseline, sHarness)
     setReached = {fsReadAssertionName(dictCheck["description"]) for dictCheck in listChecks
                   if dictCheck["category"] == "assertion" and dictCheck["status"] == "Success"
                   and dictCheck["location"]["file"].endswith("src/operationJournal/journalProof.rs")}
     setRequired = set(SA_REQUIRED_ASSERTIONS[:9])
     if bBaseline:
-        fnRequire(sHarness == S_UNIVERSAL_HARNESS, "Only the actual universal baseline harness is selected")
+        fnRequire(sHarness in DICT_GROUP_CONTEXTS, "Only the four actual partitioned baseline harnesses are selected")
         setRequired.update(("cancel-preserves-write-intent", "cancel-requires-in-flight",
                             "cancel-context-domain-complete"))
     elif not bFailed:
         setRequired.add("cancel-requires-in-flight")
     fnRequire(setRequired <= setReached, "Required independent common and state-specific preservation predicates are missing or unreachable")
+    if bBaseline:
+        for dictCheck in listChecks:
+            sName = fsReadAssertionName(dictCheck["description"])
+            if dictCheck["category"] == "assertion" and sName in setRequired | {S_COMPARISON_ASSERTION}:
+                tLocation = (dictCheck["location"].get("line"), dictCheck["location"].get("column"))
+                taExpected = ((DICT_GROUP_SOURCE_LINES[sHarness]["iDomainLine"], 5),) if sName == "cancel-context-domain-complete" else DICT_COMMON_ASSERTION_LOCATIONS[sName]
+                fnRequire(tLocation in {(str(iLine), str(iColumn)) for iLine, iColumn in taExpected}
+                          and (sName != "cancel-context-domain-complete" or dictCheck.get("function") == sHarness),
+                          "Required assertion source location does not belong to this physical proof")
     if not bFailed:
         fnRequire(dictResult["status"] == "Success" and dictError == {"harness_id": sHarness, "has_errors": False},
                   "Harness did not complete a successful proof")
@@ -502,6 +573,8 @@ def fdictReadHarness(dictResult, dictProperties, dictError, dictCbmc, sHarness, 
         fnRequire(all(dictCheck["category"] == "assertion"
                       and fsReadAssertionName(dictCheck["description"]) == "cancel-requires-in-flight"
                       and dictCheck["location"]["file"].endswith("src/operationJournal/journalProof.rs")
+                      and (dictCheck["location"].get("line"), dictCheck["location"].get("column")) in {
+                          (str(iLine), str(iColumn)) for iLine, iColumn in DICT_COMMON_ASSERTION_LOCATIONS["cancel-requires-in-flight"]}
                       for dictCheck in listFailed),
                   "Unrelated panic, memory, arithmetic or unwind failure is not the guard counterexample")
     dictHarness = {"sHarness": sHarness, "bFailed": bFailed, "iProperties": len(listChecks),
@@ -509,6 +582,7 @@ def fdictReadHarness(dictResult, dictProperties, dictError, dictCbmc, sHarness, 
     if bBaseline:
         dictHarness["listCaseEvidence"] = [{"dictCaseContext": fdictReadCaseContext(iCase),
             "listCoverProperties": [{"iPropertyId": dictCheck["id"],
+                "dictPropertyIdentity": {"sHarness": sHarness, "iPropertyId": dictCheck["id"]},
                 "sDescription": dictCheck["description"], "sStatus": dictCheck["status"],
                 "dictSourceLocation": dictCheck["location"]}
                 for dictCheck in listChecks if dictCheck["category"] == "cover"
@@ -519,29 +593,50 @@ def fdictReadHarness(dictResult, dictProperties, dictError, dictCbmc, sHarness, 
     return dictHarness
 
 
-def fdictReadEncodingEvidence(baStdout, baStderr, saExpected):
-    dictObserved = {}
+def ftReadHarnessRawEvidence(baStdout, baStderr, saExpected, bBaseline):
+    fdictReadLoopBoundEvidence(baStdout, baStderr, False)
+    dictSections = {}
     for sStream, baStream in (("stdout", baStdout), ("stderr", baStderr)):
         sCurrentHarness = None
         for sLine in baStream.decode("utf-8").splitlines():
             matchHarness = re.fullmatch(r"Checking harness (.+)\.\.\.", sLine)
-            if matchHarness is not None:
+            if sLine.startswith("Checking harness "):
+                fnRequire(matchHarness is not None, "Malformed actual CBMC harness section")
                 sCurrentHarness = matchHarness[1]
-                fnRequire(sCurrentHarness in saExpected and sCurrentHarness not in dictObserved,
+                fnRequire(sCurrentHarness in saExpected and sCurrentHarness not in dictSections,
                           "Missing, duplicate or unrelated actual CBMC harness section")
-                dictObserved[sCurrentHarness] = {"sHarness": sCurrentHarness,
-                    "sStream": sStream, "sObservedHeader": None}
-            if sLine.startswith("Running with ") and ("object bits" in sLine or "offset bits" in sLine):
-                fnRequire(sCurrentHarness in dictObserved
-                          and dictObserved[sCurrentHarness]["sObservedHeader"] is None
+                dictSections[sCurrentHarness] = {"sHarness": sCurrentHarness,
+                    "sStream": sStream, "sObservedHeader": None, "listLines": []}
+            bEncoding = sLine.startswith("Running with ") and ("object bits" in sLine or "offset bits" in sLine)
+            bTargetStatus = sLine.startswith(("Unwinding loop ", "Not unwinding loop ")) and any(
+                sIdentifier in sLine or sFunction in sLine for sIdentifier, _, sFunction, _, _, _ in TA_BASELINE_LOOP_BOUNDS)
+            fnRequire(not (bEncoding or bTargetStatus) or sCurrentHarness in dictSections,
+                      "Unattributed actual CBMC object/offset encoding header or targeted loop status")
+            if bEncoding:
+                fnRequire(dictSections[sCurrentHarness]["sObservedHeader"] is None
                           and sLine == "Running with 12 object bits, 52 offset bits (user-specified)",
                           "Missing, duplicate, contradictory or unattributed actual CBMC object/offset encoding header")
-                dictObserved[sCurrentHarness]["sObservedHeader"] = sLine
-    fnRequire(set(dictObserved) == set(saExpected)
-              and all(dictObserved[sHarness]["sObservedHeader"] is not None for sHarness in saExpected),
+                dictSections[sCurrentHarness]["sObservedHeader"] = sLine
+            if sCurrentHarness is not None:
+                dictSections[sCurrentHarness]["listLines"].append(sLine)
+    fnRequire(set(dictSections) == set(saExpected)
+              and all(dictSections[sHarness]["sObservedHeader"] is not None for sHarness in saExpected),
               "Missing actual CBMC object/offset encoding header for a selected harness")
-    return {"iObjectBits": 12, "iOffsetBits": 52,
-            "listHarnesses": [dictObserved[sHarness] for sHarness in saExpected]}
+    dictEncoding = {"iObjectBits": 12, "iOffsetBits": 52, "listHarnesses": [
+        {sKey: dictSections[sHarness][sKey] for sKey in ("sHarness", "sStream", "sObservedHeader")}
+        for sHarness in saExpected]}
+    if not bBaseline:
+        return dictEncoding, fdictReadLoopBoundEvidence(b"", b"", False)
+    listLoops = [{"sHarness": sHarness, "sStream": dictSections[sHarness]["sStream"],
+        "dictLoopUnwindEvidence": fdictReadLoopBoundEvidence(
+            ("\n".join(dictSections[sHarness]["listLines"]) + "\n").encode("utf-8"), b"")}
+        for sHarness in saExpected]
+    return dictEncoding, {"iConfiguredDefaultUnwind": 16, "listHarnesses": listLoops,
+        "sLimit": "Each loop profile is derived only from its own same-stream Checking harness section and encoding header; no aggregate or cross-harness/cross-stream observations."}
+
+
+def fdictReadEncodingEvidence(baStdout, baStderr, saExpected):
+    return ftReadHarnessRawEvidence(baStdout, baStderr, saExpected, False)[0]
 
 
 def fdictReadProof(dictExport, dictCapture, sVariant, baStdout, sExpectedRustc, baStderr=b""):
@@ -556,9 +651,13 @@ def fdictReadProof(dictExport, dictCapture, sVariant, baStdout, sExpectedRustc, 
     dictTools = dictExport["tools"]
     fnRequire(dictTools["kani"] == "0.68.0" and dictTools["rustc"] == sExpectedRustc
               and dictTools["cbmc"].split()[0] == "6.11.0", "Actual proof compiler and CBMC versions differ")
+    fnRequire(tuple(DICT_GROUP_CONTEXTS) == SA_HARNESSES
+              and all(len(iaCases) == len(set(iaCases)) == 5 for iaCases in DICT_GROUP_CONTEXTS.values())
+              and sorted(iCase for iaCases in DICT_GROUP_CONTEXTS.values() for iCase in iaCases) == list(range(20)),
+              "The four fixed groups must form a disjoint complete twenty-context partition")
     saExpected = SA_HARNESSES if sVariant == "baseline" else (S_MUTANT_HARNESS,)
-    dictEncodingEvidence = fdictReadEncodingEvidence(baStdout, baStderr, saExpected)
-    dictLoopEvidence = fdictReadLoopBoundEvidence(baStdout, baStderr, sVariant == "baseline")
+    dictEncodingEvidence, dictLoopEvidence = ftReadHarnessRawEvidence(
+        baStdout, baStderr, saExpected, sVariant == "baseline")
     iExpected = len(saExpected)
     dictHarnesses = fdictIndexHarnessRows(dictExport["harness_metadata"], "pretty_name", saExpected)
     for dictHarness in dictHarnesses.values():
@@ -589,9 +688,9 @@ def fdictReadProof(dictExport, dictCapture, sVariant, baStdout, sExpectedRustc, 
     iProperties = sum(dictHarness["iProperties"] for dictHarness in listHarnesses)
     listCases = [fdictReadCaseContext(iCase) for iCase in (range(20) if sVariant == "baseline" else (0,))]
     if sVariant == "baseline":
-        fnRequire(iFailed == 0, "The one universal baseline must prove all twenty contexts and180covers")
-        return {"sOutcome": "PASS", "sEvidenceSchema": "UNIVERSAL_FINITE_CONTEXT_V1",
-                "sCaseEvidenceScope": "TWENTY_CONTEXT_OBLIGATIONS_WITHIN_ONE_ACTUAL_HARNESS",
+        fnRequire(iFailed == 0, "All four partitioned baselines must prove twenty disjoint contexts and180covers")
+        return {"sOutcome": "PASS", "sEvidenceSchema": "PARTITIONED_UNIVERSAL_FINITE_CONTEXT_V1",
+                "sCaseEvidenceScope": "TWENTY_CONTEXT_OBLIGATIONS_WITHIN_FOUR_ACTUAL_HARNESSES",
                 "bFiniteBaselineProved": True, "iProperties": iProperties,
                 "listConcreteInputs": [], "listCases": listCases, "listHarnesses": listHarnesses, "dictLoopUnwindEvidence": dictLoopEvidence, "dictEncodingEvidence": dictEncodingEvidence}
     if not iFailed:
@@ -886,15 +985,15 @@ def fnMain():
     pathEvidence = pathTemporary / "evidence/transition-proof"
     pathEvidence.mkdir(mode=0o700)
     dictFinal = {"sOutcome": "INCONCLUSIVE", "bFiniteBaselineProved": False, "bNamedGuardMutationKilled": False,
-                 "sEvidenceSchema": "UNIVERSAL_FINITE_CONTEXT_V1",
+                 "sEvidenceSchema": "PARTITIONED_UNIVERSAL_FINITE_CONTEXT_V1",
                  "saBaselineHarnesses": list(SA_HARNESSES), "saMutantHarnesses": [S_MUTANT_HARNESS], "iFiniteCaseObligations": 20,
-                 "iBaselineContextCovers": 180, "saRetainedDiagnosticHarnesses": list(SA_DIAGNOSTIC_HARNESSES),
+                 "iBaselineContextCovers": 180, "saRetainedDiagnosticHarnesses": list(SA_DIAGNOSTIC_HARNESSES) + [S_UNIVERSAL_HARNESS],
                  "iUnwind": 16, "iConfiguredObjectBits": I_CBMC_OBJECT_BITS, "listBaselineLoopBounds": [{"sLoopId": sIdentifier, "iBound": iBound, "sFunction": sFunction,
                      "sPreparationProvenance": sOrigin, "sSourceSuffix": sSuffix, "iSourceLine": iLine}
                      for sIdentifier, iBound, sFunction, sSuffix, iLine, sOrigin in TA_BASELINE_LOOP_BOUNDS],
                  "listMutantLoopBounds": [], "iInvocationTimeoutSeconds": 300,
                  "iHarnessTimeoutSeconds": 300, "iSequentialJobs": 1,
-                 "sScope": "One actual universal typed baseline harness for20literalcontexts (4singles+16doubles),180actual-initial-journal context-qualified covers and unrestricted independent field/codepoint bytes; old20fixed diagnostic harnesses retained but unselected; one300-second total baseline invocation; no parser/wire/FS/concurrency/native-authority proof"}
+                 "sScope": "Four actual partitioned universal typed baseline harnesses for20disjoint literalcontexts (4singles+16doubles),45actual-initial-journal covers per group/180union and unrestricted independent field/codepoint bytes; old20fixed and oldsingle-universal diagnostics retained but unselected; one300-second total baseline invocation across all four; no parser/wire/FS/concurrency/native-authority proof"}
     try:
         pathCheckout = pathTemporary.parent / "vaibify-coordinator-proof/checkout-commit.txt"
         sCheckout = fbaRead(pathCheckout, 128).decode("ascii").strip()
