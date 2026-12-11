@@ -143,15 +143,15 @@ def testAnAdviceAnswerDuringThePressKeepsTheRemnantsClick(pageDashboard, serverH
     def fnHoldAdvice(routeIntercepted):
         dictHeld["route"] = routeIntercepted
         dictHeld["response"] = routeIntercepted.fetch()
+        pageDashboard.evaluate("() => { window.bHasHeldAdviceResponse = true; }")
 
-    pageDashboard.expose_function(
-        "fbHasHeldAdviceResponse", lambda: "response" in dictHeld)
+    pageDashboard.add_init_script("window.bHasHeldAdviceResponse = false;")
     pageDashboard.route("**/api/runtime/setup*", fnHoldAdvice)
     try:
         pageDashboard.goto(serverHub.fsBootstrapUrl(), wait_until="load")
         pageDashboard.wait_for_selector("#btnRemnants", state="visible", timeout=15000)
         pageDashboard.wait_for_function(
-            "async () => await window.fbHasHeldAdviceResponse()", timeout=15000)
+            "() => window.bHasHeldAdviceResponse === true", timeout=15000)
         assert dictHeld["response"].status == 200
         pageDashboard.evaluate("""() => {
             window.iObservedAdviceRenders = 0;
