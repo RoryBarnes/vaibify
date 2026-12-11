@@ -2167,11 +2167,11 @@ DICT_RETAINED_PROOF_FUNCTION_DIGESTS = {
 }
 
 
-def test_literal_codepoint_encoding_retains_legacy_functions_through_exact_inverses():
+def test_dynamic_codepoint_encoding_retains_legacy_functions_exactly():
     pathProof = Path(__file__).resolve().parents[1] / "rust/vaibify-domain/src/operationJournal/journalProof.rs"
     sProof = pathProof.read_text(encoding="utf-8")
     for sName, sDigest in DICT_RETAINED_PROOF_FUNCTION_DIGESTS.items():
-        sFunction = (_fsRestoreOriginalCodepointComparison(sProof, sName)
+        sFunction = (_fsRequireOriginalCodepointComparison(sProof, sName)
             if sName in DICT_CODEPOINT_COMPARISON_EXPRESSIONS else _fsReadRustProofFunction(sProof, sName))
         assert hashlib.sha256(sFunction.encode("utf-8")).hexdigest() == sDigest
 
@@ -2206,29 +2206,23 @@ DICT_CODEPOINT_COMPARISON_EXPRESSIONS = {
 }
 
 
-def _fsRestoreOriginalCodepointComparison(sProof, sName):
+def _fsRequireOriginalCodepointComparison(sProof, sName):
     sFunction = _fsReadRustProofFunction(sProof, sName)
     sActual, sExpression = DICT_CODEPOINT_COMPARISON_EXPRESSIONS[sName]
     sDynamic = sExpression.format(iIndex="iCodepointIndex")
     sOriginal = ("        return iCodepointIndex >= " + sActual + ".len()\n"
         + "            || " + sDynamic + ";")
-    sDispatch = ("        return iCodepointIndex >= " + sActual + ".len()\n"
-        + "            || match iCodepointIndex {\n"
-        + "".join("                " + str(iIndex) + " => "
-            + sExpression.format(iIndex=iIndex) + ",\n" for iIndex in range(13))
-        + "                _ => " + sDynamic + ",\n            };")
-    assert sFunction.count(sDispatch) == 1
-    sRestored = sFunction.replace(sDispatch, sOriginal, 1)
-    assert hashlib.sha256(sRestored.encode("utf-8")).hexdigest() == DICT_RETAINED_PROOF_FUNCTION_DIGESTS[sName]
-    return sRestored
+    assert sFunction.count(sOriginal) == 1
+    assert hashlib.sha256(sFunction.encode("utf-8")).hexdigest() == DICT_RETAINED_PROOF_FUNCTION_DIGESTS[sName]
+    return sFunction
 
 
-def test_literal_codepoint_dispatch_reverses_to_both_complete_original_comparators():
+def test_dynamic_codepoint_comparisons_retain_both_complete_original_functions():
     """Source identity check only; no Rust execution or Kani proof claim."""
     pathProof = Path(__file__).resolve().parents[1] / "rust/vaibify-domain/src/operationJournal/journalProof.rs"
     sProof = pathProof.read_text(encoding="utf-8")
     for sName in DICT_CODEPOINT_COMPARISON_EXPRESSIONS:
-        sOriginal = _fsRestoreOriginalCodepointComparison(sProof, sName)
+        sOriginal = _fsRequireOriginalCodepointComparison(sProof, sName)
         assert 'kani::assert(baExpected.len() <= 256, "cancel-comparison-domain-complete");' in sOriginal
         assert "while iIndex < baExpected.len()" in sOriginal
 
@@ -2236,78 +2230,78 @@ def test_literal_codepoint_dispatch_reverses_to_both_complete_original_comparato
 @pytest.mark.parametrize("sName", ["fbProofStringEquals", "fbProofFieldNameEquals"])
 @pytest.mark.parametrize("iLiteral", range(13))
 @pytest.mark.parametrize("sPoison", ["selector", "actual-index", "expected-index", "actual-operand", "actual-cast", "expected-cast"])
-def test_each_literal_codepoint_arm_retains_its_index_operands_and_casts(sName, iLiteral, sPoison):
+def test_each_dynamic_codepoint_witness_retains_its_index_operands_and_casts(sName, iLiteral, sPoison):
     """Source sensitivity controls, not behavioral mutation kills."""
     pathProof = Path(__file__).resolve().parents[1] / "rust/vaibify-domain/src/operationJournal/journalProof.rs"
     sProof = pathProof.read_text(encoding="utf-8")
     sFunction = _fsReadRustProofFunction(sProof, sName)
     sActual, sExpression = DICT_CODEPOINT_COMPARISON_EXPRESSIONS[sName]
-    sIndex, sNextIndex = str(iLiteral), str((iLiteral + 1) % 13)
-    sOld = "                " + sIndex + " => " + sExpression.format(iIndex=iLiteral) + ","
+    sDynamic = sExpression.format(iIndex="iCodepointIndex")
+    sNextIndex = str((iLiteral + 1) % 13)
+    sActualAccess = sActual + "[iCodepointIndex]"
     if sPoison == "selector":
-        sNew = sOld.replace(sIndex + " =>", sNextIndex + " =>", 1)
+        sPoisoned = sExpression.format(iIndex=sNextIndex)
     elif sPoison == "actual-index":
-        sNew = sOld.replace(sActual + "[" + sIndex + "]", sActual + "[" + sNextIndex + "]", 1)
+        sPoisoned = sDynamic.replace(sActualAccess, sActual + "[" + sNextIndex + "]", 1)
     elif sPoison == "expected-index":
-        sNew = sOld.replace("baExpected[" + sIndex + "]", "baExpected[" + sNextIndex + "]", 1)
+        sPoisoned = sDynamic.replace("baExpected[iCodepointIndex]", "baExpected[" + sNextIndex + "]", 1)
     elif sPoison == "actual-operand":
-        sNew = sOld.replace(sActual + "[" + sIndex + "]", "baExpected[" + sIndex + "]", 1)
+        sPoisoned = sDynamic.replace(sActualAccess,
+            "baExpected[iCodepointIndex]" if sActual == "baActual" else "u32::from(baExpected[iCodepointIndex])", 1)
     elif sPoison == "actual-cast":
-        sActualAccess = sActual + "[" + sIndex + "]"
-        sNew = (sOld.replace("u32::from(" + sActualAccess + ")", sActualAccess, 1)
-            if sActual == "baActual" else sOld.replace(sActualAccess, "u32::from(" + sActualAccess + ")", 1))
+        sPoisoned = (sDynamic.replace("u32::from(" + sActualAccess + ")", sActualAccess, 1)
+            if sActual == "baActual" else sDynamic.replace(sActualAccess, "u32::from(" + sActualAccess + ")", 1))
     else:
-        sNew = sOld.replace("u32::from(baExpected[" + sIndex + "])", "baExpected[" + sIndex + "]", 1)
-    assert sFunction.count(sOld) == 1 and sNew != sOld
+        sPoisoned = sDynamic.replace("u32::from(baExpected[iCodepointIndex])", "baExpected[iCodepointIndex]", 1)
+    sOld = "            || " + sDynamic + ";"
+    sNew = ("            || (if iCodepointIndex == " + str(iLiteral) + " { "
+        + sPoisoned + " } else { " + sDynamic + " });")
+    assert sFunction.count(sOld) == 1 and sPoisoned != sDynamic and sNew != sOld
     with pytest.raises(AssertionError):
-        _fsRestoreOriginalCodepointComparison(sProof.replace(sFunction, sFunction.replace(sOld, sNew, 1), 1), sName)
+        _fsRequireOriginalCodepointComparison(sProof.replace(sFunction, sFunction.replace(sOld, sNew, 1), 1), sName)
 
 
 @pytest.mark.parametrize("sName,sPoison", [
     (sName, sPoison) for sName in ("fbProofStringEquals", "fbProofFieldNameEquals")
-    for sPoison in ("missing-default", "default-true", "default-zero", "default-cast", "selector-clamp",
+    for sPoison in ("high-index-lost", "high-index-true", "high-index-zero", "high-index-cast", "selector-clamp",
         "guard-lost", "guard-inverted", "guard-and", "length-guard-lost", "domain-lost", "domain-narrowed",
-        "domain-after-comparison", "nonquantified-loop", "byte-zero-arms")
+        "domain-after-comparison", "nonquantified-loop", "low-index-zero")
 ] + [("fbProofFieldNameEquals", "wrong-actual-getter")])
-def test_literal_codepoint_dispatch_refuses_fallback_domain_guard_and_body_changes(sName, sPoison):
+def test_dynamic_codepoint_comparison_refuses_domain_guard_and_body_changes(sName, sPoison):
     """Preserve the all-usize source identity through adversarial source changes."""
     pathProof = Path(__file__).resolve().parents[1] / "rust/vaibify-domain/src/operationJournal/journalProof.rs"
     sProof = pathProof.read_text(encoding="utf-8")
     sFunction = _fsReadRustProofFunction(sProof, sName)
     sActual, sExpression = DICT_CODEPOINT_COMPARISON_EXPRESSIONS[sName]
     sDynamic = sExpression.format(iIndex="iCodepointIndex")
-    sDefault = "                _ => " + sDynamic + ",\n"
-    if sPoison == "byte-zero-arms":
-        sChanged = sFunction
-        for iLiteral in range(1, 13):
-            sOld = "                " + str(iLiteral) + " => " + sExpression.format(iIndex=iLiteral) + ","
-            sNew = "                " + str(iLiteral) + " => " + sExpression.format(iIndex=0) + ","
-            assert sChanged.count(sOld) == 1
-            sChanged = sChanged.replace(sOld, sNew, 1)
+    sComparison = "            || " + sDynamic + ";"
+    if sPoison in ("high-index-lost", "high-index-true", "high-index-zero", "high-index-cast", "low-index-zero"):
+        if sPoison == "high-index-lost":
+            sChangedExpression = "(iCodepointIndex < 13 && " + sDynamic + ")"
+        elif sPoison == "high-index-true":
+            sChangedExpression = "(iCodepointIndex >= 13 || " + sDynamic + ")"
+        else:
+            sPoisoned = (sDynamic.replace("u32::from(baExpected[iCodepointIndex])", "baExpected[iCodepointIndex]", 1)
+                if sPoison == "high-index-cast" else sExpression.format(iIndex=0))
+            sCondition = "iCodepointIndex <= 12" if sPoison == "low-index-zero" else "iCodepointIndex >= 13"
+            sChangedExpression = "(if " + sCondition + " { " + sPoisoned + " } else { " + sDynamic + " })"
+        sOld, sNew = sComparison, "            || " + sChangedExpression + ";"
+        assert sFunction.count(sOld) == 1 and sNew != sOld
+        sChanged = sFunction.replace(sOld, sNew, 1)
     elif sPoison == "domain-after-comparison":
         sDomain = '        kani::assert(baExpected.len() <= 256, "cancel-comparison-domain-complete");'
-        assert sFunction.count(sDomain) == 1 and sFunction.count("            };") == 1
-        sChanged = sFunction.replace(sDomain + "\n", "", 1).replace("            };", "            };\n" + sDomain, 1)
+        assert sFunction.count(sDomain) == 1 and sFunction.count(sComparison) == 1
+        sChanged = sFunction.replace(sDomain + "\n", "", 1).replace(sComparison, sComparison + "\n" + sDomain, 1)
     else:
-        if sPoison == "missing-default":
-            sOld, sNew = sDefault, ""
-        elif sPoison == "default-true":
-            sOld, sNew = sDefault, "                _ => true,\n"
-        elif sPoison == "default-zero":
-            sOld, sNew = sDefault, "                _ => " + sExpression.format(iIndex=0) + ",\n"
-        elif sPoison == "default-cast":
-            sOld = sDefault
-            sNew = sDefault.replace("u32::from(baExpected[iCodepointIndex])", "baExpected[iCodepointIndex]", 1)
-        elif sPoison == "selector-clamp":
-            sOld, sNew = "match iCodepointIndex {", "match iCodepointIndex.min(12) {"
+        if sPoison == "selector-clamp":
+            sOld, sNew = sComparison, "            || " + sExpression.format(iIndex="iCodepointIndex.min(12)") + ";"
         elif sPoison == "guard-and":
-            sOld, sNew = "            || match iCodepointIndex {", "            && match iCodepointIndex {"
+            sOld, sNew = sComparison, "            && " + sDynamic + ";"
         elif sPoison in ("guard-lost", "guard-inverted"):
             sOld = "return iCodepointIndex >= " + sActual + ".len()"
             sNew = "return false" if sPoison == "guard-lost" else "return iCodepointIndex < " + sActual + ".len()"
         elif sPoison == "length-guard-lost":
-            sOld = "if " + sActual + ".len() != baExpected.len() {"
-            sNew = "if false {"
+            sOld, sNew = "if " + sActual + ".len() != baExpected.len() {", "if false {"
         elif sPoison in ("domain-lost", "domain-narrowed"):
             sOld = '        kani::assert(baExpected.len() <= 256, "cancel-comparison-domain-complete");'
             sNew = "" if sPoison == "domain-lost" else sOld.replace("<= 256", "<= 13", 1)
@@ -2319,7 +2313,7 @@ def test_literal_codepoint_dispatch_refuses_fallback_domain_guard_and_body_chang
         assert sFunction.count(sOld) == 1 and sNew != sOld
         sChanged = sFunction.replace(sOld, sNew, 1)
     with pytest.raises(AssertionError):
-        _fsRestoreOriginalCodepointComparison(sProof.replace(sFunction, sChanged, 1), sName)
+        _fsRequireOriginalCodepointComparison(sProof.replace(sFunction, sChanged, 1), sName)
 
 
 @pytest.mark.parametrize("iCase", range(20))
