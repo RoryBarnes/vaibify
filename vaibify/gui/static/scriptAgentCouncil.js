@@ -5239,7 +5239,12 @@ var VaibifyAgentCouncil = (function () {
         /* Runs ONE real poll tick against the real routes. The seam
            supplies no answer of its own, so a test using it exercises
            the actual fetch, the actual catch, and the actual render. */
-        fnPollOnceForTest: function () {
+        fnPollOnceForTest: async function () {
+            while (_dictState.bPollInFlight) {
+                await new Promise(function (fnResolve) {
+                    setTimeout(fnResolve, 0);
+                });
+            }
             return _fnPollTick();
         },
     };

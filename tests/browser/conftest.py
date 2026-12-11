@@ -430,7 +430,9 @@ def _fnIsolateProjectRegistry():
         with open(
             os.path.join(sContainerDirectory, "vaibify.yml"), "w",
         ) as fileConfig:
-            fileConfig.write(f"projectName: {S_CONTAINER_NAME}\n")
+            fileConfig.write(
+                f"projectName: {S_CONTAINER_NAME}\nnetworkMode: isolated\n",
+            )
         with open(sRegistry, "w") as fileHandle:
             json.dump({"listProjects": [{
                 "sName": S_CONTAINER_NAME,
@@ -773,7 +775,32 @@ def pytest_runtest_makereport(item, call):
 
 
 @pytest.fixture
-def pageDashboard(browserEngine, serverHub, request):
+def fnKeepBrowserLifecycleReadsOnTheDeclaredAdapter(
+    fnStubTheDockerBinaryStatusProbes, serverHub, monkeypatch,
+):
+    """Apply the browser's declared state after the ordinary daemon stubs."""
+    del fnStubTheDockerBinaryStatusProbes
+    from vaibify.docker import (
+        containerManager as moduleContainerManager,
+        imageBuilder as moduleImageBuilder,
+    )
+    monkeypatch.setattr(
+        moduleImageBuilder, "fbImageExists", serverHub.adapterDocker.fbImageExists,
+    )
+    monkeypatch.setattr(
+        moduleImageBuilder, "fsReadStagedImageCreatedIso",
+        serverHub.adapterDocker.fsReadStagedImageCreatedIso,
+    )
+    monkeypatch.setattr(
+        moduleContainerManager, "fdictGetContainerStatus",
+        serverHub.adapterDocker.fdictGetContainerStatus,
+    )
+
+
+@pytest.fixture
+def pageDashboard(
+    browserEngine, serverHub, request, fnKeepBrowserLifecycleReadsOnTheDeclaredAdapter,
+):
     """A fresh page that records every console error and page error.
 
     The recorded lists are attached to the page object so a journey can
@@ -789,6 +816,7 @@ def pageDashboard(browserEngine, serverHub, request):
     command line produced no artifacts at all -- a CI step that
     promised a trace on failure and uploaded an empty directory.
     """
+    del fnKeepBrowserLifecycleReadsOnTheDeclaredAdapter
     pathArtifacts = fpathArtifactDirectoryForTest(request.node)
     pathArtifacts.mkdir(parents=True, exist_ok=True)
     contextBrowser = browserEngine.new_context(

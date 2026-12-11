@@ -718,7 +718,11 @@ def testPublicLifecycleBridgeHasNoNativeFallback(monkeypatch):
 def testTheDefaultDockerRegistryConfigIsRealAndPrivate():
     from tests.browser import conftest as moduleBrowserConftest
     from vaibify.cli.configLoader import fconfigLoadFromPath
-    from vaibify.config import registryManager as moduleRegistryManager
+    from vaibify.config import (
+        registryManager as moduleRegistryManager,
+        reachApproval as moduleReachApproval,
+    )
+    from vaibify.docker import containerManager as moduleContainerManager
     with moduleBrowserConftest._fnIsolateProjectRegistry() as sHome:
         dictProject = moduleRegistryManager.fdictGetProject(fakeDockerAdapter.S_CONTAINER_NAME)
         sPath = dictProject["sConfigPath"]
@@ -727,10 +731,69 @@ def testTheDefaultDockerRegistryConfigIsRealAndPrivate():
         assert configProject.sProjectName == fakeDockerAdapter.S_CONTAINER_NAME
         assert dictProject["sContainerName"] == fakeDockerAdapter.S_CONTAINER_NAME
         assert os.path.isfile(sPath)
+        assert configProject.sNetworkMode == "isolated"
+        moduleContainerManager._fnRequireStatedNetworkMode(configProject)
+        assert moduleReachApproval.fbConfigurationWidensReach(configProject) is False
+        with open(sPath, encoding="utf-8") as fileConfig:
+            sConfig = fileConfig.read()
+        assert sConfig.count("networkMode: isolated\n") == 1
+        with open(sPath, "w", encoding="utf-8") as fileConfig:
+            fileConfig.write(sConfig.replace("networkMode: isolated\n", "", 1))
+        configUnstated = fconfigLoadFromPath(sPath)
+        with pytest.raises(RuntimeError, match="names no networkMode"):
+            moduleContainerManager._fnRequireStatedNetworkMode(configUnstated)
         os.unlink(sPath)
         with pytest.raises(ValueError):
             fconfigLoadFromPath(sPath)
     assert not os.path.exists(sHome)
+
+
+def testThePageLifecycleBridgeRunsAfterTheOrdinaryDaemonStubs(monkeypatch):
+    from argparse import Namespace
+    from tests.browser import conftest as moduleBrowserConftest
+    from vaibify.config import registryManager as moduleRegistryManager
+    from vaibify.docker import (
+        containerManager as moduleContainerManager,
+        imageBuilder as moduleImageBuilder,
+    )
+    monkeypatch.setattr(moduleImageBuilder, "fbImageExists", lambda sName: False)
+    monkeypatch.setattr(moduleImageBuilder, "fsReadStagedImageCreatedIso", lambda sName: "")
+    monkeypatch.setattr(moduleContainerManager, "fdictGetContainerStatus", lambda sName: {
+        "bExists": False, "bRunning": False, "sStatus": "",
+    })
+    connectionDocker = fakeDockerAdapter.FailClosedDockerAdapter()
+    namespaceHub = Namespace(adapterDocker=connectionDocker)
+    fnApplyBridge = inspect.unwrap(
+        moduleBrowserConftest.fnKeepBrowserLifecycleReadsOnTheDeclaredAdapter,
+    )
+    assert "fnStubTheDockerBinaryStatusProbes" in inspect.signature(fnApplyBridge).parameters
+    assert "fnKeepBrowserLifecycleReadsOnTheDeclaredAdapter" in inspect.signature(
+        moduleBrowserConftest.pageDashboard,
+    ).parameters
+    with moduleBrowserConftest._fnIsolateProjectRegistry():
+        dictBefore = next(dictProject for dictProject in moduleRegistryManager.flistGetAllProjectsWithStatus()
+            if dictProject["sName"] == fakeDockerAdapter.S_CONTAINER_NAME)
+        assert dictBefore["bImageExists"] is False and dictBefore["bRunning"] is False
+        fnApplyBridge(fnStubTheDockerBinaryStatusProbes=None, serverHub=namespaceHub, monkeypatch=monkeypatch)
+        dictAfter = next(dictProject for dictProject in moduleRegistryManager.flistGetAllProjectsWithStatus()
+            if dictProject["sName"] == fakeDockerAdapter.S_CONTAINER_NAME)
+        assert dictAfter["bImageExists"] is True and dictAfter["bRunning"] is True
+        assert dictAfter["sStatus"] == "running"
+        assert moduleImageBuilder.fbImageExists.__self__ is connectionDocker
+        assert moduleImageBuilder.fsReadStagedImageCreatedIso.__self__ is connectionDocker
+        assert moduleContainerManager.fdictGetContainerStatus.__self__ is connectionDocker
+        connectionDocker.dictLifecycleFacts[fakeDockerAdapter.S_CONTAINER_NAME]["sState"] = "exited"
+        connectionDocker.dictLifecycleFacts[fakeDockerAdapter.S_CONTAINER_NAME]["bImageExists"] = False
+        connectionDocker.dictLifecycleFacts[fakeDockerAdapter.S_CONTAINER_NAME]["sStagedCreatedIso"] = "2000-01-01T00:00:00Z"
+        assert moduleImageBuilder.fbImageExists(fakeDockerAdapter.S_CONTAINER_NAME + ":latest") is False
+        assert moduleContainerManager.fdictGetContainerStatus(fakeDockerAdapter.S_CONTAINER_NAME)["bRunning"] is False
+        assert moduleImageBuilder.fsReadStagedImageCreatedIso(fakeDockerAdapter.S_CONTAINER_NAME) == "2000-01-01T00:00:00Z"
+        with pytest.raises(fakeDockerAdapter.UnmodelledContainerCall):
+            moduleImageBuilder.fbImageExists("foreign:latest")
+        with pytest.raises(fakeDockerAdapter.UnmodelledContainerCall):
+            moduleContainerManager.fdictGetContainerStatus("foreign")
+        with pytest.raises(fakeDockerAdapter.UnmodelledContainerCall):
+            moduleImageBuilder.fsReadStagedImageCreatedIso("foreign")
 
 
 def testLifecycleReadDeclarationsNameTheActualPublicApiWitness():

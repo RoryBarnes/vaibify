@@ -375,6 +375,73 @@ def testARenderMidQuestionKeepsTheKeystrokesLanding(pageDashboard,
     assert pageDashboard.listConsoleErrors == []
 
 
+def testAwaitingAPollWaitsForTheAlreadyRunningRequest(pageDashboard, serverHub):
+    """An awaited real tick cannot finish while another events request is held."""
+    _fdictClaimAndActivate(pageDashboard, serverHub)
+    _fnConveneThroughTheForm(pageDashboard)
+    sCampaignId = _fsNewestCampaignId(serverHub)
+    _fnWaitForState(
+        pageDashboard, serverHub, sCampaignId, "needsHuman",
+        fTimeoutSeconds=60.0,
+    )
+    listHeldRoutes = []
+    sEventsSuffix = "/" + sCampaignId + "/events?"
+
+    def fbIsCouncilEvents(sUrl):
+        return "/api/agent-councils/" in sUrl and sEventsSuffix in sUrl
+
+    def fnHoldFirstCouncilPoll(genericRoute):
+        if listHeldRoutes:
+            genericRoute.continue_()
+        else:
+            listHeldRoutes.append(genericRoute)
+
+    pageDashboard.expose_function(
+        "fiCountHeldCouncilPolls", lambda: len(listHeldRoutes),
+    )
+    pageDashboard.route(fbIsCouncilEvents, fnHoldFirstCouncilPoll)
+    try:
+        pageDashboard.evaluate("""() => {
+            window.dictCouncilPollAwait = {
+                bFirstSettled: false, bSecondSettled: false, bFailed: false,
+            };
+            VaibifyAgentCouncil.fnPollOnceForTest().then(
+                () => { window.dictCouncilPollAwait.bFirstSettled = true; },
+                () => { window.dictCouncilPollAwait.bFailed = true;
+                        window.dictCouncilPollAwait.bFirstSettled = true; });
+        }""")
+        pageDashboard.wait_for_function(
+            "async () => await window.fiCountHeldCouncilPolls() === 1",
+            timeout=16000,
+        )
+        assert not pageDashboard.evaluate(
+            "() => window.dictCouncilPollAwait.bFirstSettled",
+        ), "the first awaited tick finished before its real request"
+        assert not pageDashboard.evaluate("""async () => {
+            VaibifyAgentCouncil.fnPollOnceForTest().then(
+                () => { window.dictCouncilPollAwait.bSecondSettled = true; },
+                () => { window.dictCouncilPollAwait.bFailed = true;
+                        window.dictCouncilPollAwait.bSecondSettled = true; });
+            await new Promise(fnResolve => setTimeout(fnResolve, 0));
+            return window.dictCouncilPollAwait.bSecondSettled;
+        }"""), "awaiting the busy poll returned before the held request"
+    finally:
+        for genericRoute in listHeldRoutes:
+            genericRoute.continue_()
+        pageDashboard.unroute(fbIsCouncilEvents, fnHoldFirstCouncilPoll)
+    pageDashboard.wait_for_function(
+        "() => window.dictCouncilPollAwait.bFirstSettled && "
+        "window.dictCouncilPollAwait.bSecondSettled",
+        timeout=16000,
+    )
+    assert not pageDashboard.evaluate(
+        "() => window.dictCouncilPollAwait.bFailed",
+    )
+    assert len(listHeldRoutes) == 1
+    assert pageDashboard.listPageErrors == []
+    assert pageDashboard.listConsoleErrors == []
+
+
 def test_isolation_root_is_a_directory(tmp_path):
     """A guard that the isolation import path is intact off the browser."""
     import os
