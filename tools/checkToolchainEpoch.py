@@ -38,6 +38,7 @@ import datetime
 import gzip
 import re
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -75,6 +76,10 @@ T_SNAPSHOT_SUITES = (
     "noble", "noble-updates", "noble-security", "noble-backports",
 )
 T_SNAPSHOT_COMPONENTS = ("main", "restricted", "universe", "multiverse")
+
+I_INDEX_FETCH_ATTEMPTS = 3
+F_INDEX_FETCH_TIMEOUT_SECONDS = 120.0
+T_RETRYABLE_INDEX_HTTP_CODES = (500, 502, 503, 504)
 
 REGEX_SNAPSHOT_DATE = re.compile(r"^ARG APT_SNAPSHOT_DATE=(\d{8})$", re.M)
 
@@ -133,6 +138,30 @@ def flistFindVersionDisagreements(dictPinsByArchitecture):
     )
 
 
+def _fbaReadSnapshotIndex(sUrl):
+    """Read one fixed index, retrying transient server errors within its budget."""
+    fDeadline = time.monotonic() + F_INDEX_FETCH_TIMEOUT_SECONDS
+    for iAttempt in range(I_INDEX_FETCH_ATTEMPTS):
+        fRemaining = fDeadline - time.monotonic()
+        if fRemaining <= 0:
+            raise urllib.error.URLError("snapshot index retry deadline expired")
+        try:
+            with urllib.request.urlopen(sUrl, timeout=fRemaining) as fileResponse:
+                return fileResponse.read()
+        except urllib.error.HTTPError as errorFetch:
+            errorFetch.close()
+            if (errorFetch.code not in T_RETRYABLE_INDEX_HTTP_CODES
+                    or iAttempt + 1 == I_INDEX_FETCH_ATTEMPTS):
+                raise
+            fDelay = float(2 ** iAttempt)
+            if time.monotonic() + fDelay >= fDeadline:
+                raise
+            print(f"checkToolchainEpoch: HTTP {errorFetch.code}; retrying "
+                  f"the same index ({iAttempt + 2}/{I_INDEX_FETCH_ATTEMPTS}): "
+                  f"{sUrl}", file=sys.stderr)
+            time.sleep(fDelay)
+
+
 def fdictFetchSnapshotVersions(sDate, listPackageNames, sArchitecture):
     """Return {package: set(versions)} present in a date's indices.
 
@@ -149,7 +178,7 @@ def fdictFetchSnapshotVersions(sDate, listPackageNames, sArchitecture):
                 f"/binary-{sArchitecture}/Packages.gz"
             )
             try:
-                baRaw = urllib.request.urlopen(sUrl, timeout=120).read()
+                baRaw = _fbaReadSnapshotIndex(sUrl)
             except (urllib.error.URLError, OSError) as errorFetch:
                 listUnreadIndices.append(f"{sUrl} ({errorFetch})")
                 continue
