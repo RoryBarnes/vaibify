@@ -425,21 +425,67 @@ def _fnStartTheContainer(client):
     return dictStatus
 
 
+def _fsDescribeVerificationPoll(iPollCount, iLastHttpStatus, dictStatus):
+    """Describe the last poll using only bounded, closed diagnostic fields."""
+    dictSummary = {
+        "iPollCount": iPollCount,
+        "iLastHttpStatus": iLastHttpStatus if (
+            type(iLastHttpStatus) is int and 100 <= iLastHttpStatus <= 599
+        ) else None,
+    }
+    dictTypeNames = {
+        dict: "object", list: "list", type(None): "null", bool: "bool",
+        int: "number", float: "number", str: "string",
+    }
+    for sKey in (
+        "dictInFlight", "dictLatestReproduction", "dictLastNoVerdict",
+        "dictLastSettled",
+    ):
+        jsonValue = dictStatus.get(sKey)
+        dictSummary[sKey] = {
+            "bPresent": sKey in dictStatus,
+            "sType": dictTypeNames.get(type(jsonValue), "other"),
+            "bTruthy": bool(jsonValue),
+        }
+        if sKey in ("dictInFlight", "dictLastSettled"):
+            sPhase = "missing"
+            if type(jsonValue) is dict and "sPhase" in jsonValue:
+                jsonPhase = jsonValue["sPhase"]
+                sPhase = jsonPhase if type(jsonPhase) is str and jsonPhase in (
+                    "starting", "running", "passed", "failed", "no-verdict",
+                    "stopped",
+                ) else "other"
+            dictSummary[sKey]["sPhase"] = sPhase
+    sSummary = json.dumps(dictSummary, sort_keys=True, separators=(",", ":"))
+    if len(sSummary.encode("utf-8")) > 2048:
+        return '{"sCode":"QS_DIAGNOSTIC_CAP"}'
+    return sSummary
+
+
 def _fdictAwaitVerification(client, sContainerId, dictHeaders):
     """Poll the attestation route until the run has left a verdict or a refusal."""
     import time
     fDeadline = time.monotonic() + 150
+    iPollCount = 0
+    iLastHttpStatus = None
+    dictStatus = {}
     while time.monotonic() < fDeadline:
-        dictStatus = client.get(
+        responseStatus = client.get(
             f"/api/workflow/{sContainerId}/level3/attestation",
-            headers=dictHeaders).json()
+            headers=dictHeaders)
+        dictStatus = responseStatus.json()
+        iPollCount = min(iPollCount + 1, 1000000)
+        iLastHttpStatus = responseStatus.status_code
         if not dictStatus.get("dictInFlight") and (
             dictStatus.get("dictLatestReproduction")
             or dictStatus.get("dictLastNoVerdict")
         ):
             return dictStatus
         time.sleep(3)
-    raise AssertionError("the verification never settled")
+    raise AssertionError(
+        "the verification never settled: "
+        + _fsDescribeVerificationPoll(iPollCount, iLastHttpStatus, dictStatus)
+    )
 
 
 def _flistRunPipelineAction(client, sContainerId, sLeaseId, sAction):
