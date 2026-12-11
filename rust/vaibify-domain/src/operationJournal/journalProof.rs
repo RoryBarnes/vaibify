@@ -131,9 +131,24 @@ fn fnRequireWholeProofRecord<const B_SIBLING: bool, const B_QUANTIFIED: bool>(
     kani::assert(recordOperation.flistBorrowFieldNames().len() == 7, "cancel-preserves-whole-field-set");
     if B_QUANTIFIED {
         kani::assert(listExpectedFields.len() <= 256, "cancel-field-domain-complete");
-        kani::assert(iFieldIndex >= listExpectedFields.len() || fbProofFieldNameEquals::<B_QUANTIFIED>(
-            recordOperation.flistBorrowFieldNames()[iFieldIndex], listExpectedFields[iFieldIndex], iCodepointIndex),
-            "cancel-preserves-field-order");
+        let bFieldMatchesExpected = match iFieldIndex {
+            0 => fbProofFieldNameEquals::<B_QUANTIFIED>(
+                recordOperation.flistBorrowFieldNames()[0], "sState", iCodepointIndex),
+            1 => fbProofFieldNameEquals::<B_QUANTIFIED>(
+                recordOperation.flistBorrowFieldNames()[1], "sKind", iCodepointIndex),
+            2 => fbProofFieldNameEquals::<B_QUANTIFIED>(
+                recordOperation.flistBorrowFieldNames()[2], "sTarget", iCodepointIndex),
+            3 => fbProofFieldNameEquals::<B_QUANTIFIED>(
+                recordOperation.flistBorrowFieldNames()[3], "sPreparedIso", iCodepointIndex),
+            4 => fbProofFieldNameEquals::<B_QUANTIFIED>(
+                recordOperation.flistBorrowFieldNames()[4], "sInFlightIso", iCodepointIndex),
+            5 => fbProofFieldNameEquals::<B_QUANTIFIED>(
+                recordOperation.flistBorrowFieldNames()[5], "sDockerExecId", iCodepointIndex),
+            6 => fbProofFieldNameEquals::<B_QUANTIFIED>(
+                recordOperation.flistBorrowFieldNames()[6], "iHolderPid", iCodepointIndex),
+            _ => true,
+        };
+        kani::assert(bFieldMatchesExpected, "cancel-preserves-field-order");
     } else {
         for (iIndex, sField) in listExpectedFields.iter().enumerate() {
             kani::assert(fbProofFieldNameEquals::<B_QUANTIFIED>(recordOperation.flistBorrowFieldNames()[iIndex], sField, iCodepointIndex),

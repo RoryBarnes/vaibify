@@ -1024,7 +1024,7 @@ def test_fixed_proof_specializes_layout_and_comparison_without_replacing_the_act
         "sState", "sKind", "sTarget", "sPreparedIso", "sInFlightIso", "sDockerExecId", "iHolderPid"]
     assert 'kani::assert(recordOperation.flistBorrowFieldNames().len() == 7, "cancel-preserves-whole-field-set");' in sProof
     assert 'kani::assert(listExpectedFields.len() <= 256, "cancel-field-domain-complete");' in sProof
-    assert "iFieldIndex >= listExpectedFields.len() || fbProofFieldNameEquals::<B_QUANTIFIED>(" in sProof
+    _fnRequireLiteralFieldDispatchContract(sProof)
     assert "for (iIndex, sField) in listExpectedFields.iter().enumerate()" in sProof
     assert "if recordState == RecordState::InFlight {" in sProof
     assert "if B_QUANTIFIED && iCodepointIndex == 12 {" in sProof
@@ -1740,3 +1740,64 @@ def test_universal_evidence_never_synthesizes_twenty_harness_durations():
     with pytest.raises(checkJournalTransitionProof.JournalProofError):
         checkJournalTransitionProof.fdictReadProof(dictExport, _fdictBuildSyntheticCapture(),
             "baseline", _fbaBuildSyntheticLoopStatus(), S_SYNTHETIC_RUSTC)
+
+
+def _fnRequireLiteralFieldDispatchContract(sProof):
+    sDispatch = sProof.split("let bFieldMatchesExpected = match iFieldIndex {", 1)[1].split("\n        };", 1)[0]
+    saExpectedFields = ("sState", "sKind", "sTarget", "sPreparedIso", "sInFlightIso", "sDockerExecId", "iHolderPid")
+    sExpected = "".join(
+        str(iField) + " => fbProofFieldNameEquals::<B_QUANTIFIED>("
+        + "recordOperation.flistBorrowFieldNames()[" + str(iField) + '], "' + sField + '", iCodepointIndex),'
+        for iField, sField in enumerate(saExpectedFields)) + "_ => true,"
+    assert tuple(re.findall(r'"([^"\n]*)"', sDispatch)) == saExpectedFields
+    assert "".join(sDispatch.split()) == "".join(sExpected.split())
+    assert 'kani::assert(bFieldMatchesExpected, "cancel-preserves-field-order");' in sProof
+    assert 'kani::assert(recordOperation.flistBorrowFieldNames().len() == 7, "cancel-preserves-whole-field-set");' in sProof
+    assert 'kani::assert(listExpectedFields.len() <= 256, "cancel-field-domain-complete");' in sProof
+    assert "listExpectedFields[iFieldIndex]" not in sProof
+    assert "recordOperation.flistBorrowFieldNames()[iFieldIndex]" not in sProof
+
+
+@pytest.mark.parametrize("iField", range(7))
+@pytest.mark.parametrize("sPoison", ["actual-index", "literal-spelling", "literal-whitespace", "selector", "codepoint", "missing-arm"])
+def test_literal_field_dispatch_retains_each_independent_ordered_full_name(iField, sPoison):
+    """Source sensitivity only; no Kani execution or kill-confirmed claim."""
+    pathProof = Path(__file__).resolve().parents[1] / "rust/vaibify-domain/src/operationJournal/journalProof.rs"
+    sProof = pathProof.read_text(encoding="utf-8")
+    saExpectedFields = ("sState", "sKind", "sTarget", "sPreparedIso", "sInFlightIso", "sDockerExecId", "iHolderPid")
+    sField = saExpectedFields[iField]
+    sArm = ("            " + str(iField) + " => fbProofFieldNameEquals::<B_QUANTIFIED>(\n"
+        + "                recordOperation.flistBorrowFieldNames()[" + str(iField) + '], "' + sField + '", iCodepointIndex),\n')
+    assert sProof.count(sArm) == 1
+    if sPoison == "actual-index":
+        sNew = sArm.replace("[" + str(iField) + "]", "[" + str((iField + 1) % 7) + "]", 1)
+    elif sPoison == "literal-spelling":
+        sNew = sArm.replace('"' + sField + '"', '"' + sField[:-1] + 'X"', 1)
+    elif sPoison == "literal-whitespace":
+        sNew = sArm.replace('"' + sField + '"', '"' + sField[:1] + " " + sField[1:] + '"', 1)
+    elif sPoison == "selector":
+        sNew = sArm.replace(str(iField) + " =>", str((iField + 1) % 7) + " =>", 1)
+    elif sPoison == "codepoint":
+        sNew = sArm.replace("iCodepointIndex", "0", 1)
+    else:
+        sNew = ""
+    with pytest.raises(AssertionError):
+        _fnRequireLiteralFieldDispatchContract(sProof.replace(sArm, sNew, 1))
+
+
+@pytest.mark.parametrize("sPoison", ["out-of-range-false", "lost-assertion", "ordinal-only-result"])
+def test_literal_field_dispatch_refuses_domain_or_comparison_shortcuts(sPoison):
+    """Source controls preserve the original out-of-range truth and comparison."""
+    pathProof = Path(__file__).resolve().parents[1] / "rust/vaibify-domain/src/operationJournal/journalProof.rs"
+    sProof = pathProof.read_text(encoding="utf-8")
+    if sPoison == "out-of-range-false":
+        sOld, sNew = "            _ => true,", "            _ => false,"
+    elif sPoison == "lost-assertion":
+        sOld = '        kani::assert(bFieldMatchesExpected, "cancel-preserves-field-order");'
+        sNew = ""
+    else:
+        sOld = "let bFieldMatchesExpected = match iFieldIndex {"
+        sNew = "let bFieldMatchesExpected = match 0 {"
+    assert sProof.count(sOld) == 1
+    with pytest.raises((AssertionError, IndexError)):
+        _fnRequireLiteralFieldDispatchContract(sProof.replace(sOld, sNew, 1))
