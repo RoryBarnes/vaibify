@@ -435,7 +435,7 @@ def test_the_report_link_opens_the_report_with_the_pages_credential(
     with pageDashboard.context.expect_page() as infoPopup:
         pageDashboard.click("#reproduceResultBody a.reproduce-open-report")
     pagePopup = infoPopup.value
-    pagePopup.wait_for_function("location.protocol === 'blob:'", timeout=10000)
+    pagePopup.wait_for_url(lambda sUrl: sUrl.startswith("blob:"), timeout=10000)
     assert '"sReportId": "report01"' in pagePopup.inner_text("body")
     assert listHeaders and listHeaders[0], listHeaders
 
