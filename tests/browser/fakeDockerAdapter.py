@@ -34,6 +34,7 @@ import hashlib
 import io
 import json
 import posixpath
+import shlex
 import tarfile
 
 from vaibify.config import mutationAdmission
@@ -61,6 +62,41 @@ from vaibify.gui.registryRoutes import (  # noqa: E402
 S_PROJECT_REPO = "/workspace/browserLaneProject"
 S_WORKFLOW_PATH = f"{S_PROJECT_REPO}/.vaibify/workflows/project.json"
 
+
+S_REPOSITORY_PROBE_SCRIPT = (
+    "import json, os, subprocess, sys\n"
+    "paths = json.loads(sys.stdin.read())\n"
+    "out = {}\n"
+    "for p in paths:\n"
+    "    d = os.path.dirname(p)\n"
+    "    if not d: continue\n"
+    "    r = subprocess.run(\n"
+    "        ['git', '-C', d, 'rev-parse', '--show-toplevel'],\n"
+    "        capture_output=True, text=True, timeout=5,\n"
+    "    )\n"
+    "    if r.returncode == 0:\n"
+    "        out[p] = r.stdout.strip()\n"
+    "print(json.dumps(out))\n"
+)
+S_READINESS_PROBE_COMMAND = (
+    "if [ -f /workspace/.vaibify/.entrypoint_ready ]; "
+    "then echo MARKER_PRESENT; "
+    "cat /workspace/.vaibify/.entrypoint_ready; "
+    "elif [ -d /workspace/.vaibify ]; "
+    "then iAge=$(( $(date +%s) - $(stat -c %Y /workspace/.vaibify 2>/dev/null || echo 0) )); "
+    "echo \"DIR_ONLY $iAge\"; "
+    "else echo NOTHING; "
+    "fi"
+)
+S_READY_MARKER_PATH = S_VAIBIFY_MARKER_DIRECTORY + "/.entrypoint_ready"
+BA_DEFAULT_READY_MARKER = (
+    b'{"sStatus":"ok","saWarnings":[],"listObservations":[],'
+    b'"sEntrypointVersion":"2"}'
+)
+TA_WORKFLOW_PARENT_DIRECTORIES = (
+    S_WORKSPACE_ROOT, S_PROJECT_REPO, S_PROJECT_REPO + "/.vaibify",
+    posixpath.dirname(S_WORKFLOW_PATH),
+)
 
 DICT_WORKFLOW = {
     "sWorkflowName": "Browser Lane Project",
@@ -111,6 +147,16 @@ DICT_WORKFLOW = {
 # proves a real container answers it the same way. A row with no
 # sLaneTwoAssertion is a contract hole; the invariant test refuses it.
 LIST_MODELLED_COMMANDS = [
+    {
+        "sMatch": "paths = json.loads(sys.stdin.read())",
+        "sPurpose": "exact candidate-parent repository discovery probe",
+        "sLaneTwoAssertion": "testRealContainerMapsCandidateParentsToRepositories",
+    },
+    {
+        "sMatch": "MARKER_PRESENT",
+        "sPurpose": "exact readiness marker, directory-age and absence probe",
+        "sLaneTwoAssertion": "testRealContainerClassifiesTheExactReadinessProbe",
+    },
     {
         "sMatch": "git rev-parse --show-toplevel",
         "sPurpose": "project-repo detection",
@@ -241,7 +287,8 @@ class FailClosedDockerAdapter:
     """A Docker stand-in that refuses to invent answers."""
 
     def __init__(self):
-        self._dictFiles = {}
+        self._dictFiles = {S_READY_MARKER_PATH: BA_DEFAULT_READY_MARKER}
+        self.dictReadinessDirectoryAges = {S_VAIBIFY_MARKER_DIRECTORY: 0}
         self.listSeenCommands = []
         # Container paths a workspace seed landed, in the order they
         # crossed. A journey asserts against this to prove the
@@ -444,6 +491,13 @@ class FailClosedDockerAdapter:
                 "Directory creation outside the workspace volume, "
                 f"which the lane never legitimately does: {sCommand}"
             )
+        if sCommand in (
+            "mkdir -p " + S_VAIBIFY_MARKER_DIRECTORY,
+            "mkdir -p '" + S_VAIBIFY_MARKER_DIRECTORY + "'",
+            'mkdir -p "' + S_VAIBIFY_MARKER_DIRECTORY + '"',
+        ):
+            self.setProjectDirectories.add(S_VAIBIFY_MARKER_DIRECTORY)
+            self.dictReadinessDirectoryAges.setdefault(S_VAIBIFY_MARKER_DIRECTORY, 0)
         return (0, "")
 
     def _ftAnswerDirectoryProbe(self, sCommand):
@@ -476,6 +530,93 @@ class FailClosedDockerAdapter:
             )
         return (0, "")
 
+    def _fnRequireProbeContainer(self, sContainerId, sCommand):
+        bRepository = ("paths = json.loads(sys.stdin.read())" in sCommand
+            or "out[p] = r.stdout.strip()" in sCommand
+            or "subprocess.run(" in sCommand and "rev-parse" in sCommand)
+        bReadiness = ("MARKER_PRESENT" in sCommand or "DIR_ONLY" in sCommand
+            or ".entrypoint_ready" in sCommand)
+        if (bRepository or bReadiness) and sContainerId not in (
+            S_CONTAINER_ID, S_CONTAINER_NAME,
+        ):
+            raise UnmodelledContainerCall("Probe targets an unmodeled container")
+
+    def _fnRequireProbePath(self, sPath):
+        """Keep unsupported byte-filename worlds outside this UTF-8 fixture."""
+        if "\x00" in sPath or any(0xD800 <= ord(sCharacter) <= 0xDFFF
+                for sCharacter in sPath):
+            raise UnmodelledContainerCall("Probe path uses unmodeled NUL or surrogate codepoints")
+        if not posixpath.dirname(sPath):
+            return
+        if (not posixpath.isabs(sPath) or posixpath.normpath(sPath) != sPath
+                or not self._fbIsInsideWorkspace(sPath)
+                or any(sPath == sLink or sPath.startswith(sLink + "/")
+                       for sLink in self.dictProjectSymlinks)):
+            raise UnmodelledContainerCall("Probe path is outside its modeled world")
+
+    def _ftAnswerRepositoryProbe(self, sCommand):
+        try:
+            listParts = shlex.split(sCommand)
+            if (len(listParts) != 6 or listParts[:3] != ["python3", "-I", "-c"]
+                    or listParts[3] != S_REPOSITORY_PROBE_SCRIPT
+                    or listParts[4] != "<<<"):
+                raise ValueError("Unmodeled repository probe shape")
+            listCandidates = json.loads(listParts[5])
+            if (type(listCandidates) is not list
+                    or any(type(sPath) is not str for sPath in listCandidates)):
+                raise ValueError("Repository probe needs a string list")
+            sCanonicalCommand = ("python3 -I -c " + shlex.quote(S_REPOSITORY_PROBE_SCRIPT)
+                + " <<< " + shlex.quote(json.dumps(listCandidates)))
+            if sCommand != sCanonicalCommand:
+                raise ValueError("Repository probe is not the exact public command")
+        except (ValueError, TypeError) as errorProbe:
+            raise UnmodelledContainerCall("Malformed repository probe") from errorProbe
+        setRoots = set()
+        for sRelative in self.setWorkspaceRepositories:
+            sRoot = S_WORKSPACE_ROOT + "/" + sRelative
+            self._fnRequireProbePath(sRoot)
+            setRoots.add(sRoot)
+        setDirectories = (self.setProjectDirectories | setRoots
+            | set(TA_WORKFLOW_PARENT_DIRECTORIES)
+            | set(self.dictReadinessDirectoryAges))
+        dictResults = {}
+        for sPath in listCandidates:
+            self._fnRequireProbePath(sPath)
+            sParent = posixpath.dirname(sPath)
+            if not sParent:
+                continue
+            if sParent not in setDirectories:
+                continue
+            listRoots = [sRoot for sRoot in setRoots
+                if sParent == sRoot or sParent.startswith(sRoot + "/")]
+            if listRoots:
+                dictResults[sPath] = max(listRoots, key=len)
+        return (0, json.dumps(dictResults))
+
+    def _ftAnswerReadinessProbe(self, sCommand):
+        if sCommand != S_READINESS_PROBE_COMMAND:
+            raise UnmodelledContainerCall("Malformed readiness probe")
+        self._fnRequireProbePath(S_READY_MARKER_PATH)
+        bDirectory = self._fbPathExists(S_VAIBIFY_MARKER_DIRECTORY)
+        bMarker = (S_READY_MARKER_PATH in self._dictFiles
+            or S_READY_MARKER_PATH in self.dictProjectFiles)
+        if bMarker:
+            if not bDirectory:
+                raise UnmodelledContainerCall("Marker has no modeled parent directory")
+            baMarker = self.fbaFetchFile(S_CONTAINER_ID, S_READY_MARKER_PATH)
+            if type(baMarker) is not bytes:
+                raise UnmodelledContainerCall("Readiness marker must contain bytes")
+            try:
+                return (0, "MARKER_PRESENT\n" + baMarker.decode("utf-8"))
+            except UnicodeError as errorMarker:
+                raise UnmodelledContainerCall("Unmodeled marker encoding") from errorMarker
+        if bDirectory:
+            iAge = self.dictReadinessDirectoryAges.get(S_VAIBIFY_MARKER_DIRECTORY)
+            if type(iAge) is not int:
+                raise UnmodelledContainerCall("Directory age is not an explicit fixture fact")
+            return (0, "DIR_ONLY " + str(iAge) + "\n")
+        return (0, "NOTHING\n")
+
     def _ftAnswerModelledCommand(self, sCommand):
         """Return ``(iExitCode, sStdout)`` for a modelled command, else raise.
 
@@ -487,6 +628,13 @@ class FailClosedDockerAdapter:
         fabricated success can never stand in for a real one on either API.
         """
         self.listSeenCommands.append(sCommand)
+        if ("paths = json.loads(sys.stdin.read())" in sCommand
+                or "out[p] = r.stdout.strip()" in sCommand
+                or "subprocess.run(" in sCommand and "rev-parse" in sCommand):
+            return self._ftAnswerRepositoryProbe(sCommand)
+        if ("MARKER_PRESENT" in sCommand or "DIR_ONLY" in sCommand
+                or ".entrypoint_ready" in sCommand):
+            return self._ftAnswerReadinessProbe(sCommand)
         if "git rev-parse --show-toplevel" in sCommand:
             return (0, S_PROJECT_REPO + "\n")
         if "find" in sCommand and ".vaibify/workflows" in sCommand:
@@ -610,15 +758,13 @@ class FailClosedDockerAdapter:
         ]
 
     def _fbPathExists(self, sPath):
-        """Answer the typed existence read for the paths it models.
-
-        The vaibify marker directory is answered TRUE because this
-        adapter stands in for a vaibify container: registry recognition
-        asks for it through the typed read (an arbitrary exec would be
-        refused on the enforced request lane), and a fake that said no
-        would report its own container as unrecognized.
-        """
+        """Answer existence from the same fixture facts the probes read."""
         if sPath == S_VAIBIFY_MARKER_DIRECTORY:
+            return (sPath in self.dictReadinessDirectoryAges
+                or sPath in self.setProjectDirectories)
+        if sPath == S_READY_MARKER_PATH:
+            return sPath in self._dictFiles or sPath in self.dictProjectFiles
+        if sPath == S_WORKFLOW_PATH or sPath in TA_WORKFLOW_PARENT_DIRECTORIES:
             return True
         if (sPath in self.dictProjectFiles
                 or sPath in self.dictProjectSymlinks
@@ -637,12 +783,15 @@ class FailClosedDockerAdapter:
     # landed and every download whole.
 
     def fnResetProjectFiles(self):
-        """Forget every modelled file, link, folder and write record."""
+        """Clear project-volume edits and restore default readiness facts."""
         self.dictProjectFiles.clear()
         self.dictProjectSymlinks.clear()
         self.setProjectDirectories.clear()
         self.listStreamedWrites.clear()
         self.iFreeBytes = I_DEFAULT_FREE_BYTES
+        self._dictFiles[S_READY_MARKER_PATH] = BA_DEFAULT_READY_MARKER
+        self.dictReadinessDirectoryAges.clear()
+        self.dictReadinessDirectoryAges[S_VAIBIFY_MARKER_DIRECTORY] = 0
 
     def fnSeedDirectory(self, sPath):
         """Make a folder exist, with every folder above it."""
@@ -653,6 +802,11 @@ class FailClosedDockerAdapter:
         """Make a file exist, as an in-container writer would have."""
         self._fnRequireInsideWorkspace(sPath)
         self._fnRegisterDirectoryChain(posixpath.dirname(sPath))
+        if sPath == S_READY_MARKER_PATH:
+            self._dictFiles[sPath] = baContent
+            self.dictProjectFiles.pop(sPath, None)
+            self.dictReadinessDirectoryAges.setdefault(S_VAIBIFY_MARKER_DIRECTORY, 0)
+            return
         self.dictProjectFiles[sPath] = baContent
 
     def fnSeedSymlink(self, sPath, sTarget):
@@ -680,6 +834,8 @@ class FailClosedDockerAdapter:
     def _fbIsModelledDirectory(self, sPath):
         return (
             sPath == S_WORKSPACE_ROOT
+            or sPath in self.dictReadinessDirectoryAges
+            or sPath in TA_WORKFLOW_PARENT_DIRECTORIES
             or sPath in self.setProjectDirectories
             or sPath[len(S_WORKSPACE_ROOT) + 1:]
             in self.setWorkspaceRepositories
@@ -907,6 +1063,7 @@ class FailClosedDockerAdapter:
             yield baArchive[iStart:iStart + I_FILE_STREAM_CHUNK_BYTES]
 
     def ftResultExecuteCommand(self, sContainerId, sCommand, sLane=None):
+        self._fnRequireProbeContainer(sContainerId, sCommand)
         return self._ftAnswerModelledCommand(sCommand)
 
     def fbaFetchCredentialFile(self, sContainerId, sPath):
@@ -974,6 +1131,7 @@ class FailClosedDockerAdapter:
         # Same fail-closed contract as the blocking API: only modelled
         # commands answer; anything else raises rather than inventing a
         # green exit code the browser lane would read as a real success.
+        self._fnRequireProbeContainer(sContainerId, sCommand)
         iExitCode, sStdout = self._ftAnswerModelledCommand(sCommand)
         return SimpleNamespace(
             iExitCode=iExitCode, sStdout=sStdout, sStderr="",

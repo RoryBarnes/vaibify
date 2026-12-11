@@ -13,7 +13,9 @@ installed.
 """
 
 import inspect
+import json
 import os
+import shlex
 
 import pytest
 
@@ -235,3 +237,174 @@ def testTheLaneHubHoldsEveryStateStoreRedirect(tmp_path):
                 tStoreRedirect.sAttribute)
             sPath = valueStore() if callable(valueStore) else valueStore
             assert sPath == fsRedirectedStorePath(str(tmp_path), tStoreRedirect)
+
+
+def _fsBuildCandidateRepositoryProbe(jsonCandidates):
+    return ("python3 -I -c "
+        + shlex.quote(fakeDockerAdapter.S_REPOSITORY_PROBE_SCRIPT)
+        + " <<< " + shlex.quote(json.dumps(jsonCandidates)))
+
+
+def testTheRepositoryProbeUsesExistingParentsAndNearestSeededGit():
+    from vaibify.gui import workflowManager
+    connectionDocker = fakeDockerAdapter.FailClosedDockerAdapter()
+    sProject = fakeDockerAdapter.S_PROJECT_REPO
+    sSecond = "/workspace/secondProject"
+    sNested = sProject + "/nestedProject"
+    connectionDocker.setWorkspaceRepositories.update({"secondProject", "browserLaneProject/nestedProject"})
+    for sDirectory in [sProject + "/Generate", sSecond + "/flows", sNested + "/flows",
+            "/workspace/foreignProject/flows", "/workspace/browserLaneProjectSuffix/flows"]:
+        connectionDocker.fnSeedDirectory(sDirectory)
+    sKnown = fakeDockerAdapter.S_WORKFLOW_PATH
+    sMissing = sProject + "/.vaibify/workflows/missing.json"
+    sQuotedUnicode = sProject + "/quote'caf\u00e9.json"
+    listCandidates = [sKnown, sMissing, sQuotedUnicode, sProject + "/new.json", sProject + "/Generate/new.json",
+        sProject + "/absentParent/project.json", "/workspace/foreignProject/flows/project.json",
+        "/workspace/browserLaneProjectSuffix/flows/project.json", sSecond + "/flows/project.json",
+        sNested + "/flows/project.json", "project.json", ""]
+    dictExpected = {sKnown: sProject, sMissing: sProject, sQuotedUnicode: sProject,
+        sProject + "/new.json": sProject,
+        sProject + "/Generate/new.json": sProject, sSecond + "/flows/project.json": sSecond,
+        sNested + "/flows/project.json": sNested}
+    with pytest.raises(FileNotFoundError):
+        connectionDocker.fbaFetchFile(fakeDockerAdapter.S_CONTAINER_ID, sMissing)
+    assert workflowManager._fdictDetectReposForCandidates(
+        connectionDocker, fakeDockerAdapter.S_CONTAINER_ID, listCandidates) == dictExpected
+    assert workflowManager._fdictDetectReposForCandidates(
+        connectionDocker, fakeDockerAdapter.S_CONTAINER_ID, []) == {}
+    assert workflowManager._fdictDetectReposForCandidates(
+        connectionDocker, fakeDockerAdapter.S_CONTAINER_ID, [sKnown, sKnown]) == {sKnown: sProject}
+    connectionDocker.setWorkspaceRepositories.clear()
+    assert workflowManager._fdictDetectReposForCandidates(
+        connectionDocker, fakeDockerAdapter.S_CONTAINER_ID, [sKnown]) == {}
+
+
+@pytest.mark.parametrize("sPoison", ["extra-command", "quoted-operator", "escaped-operator",
+    "wrong-python", "changed-script", "invalid-json", "not-list", "non-string", "relative-parent",
+    "traversal", "outside", "symlink", "nul-parent", "surrogate-parent", "surrogateescape-parent"])
+def testRecognizableRepositoryProbesRefuseUnsupportedWorlds(sPoison):
+    connectionDocker = fakeDockerAdapter.FailClosedDockerAdapter()
+    sCommand = _fsBuildCandidateRepositoryProbe([fakeDockerAdapter.S_WORKFLOW_PATH])
+    if sPoison == "extra-command":
+        sCommand += "; echo not-a-probe"
+    elif sPoison == "quoted-operator":
+        sCommand = sCommand.replace(" <<< ", " '<<<' ", 1)
+    elif sPoison == "escaped-operator":
+        sCommand = sCommand.replace(" <<< ", r" \<\<\< ", 1)
+    elif sPoison == "wrong-python":
+        sCommand = sCommand.replace("python3 -I -c", "python3 -E -c", 1)
+    elif sPoison == "changed-script":
+        sCommand = sCommand.replace("out = {}", "out = {1: 2}", 1)
+    elif sPoison == "invalid-json":
+        sCommand = ("python3 -I -c " + shlex.quote(fakeDockerAdapter.S_REPOSITORY_PROBE_SCRIPT)
+            + " <<< 'not-json'")
+    elif sPoison in ("not-list", "non-string"):
+        sCommand = _fsBuildCandidateRepositoryProbe({} if sPoison == "not-list" else [1])
+    else:
+        dictPaths = {"relative-parent": "flows/project.json",
+            "traversal": "/workspace/browserLaneProject/../other/project.json",
+            "outside": "/outside/project.json",
+            "symlink": "/workspace/browserLaneProject/link/project.json",
+            "nul-parent": "/workspace/browserLaneProject/absent\x00Parent/x.json",
+            "surrogate-parent": "/workspace/browserLaneProject/absent\ud800Parent/x.json",
+            "surrogateescape-parent": "/workspace/browserLaneProject/absent\udc80Parent/x.json"}
+        if sPoison == "symlink":
+            connectionDocker.fnSeedSymlink("/workspace/browserLaneProject/link", "/workspace/other")
+        listCandidates = [dictPaths[sPoison]]
+        if sPoison in ("nul-parent", "surrogate-parent", "surrogateescape-parent"):
+            listCandidates.insert(0, fakeDockerAdapter.S_WORKFLOW_PATH)
+        sCommand = _fsBuildCandidateRepositoryProbe(listCandidates)
+    with pytest.raises(fakeDockerAdapter.UnmodelledContainerCall):
+        connectionDocker.ftResultExecuteCommand(fakeDockerAdapter.S_CONTAINER_ID, sCommand)
+
+
+def testExactNewProbesRejectForeignContainersOnBothExecSurfaces():
+    connectionDocker = fakeDockerAdapter.FailClosedDockerAdapter()
+    for sCommand in [_fsBuildCandidateRepositoryProbe([]), fakeDockerAdapter.S_READINESS_PROBE_COMMAND]:
+        with pytest.raises(fakeDockerAdapter.UnmodelledContainerCall):
+            connectionDocker.ftResultExecuteCommand("foreign-container", sCommand)
+        with pytest.raises(fakeDockerAdapter.UnmodelledContainerCall):
+            connectionDocker.ftRunInContainerStreamed("foreign-container", sCommand)
+    assert connectionDocker.ftResultExecuteCommand("cid", "python3 -I -c 'print(1)'") == (0, "{}")
+
+
+@pytest.mark.parametrize("iAge,sExpectedStatus", [(-1, "missing"), (0, "missing"),
+    (29, "missing"), (30, "stale-image"), (31, "stale-image")])
+def testTheReadinessProbeUsesExplicitDirectoryAge(iAge, sExpectedStatus):
+    from vaibify.gui.routes import systemRoutes
+    connectionDocker = fakeDockerAdapter.FailClosedDockerAdapter()
+    connectionDocker._dictFiles.pop(fakeDockerAdapter.S_READY_MARKER_PATH)
+    connectionDocker.dictReadinessDirectoryAges[fakeDockerAdapter.S_VAIBIFY_MARKER_DIRECTORY] = iAge
+    sCommand = systemRoutes._fsBuildReadinessProbeCommand()
+    iCode, sRaw = connectionDocker.ftResultExecuteCommand(fakeDockerAdapter.S_CONTAINER_ID, sCommand)
+    assert iCode == 0 and sRaw == "DIR_ONLY " + str(iAge) + "\n"
+    assert systemRoutes._ftParseProbeOutput(sRaw)[0] == sExpectedStatus
+
+
+def testReadinessSharesSeededBytesWritesAbsenceCreationAndReset():
+    from vaibify.gui.routes import systemRoutes
+    connectionDocker = fakeDockerAdapter.FailClosedDockerAdapter()
+    sMarker = fakeDockerAdapter.S_READY_MARKER_PATH
+    sDirectory = fakeDockerAdapter.S_VAIBIFY_MARKER_DIRECTORY
+    sContainer = fakeDockerAdapter.S_CONTAINER_ID
+    sCommand = systemRoutes._fsBuildReadinessProbeCommand()
+    baExpected = (b'{"sStatus":"ok","saWarnings":[],"listObservations":[],'
+        b'"sEntrypointVersion":"2"}')
+    listDirectories = [sDirectory, "/workspace", fakeDockerAdapter.S_PROJECT_REPO,
+        fakeDockerAdapter.S_PROJECT_REPO + "/.vaibify",
+        fakeDockerAdapter.S_PROJECT_REPO + "/.vaibify/workflows"]
+    assert connectionDocker.flistContainerPathsExist(sContainer, listDirectories) == [True] * len(listDirectories)
+    assert connectionDocker.flistContainerDirectoriesExist(sContainer, listDirectories) == [True] * len(listDirectories)
+    assert connectionDocker.flistContainerDirectoriesExist(
+        sContainer, [sMarker, fakeDockerAdapter.S_WORKFLOW_PATH]) == [False, False]
+    assert connectionDocker.fbaFetchFile(sContainer, sMarker) == baExpected
+    assert connectionDocker.ftResultExecuteCommand(sContainer, sCommand) == (
+        0, "MARKER_PRESENT\n" + baExpected.decode())
+    connectionDocker.fnSeedFile(sMarker, b"not-json\n")
+    assert connectionDocker.ftResultExecuteCommand(sContainer, sCommand) == (0, "MARKER_PRESENT\nnot-json\n")
+    connectionDocker.fnWriteFile(sContainer, sMarker, b"written")
+    assert connectionDocker.fbaFetchFile(sContainer, sMarker) == b"written"
+    connectionDocker.fnSeedFile(sMarker, b"last-seed")
+    assert connectionDocker.ftResultExecuteCommand(sContainer, sCommand) == (0, "MARKER_PRESENT\nlast-seed")
+    connectionDocker._dictFiles.pop(sMarker)
+    connectionDocker.dictReadinessDirectoryAges.clear()
+    connectionDocker.setProjectDirectories.discard(sDirectory)
+    assert not connectionDocker._fbPathExists(sMarker) and not connectionDocker._fbPathExists(sDirectory)
+    assert connectionDocker.flistContainerPathsExist(sContainer, [sMarker, sDirectory]) == [False, False]
+    assert connectionDocker.flistContainerDirectoriesExist(sContainer, [sMarker, sDirectory]) == [False, False]
+    assert connectionDocker.ftResultExecuteCommand(sContainer, sCommand) == (0, "NOTHING\n")
+    assert connectionDocker.ftResultExecuteCommand(sContainer, "mkdir -p " + sDirectory) == (0, "")
+    assert connectionDocker._fbPathExists(sDirectory) and not connectionDocker._fbPathExists(sMarker)
+    assert connectionDocker.flistContainerDirectoriesExist(sContainer, [sMarker, sDirectory]) == [False, True]
+    assert connectionDocker.ftResultExecuteCommand(sContainer, sCommand) == (0, "DIR_ONLY 0\n")
+    connectionDocker.fnResetProjectFiles()
+    assert connectionDocker.dictProjectFiles == {} and connectionDocker.setProjectDirectories == set()
+    assert connectionDocker._fbPathExists(sDirectory) and connectionDocker.fbaFetchFile(sContainer, sMarker) == baExpected
+    assert connectionDocker.flistContainerPathsExist(sContainer, listDirectories) == [True] * len(listDirectories)
+    assert connectionDocker.flistContainerDirectoriesExist(sContainer, listDirectories) == [True] * len(listDirectories)
+
+
+@pytest.mark.parametrize("sPoison", ["extra-command", "foreign-path", "changed-order",
+    "unknown-age", "boolean-age", "symlink", "missing-parent", "invalid-encoding"])
+def testReadinessRefusesMalformedProbesAndUnsupportedFacts(sPoison):
+    connectionDocker = fakeDockerAdapter.FailClosedDockerAdapter()
+    sCommand = fakeDockerAdapter.S_READINESS_PROBE_COMMAND
+    sMarker = fakeDockerAdapter.S_READY_MARKER_PATH
+    sDirectory = fakeDockerAdapter.S_VAIBIFY_MARKER_DIRECTORY
+    if sPoison == "extra-command":
+        sCommand += "; echo not-a-probe"
+    elif sPoison == "foreign-path":
+        sCommand = sCommand.replace("/workspace/.vaibify", "/workspace/elsewhere")
+    elif sPoison == "changed-order":
+        sCommand = sCommand.replace("if [ -f", "if [ -d", 1)
+    elif sPoison in ("unknown-age", "boolean-age"):
+        connectionDocker._dictFiles.pop(sMarker)
+        connectionDocker.dictReadinessDirectoryAges[sDirectory] = None if sPoison == "unknown-age" else False
+    elif sPoison == "symlink":
+        connectionDocker.fnSeedSymlink(sDirectory, "/workspace/elsewhere")
+    elif sPoison == "missing-parent":
+        connectionDocker.dictReadinessDirectoryAges.clear()
+    else:
+        connectionDocker.fnWriteFile(fakeDockerAdapter.S_CONTAINER_ID, sMarker, b"\xff")
+    with pytest.raises(fakeDockerAdapter.UnmodelledContainerCall):
+        connectionDocker.ftResultExecuteCommand(fakeDockerAdapter.S_CONTAINER_ID, sCommand)

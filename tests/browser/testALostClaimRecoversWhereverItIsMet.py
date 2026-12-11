@@ -277,12 +277,6 @@ def test_an_ordinary_socket_close_reaches_the_real_hub(
     pageDashboard.goto(serverHub.fsBootstrapUrl(), wait_until="load")
     pageDashboard.wait_for_selector(
         f'.container-tile[data-name="{S_CONTAINER_NAME}"]', timeout=15000)
-    pageDashboard.evaluate(
-        "(sId) => VaibifyContainerManager.fnConnectToContainer(sId)",
-        S_CONTAINER_ID)
-    sWorkflowCard = (
-        f'#listWorkflows .container-card[data-path="{S_WORKFLOW_PATH}"] .name')
-    pageDashboard.wait_for_selector(sWorkflowCard, timeout=15000)
     pageDashboard.evaluate("""(sExpectedPath) => {
         window.bOrdinaryCloseWorkflowBound = false;
         VaibifyWebSocket.fnOnEvent("*", (dictEvent) => {
@@ -292,6 +286,11 @@ def test_an_ordinary_socket_close_reaches_the_real_hub(
             }
         });
     }""", S_WORKFLOW_PATH)
+    pageDashboard.click(
+        f'.container-tile[data-name="{S_CONTAINER_NAME}"] .container-tile-main')
+    sWorkflowCard = (
+        f'#listWorkflows .container-card[data-path="{S_WORKFLOW_PATH}"] .name')
+    pageDashboard.wait_for_selector(sWorkflowCard, timeout=15000)
     pageDashboard.click(sWorkflowCard)
     fnAnswerTheEntryDialog(pageDashboard)
     pageDashboard.wait_for_function("""(saExpected) =>

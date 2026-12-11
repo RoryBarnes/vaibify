@@ -22,6 +22,8 @@ success for having run nothing.
 
 import json
 import os
+import re
+import shlex
 
 import pytest
 
@@ -674,3 +676,160 @@ def testAdoptionWritesTheProjectFileAsTheContainerUser():
         )
     finally:
         _fnRemoveAdoptionSandbox(connection, sContainer)
+
+
+def testRealContainerMapsCandidateParentsToRepositories():
+    """The exact batch ABI resolves existing parents, not file existence."""
+    from vaibify.gui import workflowManager
+    sContainer = _fsRequireAcceptanceContainer()
+    connection = _fconnectionOpen()
+    sDirectory = _fnRunInContainer(connection, sContainer,
+        "mktemp -d /tmp/vaibifyRepositoryProbe.XXXXXXXX").strip()
+    assert re.fullmatch(r"/tmp/vaibifyRepositoryProbe\.[A-Za-z0-9]+", sDirectory)
+    sProject = sDirectory + "/project"
+    sSecond = sDirectory + "/second"
+    sNested = sProject + "/nested"
+    try:
+        for sPath in [sProject + "/flows", sProject + "/Generate", sSecond + "/flows",
+                sNested + "/flows", sDirectory + "/foreign/flows", sDirectory + "/projectSuffix/flows"]:
+            _fnRunInContainer(connection, sContainer, "mkdir -p " + shlex.quote(sPath))
+        for sPath in [sProject, sSecond, sNested]:
+            _fnRunInContainer(connection, sContainer, "git -C " + shlex.quote(sPath) + " init -q")
+        sKnown = sProject + "/flows/project.json"
+        _fnRunInContainer(connection, sContainer, "printf '{}' > " + shlex.quote(sKnown))
+        sMissing = sProject + "/flows/missing.json"
+        listCandidates = [sKnown, sMissing, sProject + "/new.json", sProject + "/Generate/new.json",
+            sProject + "/absentParent/project.json", sDirectory + "/foreign/flows/project.json",
+            sDirectory + "/projectSuffix/flows/project.json", sSecond + "/flows/project.json",
+            sNested + "/flows/project.json", "project.json", ""]
+        dictExpected = {sKnown: sProject, sMissing: sProject, sProject + "/new.json": sProject,
+            sProject + "/Generate/new.json": sProject, sSecond + "/flows/project.json": sSecond,
+            sNested + "/flows/project.json": sNested}
+        assert workflowManager._fdictDetectReposForCandidates(
+            connection, sContainer, listCandidates) == dictExpected
+        assert workflowManager._fdictDetectReposForCandidates(connection, sContainer, []) == {}
+    finally:
+        _fnRunInContainer(connection, sContainer, "rm -rf -- " + shlex.quote(sDirectory))
+
+
+def testRealContainerClassifiesTheExactReadinessProbe():
+    """Exercise the fixed ABI, restoring original bytes and preservable metadata.
+
+    The original directory is moved aside intact, never recursively deleted.
+    Inode change-time cannot be restored by a filesystem operation.
+    """
+    from vaibify.gui.routes import systemRoutes
+    sContainer = _fsRequireAcceptanceContainer()
+    connection = _fconnectionOpen()
+    sSnapshotScript = """import json, os, stat, subprocess, tempfile
+sDirectory = '/workspace/.vaibify'
+sMarker = sDirectory + '/.entrypoint_ready'
+def flistReadMetadata(sPath):
+    tStat = os.lstat(sPath)
+    return [stat.S_IMODE(tStat.st_mode), tStat.st_uid, tStat.st_gid,
+            tStat.st_atime_ns, tStat.st_mtime_ns]
+dictSnapshot = {'bDirectory': os.path.lexists(sDirectory),
+                'bMarker': os.path.lexists(sMarker)}
+if dictSnapshot['bDirectory']:
+    if not stat.S_ISDIR(os.lstat(sDirectory).st_mode):
+        raise RuntimeError('Readiness fixture directory is not a real directory')
+    dictSnapshot['listDirectoryMetadata'] = flistReadMetadata(sDirectory)
+    if dictSnapshot['listDirectoryMetadata'][1] != os.geteuid():
+        raise RuntimeError('Original readiness directory is not owned by the test user')
+if dictSnapshot['bMarker']:
+    if not stat.S_ISREG(os.lstat(sMarker).st_mode):
+        raise RuntimeError('Readiness fixture marker is not a regular file')
+    dictSnapshot['listMarkerMetadata'] = flistReadMetadata(sMarker)
+    if dictSnapshot['listMarkerMetadata'][1] != os.geteuid():
+        raise RuntimeError('Original readiness marker is not owned by the test user')
+    try:
+        processDigest = subprocess.run(['sha256sum', '--', sMarker],
+            check=True, capture_output=True, text=True)
+        dictSnapshot['sMarkerSha256'] = processDigest.stdout.split()[0]
+    finally:
+        os.utime(sMarker, ns=tuple(dictSnapshot['listMarkerMetadata'][3:]))
+sBackup = tempfile.mkdtemp(prefix='.vaibify-readiness-probe-', dir='/workspace')
+dictSnapshot['sBackup'] = sBackup
+if dictSnapshot['bDirectory']:
+    os.rename(sDirectory, sBackup + '/original')
+try:
+    os.mkdir(sDirectory, 0o700)
+    dictSnapshot['iFixtureInode'] = os.lstat(sDirectory).st_ino
+except BaseException:
+    if dictSnapshot['bDirectory']:
+        os.rename(sBackup + '/original', sDirectory)
+    os.rmdir(sBackup)
+    raise
+print(json.dumps(dictSnapshot))
+"""
+    dictSnapshot = json.loads(_fnRunInContainer(connection, sContainer,
+        "python3 -I -c " + shlex.quote(sSnapshotScript)))
+    sRestoreScript = """import json, os, stat, subprocess, sys
+sDirectory = '/workspace/.vaibify'
+sMarker = sDirectory + '/.entrypoint_ready'
+dictSnapshot = json.loads(sys.stdin.read())
+bUnexpected = False
+if os.path.lexists(sDirectory):
+    bExpected = (stat.S_ISDIR(os.lstat(sDirectory).st_mode)
+        and os.lstat(sDirectory).st_ino == dictSnapshot['iFixtureInode']
+        and not (set(os.listdir(sDirectory)) - {'.entrypoint_ready'})
+        and (not os.path.lexists(sMarker)
+             or stat.S_ISREG(os.lstat(sMarker).st_mode)))
+    if bExpected:
+        if os.path.lexists(sMarker):
+            os.unlink(sMarker)
+        os.rmdir(sDirectory)
+    else:
+        os.rename(sDirectory, dictSnapshot['sBackup'] + '/unexpected')
+        bUnexpected = True
+if dictSnapshot['bDirectory']:
+    os.rename(dictSnapshot['sBackup'] + '/original', sDirectory)
+    if dictSnapshot['bMarker']:
+        try:
+            processDigest = subprocess.run(['sha256sum', '--', sMarker],
+                check=True, capture_output=True, text=True)
+            sDigest = processDigest.stdout.split()[0]
+        finally:
+            os.utime(sMarker, ns=tuple(dictSnapshot['listMarkerMetadata'][3:]))
+        if sDigest != dictSnapshot['sMarkerSha256']:
+            raise RuntimeError('Original readiness marker bytes changed')
+    os.utime(sDirectory, ns=tuple(dictSnapshot['listDirectoryMetadata'][3:]))
+    for sPath, sKey in ([(sDirectory, 'listDirectoryMetadata')]
+            + ([(sMarker, 'listMarkerMetadata')] if dictSnapshot['bMarker'] else [])):
+        tStat = os.lstat(sPath)
+        listActual = [stat.S_IMODE(tStat.st_mode), tStat.st_uid, tStat.st_gid,
+                      tStat.st_atime_ns, tStat.st_mtime_ns]
+        if listActual != dictSnapshot[sKey]:
+            raise RuntimeError('Original readiness metadata changed')
+if bUnexpected:
+    raise RuntimeError('Unexpected test state retained after restoring readiness fixture')
+os.rmdir(dictSnapshot['sBackup'])
+"""
+    try:
+        sBody = ('{"sStatus":"ok","saWarnings":[],"listObservations":[],'
+            '"sEntrypointVersion":"2"}')
+        sWriteScript = ("with open('/workspace/.vaibify/.entrypoint_ready', 'wb') as fileMarker:\n"
+            + "    fileMarker.write(" + repr(sBody.encode("utf-8")) + ")\n")
+        _fnRunInContainer(connection, sContainer, "python3 -I -c " + shlex.quote(sWriteScript))
+        sCommand = systemRoutes._fsBuildReadinessProbeCommand()
+        iCode, sRaw = connection.ftResultExecuteCommand(sContainer, sCommand)
+        assert iCode == 0 and sRaw == "MARKER_PRESENT\n" + sBody
+        assert systemRoutes._ftParseProbeOutput(sRaw) == ("present", sBody)
+        sDirectoryOnly = ("import os, time\n"
+            "os.unlink('/workspace/.vaibify/.entrypoint_ready')\n"
+            "fOld = time.time() - 60\n"
+            "os.utime('/workspace/.vaibify', (fOld, fOld))\n")
+        _fnRunInContainer(connection, sContainer, "python3 -I -c " + shlex.quote(sDirectoryOnly))
+        iCode, sRaw = connection.ftResultExecuteCommand(sContainer, sCommand)
+        assert iCode == 0 and sRaw.startswith("DIR_ONLY ")
+        assert int(sRaw.split()[1]) >= 30
+        assert systemRoutes._ftParseProbeOutput(sRaw)[0] == "stale-image"
+        _fnRunInContainer(connection, sContainer,
+            "python3 -I -c " + shlex.quote("import os; os.rmdir('/workspace/.vaibify')"))
+        iCode, sRaw = connection.ftResultExecuteCommand(sContainer, sCommand)
+        assert iCode == 0 and sRaw == "NOTHING\n"
+        assert systemRoutes._ftParseProbeOutput(sRaw) == ("missing", "")
+    finally:
+        _fnRunInContainer(connection, sContainer,
+            "python3 -I -c " + shlex.quote(sRestoreScript) + " <<< "
+            + shlex.quote(json.dumps(dictSnapshot)))
