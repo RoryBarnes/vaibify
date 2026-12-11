@@ -591,12 +591,24 @@ def _fbJunitShowsSelectedPasses(sJunitPath, listCollectedNodeIds):
 
 def _fsRunMutatedTestAndJudge(sNodeId, fTimeoutSeconds):
     """Run one test against the mutated tree; return the harness status."""
+    sNonCallDetails = ""
     with tempfile.TemporaryDirectory() as sJunitDirectory:
         sJunitPath = os.path.join(sJunitDirectory, "junit.xml")
         iCode, sOutput, bTimedOut = _ftRunPytest(
             [sNodeId, f"--junitxml={sJunitPath}"], fTimeoutSeconds,
         )
         sVerdict = _fsReadJunitVerdict(sJunitPath, sNodeId)
+        if sVerdict == S_VERDICT_ERRORED_OUTSIDE_CALL:
+            try:
+                elementRoot = ElementTree.parse(sJunitPath).getroot()
+                listDetails = [{"sTag": elementDetail.tag,
+                    "sType": elementDetail.get("type", "")[:64],
+                    "sMessage": elementDetail.get("message", "")[:256]}
+                    for elementDetail in elementRoot.iter()
+                    if elementDetail.tag in ("error", "skipped")]
+                sNonCallDetails = json.dumps(listDetails[:4], ensure_ascii=True)
+            except (OSError, ElementTree.ParseError):
+                sNonCallDetails = "JUnit non-call details could not be read"
     if bTimedOut:
         return (
             f"ERROR: timed out after {fTimeoutSeconds:g}s, not a kill "
@@ -616,6 +628,7 @@ def _fsRunMutatedTestAndJudge(sNodeId, fTimeoutSeconds):
         f"ERROR: not a kill: INCONCLUSIVE pytest exit {iCode} with JUnit verdict "
         f"{sVerdict!r}; the test did not fail in its call phase"
         + (f"; pytest stdout summary: {sFailureSummary}" if sFailureSummary else "")
+        + (f"; JUnit non-call details: {sNonCallDetails}" if sNonCallDetails else "")
     )
 
 

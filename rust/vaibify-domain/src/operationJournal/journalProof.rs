@@ -1,23 +1,23 @@
 //! Bounded typed cancel property; decoding and projection have separate witnesses.
 use super::*;
 
-fn frecordBuildProofRecord(recordState: RecordState, bSibling: bool) -> JournalRecord {
+fn frecordBuildProofRecord<const I_STATE: u8, const B_SIBLING: bool>() -> JournalRecord {
     JournalRecord {
         identityOperation: OperationIdentity {
-            sOperationId: if bSibling { PythonString { listCodepoints: alloc::vec![98] } } else { PythonString { listCodepoints: alloc::vec![97] } },
+            sOperationId: if B_SIBLING { PythonString { listCodepoints: alloc::vec![98] } } else { PythonString { listCodepoints: alloc::vec![97] } },
         },
-        recordState,
+        recordState: frecordChooseProofState(I_STATE),
         sKind: PythonString { listCodepoints: alloc::vec![104, 101, 108, 112, 101, 114] },
-        sTarget: if bSibling { PythonString { listCodepoints: alloc::vec![116, 98] } } else { PythonString { listCodepoints: alloc::vec![116, 97] } },
+        sTarget: if B_SIBLING { PythonString { listCodepoints: alloc::vec![116, 98] } } else { PythonString { listCodepoints: alloc::vec![116, 97] } },
         sPreparedIso: PythonString { listCodepoints: alloc::vec![112] },
         optionalsInFlightIso: Some(PythonString { listCodepoints: alloc::vec![102] }),
         identityHolder: JournalHolderIdentity {
             optionaliHolderPid: Some(JournalInteger {
-                sCanonicalDecimal: String::from(if bSibling { "2" } else { "1" }),
+                sCanonicalDecimal: String::from(if B_SIBLING { "2" } else { "1" }),
             }),
             optionaliHolderProcessGroup: None,
             optionaliOwnerGeneration: None,
-            optionalsDockerExecId: Some(if bSibling { PythonString { listCodepoints: alloc::vec![120, 98] } } else { PythonString { listCodepoints: alloc::vec![120, 97] } }),
+            optionalsDockerExecId: Some(if B_SIBLING { PythonString { listCodepoints: alloc::vec![120, 98] } } else { PythonString { listCodepoints: alloc::vec![120, 97] } }),
             optionalsDockerContainerId: None,
             optionalsReservationLabel: None,
             optionalsExpectedSha256: None,
@@ -36,26 +36,34 @@ fn frecordBuildProofRecord(recordState: RecordState, bSibling: bool) -> JournalR
     }
 }
 
-fn fjournalBuildProofJournal(
-    recordState: RecordState, recordSiblingState: RecordState, bIncludeSibling: bool,
-) -> JournalV1 {
-    let mut listOperations = alloc::vec![frecordBuildProofRecord(recordState, false)];
-    if bIncludeSibling {
-        listOperations.push(frecordBuildProofRecord(recordSiblingState, true));
+fn frecordChooseProofState(iState: u8) -> RecordState {
+    match iState {
+        0 => RecordState::Prepared,
+        1 => RecordState::InFlight,
+        2 => RecordState::CancelRequested,
+        _ => RecordState::NeedsReconciliation,
     }
+}
+
+fn fjournalBuildProofJournal<const I_STATE: u8, const I_SIBLING_STATE: u8, const B_INCLUDE_SIBLING: bool>() -> JournalV1 {
+    let listOperations = if B_INCLUDE_SIBLING {
+        alloc::vec![frecordBuildProofRecord::<I_STATE, false>(), frecordBuildProofRecord::<I_SIBLING_STATE, true>()]
+    } else {
+        alloc::vec![frecordBuildProofRecord::<I_STATE, false>()]
+    };
     JournalV1 { listOperations }
 }
 
-fn fbProofStringEquals(
-    sActual: &PythonString, sExpected: &str, optionaliCodepointIndex: Option<usize>,
+fn fbProofStringEquals<const B_QUANTIFIED: bool>(
+    sActual: &PythonString, sExpected: &str, iCodepointIndex: usize,
 ) -> bool {
     let listActual = sActual.flistBorrowCodepoints();
     let baExpected = sExpected.as_bytes();
     if listActual.len() != baExpected.len() {
         return false;
     }
-    if let Some(iCodepointIndex) = optionaliCodepointIndex {
-        assert!(baExpected.len() <= 256, "cancel-comparison-domain-complete");
+    if B_QUANTIFIED {
+        kani::assert(baExpected.len() <= 256, "cancel-comparison-domain-complete");
         return iCodepointIndex >= listActual.len()
             || listActual[iCodepointIndex] == u32::from(baExpected[iCodepointIndex]);
     }
@@ -69,27 +77,27 @@ fn fbProofStringEquals(
     true
 }
 
-fn fnRequireWholeProofRecord(
-    recordOperation: &JournalRecord, recordState: RecordState, bSibling: bool,
-    optionaliCodepointIndex: Option<usize>,
+fn fnRequireWholeProofRecord<const B_SIBLING: bool, const B_QUANTIFIED: bool>(
+    recordOperation: &JournalRecord, recordState: RecordState,
+    iCodepointIndex: usize, iFieldIndex: usize,
 ) {
-    assert!(fbProofStringEquals(recordOperation.fidentityBorrowOperation().fsBorrowOperationId(),
-        if bSibling { "b" } else { "a" }, optionaliCodepointIndex), "cancel-preserves-operation-identity");
-    assert!(recordOperation.frecordReadState() == recordState, "cancel-preserves-record-state");
-    assert!(fbProofStringEquals(recordOperation.fsBorrowKind(), "helper", optionaliCodepointIndex)
-        && fbProofStringEquals(recordOperation.fsBorrowTarget(), if bSibling { "tb" } else { "ta" }, optionaliCodepointIndex)
-        && fbProofStringEquals(recordOperation.fsBorrowPreparedIso(), "p", optionaliCodepointIndex),
+    kani::assert(fbProofStringEquals::<B_QUANTIFIED>(recordOperation.fidentityBorrowOperation().fsBorrowOperationId(),
+        if B_SIBLING { "b" } else { "a" }, iCodepointIndex), "cancel-preserves-operation-identity");
+    kani::assert(recordOperation.frecordReadState() == recordState, "cancel-preserves-record-state");
+    kani::assert(fbProofStringEquals::<B_QUANTIFIED>(recordOperation.fsBorrowKind(), "helper", iCodepointIndex)
+        && fbProofStringEquals::<B_QUANTIFIED>(recordOperation.fsBorrowTarget(), if B_SIBLING { "tb" } else { "ta" }, iCodepointIndex)
+        && fbProofStringEquals::<B_QUANTIFIED>(recordOperation.fsBorrowPreparedIso(), "p", iCodepointIndex),
         "cancel-preserves-required-metadata");
-    assert!(recordOperation.foptionalsBorrowInFlightIso().is_some_and(|sValue| {
-        fbProofStringEquals(sValue, "f", optionaliCodepointIndex)
+    kani::assert(recordOperation.foptionalsBorrowInFlightIso().is_some_and(|sValue| {
+        fbProofStringEquals::<B_QUANTIFIED>(sValue, "f", iCodepointIndex)
     }) && recordOperation.foptionalsBorrowNote().is_none(), "cancel-preserves-optional-metadata");
     let identityHolder = recordOperation.fidentityBorrowHolder();
-    assert!(identityHolder.foptionaliBorrowHolderPid().is_some_and(|iValue| {
-        iValue.fsBorrowCanonicalDecimal() == if bSibling { "2" } else { "1" }
+    kani::assert(identityHolder.foptionaliBorrowHolderPid().is_some_and(|iValue| {
+        iValue.fsBorrowCanonicalDecimal() == if B_SIBLING { "2" } else { "1" }
     }) && identityHolder.foptionalsBorrowDockerExecId().is_some_and(|sValue| {
-        fbProofStringEquals(sValue, if bSibling { "xb" } else { "xa" }, optionaliCodepointIndex)
+        fbProofStringEquals::<B_QUANTIFIED>(sValue, if B_SIBLING { "xb" } else { "xa" }, iCodepointIndex)
     }), "cancel-preserves-holder-identity");
-    assert!(identityHolder.foptionaliBorrowHolderProcessGroup().is_none()
+    kani::assert(identityHolder.foptionaliBorrowHolderProcessGroup().is_none()
         && identityHolder.foptionaliBorrowOwnerGeneration().is_none()
         && identityHolder.foptionalsBorrowDockerContainerId().is_none()
         && identityHolder.foptionalsBorrowReservationLabel().is_none()
@@ -99,37 +107,46 @@ fn fnRequireWholeProofRecord(
     let listExpectedFields = [
         "sState", "sKind", "sTarget", "sPreparedIso", "sInFlightIso", "sDockerExecId", "iHolderPid",
     ];
-    assert!(recordOperation.flistBorrowFieldNames().len() == 7, "cancel-preserves-whole-field-set");
-    for (iIndex, sField) in listExpectedFields.iter().enumerate() {
-        assert!(fbProofStringEquals(&recordOperation.flistBorrowFieldNames()[iIndex], sField, optionaliCodepointIndex),
+    kani::assert(recordOperation.flistBorrowFieldNames().len() == 7, "cancel-preserves-whole-field-set");
+    if B_QUANTIFIED {
+        kani::assert(listExpectedFields.len() <= 256, "cancel-field-domain-complete");
+        kani::assert(iFieldIndex >= listExpectedFields.len() || fbProofStringEquals::<B_QUANTIFIED>(
+            &recordOperation.flistBorrowFieldNames()[iFieldIndex], listExpectedFields[iFieldIndex], iCodepointIndex),
             "cancel-preserves-field-order");
+    } else {
+        for (iIndex, sField) in listExpectedFields.iter().enumerate() {
+            kani::assert(fbProofStringEquals::<B_QUANTIFIED>(&recordOperation.flistBorrowFieldNames()[iIndex], sField, iCodepointIndex),
+                "cancel-preserves-field-order");
+        }
     }
 }
 
-fn fnRequireWholeProofJournal(
-    journalActual: &JournalV1, recordSelectedState: RecordState,
-    recordSiblingState: RecordState, bIncludeSibling: bool,
-    optionaliCodepointIndex: Option<usize>,
+fn fnRequireWholeProofJournal<const B_INCLUDE_SIBLING: bool, const B_QUANTIFIED: bool>(
+    journalActual: &JournalV1, recordSelectedState: RecordState, recordSiblingState: RecordState,
+    iCodepointIndex: usize, iFieldIndex: usize,
 ) {
     let listOperations = journalActual.flistBorrowOperations();
-    assert!(listOperations.len() == if bIncludeSibling { 2 } else { 1 },
+    kani::assert(listOperations.len() == if B_INCLUDE_SIBLING { 2 } else { 1 },
         "cancel-preserves-record-count");
-    fnRequireWholeProofRecord(&listOperations[0], recordSelectedState, false, optionaliCodepointIndex);
-    if bIncludeSibling {
-        fnRequireWholeProofRecord(&listOperations[1], recordSiblingState, true, optionaliCodepointIndex);
+    fnRequireWholeProofRecord::<false, B_QUANTIFIED>(&listOperations[0], recordSelectedState, iCodepointIndex, iFieldIndex);
+    if B_INCLUDE_SIBLING {
+        fnRequireWholeProofRecord::<true, B_QUANTIFIED>(&listOperations[1], recordSiblingState, iCodepointIndex, iFieldIndex);
     }
 }
 
-fn fiProveCancelCase(
-    recordState: RecordState, recordSiblingState: RecordState, bIncludeSibling: bool,
-    optionaliCodepointIndex: Option<usize>,
+fn fiProveCancelCase<const I_STATE: u8, const I_SIBLING_STATE: u8, const B_INCLUDE_SIBLING: bool, const B_QUANTIFIED: bool>(
+    iCodepointIndex: usize, iFieldIndex: usize,
 ) -> usize {
-    let journalOriginal = fjournalBuildProofJournal(recordState, recordSiblingState, bIncludeSibling);
-    fnRequireWholeProofJournal(&journalOriginal, recordState, recordSiblingState, bIncludeSibling, optionaliCodepointIndex);
-    if optionaliCodepointIndex == Some(12) {
-        assert!(!fbProofStringEquals(
+    let recordState = frecordChooseProofState(I_STATE);
+    let recordSiblingState = frecordChooseProofState(I_SIBLING_STATE);
+    let journalOriginal = fjournalBuildProofJournal::<I_STATE, I_SIBLING_STATE, B_INCLUDE_SIBLING>();
+    fnRequireWholeProofJournal::<B_INCLUDE_SIBLING, B_QUANTIFIED>(
+        &journalOriginal, recordState, recordSiblingState, iCodepointIndex, iFieldIndex,
+    );
+    if B_QUANTIFIED && iCodepointIndex == 12 {
+        kani::assert(!fbProofStringEquals::<B_QUANTIFIED>(
             &journalOriginal.flistBorrowOperations()[0].flistBorrowFieldNames()[5],
-            "sDockerExecIX", optionaliCodepointIndex,
+            "sDockerExecIX", iCodepointIndex,
         ), "cancel-comparison-rejects-wrong-final-codepoint");
     }
     let sOperationId = PythonString { listCodepoints: alloc::vec![97] };
@@ -137,21 +154,23 @@ fn fiProveCancelCase(
         &sOperationId, PureJournalTransition::RequestCancel,
     );
     let iObservedRecords;
-    if recordState == RecordState::InFlight {
+    if I_STATE == 1 {
         let Ok(recordNext) = &resultDecision else {
             panic!("cancel-in-flight-produces-write");
         };
-        assert!(recordNext.recordCommitIntent == JournalCommitIntent::Write, "cancel-preserves-write-intent");
-        fnRequireWholeProofJournal(
-            &recordNext.journalNext, RecordState::CancelRequested, recordSiblingState, bIncludeSibling, optionaliCodepointIndex,
+        kani::assert(recordNext.recordCommitIntent == JournalCommitIntent::Write, "cancel-preserves-write-intent");
+        fnRequireWholeProofJournal::<B_INCLUDE_SIBLING, B_QUANTIFIED>(
+            &recordNext.journalNext, RecordState::CancelRequested, recordSiblingState, iCodepointIndex, iFieldIndex,
         );
         iObservedRecords = recordNext.journalNext.flistBorrowOperations().len();
     } else {
-        assert!(matches!(&resultDecision, Err(JournalMutationRefusal::NotInFlight)),
+        kani::assert(matches!(&resultDecision, Err(JournalMutationRefusal::NotInFlight)),
             "cancel-requires-in-flight");
         iObservedRecords = journalOriginal.flistBorrowOperations().len();
     }
-    fnRequireWholeProofJournal(&journalOriginal, recordState, recordSiblingState, bIncludeSibling, optionaliCodepointIndex);
+    fnRequireWholeProofJournal::<B_INCLUDE_SIBLING, B_QUANTIFIED>(
+        &journalOriginal, recordState, recordSiblingState, iCodepointIndex, iFieldIndex,
+    );
     iObservedRecords
 }
 
@@ -162,12 +181,20 @@ fn fnCancelBaselineCase00() {
     let recordSiblingState = RecordState::Prepared;
     let bIncludeSibling = false;
     let iCodepointIndex: u8 = kani::any();
+    let iFieldIndex: u8 = kani::any();
     kani::cover!(recordState == RecordState::Prepared
         && recordSiblingState == RecordState::Prepared && !bIncludeSibling,
         "cancel-case-00-entered:selected=0;sibling=none;records=1");
     kani::cover!(iCodepointIndex == 12, "cancel-comparison-index-12-entered");
-    let iObservedRecords = fiProveCancelCase(recordState, recordSiblingState, bIncludeSibling, Some(usize::from(iCodepointIndex)));
-    assert!(iObservedRecords == 1, "cancel-case-00-preserved");
+    kani::cover!(iFieldIndex == 0, "cancel-field-index-0-entered");
+    kani::cover!(iFieldIndex == 1, "cancel-field-index-1-entered");
+    kani::cover!(iFieldIndex == 2, "cancel-field-index-2-entered");
+    kani::cover!(iFieldIndex == 3, "cancel-field-index-3-entered");
+    kani::cover!(iFieldIndex == 4, "cancel-field-index-4-entered");
+    kani::cover!(iFieldIndex == 5, "cancel-field-index-5-entered");
+    kani::cover!(iFieldIndex == 6, "cancel-field-index-6-entered");
+    let iObservedRecords = fiProveCancelCase::<0, 0, false, true>(usize::from(iCodepointIndex), usize::from(iFieldIndex));
+    kani::assert(iObservedRecords == 1, "cancel-case-00-preserved");
 }
 
 #[kani::proof]
@@ -177,12 +204,20 @@ fn fnCancelBaselineCase01() {
     let recordSiblingState = RecordState::Prepared;
     let bIncludeSibling = false;
     let iCodepointIndex: u8 = kani::any();
+    let iFieldIndex: u8 = kani::any();
     kani::cover!(recordState == RecordState::InFlight
         && recordSiblingState == RecordState::Prepared && !bIncludeSibling,
         "cancel-case-01-entered:selected=1;sibling=none;records=1");
     kani::cover!(iCodepointIndex == 12, "cancel-comparison-index-12-entered");
-    let iObservedRecords = fiProveCancelCase(recordState, recordSiblingState, bIncludeSibling, Some(usize::from(iCodepointIndex)));
-    assert!(iObservedRecords == 1, "cancel-case-01-preserved");
+    kani::cover!(iFieldIndex == 0, "cancel-field-index-0-entered");
+    kani::cover!(iFieldIndex == 1, "cancel-field-index-1-entered");
+    kani::cover!(iFieldIndex == 2, "cancel-field-index-2-entered");
+    kani::cover!(iFieldIndex == 3, "cancel-field-index-3-entered");
+    kani::cover!(iFieldIndex == 4, "cancel-field-index-4-entered");
+    kani::cover!(iFieldIndex == 5, "cancel-field-index-5-entered");
+    kani::cover!(iFieldIndex == 6, "cancel-field-index-6-entered");
+    let iObservedRecords = fiProveCancelCase::<1, 0, false, true>(usize::from(iCodepointIndex), usize::from(iFieldIndex));
+    kani::assert(iObservedRecords == 1, "cancel-case-01-preserved");
 }
 
 #[kani::proof]
@@ -192,12 +227,20 @@ fn fnCancelBaselineCase02() {
     let recordSiblingState = RecordState::Prepared;
     let bIncludeSibling = false;
     let iCodepointIndex: u8 = kani::any();
+    let iFieldIndex: u8 = kani::any();
     kani::cover!(recordState == RecordState::CancelRequested
         && recordSiblingState == RecordState::Prepared && !bIncludeSibling,
         "cancel-case-02-entered:selected=2;sibling=none;records=1");
     kani::cover!(iCodepointIndex == 12, "cancel-comparison-index-12-entered");
-    let iObservedRecords = fiProveCancelCase(recordState, recordSiblingState, bIncludeSibling, Some(usize::from(iCodepointIndex)));
-    assert!(iObservedRecords == 1, "cancel-case-02-preserved");
+    kani::cover!(iFieldIndex == 0, "cancel-field-index-0-entered");
+    kani::cover!(iFieldIndex == 1, "cancel-field-index-1-entered");
+    kani::cover!(iFieldIndex == 2, "cancel-field-index-2-entered");
+    kani::cover!(iFieldIndex == 3, "cancel-field-index-3-entered");
+    kani::cover!(iFieldIndex == 4, "cancel-field-index-4-entered");
+    kani::cover!(iFieldIndex == 5, "cancel-field-index-5-entered");
+    kani::cover!(iFieldIndex == 6, "cancel-field-index-6-entered");
+    let iObservedRecords = fiProveCancelCase::<2, 0, false, true>(usize::from(iCodepointIndex), usize::from(iFieldIndex));
+    kani::assert(iObservedRecords == 1, "cancel-case-02-preserved");
 }
 
 #[kani::proof]
@@ -207,12 +250,20 @@ fn fnCancelBaselineCase03() {
     let recordSiblingState = RecordState::Prepared;
     let bIncludeSibling = false;
     let iCodepointIndex: u8 = kani::any();
+    let iFieldIndex: u8 = kani::any();
     kani::cover!(recordState == RecordState::NeedsReconciliation
         && recordSiblingState == RecordState::Prepared && !bIncludeSibling,
         "cancel-case-03-entered:selected=3;sibling=none;records=1");
     kani::cover!(iCodepointIndex == 12, "cancel-comparison-index-12-entered");
-    let iObservedRecords = fiProveCancelCase(recordState, recordSiblingState, bIncludeSibling, Some(usize::from(iCodepointIndex)));
-    assert!(iObservedRecords == 1, "cancel-case-03-preserved");
+    kani::cover!(iFieldIndex == 0, "cancel-field-index-0-entered");
+    kani::cover!(iFieldIndex == 1, "cancel-field-index-1-entered");
+    kani::cover!(iFieldIndex == 2, "cancel-field-index-2-entered");
+    kani::cover!(iFieldIndex == 3, "cancel-field-index-3-entered");
+    kani::cover!(iFieldIndex == 4, "cancel-field-index-4-entered");
+    kani::cover!(iFieldIndex == 5, "cancel-field-index-5-entered");
+    kani::cover!(iFieldIndex == 6, "cancel-field-index-6-entered");
+    let iObservedRecords = fiProveCancelCase::<3, 0, false, true>(usize::from(iCodepointIndex), usize::from(iFieldIndex));
+    kani::assert(iObservedRecords == 1, "cancel-case-03-preserved");
 }
 
 #[kani::proof]
@@ -222,12 +273,20 @@ fn fnCancelBaselineCase04() {
     let recordSiblingState = RecordState::Prepared;
     let bIncludeSibling = true;
     let iCodepointIndex: u8 = kani::any();
+    let iFieldIndex: u8 = kani::any();
     kani::cover!(recordState == RecordState::Prepared
         && recordSiblingState == RecordState::Prepared && bIncludeSibling,
         "cancel-case-04-entered:selected=0;sibling=0;records=2");
     kani::cover!(iCodepointIndex == 12, "cancel-comparison-index-12-entered");
-    let iObservedRecords = fiProveCancelCase(recordState, recordSiblingState, bIncludeSibling, Some(usize::from(iCodepointIndex)));
-    assert!(iObservedRecords == 2, "cancel-case-04-preserved");
+    kani::cover!(iFieldIndex == 0, "cancel-field-index-0-entered");
+    kani::cover!(iFieldIndex == 1, "cancel-field-index-1-entered");
+    kani::cover!(iFieldIndex == 2, "cancel-field-index-2-entered");
+    kani::cover!(iFieldIndex == 3, "cancel-field-index-3-entered");
+    kani::cover!(iFieldIndex == 4, "cancel-field-index-4-entered");
+    kani::cover!(iFieldIndex == 5, "cancel-field-index-5-entered");
+    kani::cover!(iFieldIndex == 6, "cancel-field-index-6-entered");
+    let iObservedRecords = fiProveCancelCase::<0, 0, true, true>(usize::from(iCodepointIndex), usize::from(iFieldIndex));
+    kani::assert(iObservedRecords == 2, "cancel-case-04-preserved");
 }
 
 #[kani::proof]
@@ -237,12 +296,20 @@ fn fnCancelBaselineCase05() {
     let recordSiblingState = RecordState::InFlight;
     let bIncludeSibling = true;
     let iCodepointIndex: u8 = kani::any();
+    let iFieldIndex: u8 = kani::any();
     kani::cover!(recordState == RecordState::Prepared
         && recordSiblingState == RecordState::InFlight && bIncludeSibling,
         "cancel-case-05-entered:selected=0;sibling=1;records=2");
     kani::cover!(iCodepointIndex == 12, "cancel-comparison-index-12-entered");
-    let iObservedRecords = fiProveCancelCase(recordState, recordSiblingState, bIncludeSibling, Some(usize::from(iCodepointIndex)));
-    assert!(iObservedRecords == 2, "cancel-case-05-preserved");
+    kani::cover!(iFieldIndex == 0, "cancel-field-index-0-entered");
+    kani::cover!(iFieldIndex == 1, "cancel-field-index-1-entered");
+    kani::cover!(iFieldIndex == 2, "cancel-field-index-2-entered");
+    kani::cover!(iFieldIndex == 3, "cancel-field-index-3-entered");
+    kani::cover!(iFieldIndex == 4, "cancel-field-index-4-entered");
+    kani::cover!(iFieldIndex == 5, "cancel-field-index-5-entered");
+    kani::cover!(iFieldIndex == 6, "cancel-field-index-6-entered");
+    let iObservedRecords = fiProveCancelCase::<0, 1, true, true>(usize::from(iCodepointIndex), usize::from(iFieldIndex));
+    kani::assert(iObservedRecords == 2, "cancel-case-05-preserved");
 }
 
 #[kani::proof]
@@ -252,12 +319,20 @@ fn fnCancelBaselineCase06() {
     let recordSiblingState = RecordState::CancelRequested;
     let bIncludeSibling = true;
     let iCodepointIndex: u8 = kani::any();
+    let iFieldIndex: u8 = kani::any();
     kani::cover!(recordState == RecordState::Prepared
         && recordSiblingState == RecordState::CancelRequested && bIncludeSibling,
         "cancel-case-06-entered:selected=0;sibling=2;records=2");
     kani::cover!(iCodepointIndex == 12, "cancel-comparison-index-12-entered");
-    let iObservedRecords = fiProveCancelCase(recordState, recordSiblingState, bIncludeSibling, Some(usize::from(iCodepointIndex)));
-    assert!(iObservedRecords == 2, "cancel-case-06-preserved");
+    kani::cover!(iFieldIndex == 0, "cancel-field-index-0-entered");
+    kani::cover!(iFieldIndex == 1, "cancel-field-index-1-entered");
+    kani::cover!(iFieldIndex == 2, "cancel-field-index-2-entered");
+    kani::cover!(iFieldIndex == 3, "cancel-field-index-3-entered");
+    kani::cover!(iFieldIndex == 4, "cancel-field-index-4-entered");
+    kani::cover!(iFieldIndex == 5, "cancel-field-index-5-entered");
+    kani::cover!(iFieldIndex == 6, "cancel-field-index-6-entered");
+    let iObservedRecords = fiProveCancelCase::<0, 2, true, true>(usize::from(iCodepointIndex), usize::from(iFieldIndex));
+    kani::assert(iObservedRecords == 2, "cancel-case-06-preserved");
 }
 
 #[kani::proof]
@@ -267,12 +342,20 @@ fn fnCancelBaselineCase07() {
     let recordSiblingState = RecordState::NeedsReconciliation;
     let bIncludeSibling = true;
     let iCodepointIndex: u8 = kani::any();
+    let iFieldIndex: u8 = kani::any();
     kani::cover!(recordState == RecordState::Prepared
         && recordSiblingState == RecordState::NeedsReconciliation && bIncludeSibling,
         "cancel-case-07-entered:selected=0;sibling=3;records=2");
     kani::cover!(iCodepointIndex == 12, "cancel-comparison-index-12-entered");
-    let iObservedRecords = fiProveCancelCase(recordState, recordSiblingState, bIncludeSibling, Some(usize::from(iCodepointIndex)));
-    assert!(iObservedRecords == 2, "cancel-case-07-preserved");
+    kani::cover!(iFieldIndex == 0, "cancel-field-index-0-entered");
+    kani::cover!(iFieldIndex == 1, "cancel-field-index-1-entered");
+    kani::cover!(iFieldIndex == 2, "cancel-field-index-2-entered");
+    kani::cover!(iFieldIndex == 3, "cancel-field-index-3-entered");
+    kani::cover!(iFieldIndex == 4, "cancel-field-index-4-entered");
+    kani::cover!(iFieldIndex == 5, "cancel-field-index-5-entered");
+    kani::cover!(iFieldIndex == 6, "cancel-field-index-6-entered");
+    let iObservedRecords = fiProveCancelCase::<0, 3, true, true>(usize::from(iCodepointIndex), usize::from(iFieldIndex));
+    kani::assert(iObservedRecords == 2, "cancel-case-07-preserved");
 }
 
 #[kani::proof]
@@ -282,12 +365,20 @@ fn fnCancelBaselineCase08() {
     let recordSiblingState = RecordState::Prepared;
     let bIncludeSibling = true;
     let iCodepointIndex: u8 = kani::any();
+    let iFieldIndex: u8 = kani::any();
     kani::cover!(recordState == RecordState::InFlight
         && recordSiblingState == RecordState::Prepared && bIncludeSibling,
         "cancel-case-08-entered:selected=1;sibling=0;records=2");
     kani::cover!(iCodepointIndex == 12, "cancel-comparison-index-12-entered");
-    let iObservedRecords = fiProveCancelCase(recordState, recordSiblingState, bIncludeSibling, Some(usize::from(iCodepointIndex)));
-    assert!(iObservedRecords == 2, "cancel-case-08-preserved");
+    kani::cover!(iFieldIndex == 0, "cancel-field-index-0-entered");
+    kani::cover!(iFieldIndex == 1, "cancel-field-index-1-entered");
+    kani::cover!(iFieldIndex == 2, "cancel-field-index-2-entered");
+    kani::cover!(iFieldIndex == 3, "cancel-field-index-3-entered");
+    kani::cover!(iFieldIndex == 4, "cancel-field-index-4-entered");
+    kani::cover!(iFieldIndex == 5, "cancel-field-index-5-entered");
+    kani::cover!(iFieldIndex == 6, "cancel-field-index-6-entered");
+    let iObservedRecords = fiProveCancelCase::<1, 0, true, true>(usize::from(iCodepointIndex), usize::from(iFieldIndex));
+    kani::assert(iObservedRecords == 2, "cancel-case-08-preserved");
 }
 
 #[kani::proof]
@@ -297,12 +388,20 @@ fn fnCancelBaselineCase09() {
     let recordSiblingState = RecordState::InFlight;
     let bIncludeSibling = true;
     let iCodepointIndex: u8 = kani::any();
+    let iFieldIndex: u8 = kani::any();
     kani::cover!(recordState == RecordState::InFlight
         && recordSiblingState == RecordState::InFlight && bIncludeSibling,
         "cancel-case-09-entered:selected=1;sibling=1;records=2");
     kani::cover!(iCodepointIndex == 12, "cancel-comparison-index-12-entered");
-    let iObservedRecords = fiProveCancelCase(recordState, recordSiblingState, bIncludeSibling, Some(usize::from(iCodepointIndex)));
-    assert!(iObservedRecords == 2, "cancel-case-09-preserved");
+    kani::cover!(iFieldIndex == 0, "cancel-field-index-0-entered");
+    kani::cover!(iFieldIndex == 1, "cancel-field-index-1-entered");
+    kani::cover!(iFieldIndex == 2, "cancel-field-index-2-entered");
+    kani::cover!(iFieldIndex == 3, "cancel-field-index-3-entered");
+    kani::cover!(iFieldIndex == 4, "cancel-field-index-4-entered");
+    kani::cover!(iFieldIndex == 5, "cancel-field-index-5-entered");
+    kani::cover!(iFieldIndex == 6, "cancel-field-index-6-entered");
+    let iObservedRecords = fiProveCancelCase::<1, 1, true, true>(usize::from(iCodepointIndex), usize::from(iFieldIndex));
+    kani::assert(iObservedRecords == 2, "cancel-case-09-preserved");
 }
 
 #[kani::proof]
@@ -312,12 +411,20 @@ fn fnCancelBaselineCase10() {
     let recordSiblingState = RecordState::CancelRequested;
     let bIncludeSibling = true;
     let iCodepointIndex: u8 = kani::any();
+    let iFieldIndex: u8 = kani::any();
     kani::cover!(recordState == RecordState::InFlight
         && recordSiblingState == RecordState::CancelRequested && bIncludeSibling,
         "cancel-case-10-entered:selected=1;sibling=2;records=2");
     kani::cover!(iCodepointIndex == 12, "cancel-comparison-index-12-entered");
-    let iObservedRecords = fiProveCancelCase(recordState, recordSiblingState, bIncludeSibling, Some(usize::from(iCodepointIndex)));
-    assert!(iObservedRecords == 2, "cancel-case-10-preserved");
+    kani::cover!(iFieldIndex == 0, "cancel-field-index-0-entered");
+    kani::cover!(iFieldIndex == 1, "cancel-field-index-1-entered");
+    kani::cover!(iFieldIndex == 2, "cancel-field-index-2-entered");
+    kani::cover!(iFieldIndex == 3, "cancel-field-index-3-entered");
+    kani::cover!(iFieldIndex == 4, "cancel-field-index-4-entered");
+    kani::cover!(iFieldIndex == 5, "cancel-field-index-5-entered");
+    kani::cover!(iFieldIndex == 6, "cancel-field-index-6-entered");
+    let iObservedRecords = fiProveCancelCase::<1, 2, true, true>(usize::from(iCodepointIndex), usize::from(iFieldIndex));
+    kani::assert(iObservedRecords == 2, "cancel-case-10-preserved");
 }
 
 #[kani::proof]
@@ -327,12 +434,20 @@ fn fnCancelBaselineCase11() {
     let recordSiblingState = RecordState::NeedsReconciliation;
     let bIncludeSibling = true;
     let iCodepointIndex: u8 = kani::any();
+    let iFieldIndex: u8 = kani::any();
     kani::cover!(recordState == RecordState::InFlight
         && recordSiblingState == RecordState::NeedsReconciliation && bIncludeSibling,
         "cancel-case-11-entered:selected=1;sibling=3;records=2");
     kani::cover!(iCodepointIndex == 12, "cancel-comparison-index-12-entered");
-    let iObservedRecords = fiProveCancelCase(recordState, recordSiblingState, bIncludeSibling, Some(usize::from(iCodepointIndex)));
-    assert!(iObservedRecords == 2, "cancel-case-11-preserved");
+    kani::cover!(iFieldIndex == 0, "cancel-field-index-0-entered");
+    kani::cover!(iFieldIndex == 1, "cancel-field-index-1-entered");
+    kani::cover!(iFieldIndex == 2, "cancel-field-index-2-entered");
+    kani::cover!(iFieldIndex == 3, "cancel-field-index-3-entered");
+    kani::cover!(iFieldIndex == 4, "cancel-field-index-4-entered");
+    kani::cover!(iFieldIndex == 5, "cancel-field-index-5-entered");
+    kani::cover!(iFieldIndex == 6, "cancel-field-index-6-entered");
+    let iObservedRecords = fiProveCancelCase::<1, 3, true, true>(usize::from(iCodepointIndex), usize::from(iFieldIndex));
+    kani::assert(iObservedRecords == 2, "cancel-case-11-preserved");
 }
 
 #[kani::proof]
@@ -342,12 +457,20 @@ fn fnCancelBaselineCase12() {
     let recordSiblingState = RecordState::Prepared;
     let bIncludeSibling = true;
     let iCodepointIndex: u8 = kani::any();
+    let iFieldIndex: u8 = kani::any();
     kani::cover!(recordState == RecordState::CancelRequested
         && recordSiblingState == RecordState::Prepared && bIncludeSibling,
         "cancel-case-12-entered:selected=2;sibling=0;records=2");
     kani::cover!(iCodepointIndex == 12, "cancel-comparison-index-12-entered");
-    let iObservedRecords = fiProveCancelCase(recordState, recordSiblingState, bIncludeSibling, Some(usize::from(iCodepointIndex)));
-    assert!(iObservedRecords == 2, "cancel-case-12-preserved");
+    kani::cover!(iFieldIndex == 0, "cancel-field-index-0-entered");
+    kani::cover!(iFieldIndex == 1, "cancel-field-index-1-entered");
+    kani::cover!(iFieldIndex == 2, "cancel-field-index-2-entered");
+    kani::cover!(iFieldIndex == 3, "cancel-field-index-3-entered");
+    kani::cover!(iFieldIndex == 4, "cancel-field-index-4-entered");
+    kani::cover!(iFieldIndex == 5, "cancel-field-index-5-entered");
+    kani::cover!(iFieldIndex == 6, "cancel-field-index-6-entered");
+    let iObservedRecords = fiProveCancelCase::<2, 0, true, true>(usize::from(iCodepointIndex), usize::from(iFieldIndex));
+    kani::assert(iObservedRecords == 2, "cancel-case-12-preserved");
 }
 
 #[kani::proof]
@@ -357,12 +480,20 @@ fn fnCancelBaselineCase13() {
     let recordSiblingState = RecordState::InFlight;
     let bIncludeSibling = true;
     let iCodepointIndex: u8 = kani::any();
+    let iFieldIndex: u8 = kani::any();
     kani::cover!(recordState == RecordState::CancelRequested
         && recordSiblingState == RecordState::InFlight && bIncludeSibling,
         "cancel-case-13-entered:selected=2;sibling=1;records=2");
     kani::cover!(iCodepointIndex == 12, "cancel-comparison-index-12-entered");
-    let iObservedRecords = fiProveCancelCase(recordState, recordSiblingState, bIncludeSibling, Some(usize::from(iCodepointIndex)));
-    assert!(iObservedRecords == 2, "cancel-case-13-preserved");
+    kani::cover!(iFieldIndex == 0, "cancel-field-index-0-entered");
+    kani::cover!(iFieldIndex == 1, "cancel-field-index-1-entered");
+    kani::cover!(iFieldIndex == 2, "cancel-field-index-2-entered");
+    kani::cover!(iFieldIndex == 3, "cancel-field-index-3-entered");
+    kani::cover!(iFieldIndex == 4, "cancel-field-index-4-entered");
+    kani::cover!(iFieldIndex == 5, "cancel-field-index-5-entered");
+    kani::cover!(iFieldIndex == 6, "cancel-field-index-6-entered");
+    let iObservedRecords = fiProveCancelCase::<2, 1, true, true>(usize::from(iCodepointIndex), usize::from(iFieldIndex));
+    kani::assert(iObservedRecords == 2, "cancel-case-13-preserved");
 }
 
 #[kani::proof]
@@ -372,12 +503,20 @@ fn fnCancelBaselineCase14() {
     let recordSiblingState = RecordState::CancelRequested;
     let bIncludeSibling = true;
     let iCodepointIndex: u8 = kani::any();
+    let iFieldIndex: u8 = kani::any();
     kani::cover!(recordState == RecordState::CancelRequested
         && recordSiblingState == RecordState::CancelRequested && bIncludeSibling,
         "cancel-case-14-entered:selected=2;sibling=2;records=2");
     kani::cover!(iCodepointIndex == 12, "cancel-comparison-index-12-entered");
-    let iObservedRecords = fiProveCancelCase(recordState, recordSiblingState, bIncludeSibling, Some(usize::from(iCodepointIndex)));
-    assert!(iObservedRecords == 2, "cancel-case-14-preserved");
+    kani::cover!(iFieldIndex == 0, "cancel-field-index-0-entered");
+    kani::cover!(iFieldIndex == 1, "cancel-field-index-1-entered");
+    kani::cover!(iFieldIndex == 2, "cancel-field-index-2-entered");
+    kani::cover!(iFieldIndex == 3, "cancel-field-index-3-entered");
+    kani::cover!(iFieldIndex == 4, "cancel-field-index-4-entered");
+    kani::cover!(iFieldIndex == 5, "cancel-field-index-5-entered");
+    kani::cover!(iFieldIndex == 6, "cancel-field-index-6-entered");
+    let iObservedRecords = fiProveCancelCase::<2, 2, true, true>(usize::from(iCodepointIndex), usize::from(iFieldIndex));
+    kani::assert(iObservedRecords == 2, "cancel-case-14-preserved");
 }
 
 #[kani::proof]
@@ -387,12 +526,20 @@ fn fnCancelBaselineCase15() {
     let recordSiblingState = RecordState::NeedsReconciliation;
     let bIncludeSibling = true;
     let iCodepointIndex: u8 = kani::any();
+    let iFieldIndex: u8 = kani::any();
     kani::cover!(recordState == RecordState::CancelRequested
         && recordSiblingState == RecordState::NeedsReconciliation && bIncludeSibling,
         "cancel-case-15-entered:selected=2;sibling=3;records=2");
     kani::cover!(iCodepointIndex == 12, "cancel-comparison-index-12-entered");
-    let iObservedRecords = fiProveCancelCase(recordState, recordSiblingState, bIncludeSibling, Some(usize::from(iCodepointIndex)));
-    assert!(iObservedRecords == 2, "cancel-case-15-preserved");
+    kani::cover!(iFieldIndex == 0, "cancel-field-index-0-entered");
+    kani::cover!(iFieldIndex == 1, "cancel-field-index-1-entered");
+    kani::cover!(iFieldIndex == 2, "cancel-field-index-2-entered");
+    kani::cover!(iFieldIndex == 3, "cancel-field-index-3-entered");
+    kani::cover!(iFieldIndex == 4, "cancel-field-index-4-entered");
+    kani::cover!(iFieldIndex == 5, "cancel-field-index-5-entered");
+    kani::cover!(iFieldIndex == 6, "cancel-field-index-6-entered");
+    let iObservedRecords = fiProveCancelCase::<2, 3, true, true>(usize::from(iCodepointIndex), usize::from(iFieldIndex));
+    kani::assert(iObservedRecords == 2, "cancel-case-15-preserved");
 }
 
 #[kani::proof]
@@ -402,12 +549,20 @@ fn fnCancelBaselineCase16() {
     let recordSiblingState = RecordState::Prepared;
     let bIncludeSibling = true;
     let iCodepointIndex: u8 = kani::any();
+    let iFieldIndex: u8 = kani::any();
     kani::cover!(recordState == RecordState::NeedsReconciliation
         && recordSiblingState == RecordState::Prepared && bIncludeSibling,
         "cancel-case-16-entered:selected=3;sibling=0;records=2");
     kani::cover!(iCodepointIndex == 12, "cancel-comparison-index-12-entered");
-    let iObservedRecords = fiProveCancelCase(recordState, recordSiblingState, bIncludeSibling, Some(usize::from(iCodepointIndex)));
-    assert!(iObservedRecords == 2, "cancel-case-16-preserved");
+    kani::cover!(iFieldIndex == 0, "cancel-field-index-0-entered");
+    kani::cover!(iFieldIndex == 1, "cancel-field-index-1-entered");
+    kani::cover!(iFieldIndex == 2, "cancel-field-index-2-entered");
+    kani::cover!(iFieldIndex == 3, "cancel-field-index-3-entered");
+    kani::cover!(iFieldIndex == 4, "cancel-field-index-4-entered");
+    kani::cover!(iFieldIndex == 5, "cancel-field-index-5-entered");
+    kani::cover!(iFieldIndex == 6, "cancel-field-index-6-entered");
+    let iObservedRecords = fiProveCancelCase::<3, 0, true, true>(usize::from(iCodepointIndex), usize::from(iFieldIndex));
+    kani::assert(iObservedRecords == 2, "cancel-case-16-preserved");
 }
 
 #[kani::proof]
@@ -417,12 +572,20 @@ fn fnCancelBaselineCase17() {
     let recordSiblingState = RecordState::InFlight;
     let bIncludeSibling = true;
     let iCodepointIndex: u8 = kani::any();
+    let iFieldIndex: u8 = kani::any();
     kani::cover!(recordState == RecordState::NeedsReconciliation
         && recordSiblingState == RecordState::InFlight && bIncludeSibling,
         "cancel-case-17-entered:selected=3;sibling=1;records=2");
     kani::cover!(iCodepointIndex == 12, "cancel-comparison-index-12-entered");
-    let iObservedRecords = fiProveCancelCase(recordState, recordSiblingState, bIncludeSibling, Some(usize::from(iCodepointIndex)));
-    assert!(iObservedRecords == 2, "cancel-case-17-preserved");
+    kani::cover!(iFieldIndex == 0, "cancel-field-index-0-entered");
+    kani::cover!(iFieldIndex == 1, "cancel-field-index-1-entered");
+    kani::cover!(iFieldIndex == 2, "cancel-field-index-2-entered");
+    kani::cover!(iFieldIndex == 3, "cancel-field-index-3-entered");
+    kani::cover!(iFieldIndex == 4, "cancel-field-index-4-entered");
+    kani::cover!(iFieldIndex == 5, "cancel-field-index-5-entered");
+    kani::cover!(iFieldIndex == 6, "cancel-field-index-6-entered");
+    let iObservedRecords = fiProveCancelCase::<3, 1, true, true>(usize::from(iCodepointIndex), usize::from(iFieldIndex));
+    kani::assert(iObservedRecords == 2, "cancel-case-17-preserved");
 }
 
 #[kani::proof]
@@ -432,12 +595,20 @@ fn fnCancelBaselineCase18() {
     let recordSiblingState = RecordState::CancelRequested;
     let bIncludeSibling = true;
     let iCodepointIndex: u8 = kani::any();
+    let iFieldIndex: u8 = kani::any();
     kani::cover!(recordState == RecordState::NeedsReconciliation
         && recordSiblingState == RecordState::CancelRequested && bIncludeSibling,
         "cancel-case-18-entered:selected=3;sibling=2;records=2");
     kani::cover!(iCodepointIndex == 12, "cancel-comparison-index-12-entered");
-    let iObservedRecords = fiProveCancelCase(recordState, recordSiblingState, bIncludeSibling, Some(usize::from(iCodepointIndex)));
-    assert!(iObservedRecords == 2, "cancel-case-18-preserved");
+    kani::cover!(iFieldIndex == 0, "cancel-field-index-0-entered");
+    kani::cover!(iFieldIndex == 1, "cancel-field-index-1-entered");
+    kani::cover!(iFieldIndex == 2, "cancel-field-index-2-entered");
+    kani::cover!(iFieldIndex == 3, "cancel-field-index-3-entered");
+    kani::cover!(iFieldIndex == 4, "cancel-field-index-4-entered");
+    kani::cover!(iFieldIndex == 5, "cancel-field-index-5-entered");
+    kani::cover!(iFieldIndex == 6, "cancel-field-index-6-entered");
+    let iObservedRecords = fiProveCancelCase::<3, 2, true, true>(usize::from(iCodepointIndex), usize::from(iFieldIndex));
+    kani::assert(iObservedRecords == 2, "cancel-case-18-preserved");
 }
 
 #[kani::proof]
@@ -447,12 +618,20 @@ fn fnCancelBaselineCase19() {
     let recordSiblingState = RecordState::NeedsReconciliation;
     let bIncludeSibling = true;
     let iCodepointIndex: u8 = kani::any();
+    let iFieldIndex: u8 = kani::any();
     kani::cover!(recordState == RecordState::NeedsReconciliation
         && recordSiblingState == RecordState::NeedsReconciliation && bIncludeSibling,
         "cancel-case-19-entered:selected=3;sibling=3;records=2");
     kani::cover!(iCodepointIndex == 12, "cancel-comparison-index-12-entered");
-    let iObservedRecords = fiProveCancelCase(recordState, recordSiblingState, bIncludeSibling, Some(usize::from(iCodepointIndex)));
-    assert!(iObservedRecords == 2, "cancel-case-19-preserved");
+    kani::cover!(iFieldIndex == 0, "cancel-field-index-0-entered");
+    kani::cover!(iFieldIndex == 1, "cancel-field-index-1-entered");
+    kani::cover!(iFieldIndex == 2, "cancel-field-index-2-entered");
+    kani::cover!(iFieldIndex == 3, "cancel-field-index-3-entered");
+    kani::cover!(iFieldIndex == 4, "cancel-field-index-4-entered");
+    kani::cover!(iFieldIndex == 5, "cancel-field-index-5-entered");
+    kani::cover!(iFieldIndex == 6, "cancel-field-index-6-entered");
+    let iObservedRecords = fiProveCancelCase::<3, 3, true, true>(usize::from(iCodepointIndex), usize::from(iFieldIndex));
+    kani::assert(iObservedRecords == 2, "cancel-case-19-preserved");
 }
 
 #[kani::proof]
@@ -461,6 +640,6 @@ fn fnCancelCase00() {
     kani::cover!(true, "cancel-case-00-entered:selected=0;sibling=none;records=1");
     let iCase: u8 = kani::any();
     kani::assume(iCase == 0);
-    let iObservedRecords = fiProveCancelCase(RecordState::Prepared, RecordState::Prepared, false, None);
-    assert!(iObservedRecords == 1, "cancel-case-00-preserved");
+    let iObservedRecords = fiProveCancelCase::<0, 0, false, false>(0, 0);
+    kani::assert(iObservedRecords == 1, "cancel-case-00-preserved");
 }

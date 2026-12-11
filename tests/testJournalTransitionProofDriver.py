@@ -85,12 +85,15 @@ def _fdictBuildSyntheticExport():
             {"id": 14, "status": "Satisfied", "description": "cancel-comparison-index-12-entered",
              "category": "cover", "location": dict(dictLocation)},
         ]
+        listChecks += [{"id": 15 + iField, "status": "Satisfied",
+            "description": "cancel-field-index-" + str(iField) + "-entered",
+            "category": "cover", "location": dict(dictLocation)} for iField in range(7)]
         dictExport["harness_metadata"].append({"pretty_name": sHarness, "crate_name": "vaibify_domain",
             "attributes": {"kind": "Proof", "should_panic": False}, "source": dict(dictLocation)})
         dictExport["error_details"].append({"harness_id": sHarness, "has_errors": False})
         dictExport["property_details"].append({"harness_id": sHarness, "property_details": {
-            "total_properties": 14, "passed": 12, "failed": 0, "unreachable": 0, "undetermined": 0,
-            "solver_error": 0, "satisfied": 2, "unsatisfiable": 0, "covered": 0, "uncovered": 0}})
+            "total_properties": 21, "passed": 12, "failed": 0, "unreachable": 0, "undetermined": 0,
+            "solver_error": 0, "satisfied": 9, "unsatisfiable": 0, "covered": 0, "uncovered": 0}})
         dictExport["cbmc"].append({"harness_id": sHarness, "cbmc_metadata": {"version": "6.11.0"},
             "configuration": {"object_bits": 12, "solver": "cadical"}})
         dictExport["verification_results"]["results"].append({"harness_id": sHarness,
@@ -153,12 +156,12 @@ def test_complete_synthetic_baseline_requires_each_named_reached_assertion():
     dictActual = checkJournalTransitionProof.fdictReadProof(_fdictBuildSyntheticExport(),
         _fdictBuildSyntheticCapture(), "baseline", _fbaBuildSyntheticLoopStatus(), S_SYNTHETIC_RUSTC)
     assert dictActual["sOutcome"] == "PASS" and dictActual["bFiniteBaselineProved"] is True
-    assert dictActual["iProperties"] == 280 and dictActual["listConcreteInputs"] == []
+    assert dictActual["iProperties"] == 420 and dictActual["listConcreteInputs"] == []
     assert [dictCase["iCase"] for dictCase in dictActual["listCases"]] == list(range(20))
     assert dictActual["listHarnesses"] == [{"sHarness": sHarness, "bFailed": False,
         "dictCaseContext": {"iCase": iCase, "iSelectedState": tContext[0], "iSiblingState": tContext[1],
             "bIncludeSibling": tContext[1] is not None, "iRecords": 1 if tContext[1] is None else 2},
-        "iProperties": 14, "iMeasuredDurationMilliseconds": 17 + iCase}
+        "iProperties": 21, "iMeasuredDurationMilliseconds": 17 + iCase}
         for iCase, (sHarness, tContext) in enumerate(zip(SA_HARNESSES, TA_EXPECTED_CASES))]
     assert all("bFailed" not in dictCase and "iMeasuredDurationMilliseconds" not in dictCase
                for dictCase in dictActual["listCases"])
@@ -439,26 +442,26 @@ def test_complete_case_evidence_refuses_missing_vacuous_or_misattributed_cases(i
     dictCase = listChecks[10]
     if sPoison == "missing-cover":
         listChecks.remove(dictCover)
-        dictCounts.update(total_properties=13, satisfied=1)
+        dictCounts.update(total_properties=20, satisfied=8)
     elif sPoison == "duplicate-cover":
         listChecks.append({**dictCover, "id": 54})
-        dictCounts.update(total_properties=15, satisfied=3)
+        dictCounts.update(total_properties=22, satisfied=10)
     elif sPoison == "extra-cover":
         listChecks.append({**dictCover, "id": 54, "description": "cancel-case-20-entered"})
-        dictCounts.update(total_properties=15, satisfied=3)
+        dictCounts.update(total_properties=22, satisfied=10)
     elif sPoison == "wrong-cover-class":
         dictCover["category"] = "assertion"
     elif sPoison == "unsatisfied-cover":
         dictCover["status"] = "Unsatisfiable"
-        dictCounts.update(satisfied=1, unsatisfiable=1)
+        dictCounts.update(satisfied=8, unsatisfiable=1)
     elif sPoison == "unreachable-cover":
         dictCover["status"] = "Unreachable"
-        dictCounts.update(satisfied=1, unreachable=1)
+        dictCounts.update(satisfied=8, unreachable=1)
     elif sPoison == "wrong-cover-source":
         dictCover["location"]["file"] = "unrelated.rs"
     elif sPoison == "missing-case-assertion":
         listChecks.remove(dictCase)
-        dictCounts.update(total_properties=13, passed=11)
+        dictCounts.update(total_properties=20, passed=11)
     elif sPoison == "unreachable-case-assertion":
         dictCase["status"] = "Unreachable"
         dictCounts.update(passed=11, unreachable=1)
@@ -656,9 +659,12 @@ def test_single_index_context_predicates_and_observed_counts_match_independent_l
             "!bIncludeSibling" if optionaliSibling is None else "bIncludeSibling")
         assert sLabel == "cancel-case-" + sCase + "-entered:selected=" + str(iSelected) + ";sibling=" + (
             "none" if optionaliSibling is None else str(optionaliSibling)) + ";records=" + ("1" if optionaliSibling is None else "2")
-        assert re.findall(r'assert!\(iObservedRecords == (\d+), "cancel-case-(\d+)-preserved"\);', sBody) == [
+        assert re.findall(r'kani::assert\(iObservedRecords == (\d+), "cancel-case-(\d+)-preserved"\);', sBody) == [
             ("1" if optionaliSibling is None else "2", sCase)]
-        assert sBody.count("fiProveCancelCase(recordState, recordSiblingState, bIncludeSibling, Some(usize::from(iCodepointIndex)))") == 1
+        sPresenceArgument = "false" if optionaliSibling is None else "true"
+        iSiblingArgument = 0 if optionaliSibling is None else optionaliSibling
+        assert sBody.count("fiProveCancelCase::<" + str(iSelected) + ", " + str(iSiblingArgument) + ", "
+            + sPresenceArgument + ", true>(usize::from(iCodepointIndex), usize::from(iFieldIndex))") == 1
 
 
 @pytest.mark.parametrize("sWarning", [
@@ -779,10 +785,10 @@ def test_quantified_comparison_requires_its_independent_wrong_final_control(iCas
         dictCounts["satisfied" if sPoison.endswith("cover") else "passed"] -= 1
     elif sPoison == "unreachable-cover":
         dictControl["status"] = "Unreachable"
-        dictCounts.update(satisfied=1, unreachable=1)
+        dictCounts.update(satisfied=8, unreachable=1)
     elif sPoison == "unsatisfied-cover":
         dictControl["status"] = "Unsatisfiable"
-        dictCounts.update(satisfied=1, unsatisfiable=1)
+        dictCounts.update(satisfied=8, unsatisfiable=1)
     elif sPoison == "unreachable-assertion":
         dictControl["status"] = "Unreachable"
         dictCounts.update(passed=11, unreachable=1)
@@ -801,17 +807,20 @@ def test_proof_index_is_unrestricted_and_never_added_to_mutant_inputs():
     sMutant = sProof.split("fn fnCancelCase00() {", 1)[1]
     assert len(listBodies) == 20
     for sBaseline in listBodies:
-        assert re.findall(r"let (\w+): u8 = kani::any\(\);", sBaseline) == ["iCodepointIndex"]
-        assert sBaseline.count("kani::any()") == 1 and ": usize = kani::any();" not in sBaseline
-        assert "Some(usize::from(iCodepointIndex))" in sBaseline
+        assert re.findall(r"let (\w+): u8 = kani::any\(\);", sBaseline) == ["iCodepointIndex", "iFieldIndex"]
+        assert sBaseline.count("kani::any()") == 2 and ": usize = kani::any();" not in sBaseline
+        assert "usize::from(iCodepointIndex), usize::from(iFieldIndex)" in sBaseline
         assert 'kani::cover!(iCodepointIndex == 12, "cancel-comparison-index-12-entered");' in sBaseline
+        assert re.findall(r'kani::cover!\(iFieldIndex == (\d+), "cancel-field-index-(\d+)-entered"\);', sBaseline) == [
+            (str(iField), str(iField)) for iField in range(7)]
         assert "kani::assume" not in sBaseline
-    sComparison = sProof.split("fn fbProofStringEquals(", 1)[1].split("fn fnRequireWholeProofRecord(", 1)[0]
-    assert 'if let Some(iCodepointIndex) = optionaliCodepointIndex {\n        assert!(baExpected.len() <= 256, "cancel-comparison-domain-complete");\n        return iCodepointIndex >= listActual.len()' in sComparison
-    assert sComparison.index("if listActual.len() != baExpected.len()") < sComparison.index("if let Some(iCodepointIndex)")
+    sComparison = sProof.split("fn fbProofStringEquals<const B_QUANTIFIED: bool>(", 1)[1].split("fn fnRequireWholeProofRecord<", 1)[0]
+    assert 'if B_QUANTIFIED {\n        kani::assert(baExpected.len() <= 256, "cancel-comparison-domain-complete");\n        return iCodepointIndex >= listActual.len()' in sComparison
+    assert sComparison.index("if listActual.len() != baExpected.len()") < sComparison.index("if B_QUANTIFIED")
+    assert "while iIndex < baExpected.len()" in sComparison
     assert sMutant.count("kani::any()") == 1
     assert re.findall(r"kani::assume\(([^;]+)\);", sMutant) == ["iCase == 0"]
-    assert "fiProveCancelCase(RecordState::Prepared, RecordState::Prepared, false, None)" in sMutant
+    assert "fiProveCancelCase::<0, 0, false, false>(0, 0)" in sMutant
     assert "sDockerExecId" != "sDockerExecIX" and len("sDockerExecId") == len("sDockerExecIX") == 13
     assert "sDockerExecId"[:12] == "sDockerExecIX"[:12] and "sDockerExecId"[12] != "sDockerExecIX"[12]
 
@@ -928,3 +937,75 @@ def test_unordered_cross_stream_header_cannot_be_assigned_to_a_harness():
         checkJournalTransitionProof.fdictReadProof(_fdictBuildSyntheticExport(),
             _fdictBuildSyntheticCapture(), "baseline", baRaw, S_SYNTHETIC_RUSTC,
             baStderr=BA_SYNTHETIC_ENCODING_HEADER)
+
+
+@pytest.mark.parametrize("iCase", range(20))
+@pytest.mark.parametrize("iField", range(7))
+@pytest.mark.parametrize("sPoison", ["missing", "unreachable", "unsatisfiable", "solver-error", "unknown", "wrong-label", "wrong-source", "duplicate"])
+def test_every_unrestricted_field_selector_requires_its_own_reachable_cover(iCase, iField, sPoison):
+    dictExport = _fdictBuildSyntheticExport()
+    listChecks = dictExport["verification_results"]["results"][iCase]["checks"]
+    dictCover = listChecks[14 + iField]
+    if sPoison == "missing":
+        listChecks.remove(dictCover)
+    elif sPoison == "duplicate":
+        listChecks.append({**dictCover, "id": 90})
+    elif sPoison == "wrong-label":
+        dictCover["description"] = "cancel-field-index-7-entered"
+    elif sPoison == "wrong-source":
+        dictCover["location"]["file"] = "different.rs"
+    else:
+        dictCover["status"] = {"unreachable": "Unreachable", "unsatisfiable": "Unsatisfiable",
+            "solver-error": "Error", "unknown": "Unknown"}[sPoison]
+    dictCounts = dictExport["property_details"][iCase]["property_details"]
+    dictCounts.update(total_properties=len(listChecks), passed=0, satisfied=0, unreachable=0,
+        unsatisfiable=0, solver_error=0, undetermined=0)
+    dictNames = {"Success": "passed", "Satisfied": "satisfied", "Unreachable": "unreachable",
+        "Unsatisfiable": "unsatisfiable", "Error": "solver_error", "Unknown": "undetermined"}
+    for dictCheck in listChecks:
+        dictCounts[dictNames[dictCheck["status"]]] += 1
+    with pytest.raises(checkJournalTransitionProof.JournalProofError):
+        checkJournalTransitionProof.fdictReadProof(dictExport, _fdictBuildSyntheticCapture(),
+            "baseline", _fbaBuildSyntheticLoopStatus(), S_SYNTHETIC_RUSTC)
+
+
+@pytest.mark.parametrize("sVariant", ["baseline", "mutant"])
+def test_named_predicates_never_accept_the_kani_runtime_message_placeholder(sVariant):
+    dictExport = _fdictBuildSyntheticExport() if sVariant == "baseline" else _fdictBuildSyntheticMutant()
+    dictCapture = _fdictBuildSyntheticCapture()
+    baStdout = _fbaBuildSyntheticLoopStatus() if sVariant == "baseline" else _fbaBuildSyntheticPlayback()
+    if sVariant == "mutant":
+        dictCapture["iExitCode"] = 1
+    for dictCheck in dictExport["verification_results"]["results"][0]["checks"]:
+        if dictCheck["description"] == ("cancel-preserves-operation-identity" if sVariant == "baseline" else "cancel-requires-in-flight"):
+            dictCheck["description"] = "This is a placeholder message; Kani doesn't support message formatted at runtime"
+    with pytest.raises(checkJournalTransitionProof.JournalProofError):
+        checkJournalTransitionProof.fdictReadProof(dictExport, dictCapture, sVariant, baStdout, S_SYNTHETIC_RUSTC)
+
+
+def test_fixed_proof_specializes_layout_and_comparison_without_replacing_the_actual_transition():
+    pathProof = Path(__file__).resolve().parents[1] / "rust/vaibify-domain/src/operationJournal/journalProof.rs"
+    sProof = pathProof.read_text(encoding="utf-8")
+    assert "assert!(" not in sProof and "core::mem::forget" not in sProof and "ManuallyDrop" not in sProof
+    sStateSelector = sProof.split("fn frecordChooseProofState(iState: u8) -> RecordState {", 1)[1].split("fn fjournalBuildProofJournal<", 1)[0]
+    assert re.findall(r"([0-9]+) => RecordState::(\w+)", sStateSelector) == [
+        ("0", "Prepared"), ("1", "InFlight"), ("2", "CancelRequested")]
+    assert "_ => RecordState::NeedsReconciliation," in sStateSelector
+    assert "recordState: frecordChooseProofState(I_STATE)," in sProof
+    sExpectedFields = sProof.split("let listExpectedFields = [", 1)[1].split("];", 1)[0]
+    assert re.findall(r'"([^"\n]+)"', sExpectedFields) == [
+        "sState", "sKind", "sTarget", "sPreparedIso", "sInFlightIso", "sDockerExecId", "iHolderPid"]
+    assert 'kani::assert(recordOperation.flistBorrowFieldNames().len() == 7, "cancel-preserves-whole-field-set");' in sProof
+    assert 'kani::assert(listExpectedFields.len() <= 256, "cancel-field-domain-complete");' in sProof
+    assert "iFieldIndex >= listExpectedFields.len() || fbProofStringEquals::<B_QUANTIFIED>(" in sProof
+    assert "for (iIndex, sField) in listExpectedFields.iter().enumerate()" in sProof
+    assert "if I_STATE == 1 {" in sProof
+    assert "if B_QUANTIFIED && iCodepointIndex == 12 {" in sProof
+    assert '&journalOriginal.flistBorrowOperations()[0].flistBorrowFieldNames()[5],' in sProof
+    assert '"sDockerExecIX", iCodepointIndex,' in sProof
+    assert sProof.count("journalOriginal.frecordApplyPureTransition(") == 1
+    assert "&sOperationId, PureJournalTransition::RequestCancel," in sProof
+    assert sProof.count("&journalOriginal, recordState, recordSiblingState, iCodepointIndex, iFieldIndex,") == 2
+    assert "&recordNext.journalNext, RecordState::CancelRequested, recordSiblingState, iCodepointIndex, iFieldIndex," in sProof
+    assert "alloc::vec![frecordBuildProofRecord::<I_STATE, false>(), frecordBuildProofRecord::<I_SIBLING_STATE, true>()]" in sProof
+    assert "listOperations.push(" not in sProof

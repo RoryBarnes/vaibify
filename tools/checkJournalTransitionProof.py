@@ -20,6 +20,7 @@ SA_HARNESSES = tuple("operationJournal::journalProof::fnCancelBaselineCase" + st
     for iCase in range(20))
 S_MUTANT_HARNESS = "operationJournal::journalProof::fnCancelCase00"
 S_COMPARISON_COVER = "cancel-comparison-index-12-entered"
+SA_FIELD_COVERS = tuple("cancel-field-index-" + str(iField) + "-entered" for iField in range(7))
 S_COMPARISON_ASSERTION = "cancel-comparison-rejects-wrong-final-codepoint"
 S_PROOF = "rust/vaibify-domain/src/operationJournal/journalProof.rs"
 S_TRANSITIONS = "rust/vaibify-domain/src/operationJournal/journalTransitions.rs"
@@ -27,7 +28,7 @@ S_BUNDLE_SHA256 = "32e2b484d73ede0bbf64a2cf0879c4259422497d8aec4ee67d448de9ae784
 S_GUARD = "        if recordOperation.recordState != RecordState::InFlight { return Err(JournalMutationRefusal::NotInFlight); }"
 S_MUTANT = "        if false { return Err(JournalMutationRefusal::NotInFlight); }"
 DICT_FIXED_SOURCE = {
-    S_PROOF: "d418c318fa27084d1775a512cd177778e85be2e94bf73de3ef9be847dcb78471",
+    S_PROOF: "611b10faa22945022735edd4548f8fbe6a0b3e37732bca48ba94f93e62ad9bd7",
     S_TRANSITIONS: "0193ba3ef10c0f5ba4cf952434a5bfcf4a7bc2d8f2f1c737d3123421d4a0ae8e",
     "rust/vaibify-domain/src/operationJournal/journalDecisions.rs": "ccf767792a8e1e74bedbce35f8dce081561ea8260660b56a45f424989788b14c",
 }
@@ -393,6 +394,7 @@ def fnRequireCompleteCaseEvidence(listChecks, bCompleted, iaCases, bBaseline):
     setExpectedCovers = {SA_CASE_COVERS[iCase] for iCase in iaCases}
     if bBaseline:
         setExpectedCovers.add(S_COMPARISON_COVER)
+        setExpectedCovers.update(SA_FIELD_COVERS)
     fnRequire(len(listCovers) == len(setExpectedCovers)
               and {dictCheck["description"] for dictCheck in listCovers} == setExpectedCovers
               and all(dictCheck["status"] == "Satisfied"
