@@ -37,24 +37,24 @@ SA_HARNESSES = (
 TA_GROUP_CASES = ((0, 4, 8, 12, 16), (1, 5, 9, 13, 17), (2, 6, 10, 14, 18), (3, 7, 11, 15, 19))
 TA_SYNTHETIC_DURATIONS = (131, 137, 149, 157)
 TA_SYNTHETIC_GROUP_SOURCES = (
-    (1121, (1042, 1056, 1070, 1084, 1098), (1138, 1139, 1140, 1141, 1142)),
-    (1228, (1149, 1163, 1177, 1191, 1205), (1245, 1246, 1247, 1248, 1249)),
-    (1335, (1256, 1270, 1284, 1298, 1312), (1352, 1353, 1354, 1355, 1356)),
-    (1442, (1363, 1377, 1391, 1405, 1419), (1459, 1460, 1461, 1462, 1463)),
+    (1122, (1043, 1057, 1071, 1085, 1099), (1139, 1140, 1141, 1142, 1143)),
+    (1229, (1150, 1164, 1178, 1192, 1206), (1246, 1247, 1248, 1249, 1250)),
+    (1336, (1257, 1271, 1285, 1299, 1313), (1353, 1354, 1355, 1356, 1357)),
+    (1443, (1364, 1378, 1392, 1406, 1420), (1460, 1461, 1462, 1463, 1464)),
 )
 DICT_SYNTHETIC_COMMON_LOCATIONS = {
-    'cancel-preserves-operation-identity': (105, 5),
-    'cancel-preserves-record-state': (107, 5),
-    'cancel-preserves-required-metadata': (108, 5),
-    'cancel-preserves-optional-metadata': (112, 5),
-    'cancel-preserves-holder-identity': (116, 5),
-    'cancel-preserves-absent-holder-fields': (121, 5),
-    'cancel-preserves-whole-field-set': (131, 5),
-    'cancel-preserves-field-order': (151, 9),
-    'cancel-preserves-record-count': (165, 5),
-    'cancel-comparison-rejects-wrong-final-codepoint': (193, 9),
-    'cancel-preserves-write-intent': (207, 9),
-    'cancel-requires-in-flight': (213, 9),
+    'cancel-preserves-operation-identity': (106, 5),
+    'cancel-preserves-record-state': (108, 5),
+    'cancel-preserves-required-metadata': (109, 5),
+    'cancel-preserves-optional-metadata': (113, 5),
+    'cancel-preserves-holder-identity': (117, 5),
+    'cancel-preserves-absent-holder-fields': (122, 5),
+    'cancel-preserves-whole-field-set': (132, 5),
+    'cancel-preserves-field-order': (152, 9),
+    'cancel-preserves-record-count': (166, 5),
+    'cancel-comparison-rejects-wrong-final-codepoint': (194, 9),
+    'cancel-preserves-write-intent': (208, 9),
+    'cancel-requires-in-flight': (214, 9),
 }
 S_MUTANT_HARNESS = "operationJournal::journalProof::fnCancelCase00"
 BA_SYNTHETIC_MUTANT_ENCODING = ("Checking harness " + S_MUTANT_HARNESS + "...\n").encode() + BA_SYNTHETIC_ENCODING_HEADER
@@ -197,7 +197,7 @@ def _fdictBuildSyntheticCaseZeroExport():
     listChecks = [{"id": iIndex, "status": "Success", "description": sName,
         "category": "assertion", "location": dict(dictLocation)}
         for iIndex, sName in enumerate(SA_PRESERVATION + ("cancel-requires-in-flight",), 1)]
-    listChecks[9]["location"].update(line="213", column="9")
+    listChecks[9]["location"].update(line="214", column="9")
     listChecks += [
         {"id": 11, "status": "Success", "description": "cancel-case-00-preserved", "category": "assertion", "location": dict(dictLocation)},
         {"id": 12, "status": "Satisfied", "description": "cancel-case-00-entered:selected=0;sibling=none;records=1",
@@ -1102,9 +1102,11 @@ def test_fixed_proof_specializes_layout_and_comparison_without_replacing_the_act
     assert '"sDockerExecIX", iCodepointIndex,' in sProof
     assert sProof.count("journalOriginal.frecordApplyPureTransition(") == 1
     assert "&sOperationId, PureJournalTransition::RequestCancel," in sProof
-    assert sProof.count("&journalOriginal, recordState, recordSiblingState, bIncludeSibling, iCodepointIndex, iFieldIndex,") == 2
+    assert sProof.count("&journalOriginal, recordState, recordSiblingState, bIncludeSibling, iCodepointIndex, iFieldIndex,") == 1
+    assert sProof.index("&journalOriginal, recordState, recordSiblingState, bIncludeSibling, iCodepointIndex, iFieldIndex,") > sProof.index(
+        "let resultDecision = journalOriginal.frecordApplyPureTransition(")
     assert "&recordNext.journalNext, RecordState::CancelRequested, recordSiblingState, bIncludeSibling, iCodepointIndex, iFieldIndex," in sProof
-    assert "alloc::vec![frecordBuildProofRecord::<false>(recordState), frecordBuildProofRecord::<true>(recordSiblingState)]" in sProof
+    assert "alloc::vec![frecordBuildProofRecord::<false>(recordState), frecordBuildProofRecord::<true>(recordSiblingState)]" in _fsRestoreSelectedRecordConstruction(sProof)
     assert "listOperations.push(" not in sProof
 
 
@@ -1910,6 +1912,23 @@ def _fsReadRustProofFunction(sProof, sName):
 
 
 
+def _fsRestoreSelectedRecordConstruction(sProof):
+    sConstructor = _fsReadRustProofFunction(sProof, "fjournalBuildProofJournal")
+    sSelected = "    let recordSelected = frecordBuildProofRecord::<false>(recordState);\n"
+    sTwo = "alloc::vec![recordSelected, frecordBuildProofRecord::<true>(recordSiblingState)]"
+    sOne = "alloc::vec![recordSelected]"
+    assert len(sConstructor.encode("utf-8")) == 431
+    assert hashlib.sha256(sConstructor.encode("utf-8")).hexdigest() == "1bb049bf2df19cf944a1fe0b0985bb69689805974b2fe63019f4eb7d82fcc060"
+    assert sConstructor.count(sSelected) == sConstructor.count(sTwo) == sConstructor.count(sOne) == 1
+    assert sConstructor.count("frecordBuildProofRecord::<false>(recordState)") == 1
+    sRestored = sConstructor.replace(sSelected, "", 1).replace(sTwo,
+        "alloc::vec![frecordBuildProofRecord::<false>(recordState), frecordBuildProofRecord::<true>(recordSiblingState)]", 1).replace(sOne,
+        "alloc::vec![frecordBuildProofRecord::<false>(recordState)]", 1)
+    assert len(sRestored.encode("utf-8")) == 421
+    assert hashlib.sha256(sRestored.encode("utf-8")).hexdigest() == DICT_RETAINED_PROOF_FUNCTION_DIGESTS["fjournalBuildProofJournal"]
+    return sProof.replace(sConstructor, sRestored, 1)
+
+
 def _fsRestoreInitialOracleKernel(sProof):
     sKernel = _fsReadRustProofFunction(sProof, "fiProveObservedCancelContext")
     sBlock = ("    fnRequireWholeProofJournal::<B_QUANTIFIED>(\n"
@@ -1927,6 +1946,7 @@ def _fsRestoreInitialOracleKernel(sProof):
 
 
 def _fnRequireInitialOracleElisionContract(sProof, dictSources):
+    sProof = _fsRestoreSelectedRecordConstruction(sProof)
     _fsRestoreInitialOracleKernel(sProof)
     for sName in ("frecordBuildProofRecord", "fjournalBuildProofJournal", "fbProofStringEquals",
             "fbProofFieldNameEquals", "fnRequireWholeProofRecord", "fnRequireWholeProofJournal"):
@@ -2233,6 +2253,7 @@ DICT_RETAINED_PROOF_FUNCTION_DIGESTS = {
 def test_dynamic_codepoint_encoding_retains_legacy_functions_exactly():
     pathProof = Path(__file__).resolve().parents[1] / "rust/vaibify-domain/src/operationJournal/journalProof.rs"
     sProof = pathProof.read_text(encoding="utf-8")
+    sProof = _fsRestoreSelectedRecordConstruction(sProof)
     for sName, sDigest in DICT_RETAINED_PROOF_FUNCTION_DIGESTS.items():
         sFunction = (_fsRequireOriginalCodepointComparison(sProof, sName)
             if sName in DICT_CODEPOINT_COMPARISON_EXPRESSIONS else _fsReadRustProofFunction(sProof, sName))
@@ -2536,3 +2557,51 @@ def test_initial_oracle_elision_requires_its_exact_retained_obligations_and_depe
         sChangedProof = sProof.replace(sFunction, sFunction.replace(sOld, sNew, 1), 1)
     with pytest.raises(AssertionError):
         _fnRequireInitialOracleElisionContract(sChangedProof, dictChangedSources)
+
+
+@pytest.mark.parametrize("sPoison,sOld,sNew", [
+    ('selected-role', '    let recordSelected = frecordBuildProofRecord::<false>(recordState);\n',
+        '    let recordSelected = frecordBuildProofRecord::<true>(recordState);\n'),
+    ('selected-state', '    let recordSelected = frecordBuildProofRecord::<false>(recordState);\n',
+        '    let recordSelected = frecordBuildProofRecord::<false>(recordSiblingState);\n'),
+    ('sibling-role', 'alloc::vec![recordSelected, frecordBuildProofRecord::<true>(recordSiblingState)]',
+        'alloc::vec![recordSelected, frecordBuildProofRecord::<false>(recordSiblingState)]'),
+    ('sibling-state', 'alloc::vec![recordSelected, frecordBuildProofRecord::<true>(recordSiblingState)]',
+        'alloc::vec![recordSelected, frecordBuildProofRecord::<true>(recordState)]'),
+    ('record-order', 'alloc::vec![recordSelected, frecordBuildProofRecord::<true>(recordSiblingState)]',
+        'alloc::vec![frecordBuildProofRecord::<true>(recordSiblingState), recordSelected]'),
+    ('clone-instead-of-move', 'alloc::vec![recordSelected, frecordBuildProofRecord::<true>(recordSiblingState)]',
+        'alloc::vec![recordSelected.clone(), frecordBuildProofRecord::<true>(recordSiblingState)]'),
+    ('selected-omitted', 'alloc::vec![recordSelected]',
+        'alloc::vec![]'),
+    ('selected-used-twice', 'alloc::vec![recordSelected]',
+        'alloc::vec![recordSelected, recordSelected]'),
+    ('include-inverted', '    let listOperations = if bIncludeSibling {',
+        '    let listOperations = if !bIncludeSibling {'),
+    ('extra-selected-construction', '    let recordSelected = frecordBuildProofRecord::<false>(recordState);\n',
+        '    let recordSelected = frecordBuildProofRecord::<false>(recordState);\n    let recordDuplicate = frecordBuildProofRecord::<false>(recordState);\n'),
+    ('unconditional-sibling', '    let recordSelected = frecordBuildProofRecord::<false>(recordState);\n',
+        '    let recordSelected = frecordBuildProofRecord::<false>(recordState);\n    let recordUnusedSibling = frecordBuildProofRecord::<true>(recordSiblingState);\n'),
+    ('decoy-return', '    JournalV1 { listOperations }',
+        '    JournalV1 { listOperations: alloc::vec![] }'),
+    ('early-return', '    let recordSelected = frecordBuildProofRecord::<false>(recordState);\n',
+        '    let recordSelected = frecordBuildProofRecord::<false>(recordState);\n    return JournalV1 { listOperations: alloc::vec![] };\n'),
+    ('selector-assumption', '    let recordSelected = frecordBuildProofRecord::<false>(recordState);\n',
+        '    let recordSelected = frecordBuildProofRecord::<false>(recordState);\n    kani::assume(bIncludeSibling);\n'),
+    ('ownership-bypass', '    let recordSelected = frecordBuildProofRecord::<false>(recordState);\n',
+        '    let recordSelected = frecordBuildProofRecord::<false>(recordState);\n    core::mem::forget(recordSelected);\n'),
+    ('unsafe-construction', '    let recordSelected = frecordBuildProofRecord::<false>(recordState);\n',
+        '    let recordSelected = unsafe { frecordBuildProofRecord::<false>(recordState) };\n'),
+])
+def test_selected_record_hoist_preserves_owned_construction_and_its_exact_inverse(sPoison, sOld, sNew):
+    """Keep constructor source sensitivity separate from behavioral mutation kills."""
+    pathProof = Path(__file__).resolve().parents[1] / "rust/vaibify-domain/src/operationJournal/journalProof.rs"
+    sProof = pathProof.read_text(encoding="utf-8")
+    sRestored = _fsRestoreSelectedRecordConstruction(sProof)
+    sOriginal = _fsReadRustProofFunction(sRestored, "fjournalBuildProofJournal")
+    assert hashlib.sha256(sOriginal.encode("utf-8")).hexdigest() == DICT_RETAINED_PROOF_FUNCTION_DIGESTS["fjournalBuildProofJournal"]
+    sConstructor = _fsReadRustProofFunction(sProof, "fjournalBuildProofJournal")
+    assert sConstructor.count(sOld) == 1 and sNew != sOld, sPoison
+    sChanged = sProof.replace(sConstructor, sConstructor.replace(sOld, sNew, 1), 1)
+    with pytest.raises(AssertionError):
+        _fsRestoreSelectedRecordConstruction(sChanged)

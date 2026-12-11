@@ -44,10 +44,11 @@ fn frecordChooseProofState(iState: u8) -> RecordState {
 fn fjournalBuildProofJournal(
     recordState: RecordState, recordSiblingState: RecordState, bIncludeSibling: bool,
 ) -> JournalV1 {
+    let recordSelected = frecordBuildProofRecord::<false>(recordState);
     let listOperations = if bIncludeSibling {
-        alloc::vec![frecordBuildProofRecord::<false>(recordState), frecordBuildProofRecord::<true>(recordSiblingState)]
+        alloc::vec![recordSelected, frecordBuildProofRecord::<true>(recordSiblingState)]
     } else {
-        alloc::vec![frecordBuildProofRecord::<false>(recordState)]
+        alloc::vec![recordSelected]
     };
     JournalV1 { listOperations }
 }
