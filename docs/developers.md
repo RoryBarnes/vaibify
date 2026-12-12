@@ -44,12 +44,16 @@ successful wheel filename is not installed-artifact evidence.
 
 Required validation includes the existing Python regressions, independent
 shared semantic/transition cases, real files and lock contention, installed
-HTTP/CLI callers, causal guard mutants, the scoped Kani property and actual
-platform/Python installation cells. Preserve original error priorities and
-partial-effect evidence. A backend failure means this journal step did not
-commit; it does not roll back earlier prepared records or effects in a
-larger caller. The synchronous save path remains synchronous. Only the
-explicit journal read/poll and supervised IO boundaries move off the loop.
+HTTP/CLI callers, causal guard mutants, and actual platform/Python
+installation cells. The journal cancellation formal proof is
+`DEFERRED_UNESTABLISHED`: no passing baseline or actual counterexample from
+its named formal guard has been established. Revisit this gap for a related
+cancellation or journal preservation issue, or a relevant contract or
+representation change. Preserve original error priorities and partial-effect
+evidence. A backend failure means this journal step did not commit; it does
+not roll back earlier prepared records or effects in a larger caller. The
+synchronous save path remains synchronous. Only the explicit journal
+read/poll and supervised IO boundaries move off the loop.
 
 ## Running Tests
 

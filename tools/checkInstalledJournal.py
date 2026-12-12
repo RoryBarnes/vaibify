@@ -333,11 +333,14 @@ def fnCheckSelectedJournalProtocol():
 class ForwardingJournalObserver:
     """Observe actual bridge pipes without replacing their bytes or results."""
 
-    def __init__(self, moduleBridge):
+    def __init__(self, moduleBridge, bObserveBackendCalls=False):
         import threading
         self.moduleBridge = moduleBridge
         self.moduleSubprocess = moduleBridge.subprocess
         self.moduleOs = moduleBridge.os
+        self.bObserveBackendCalls = bObserveBackendCalls
+        self.fftCallBackend = moduleBridge.ftCallBackend
+        self.listBackendCalls = []
         self.lockRecords = threading.RLock()
         self.listChildren = []
         self.dictDescriptors = {}
@@ -347,11 +350,15 @@ class ForwardingJournalObserver:
             self.moduleSubprocess, Popen=self.fprocessLaunch)
         self.moduleBridge.os = _DelegatingModule(
             self.moduleOs, read=self.fbaRead, write=self.fiWrite)
+        if self.bObserveBackendCalls:
+            self.moduleBridge.ftCallBackend = self.ftObserveBackend
         return self
 
     def __exit__(self, *args):
         self.moduleBridge.subprocess = self.moduleSubprocess
         self.moduleBridge.os = self.moduleOs
+        if self.bObserveBackendCalls:
+            self.moduleBridge.ftCallBackend = self.fftCallBackend
 
     def fprocessLaunch(self, *args, **kwargs):
         iBefore = time.perf_counter_ns()
@@ -363,11 +370,41 @@ class ForwardingJournalObserver:
                                "bEof": False} for sStream in ("stdin", "stdout", "stderr")},
             "baProfile": bytearray(),
         }
+        if self.bObserveBackendCalls:
+            dictChild["dictLaunchKeywords"] = {
+                "dictExplicitPipes": {sStream: sStream in kwargs
+                    and kwargs[sStream] == self.moduleSubprocess.PIPE
+                    for sStream in ("stdin", "stdout", "stderr")},
+                "bCloseFdsExplicit": "close_fds" in kwargs,
+                "bCloseFdsTrue": kwargs.get("close_fds") is True,
+                "bPassFdsExplicit": "pass_fds" in kwargs,
+                "listPassFds": list(kwargs.get("pass_fds", ())),
+            }
         with self.lockRecords:
             self.listChildren.append(dictChild)
             for sStream in ("stdin", "stdout", "stderr"):
                 self.dictDescriptors[getattr(processChild, sStream).fileno()] = (dictChild, sStream)
         return processChild
+
+    def ftObserveBackend(self, sOperation, listArguments):
+        dictCall = {"sOperation": sOperation, "iBeforeNs": time.perf_counter_ns()}
+        with self.lockRecords:
+            dictCall["iFirstChild"] = len(self.listChildren)
+        try:
+            return self.fftCallBackend(sOperation, listArguments)
+        except Exception as errorCaught:
+            dictCall.update({"sErrorType": type(errorCaught).__name__,
+                "bExactTimeoutType": type(errorCaught) is self.moduleBridge.OperationJournalBackendError,
+                "bExactTimeoutMessage": str(errorCaught) == (
+                    "The operation journal backend did not finish within its bounded deadline; "
+                    "this journal step was not committed."),
+                "bTimeoutCause": isinstance(errorCaught.__cause__, TimeoutError)})
+            raise
+        finally:
+            with self.lockRecords:
+                dictCall.update({"iAfterNs": time.perf_counter_ns(),
+                    "iFinalChild": len(self.listChildren)})
+                self.listBackendCalls.append(dictCall)
 
     def _fnRecordBytes(self, iDescriptor, baBytes, bRead):
         with self.lockRecords:
@@ -397,6 +434,7 @@ class ForwardingJournalObserver:
         listRecords = []
         for dictChild in self.listChildren[iFirst:]:
             processChild = dictChild["process"]
+            iExitBeforeObservation = processChild.returncode
             iExit = processChild.poll()
             baProfile = bytes(dictChild["baProfile"]).split(b"\n", 1)[0]
             try:
@@ -415,6 +453,10 @@ class ForwardingJournalObserver:
                 "dictStreams": dictStreams,
                 "bAllPipeHandlesClosed": all(getattr(processChild, sStream).closed for sStream in ("stdin", "stdout", "stderr")),
                 "sRawBodies": "NOT_LOGGED_JOURNAL_AND_WIRE_CONTENT_EXCLUDED"})
+            if "dictLaunchKeywords" in dictChild:
+                listRecords[-1].update({"dictLaunchKeywords": dictChild["dictLaunchKeywords"],
+                    "iExitCodeBeforeObservation": iExitBeforeObservation,
+                    "bReapedBeforeObservation": iExitBeforeObservation is not None})
         return listRecords
 
 
@@ -1096,7 +1138,153 @@ class OwnedReferenceCaller:
 
 
 
+
+class InstalledBoundaryAssertion(AssertionError):
+    def __init__(self, sBoundary, dictFacts):
+        super().__init__(sBoundary)
+        self.sBoundary = sBoundary
+        self.dictFacts = dictFacts
+
+
+def _fnRequireInstalledBoundary(bCondition, sBoundary, dictFacts):
+    if not bCondition:
+        raise InstalledBoundaryAssertion(sBoundary, dictFacts)
+
+
+
+def _fnWriteBoundaryBaseline(pathBaseline, dictBaseline):
+    baRecord = (json.dumps(dictBaseline, sort_keys=True) + "\n").encode("utf-8")
+    iDescriptor = os.open(pathBaseline,
+        os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    with os.fdopen(iDescriptor, "wb") as fileRecord:
+        os.fchmod(fileRecord.fileno(), 0o600)
+        fileRecord.write(baRecord)
+        fileRecord.flush()
+        os.fsync(fileRecord.fileno())
+
+
+def _fdictProbeJournalMutexFromThread(lockJournal):
+    import threading
+    dictProbe = {"iCallerThreadId": threading.get_ident()}
+
+    def fnAcquireAndRelease():
+        bAcquired = lockJournal.acquire(blocking=False)
+        dictProbe.update({"iProbeThreadId": threading.get_ident(), "bAcquired": bAcquired})
+        if bAcquired:
+            lockJournal.release()
+
+    threadProbe = threading.Thread(target=fnAcquireAndRelease)
+    threadProbe.start()
+    threadProbe.join(timeout=5)
+    assert not threadProbe.is_alive(), "the nonblocking mutex probe thread did not settle"
+    assert dictProbe["iProbeThreadId"] != dictProbe["iCallerThreadId"]
+    return dictProbe
+
+
+def _fdictProbeOwnerFlockFromProcess(pathLock):
+    sProgram = """import fcntl,json,os,sys
+with open(sys.argv[1], 'r+b') as fileLock:
+    bAcquired = False
+    try:
+        fcntl.flock(fileLock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        bAcquired = True
+    except BlockingIOError:
+        pass
+    finally:
+        if bAcquired:
+            fcntl.flock(fileLock, fcntl.LOCK_UN)
+print(json.dumps({'iProbePid':os.getpid(),'bAcquired':bAcquired},sort_keys=True))
+"""
+    resultProbe = subprocess.run([sys.executable, "-I", "-S", "-B", "-c", sProgram,
+        str(pathLock)], capture_output=True, timeout=10, check=False,
+        close_fds=True, pass_fds=())
+    assert resultProbe.returncode == 0 and not resultProbe.stderr, "the independent flock probe failed setup"
+    dictProbe = json.loads(resultProbe.stdout)
+    assert type(dictProbe) is dict and set(dictProbe) == {"iProbePid", "bAcquired"}
+    assert type(dictProbe["iProbePid"]) is int and dictProbe["iProbePid"] != os.getpid()
+    assert type(dictProbe["bAcquired"]) is bool
+    return {"iCallerPid": os.getpid(), **dictProbe, "bProbeReaped": True,
+        "iProbeExitCode": resultProbe.returncode,
+        "bNonblocking": True, "bCloseFds": True, "iPassedDescriptors": 0}
+
+
+def _fnRequireBoundaryLaunchKeywords(listChildren, bExpectLeak=False):
+    for dictChild in listChildren:
+        dictLaunch = dictChild["dictLaunchKeywords"]
+        assert dictLaunch["dictExplicitPipes"] == dict.fromkeys(("stdin", "stdout", "stderr"), True)
+        assert dictLaunch["bCloseFdsExplicit"] and dictLaunch["bCloseFdsTrue"] is (not bExpectLeak)
+        assert dictLaunch["bPassFdsExplicit"] and dictLaunch["listPassFds"] == []
+
+
+def _fnCleanOwnedBoundaryChildren(genericObserver):
+    listBefore = genericObserver.flistReadChildren(0)
+    iaKilledByCleanup = []
+    for dictChild in genericObserver.listChildren:
+        processChild = dictChild["process"]
+        if processChild.poll() is None:
+            iaKilledByCleanup.append(processChild.pid)
+            processChild.kill()
+            processChild.wait(timeout=5)
+        for sStream in ("stdin", "stdout", "stderr"):
+            filePipe = getattr(processChild, sStream)
+            if filePipe is not None and not filePipe.closed:
+                filePipe.close()
+    listAfter = genericObserver.flistReadChildren(0)
+    assert all(dictChild["bReaped"] and dictChild["bAllPipeHandlesClosed"] for dictChild in listAfter)
+    _fnEmit({"sRecord": "journal-installed-owned-child-cleanup",
+        "listChildrenBeforeCleanup": listBefore, "listChildrenAfterCleanup": listAfter,
+        "iaKnownOwnedChildrenKilledByCleanup": iaKilledByCleanup,
+        "sScope": "TEST_CLEANUP_ONLY_NOT_PRODUCTION_REAP_OR_PIPE_CLOSURE_CREDIT"})
+
+
+_DICT_INSTALLED_C1_NEGATIVES = {
+    "offload": {
+        "sNative": "hung", "sPhase": "hung-async", "sBoundary": "unrelated-http-progress",
+        "sSource": "vaibify/gui/registryRoutes.py",
+        "sOld": "            return await fgenericAwaitJournalIo(\n                _fdictReadQuarantineExplanation, sName, dictCtx.get(\"docker\"),\n            )",
+        "sNew": "            return _fdictReadQuarantineExplanation(sName, dictCtx.get(\"docker\"))",
+    },
+    "poll": {
+        "sNative": "normal", "sPhase": "same-hub", "sBoundary": "same-hub-settle-progress",
+        "sSource": "vaibify/gui/registryRoutes.py",
+        "sOld": "        dictResolution = await fgenericAwaitJournalIo(\n            operationJournal.fdictResolveContainerJournal,\n            sName, dictCtx.get(\"docker\"), bPersistResolution=False,\n        )",
+        "sNew": "        dictResolution = operationJournal.fdictResolveContainerJournal(\n            sName, dictCtx.get(\"docker\"), bPersistResolution=False,\n        )",
+    },
+    "timeout-type": {
+        "sNative": "hung", "sPhase": "hung-sync-save", "sBoundary": "typed-backend-timeout",
+        "sSource": "vaibify/config/journalRustBridge.py",
+        "sOld": "        raise OperationJournalBackendError(_S_TIMEOUT_ERROR) from errorCaught",
+        "sNew": "        raise RuntimeError(_S_TIMEOUT_ERROR) from errorCaught",
+    },
+    "pipe-close": {
+        "sNative": "hung", "sPhase": "hung-sync-save", "sBoundary": "closed-helper-pipes",
+        "sSource": "vaibify/config/journalRustBridge.py",
+        "sOld": "                if filePipe is not None:\n                    filePipe.close()",
+        "sNew": "                if filePipe is not None:\n                    pass",
+    },
+    "child-reap": {
+        "sNative": "hung", "sPhase": "hung-sync-save", "sBoundary": "reaped-helper-child",
+        "sSource": "vaibify/config/journalRustBridge.py",
+        "sOld": "            if processChild.poll() is None:\n                processChild.kill()",
+        "sNew": "            if False:\n                processChild.kill()",
+    },
+    "mutex-release": {
+        "sNative": "hung", "sPhase": "hung-sync-save", "sBoundary": "journal-mutex-release",
+        "sSource": "vaibify/config/operationJournal.py", "sFunction": "fnPromoteOperationToInFlight",
+        "sOld": "    with _LOCK_JOURNAL_WRITE:",
+        "sNew": "    _LOCK_JOURNAL_WRITE.acquire()\n    if True:",
+    },
+    "flock-release": {
+        "sNative": "hung", "sPhase": "hung-sync-save", "sBoundary": "owner-flock-release",
+        "sSource": "vaibify/config/containerLock.py",
+        "sOld": "def fnReleaseContainerLock(fileHandle):\n    \"\"\"Release a lock previously acquired via ffileAcquireContainerLock.\"\"\"\n    try:\n        fcntl.flock(fileHandle, fcntl.LOCK_UN)\n    finally:\n        fileHandle.close()",
+        "sNew": "def fnReleaseContainerLock(fileHandle):\n    \"\"\"Release a lock previously acquired via ffileAcquireContainerLock.\"\"\"\n    return None",
+    },
+}
+
 def _fpathBuildInstalledControl(pathScratch, pathWheel, pathSourceRoot, sControl):
+    if sControl not in {"hung", "descriptors"} | {"negative-" + sName for sName in _DICT_INSTALLED_C1_NEGATIVES}:
+        raise ValueError("unknown fixed installed boundary control")
     pathMode = pathScratch / ("native-control-" + sControl)
     pathMode.mkdir()
     dictEnvironment = _fdictModeEnvironment(pathMode)
@@ -1104,25 +1292,69 @@ def _fpathBuildInstalledControl(pathScratch, pathWheel, pathSourceRoot, sControl
     dictEnvironment["RUSTUP_TOOLCHAIN"] = "1.92.0"
     pathSource = pathMode / "source"
     _fnCloneExactSource(pathSourceRoot, pathSource, pathMode, dictEnvironment)
+    dictNegative = (_DICT_INSTALLED_C1_NEGATIVES[sControl[9:]]
+        if sControl.startswith("negative-") else None)
+    sNative = dictNegative["sNative"] if dictNegative else sControl
     pathMain = pathSource / "rust/vaibify-app/src/journalMain.rs"
     sBefore = pathMain.read_text()
     sOld = "fn main() {\n"
     assert sBefore.count(sOld) == 1
-    if sControl == "hung":
+    if sNative == "hung":
         sNew = sOld + "    std::thread::sleep(std::time::Duration::from_secs(120));\n"
-    else:
-        assert sControl == "descriptors"
+    elif sNative == "descriptors":
         sNew = sOld + '''    extern "C" { fn fcntl(iDescriptor: i32, iCommand: i32, ...) -> i32; }
     for iDescriptor in 3..4096 {
         if unsafe { fcntl(iDescriptor, 1) } != -1 { std::process::exit(65); }
     }
     std::thread::sleep(std::time::Duration::from_secs(10));
 '''
+    else:
+        assert sNative == "normal"
+        sNew = sOld
     pathMain.write_text(sBefore.replace(sOld, sNew))
     _fnEmit({"sRecord": "installed-control-source", "sControl": sControl,
         "sOriginalMainSha256": hashlib.sha256(sBefore.encode()).hexdigest(),
         "sMutatedMainSha256": hashlib.sha256(pathMain.read_bytes()).hexdigest(),
         "sOld": sOld, "sNew": sNew, "bBehavioralKillClaimed": False})
+    dictMutation = None
+    dictBaselineEvidence = None
+    if dictNegative:
+        pathBaseline = pathScratch / ("baseline-" + dictNegative["sPhase"] + ".json")
+        baBaseline = pathBaseline.read_bytes()
+        dictBaseline = json.loads(baBaseline)
+        assert dictBaseline["sState"] == "PASS" and dictBaseline["sPhase"] == dictNegative["sPhase"]
+        assert dictBaseline["sNative"] == sNative
+        assert dictBaseline["sMainSourceSha256"] == hashlib.sha256(pathMain.read_bytes()).hexdigest()
+        assert set(dictBaseline["dictSources"]) == {dictRow["sSource"] for dictRow in _DICT_INSTALLED_C1_NEGATIVES.values()}
+        assert dictBaseline["dictSources"] == {sRelative: hashlib.sha256((pathSource / sRelative).read_bytes()).hexdigest()
+            for sRelative in dictBaseline["dictSources"]}
+        dictBaselineEvidence = {"dictReceipt": dictBaseline,
+            "dictPin": {"sPath": str(pathBaseline), "iBytes": len(baBaseline),
+                "sSha256": hashlib.sha256(baBaseline).hexdigest()}}
+        import ast
+        pathMutation = pathSource / dictNegative["sSource"]
+        sOriginal = pathMutation.read_text()
+        sTarget = sOriginal
+        if dictNegative.get("sFunction"):
+            nodeTree = ast.parse(sOriginal)
+            listTargets = [nodeFunction for nodeFunction in nodeTree.body
+                if isinstance(nodeFunction, ast.FunctionDef)
+                and nodeFunction.name == dictNegative["sFunction"]]
+            assert len(listTargets) == 1
+            sTarget = ast.get_source_segment(sOriginal, listTargets[0])
+        assert sTarget.count(dictNegative["sOld"]) == 1
+        sMutated = sOriginal.replace(sTarget,
+            sTarget.replace(dictNegative["sOld"], dictNegative["sNew"], 1), 1)
+        pathMutation.write_text(sMutated)
+        dictMutation = {"sSource": dictNegative["sSource"],
+            "sOld": dictNegative["sOld"], "sNew": dictNegative["sNew"],
+            "sOriginalSha256": hashlib.sha256(sOriginal.encode()).hexdigest(),
+            "sMutantSha256": hashlib.sha256(sMutated.encode()).hexdigest(),
+            "sExpectedBoundary": dictNegative["sBoundary"]}
+        _fnEmit({"sRecord": "journal-installed-causal-control-source",
+            "sControl": sControl, "dictMutation": dictMutation, "bBehavioralKillClaimed": False})
+    dictSources = {sRelative: hashlib.sha256((pathSource / sRelative).read_bytes()).hexdigest()
+        for sRelative in sorted({dictRow["sSource"] for dictRow in _DICT_INSTALLED_C1_NEGATIVES.values()})}
     pathWheels = pathMode / "wheels"
     pathWheels.mkdir()
     _fnRequirePreparedRustToolchain(pathMode, dictEnvironment)
@@ -1133,28 +1365,45 @@ def _fpathBuildInstalledControl(pathScratch, pathWheel, pathSourceRoot, sControl
     assert len(listWheels) == 1
     pathPython = _fpathCreateVirtualEnvironment(pathMode, dictEnvironment)
     _fnInstallWheel(pathPython, listWheels[0], pathMode, dictEnvironment)
-    listPhases = ("hung-async", "hung-sync-save") if sControl == "hung" else ("descriptors",)
+    listPhases = ((dictNegative["sPhase"],) if dictNegative else
+        ("hung-async", "hung-sync-save") if sControl == "hung" else ("descriptors",))
     for sPhase in listPhases:
-        pathPhase = pathMode
-        pathInput = pathMode / "boundary-input.json"
-        if sControl == "hung":
-            pathPhase = pathMode / sPhase
-            pathPhase.mkdir(mode=0o700)
-            pathInput = pathMode / (sPhase + "-input.json")
+        pathPhase = pathMode / sPhase
+        pathPhase.mkdir(mode=0o700)
+        pathInput = pathMode / (sPhase + "-input.json")
         pathInput.write_text(json.dumps({"sControl": sPhase, "sRoot": str(pathPhase),
-            "sFixtures": str(pathSourceRoot / "tests/fixtures/journalLatency")}))
+            "sFixtures": str(pathSourceRoot / "tests/fixtures/journalLatency"),
+            "dictExpectedSources": dictSources, "dictMutation": dictMutation,
+            "dictBaselineEvidence": dictBaselineEvidence,
+            "sNegativeControl": sControl[9:] if dictNegative else None}))
         baPhaseOutput = _fbaRun([pathPython, pathlib.Path(__file__).resolve(), "--boundary-worker", pathInput],
-            pathMode, dictEnvironment, "actual-installed-boundary-control-" + sPhase,
+            pathMode, dictEnvironment, "actual-installed-boundary-control-" + sControl + "-" + sPhase,
             iTimeout=240, bMetadataOutput=True)
-        if sPhase == "hung-async":
-            listPhaseRecords = [json.loads(baLine) for baLine in baPhaseOutput.splitlines()
-                if baLine.startswith(b'{"')]
-            listSettled = [dictRow for dictRow in listPhaseRecords
-                if dictRow.get("sRecord") == "journal-installed-real-http-timeout"]
+        listPhaseRecords = [json.loads(baLine) for baLine in baPhaseOutput.splitlines()
+            if baLine.startswith(b'{"')]
+        listSetup = [dictRow for dictRow in listPhaseRecords
+            if dictRow.get("sRecord") == "journal-installed-boundary-origin"]
+        assert len(listSetup) == 1 and listSetup[0]["sState"] == "SETUP_COMPLETE"
+        if dictNegative:
+            listKilled = [dictRow for dictRow in listPhaseRecords
+                if dictRow.get("sRecord") == "journal-installed-causal-control-result"]
+            assert len(listKilled) == 1 and listKilled[0]["sState"] == "KILLED"
+            assert listKilled[0]["sBoundary"] == dictNegative["sBoundary"]
+        else:
+            sRecord = {"descriptors": "journal-installed-descriptor-boundary",
+                "hung-async": "journal-installed-real-http-timeout",
+                "hung-sync-save": "journal-installed-sync-save-pre-effect-timeout"}[sPhase]
+            listSettled = [dictRow for dictRow in listPhaseRecords if dictRow.get("sRecord") == sRecord]
             assert len(listSettled) == 1 and listSettled[0]["sState"] == "PASS"
-            assert listSettled[0]["bGlobalMutexReleased"]
-            assert listSettled[0]["bOwnerFlockReleasedAndReacquired"]
-            assert len(listSettled[0]["listChildren"]) == 3
+            if sPhase == "hung-async":
+                assert listSettled[0]["bGlobalMutexReleased"]
+                assert listSettled[0]["bOwnerFlockReleasedAndReacquired"]
+                assert len(listSettled[0]["listChildren"]) == 3
+            pathBaseline = pathScratch / ("baseline-" + sPhase + ".json")
+            _fnWriteBoundaryBaseline(pathBaseline, {"sState": "PASS", "sPhase": sPhase,
+                "sNative": sNative, "dictSources": dictSources,
+                "sMainSourceSha256": hashlib.sha256(pathMain.read_bytes()).hexdigest(),
+                "dictSetup": listSetup[0], "dictActualBaseline": listSettled[0]})
     if sControl == "descriptors":
         _fnBuildAndCheckDescriptorGuardNegative(pathSource, pathMode, dictEnvironment)
     return pathMode
@@ -1164,12 +1413,26 @@ def fnCheckInstalledBoundaryControls(pathScratch, pathWheel, pathSourceRoot):
     pathWait = pathScratch / "same-hub-control"
     pathWait.mkdir()
     pathInput = pathWait / "input.json"
+    dictSources = {sRelative: hashlib.sha256((pathSourceRoot / sRelative).read_bytes()).hexdigest()
+        for sRelative in sorted({dictRow["sSource"] for dictRow in _DICT_INSTALLED_C1_NEGATIVES.values()})}
     pathInput.write_text(json.dumps({"sControl": "same-hub", "sRoot": str(pathWait),
-        "sFixtures": str(pathSourceRoot / "tests/fixtures/journalLatency")}))
-    _fbaRun([sys.executable, pathlib.Path(__file__).resolve(), "--boundary-worker", pathInput],
+        "sFixtures": str(pathSourceRoot / "tests/fixtures/journalLatency"),
+        "dictExpectedSources": dictSources}))
+    baBaseline = _fbaRun([sys.executable, pathlib.Path(__file__).resolve(), "--boundary-worker", pathInput],
         pathWait, os.environ.copy(), "actual-installed-same-hub-settle-wait", iTimeout=60, bMetadataOutput=True)
+    listRows = [json.loads(baLine) for baLine in baBaseline.splitlines() if baLine.startswith(b'{"')]
+    listSetup = [dictRow for dictRow in listRows if dictRow.get("sRecord") == "journal-installed-boundary-origin"]
+    listPassed = [dictRow for dictRow in listRows if dictRow.get("sRecord") == "journal-real-http-same-hub-settle-wait"]
+    assert len(listSetup) == len(listPassed) == 1
+    assert listSetup[0]["sState"] == "SETUP_COMPLETE" and listPassed[0]["sState"] == "PASS"
+    pathBaseline = pathScratch / "baseline-same-hub.json"
+    _fnWriteBoundaryBaseline(pathBaseline, {"sState": "PASS", "sPhase": "same-hub", "sNative": "normal",
+        "dictSources": dictSources, "dictSetup": listSetup[0], "dictActualBaseline": listPassed[0],
+        "sMainSourceSha256": hashlib.sha256((pathSourceRoot / "rust/vaibify-app/src/journalMain.rs").read_bytes()).hexdigest()})
     for sControl in ("descriptors", "hung"):
         _fpathBuildInstalledControl(pathScratch, pathWheel, pathSourceRoot, sControl)
+    for sNegative in _DICT_INSTALLED_C1_NEGATIVES:
+        _fpathBuildInstalledControl(pathScratch, pathWheel, pathSourceRoot, "negative-" + sNegative)
 
 
 def _fnCheckInheritedDescriptors(pathRoot, bExpectLeak=False):
@@ -1194,7 +1457,7 @@ def _fnCheckInheritedDescriptors(pathRoot, bExpectLeak=False):
         assert len(set(dictSentinels.values())) == 4
         assert all(3 <= iDescriptor < 4096 for iDescriptor in dictSentinels.values())
         assert all(os.get_inheritable(iDescriptor) for iDescriptor in dictSentinels.values())
-        with ForwardingJournalObserver(journalRustBridge) as genericObserver:
+        with ForwardingJournalObserver(journalRustBridge, bObserveBackendCalls=True) as genericObserver:
             try:
                 tActual = journalRustBridge.ftCallBackend("classify", [
                     {"iSchemaVersion": 1, "dictOperations": {}}])
@@ -1206,9 +1469,10 @@ def _fnCheckInheritedDescriptors(pathRoot, bExpectLeak=False):
                 assert not bExpectLeak, "the broken descriptor guard did not trigger the independent installed probe"
                 assert tActual == ("classify", ["valid", {}, ""])
         listChildren = genericObserver.flistReadChildren(0)
-        assert len(listChildren) == 1 and listChildren[0]["bReaped"]
+        assert len(listChildren) == 1 and listChildren[0]["bReaped"] and listChildren[0]["bReapedBeforeObservation"]
         assert listChildren[0]["iExitCode"] == (65 if bExpectLeak else 0)
         assert listChildren[0]["bProfileValid"] is (not bExpectLeak)
+        _fnRequireBoundaryLaunchKeywords(listChildren, bExpectLeak)
         assert fileSentinel.read() == b"an inherited descriptor must never reach the helper"
     _fnEmit({"sRecord": "journal-installed-descriptor-boundary", "sState": "KILLED" if bExpectLeak else "PASS",
         "sProbeRange": "actual compiled fcntl F_GETFD checks descriptors3..4095",
@@ -1234,150 +1498,182 @@ def _fnCheckHungHelperHttp(pathRoot, pathFixtures):
     operationJournal._S_JOURNAL_DIRECTORY = str(pathJournal)
     containerLock._S_LOCK_DIRECTORY = str(pathRoot / "quarantine-locks")
     fileOwner = containerLock.ffileAcquireContainerLock("slow-owned-project", 0)
-    pathSelected = pathlib.Path(operationJournal.fsJournalPathFor("slow-owned-project"))
-    pathSelected.write_bytes((pathFixtures / "journalOne.json").read_bytes())
-    pathSelected.chmod(0o600)
-    baJournalBefore = pathSelected.read_bytes()
-    pathRegistered = pathRoot / "declared-container-project"
-    pathRegistered.mkdir()
-    (pathRegistered / "vaibify.yml").write_text("projectName: slow-owned-project\n")
-    pathRegistry = pathRoot / "quarantine-registry"
-    registryManager._S_REGISTRY_DIRECTORY = str(pathRegistry)
-    registryManager._S_REGISTRY_PATH = str(pathRegistry / "registry.json")
-    registryManager._S_LOCK_PATH = str(pathRegistry / "registry.lock")
-    registryManager.fnAddProject(str(pathRegistered), sMode="container")
-    app = FastAPI()
-    app.router.route_class = routeScope.ContainerAwareRoute
-    app.add_middleware(SessionTokenMiddleware)
-    app.state.dictContainerOwners = {}
-    app.state.dictBrowserSessions = browserSession.fdictCreateBrowserSessionStore()
-    sCapability = browserSession.fsMintBootstrapCapability(app.state.dictBrowserSessions)
-    sSessionId, sCredential = browserSession.ftRedeemCapability(app.state.dictBrowserSessions, sCapability)
-    recordOwner = containerOwnership.OwnerRecord("owned-lease", fileOwner,
-        sContainerId="declared-distinct-container", sBrowserSessionId=sSessionId)
-    recordOwner.reservation = startReservation.StartReservation("c" * 32,
-        startReservation.StartTaskRecord("owned-start-task", "operation-001"))
-    app.state.dictContainerOwners["slow-owned-project"] = recordOwner
-    registryRoutes._fnRegisterStartContainer(app, {"docker": None})
-    registryRoutes._fnRegisterQuarantineDetail(app, {"docker": None})
-    systemRoutes._fnRegisterUserInfo(app)
-    from vaibify.gui import pipelineServer
-    pipelineServer._fnRegisterLastResortExceptionHandler(app)
+    genericObserver = None
+    try:
+        pathSelected = pathlib.Path(operationJournal.fsJournalPathFor("slow-owned-project"))
+        pathSelected.write_bytes((pathFixtures / "journalOne.json").read_bytes())
+        pathSelected.chmod(0o600)
+        baJournalBefore = pathSelected.read_bytes()
+        pathRegistered = pathRoot / "declared-container-project"
+        pathRegistered.mkdir()
+        (pathRegistered / "vaibify.yml").write_text("projectName: slow-owned-project\n")
+        pathRegistry = pathRoot / "quarantine-registry"
+        registryManager._S_REGISTRY_DIRECTORY = str(pathRegistry)
+        registryManager._S_REGISTRY_PATH = str(pathRegistry / "registry.json")
+        registryManager._S_LOCK_PATH = str(pathRegistry / "registry.lock")
+        registryManager.fnAddProject(str(pathRegistered), sMode="container")
+        app = FastAPI()
+        app.router.route_class = routeScope.ContainerAwareRoute
+        app.add_middleware(SessionTokenMiddleware)
+        app.state.dictContainerOwners = {}
+        app.state.dictBrowserSessions = browserSession.fdictCreateBrowserSessionStore()
+        sCapability = browserSession.fsMintBootstrapCapability(app.state.dictBrowserSessions)
+        sSessionId, sCredential = browserSession.ftRedeemCapability(app.state.dictBrowserSessions, sCapability)
+        recordOwner = containerOwnership.OwnerRecord("owned-lease", fileOwner,
+            sContainerId="declared-distinct-container", sBrowserSessionId=sSessionId)
+        recordOwner.reservation = startReservation.StartReservation("c" * 32,
+            startReservation.StartTaskRecord("owned-start-task", "operation-001"))
+        app.state.dictContainerOwners["slow-owned-project"] = recordOwner
+        registryRoutes._fnRegisterStartContainer(app, {"docker": None})
+        registryRoutes._fnRegisterQuarantineDetail(app, {"docker": None})
+        systemRoutes._fnRegisterUserInfo(app)
+        from vaibify.gui import pipelineServer
+        pipelineServer._fnRegisterLastResortExceptionHandler(app)
 
-    def ftRequest(sUrl, sMethod="GET"):
-        try:
-            with urllib.request.urlopen(urllib.request.Request(sUrl, headers={"X-Session-Token": sCredential, "X-Vaibify-Lease": recordOwner.sLeaseId}, method=sMethod), timeout=220) as response:
-                return response.status, json.load(response)
-        except urllib.error.HTTPError as errorHttp:
-            return errorHttp.code, json.loads(errorHttp.read())
-
-    eventResolveEntered = threading.Event()
-    fdictResolve = operationJournal.fdictResolveContainerJournal
-
-    def fdictObserveResolve(*args, **kwargs):
-        eventResolveEntered.set()
-        return fdictResolve(*args, **kwargs)
-
-    with ForwardingJournalObserver(journalRustBridge) as genericObserver, \
-            patch.object(operationJournal, "fdictResolveContainerJournal", fdictObserveResolve), \
-            contextServeHttp(app) as sBase, concurrent.futures.ThreadPoolExecutor(max_workers=3) as executorRequests:
-        futureMutation = executorRequests.submit(operationJournal.fnAmendInFlightHolderIdentity,
-            "slow-owned-project", "operation-001", {"iOwnerGeneration": 11})
-        fDeadline = time.monotonic() + 10
-        while not genericObserver.listChildren and time.monotonic() < fDeadline:
-            time.sleep(0.005)
-        assert operationJournal._LOCK_JOURNAL_WRITE.locked() and len(genericObserver.listChildren) == 1
-        futureSlow = executorRequests.submit(ftRequest, sBase + "/api/registry/slow-owned-project/quarantine")
-        bResolveEntered = eventResolveEntered.wait(max(0.0, fDeadline - time.monotonic()))
-        dictQueued = {"sRecord": "journal-installed-hung-queued-read", "bResolveEntered": bResolveEntered,
-            "bWriterMutexHeld": operationJournal._LOCK_JOURNAL_WRITE.locked(),
-            "iNativeChildren": len(genericObserver.listChildren), "bHttpDone": futureSlow.done()}
-        if futureSlow.done():
+        def ftRequest(sUrl, sMethod="GET"):
             try:
-                dictQueued["iHttpStatus"] = futureSlow.result()[0]
-            except Exception as errorObserved:
-                dictQueued["sHttpErrorType"] = type(errorObserved).__name__
-        _fnEmit(dictQueued)
-        assert bResolveEntered and not futureSlow.done()
-        assert operationJournal._LOCK_JOURNAL_WRITE.locked() and len(genericObserver.listChildren) == 1
-        futureCancel = executorRequests.submit(ftRequest, sBase + "/api/containers/slow-owned-project/start/cancel", "POST")
-        while not recordOwner.reservation.recordStartTask.bCancelRequested and time.monotonic() < fDeadline:
-            time.sleep(0.005)
-        dictQueuedCancel = {"sRecord": "journal-installed-hung-queued-cancel",
-            "bCancelRequested": recordOwner.reservation.recordStartTask.bCancelRequested,
-            "bHttpDone": futureCancel.done(), "iNativeChildren": len(genericObserver.listChildren)}
-        if futureCancel.done():
+                with urllib.request.urlopen(urllib.request.Request(sUrl, headers={"X-Session-Token": sCredential, "X-Vaibify-Lease": recordOwner.sLeaseId}, method=sMethod), timeout=220) as response:
+                    return response.status, json.load(response)
+            except urllib.error.HTTPError as errorHttp:
+                return errorHttp.code, json.loads(errorHttp.read())
+
+        eventResolveEntered = threading.Event()
+        fdictResolve = operationJournal.fdictResolveContainerJournal
+
+        def fdictObserveResolve(*args, **kwargs):
+            eventResolveEntered.set()
+            return fdictResolve(*args, **kwargs)
+
+        with ForwardingJournalObserver(journalRustBridge, bObserveBackendCalls=True) as genericObserver, \
+                patch.object(operationJournal, "fdictResolveContainerJournal", fdictObserveResolve), \
+                contextServeHttp(app) as sBase, concurrent.futures.ThreadPoolExecutor(max_workers=3) as executorRequests:
+            futureMutation = executorRequests.submit(operationJournal.fnAmendInFlightHolderIdentity,
+                "slow-owned-project", "operation-001", {"iOwnerGeneration": 11})
+            fDeadline = time.monotonic() + 10
+            while not genericObserver.listChildren and time.monotonic() < fDeadline:
+                time.sleep(0.005)
+            assert operationJournal._LOCK_JOURNAL_WRITE.locked() and len(genericObserver.listChildren) == 1
+            futureSlow = executorRequests.submit(ftRequest, sBase + "/api/registry/slow-owned-project/quarantine")
+            bResolveEntered = eventResolveEntered.wait(max(0.0, fDeadline - time.monotonic()))
+            dictQueued = {"sRecord": "journal-installed-hung-queued-read", "bResolveEntered": bResolveEntered,
+                "bWriterMutexHeld": operationJournal._LOCK_JOURNAL_WRITE.locked(),
+                "iNativeChildren": len(genericObserver.listChildren), "bHttpDone": futureSlow.done()}
+            if futureSlow.done():
+                try:
+                    dictQueued["iHttpStatus"] = futureSlow.result()[0]
+                except Exception as errorObserved:
+                    dictQueued["sHttpErrorType"] = type(errorObserved).__name__
+            _fnEmit(dictQueued)
+            assert bResolveEntered and not futureSlow.done()
+            assert operationJournal._LOCK_JOURNAL_WRITE.locked() and len(genericObserver.listChildren) == 1
+            futureCancel = executorRequests.submit(ftRequest, sBase + "/api/containers/slow-owned-project/start/cancel", "POST")
+            assert not futureMutation.done() and not futureCancel.done() and not futureSlow.done()
+            iBefore = time.perf_counter_ns()
+            iUserCode, dictUser = ftRequest(sBase + "/api/user")
+            iElapsed = time.perf_counter_ns() - iBefore
+            _fnRequireInstalledBoundary(
+                iUserCode == 200 and isinstance(dictUser, dict) and iElapsed < 2_000_000_000,
+                "unrelated-http-progress", {"iHttpStatus": iUserCode,
+                    "iElapsedNs": iElapsed, "bUserBodyDictionary": isinstance(dictUser, dict),
+                    "bResolverEntered": bResolveEntered,
+                    "bWriterMutexHeldAtRequest": dictQueued["bWriterMutexHeld"],
+                    "bSlowHttpPendingAtRequest": not dictQueued["bHttpDone"]})
+            assert operationJournal._LOCK_JOURNAL_WRITE.locked() and not futureCancel.done()
+            while not recordOwner.reservation.recordStartTask.bCancelRequested and time.monotonic() < fDeadline:
+                time.sleep(0.005)
+            dictQueuedCancel = {"sRecord": "journal-installed-hung-queued-cancel",
+                "bCancelRequested": recordOwner.reservation.recordStartTask.bCancelRequested,
+                "bHttpDone": futureCancel.done(), "iNativeChildren": len(genericObserver.listChildren)}
+            if futureCancel.done():
+                try:
+                    dictQueuedCancel["iHttpStatus"] = futureCancel.result()[0]
+                except Exception as errorObserved:
+                    dictQueuedCancel["sHttpErrorType"] = type(errorObserved).__name__
+            _fnEmit(dictQueuedCancel)
+            assert recordOwner.reservation.recordStartTask.bCancelRequested
             try:
-                dictQueuedCancel["iHttpStatus"] = futureCancel.result()[0]
-            except Exception as errorObserved:
-                dictQueuedCancel["sHttpErrorType"] = type(errorObserved).__name__
-        _fnEmit(dictQueuedCancel)
-        assert recordOwner.reservation.recordStartTask.bCancelRequested
-        assert not futureMutation.done() and not futureCancel.done() and not futureSlow.done()
-        iBefore = time.perf_counter_ns()
-        iUserCode, dictUser = ftRequest(sBase + "/api/user")
-        iElapsed = time.perf_counter_ns() - iBefore
-        assert iUserCode == 200 and isinstance(dictUser, dict) and iElapsed < 2_000_000_000
-        assert operationJournal._LOCK_JOURNAL_WRITE.locked() and not futureCancel.done()
-        try:
-            futureMutation.result(timeout=75)
-        except journalRustBridge.OperationJournalBackendError as errorBackend:
-            assert str(errorBackend) == "The operation journal backend did not finish within its bounded deadline; this journal step was not committed."
-        else:
-            raise AssertionError("the installed hung mutation did not time out")
-        setDone, setPending = concurrent.futures.wait((futureSlow, futureCancel),
-            timeout=75, return_when=concurrent.futures.FIRST_COMPLETED)
-        assert setDone
-        dictResponses = {futureRequest: futureRequest.result() for futureRequest in setDone}
-        for futureRequest in setPending:
-            dictResponses[futureRequest] = futureRequest.result(timeout=80)
-        iSlowCode, dictSlow = dictResponses[futureSlow]
-        assert iSlowCode == 503
-        assert dictSlow == {"detail": "The operation journal backend did not finish within its bounded deadline; this journal step was not committed."}
-        iCancelCode, dictCancel = dictResponses[futureCancel]
-        assert iCancelCode == 500 and dictCancel == {"detail": "Pipeline action failed. Check server logs for details."}
-    listChildren = genericObserver.flistReadChildren(0)
-    assert len(listChildren) == 3 and all(dictChild["bReaped"] and dictChild["bAllPipeHandlesClosed"] for dictChild in listChildren)
-    assert pathSelected.read_bytes() == baJournalBefore
-    assert not operationJournal._LOCK_JOURNAL_WRITE.locked()
-    _fnEmit({"sRecord": "journal-installed-hung-http-settled", "sState": "PASS",
-        "iQuarantineStatus": iSlowCode, "iQueuedCancelStatus": iCancelCode,
-        "iUnrelatedUserElapsedNs": iElapsed, "listChildren": listChildren,
-        "bChildPipesClosed": True, "bJournalBytesUnchanged": True,
-        "bGlobalMutexReleased": True,
-        "sScope": "HTTP_AND_THREE_HELPERS_SETTLED_BEFORE_FLOCK_ONLY_PROBE"})
-    containerLock.fnReleaseContainerLock(fileOwner)
-    assert fileOwner.closed
-    fileCheck = containerLock.ffileAcquireReconciliationLock("slow-owned-project", 0)
-    assert fileCheck is not None
-    containerLock.fnReleaseContainerLock(fileCheck)
-    assert fileCheck.closed
-    _fnEmit({"sRecord": "journal-installed-real-http-timeout", "sState": "PASS",
-        "iUnrelatedUserElapsedNs": iElapsed, "iQuarantineStatus": iSlowCode,
-        "iQueuedCancelStatus": iCancelCode, "bRealGlobalMutexContender": True,
-        "listChildren": listChildren, "bChildPipesClosed": True,
-        "bJournalBytesUnchanged": True, "bGlobalMutexReleased": True,
-        "bResolveEnteredWhileWriterHeld": True, "bOwnerFlockReleasedAndReacquired": True,
-        "sOwnerFlockProbe": "EXISTING_RECONCILIATION_FLOCK_ONLY_NO_SETTLED_JOURNAL_ADMISSION",
-        "iHttpClientTimeoutSeconds": 220,
-        "sExternalScope": "DECLARED_CONTAINER_METADATA_ONLY_NO_DOCKER_START_OR_SIGNAL",
-        "sScope": "ACTUAL_COMPILED_INSTALLED_HUNG_CONTROL_REAL_LOOPBACK_HTTP"})
+                futureMutation.result(timeout=75)
+            except Exception as errorBackend:
+                _fnRequireInstalledBoundary(
+                    type(errorBackend) is journalRustBridge.OperationJournalBackendError
+                    and str(errorBackend) == "The operation journal backend did not finish within its bounded deadline; this journal step was not committed."
+                    and isinstance(errorBackend.__cause__, TimeoutError),
+                    "typed-backend-timeout", {"sErrorType": type(errorBackend).__name__,
+                        "bTimeoutCause": isinstance(errorBackend.__cause__, TimeoutError)})
+            else:
+                raise AssertionError("the installed hung mutation did not time out")
+            setDone, setPending = concurrent.futures.wait((futureSlow, futureCancel),
+                timeout=75, return_when=concurrent.futures.FIRST_COMPLETED)
+            assert setDone
+            dictResponses = {futureRequest: futureRequest.result() for futureRequest in setDone}
+            for futureRequest in setPending:
+                dictResponses[futureRequest] = futureRequest.result(timeout=80)
+            iSlowCode, dictSlow = dictResponses[futureSlow]
+            assert iSlowCode == 503
+            assert dictSlow == {"detail": "The operation journal backend did not finish within its bounded deadline; this journal step was not committed."}
+            iCancelCode, dictCancel = dictResponses[futureCancel]
+            assert iCancelCode == 500 and dictCancel == {"detail": "Pipeline action failed. Check server logs for details."}
+        listChildren = genericObserver.flistReadChildren(0)
+        assert len(listChildren) == 3 and all(dictChild["bReaped"] and dictChild["bReapedBeforeObservation"] for dictChild in listChildren)
+        _fnRequireInstalledBoundary(all(dictChild["bAllPipeHandlesClosed"] for dictChild in listChildren),
+            "closed-helper-pipes", {"listChildren": listChildren})
+        _fnRequireBoundaryLaunchKeywords(listChildren)
+        assert pathSelected.read_bytes() == baJournalBefore
+        dictMutex = _fdictProbeJournalMutexFromThread(operationJournal._LOCK_JOURNAL_WRITE)
+        _fnRequireInstalledBoundary(dictMutex["bAcquired"], "journal-mutex-release", dictMutex)
+        assert not operationJournal._LOCK_JOURNAL_WRITE.locked()
+        assert app.state.dictContainerOwners["slow-owned-project"] is recordOwner and not fileOwner.closed
+        dictFlockHeld = _fdictProbeOwnerFlockFromProcess(containerLock.fsLockPathFor("slow-owned-project"))
+        assert not dictFlockHeld["bAcquired"], "the valid lifetime owner lost its flock"
+        _fnEmit({"sRecord": "journal-installed-hung-http-settled", "sState": "PASS",
+            "iQuarantineStatus": iSlowCode, "iQueuedCancelStatus": iCancelCode,
+            "iUnrelatedUserElapsedNs": iElapsed, "listChildren": listChildren,
+            "bChildPipesClosed": True, "bJournalBytesUnchanged": True,
+            "bGlobalMutexReleased": True,
+            "sScope": "HTTP_AND_THREE_HELPERS_SETTLED_BEFORE_FLOCK_ONLY_PROBE"})
+        containerLock.fnReleaseContainerLock(fileOwner)
+        dictFlockReleased = _fdictProbeOwnerFlockFromProcess(containerLock.fsLockPathFor("slow-owned-project"))
+        _fnRequireInstalledBoundary(dictFlockReleased["bAcquired"], "owner-flock-release", dictFlockReleased)
+        assert fileOwner.closed
+        _fnEmit({"sRecord": "journal-installed-real-http-timeout", "sState": "PASS",
+            "iUnrelatedUserElapsedNs": iElapsed, "iQuarantineStatus": iSlowCode,
+            "iQueuedCancelStatus": iCancelCode, "bRealGlobalMutexContender": True,
+            "listChildren": listChildren, "bChildPipesClosed": True,
+            "bJournalBytesUnchanged": True, "bGlobalMutexReleased": True,
+            "bResolveEnteredWhileWriterHeld": True, "bOwnerFlockReleasedAndReacquired": True,
+            "dictJournalMutexProbe": dictMutex, "dictOwnerFlockHeldProbe": dictFlockHeld,
+            "dictOwnerFlockReleasedProbe": dictFlockReleased,
+            "listBackendCalls": genericObserver.listBackendCalls,
+            "sOwnerFlockProbe": "INDEPENDENT_PROCESS_NONBLOCKING_BEFORE_AND_AFTER_NORMAL_OWNER_RELEASE",
+            "iHttpClientTimeoutSeconds": 220,
+            "sExternalScope": "DECLARED_CONTAINER_METADATA_ONLY_NO_DOCKER_START_OR_SIGNAL",
+            "sScope": "ACTUAL_COMPILED_INSTALLED_HUNG_CONTROL_REAL_LOOPBACK_HTTP"})
+    finally:
+        if genericObserver is not None:
+            _fnCleanOwnedBoundaryChildren(genericObserver)
+        if not fileOwner.closed:
+            fileOwner.close()
+        _fnEmit({"sRecord": "journal-installed-boundary-cleanup",
+            "sScope": "ONLY_OBSERVED_OWNED_CHILDREN_PIPES_AND_THIS_TEST_OWNER_FLOCK",
+            "bOwnerHandleClosed": fileOwner.closed,
+            "listChildrenAfterCleanup": [] if genericObserver is None else genericObserver.flistReadChildren(0)})
 
 
-def _fnCheckHungHelperSave(pathRoot, pathFixtures):
+def _fnCheckHungHelperSave(pathRoot, pathFixtures, bCleanupOwnedMutex=False):
     """Keep the legacy synchronous pre-effect timeout in its own bounded worker."""
     import urllib.error
     import urllib.request
-    from vaibify.config import journalRustBridge, operationJournal
-    # A separate owned Host request reaches the declared pre-effect ordinal1.
+    from vaibify.config import journalRustBridge, operationJournal, containerLock
     pathSave = pathRoot / "sync-save-timeout"
     pathSave.mkdir()
     app, dictCtx, recordOwner, pathProject, sCredential = _ftBuildHostSave(pathSave, pathFixtures)
     dictBefore = _fdictReadFileClosure(pathProject)
     import urllib.parse
     dictRequest = json.loads((pathFixtures / "workflowSaveFixture.PROPOSED.json").read_bytes())["dictRequest"]
+    genericObserver = None
+    bRecoveredOwnedMutex = False
     try:
-        with ForwardingJournalObserver(journalRustBridge) as genericObserver, contextServeHttp(app) as sBase:
+        with ForwardingJournalObserver(journalRustBridge, bObserveBackendCalls=True) as genericObserver, contextServeHttp(app) as sBase:
             request = urllib.request.Request(sBase + "/api/steps/c2-owned-host-project/create?" + urllib.parse.urlencode(
                 {"sToken": sCredential, "sLeaseId": recordOwner.sLeaseId}),
                 data=json.dumps(dictRequest).encode(), headers={"Content-Type": "application/json",
@@ -1390,23 +1686,55 @@ def _fnCheckHungHelperSave(pathRoot, pathFixtures):
                 assert dictFailure == {"detail": "Pipeline action failed. Check server logs for details."}
             else:
                 raise AssertionError("a pre-effect timed-out helper did not fail the save")
+        listBackendCalls = genericObserver.listBackendCalls
+        _fnRequireInstalledBoundary(len(listBackendCalls) == 1
+            and listBackendCalls[0]["sOperation"] == "classify"
+            and all(listBackendCalls[0].get(sKey) is True for sKey in
+                ("bExactTimeoutType", "bExactTimeoutMessage", "bTimeoutCause")),
+            "typed-backend-timeout", {"listActualBackendCalls": listBackendCalls})
         assert _fdictReadFileClosure(pathProject) == dictBefore
         dictJournal = json.loads(pathlib.Path(operationJournal.fsJournalPathFor("c2-owned-host-project")).read_bytes())
         assert len(dictJournal["dictOperations"]) == 1
         assert next(iter(dictJournal["dictOperations"].values()))["sState"] == "PREPARED"
+        assert app.state.dictContainerOwners["c2-owned-host-project"] is recordOwner
         assert not recordOwner.fileHandleLock.closed
-        assert operationJournal._LOCK_JOURNAL_WRITE.acquire(blocking=False)
-        operationJournal._LOCK_JOURNAL_WRITE.release()
         listChildren = genericObserver.flistReadChildren(0)
-        assert len(listChildren) == 1 and listChildren[0]["bReaped"]
+        assert len(listChildren) == 1
+        _fnRequireInstalledBoundary(listChildren[0]["bReaped"] and listChildren[0]["bReapedBeforeObservation"],
+            "reaped-helper-child", {"listChildren": listChildren})
+        _fnRequireInstalledBoundary(listChildren[0]["bAllPipeHandlesClosed"],
+            "closed-helper-pipes", {"listChildren": listChildren})
+        _fnRequireBoundaryLaunchKeywords(listChildren)
+        dictMutex = _fdictProbeJournalMutexFromThread(operationJournal._LOCK_JOURNAL_WRITE)
+        _fnRequireInstalledBoundary(dictMutex["bAcquired"], "journal-mutex-release", dictMutex)
+        dictFlockHeld = _fdictProbeOwnerFlockFromProcess(containerLock.fsLockPathFor("c2-owned-host-project"))
+        assert not dictFlockHeld["bAcquired"], "the valid lifetime owner lost its flock"
+        containerLock.fnReleaseContainerLock(recordOwner.fileHandleLock)
+        dictFlockReleased = _fdictProbeOwnerFlockFromProcess(containerLock.fsLockPathFor("c2-owned-host-project"))
+        _fnRequireInstalledBoundary(dictFlockReleased["bAcquired"], "owner-flock-release", dictFlockReleased)
+        assert recordOwner.fileHandleLock.closed
         _fnEmit({"sRecord": "journal-installed-sync-save-pre-effect-timeout", "sState": "PASS",
             "iHttpStatus": 500, "bOwnedFilesUnchanged": True,
             "bPreparedMarkerRetained": True, "bMutexReleased": True,
             "bLifetimeOwnerFlockRetained": True, "listChildren": listChildren,
+            "listActualBackendCalls": listBackendCalls, "dictJournalMutexProbe": dictMutex,
+            "dictOwnerFlockHeldProbe": dictFlockHeld, "dictOwnerFlockReleasedProbe": dictFlockReleased,
+            "bOwnerFlockNormallyReleasedAndIndependentlyReacquired": True,
+            "bChildPipesClosed": True,
             "bUnrelatedResponsivenessWhileLegacySyncSaveClaimed": False})
     finally:
-        from vaibify.config import containerLock
-        containerLock.fnReleaseContainerLock(recordOwner.fileHandleLock)
+        if genericObserver is not None:
+            _fnCleanOwnedBoundaryChildren(genericObserver)
+        if bCleanupOwnedMutex and operationJournal._LOCK_JOURNAL_WRITE.locked():
+            operationJournal._LOCK_JOURNAL_WRITE.release()
+            bRecoveredOwnedMutex = True
+        if not recordOwner.fileHandleLock.closed:
+            recordOwner.fileHandleLock.close()
+        _fnEmit({"sRecord": "journal-installed-boundary-cleanup",
+            "sScope": "ONLY_OBSERVED_OWNED_CHILDREN_PIPES_AND_THIS_TEST_OWNER_FLOCK",
+            "bOwnerHandleClosed": recordOwner.fileHandleLock.closed,
+            "bIsolatedMutantMutexRecovered": bRecoveredOwnedMutex,
+            "listChildrenAfterCleanup": [] if genericObserver is None else genericObserver.flistReadChildren(0)})
 
 
 def _fnCheckSameHubSettleWait(pathRoot, pathFixtures):
@@ -1414,8 +1742,9 @@ def _fnCheckSameHubSettleWait(pathRoot, pathFixtures):
     import asyncio
     import threading
     import urllib.request
+    import urllib.error
     from unittest.mock import patch
-    from vaibify.config import operationJournal, containerLock
+    from vaibify.config import operationJournal, containerLock, journalRustBridge
     from vaibify.gui import browserSession, containerOwnership, registryRoutes
     pathCase = pathRoot / "same-hub-wait"
     pathCase.mkdir()
@@ -1432,6 +1761,7 @@ def _fnCheckSameHubSettleWait(pathRoot, pathFixtures):
     eventSettled = threading.Event()
     pathEffect = pathCase / "owned-effect"
     listOriginalIds = []
+    listBoundaryFailures = []
     dictBefore = _fdictReadFileClosure(pathProject)
     fnResolve = operationJournal.fdictResolveContainerJournal
 
@@ -1444,7 +1774,15 @@ def _fnCheckSameHubSettleWait(pathRoot, pathFixtures):
         dictResolution = fnResolve(*args, **kwargs)
         if dictResolution["sResolution"] == "BUSY" and not eventResolvedBusy.is_set():
             eventResolvedBusy.set()
-            assert eventSettled.wait(1.5), "the same hub could not settle while its resolver waited"
+            bSettled = eventSettled.wait(1.5)
+            try:
+                _fnRequireInstalledBoundary(bSettled, "same-hub-settle-progress",
+                    {"bActualBusyResolution": dictResolution["sResolution"] == "BUSY",
+                        "bOwnedMutationPrepared": eventPrepared.is_set(),
+                        "bSameLoopSettled": bSettled})
+            except InstalledBoundaryAssertion as errorBoundary:
+                listBoundaryFailures.append(errorBoundary)
+                raise
         return dictResolution
 
     async def fnOwnedMutation():
@@ -1465,33 +1803,59 @@ def _fnCheckSameHubSettleWait(pathRoot, pathFixtures):
 
     from vaibify.gui.routes import systemRoutes
     systemRoutes._fnRegisterUserInfo(app)
-    with contextServeHttp(app) as sBase:
-        with urllib.request.urlopen(urllib.request.Request(sBase + "/api/user",
-                headers={"X-Session-Token": sCredential}), timeout=10) as response:
-            assert response.status == 200
-            response.read()
-        with patch.object(operationJournal, "fdictResolveContainerJournal", fdictObserveBusyThenWait):
-            futureEffect = asyncio.run_coroutine_threadsafe(fnOwnedMutation(), app.state.loopOwned)
-            assert eventPrepared.wait(10)
-            request = urllib.request.Request(sBase + "/api/registry/" + sName + "/rename",
-                data=json.dumps({"sNewName": "renamed-owned-fixture", "bDryRun": True}).encode(),
-                headers={"Content-Type": "application/json", "X-Session-Token": sCredential}, method="POST")
-            with urllib.request.urlopen(request, timeout=10) as response:
-                assert response.status == 200
-                dictAnswer = json.load(response)
-            futureEffect.result(timeout=10)
-    assert eventResolvedBusy.is_set() and eventSettled.is_set()
-    assert len(listOriginalIds) == 1
-    assert pathEffect.read_bytes() == b"the same loop completed its owned effect"
-    assert dictAnswer["listMoves"][0] == {"sKind": "registry entry",
-        "sFrom": sName, "sTo": "renamed-owned-fixture"}
-    assert _fdictReadFileClosure(pathProject) == dictBefore
-    assert not pathlib.Path(operationJournal.fsJournalPathFor(sName)).exists()
-    _fnEmit({"sRecord": "journal-real-http-same-hub-settle-wait", "sState": "PASS",
-        "bActualProductionRenameDryRunAndBusyWait": True,
-        "bSameLoopOwnedMutationSettled": True, "bRenameEffectPerformed": False,
-        "sSchedulingScope": "DECLARED_TEST_RETURN_BARRIER_AFTER_REAL_BUSY_RESOLUTION_NO_FAKE_VERDICT",
-        "listOriginalOperationIds": listOriginalIds})
+    genericObserver = None
+    futureEffect = None
+    try:
+        with ForwardingJournalObserver(journalRustBridge, bObserveBackendCalls=True) as genericObserver, contextServeHttp(app) as sBase:
+            try:
+                with urllib.request.urlopen(urllib.request.Request(sBase + "/api/user",
+                        headers={"X-Session-Token": sCredential}), timeout=10) as response:
+                    assert response.status == 200
+                    response.read()
+                with patch.object(operationJournal, "fdictResolveContainerJournal", fdictObserveBusyThenWait):
+                    futureEffect = asyncio.run_coroutine_threadsafe(fnOwnedMutation(), app.state.loopOwned)
+                    assert eventPrepared.wait(10)
+                    request = urllib.request.Request(sBase + "/api/registry/" + sName + "/rename",
+                        data=json.dumps({"sNewName": "renamed-owned-fixture", "bDryRun": True}).encode(),
+                        headers={"Content-Type": "application/json", "X-Session-Token": sCredential}, method="POST")
+                    try:
+                        with urllib.request.urlopen(request, timeout=10) as response:
+                            assert response.status == 200
+                            dictAnswer = json.load(response)
+                    except urllib.error.HTTPError as errorHttp:
+                        if not listBoundaryFailures:
+                            raise
+                        assert errorHttp.code == 500
+                        listBoundaryFailures[0].dictFacts["iHttpStatus"] = errorHttp.code
+                    futureEffect.result(timeout=10)
+                    if listBoundaryFailures:
+                        raise listBoundaryFailures[0]
+            finally:
+                if futureEffect is not None and not futureEffect.done():
+                    eventResolvedBusy.set()
+                    futureEffect.result(timeout=10)
+        assert eventResolvedBusy.is_set() and eventSettled.is_set()
+        assert len(listOriginalIds) == 1
+        assert pathEffect.read_bytes() == b"the same loop completed its owned effect"
+        assert dictAnswer["listMoves"][0] == {"sKind": "registry entry",
+            "sFrom": sName, "sTo": "renamed-owned-fixture"}
+        assert _fdictReadFileClosure(pathProject) == dictBefore
+        assert not pathlib.Path(operationJournal.fsJournalPathFor(sName)).exists()
+        listChildren = genericObserver.flistReadChildren(0)
+        assert listChildren and all(dictChild["bReaped"] and dictChild["bReapedBeforeObservation"] and dictChild["bProfileValid"]
+            and dictChild["iExitCode"] == 0 and dictChild["bAllPipeHandlesClosed"] for dictChild in listChildren)
+        _fnRequireBoundaryLaunchKeywords(listChildren)
+        _fnEmit({"sRecord": "journal-real-http-same-hub-settle-wait", "sState": "PASS",
+            "bActualProductionRenameDryRunAndBusyWait": True,
+            "bSameLoopOwnedMutationSettled": True, "bRenameEffectPerformed": False,
+            "sSchedulingScope": "DECLARED_TEST_RETURN_BARRIER_AFTER_REAL_BUSY_RESOLUTION_NO_FAKE_VERDICT",
+            "listOriginalOperationIds": listOriginalIds, "listChildren": listChildren})
+    finally:
+        if genericObserver is not None:
+            _fnCleanOwnedBoundaryChildren(genericObserver)
+            _fnEmit({"sRecord": "journal-installed-boundary-cleanup",
+                "sScope": "ONLY_OBSERVED_OWNED_CHILDREN_AND_PIPES",
+                "listChildrenAfterCleanup": genericObserver.flistReadChildren(0)})
 
 
 _S_PARENT_EXIT_CONTROL = r'''
@@ -1583,6 +1947,8 @@ def _fnBuildAndCheckDescriptorGuardNegative(pathSource, pathMode, dictEnvironmen
         pathInput = pathNegative / "input.json"
         pathInput.write_text(json.dumps({"sControl": "descriptors", "sRoot": str(pathNegative),
             "bExpectDescriptorLeak": True,
+            "dictExpectedSources": {sRelative: hashlib.sha256((pathSource / sRelative).read_bytes()).hexdigest()
+                for sRelative in sorted({dictRow["sSource"] for dictRow in _DICT_INSTALLED_C1_NEGATIVES.values()})},
             "sOriginalBridgeSha256": hashlib.sha256(baBefore).hexdigest(),
             "sMutantBridgeSha256": hashlib.sha256(pathBridge.read_bytes()).hexdigest()}))
         _fbaRun([pathPython, pathlib.Path(__file__).resolve(), "--boundary-worker", pathInput],
@@ -1610,21 +1976,102 @@ def fiMain():
     if dictInput.get("sReference") is not None:
         sys.path.insert(0, dictInput["sReference"])
     if namespaceArguments.boundary_worker:
+        import vaibify
+        from vaibify.config import journalRustBridge
         pathRoot = pathlib.Path(dictInput["sRoot"])
-        if dictInput["sControl"] == "descriptors":
-            bExpectLeak = dictInput.get("bExpectDescriptorLeak", False)
-            assert type(bExpectLeak) is bool
-            _fnCheckInheritedDescriptors(pathRoot, bExpectLeak)
-            if not bExpectLeak:
-                _fnCheckActualParentExitReleasesItsFlock(pathRoot)
-        elif dictInput["sControl"] == "same-hub":
-            _fnCheckSameHubSettleWait(pathRoot, pathlib.Path(dictInput["sFixtures"]))
-        elif dictInput["sControl"] == "hung-async":
-            _fnCheckHungHelperHttp(pathRoot, pathlib.Path(dictInput["sFixtures"]))
-        elif dictInput["sControl"] == "hung-sync-save":
-            _fnCheckHungHelperSave(pathRoot, pathlib.Path(dictInput["sFixtures"]))
+        pathPackage = pathlib.Path(vaibify.__file__).resolve().parent
+        pathPackage.relative_to(pathlib.Path(sys.prefix).resolve())
+        dictOrigin = journalRustBridge.fdictDescribeInstalledBackend()
+        pathlib.Path(dictOrigin["sExecutablePath"]).resolve().relative_to(pathlib.Path(sys.prefix).resolve())
+        assert journalRustBridge._F_CALL_TIMEOUT_SECONDS == 60.0
+        assert journalRustBridge._F_SETTLEMENT_SECONDS == 5.0
+        dictSources = {sRelative: hashlib.sha256(
+            (pathPackage / sRelative.removeprefix("vaibify/")).read_bytes()).hexdigest()
+            for sRelative in sorted({dictRow["sSource"] for dictRow in _DICT_INSTALLED_C1_NEGATIVES.values()})}
+        dictExpectedSources = dictInput["dictExpectedSources"]
+        assert type(dictExpectedSources) is dict and set(dictExpectedSources) == set(dictSources)
+        assert all(dictSources[sRelative] == sDigest for sRelative, sDigest in dictExpectedSources.items())
+        sNegative = dictInput.get("sNegativeControl")
+        dictNegative = _DICT_INSTALLED_C1_NEGATIVES[sNegative] if sNegative is not None else None
+        if dictNegative:
+            assert dictInput["sControl"] == dictNegative["sPhase"]
+            dictMutation = dictInput["dictMutation"]
+            assert dictMutation["sSource"] == dictNegative["sSource"]
+            assert dictMutation["sOld"] == dictNegative["sOld"] and dictMutation["sNew"] == dictNegative["sNew"]
+            assert dictSources[dictNegative["sSource"]] == dictMutation["sMutantSha256"]
+            dictBaselineEvidence = dictInput["dictBaselineEvidence"]
+            dictBaseline = dictBaselineEvidence["dictReceipt"]
+            assert dictBaseline["sState"] == "PASS" and dictBaseline["sPhase"] == dictNegative["sPhase"]
+            assert dictBaseline["sNative"] == dictNegative["sNative"]
+            assert set(dictBaseline["dictSources"]) == set(dictSources)
+            assert dictBaseline["dictSources"][dictNegative["sSource"]] == dictMutation["sOriginalSha256"]
+            assert all(sRelative == dictNegative["sSource"] or sDigest == dictSources[sRelative]
+                for sRelative, sDigest in dictBaseline["dictSources"].items())
+        _fnEmit({"sRecord": "journal-installed-boundary-origin", "sState": "SETUP_COMPLETE",
+            "sControl": dictInput["sControl"], "sNegativeControl": sNegative,
+            "dictActualOrigin": dictOrigin, "dictInstalledSourceSha256": dictSources,
+            "bSourceFilesMatchedExpected": True, "sInterpreter": sys.executable,
+            "bOwningVenvVerified": True, "bHelperLaunchedDuringOriginLookup": False,
+            "iCallDeadlineSeconds": 60, "iChildSettlementSeconds": 5})
+        try:
+            if dictInput["sControl"] == "descriptors":
+                bExpectLeak = dictInput.get("bExpectDescriptorLeak", False)
+                assert type(bExpectLeak) is bool
+                _fnCheckInheritedDescriptors(pathRoot, bExpectLeak)
+                if not bExpectLeak:
+                    _fnCheckActualParentExitReleasesItsFlock(pathRoot)
+            elif dictInput["sControl"] == "same-hub":
+                _fnCheckSameHubSettleWait(pathRoot, pathlib.Path(dictInput["sFixtures"]))
+            elif dictInput["sControl"] == "hung-async":
+                _fnCheckHungHelperHttp(pathRoot, pathlib.Path(dictInput["sFixtures"]))
+            elif dictInput["sControl"] == "hung-sync-save":
+                _fnCheckHungHelperSave(pathRoot, pathlib.Path(dictInput["sFixtures"]),
+                    bCleanupOwnedMutex=sNegative == "mutex-release")
+            else:
+                raise ValueError("unknown installed boundary control phase")
+        except InstalledBoundaryAssertion as errorBoundary:
+            if dictNegative is None or errorBoundary.sBoundary != dictNegative["sBoundary"]:
+                raise
+            dictFacts = errorBoundary.dictFacts
+            if sNegative == "offload":
+                assert dictFacts["iHttpStatus"] == 200 and dictFacts["bUserBodyDictionary"]
+                assert dictFacts["iElapsedNs"] >= 2_000_000_000
+                assert all(dictFacts[sKey] for sKey in
+                    ("bResolverEntered", "bWriterMutexHeldAtRequest", "bSlowHttpPendingAtRequest"))
+            elif sNegative == "poll":
+                assert dictFacts["bActualBusyResolution"] and dictFacts["bOwnedMutationPrepared"]
+                assert dictFacts["bSameLoopSettled"] is False and dictFacts["iHttpStatus"] == 500
+            elif sNegative == "timeout-type":
+                listCalls = dictFacts["listActualBackendCalls"]
+                assert len(listCalls) == 1 and listCalls[0]["sOperation"] == "classify"
+                assert listCalls[0]["sErrorType"] == "RuntimeError"
+                assert listCalls[0]["bExactTimeoutType"] is False
+                assert listCalls[0]["bExactTimeoutMessage"] and listCalls[0]["bTimeoutCause"]
+            elif sNegative in ("pipe-close", "child-reap"):
+                listChildren = dictFacts["listChildren"]
+                assert len(listChildren) == 1
+                assert listChildren[0]["bReaped"] is (sNegative == "pipe-close")
+                assert listChildren[0]["bReapedBeforeObservation"] is (sNegative == "pipe-close")
+                assert listChildren[0]["bAllPipeHandlesClosed"] is (sNegative == "child-reap")
+            elif sNegative == "mutex-release":
+                assert dictFacts["bAcquired"] is False
+                assert dictFacts["iCallerThreadId"] != dictFacts["iProbeThreadId"]
+            elif sNegative == "flock-release":
+                assert dictFacts["bAcquired"] is False and dictFacts["iProbeExitCode"] == 0
+                assert dictFacts["iCallerPid"] != dictFacts["iProbePid"]
+                assert dictFacts["bProbeReaped"] and dictFacts["bNonblocking"]
+            else:
+                raise AssertionError("unknown installed causal control")
+            _fnEmit({"sRecord": "journal-installed-causal-control-result", "sState": "KILLED",
+                "sControl": sNegative, "sBoundary": errorBoundary.sBoundary,
+                "dictActualFailedAssertion": errorBoundary.dictFacts,
+                "dictActualOrigin": dictOrigin, "dictMutation": dictMutation,
+                "dictBaselineEvidence": dictBaselineEvidence,
+                "bExpectedAssertionFailedAfterSetup": True,
+                "bBuildImportOuterTimeoutCountedAsKill": False})
         else:
-            raise ValueError("unknown installed boundary control phase")
+            if dictNegative is not None:
+                raise AssertionError("the installed causal control survived its designated assertion")
     elif namespaceArguments.latency_session:
         for baLine in sys.stdin.buffer:
             dictInput = json.loads(baLine)
