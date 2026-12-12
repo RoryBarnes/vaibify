@@ -458,6 +458,7 @@ jobs:
           test -f "$1"
           sJournalWheel="$1"
           python -m venv --system-site-packages venv-wheel
+          venv-wheel/bin/python -m pip install setuptools==82.0.1 setuptools_scm==9.2.2 setuptools-rust==1.12.1
           venv-wheel/bin/python -m pip install --ignore-installed --no-deps "$sJournalWheel"
           mkdir -p "${RUNNER_TEMP}/wheel-check" && cd "${RUNNER_TEMP}/wheel-check"
           PATH="${GITHUB_WORKSPACE}/venv-wheel/bin:${PATH}" \
