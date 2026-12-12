@@ -400,7 +400,9 @@ def testCompletedWorkerJournalFaultRetainsCommittedResultAndRethrowsTypedError(d
     _fnAssertOwnerFlockRetained(dictLifecycle, dictLifecycle["recordOwner"])
 
 
+@pytest.mark.falsification
 def testTransferRechecksOwnerAfterActualJournalReadBeforeSessionMint(dictLifecycle, monkeypatch):
+    """Kills: skipping the post-journal-read pre-mint transfer revalidation."""
     namespaceApp = dictLifecycle["namespaceApp"]
     pathJournal = dictLifecycle["pathJournal"]
     recordOwner = dictLifecycle["recordOwner"]
@@ -485,8 +487,10 @@ def testTransferRechecksOwnerAfterActualJournalReadBeforeSessionMint(dictLifecyc
             fcntl.flock(fileContender, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
 
+@pytest.mark.falsification
 @pytest.mark.parametrize("sReplacement", ["reservation", "owner"])
 def testFailedStartRechecksIdentityDuringJournalPreparationSuspension(dictLifecycle, monkeypatch, sReplacement):
+    """Kills: treating a successor reservation as the failed start reservation."""
     namespaceApp = dictLifecycle["namespaceApp"]
     reservation = dictLifecycle["reservation"]
     reservation.recordStartTask.sCreatedContainerId = S_CREATED_ID
@@ -572,8 +576,10 @@ def testFailedStartRechecksIdentityDuringJournalPreparationSuspension(dictLifecy
     _fnAssertOwnerFlockRetained(dictLifecycle, recordCurrent)
 
 
+@pytest.mark.falsification
 @pytest.mark.parametrize("sPhase", ["prepare", "settle"])
 def testPublicRequesterCancellationPreservesSupervisorAtJournalPhase(dictLifecycle, monkeypatch, tmp_path, sPhase):
+    """Kills: forwarding requester cancellation into its journal-phase supervisor."""
     namespaceApp = dictLifecycle["namespaceApp"]
     namespaceApp.dictStartResults.clear()
     dictLifecycle["recordOwner"].reservation = None
@@ -628,6 +634,8 @@ def testPublicRequesterCancellationPreservesSupervisorAtJournalPhase(dictLifecyc
             supervisor = next(iter(namespaceApp.dictMutationSupervisors.values()))
             assert supervisor.taskSupervisor is not taskRequester
             taskRequester.cancel()
+            setCompleted, _ = await asyncio.wait({taskRequester}, timeout=5)
+            assert taskRequester in setCompleted, "request cancellation stayed attached to pending journal work"
             with pytest.raises(asyncio.CancelledError):
                 await taskRequester
             assert taskRequester.cancelled()
@@ -678,8 +686,104 @@ def testPublicRequesterCancellationPreservesSupervisorAtJournalPhase(dictLifecyc
             eventReturnPhase.set()
             for supervisorRemaining in list(namespaceApp.dictMutationSupervisors.values()):
                 if supervisorRemaining.taskSupervisor is not None and not supervisorRemaining.taskSupervisor.done():
-                    await asyncio.wait_for(asyncio.shield(supervisorRemaining.taskSupervisor), F_PHASE_COMPLETION_SECONDS)
+                    try:
+                        await asyncio.wait_for(asyncio.shield(supervisorRemaining.taskSupervisor), F_PHASE_COMPLETION_SECONDS)
+                    except asyncio.CancelledError:
+                        pass
             if not taskRequester.done():
-                await asyncio.wait_for(asyncio.shield(taskRequester), F_PHASE_COMPLETION_SECONDS)
+                try:
+                    await asyncio.wait_for(asyncio.shield(taskRequester), F_PHASE_COMPLETION_SECONDS)
+                except asyncio.CancelledError:
+                    pass
 
     asyncio.run(fnCancelOnlyPublicRequester())
+
+
+@pytest.mark.falsification
+def testStartCancelKeepsCapturedReservationAfterJournalAwait(dictLifecycle, monkeypatch):
+    """Kills: re-reading the successor task after the cancellation journal await.
+
+    Only the cancel transition runs; no durable start settler or Docker daemon
+    is represented. Both launch handles are real owned child processes.
+    """
+    namespaceApp = dictLifecycle["namespaceApp"]
+    reservation = dictLifecycle["reservation"]
+    recordTask = reservation.recordStartTask
+    pathJournal = dictLifecycle["pathJournal"]
+    processOriginal = None
+    processSuccessor = None
+    eventJournalReturned = threading.Event()
+    eventReleaseJournal = threading.Event()
+    dictObserved = {}
+    fnOriginalCancel = operationJournal.fnRequestOperationCancel
+    try:
+        processOriginal = subprocess.Popen([sys.executable, "-I", "-S", "-c", "import time; time.sleep(600)"])
+        processSuccessor = subprocess.Popen([sys.executable, "-I", "-S", "-c", "import time; time.sleep(600)"])
+        recordTask.fnAdoptProcess(processOriginal)
+        _fnSeedStartJournal(dictLifecycle, "IN_FLIGHT", processOriginal.pid)
+        dictExpected = json.loads(pathJournal.read_bytes())
+        dictExpected["dictOperations"]["operation-successor-95"] = {
+            "sState": "IN_FLIGHT", "sKind": "start", "sTarget": "successor-create-start",
+            "sPreparedIso": "2001-01-01T00:00:02+00:00",
+            "sInFlightIso": "2001-01-01T00:00:03+00:00",
+            "iHolderPid": processSuccessor.pid, "sDockerContainerId": S_SUCCESSOR_ID,
+            "sReservationLabel": S_NEW_RESERVATION_ID,
+        }
+        pathJournal.write_bytes(json.dumps(dictExpected, indent=2, sort_keys=True).encode("utf-8"))
+        dictExpected["dictOperations"][S_OPERATION_ID]["sState"] = "CANCEL_REQUESTED"
+
+        def fnSuspendAfterActualCancel(sName, sOperationId):
+            assert sName == S_NAME and sOperationId == S_OPERATION_ID
+            fnOriginalCancel(sName, sOperationId)
+            assert json.loads(pathJournal.read_bytes()) == dictExpected
+            dictObserved["baCommitted"] = pathJournal.read_bytes()
+            eventJournalReturned.set()
+            assert eventReleaseJournal.wait(F_PHASE_COORDINATION_SECONDS)
+
+        monkeypatch.setattr(operationJournal, "fnRequestOperationCancel", fnSuspendAfterActualCancel)
+
+        async def fnReplaceFixtureAtCancelJournalAwait():
+            taskCancel = asyncio.create_task(startReservation.ftCancelStart(
+                namespaceApp, S_NAME, S_OLD_SESSION, S_RESERVATION_ID,
+            ))
+            try:
+                assert await asyncio.to_thread(eventJournalReturned.wait, F_PHASE_COORDINATION_SECONDS)
+                assert sessionLifecycle.flockContainerMutationForAppState(namespaceApp, S_NAME).locked()
+                assert processOriginal.poll() is None and processSuccessor.poll() is None
+                assert recordTask.bCancelRequested is True
+                recordCurrent = _frecordReplaceCurrentReservation(dictLifecycle)
+                reservationCurrent = recordCurrent.reservation
+                reservationCurrent.recordStartTask.fnAdoptProcess(processSuccessor)
+                dictObserved["recordCurrent"] = recordCurrent
+                dictObserved["reservationCurrent"] = reservationCurrent
+                eventReleaseJournal.set()
+                iStatus, dictReply = await asyncio.wait_for(asyncio.shield(taskCancel), F_PHASE_COMPLETION_SECONDS)
+                assert iStatus == 200
+                assert dictReply["sReservationId"] == S_RESERVATION_ID
+                assert dictReply["sState"] == "PENDING"
+            finally:
+                eventReleaseJournal.set()
+                if not taskCancel.done():
+                    await asyncio.wait_for(asyncio.shield(taskCancel), F_PHASE_COMPLETION_SECONDS)
+
+        asyncio.run(fnReplaceFixtureAtCancelJournalAwait())
+        recordCurrent = dictObserved["recordCurrent"]
+        reservationCurrent = dictObserved["reservationCurrent"]
+        assert processOriginal.poll() is not None
+        assert recordTask.bProcessWasSignalled is True
+        assert processSuccessor.poll() is None
+        assert reservationCurrent.recordStartTask.bCancelRequested is False
+        assert reservationCurrent.recordStartTask.bProcessWasSignalled is False
+        assert pathJournal.read_bytes() == dictObserved["baCommitted"]
+        assert json.loads(pathJournal.read_bytes()) == dictExpected
+        assert dictLifecycle["recordOwner"].reservation is reservation
+        assert dictLifecycle["recordOwner"].poison is None and recordCurrent.poison is None
+        _fnAssertSuccessorReservationUnchanged(namespaceApp, recordCurrent, reservationCurrent)
+        _fnAssertOwnerFlockRetained(dictLifecycle, recordCurrent)
+    finally:
+        eventReleaseJournal.set()
+        for processChild in (processOriginal, processSuccessor):
+            if processChild is not None:
+                if processChild.poll() is None:
+                    processChild.kill()
+                processChild.wait(timeout=5)

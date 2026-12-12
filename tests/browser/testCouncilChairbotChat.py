@@ -395,9 +395,12 @@ def testAwaitingAPollWaitsForTheAlreadyRunningRequest(pageDashboard, serverHub):
             genericRoute.continue_()
         else:
             listHeldRoutes.append(genericRoute)
+            pageDashboard.evaluate(
+                "() => { window.bCouncilPollHeld = true; }",
+            )
 
-    pageDashboard.expose_function(
-        "fiCountHeldCouncilPolls", lambda: len(listHeldRoutes),
+    pageDashboard.evaluate(
+        "() => { window.bCouncilPollHeld = false; }",
     )
     pageDashboard.route(fbIsCouncilEvents, fnHoldFirstCouncilPoll)
     try:
@@ -411,9 +414,11 @@ def testAwaitingAPollWaitsForTheAlreadyRunningRequest(pageDashboard, serverHub):
                         window.dictCouncilPollAwait.bFirstSettled = true; });
         }""")
         pageDashboard.wait_for_function(
-            "async () => await window.fiCountHeldCouncilPolls() === 1",
+            "() => window.bCouncilPollHeld",
             timeout=16000,
         )
+        assert len(listHeldRoutes) == 1, (
+            "the events route was not held before probing the poll promises")
         assert not pageDashboard.evaluate(
             "() => window.dictCouncilPollAwait.bFirstSettled",
         ), "the first awaited tick finished before its real request"

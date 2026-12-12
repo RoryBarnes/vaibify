@@ -71,10 +71,23 @@ def _fsPrepareInFlight():
 def testForceAbandonCannotPoisonOsThreadJournalSuccessor(
     tOwnedBoundary, tmp_path, monkeypatch,
 ):
-    """Kills: discarding the journal snapshot consume guard.
+    """Kills: discarding the journal snapshot consume guard."""
+    _fnAssertForceAbandonRefusesChangedTarget(tOwnedBoundary, monkeypatch, "journal")
 
-    The independent OS writer commits a distinct successor before consume.
-    """
+
+@pytest.mark.falsification
+def testForceAbandonCannotPoisonReplacedOwnerAfterJournalRead(tOwnedBoundary, monkeypatch):
+    """Kills: dropping the current-owner comparison at snapshot consume."""
+    _fnAssertForceAbandonRefusesChangedTarget(tOwnedBoundary, monkeypatch, "owner")
+
+
+@pytest.mark.falsification
+def testForceAbandonCannotPoisonChangedGenerationAfterJournalRead(tOwnedBoundary, monkeypatch):
+    """Kills: dropping the owner-generation comparison at snapshot consume."""
+    _fnAssertForceAbandonRefusesChangedTarget(tOwnedBoundary, monkeypatch, "generation")
+
+
+def _fnAssertForceAbandonRefusesChangedTarget(tOwnedBoundary, monkeypatch, sReplacement):
     appState, recordOwner, _ = tOwnedBoundary
     sOriginal = _fsPrepareInFlight()
     app = _fappBuildFakeHubApplication()
@@ -82,7 +95,6 @@ def testForceAbandonCannotPoisonOsThreadJournalSuccessor(
     app.state.iHubPort = 8123
     app.state.listLifespanStartup = []
     app.state.listLifespanShutdown = []
-    # A short owned socket root keeps the real AF_UNIX transport portable.
     import tempfile
     with tempfile.TemporaryDirectory(prefix="journalCtl", dir="/tmp") as sControl:
         monkeypatch.setattr(hostControlChannel, "_S_CONTROL_DIRECTORY", sControl)
@@ -90,15 +102,18 @@ def testForceAbandonCannotPoisonOsThreadJournalSuccessor(
         eventReplaced = threading.Event()
         listWriterErrors = []
         dictWriter = {}
+        dictCurrent = {"recordOwner": recordOwner}
         genericOriginalContext = operationJournal.fcontextHoldJournalSnapshot
 
         def fnReplaceOnOsThread():
             try:
                 assert eventBoundary.wait(10)
-                operationJournal.fnSettleOperation(S_NAME, sOriginal)
-                sSuccessor = _fsPrepareInFlight()
-                assert sSuccessor != sOriginal
-                dictWriter["sSuccessor"] = sSuccessor
+                sCurrentOperation = sOriginal
+                if sReplacement == "journal":
+                    operationJournal.fnSettleOperation(S_NAME, sOriginal)
+                    sCurrentOperation = _fsPrepareInFlight()
+                    assert sCurrentOperation != sOriginal
+                dictWriter["sOperationId"] = sCurrentOperation
                 dictWriter["baCommitted"] = pathlib.Path(operationJournal.fsJournalPathFor(S_NAME)).read_bytes()
             except BaseException as errorCaught:
                 listWriterErrors.append(errorCaught)
@@ -109,7 +124,23 @@ def testForceAbandonCannotPoisonOsThreadJournalSuccessor(
         def contextAtCriticalBoundary(sName, sSnapshotSha256):
             eventBoundary.set()
             assert eventReplaced.wait(10)
+            if sReplacement in ("owner", "generation"):
+                recordCurrent = recordOwner
+                if sReplacement == "owner":
+                    recordCurrent = containerOwnership.OwnerRecord(
+                        "lease-successor", recordOwner.fileHandleLock,
+                        sContainerId="incarnation-successor-31",
+                        sBrowserSessionId="session-successor", iOwnerGeneration=8)
+                else:
+                    recordCurrent.iOwnerGeneration = 8
+                    recordCurrent.sLeaseId = "lease-successor"
+                    recordCurrent.sBrowserSessionId = "session-successor"
+                appState.dictContainerOwners[S_NAME] = recordCurrent
+                appState.dictSessionOwner.clear()
+                appState.dictSessionOwner["session-successor"] = S_NAME
+                dictCurrent["recordOwner"] = recordCurrent
             with genericOriginalContext(sName, sSnapshotSha256) as bCurrent:
+                assert bCurrent is (sReplacement != "journal")
                 yield bCurrent
 
         monkeypatch.setattr(operationJournal, "fcontextHoldJournalSnapshot", contextAtCriticalBoundary)
@@ -132,9 +163,17 @@ def testForceAbandonCannotPoisonOsThreadJournalSuccessor(
         assert not threadWriter.is_alive() and listWriterErrors == []
         assert dictReply["bAccepted"] is False
         assert recordOwner.poison is None
+        recordCurrent = dictCurrent["recordOwner"]
+        assert appState.dictContainerOwners[S_NAME] is recordCurrent
+        assert recordCurrent.poison is None
+        if sReplacement != "journal":
+            assert recordCurrent.iOwnerGeneration == 8
+            assert recordCurrent.sLeaseId == "lease-successor"
+            assert recordCurrent.sBrowserSessionId == "session-successor"
+            assert appState.dictSessionOwner == {"session-successor": S_NAME}
         assert pathlib.Path(operationJournal.fsJournalPathFor(S_NAME)).read_bytes() == dictWriter["baCommitted"]
-        assert set(operationJournal.fdictReadJournalOutcome(S_NAME)["dictOperations"]) == {dictWriter["sSuccessor"]}
-        _fnRequireFlockHeld(recordOwner)
+        assert set(operationJournal.fdictReadJournalOutcome(S_NAME)["dictOperations"]) == {dictWriter["sOperationId"]}
+        _fnRequireFlockHeld(recordCurrent)
 
 
 @pytest.mark.falsification

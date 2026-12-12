@@ -42879,4 +42879,40 @@ LIST_FALSIFICATIONS = [
         old='        if bHoldClose:\n',
         new='        if True:\n',
     ),
+    Falsification(
+        nodeid='tests/testJournalAsyncBoundaries.py::testForceAbandonCannotPoisonReplacedOwnerAfterJournalRead',
+        source='vaibify/gui/hostControlChannel.py',
+        old=' or app.state.dictContainerOwners.get(sName) is not recordOwner',
+        new='',
+    ),
+    Falsification(
+        nodeid='tests/testJournalAsyncBoundaries.py::testForceAbandonCannotPoisonChangedGenerationAfterJournalRead',
+        source='vaibify/gui/hostControlChannel.py',
+        old=' or recordOwner.iOwnerGeneration != iExpectedGeneration',
+        new='',
+    ),
+    Falsification(
+        nodeid='tests/testJournalNativeLifecycleFailures.py::testTransferRechecksOwnerAfterActualJournalReadBeforeSessionMint',
+        source='vaibify/gui/sessionLifecycle.py',
+        old='    tRefusal = _ftRefusalBeforePremint(\n        appState, dictStore, sCapability, sName, iExpectedGen,\n        dictJournalOutcome=dictJournalOutcome,\n    )\n',
+        new='    tRefusal = None\n',
+    ),
+    Falsification(
+        nodeid='tests/testJournalNativeLifecycleFailures.py::testFailedStartRechecksIdentityDuringJournalPreparationSuspension',
+        source='vaibify/gui/startReservation.py',
+        old='    bReservationStillOurs = recordOwner is not None and (\n        recordOwner.reservation is reservation\n    )',
+        new='    bReservationStillOurs = recordOwner is not None and (\n        recordOwner.reservation is not None\n    )',
+    ),
+    Falsification(
+        nodeid='tests/testJournalNativeLifecycleFailures.py::testPublicRequesterCancellationPreservesSupervisorAtJournalPhase',
+        source='vaibify/gui/commitCarrier.py',
+        old='    return await asyncio.shield(taskSupervisor)',
+        new='    return await taskSupervisor',
+    ),
+    Falsification(
+        nodeid='tests/testJournalNativeLifecycleFailures.py::testStartCancelKeepsCapturedReservationAfterJournalAwait',
+        source='vaibify/gui/startReservation.py',
+        old='    await asyncio.to_thread(reservation.recordStartTask.fdictTerminateLaunch)\n',
+        new='    await asyncio.to_thread(appState.dictContainerOwners[sName].reservation.recordStartTask.fdictTerminateLaunch)\n',
+    ),
 ]
