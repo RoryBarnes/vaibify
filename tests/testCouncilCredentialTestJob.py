@@ -428,7 +428,7 @@ def test_a_withdrawal_mid_test_refuses_the_next_turn_and_ends_incomplete(
 
 @pytest.mark.falsification
 def test_two_requests_for_one_key_share_one_job(
-        sEvidencePath, pathStagingRoot):
+        sEvidencePath, pathStagingRoot, request):
     """A second request for a running key gets the running job's id.
 
     Kills: the duplicate guard removed, so a second job starts for a
@@ -438,6 +438,17 @@ def test_two_requests_for_one_key_share_one_job(
     listScript = _flistPassingScript()
     listScript[0] = ScriptedTurn(fnDuringTurn=lambda: eventRelease.wait(20))
     dictJobs = {}
+
+    def fnSettleRegisteredJobs():
+        eventRelease.set()
+        for dictJob in dictJobs.values():
+            dictJob["threadJob"].join(timeout=30)
+        assert all(
+            not dictJob["threadJob"].is_alive()
+            for dictJob in dictJobs.values()
+        ), "a credential-test job thread did not settle during teardown"
+
+    request.addfinalizer(fnSettleRegisteredJobs)
     dictFirst = agentCouncilCredentialTest.fdictStartCredentialTest(
         dictJobs, "claude", S_IMAGE, S_RESOURCE, "haiku",
         _fdictBuildRuntime(listScript))
