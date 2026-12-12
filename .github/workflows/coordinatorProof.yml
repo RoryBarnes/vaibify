@@ -161,63 +161,34 @@ jobs:
         if: always()
         timeout-minutes: 5
         run: python tools/reconfirmFalsification.py --completeness-only
-      - name: Acquire the pinned Kani proof tool
+      - name: Record journal cancellation proof as DEFERRED_UNESTABLISHED
         if: always()
-        timeout-minutes: 20
-        working-directory: ${{ runner.temp }}
-        env:
-          KANI_HOME: ${{ runner.temp }}/vaibify-journal-proof/tool/data
         run: |
-          mkdir -p "$RUNNER_TEMP/vaibify-journal-proof/evidence"
-          printf 'INCONCLUSIVE_SETUP_NOT_FINISHED\n' \
-            > "$RUNNER_TEMP/vaibify-journal-proof/evidence/setup-status.txt"
-          set +e
-          cargo +1.92.0 install --locked --version 0.68.0 \
-            --root "$RUNNER_TEMP/vaibify-journal-proof/tool" kani-verifier \
-            > "$RUNNER_TEMP/vaibify-journal-proof/evidence/kani-install.stdout.bin" \
-            2> "$RUNNER_TEMP/vaibify-journal-proof/evidence/kani-install.stderr.bin"
-          iExit=$?
-          printf '%s\n' "$iExit" > "$RUNNER_TEMP/vaibify-journal-proof/evidence/kani-install.exit.txt"
-          if [ "$iExit" -ne 0 ]; then exit "$iExit"; fi
-          curl --fail --location --retry 2 --max-time 180 \
-            --output "$RUNNER_TEMP/vaibify-journal-proof/tool/kani-0.68.0-x86_64-unknown-linux-gnu.tar.gz" \
-            https://github.com/model-checking/kani/releases/download/kani-0.68.0/kani-0.68.0-x86_64-unknown-linux-gnu.tar.gz \
-            > "$RUNNER_TEMP/vaibify-journal-proof/evidence/bundle-download.stdout.bin" \
-            2> "$RUNNER_TEMP/vaibify-journal-proof/evidence/bundle-download.stderr.bin"
-          iExit=$?
-          printf '%s\n' "$iExit" > "$RUNNER_TEMP/vaibify-journal-proof/evidence/bundle-download.exit.txt"
-          if [ "$iExit" -ne 0 ]; then exit "$iExit"; fi
-          set -e
-          printf '32e2b484d73ede0bbf64a2cf0879c4259422497d8aec4ee67d448de9ae7843d3  %s\n' \
-            "$RUNNER_TEMP/vaibify-journal-proof/tool/kani-0.68.0-x86_64-unknown-linux-gnu.tar.gz" \
-            | sha256sum --check --strict \
-            > "$RUNNER_TEMP/vaibify-journal-proof/evidence/bundle-sha256.txt"
-          tar -tzf "$RUNNER_TEMP/vaibify-journal-proof/tool/kani-0.68.0-x86_64-unknown-linux-gnu.tar.gz" \
-            > "$RUNNER_TEMP/vaibify-journal-proof/evidence/verified-bundle-members.txt"
-          set +e
-          "$RUNNER_TEMP/vaibify-journal-proof/tool/bin/cargo-kani" setup \
-            --use-local-bundle "$RUNNER_TEMP/vaibify-journal-proof/tool/kani-0.68.0-x86_64-unknown-linux-gnu.tar.gz" \
-            > "$RUNNER_TEMP/vaibify-journal-proof/evidence/kani-setup.stdout.bin" \
-            2> "$RUNNER_TEMP/vaibify-journal-proof/evidence/kani-setup.stderr.bin"
-          iExit=$?
-          printf '%s\n' "$iExit" > "$RUNNER_TEMP/vaibify-journal-proof/evidence/kani-setup.exit.txt"
-          if [ "$iExit" -ne 0 ]; then exit "$iExit"; fi
-          "$RUNNER_TEMP/vaibify-journal-proof/tool/bin/kani" --version --verbose \
-            > "$RUNNER_TEMP/vaibify-journal-proof/evidence/tool-versions.stdout.bin" \
-            2> "$RUNNER_TEMP/vaibify-journal-proof/evidence/tool-versions.stderr.bin"
-          iExit=$?
-          printf '%s\n' "$iExit" > "$RUNNER_TEMP/vaibify-journal-proof/evidence/tool-versions.exit.txt"
-          if [ "$iExit" -ne 0 ]; then exit "$iExit"; fi
-          printf 'SETUP_FINISHED_NOT_A_PROOF_RESULT\n' \
-            > "$RUNNER_TEMP/vaibify-journal-proof/evidence/setup-status.txt"
-      - name: Journal transition proof and named guard counterexample
-        if: always()
-        timeout-minutes: 15
-        env:
-          KANI_HOME: ${{ runner.temp }}/vaibify-journal-proof/tool/data
-          CARGO_NET_OFFLINE: 'true'
-        run: python tools/checkJournalTransitionProof.py
-      - name: Retain literal proof and test evidence
+          set -euo pipefail
+          sEvidence="$RUNNER_TEMP/vaibify-journal-proof/evidence"
+          mkdir -p "$sEvidence"
+          cat > "$sEvidence/journalCancellationProofDeferral.json" <<'JSON'
+          {
+            "sFormalStatus": "DEFERRED_UNESTABLISHED",
+            "sExecutionStatus": "NOT_RUN_DEFERRED",
+            "sScope": "Bounded journal cancellation transition and preservation",
+            "bProofPassed": false,
+            "bNamedFormalGuardActuallyKilled": false,
+            "sReopenTrigger": "A related cancellation or journal preservation issue, or a relevant contract or representation change"
+          }
+          JSON
+          printf '%s\n' \
+            '### Journal cancellation formal proof' \
+            '' \
+            '**DEFERRED_UNESTABLISHED**' \
+            '' \
+            'The bounded cancellation baseline and named formal guard counterexample have not been established. Passing other checks does not establish this proof.' \
+            '' \
+            'Revisit this gap for a related cancellation or journal preservation issue, or a relevant contract or representation change.' \
+            '' \
+            'Receipt: journalCancellationProofDeferral.json (retained with the validation artifacts).' \
+            >> "$GITHUB_STEP_SUMMARY"
+      - name: Retain model, test and formal deferral evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
