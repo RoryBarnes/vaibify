@@ -1,17 +1,22 @@
 """Independent public-file and lossless-wire contract for the Rust journal.
 
 Literal decision and byte expectations were frozen before implementation.
-The real selected backend is required; no Python semantic fallback or fake
-constant backend stands in for the installed helper in these tests.
+The semantic cases require the real selected backend, without a Python
+semantic fallback. Separate transport-lifetime controls use owned Python
+children; they do not establish native semantics or installed identity.
 """
 
 import copy
 import hashlib
 import json
+import os
 import pathlib
+import select
+import signal
 import struct
 import subprocess
 import sys
+import types
 
 import pytest
 
@@ -577,3 +582,177 @@ def testDuplicateProtocolKeysAreRejectedByTheActualJsonCallback():
     assert json.loads(b'{"sOperation":"classify","sProtocol":"journal-v1"}',
         object_pairs_hook=journalRustBridge._fdictRejectDuplicateKeys) == {
             "sOperation": "classify", "sProtocol": "journal-v1"}
+
+
+@pytest.fixture(name="dictEofExchange")
+def fiterCreateEofExchange(tmp_path, monkeypatch, pathJournalRoot, bReleaseAtEof):
+    """Own real pipe/child controls; these are not native semantic fixtures."""
+    pathReady = tmp_path / "reply-ready"
+    pathRelease = tmp_path / "release-child"
+    pathHelper = tmp_path / "eofHelper.py"
+    sProgram = r'''
+import hashlib
+import json
+import os
+import pathlib
+import sys
+import time
+
+pathReady = pathlib.Path(__READY_PATH__)
+pathRelease = pathlib.Path(__RELEASE_PATH__)
+dictProfile = {"iProtocolVersion": 1, "sExecutableKind": "vaibify-journal",
+    "sProfile": "lossless-journal-v1"}
+sys.stdout.write(json.dumps(dictProfile, sort_keys=True, separators=(",", ":")) + "\n")
+sys.stdout.flush()
+dictRequest = json.loads(sys.stdin.buffer.read())
+sDigest = dictRequest.pop("sRequestSha256")
+baBody = (json.dumps(dictRequest, sort_keys=True, separators=(",", ":")) + "\n").encode("ascii")
+if hashlib.sha256(baBody).hexdigest() != sDigest or dictRequest["sOperation"] != "classify":
+    raise RuntimeError("Controlled helper received an invalid associated request")
+dictReply = {"iProtocolVersion": 1, "sRequestSha256": sDigest,
+    "sDisposition": "classify", "listValues": [
+        [["s", [118, 97, 108, 105, 100]]], [["o", 0]], [["s", []]]],
+}
+sys.stdout.write(json.dumps(dictReply, sort_keys=True, separators=(",", ":")) + "\n")
+sys.stdout.flush()
+pathReady.write_text("reply-complete\n")
+os.close(1)
+os.close(2)
+fDeadline = time.monotonic() + 20
+while not pathRelease.exists():
+    if time.monotonic() >= fDeadline:
+        os._exit(9)
+    time.sleep(0.001)
+os._exit(0)
+'''
+    pathHelper.write_text(sProgram.replace(
+        "__READY_PATH__", repr(str(pathReady))).replace(
+        "__RELEASE_PATH__", repr(str(pathRelease))))
+    pathJournal = pathlib.Path(operationJournal.fsJournalPathFor("container-literal"))
+    baBefore = _fbaInitialJournal({"sFixture": "two-distinct-records"})
+    pathJournal.write_bytes(baBefore)
+    dictControl = {"listChildren": [], "listWaitCalls": [],
+        "listEmptySelectCalls": [], "errorObserved": None,
+        "pathJournal": pathJournal, "baJournalBefore": baBefore}
+    listOwnedChildren = []
+
+    def fprocessLaunch(listArguments, **kwargs):
+        processChild = subprocess.Popen([sys.executable, *listArguments], **kwargs)
+        fiWait = processChild.wait
+        listOwnedChildren.append((processChild, fiWait))
+        dictControl["listChildren"].append(processChild)
+
+        def fiObserveWait(*args, **kwargs):
+            dictPipeEof = {}
+            for sStream in ("stdout", "stderr"):
+                filePipe = getattr(processChild, sStream)
+                if filePipe.closed:
+                    dictPipeEof[sStream] = None
+                else:
+                    try:
+                        dictPipeEof[sStream] = os.read(filePipe.fileno(), 1) == b""
+                    except BlockingIOError:
+                        dictPipeEof[sStream] = False
+            fTimeout = kwargs.get("timeout", args[0] if args else None)
+            dictControl["listWaitCalls"].append({"fTimeout": fTimeout,
+                "dictPipeEof": dictPipeEof,
+                "bInputClosed": processChild.stdin.closed,
+                "bReady": pathReady.exists()})
+            if (bReleaseAtEof and processChild.stdin.closed and pathReady.exists()
+                    and dictPipeEof == {"stdout": True, "stderr": True}):
+                pathRelease.touch()
+            return fiWait(*args, **kwargs)
+
+        monkeypatch.setattr(processChild, "wait", fiObserveWait)
+        return processChild
+
+    def ftObserveSelect(iaReadDescriptors, iaWriteDescriptors, iaErrorDescriptors, fTimeout):
+        if not iaReadDescriptors and not iaWriteDescriptors and not iaErrorDescriptors:
+            processChild = dictControl["listChildren"][-1]
+            dictControl["listEmptySelectCalls"].append({
+                "bInputClosed": processChild.stdin.closed,
+                "bReady": pathReady.exists()})
+            if bReleaseAtEof and processChild.stdin.closed and pathReady.exists():
+                pathRelease.touch()
+        return select.select(iaReadDescriptors, iaWriteDescriptors, iaErrorDescriptors, fTimeout)
+
+    try:
+        processSibling = subprocess.Popen(
+            [sys.executable, "-c", "import sys; sys.stdin.buffer.read()"],
+            stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, close_fds=True)
+        listOwnedChildren.append((processSibling, processSibling.wait))
+        dictControl["processSibling"] = processSibling
+        monkeypatch.setattr(journalRustBridge, "subprocess", types.SimpleNamespace(
+            Popen=fprocessLaunch, PIPE=subprocess.PIPE, TimeoutExpired=subprocess.TimeoutExpired))
+        monkeypatch.setattr(journalRustBridge, "select", types.SimpleNamespace(select=ftObserveSelect))
+        monkeypatch.setattr(journalRustBridge, "fdictDescribeInstalledBackend", lambda: {
+            "sExecutablePath": str(pathHelper), "sDistributionRoot": str(tmp_path)})
+        monkeypatch.setattr(journalRustBridge, "_F_CALL_TIMEOUT_SECONDS", 5.0)
+        try:
+            if bReleaseAtEof:
+                dictControl["tResult"] = journalRustBridge.ftCallBackend(
+                    "classify", [{"iSchemaVersion": 1, "dictOperations": {}}])
+            else:
+                operationJournal.fdictReadJournalOutcome("container-literal")
+        except Exception as errorCaught:
+            dictControl["errorObserved"] = errorCaught
+        if len(dictControl["listChildren"]) != 1 or not pathReady.exists():
+            raise RuntimeError("EOF control did not complete its owned helper setup")
+        processChild = dictControl["listChildren"][0]
+        if (pathReady.read_text() != "reply-complete\n" or processChild.returncode is None
+                or not all(filePipe.closed for filePipe in (
+                    processChild.stdin, processChild.stdout, processChild.stderr))
+                or processSibling.poll() is not None or pathJournal.read_bytes() != baBefore):
+            raise RuntimeError("EOF control did not preserve child, pipe, sibling and journal facts")
+        if bReleaseAtEof:
+            if dictControl["errorObserved"] is not None or dictControl.get("tResult") != ("classify", ["valid", {}, ""]):
+                raise RuntimeError("EOF control did not complete normal associated protocol and reap")
+        elif (processChild.returncode != -signal.SIGKILL
+                or not dictControl["listWaitCalls"]
+                or dictControl["listWaitCalls"][0]["dictPipeEof"] != {"stdout": True, "stderr": True}
+                or not dictControl["listWaitCalls"][0]["bInputClosed"]):
+            raise RuntimeError("Timeout control did not reach the actual post-EOF child wait")
+        yield dictControl
+    finally:
+        pathRelease.touch()
+        for processChild, fiWait in listOwnedChildren:
+            if processChild.poll() is None:
+                processChild.kill()
+            for filePipe in (processChild.stdin, processChild.stdout, processChild.stderr):
+                if filePipe is not None:
+                    filePipe.close()
+            fiWait(timeout=5.0)
+
+
+@pytest.mark.falsification
+@pytest.mark.parametrize("bReleaseAtEof", [True], ids=["released"])
+def testPostEofChildWaitAvoidsEmptyDescriptorPolling(dictEofExchange, bReleaseAtEof):
+    """Kills: leaving the child exit tail on empty descriptor polling.
+
+    The real child closes both outputs and remains alive until an observer
+    releases it. Both routes complete normal protocol/reap in fixture setup;
+    this call assertion distinguishes the route without a timing budget.
+    """
+    assert not dictEofExchange["listEmptySelectCalls"]
+    assert dictEofExchange["listWaitCalls"]
+    dictWait = dictEofExchange["listWaitCalls"][0]
+    assert dictWait["dictPipeEof"] == {"stdout": True, "stderr": True}
+    assert dictWait["bInputClosed"] and 0 < dictWait["fTimeout"] <= 5.0
+
+
+@pytest.mark.falsification
+@pytest.mark.parametrize("bReleaseAtEof", [False], ids=["held"])
+def testPostEofChildTimeoutRetainsTheTypedFailure(dictEofExchange, bReleaseAtEof):
+    """Kills: leaking the child wait timeout instead of the backend deadline error.
+
+    Real setup observes EOF, killed/reaped child, closed pipes, unchanged
+    journal and live independent sibling. Only the captured error's public
+    type/message/cause are judged here; setup failure is never a kill.
+    """
+    errorObserved = dictEofExchange["errorObserved"]
+    assert type(errorObserved) is journalRustBridge.OperationJournalBackendError
+    assert str(errorObserved) == (
+        "The operation journal backend did not finish within its bounded "
+        "deadline; this journal step was not committed.")
+    assert isinstance(errorObserved.__cause__, TimeoutError)

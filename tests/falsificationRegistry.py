@@ -42915,4 +42915,18 @@ LIST_FALSIFICATIONS = [
         old='    await asyncio.to_thread(reservation.recordStartTask.fdictTerminateLaunch)\n',
         new='    await asyncio.to_thread(appState.dictContainerOwners[sName].reservation.recordStartTask.fdictTerminateLaunch)\n',
     ),
+    Falsification(
+        nodeid='tests/testJournalRustBridge.py::testPostEofChildWaitAvoidsEmptyDescriptorPolling[released]',
+        source='vaibify/config/journalRustBridge.py',
+        old='            if not iaReadDescriptors and not iaWriteDescriptors and bInputClosed:\n',
+        new='            if False and not iaReadDescriptors and not iaWriteDescriptors and bInputClosed:\n',
+        iExpectedOccurrences=1,
+    ),
+    Falsification(
+        nodeid='tests/testJournalRustBridge.py::testPostEofChildTimeoutRetainsTheTypedFailure[held]',
+        source='vaibify/config/journalRustBridge.py',
+        old='                    raise TimeoutError from errorCaught\n',
+        new='                    raise\n',
+        iExpectedOccurrences=1,
+    ),
 ]

@@ -450,6 +450,12 @@ def _fbaExchangeFrames(dictBackend, baRequest):
             fRemaining = fDeadline - time.monotonic()
             if fRemaining <= 0:
                 raise TimeoutError
+            if not iaReadDescriptors and not iaWriteDescriptors and bInputClosed:
+                try:
+                    processChild.wait(timeout=fRemaining)
+                except subprocess.TimeoutExpired as errorCaught:
+                    raise TimeoutError from errorCaught
+                break
             iaReadable, iaWritable, _ = select.select(
                 iaReadDescriptors, iaWriteDescriptors, [], min(fRemaining, 0.1),
             )
