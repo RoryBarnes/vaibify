@@ -42,6 +42,9 @@ from tests.browser.testALostClaimRecoversWhereverItIsMet import (
     _fnRouteThePipelineSocket,
     _fnStopTheDashboardPollers,
 )
+from tests.browser.testLostClaimIsRecoverable import (  # noqa: F401
+    fixtureDropClaimsBetweenJourneys,
+)
 from tests.browser.testTheLevelColorHasOneHome import (
     DICT_LEVEL_COLORS,
     S_SET_LEVEL_THROUGH_THE_APP,
