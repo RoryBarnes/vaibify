@@ -281,6 +281,7 @@ const VaibifyTerminal = (function () {
             resizeObserver: null,
             bFitDeferred: false,
             iRefitTimer: null,
+            iFollowingRestoreFrame: null,
             /* A reflow waits for the hub to confirm the ioctl; these
                hold that in-flight request. */
             iResizeSequence: 0,
@@ -477,7 +478,7 @@ const VaibifyTerminal = (function () {
         dictTab.terminal = terminal;
         dictTab.fitAddon = fitAddon;
 
-        fnTrackFollowingOutput(dictTab, terminal);
+        fnTrackFollowingOutput(dictPane, dictTab, terminal);
         fnBindCopyAndSelectionHandlers(dictTab, terminal);
         fnBindClipboardRequestHandler(dictPane, dictTab, terminal);
         fnBindScrollbackWheelHandler(dictPane, terminal);
@@ -1792,7 +1793,12 @@ const VaibifyTerminal = (function () {
        stale frame for a pane stuck at the wrong size. */
     function fnReflowOncePendingOutputIsParsed(dictTab, dictProposed) {
         if (!dictTab.terminal) return;
-        dictTab.terminal.write("", function () {
+        var genericTerminal = dictTab.terminal;
+        var iSequence = dictTab.iResizeSequence || 0;
+        genericTerminal.write("", function () {
+            if (dictTab.terminal !== genericTerminal ||
+                    (dictTab.iResizeSequence || 0) !== iSequence ||
+                    !dictTab.dictPendingResize) return;
             fnDisarmResizeAcknowledgementTimeout(dictTab);
             fnApplyProposedDimensions(dictTab, dictProposed);
         });
@@ -1848,19 +1854,58 @@ const VaibifyTerminal = (function () {
        Output-driven scrolling keeps the answer true, because xterm
        moves a following pane to the bottom as it writes; only a
        researcher scrolling back makes it false. */
-    function fnTrackFollowingOutput(dictTab, terminal) {
+    function fnDisarmFollowingOutputRestore(dictTab) {
+        if (dictTab.iFollowingRestoreFrame != null) {
+            window.cancelAnimationFrame(dictTab.iFollowingRestoreFrame);
+        }
+        dictTab.iFollowingRestoreFrame = null;
+    }
+
+    function fnTrackFollowingOutput(dictPane, dictTab, terminal) {
         var elViewport = terminal.element
             && terminal.element.querySelector(".xterm-viewport");
         if (!elViewport) return;
+        var iPreviousClientHeight = elViewport.clientHeight;
         dictTab.bFollowingOutput = true;
+        function fnRememberScrollbackGesture() {
+            fnDisarmFollowingOutputRestore(dictTab);
+            dictTab.bFollowingOutput = false;
+        }
         elViewport.addEventListener("scroll", function () {
+            var iClientHeight = elViewport.clientHeight;
+            if (iClientHeight !== iPreviousClientHeight) {
+                iPreviousClientHeight = iClientHeight;
+                return;
+            }
+            if (dictTab.iFollowingRestoreFrame != null) return;
             dictTab.bFollowingOutput = fbPaneIsFollowingOutput(terminal);
         });
+        terminal.element.addEventListener("wheel", function (genericEvent) {
+            if (ffMeasureWheelDelta(genericEvent) < 0 &&
+                    (!fbProgramHoldsTheMouse(terminal) || genericEvent.shiftKey ||
+                     dictPane.bSelectTextMode)) fnRememberScrollbackGesture();
+        }, true);
+        elViewport.addEventListener("mousedown", function (genericEvent) {
+            if (genericEvent.button === 0 && genericEvent.target === elViewport) {
+                fnRememberScrollbackGesture();
+            }
+        }, true);
+        terminal.element.addEventListener("keydown", function (genericEvent) {
+            if (genericEvent.shiftKey &&
+                    (genericEvent.key === "PageUp" || genericEvent.key === "Home")) {
+                fnRememberScrollbackGesture();
+            }
+        }, true);
     }
 
     function fnApplyProposedDimensions(dictTab, dictProposed) {
         if (!dictProposed || !dictTab.terminal) return;
+        fnDisarmFollowingOutputRestore(dictTab);
         dictTab.dictPendingResize = null;
+        if (dictTab.terminal.hasSelection()) {
+            dictTab.bFitDeferred = true;
+            return;
+        }
         var dictBefore = fdictCaptureTerminalMetrics(dictTab.terminal);
         var bWasFollowingOutput = dictTab.bFollowingOutput !== false;
         dictTab.terminal.resize(dictProposed.cols, dictProposed.rows);
@@ -1883,6 +1928,21 @@ const VaibifyTerminal = (function () {
                the bottom, so a near miss stops it following its
                output for the rest of the session. */
             dictTab.terminal.scrollToBottom();
+            var genericTerminal = dictTab.terminal;
+            var iSequence = dictTab.iResizeSequence || 0;
+            var iRestoreFrame = window.requestAnimationFrame(function () {
+                if (dictTab.iFollowingRestoreFrame !== iRestoreFrame) return;
+                dictTab.iFollowingRestoreFrame = null;
+                if (dictTab.terminal !== genericTerminal ||
+                        (dictTab.iResizeSequence || 0) !== iSequence ||
+                        dictTab.dictPendingResize ||
+                        genericTerminal.cols !== dictProposed.cols ||
+                        genericTerminal.rows !== dictProposed.rows ||
+                        dictTab.bFollowingOutput === false ||
+                        genericTerminal.hasSelection()) return;
+                genericTerminal.scrollToBottom();
+            });
+            dictTab.iFollowingRestoreFrame = iRestoreFrame;
         }
         var dictAfter = fdictCaptureTerminalMetrics(dictTab.terminal);
         fnLogResizeChange(dictBefore, dictAfter, dictProposed);
@@ -1933,6 +1993,7 @@ const VaibifyTerminal = (function () {
         if (dictTab.disposableOnResize) dictTab.disposableOnResize.dispose();
         dictTab.disposableOnResize = null;
         fnDisarmResizeAcknowledgementTimeout(dictTab);
+        fnDisarmFollowingOutputRestore(dictTab);
         dictTab.dictPendingResize = null;
         if (dictTab.disposableOnSelectionChange) {
             dictTab.disposableOnSelectionChange.dispose();
