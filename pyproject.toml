@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=65", "setuptools_scm>=8.0"]
+requires = ["setuptools==82.0.1", "setuptools_scm==9.2.2", "setuptools-rust==1.12.1"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -7,7 +7,7 @@ name = "vaibify"
 dynamic = ["version"]
 description = "Vibe boldly. Verify everything."
 readme = "README.md"
-license = {text = "MIT"}
+license = {file = "LICENSE"}
 requires-python = ">=3.9"
 authors = [
     {name = "Rory Barnes", email = "rory@astro.washington.edu"},
@@ -15,7 +15,6 @@ authors = [
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Science/Research",
-    "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.9",
     "Programming Language :: Python :: 3.10",
@@ -234,3 +233,11 @@ exclude_lines = [
 
 [tool.coverage.html]
 directory = "htmlcov"
+
+[[tool.setuptools-rust.bins]]
+target = "vaibify-journal"
+path = "rust/vaibify-app/Cargo.toml"
+args = ["--bin", "vaibify-journal"]
+cargo-manifest-args = ["--locked", "--offline"]
+debug = false
+optional = false

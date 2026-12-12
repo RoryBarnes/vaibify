@@ -1,0 +1,238 @@
+{
+  "listCases": [
+    {
+      "listExpectedTypes": [
+        "NoneType",
+        "bool",
+        "int",
+        "bool",
+        "int",
+        "float",
+        "float"
+      ],
+      "listLiteralTokens": [
+        [
+          [
+            "n"
+          ]
+        ],
+        [
+          [
+            "b",
+            false
+          ]
+        ],
+        [
+          [
+            "i",
+            false,
+            [
+              0
+            ]
+          ]
+        ],
+        [
+          [
+            "b",
+            true
+          ]
+        ],
+        [
+          [
+            "i",
+            false,
+            [
+              1
+            ]
+          ]
+        ],
+        [
+          [
+            "f",
+            "3ff0000000000000"
+          ]
+        ],
+        [
+          [
+            "f",
+            "8000000000000000"
+          ]
+        ]
+      ],
+      "sExpected": "True distinctfromint1; False distinctfromint0; float1.0 distinctfromint1; signbit of negativezero remains1",
+      "sId": "scalar-type-identity",
+      "sProfile": "SUPPORTED_WIRE"
+    },
+    {
+      "listValues": [
+        {
+          "listToken": [
+            "i",
+            false,
+            [
+              709551616,
+              446744073,
+              18
+            ]
+          ],
+          "sDecimal": "18446744073709551616"
+        },
+        {
+          "listToken": [
+            "i",
+            true,
+            [
+              709551617,
+              446744073,
+              18
+            ]
+          ],
+          "sDecimal": "-18446744073709551617"
+        },
+        {
+          "listToken": [
+            "i",
+            false,
+            [
+              0
+            ]
+          ],
+          "sDecimal": "0"
+        }
+      ],
+      "sExpected": "Exact integer magnitude/sign; no i64/u64/f64/whole-int-string coercion",
+      "sId": "wide-integers-and-zero",
+      "sProfile": "SUPPORTED_WIRE"
+    },
+    {
+      "iExpectedPythonCodepoints": 5,
+      "listExpectedCodepoints": [
+        65,
+        55357,
+        56832,
+        128512,
+        57343
+      ],
+      "listToken": [
+        "s",
+        [
+          65,
+          55357,
+          56832,
+          128512,
+          57343
+        ]
+      ],
+      "sExpected": "Adjacent surrogate pair remains two codepoints; standalone U+1F600 remainsone; no as_str/UTF8 merge/drop",
+      "sId": "codepoints-surrogates-independent",
+      "sProfile": "SUPPORTED_WIRE"
+    },
+    {
+      "listExactBinary64Hex": [
+        "7ff8000000000001",
+        "fff8000000000001",
+        "7ff0000000000000",
+        "fff0000000000000"
+      ],
+      "sExpected": "Bitwise roundtrip including NaN payload/sign; never compare NaN with == or arithmetic",
+      "sId": "nan-payload-and-infinity-bits",
+      "sProfile": "SUPPORTED_WIRE"
+    },
+    {
+      "listExpectedKeyCodepoints": [
+        [
+          122
+        ],
+        [
+          97
+        ]
+      ],
+      "listTokens": [
+        [
+          "o",
+          2
+        ],
+        [
+          "s",
+          [
+            122
+          ]
+        ],
+        [
+          "a",
+          3
+        ],
+        [
+          "n"
+        ],
+        [
+          "b",
+          true
+        ],
+        [
+          "f",
+          "3ff0000000000000"
+        ],
+        [
+          "s",
+          [
+            97
+          ]
+        ],
+        [
+          "i",
+          false,
+          [
+            2
+          ]
+        ]
+      ],
+      "sExpected": "z then a insertion order, full three-child nested array, actual float bits and booleans. Protocol outer keys sorted; data keys not sorted.",
+      "sId": "ordered-object-and-full-array",
+      "sProfile": "SUPPORTED_WIRE"
+    },
+    {
+      "listInvalidIntegerTokens": [
+        [
+          "i",
+          true,
+          [
+            0
+          ]
+        ],
+        [
+          "i",
+          false,
+          []
+        ],
+        [
+          "i",
+          false,
+          [
+            0,
+            0
+          ]
+        ],
+        [
+          "i",
+          false,
+          [
+            true
+          ]
+        ],
+        [
+          "i",
+          false,
+          [
+            1000000000
+          ]
+        ]
+      ],
+      "sExpected": "Each refuses as invalid wire; not an accepted semantic journal result; fixed INVALID_REQUEST diagnostic/no semantic response and no commit",
+      "sId": "noncanonical-number-token-refusals",
+      "sProfile": "WIRE_PROTOCOL_NEGATIVE"
+    }
+  ],
+  "sDerivation": "UTF32 codepoint integer definitions, IEEE754 binary64 literal fields and base1e9 place-value arithmetic; independent of Rust or Python codec implementations. No candidate codec invoked.",
+  "sState": "INDEPENDENT_LITERAL_CODEC_EXPECTATIONS_NOT_RUN"
+}

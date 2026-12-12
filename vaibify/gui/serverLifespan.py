@@ -8,6 +8,8 @@ helper. The watchdog's self-exit decision is resolved through
 """
 
 import asyncio
+
+from vaibify.config.journalRustBridge import fgenericAwaitJournalIo
 import logging
 import math
 import os
@@ -690,6 +692,69 @@ def _fnReapIdleOwnershipsForApp(
     )
 
 
+
+def _fbIdleReapIsVetoed(app, dictCtx, sName, dictPipelineRunning):
+    from . import commitCarrier
+    return (
+        dictPipelineRunning.get(sName, True)
+        or commitCarrier.fbContainerHasLiveMutationWork(app.state, sName)
+        or _fbOwningBrowserStillAttends(
+            app, getattr(app.state, "dictContainerOwners", {}), sName,
+        )
+    )
+
+
+def _fnCommitPreparedIdleReap(app, dictCtx, sName, recordExpected, iGeneration, dictPipelineRunning):
+    from . import terminalContainment
+    dictOwners = getattr(app.state, "dictContainerOwners", {})
+    recordCurrent = dictOwners.get(sName)
+    if recordCurrent is not recordExpected or recordCurrent.iOwnerGeneration != iGeneration:
+        return
+    containerOwnership.flistReapIdleOwnerships(
+        dictOwners,
+        lambda sCandidate: (
+            sCandidate != sName
+            or _fbIdleReapIsVetoed(app, dictCtx, sName, dictPipelineRunning)
+            or terminalContainment.fbContainerHasLiveTerminalRecords(app.state, sName)
+        ),
+        dictSessionOwner=getattr(app.state, "dictSessionOwner", None),
+    )
+
+
+async def _fnReapIdleOwnershipsWithoutBlocking(app, dictCtx, dictPipelineRunning, dictOwnerSnapshot):
+    from vaibify.config import operationJournal
+    from . import terminalContainment
+    if not getattr(app.state, "bReapOwnerships", False):
+        return
+    for sName, (recordExpected, iGeneration) in dictOwnerSnapshot.items():
+        dictOwners = getattr(app.state, "dictContainerOwners", {})
+        recordCurrent = dictOwners.get(sName)
+        if recordCurrent is not recordExpected or recordCurrent.iOwnerGeneration != iGeneration:
+            continue
+        if not containerOwnership.fbOwnerIsReapable(recordCurrent) or _fbIdleReapIsVetoed(app, dictCtx, sName, dictPipelineRunning):
+            continue
+        if terminalContainment.fbContainerHasLiveTerminalRecords(app.state, sName):
+            await fgenericAwaitJournalIo(
+                terminalContainment.fdictDrainTerminalRecordsForContainer, app.state, sName,
+            )
+        recordCurrent = getattr(app.state, "dictContainerOwners", {}).get(sName)
+        if recordCurrent is not recordExpected or recordCurrent.iOwnerGeneration != iGeneration:
+            continue
+        if _fbIdleReapIsVetoed(app, dictCtx, sName, dictPipelineRunning):
+            continue
+        if recordCurrent.sState == containerOwnership.S_OWNER_STATE_ORPHANED_SESSION:
+            dictOutcomeRead, sSnapshotSha256 = await fgenericAwaitJournalIo(
+                operationJournal.ftReadJournalSnapshot, sName,
+            )
+            if dictOutcomeRead["sReadState"] not in ("absent", "valid") or dictOutcomeRead["dictOperations"]:
+                continue
+            with operationJournal.fcontextHoldJournalSnapshot(sName, sSnapshotSha256) as bCurrent:
+                if bCurrent:
+                    _fnCommitPreparedIdleReap(app, dictCtx, sName, recordExpected, iGeneration, dictPipelineRunning)
+        else:
+            _fnCommitPreparedIdleReap(app, dictCtx, sName, recordExpected, iGeneration, dictPipelineRunning)
+
+
 def _fnSweepSleepPreventionForApp(app, dictCtx):
     """Re-decide every work-lane keep-alive from evidence, after the reap.
 
@@ -803,11 +868,17 @@ async def _fnIdleShutdownWatchdogLoop(app, dictCtx, fInterval, fTimeout):
     while True:
         try:
             await asyncio.sleep(fInterval)
-            dictPipelineRunning = await asyncio.to_thread(
+            dictOwnerSnapshot = {
+                sName: (recordOwner, recordOwner.iOwnerGeneration)
+                for sName, recordOwner in getattr(app.state, "dictContainerOwners", {}).items()
+            }
+            dictPipelineRunning = await fgenericAwaitJournalIo(
                 _fdictSnapshotPipelineRunningByOwnedName, app, dictCtx,
             )
             _fnPruneSpawnedChildrenForApp(app)
-            _fnReapIdleOwnershipsForApp(app, dictCtx, dictPipelineRunning)
+            await _fnReapIdleOwnershipsWithoutBlocking(
+                app, dictCtx, dictPipelineRunning, dictOwnerSnapshot,
+            )
             await asyncio.to_thread(
                 _fnSweepSleepPreventionForApp, app, dictCtx,
             )

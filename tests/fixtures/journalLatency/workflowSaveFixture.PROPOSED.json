@@ -1,0 +1,165 @@
+{
+  "dictExpectedSourceCounts": {
+    "iCreatedOperationRecords": 4,
+    "iInitialRecords": 0,
+    "iNestedHostExecProcesses": 3,
+    "iPeakSimultaneousJournalRecords": 2,
+    "iRemainingOperationRecords": 0,
+    "iRustHelperCalls": 19,
+    "sFormula": "prior host hash0 + outer prepare0/promote1/identity1/settle2 +3nested*(prepare1+promote1+identity1+settle2) =19",
+    "sResidentCounterfactual": "A valid nonpoisoned initial resident journal would make outer prepare classify once, yielding20 with otherwise same paths. It is NOT this absent-start case and must not be pooled or allowed as an extra child."
+  },
+  "dictOwnedInitialFiles": {
+    ".vaibify/.gitignore": {
+      "iBytes": 216,
+      "sPath": "workflowSave.initialGitignore.txt",
+      "sSha256": "32ff0c7f3c37f78717dee3d20078a1147d7b680cbbf206e978d56ce033bddfbc"
+    },
+    ".vaibify/projects/workflow.json": {
+      "iBytes": 625,
+      "sPath": "workflowSave.initialProject.json",
+      "sSha256": "8ab1e99ae0a77fe5aa740153749a7a8e3ffb1a953050fe1362d37da4cc57d990"
+    },
+    ".vaibify/state.json": {
+      "iBytes": 300,
+      "sPath": "workflowSave.initialState.json",
+      "sSha256": "1adaa7afe117afdfb7370fcedbe2ed83a84a31000db3978a8ee64b6d5f1bcb20"
+    },
+    ".vaibify/syncStatus.json": {
+      "iBytes": 111,
+      "sPath": "workflowSave.initialSyncStatus.json",
+      "sSha256": "d8678803ed6ec4e7f5c92249da2e516cb0b22015a1a423afe660433314189eba"
+    }
+  },
+  "dictRequest": {
+    "bInteractive": false,
+    "bNoInputData": true,
+    "bPlotOnly": false,
+    "sDirectory": "",
+    "sName": "Additional output",
+    "saDataCommands": [],
+    "saInputDataFiles": [],
+    "saOutputDataFiles": [],
+    "saPlotCommands": [],
+    "saPlotFiles": [],
+    "saTestCommands": []
+  },
+  "listExpectedRustTrace": [
+    {
+      "sPhase": "prior-file-hash",
+      "sReason": "Real host file streamed by Python hashlib; no subprocess or Rust journal read.",
+      "sSource": "routeContext.fsHashContainerFileOrEmpty -> HostConnection.fsHashContainerFileSha256",
+      "saRustOrdinals": []
+    },
+    {
+      "sPhase": "outer-file-write-prepare",
+      "sReason": "Exact initial journal ABSENT; fdictReadJournalOutcome returns absent before backend. Python stores the PREPARED record.",
+      "sSource": "commitCarrier457 -> operationJournal.fsPrepareOperation",
+      "saRustOrdinals": []
+    },
+    {
+      "sPhase": "outer-file-write-promote",
+      "sReason": "One classification of the now-resident journal; unchanged Python promote logic.",
+      "sSource": "commitCarrier487 -> operationJournal.fnPromoteOperationToInFlight",
+      "saRustOrdinals": [
+        1
+      ]
+    },
+    {
+      "sPhase": "outer-identity-gate",
+      "sReason": "One classification; holder identity/current lane checks are real.",
+      "sSource": "commitCarrier491 -> mutationAdmission.fnAssertOperationAdmittedByIdentity",
+      "saRustOrdinals": [
+        2
+      ]
+    },
+    {
+      "sPhase": "proof-and-bookkeeping-project-write",
+      "sReason": "Lowest-level fixture uses typed host reads, the preseeded logical-empty bookkeeping section compares equal and skips sidecar rewrite, project write is real confined host atomic IO without its own exec.",
+      "sSource": "workflowManager1685/1369/1669; HostConnection570",
+      "saRustOrdinals": []
+    },
+    {
+      "sPhase": "state-mkdir",
+      "sReason": "Nested host-exec: resident prepare1 + promote1 + identity1 + settle(classify1, decision1). Real mkdir command runs even though directory already exists.",
+      "sSource": "stateManager675 -> HostConnection.ftResultExecuteCommand -> _ftLaunchGatedAndStream",
+      "saRustOrdinals": [
+        3,
+        4,
+        5,
+        6,
+        7
+      ]
+    },
+    {
+      "sPhase": "state-temp-write",
+      "sReason": "Real confined host file write, no extra semantic invocation.",
+      "sSource": "stateManager565 -> HostConnection.fnWriteFile",
+      "saRustOrdinals": []
+    },
+    {
+      "sPhase": "state-checkpoint",
+      "sReason": "Same5-stage nested host-exec; existing state is actually copied to state.json.bak.",
+      "sSource": "stateManager697 -> HostConnection.ftResultExecuteCommand -> _ftLaunchGatedAndStream",
+      "saRustOrdinals": [
+        8,
+        9,
+        10,
+        11,
+        12
+      ]
+    },
+    {
+      "sPhase": "state-install",
+      "sReason": "Same5-stage nested host-exec; actual temp-to-state rename.",
+      "sSource": "stateManager730 -> HostConnection.ftResultExecuteCommand -> _ftLaunchGatedAndStream",
+      "saRustOrdinals": [
+        13,
+        14,
+        15,
+        16,
+        17
+      ]
+    },
+    {
+      "sPhase": "gitignore-and-self-write-bookkeeping",
+      "sReason": "Managed gitignore is already byte-exact so no write; browser lane has no agent notice branch; real fingerprint bookkeeping remains.",
+      "sSource": "stateManager1072; pipelineServer3555/3575; researcherNotices115",
+      "saRustOrdinals": []
+    },
+    {
+      "sPhase": "outer-settle",
+      "sReason": "One classification plus selected Rust settle decision; Python removes final record and unlinks now-empty journal.",
+      "sSource": "commitCarrier524 -> operationJournal.fnSettleOperation",
+      "saRustOrdinals": [
+        18,
+        19
+      ]
+    }
+  ],
+  "sAppSetup": "Use the actual production context builder pipelineServer.fdictBuildContext(HostConnection) and its unchanged _ftBuildHelpers.fnSave closure; register the real step route. Configure an actual owned registered host root and current browser owner/lane before the measured request. Cached workflow and loaded-path/fingerprint metadata must match the seeded owned file through normal loading/setup. Preserve real request parsing, ownership/lease gates, lane tuple, admission revalidation, save/fingerprint and journal functions; no carrierStandDown or fake save lambda. Setup is outside the clock and fully disclosed; it must not execute a helper in the fresh caller before the measured request. Seed journal/file fixture after application readiness if needed, with no competing request.",
+  "sCase": "workflow-save-http-host-absent",
+  "sClock": "Ready real HTTP request through complete status/body and synchronous mode-A save completion, actual host commands and all own helper EOF/reap. No artificial mode switch, new await/deepcopy/cache or production selector. Router transport/client/setup cost is treated consistently with other HTTP rows.",
+  "sEndpoint": "POST /api/steps/c2-owned-host-project/create",
+  "sExternalIoLimit": "No fake resource backend is used here: real host temp-file/rename/fsync/command IO only, no Docker/network/remote storage/scientific step execution. Consequently this mandatory24-row cohort proves host-save latency only and does not claim live-Docker performance. A separately named Docker-owned cohort can record its own exact count/source/clock if actually available, but cannot replace this row with a stub or infer a Docker PASS.",
+  "sFailureDisposition": "Any error, wrong source/call count, typed backend refusal, timeout, unsettled record, missing evidence or wrong disk/result postcondition is not a positive latency sample, even if HTTP status is200; retain every attempted row so no successful-subset statistics can pass. Distinguish pre-effect from post-effect failure. Do not demand no-write after an effect already landed. Proposed backend errors are RuntimeError outside OperationJournalError; existing quiet-settle catch must not be assumed to swallow them. C1 owns the separately specified pre-effect hanging-helper recovery witness; this positive row does not change its semantics.",
+  "sRequiredRuntimeBindings": "Exact installed source/helper/app/caller/compiler/origin, owned initial file hashes, host root/registry/owner setup and observed trace are required at actual execution; these physical/runtime evidence pins are None until then.",
+  "sResourceBackend": "Real registered HostConnection; host resource id equals registry name by production registryManager.fbIsHostProject contract. Ownership/session id and every operation id remain distinct.",
+  "sSlugContract": "Actual pipelineUtils.fsSlugFromStepName194-203 uppercases each whitespace-separated word initial and concatenates: Initial output -> InitialOutput; Additional output -> AdditionalOutput. Initial file and expected newly saved directory obey this exact contract; no hyphenated alternate slug.",
+  "sState": "SOURCE_DERIVED_OWNED_HOST_WORKFLOW_SAVE_FIXTURE_UNRUN",
+  "saInitiallyAbsent": [
+    "the selected per-project operation journal",
+    "state.json.bak",
+    "state temporary files",
+    "partial writes",
+    "other project journal names in the isolated root"
+  ],
+  "saPositiveIndependentPostconditions": [
+    "HTTP200, iIndex1, bShouldWarnHundredStepsFalse, exactly2 resulting steps with distinct stable step ids; preserve original step definition and add exactly the requested second step. The unchanged initial directory is InitialOutput and the new directory is AdditionalOutput.",
+    "Actual owned canonical workflow file is replaced with the saved declaration and correct self-write fingerprint; it is not a dictCtx.save stub or memory-only change.",
+    "Actual state temp write, prior-state byte-exact backup and installed new state are observed. Logical-empty namespaced sync bookkeeping and exact managed gitignore remain unchanged; no unplanned sidecar branch.",
+    "One outer file-write record and3 distinct nested host-exec records are observed at production journal boundaries, all settled normally; final selected operation journal absent and no partial temporary write remains.",
+    "All19 real installed Rust helpers and3 owned gated host commands have actual PID/argv/profile or command-label/status/EOF/reap evidence. Do not confuse3host commands with19Rust child calls or count the same-child preamble twice.",
+    "Real owner/lane remains current; no unexpected child survives. A preexisting lifetime owner flock remains owned rather than being wrongly treated as a leak; per-operation journal lock is released."
+  ]
+}

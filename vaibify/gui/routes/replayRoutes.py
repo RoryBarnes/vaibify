@@ -62,13 +62,13 @@ from ..personalLayerManager import (
     flistValidateIncludedPaths,
 )
 from ..pipelineServer import fdictRequireWorkflow, fsContainerNameForId
-from ...docker.execLane import S_EXEC_LANE_HUB_INTERNAL
 from ..projectContextManager import (
     I_MAX_CONTEXT_CONTENT_BYTES,
     S_CONTEXT_TEMPLATE,
     S_PROJECT_CONTEXT_RELATIVE_PATH,
     fsReadHostImportFile,
 )
+from ...docker.execLane import S_EXEC_LANE_HUB_INTERNAL
 from ...reproducibility.replayGate import (
     S_AI_PROVENANCE_KEY,
     S_DECLARED_MODELS_KEY,
@@ -591,10 +591,9 @@ def _flistGatherSessionSecrets(dictCtx, sContainerId):
     """Collect every vaibify session secret for exact-value redaction.
 
     The hub session token plus every value in the container's session
-    env file (which carries the per-container agent token). That file is
-    the container user's, mode 600, so it is read as that user; only a
-    MISSING one yields just the hub token, and any other read failure
-    ends the capture, which cannot redact what it could not learn.
+    env file, read as its owner. Only a missing file yields just the
+    hub token; any other read failure stops capture because its
+    private values cannot be redacted without reading them.
     """
     listSecrets = [str(dictCtx.get("sSessionToken") or "")]
     from vaibify.config.registryManager import fbIsHostProject

@@ -1,0 +1,5 @@
+include Cargo.toml Cargo.lock rust-toolchain.toml
+include .cargo/config.toml
+recursive-include rust *
+recursive-include vendor *
+prune target

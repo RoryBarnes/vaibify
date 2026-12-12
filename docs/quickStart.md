@@ -4,7 +4,11 @@ In this guide you will first reproduce an existing result within 15 minutes. The
 
 ## 1. Install
 
-You need Python 3.9 or later to run `vaibify`.
+You need Python 3.9–3.14 on macOS or Linux to run `vaibify`. Use a
+wheel matching your interpreter and processor when available. Source and
+editable installs also need the pinned Rust toolchain and native linker;
+see [installation prerequisites](install.md#native-journal-backend). The
+installed journal helper runs without a compiler or network lookup.
 
 ```bash
 pip install vaibify

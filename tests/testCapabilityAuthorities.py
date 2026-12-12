@@ -123,6 +123,17 @@ def _fdictAuthority(listLanes, sRationale):
 # unauthorised, and a line here the scan no longer finds is a review
 # aimed at code that moved.
 DICT_NAMED_AUTHORITIES = {
+    "config/journalRustBridge.py|<module>|process-launch|subprocess|import|0":
+        _fdictAuthority(
+            ["host-cli", "http", "websocket", "background"],
+            "The exact reviewed journal transport selects its same-distribution "
+            "RECORD-authenticated native helper, passes only --journal-v1, and "
+            "exchanges bounded frames through three pipes without a shell. "
+            "It executes no project or workflow command and sits below journal "
+            "preparation, so it cannot use the mutation carrier recursively. "
+            "The live scan must still match the closed source contract below; "
+            "this entry grants no arbitrary subprocess or confinement claim.",
+        ),
     # -- the Docker setup wizard ----------------------------------------
     "install/runtimeSetupFacts.py|<module>|process-launch|"
     "subprocess|import|0":
@@ -903,6 +914,15 @@ def testEveryHubReachableRawCapabilityIsNamedIndividually(moduleGenerator):
     absent key to permitted.
     """
     listReachable = flistHubReachableRawAcquisitions(moduleGenerator)
+    listJournalTransport = [
+        dictAcquisition for dictAcquisition in listReachable
+        if moduleGenerator.fsAcquisitionKey(dictAcquisition) ==
+        "config/journalRustBridge.py|<module>|process-launch|subprocess|import|0"
+    ]
+    assert len(listJournalTransport) == 1 and all(
+        dictAcquisition["sDisposition"] == "separate-authority"
+        for dictAcquisition in listJournalTransport
+    ), "the journal helper authority requires its exact reviewed source contract"
     listUnnamed = sorted(
         moduleGenerator.fsAcquisitionKey(dictAcquisition)
         for dictAcquisition in listReachable

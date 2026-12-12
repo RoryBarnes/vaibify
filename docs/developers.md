@@ -17,6 +17,44 @@ preference to inline comments. If you are developing with an AI coding
 agent, read [`AGENTS.md`](https://github.com/RoryBarnes/Vaibify/blob/main/AGENTS.md) at the repo root for the rules,
 traps, and discovery commands the agent should follow.
 
+## Building the native journal helper
+
+Install the source prerequisites and the exact Rust toolchain described in
+[Advanced Installation](install.md#native-journal-backend), then run
+`pip install -e '.[dev]'`. The setuptools backend builds the fixed
+`vaibify-journal` RustBin from the repository-root Cargo workspace. The
+three crates keep pure journal semantics separate from protocol handling
+and the executable entry point. Python retains journal I/O, its nonreentrant
+lock, holder checks and the only persistence operation.
+
+Keep the selected `Cargo.lock`, complete `vendor/` tree and
+`.cargo/config.toml` with the source. Final builds use locked offline
+resolution. A dependency change needs a separately reviewed resolution and
+vendor update; do not edit or invent a lockfile to satisfy a build. Reinstall
+after any Rust source, manifest, toolchain or build-configuration change.
+A built editable helper proves installed bytes, not automatic freshness of
+subsequent native source edits.
+
+Inspect the actual source archive before accepting it: every tracked
+`Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `.cargo/config.toml`,
+`rust/**` and `vendor/**` member must occur once with its expected bytes.
+The installed-distribution witness owns that check and the helper-origin,
+protocol and real doctor/quarantine checks. An in-checkout import or a
+successful wheel filename is not installed-artifact evidence.
+
+Required validation includes the existing Python regressions, independent
+shared semantic/transition cases, real files and lock contention, installed
+HTTP/CLI callers, causal guard mutants, and actual platform/Python
+installation cells. The journal cancellation formal proof is
+`DEFERRED_UNESTABLISHED`: no passing baseline or actual counterexample from
+its named formal guard has been established. Revisit this gap for a related
+cancellation or journal preservation issue, or a relevant contract or
+representation change. Preserve original error priorities and partial-effect
+evidence. A backend failure means this journal step did not commit; it does
+not roll back earlier prepared records or effects in a larger caller. The
+synchronous save path remains synchronous. Only the explicit journal
+read/poll and supervised IO boundaries move off the loop.
+
 ## Running Tests
 
 Run the full test suite:

@@ -595,6 +595,7 @@ every pull request (and can be started by hand):
 | `tests-macos.yml` | the same unit suite | macOS 15 and 26 × Python 3.9 and 3.14 |
 | `falsification.yml` | the architectural invariants, the falsification tests, and the re-kill harness, with a summary job over the union | Ubuntu 24.04 and macOS 26 × Python 3.9 and 3.14; the Linux shareable class split four ways, and the exclusive class split four ways in Linux jobs of its own |
 | `security.yml` | the security-boundary suite, in its own named lane so a green architectural badge can never hide a red security one | Ubuntu 24.04 and macOS 26 × Python 3.9 and 3.14 |
+| `coordinatorProof.yml` | exact coordinator/writer tests, pinned finite TLC baseline and four named negatives, targeted standing mutation reconfirmation and complete registry discovery; no Native or live-activation claim | conditional pull request on coordinator/tool/test/model changes; `workflow_dispatch` on a published revision |
 | `styleContract.yml` | `tests/testStyleInvariants.py`, then `tools/generateStyleInventory.py --check` for inventory drift | one Linux cell |
 | `browser-chromium.yml` | the dashboard in real Chromium against a real hub | one Linux cell |
 | `browser-firefox.yml` | the same suite in Firefox, minus the `clipboardPermissions` tests | one Linux cell |

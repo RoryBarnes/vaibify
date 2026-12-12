@@ -110,7 +110,7 @@ def testNewerSchemaRequiresUpgradeNotReconciliation():
     assert "upgrade vaibify" in dictOutcome["sDetail"]
 
 
-def testTopLevelShapeViolationsAreMalformed(monkeypatch):
+def testTopLevelShapeViolationsAreMalformed():
     """Extra keys, a non-object map, and too many records all quarantine."""
     fnWritePayload({}, sSmuggled="x")
     assert "non-allowlisted keys" in operationJournal.fdictReadJournalOutcome(
@@ -119,8 +119,9 @@ def testTopLevelShapeViolationsAreMalformed(monkeypatch):
     assert "no dictOperations object" in (
         operationJournal.fdictReadJournalOutcome(S_CONTAINER_NAME)["sDetail"]
     )
-    monkeypatch.setattr(operationJournal, "_I_MAXIMUM_OPERATION_RECORDS", 1)
-    fnWritePayload({"a": fdictValidRecord(), "b": fdictValidRecord()})
+    fnWritePayload({
+        f"operation{iIndex}": fdictValidRecord() for iIndex in range(129)
+    })
     assert "bounded record count" in (
         operationJournal.fdictReadJournalOutcome(S_CONTAINER_NAME)["sDetail"]
     )

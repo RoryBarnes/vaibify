@@ -82,6 +82,8 @@ registry completeness, saying so, because a subset cannot.
 import argparse
 import contextlib
 import itertools
+import hashlib
+import json
 import os
 import pathlib
 import re
@@ -101,6 +103,9 @@ sys.path.insert(0, str(REPO))
 # disposable worktree; only the registry import below reads the real
 # repository.
 PATH_TREE = REPO
+PATH_PYTEST_PYTHON = pathlib.Path(sys.executable)
+_dictMatchingInstall = {"sRoot": "", "dictEnvironment": {}, "bSettlementUnknown": False}
+_T_BUILD_REQUIREMENTS = ("setuptools==82.0.1", "setuptools_scm==9.2.2", "setuptools-rust==1.12.1")
 
 from tests.falsificationRegistry import LIST_FALSIFICATIONS  # noqa: E402
 from tests.testDockerConnectionLive import (  # noqa: E402
@@ -187,6 +192,256 @@ _iterSourceStamps = itertools.count(I_FIRST_SOURCE_STAMP)
 _dictSharedBytecodeCache = {"sPrefix": ""}
 
 
+
+class MatchingInstallError(RuntimeError):
+    """An unevaluated build/install prerequisite, never a behavioral kill."""
+
+
+class MatchingInstallSettlementError(MatchingInstallError):
+    """Stop the worker and retain its owned paths when settlement is unknown."""
+
+
+@contextlib.contextmanager
+def _contextKeepUnsettledInstallDirectory(sPrefix, pathParent):
+    sDirectory = tempfile.mkdtemp(prefix=sPrefix, dir=pathParent)
+    try:
+        yield sDirectory
+    finally:
+        if _dictMatchingInstall["bSettlementUnknown"]:
+            print(f"INCONCLUSIVE: retained unsettled owned setup directory {sDirectory}", flush=True)
+        else:
+            shutil.rmtree(sDirectory)
+
+
+def _fsRunInstallPreparation(listArgv, dictEnvironment, fDeadline):
+    """Retain command evidence; unknown direct-child/EOF settlement is fatal."""
+    fRemaining = fDeadline - time.monotonic()
+    if fRemaining <= 0:
+        raise MatchingInstallError("matching-install preparation exhausted its bound")
+    processSetup = subprocess.Popen(
+        [str(sArgument) for sArgument in listArgv], cwd=PATH_TREE,
+        env=dictEnvironment, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        start_new_session=True,
+    )
+    listErrors = []
+    try:
+        iObservedProcessGroup = os.getpgid(processSetup.pid)
+    except OSError as errorGroup:
+        iObservedProcessGroup = None
+        listErrors.append({"sStage": "observe-process-group", "sErrorType": type(errorGroup).__name__, "iErrno": errorGroup.errno})
+    bTimedOut = False
+    bCommunicationFailed = False
+    errorStop = None
+    bOutputComplete = False
+    bStdoutAvailable = False
+    bStderrAvailable = False
+    bKillRequested = False
+    bKillRequestSucceeded = False
+    baOutput = baError = b""
+    try:
+        baOutput, baError = processSetup.communicate(timeout=fRemaining)
+        bOutputComplete = bStdoutAvailable = bStderrAvailable = True
+    except BaseException as errorInitial:
+        if isinstance(errorInitial, (KeyboardInterrupt, SystemExit, GeneratorExit)):
+            errorStop = errorInitial
+        bCommunicationFailed = True
+        bTimedOut = isinstance(errorInitial, subprocess.TimeoutExpired)
+        listErrors.append({"sStage": "initial-communicate", "sErrorType": type(errorInitial).__name__, "iErrno": getattr(errorInitial, "errno", None)})
+        baOutput = getattr(errorInitial, "output", None) or b""
+        baError = getattr(errorInitial, "stderr", None) or b""
+        bStdoutAvailable = getattr(errorInitial, "output", None) is not None
+        bStderrAvailable = getattr(errorInitial, "stderr", None) is not None
+        bKillRequested = True
+        try:
+            os.killpg(processSetup.pid, signal.SIGKILL)
+            bKillRequestSucceeded = True
+        except OSError as errorKill:
+            listErrors.append({"sStage": "kill-request", "sErrorType": type(errorKill).__name__, "iErrno": errorKill.errno})
+        try:
+            baOutput, baError = processSetup.communicate(timeout=30)
+            bOutputComplete = bStdoutAvailable = bStderrAvailable = True
+        except BaseException as errorSettlement:
+            if errorStop is None and isinstance(errorSettlement, (KeyboardInterrupt, SystemExit, GeneratorExit)):
+                errorStop = errorSettlement
+            listErrors.append({"sStage": "settlement-communicate", "sErrorType": type(errorSettlement).__name__, "iErrno": getattr(errorSettlement, "errno", None)})
+            if getattr(errorSettlement, "output", None) is not None:
+                baOutput = errorSettlement.output
+                bStdoutAvailable = True
+            if getattr(errorSettlement, "stderr", None) is not None:
+                baError = errorSettlement.stderr
+                bStderrAvailable = True
+    if isinstance(baOutput, str):
+        baOutput = baOutput.encode("utf-8", "surrogateescape")
+    if isinstance(baError, str):
+        baError = baError.encode("utf-8", "surrogateescape")
+    sOutput = baOutput.decode("utf-8", "surrogateescape")
+    sError = baError.decode("utf-8", "surrogateescape")
+    bSettled = bOutputComplete and processSetup.returncode is not None
+    if not bSettled:
+        _dictMatchingInstall["bSettlementUnknown"] = True
+    dictRecord = {"sRecord": "matching-install-preparation", "listArgv": list(map(str, listArgv)),
+        "iPid": processSetup.pid, "iObservedProcessGroup": iObservedProcessGroup,
+        "iExitCode": processSetup.returncode, "bTimedOut": bTimedOut,
+        "dictOwnedPaths": {"sTree": str(PATH_TREE), "sWorkerRoot": _dictMatchingInstall["sRoot"],
+            "sCargoHome": dictEnvironment.get("CARGO_HOME"), "sCargoTarget": dictEnvironment.get("CARGO_TARGET_DIR")},
+        "bOutputComplete": bOutputComplete, "bStdoutAvailable": bStdoutAvailable,
+        "bStderrAvailable": bStderrAvailable, "bDirectChildSettled": processSetup.returncode is not None,
+        "bKillRequested": bKillRequested, "bKillRequestSucceeded": bKillRequestSucceeded, "listErrors": listErrors,
+        "sSettlementScope": "DIRECT_CHILD_AND_PIPE_EOF_ONLY" if bSettled else "OWNED_SETUP_SETTLEMENT_UNKNOWN",
+        "bStdoutEofKnown": bOutputComplete, "bStderrEofKnown": bOutputComplete,
+        "sOutputScope": "COMPLETE_COMMUNICATE" if bOutputComplete else "AVAILABLE_PARTIAL_FAILURE_BUFFERS",
+        "sStdout": sOutput, "sStderr": sError,
+        "iStdoutBytes": len(baOutput), "iStderrBytes": len(baError),
+        "sStdoutSha256": hashlib.sha256(baOutput).hexdigest(), "sStderrSha256": hashlib.sha256(baError).hexdigest()}
+    print(json.dumps(dictRecord, ensure_ascii=True, sort_keys=True), flush=True)
+    if not bSettled:
+        raise MatchingInstallSettlementError("preparation direct-child/EOF settlement is unknown; worker stopped")
+    if errorStop is not None:
+        raise errorStop
+    if bCommunicationFailed or bTimedOut or processSetup.returncode != 0:
+        raise MatchingInstallError("matching-install command failed; see preparation record")
+    return sOutput
+
+
+def _fdictBindExistingBuildTools(dictEnvironment, fDeadline):
+    """Bind and record existing native compiler/Cargo/linker, never wrappers."""
+    dictSelected = dict(dictEnvironment)
+    listCleared = []
+    for sName in list(dictSelected):
+        if sName in {"RUSTC", "CARGO", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER", "RUSTC_BOOTSTRAP",
+                "RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "CARGO_BUILD_RUSTFLAGS", "CARGO_BUILD_TARGET",
+                "CARGO_BUILD_RUSTC", "CARGO_BUILD_RUSTC_WRAPPER", "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER"} or (
+                sName.startswith("CARGO_TARGET_") and sName.endswith(("_LINKER", "_RUSTFLAGS", "_RUNNER"))):
+            listCleared.append(sName)
+            del dictSelected[sName]
+    dictTools = {}
+    for sTool in ("rustc", "cargo"):
+        sPath = _fsRunInstallPreparation(["rustup", "which", "--toolchain", "1.92.0", sTool], dictSelected, fDeadline).strip()
+        pathTool = pathlib.Path(sPath).resolve(strict=True)
+        if not pathlib.Path(sPath).is_absolute() or not pathTool.is_file():
+            raise MatchingInstallError("the selected build tool is not an existing absolute file")
+        dictTools[sTool] = {"sPath": str(pathTool), "sSha256": hashlib.sha256(pathTool.read_bytes()).hexdigest()}
+    sVersion = _fsRunInstallPreparation([dictTools["rustc"]["sPath"], "--version", "--verbose"], dictSelected, fDeadline)
+    if "release: 1.92.0" not in sVersion.splitlines():
+        raise MatchingInstallError("the actual selected compiler is not release1.92.0")
+    listHosts = [sLine[len("host: "):] for sLine in sVersion.splitlines() if sLine.startswith("host: ")]
+    if len(listHosts) != 1 or re.fullmatch(r"[A-Za-z0-9_-]+", listHosts[0]) is None:
+        raise MatchingInstallError("the selected compiler did not report one native host target")
+    sHost = listHosts[0]
+    sPath = os.path.dirname(dictTools["cargo"]["sPath"]) + os.pathsep + dictSelected.get("PATH", "")
+    sLinker = shutil.which("cc", path=sPath)
+    if not sLinker:
+        raise MatchingInstallError("the existing native C linker driver is unavailable")
+    pathLinker = pathlib.Path(sLinker).resolve(strict=True)
+    dictTools["linker"] = {"sPath": str(pathLinker), "sSha256": hashlib.sha256(pathLinker.read_bytes()).hexdigest()}
+    dictSelected.update(PATH=sPath, RUSTC=dictTools["rustc"]["sPath"], CARGO=dictTools["cargo"]["sPath"],
+        CC=str(pathLinker), CARGO_BUILD_TARGET=sHost)
+    dictSelected["CARGO_TARGET_" + sHost.upper().replace("-", "_") + "_LINKER"] = str(pathLinker)
+    sCargoVersion = _fsRunInstallPreparation([dictTools["cargo"]["sPath"], "--version", "--verbose"], dictSelected, fDeadline)
+    print(json.dumps({"sRecord": "matching-install-bound-build-tools", "dictTools": dictTools,
+        "sRustcVersion": sVersion, "sCargoVersion": sCargoVersion, "sNativeTarget": sHost,
+        "saClearedOverrideNames": sorted(listCleared), "bEnvironmentValuesDumped": False}, sort_keys=True), flush=True)
+    return dictSelected
+
+
+def _ftCreateMatchingInstall(pathInstall, fDeadline, bBaseline):
+    """Build one exact-tree helper in a private venv and Cargo target."""
+    pathRoot = pathlib.Path(_dictMatchingInstall["sRoot"])
+    pathVenv = pathInstall / "venv"
+    dictEnvironment = dict(os.environ)
+    dictEnvironment.pop("PYTHONPATH", None)
+    dictEnvironment.pop("PYTHONHOME", None)
+    dictEnvironment.pop("VIRTUAL_ENV", None)
+    dictEnvironment.update({"PIP_CACHE_DIR": str(pathRoot / "pip-cache"),
+        "CARGO_HOME": str(pathRoot / "cargo-home"), "CARGO_TARGET_DIR": str(pathInstall / "target"),
+        "CARGO_NET_OFFLINE": "true", "RUSTUP_TOOLCHAIN": "1.92.0"})
+    dictEnvironment = _fdictBindExistingBuildTools(dictEnvironment, fDeadline)
+    _fsRunInstallPreparation([sys.executable, "-m", "venv", "--system-site-packages", pathVenv], dictEnvironment, fDeadline)
+    pathPython = pathVenv / "bin" / "python"
+    _fsRunInstallPreparation([pathPython, "-m", "pip", "--isolated", "--disable-pip-version-check", "install", "--no-index", "--ignore-installed",
+        "--find-links", pathRoot / "build-wheels", *_T_BUILD_REQUIREMENTS], dictEnvironment, fDeadline)
+    _fsRunInstallPreparation([pathPython, "-m", "pip", "--isolated", "--disable-pip-version-check", "install", "--no-index", "--no-deps",
+        "--no-build-isolation", "--ignore-installed", "--editable", PATH_TREE], dictEnvironment, fDeadline)
+    dictEnvironment["PYTHONPATH"] = str(PATH_TREE)
+    dictEnvironment["PATH"] = str(pathVenv / "bin") + os.pathsep + dictEnvironment.get("PATH", "")
+    sProbe = ("import json,vaibify;from vaibify.config import journalRustBridge as b;"
+        "print(json.dumps({'sImportedPath':vaibify.__file__,'dictOrigin':b.fdictDescribeInstalledBackend()}))")
+    if bBaseline:
+        sProbe += ";assert b.ftCallBackend('classify',[{'iSchemaVersion':1,'dictOperations':{}}])==('classify',['valid',{},''])"
+    dictProbe = json.loads(_fsRunInstallPreparation([pathPython, "-c", sProbe], dictEnvironment, fDeadline))
+    if os.path.realpath(dictProbe["sImportedPath"]) != os.path.realpath(PATH_TREE / "vaibify" / "__init__.py"):
+        raise MatchingInstallError("the matching-install probe imported another source tree")
+    pathlib.Path(dictProbe["dictOrigin"]["sExecutablePath"]).resolve().relative_to(pathVenv.resolve())
+    return str(pathPython), dictEnvironment
+
+
+@contextlib.contextmanager
+def _contextPrepareWorkerInstall(fTimeoutSeconds):
+    """Prepare once per existing worker; no global editable reinstall."""
+    global PATH_PYTEST_PYTHON
+    pathPreviousPython = PATH_PYTEST_PYTHON
+    with _contextKeepUnsettledInstallDirectory("matching-install-", PATH_TREE.parent) as sRoot:
+        _dictMatchingInstall["sRoot"] = sRoot
+        pathRoot = pathlib.Path(sRoot)
+        (pathRoot / "build-wheels").mkdir()
+        fDeadline = time.monotonic() + fTimeoutSeconds
+        dictEnvironment = dict(os.environ, PIP_CACHE_DIR=str(pathRoot / "pip-cache"))
+        dictEnvironment.pop("PYTHONPATH", None)
+        dictEnvironment.pop("PYTHONHOME", None)
+        try:
+            _fsRunInstallPreparation([sys.executable, "-m", "pip", "--isolated", "--disable-pip-version-check", "download", "--only-binary=:all:",
+                "--dest", pathRoot / "build-wheels", *_T_BUILD_REQUIREMENTS], dictEnvironment, fDeadline)
+            sPython, dictEnvironment = _ftCreateMatchingInstall(pathRoot / "baseline", fDeadline, True)
+            PATH_PYTEST_PYTHON = pathlib.Path(sPython)
+            _dictMatchingInstall["dictEnvironment"] = dictEnvironment
+        except (OSError, ValueError, KeyError, MatchingInstallError) as errorSetup:
+            _dictMatchingInstall.update(sRoot="", dictEnvironment={})
+            if isinstance(errorSetup, MatchingInstallSettlementError):
+                raise
+            raise MatchingInstallError(f"worker baseline installation is INCONCLUSIVE: {errorSetup}") from errorSetup
+        try:
+            yield
+        finally:
+            PATH_PYTEST_PYTHON = pathPreviousPython
+            _dictMatchingInstall.update(sRoot="", dictEnvironment={})
+
+
+@contextlib.contextmanager
+def _contextUseNativeMutantInstall(pathSource, fTimeoutSeconds):
+    """Only build-input changes require a distinct compiled mutant install."""
+    global PATH_PYTEST_PYTHON
+    sRelative = pathSource.relative_to(PATH_TREE).as_posix()
+    bNative = sRelative.startswith(("rust/", "vendor/", ".cargo/")) or sRelative in {
+        "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "pyproject.toml", "MANIFEST.in"}
+    if not bNative:
+        yield fTimeoutSeconds
+        return
+    if not _dictMatchingInstall["sRoot"]:
+        raise MatchingInstallError("no owned baseline installation was prepared")
+    pathPreviousPython = PATH_PYTEST_PYTHON
+    dictPreviousEnvironment = _dictMatchingInstall["dictEnvironment"]
+    fDeadline = time.monotonic() + fTimeoutSeconds
+    with _contextKeepUnsettledInstallDirectory("mutant-", _dictMatchingInstall["sRoot"]) as sInstall:
+        try:
+            sPython, dictEnvironment = _ftCreateMatchingInstall(pathlib.Path(sInstall), fDeadline, False)
+            PATH_PYTEST_PYTHON = pathlib.Path(sPython)
+            _dictMatchingInstall["dictEnvironment"] = dictEnvironment
+            fRemaining = fDeadline - time.monotonic()
+            if fRemaining <= 0:
+                raise MatchingInstallError("native mutation setup exhausted the entry bound")
+        except (OSError, ValueError, KeyError, MatchingInstallError) as errorSetup:
+            PATH_PYTEST_PYTHON = pathPreviousPython
+            _dictMatchingInstall["dictEnvironment"] = dictPreviousEnvironment
+            if isinstance(errorSetup, MatchingInstallSettlementError):
+                raise
+            raise MatchingInstallError(f"native mutation installation is INCONCLUSIVE: {errorSetup}") from errorSetup
+        try:
+            yield fRemaining
+        finally:
+            PATH_PYTEST_PYTHON = pathPreviousPython
+            _dictMatchingInstall["dictEnvironment"] = dictPreviousEnvironment
+
+
 def _fnWriteSourceWithFreshStamp(pathSource, sText):
     """Write a source and give it a modification time no cache has seen."""
     pathSource.write_text(sText, encoding="utf-8")
@@ -208,7 +463,10 @@ def _contextShareOneBytecodeCache():
         yield sPrefix
     finally:
         _dictSharedBytecodeCache["sPrefix"] = ""
-        _fnDiscardPycachePrefix(sPrefix, ["<the whole harness run>"])
+        if _dictMatchingInstall["bSettlementUnknown"]:
+            print(f"INCONCLUSIVE: retained worker bytecode cache {sPrefix}", flush=True)
+        else:
+            _fnDiscardPycachePrefix(sPrefix, ["<the whole harness run>"])
 
 
 def _fdictBuildPytestEnvironment(sPycachePrefix):
@@ -218,7 +476,7 @@ def _fdictBuildPytestEnvironment(sPycachePrefix):
     when there is one, and private to this pytest run otherwise; why it
     may be shared at all is told at :data:`I_FIRST_SOURCE_STAMP`.
     """
-    dictEnvironment = dict(os.environ)
+    dictEnvironment = dict(_dictMatchingInstall["dictEnvironment"] or os.environ)
     # An editable install resolves ``vaibify`` to the real checkout, so
     # without this the worktree's tests would import the very sources
     # the isolation exists to leave alone.
@@ -247,7 +505,7 @@ def _ftRunPytest(listArguments, fTimeoutSeconds=None):
     sSharedPrefix = _dictSharedBytecodeCache["sPrefix"]
     sPycachePrefix = sSharedPrefix or tempfile.mkdtemp()
     processPytest = subprocess.Popen(
-        [sys.executable, "-m", "pytest", *listArguments, "-q",
+        [str(PATH_PYTEST_PYTHON), "-m", "pytest", *listArguments, "-q",
          "-p", "no:cacheprovider", "-rs"],
         cwd=PATH_TREE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         text=True, start_new_session=True,
@@ -277,33 +535,80 @@ def _fsKillProcessGroup(processPytest):
         return ""
 
 
-def _fsReadJunitVerdict(sJunitPath):
-    """Return what the JUnit XML says: a call-phase failure, or not.
-
-    pytest writes a failure raised while the test body ran as
-    ``<failure>`` and one raised in fixture setup, teardown or
-    collection as ``<error>``. Only the first shows that the test
-    noticed the mutation.
-    """
+def _fsReadJunitVerdict(sJunitPath, sNodeId=""):
+    """Only nonempty reports without setup/teardown/skips can show a kill."""
     try:
         elementRoot = ElementTree.parse(sJunitPath).getroot()
     except (OSError, ElementTree.ParseError):
         return S_VERDICT_UNREADABLE
+    listCases = list(elementRoot.iter("testcase"))
+    if not listCases:
+        return S_VERDICT_UNREADABLE
+    if sNodeId:
+        sClass, sName = _ftJunitCaseOfNodeId(sNodeId)
+        if any(genericCase.get("classname", "") != sClass or not (
+                genericCase.get("name", "") == sName or genericCase.get("name", "").startswith(sName + "["))
+                for genericCase in listCases):
+            return S_VERDICT_UNREADABLE
+    if any(True for _ in elementRoot.iter("error")) or any(True for _ in elementRoot.iter("skipped")):
+        return S_VERDICT_ERRORED_OUTSIDE_CALL
     if any(True for _ in elementRoot.iter("failure")):
         return S_VERDICT_CALL_FAILED
-    if any(True for _ in elementRoot.iter("error")):
-        return S_VERDICT_ERRORED_OUTSIDE_CALL
     return S_VERDICT_NO_FAILURE
+
+
+def _flistCollectSelectedTestCases(listNodeIds):
+    """Bind concrete parameter rows before treating any selected node as clean."""
+    iCode, sOutput, bTimedOut = _ftRunPytest(
+        [*listNodeIds, "--collect-only"], F_DEFAULT_ENTRY_TIMEOUT_SECONDS)
+    if iCode != 0 or bTimedOut:
+        return None
+    listCollected = [sLine.strip() for sLine in sOutput.splitlines()
+        if "::" in sLine and not sLine.startswith(" ")]
+    if not listCollected or len(listCollected) != len(set(listCollected)):
+        return None
+    for sSelected in listNodeIds:
+        if not any(sCase == sSelected or sCase.startswith(sSelected + "[") or sCase.startswith(sSelected + "::")
+                for sCase in listCollected):
+            return None
+    if any(not any(sCase == sSelected or sCase.startswith(sSelected + "[") or sCase.startswith(sSelected + "::")
+            for sSelected in listNodeIds) for sCase in listCollected):
+        return None
+    return listCollected
+
+
+def _fbJunitShowsSelectedPasses(sJunitPath, listCollectedNodeIds):
+    try:
+        genericRoot = ElementTree.parse(sJunitPath).getroot()
+    except (OSError, ElementTree.ParseError):
+        return False
+    listCases = list(genericRoot.iter("testcase"))
+    if not listCollectedNodeIds or not listCases or any(genericElement.tag in ("failure", "error", "skipped") for genericElement in genericRoot.iter()):
+        return False
+    listObserved = [(genericCase.get("classname", ""), genericCase.get("name", "")) for genericCase in listCases]
+    return len(listObserved) == len(set(listObserved)) and set(listObserved) == set(map(_ftJunitCaseOfNodeId, listCollectedNodeIds))
 
 
 def _fsRunMutatedTestAndJudge(sNodeId, fTimeoutSeconds):
     """Run one test against the mutated tree; return the harness status."""
+    sNonCallDetails = ""
     with tempfile.TemporaryDirectory() as sJunitDirectory:
         sJunitPath = os.path.join(sJunitDirectory, "junit.xml")
         iCode, sOutput, bTimedOut = _ftRunPytest(
             [sNodeId, f"--junitxml={sJunitPath}"], fTimeoutSeconds,
         )
-        sVerdict = _fsReadJunitVerdict(sJunitPath)
+        sVerdict = _fsReadJunitVerdict(sJunitPath, sNodeId)
+        if sVerdict == S_VERDICT_ERRORED_OUTSIDE_CALL:
+            try:
+                elementRoot = ElementTree.parse(sJunitPath).getroot()
+                listDetails = [{"sTag": elementDetail.tag,
+                    "sType": elementDetail.get("type", "")[:64],
+                    "sMessage": elementDetail.get("message", "")[:256]}
+                    for elementDetail in elementRoot.iter()
+                    if elementDetail.tag in ("error", "skipped")]
+                sNonCallDetails = json.dumps(listDetails[:4], ensure_ascii=True)
+            except (OSError, ElementTree.ParseError):
+                sNonCallDetails = "JUnit non-call details could not be read"
     if bTimedOut:
         return (
             f"ERROR: timed out after {fTimeoutSeconds:g}s, not a kill "
@@ -314,13 +619,16 @@ def _fsRunMutatedTestAndJudge(sNodeId, fTimeoutSeconds):
             "ERROR: the test SKIPPED, so the mutation was never "
             "evaluated (a skip is not a surviving mutant)"
         )
-    if iCode == 0:
+    if iCode == 0 and sVerdict == S_VERDICT_NO_FAILURE:
         return "SURVIVED: test did NOT catch the mutation"
     if iCode == 1 and sVerdict == S_VERDICT_CALL_FAILED:
         return "KILLED"
+    sFailureSummary = _fsSummarizePytestFailure(sOutput)
     return (
-        f"ERROR: not a kill: pytest exit {iCode} with JUnit verdict "
+        f"ERROR: not a kill: INCONCLUSIVE pytest exit {iCode} with JUnit verdict "
         f"{sVerdict!r}; the test did not fail in its call phase"
+        + (f"; pytest stdout summary: {sFailureSummary}" if sFailureSummary else "")
+        + (f"; JUnit non-call details: {sNonCallDetails}" if sNonCallDetails else "")
     )
 
 
@@ -453,14 +761,19 @@ def _fsetSelectPreconditionSuspects(listEntries):
     every entry is a suspect.
     """
     listNodeIds = sorted({entry.nodeid for entry in listEntries})
+    if not listNodeIds:
+        return set()
+    listCollectedNodeIds = _flistCollectSelectedTestCases(listNodeIds)
+    if listCollectedNodeIds is None:
+        return set(listNodeIds)
     with tempfile.TemporaryDirectory() as sJunitDirectory:
         sJunitPath = os.path.join(sJunitDirectory, "junit.xml")
         iCode, sOutput, bTimedOut = _ftRunPytest(
             [*listNodeIds, f"--junitxml={sJunitPath}"])
         if iCode == 0 and not bTimedOut and not _fbOutputReportsASkip(
-                sOutput):
+                sOutput) and _fbJunitShowsSelectedPasses(sJunitPath, listCollectedNodeIds):
             return set()
-        setSuspects = _fsetReadUnpassedNodeIds(sJunitPath, listNodeIds)
+        setSuspects = _fsetReadUnpassedNodeIds(sJunitPath, listNodeIds, listCollectedNodeIds)
     if not setSuspects:
         print("batched precondition run failed and its report names no "
               "registered test; every entry re-checks its own precondition")
@@ -472,36 +785,43 @@ def _fsetSelectPreconditionSuspects(listEntries):
     return setSuspects
 
 
-def _fsetReadUnpassedNodeIds(sJunitPath, listNodeIds):
-    """Return the node ids the JUnit report shows failing, erring or skipped.
-
-    Empty when the report is unreadable or names a test that is not one
-    of ``listNodeIds`` -- a collection error, say -- because then the
-    report cannot say which entries are sound.
-    """
-    dictNodeIdByCase = {
-        _ftJunitCaseOfNodeId(sNodeId): sNodeId for sNodeId in listNodeIds}
+def _fsetReadUnpassedNodeIds(sJunitPath, listNodeIds, listCollectedNodeIds=None):
+    """Every selector not fully demonstrated passing remains a suspect."""
+    if listCollectedNodeIds is None:
+        listCollectedNodeIds = listNodeIds
+    if not listCollectedNodeIds:
+        return set()
     try:
-        elementRoot = ElementTree.parse(sJunitPath).getroot()
+        genericRoot = ElementTree.parse(sJunitPath).getroot()
     except (OSError, ElementTree.ParseError):
         return set()
-    setUnpassed = set()
-    for elementCase in elementRoot.iter("testcase"):
-        if not any(elementChild.tag in ("failure", "error", "skipped")
-                   for elementChild in elementCase):
-            continue
-        tCase = (elementCase.get("classname", ""), elementCase.get("name", ""))
-        if tCase not in dictNodeIdByCase:
+    setExpected = set(map(_ftJunitCaseOfNodeId, listCollectedNodeIds))
+    setSeen = set()
+    setClean = set()
+    for genericCase in genericRoot.iter("testcase"):
+        tCase = (genericCase.get("classname", ""), genericCase.get("name", ""))
+        if tCase not in setExpected or tCase in setSeen:
             return set()
-        setUnpassed.add(dictNodeIdByCase[tCase])
-    return setUnpassed
+        setSeen.add(tCase)
+        if not any(genericChild.tag in ("failure", "error", "skipped") for genericChild in genericCase):
+            setClean.add(tCase)
+    if any(genericError.tag == "error" for genericError in genericRoot.iter()):
+        return set()
+    setSuspects = set()
+    for sSelected in listNodeIds:
+        setSelectedCases = {_ftJunitCaseOfNodeId(sCase) for sCase in listCollectedNodeIds
+            if sCase == sSelected or sCase.startswith(sSelected + "[") or sCase.startswith(sSelected + "::")}
+        if not setSelectedCases or not setSelectedCases <= setClean:
+            setSuspects.add(sSelected)
+    return setSuspects
 
 
 def _ftJunitCaseOfNodeId(sNodeId):
-    """Return the ``(classname, name)`` pytest's JUnit report gives a node."""
-    listParts = sNodeId.split("::")
+    """Preserve parameter IDs, including literal double colons in their text."""
+    sHead, sBracket, sParameters = sNodeId.partition("[")
+    listParts = sHead.split("::")
     sModule = listParts[0][:-len(".py")].replace("/", ".")
-    return (".".join([sModule, *listParts[1:-1]]), listParts[-1])
+    return (".".join([sModule, *listParts[1:-1]]), listParts[-1] + sBracket + sParameters)
 
 
 def _fsDescribeCleanRunFailure(sNodeId, fTimeoutSeconds):
@@ -511,12 +831,18 @@ def _fsDescribeCleanRunFailure(sNodeId, fTimeoutSeconds):
     on a CI runner was named but never explained, and the next push was
     a guess. The failure's own lines travel with it.
     """
-    iCode, sOutput, bTimedOut = _ftRunPytest([sNodeId], fTimeoutSeconds)
+    listCollectedNodeIds = _flistCollectSelectedTestCases([sNodeId])
+    if listCollectedNodeIds is None:
+        return "INCONCLUSIVE: selected clean cases could not be collected"
+    with tempfile.TemporaryDirectory() as sDirectory:
+        sJunitPath = os.path.join(sDirectory, "clean.xml")
+        iCode, sOutput, bTimedOut = _ftRunPytest([sNodeId, f"--junitxml={sJunitPath}"], fTimeoutSeconds)
+        bSelectedPass = _fbJunitShowsSelectedPasses(sJunitPath, listCollectedNodeIds)
     if bTimedOut:
         return f"timed out after {fTimeoutSeconds:g}s"
-    if iCode == 0 and not _fbOutputReportsASkip(sOutput):
+    if iCode == 0 and bSelectedPass and not _fbOutputReportsASkip(sOutput):
         return ""
-    return _fsSummarizePytestFailure(sOutput) or f"pytest exit {iCode}"
+    return _fsSummarizePytestFailure(sOutput) or f"INCONCLUSIVE pytest exit {iCode}, selected pass={bSelectedPass}"
 
 
 def _fsSummarizePytestFailure(sOutput):
@@ -555,22 +881,35 @@ def _fsReconfirmOne(
             return f"ERROR: test does not pass on clean code: {sCleanFailure}"
     try:
         _fnWriteSourceWithFreshStamp(pathSource, sMutated)
-        return _fsRunMutatedTestAndJudge(entry.nodeid, fTimeoutSeconds)
+        with _contextUseNativeMutantInstall(pathSource, fTimeoutSeconds) as fRemaining:
+            return _fsRunMutatedTestAndJudge(entry.nodeid, fRemaining)
+    except MatchingInstallSettlementError:
+        raise
+    except MatchingInstallError as errorSetup:
+        return f"INCONCLUSIVE: setup/build failed, not a kill: {errorSetup}"
     finally:
-        _fnWriteSourceWithFreshStamp(pathSource, sOriginal)
+        if _dictMatchingInstall["bSettlementUnknown"]:
+            print(f"INCONCLUSIVE: retained unsettled mutant source {pathSource}", flush=True)
+        else:
+            _fnWriteSourceWithFreshStamp(pathSource, sOriginal)
 
 
 def _flistMarkedTestsWithoutEntry():
     """Return falsification-marked test node ids absent from the registry."""
     result = subprocess.run(
-        [sys.executable, "-m", "pytest", "-m", "falsification",
+        [str(PATH_PYTEST_PYTHON), "-m", "pytest", "-m", "falsification",
          "--collect-only", "-q", "-p", "no:cacheprovider"],
         cwd=PATH_TREE, capture_output=True, text=True,
+        env=_fdictBuildPytestEnvironment(_dictSharedBytecodeCache["sPrefix"]),
     )
+    if result.returncode != 0:
+        raise MatchingInstallError("INCONCLUSIVE: registry collection failed: " + result.stdout + result.stderr)
     setMarked = {
         sLine.strip() for sLine in result.stdout.splitlines()
         if "::" in sLine and not sLine.startswith(" ")
     }
+    if not setMarked and LIST_FALSIFICATIONS:
+        raise MatchingInstallError("INCONCLUSIVE: falsification collection selected no tests")
     listRegistered = [entry.nodeid for entry in LIST_FALSIFICATIONS]
 
     def fbCovered(sMarked):
@@ -721,20 +1060,15 @@ def fsetSelectNodeIdsCarryingMarker(sMarker):
     goes stale the first time a marked test is added, renamed, or moved
     -- silently, and in the direction that drops entries.
     """
-    dictEnvironment = dict(os.environ)
-    # Same reason as the test runs below: an editable install resolves
-    # ``vaibify`` to the real checkout, and this must report on the tree
-    # the mutations are applied to.
-    dictEnvironment["PYTHONPATH"] = str(PATH_TREE)
     result = subprocess.run(
-        [sys.executable, "-m", "pytest", "--collect-only", "-q",
+        [str(PATH_PYTEST_PYTHON), "-m", "pytest", "--collect-only", "-q",
          "-m", sMarker, "-p", "no:cacheprovider"],
         cwd=PATH_TREE, capture_output=True, text=True,
-        env=dictEnvironment,
+        env=_fdictBuildPytestEnvironment(_dictSharedBytecodeCache["sPrefix"]),
     )
     if result.returncode != 0:
         raise RuntimeError(
-            f"Could not ask pytest which tests carry the {sMarker!r} "
+            f"INCONCLUSIVE: could not ask pytest which tests carry the {sMarker!r} "
             "marker, so the registry cannot be partitioned honestly:\n"
             + (result.stdout or "") + (result.stderr or "")
         )
@@ -965,8 +1299,8 @@ def fnReconfirmAll(
         ),
         tShard=tShard,
     )
-    if listOnly and not listEvaluable and not listDeferred:
-        print(f"No registry entry matches {list(listOnly)}")
+    if not listEvaluable and not listDeferred:
+        print(f"INCONCLUSIVE: no registry entries selected for {list(listOnly)}")
         sys.exit(2)
     dictOriginal = _fdictCaptureOriginals()
     with _contextShareOneBytecodeCache():
@@ -978,7 +1312,8 @@ def fnReconfirmAll(
                 fTimeoutSeconds,
             )
         finally:
-            _fnRestoreOriginals(dictOriginal)
+            if not _dictMatchingInstall["bSettlementUnknown"]:
+                _fnRestoreOriginals(dictOriginal)
     for entry, sPhrase in listDeferred:
         print(f"{'NOT EVALUATED: needs a ' + sPhrase:48}  "
               f"{entry.nodeid}")
@@ -1377,13 +1712,20 @@ def main():
         if args.include_local_diff:
             fnCopyLocalChangesIntoWorktree(sWorktree)
         PATH_TREE = pathlib.Path(sWorktree)
-        fnReconfirmAll(
-            args.listOnly, tShard, args.sSummaryPath, args.sClass,
-            args.fEntryTimeoutSeconds,
-        )
+        with _contextPrepareWorkerInstall(args.fEntryTimeoutSeconds):
+            fnReconfirmAll(
+                args.listOnly, tShard, args.sSummaryPath, args.sClass,
+                args.fEntryTimeoutSeconds,
+            )
+    except MatchingInstallError as errorSetup:
+        print(f"INCONCLUSIVE: matching-install prerequisite failed: {errorSetup}", file=sys.stderr)
+        sys.exit(2)
     finally:
         PATH_TREE = REPO
-        fnRemoveDisposableWorktree(sWorktree)
+        if _dictMatchingInstall["bSettlementUnknown"]:
+            print(f"INCONCLUSIVE: retained worktree for unsettled owned setup {sWorktree}", flush=True)
+        else:
+            fnRemoveDisposableWorktree(sWorktree)
 
 
 if __name__ == "__main__":

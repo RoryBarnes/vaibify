@@ -69,9 +69,163 @@ _S_RENAME_WHOLE_FILE_RENDER = (
 )
 
 
-# Each entry below is confirmed by tools/reconfirmFalsification.py to
-# actually kill its falsification test.
+# The standing harness reconfirms the exact source mutation for each entry.
+# New mappings do not themselves establish a completed kill result.
 LIST_FALSIFICATIONS = [
+    Falsification(
+        nodeid='tests/testRerunVerifiesWhatItRan.py::testFakeArchivePreservesExistingAncestorMetadata',
+        source='tests/testRerunVerifiesWhatItRan.py',
+        old='            _fnExtractShadowArchive(fTar, sPath)\n',
+        new='            fTar.extractall(sPath)\n',
+    ),
+    Falsification(
+        nodeid='tests/testRerunVerifiesWhatItRan.py::testFakeArchiveRefusesAnOutsideMemberBeforeAnyWrite',
+        source='tests/testRerunVerifiesWhatItRan.py',
+        old='            _fnExtractShadowArchive(fTar, sPath)\n',
+        new='            fTar.extractall(sPath)\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testFileListingFreshness.py::'
+            'testAnOlderNavigationCannotReplaceTheCurrentDirectory'
+        ),
+        source='vaibify/gui/static/scriptFiles.js',
+        old=(
+            '        return dictRead.sContainerId === VaibifyApp.fsGetContainerId() &&\n'
+            '            dictRead.sDirectory === sCurrentPath &&\n'
+            '            dictRead.iViewGeneration === VaibifyApp.fiGetViewGeneration() &&\n'
+            '            dictRead.iDirectoryGeneration === _iDirectoryGeneration &&\n'
+            '            dictRead.iRead >= _iAppliedListingRead;\n'
+        ),
+        new=(
+            '        return true;\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testFileListingFreshness.py::'
+            'testAnOlderRefreshCannotReplaceTheCurrentDirectory'
+        ),
+        source='vaibify/gui/static/scriptFiles.js',
+        old=(
+            '        return dictRead.sContainerId === VaibifyApp.fsGetContainerId() &&\n'
+            '            dictRead.sDirectory === sCurrentPath &&\n'
+            '            dictRead.iViewGeneration === VaibifyApp.fiGetViewGeneration() &&\n'
+            '            dictRead.iDirectoryGeneration === _iDirectoryGeneration &&\n'
+            '            dictRead.iRead >= _iAppliedListingRead;\n'
+        ),
+        new=(
+            '        return true;\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testFileListingFreshness.py::'
+            'testAnOlderReadCannotUndoANewerRefresh'
+        ),
+        source='vaibify/gui/static/scriptFiles.js',
+        old=(
+            '            dictRead.iRead >= _iAppliedListingRead;\n'
+        ),
+        new=(
+            '            dictRead.iRead >= 0;\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testFileListingFreshness.py::'
+            'testAnUnchangedRefreshStillRetiresAnOlderReply'
+        ),
+        source='vaibify/gui/static/scriptFiles.js',
+        old=(
+            '            if (!_fbListingReadStillApplies(dictRead)) return;\n'
+            '            _iAppliedListingRead = dictRead.iRead;\n'
+            '            var sFingerprint = _fsListingFingerprint(listEntries);\n'
+            '            if (sFingerprint !== _sRenderedFingerprint) {\n'
+        ),
+        new=(
+            '            if (!_fbListingReadStillApplies(dictRead)) return;\n'
+            '            var sFingerprint = _fsListingFingerprint(listEntries);\n'
+            '            if (sFingerprint !== _sRenderedFingerprint) {\n'
+            '                _iAppliedListingRead = dictRead.iRead;\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testFileListingFreshness.py::'
+            'testAnOldDirectoryErrorCannotClearTheNewDirectory'
+        ),
+        source='vaibify/gui/static/scriptFiles.js',
+        old=(
+            '        return dictRead.sContainerId === VaibifyApp.fsGetContainerId() &&\n'
+            '            dictRead.sDirectory === sCurrentPath &&\n'
+            '            dictRead.iViewGeneration === VaibifyApp.fiGetViewGeneration() &&\n'
+            '            dictRead.iDirectoryGeneration === _iDirectoryGeneration &&\n'
+            '            dictRead.iRead >= _iAppliedListingRead;\n'
+        ),
+        new=(
+            '        return true;\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testFileListingFreshness.py::'
+            'testAReplyFromThePreviousViewCannotReplaceTheList'
+        ),
+        source='vaibify/gui/static/scriptFiles.js',
+        old=(
+            '            dictRead.iViewGeneration === VaibifyApp.fiGetViewGeneration() &&\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testViewersBelongToTheirProject.py::'
+            'testALateSavedLayoutCannotUndoBackNavigation'
+        ),
+        source='vaibify/gui/static/scriptFigureViewer.js',
+        old=(
+            '        if (fdictGetCurrentEntry(dictViewerA) ||\n'
+            '                fdictGetCurrentEntry(dictViewerB)) return;\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testCoverageRoutesBReplay.py::'
+            'testRedactionReadsEveryValueInTheSessionEnv'
+        ),
+        source='vaibify/gui/routes/replayRoutes.py',
+        old='            sLane=S_EXEC_LANE_HUB_INTERNAL,\n',
+        new='',
+    ),
+    Falsification(
+        nodeid='tests/testHostCancel.py::testAnUnreadableStartClockNeverAuthorizesCancellation',
+        source='vaibify/config/processLiveness.py',
+        old='    if datetimeStart is None or fdatetimeParseClaimIso(sClaimIso) is None:\n',
+        new='    if fdatetimeParseClaimIso(sClaimIso) is None:\n',
+    ),
+    Falsification(
+        nodeid='tests/testHostCancel.py::testAClaimWithoutAReadableTimestampNeverProvesIdentity',
+        source='vaibify/config/processLiveness.py',
+        old='    if datetimeStart is None or fdatetimeParseClaimIso(sClaimIso) is None:\n',
+        new='    if datetimeStart is None:\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testHostCancel.py::'
+            'testADeniedSignalNeverReportsTheGroupTerminated'
+        ),
+        source='vaibify/host/hostCancellation.py',
+        old=(
+            '        if fbProcessGroupProvedEmpty(iProcessGroup):\n'
+            '            dictOutcome["listTerminated"].append({\n'
+        ),
+        new=(
+            '        if True:\n'
+            '            dictOutcome["listTerminated"].append({\n'
+        ),
+    ),
     # --- 2026-08-27: the per-file Zenodo action opens the archive
     # flow instead of publishing a single-file deposit version ---
     Falsification(
@@ -5097,15 +5251,11 @@ LIST_FALSIFICATIONS = [
     ),
     Falsification(
         nodeid='tests/testTerminalContainmentLive.py::test_two_real_terminals_and_a_pipeline_record_settle_independently',
-        source='vaibify/config/operationJournal.py',
-        old='''                "reconciliation transaction instead"
-            )
-        del dictPayload["dictOperations"][sOperationId]
-        _fnStoreJournalPayload(sContainerName, dictPayload)''',
-        new='''                "reconciliation transaction instead"
-            )
-        dictPayload["dictOperations"] = {}
-        _fnStoreJournalPayload(sContainerName, dictPayload)''',
+        source='rust/vaibify-domain/src/operationJournal/journalTransitions.rs',
+        old='''        self.listOperations.retain(|recordOperation| recordOperation.identityOperation != *identityOperation);
+''',
+        new='''        self.listOperations.clear();
+''',
     ),
 
     # --- Slice 5: the host-authorized transfer transaction (design
@@ -5193,7 +5343,9 @@ LIST_FALSIFICATIONS = [
                         "cancellation is in progress; retry once it has "
                         "settled.",
         })
-    sJournalReason = _fsUnadoptableJournalReason(appState, sName, recordTask)''',
+    sJournalReason = _fsUnadoptableJournalReason(
+        appState, sName, recordTask, dictJournalOutcome,
+    ) if bCheckJournal else ""''',
         new='''    recordTask = _frecordLiveDurableTask(appState, sName)
     if recordTask is not None:
         return (S_TRANSFER_REFUSED, {
@@ -5201,7 +5353,9 @@ LIST_FALSIFICATIONS = [
                         "cancellation is in progress; retry once it has "
                         "settled.",
         })
-    sJournalReason = _fsUnadoptableJournalReason(appState, sName, recordTask)''',
+    sJournalReason = _fsUnadoptableJournalReason(
+        appState, sName, recordTask, dictJournalOutcome,
+    ) if bCheckJournal else ""''',
     ),
     # Case 5 (the preserved task is retagged in place, not left stale):
     Falsification(
@@ -5413,7 +5567,7 @@ LIST_FALSIFICATIONS = [
             sTaskHandleId=sTaskHandleId,
             fAbandonedMonotonic=time.monotonic(),
         ),
-        getattr(app.state, "dictSessionSockets", None),
+        getattr(appState, "dictSessionSockets", None),
     )
     sessionLifecycle.fnScheduleConnectionFencing(listFenced)''',
         new='''    listFenced = []
@@ -5730,17 +5884,15 @@ LIST_FALSIFICATIONS = [
     Falsification(
         nodeid='tests/testStartReservationFalsification.py::testCancelAfterPartialCreationRemovesItBeforeClearingTheRecord',
         source='vaibify/gui/startReservation.py',
-        old="""    dictSettlement = await asyncio.to_thread(
+        old='''    dictSettlement = await asyncio.to_thread(
         containerManager.fdictSettleReservationContainers,
         reservation.sReservationId,
         reservation.recordStartTask.bProcessWasSignalled,
-    )
-    await sessionLifecycle.ftSettleFailedStartOwnership(""",
-        new="""    dictSettlement = {
+    )''',
+        new='''    dictSettlement = {
         "bConclusive": True, "listRemovedContainerIds": [],
         "sDetail": "cleanup deferred",
-    }
-    await sessionLifecycle.ftSettleFailedStartOwnership(""",
+    }''',
     ),
     Falsification(
         nodeid='tests/testStartReservationFalsification.py::testAStaleSettlementCannotDeleteANewerReservation',
@@ -5755,16 +5907,12 @@ LIST_FALSIFICATIONS = [
     Falsification(
         nodeid='tests/testStartReservationFalsification.py::testAnInconclusiveSettlementQuarantinesInsteadOfReleasing',
         source='vaibify/gui/startReservation.py',
-        old="""    if dictSettlement["bConclusive"]:
-        _fnSettleJournalQuietly(
-            sName, reservation.recordStartTask.sJournalOperationId,
-        )
-    else:""",
-        new="""    if True:
-        _fnSettleJournalQuietly(
-            sName, reservation.recordStartTask.sJournalOperationId,
-        )
-    else:""",
+        old='''    if dictSettlement["bConclusive"] and dictTermination["bExited"]:
+        _fnSettleJournalQuietly(sName, sOperationId)
+        return''',
+        new='''    if True:
+        _fnSettleJournalQuietly(sName, sOperationId)
+        return''',
     ),
     Falsification(
         nodeid='tests/testStartReservationFalsification.py::testAFailedStartIsRetrievableAfterOwnershipIsReleased',
@@ -10770,11 +10918,11 @@ LIST_FALSIFICATIONS = [
         ),
         source='vaibify/host/hostCancellation.py',
         old=(
-            '    if fbProcessGroupProvedEmpty(iProcessGroup):\n'
+            '    elif fbProcessGroupProvedEmpty(iProcessGroup):\n'
             '        dictOutcome["listAlreadyExited"].append({\n'
         ),
         new=(
-            '    if False:\n'
+            '    elif False:\n'
             '        dictOutcome["listAlreadyExited"].append({\n'
         ),
     ),
@@ -26323,14 +26471,16 @@ LIST_FALSIFICATIONS = [
         nodeid='tests/testIdleWatchdogOffLoop.py::testTheOwnedPipelineProbeRunsOffTheEventLoop',
         source='vaibify/gui/serverLifespan.py',
         old=(
-            '            dictPipelineRunning = await asyncio.to_thread(\n'
-            '                _fdictSnapshotPipelineRunningByOwnedName, app, dictCtx,\n'
-            '            )\n'
+            '''            dictPipelineRunning = await fgenericAwaitJournalIo(
+                _fdictSnapshotPipelineRunningByOwnedName, app, dictCtx,
+            )
+'''
         ),
         new=(
-            '            dictPipelineRunning = (\n'
-            '                _fdictSnapshotPipelineRunningByOwnedName(app, dictCtx)\n'
-            '            )\n'
+            '''            dictPipelineRunning = (
+                _fdictSnapshotPipelineRunningByOwnedName(app, dictCtx)
+            )
+'''
         ),
     ),
     Falsification(
@@ -33520,8 +33670,14 @@ LIST_FALSIFICATIONS = [
         ),
         # Any batch failure re-checks every entry and times the lane out.
         source='tools/reconfirmFalsification.py',
-        old='    return setSuspects\n',
-        new='    return set(listNodeIds)\n',
+        old='''    for sNodeId in sorted(setSuspects):
+        print(f"  {sNodeId}", flush=True)
+    return setSuspects
+''',
+        new='''    for sNodeId in sorted(setSuspects):
+        print(f"  {sNodeId}", flush=True)
+    return set(listNodeIds)
+''',
     ),
     Falsification(
         nodeid=(
@@ -33531,12 +33687,31 @@ LIST_FALSIFICATIONS = [
         # An unplaceable failure is skipped, trusting what it hid.
         source='tools/reconfirmFalsification.py',
         old=(
-            '        if tCase not in dictNodeIdByCase:\n'
-            '            return set()\n'
+            '''    for genericCase in genericRoot.iter("testcase"):
+        tCase = (genericCase.get("classname", ""), genericCase.get("name", ""))
+        if tCase not in setExpected or tCase in setSeen:
+            return set()
+        setSeen.add(tCase)
+        if not any(genericChild.tag in ("failure", "error", "skipped") for genericChild in genericCase):
+            setClean.add(tCase)
+    if any(genericError.tag == "error" for genericError in genericRoot.iter()):
+        return set()
+'''
         ),
         new=(
-            '        if tCase not in dictNodeIdByCase:\n'
-            '            continue\n'
+            '''    for genericCase in genericRoot.iter("testcase"):
+        tCase = (genericCase.get("classname", ""), genericCase.get("name", ""))
+        if tCase not in setExpected or tCase in setSeen:
+            continue
+        setSeen.add(tCase)
+        if not any(genericChild.tag in ("failure", "error", "skipped") for genericChild in genericCase):
+            setClean.add(tCase)
+    if any(genericError.tag == "error"
+           for genericCase in genericRoot.iter("testcase")
+           if (genericCase.get("classname", ""), genericCase.get("name", "")) in setExpected
+           for genericError in genericCase):
+        return set()
+'''
         ),
     ),
     Falsification(
@@ -39602,7 +39777,7 @@ LIST_FALSIFICATIONS = [
         # The repository receipt written before publication.
         source='vaibify/gui/routes/syncRoutes.py',
         old='        dictCheckpoint.update(dictReceipt=dictReceipt, baReceipt=baReceipt)\n',
-        new='        dictCheckpoint.update(dictReceipt=dictReceipt, baReceipt=baReceipt)\n        syncDispatcher.fnWriteProofReceiptIntoProject(dictCtx["docker"], sContainerId, dictWorkflow.get("sProjectRepoPath") or "", baReceipt)\n',
+        new='        dictCheckpoint.update(dictReceipt=dictReceipt, baReceipt=baReceipt)\n        moduleSyncDispatcher.fnWriteProofReceiptIntoProject(dictCtx["docker"], sContainerId, dictWorkflow.get("sProjectRepoPath") or "", baReceipt)\n',
     ),
     Falsification(
         nodeid=(
@@ -41716,6 +41891,84 @@ LIST_FALSIFICATIONS = [
             '            # Under the container-mutation lock still, so two concurrent\n'
         ),
     ),
+    Falsification(
+        nodeid='tests/testCampaignCoordinator.py::testPublishedOrUncertainRequestNeverAuthorizesReplay',
+        source='tools/campaignCoordinator.py',
+        old='        if not (dictStored["sStage"] == "INTENT" and sOutcome == "absent"):',
+        new='        if False:',
+        iExpectedOccurrences=1,
+    ),
+    Falsification(
+        nodeid='tests/testCampaignCoordinator.py::testPublicationRequiresDurableIntentAndPositiveAbsence',
+        source='tools/campaignCoordinator.py',
+        old='    if dictStored is None:\n        return _fdictMakeDecision("REFUSE", "INTENT_MISSING", sEffectId)',
+        new='    if dictStored is None:\n        return _fdictMakeDecision("ALLOW", "PUBLISH_ONCE", sEffectId, sAction)',
+        iExpectedOccurrences=1,
+    ),
+    Falsification(
+        nodeid='tests/testCampaignCoordinator.py::testLeaseExclusionAndUnsettledEffectBlockNextGeneration',
+        source='tools/campaignCoordinator.py',
+        old='        if dictLease is not None and dictLease["iExpiresAt"] > dictState["iNow"]:',
+        new='        if False:',
+        iExpectedOccurrences=1,
+    ),
+    Falsification(
+        nodeid='tests/testCampaignCoordinator.py::testOwnedBridgeRefusesEffectWithoutPersistedPreparedIntent',
+        source='tools/campaignCoordinator.py',
+        old='    if dictStored is None:\n        return _fdictMakeDecision("REFUSE", "INTENT_MISSING", sEffectId)',
+        new='    if dictStored is None:\n        return _fdictMakeDecision("ALLOW", "PUBLISH_ONCE", sEffectId, sAction)',
+        iExpectedOccurrences=1,
+    ),
+    Falsification(
+        nodeid='tests/testCampaignCoordinator.py::testOwnedBridgeLostAcknowledgementDoesNotRepeatActualChildEffect',
+        source='tools/campaignCoordinator.py',
+        old='        if not (dictStored["sStage"] == "INTENT" and sOutcome == "absent"):',
+        new='        if False:',
+        iExpectedOccurrences=1,
+    ),
+    Falsification(
+        nodeid='tests/testCampaignCoordinator.py::testOwnedBridgeOccupiedLeaseCannotReachASecondWorkerEffect',
+        source='tools/campaignCoordinator.py',
+        old='        if dictLease is not None and dictLease["iExpiresAt"] > dictState["iNow"]:',
+        new='        if False:',
+        iExpectedOccurrences=1,
+    ),
+    Falsification(
+        nodeid='tests/testCampaignCoordinator.py::testOwnedBridgeForeignAcceptedReportCannotReachActualEffect',
+        source='tools/campaignCoordinator.py',
+        old='    if dictFact["dictSubject"] != dictExpectedSubject:',
+        new='    if False:',
+        iExpectedOccurrences=1,
+    ),
+    Falsification(
+        nodeid='tests/testCampaignCoordinator.py::testOwnedBridgeRejectsStaleAcceptedExitBeforeJournalOrEffect',
+        source='tools/campaignCoordinator.py',
+        old='    if bExit and dictFact["dictSubject"] != dictState["dictSubject"]:',
+        new='    if False and dictFact["dictSubject"] != dictState["dictSubject"]:',
+        iExpectedOccurrences=1,
+    ),
+    Falsification(
+        nodeid='tests/testCampaignCoordinator.py::testOwnedBridgeCannotDispatchOnUncarriedEarlierGuideAcceptance',
+        source='tools/campaignCoordinator.py',
+        old='    if not bExit and not _fbHasPhaseAuthority(dictState, dictFact):',
+        new='    if False and not _fbHasPhaseAuthority(dictState, dictFact):',
+        iExpectedOccurrences=1,
+    ),
+    Falsification(
+        nodeid='tests/testCampaignCoordinator.py::testOwnedBridgeRejectsWriterSerializedLineageRemovalOnReload',
+        source='tools/campaignCoordinatorBridge.py',
+        old='            _fnRequireCommittedSubjectLineage(dictController, dictState, dictData, baInitial, dictAdapters)',
+        new='            pass  # isolated exact negative control',
+        iExpectedOccurrences=1,
+    ),
+    Falsification(
+        nodeid='tests/testCampaignCoordinator.py::testCampaignProvenanceRejectsProjectedDocumentAxesWithoutNewAdoption',
+        source='tools/campaignCoordinatorBridge.py',
+        old='    _fnRequireDocumentSubjectAdoption(dictController, dictRecord)',
+        new='    pass  # isolated exact negative control',
+        iExpectedOccurrences=1,
+    ),
+
     # --- 2026-12-03: a rename changes exactly one line of vaibify.yml ---
     Falsification(
         nodeid=(
@@ -41844,18 +42097,152 @@ LIST_FALSIFICATIONS = [
         old='    _fnCommitTheRenamedConfig(dictJournal)\n',
         new='',
     ),
+    Falsification(
+        nodeid='tests/testCampaignCoordinator.py::testOwnedHistoricalPrefixRejectsMalformedOrUnboundCarrier',
+        source='tools/campaignJournalWriter.py',
+        old='        and hashlib.sha256(baPrefix).hexdigest() == dictHistoricalPrefix["sSha256"],\n',
+        new='        and True,\n',
+    ),
+    Falsification(
+        nodeid='tests/testCampaignCoordinator.py::testOwnedHistoricalCutoffNeverAdmitsANewLegacyShapedInstruction',
+        source='tools/campaignJournalWriter.py',
+        old='        if dictEvent["iSequence"] < iFirstModernSequence:\n',
+        new='        if dictHistoricalPrefix is not None:\n',
+    ),
+    Falsification(
+        nodeid='tests/testCampaignCoordinator.py::testOwnedBridgeInitialPrefixPinRefusesChangedHistoryBeforeEffect',
+        source='tools/campaignCoordinatorBridge.py',
+        old='    return {"iSequence": iSequence, "sSha256": dictInitial["sSnapshotSha256"],\n',
+        new='    return {"iSequence": iSequence, "sSha256": _fsHash(b"".join(listLines[:iLines])),\n',
+    ),
+    Falsification(
+        nodeid='tests/testCampaignCoordinator.py::testOwnedHistoricalPrefixRejectsInvalidIdentifiersDespiteValidDigests',
+        source='tools/campaignJournalWriter.py',
+        old='                and re.fullmatch(r"[a-z][a-z0-9-]{0,127}", dictInstruction["sInstructionId"])\n',
+        new='                and True\n',
+    ),
+    Falsification(
+        nodeid='tests/testCampaignCoordinator.py::testOwnedCampaignCaptureReaderRefusesReportedCaptureFailure',
+        source='tools/campaignCoordinatorBridge.py',
+        old='                   and dictCapture.get("sFailure") == ""\n',
+        new='                   and True\n',
+    ),
+    Falsification(
+        nodeid='tests/testCampaignCoordinator.py::testOwnedCampaignCaptureReaderRefusesReportedEvidenceWriteFailure',
+        source='tools/campaignCoordinatorBridge.py',
+        old='                   and dictCapture.get("saEvidenceWriteFailures") == []\n',
+        new='                   and True\n',
+    ),
+    Falsification(
+        nodeid='tests/testJournalRustBridge.py::testBadClassifyRecordIsRejectedBeforeJournalDecision',
+        source='vaibify/config/journalRustBridge.py',
+        old='                    _fnRequireOperationsShape(dictOperations)\n',
+        new='                    pass\n',
+    ),
+    Falsification(
+        nodeid='tests/testJournalRustBridge.py::testBadWriteRecordIsRejectedBeforePythonStore',
+        source='vaibify/config/journalRustBridge.py',
+        old='                _fnRequireOperationsShape(dictPayload["dictOperations"])\n',
+        new='                pass\n',
+    ),
+    Falsification(
+        nodeid='tests/testJournalAsyncBoundaries.py::testForceAbandonCannotPoisonOsThreadJournalSuccessor',
+        source='vaibify/gui/hostControlChannel.py',
+        old='if not bCurrent or app.state.dictContainerOwners.get(sName) is not recordOwner',
+        new='if False or app.state.dictContainerOwners.get(sName) is not recordOwner',
+    ),
+    Falsification(
+        nodeid='tests/testJournalAsyncBoundaries.py::testSnapshotConsumeRefusesBusyMutexWithoutWaitingForItsOwner',
+        source='vaibify/config/operationJournal.py',
+        old='bAcquired = _LOCK_JOURNAL_WRITE.acquire(blocking=False)',
+        new='bAcquired = _LOCK_JOURNAL_WRITE.acquire()',
+    ),
+    Falsification(
+        nodeid='tests/testJournalAsyncBoundaries.py::testCancelledJournalAwaitRetainsSubmittedThreadUntilItsActualEnd',
+        source='vaibify/config/journalRustBridge.py',
+        old='            await asyncio.shield(taskJournal)\n',
+        new='            await taskJournal\n',
+    ),
+    Falsification(
+        nodeid='tests/testRustStyleInvariants.py::testRustHouseStyleDoesNotIgnoreRenamedStructArmBinding',
+        source='tools/checkRustStyle.py',
+        old='        if sToken[0].isupper() or sPrior == "::" or sNext in {"::", ":"}:\n',
+        new='        if True:\n',
+    ),
+    Falsification(
+        nodeid='tests/testRustCrateDependencies.py::testIndependentUpwardEdgeCounterexampleIsRejected',
+        source='tests/testRustCrateDependencies.py',
+        old='        for sDependency in sorted(setDependencies - DICT_ALLOWED_LOCAL_EDGES[sCrate]):\n',
+        new='        for sDependency in []:\n',
+    ),
+    Falsification(
+        nodeid='tests/testJournalRustBridge.py::testNativeHolderConflictRefusesBeforeAnyPartialFileUpdate',
+        source='rust/vaibify-domain/src/operationJournal/journalTransitions.rs',
+        old='        if recordOperation.foptionalrecordFindHolderConflict(recordUpdate).is_some() {\n            return Err(JournalMutationRefusal::HolderIdentityChanged);\n        }\n',
+        new='        if false {\n            return Err(JournalMutationRefusal::HolderIdentityChanged);\n        }\n',
+    ),
+    Falsification(
+        nodeid='tests/testJournalRustBridge.py::testNativeCancelRefusesAnAlreadyCancelledRecord',
+        source='rust/vaibify-domain/src/operationJournal/journalTransitions.rs',
+        old='    fn fnRequireCancelInFlight(recordOperation: &JournalRecord) -> Result<(), JournalMutationRefusal> {\n        if recordOperation.recordState != RecordState::InFlight { return Err(JournalMutationRefusal::NotInFlight); }\n',
+        new='    fn fnRequireCancelInFlight(recordOperation: &JournalRecord) -> Result<(), JournalMutationRefusal> {\n        if false { return Err(JournalMutationRefusal::NotInFlight); }\n',
+    ),
+    Falsification(
+        nodeid='tests/testJournalRustBridge.py::testNativeSettleRefusesThePoisonedRecordWithoutWriting',
+        source='rust/vaibify-domain/src/operationJournal/journalTransitions.rs',
+        old='        if self.frecordRequire(identityOperation)?.recordState == RecordState::NeedsReconciliation { return Err(JournalMutationRefusal::NeedsReconciliation); }\n',
+        new='        if false { return Err(JournalMutationRefusal::NeedsReconciliation); }\n',
+    ),
+    Falsification(
+        nodeid='tests/testJournalRustBridge.py::testExactBuiltinFalseyNotesPreserveThePriorNote',
+        source='rust/vaibify-domain/src/operationJournal/journalTransitions.rs',
+        old='        if sNote.fiReadLength() != 0 {\n',
+        new='        if true {\n',
+    ),
+    Falsification(
+        nodeid='tests/testJournalRustBridge.py::testNativeTransportRetainsTheFrozenLoneSurrogateNote',
+        source='rust/vaibify-runtime/src/journalBridge.rs',
+        old='        listCodepoints.push(fiUnsigned(jsonCodepoint, 1114111)? as u32);\n',
+        new='        listCodepoints.push(match fiUnsigned(jsonCodepoint, 1114111)? as u32 { 0xd83d => 0xfffd, iCodepoint => iCodepoint });\n',
+    ),
+    Falsification(
+        nodeid='tests/testJournalRustBridge.py::testNativePublicReaderKeepsNewerVersionAheadOfBodyShape',
+        source='rust/vaibify-domain/src/operationJournal.rs',
+        old='    if iSchemaVersion.fbExceedsSchemaOne() {\n',
+        new='    if false {\n',
+    ),
+    Falsification(
+        nodeid='tests/testJournalRustBridge.py::testNativeDecisionPreservesDeepIgnoredHeaderAndSiblingValues',
+        source='rust/vaibify-domain/src/operationJournal/journalDecisions.rs',
+        old='    let mut jsonNext = jsonPayload.clone();\n',
+        new='    let mut jsonNext = jsonPayload.clone();\n    if let DecodedJournalValue::Object(dictPayload) = &mut jsonNext {\n        dictPayload.fnInsertDecoded(PythonString::fsCreateFromUnicode("sContainerName"), DecodedJournalValue::Null);\n    }\n',
+    ),
+    Falsification(
+        nodeid='tests/testJournalRustBridge.py::testNativeDecisionPreservesDecodedObjectFieldOrder',
+        source='rust/vaibify-domain/src/operationJournal/decodedValues.rs',
+        old='                    for ((sKey, _), jsonChild) in dictSource.listEntries.iter().zip(listChildren) {\n',
+        new='                    for ((sKey, _), jsonChild) in dictSource.listEntries.iter().rev().zip(listChildren.into_iter().rev()) {\n',
+    ),
+    Falsification(
+        nodeid='tests/testJournalRustBridge.py::testNativeWireRefusesAnOverBudgetIgnoredString',
+        source='rust/vaibify-runtime/src/journalBridge.rs',
+        old='    fnCharge(&mut recordBudget.iCodepoints, listValues.len(), I_MAXIMUM_CODEPOINTS)?;\n',
+        new='    if false { fnCharge(&mut recordBudget.iCodepoints, listValues.len(), I_MAXIMUM_CODEPOINTS)?; }\n',
+    ),
+    Falsification(
+        nodeid='tests/testJournalRustBridge.py::testNativeWireAuthenticatesTheClaimedRequestDigest',
+        source='rust/vaibify-runtime/src/journalBridge.rs',
+        old='    if sActualDigest != sDigest { return Err(JournalBridgeError); }\n',
+        new='    if false { return Err(JournalBridgeError); }\n',
+    ),
+    Falsification(
+        nodeid='tests/testJournalRustBridge.py::testDuplicateProtocolKeysAreRejectedByTheActualJsonCallback',
+        source='vaibify/config/journalRustBridge.py',
+        old='        if sKey in dictValue:\n',
+        new='        if False:\n',
+    ),
     # --- 2026-12-07: Prompt Record redaction reads the session env as
     # its owner, and fails closed when it cannot ---
-    Falsification(
-        nodeid=(
-            'tests/testCoverageRoutesBReplay.py::'
-            'testRedactionReadsEveryValueInTheSessionEnv'
-        ),
-        # the env file is read as the read-only identity, which cannot open it
-        source='vaibify/gui/routes/replayRoutes.py',
-        old='            sLane=S_EXEC_LANE_HUB_INTERNAL,\n',
-        new='',
-    ),
     Falsification(
         nodeid=(
             'tests/testCoverageRoutesBReplay.py::'
@@ -42482,5 +42869,64 @@ LIST_FALSIFICATIONS = [
             'COPY credentialRedactor.py /usr/share/vaibify/credentialRedactor.py\n'
             'USER ${CONTAINER_USER}\n'
         ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testALostClaimRecoversWhereverItIsMet.py::'
+            'test_an_ordinary_socket_close_reaches_the_real_hub'
+        ),
+        source='tests/browser/testALostClaimRecoversWhereverItIsMet.py',
+        old='        if bHoldClose:\n',
+        new='        if True:\n',
+    ),
+    Falsification(
+        nodeid='tests/testJournalAsyncBoundaries.py::testForceAbandonCannotPoisonReplacedOwnerAfterJournalRead',
+        source='vaibify/gui/hostControlChannel.py',
+        old=' or app.state.dictContainerOwners.get(sName) is not recordOwner',
+        new='',
+    ),
+    Falsification(
+        nodeid='tests/testJournalAsyncBoundaries.py::testForceAbandonCannotPoisonChangedGenerationAfterJournalRead',
+        source='vaibify/gui/hostControlChannel.py',
+        old=' or recordOwner.iOwnerGeneration != iExpectedGeneration',
+        new='',
+    ),
+    Falsification(
+        nodeid='tests/testJournalNativeLifecycleFailures.py::testTransferRechecksOwnerAfterActualJournalReadBeforeSessionMint',
+        source='vaibify/gui/sessionLifecycle.py',
+        old='    tRefusal = _ftRefusalBeforePremint(\n        appState, dictStore, sCapability, sName, iExpectedGen,\n        dictJournalOutcome=dictJournalOutcome,\n    )\n',
+        new='    tRefusal = None\n',
+    ),
+    Falsification(
+        nodeid='tests/testJournalNativeLifecycleFailures.py::testFailedStartRechecksIdentityDuringJournalPreparationSuspension',
+        source='vaibify/gui/startReservation.py',
+        old='    bReservationStillOurs = recordOwner is not None and (\n        recordOwner.reservation is reservation\n    )',
+        new='    bReservationStillOurs = recordOwner is not None and (\n        recordOwner.reservation is not None\n    )',
+    ),
+    Falsification(
+        nodeid='tests/testJournalNativeLifecycleFailures.py::testPublicRequesterCancellationPreservesSupervisorAtJournalPhase',
+        source='vaibify/gui/commitCarrier.py',
+        old='    return await asyncio.shield(taskSupervisor)',
+        new='    return await taskSupervisor',
+    ),
+    Falsification(
+        nodeid='tests/testJournalNativeLifecycleFailures.py::testStartCancelKeepsCapturedReservationAfterJournalAwait',
+        source='vaibify/gui/startReservation.py',
+        old='    await asyncio.to_thread(reservation.recordStartTask.fdictTerminateLaunch)\n',
+        new='    await asyncio.to_thread(appState.dictContainerOwners[sName].reservation.recordStartTask.fdictTerminateLaunch)\n',
+    ),
+    Falsification(
+        nodeid='tests/testJournalRustBridge.py::testPostEofChildWaitAvoidsEmptyDescriptorPolling',
+        source='vaibify/config/journalRustBridge.py',
+        old='            if not iaReadDescriptors and not iaWriteDescriptors and bInputClosed:\n',
+        new='            if False and not iaReadDescriptors and not iaWriteDescriptors and bInputClosed:\n',
+        iExpectedOccurrences=1,
+    ),
+    Falsification(
+        nodeid='tests/testJournalRustBridge.py::testPostEofChildTimeoutRetainsTheTypedFailure',
+        source='vaibify/config/journalRustBridge.py',
+        old='                    raise TimeoutError from errorCaught\n',
+        new='                    raise\n',
+        iExpectedOccurrences=1,
     ),
 ]

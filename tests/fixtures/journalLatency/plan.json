@@ -1,0 +1,338 @@
+{
+  "dictSampling": {
+    "iFreshCallerObservationsPerCase": 10,
+    "iUnscoredWarmupsPerCase": 1,
+    "iWarmObservationsPerCase": 30,
+    "sAcceptanceRule": "For each cell/case, sort all30 successful measured warm durations in ascending order: observation29 must meet its fixed threshold and every observation must meet the separate maximum. All10 fresh durations meet their maximum. This is a deterministic finite-sample engineering rule, not an estimated population percentile or inferential speed claim. Any wrong result, extra child, timeout, un-reaped child, missing row or no-write violation fails even if timing is small; an infrastructure/retention loss remains INDETERMINATE, never dropped.",
+    "sFirstInstalledUse": "Flag only the first actually observed helper invocation in that installation; count in fresh read-one maximum. Record all prior helper use known to the driver and OS cache/security-check state as unknown unless observed. Do not flush caches, restart services or infer macOS executable-check latency.",
+    "sFreshCaller": "A new Python caller or hub process for each observation, with no helper invocation in that process before the clock. Clock begins at the ready public-call/HTTP request, not interpreter/app construction. This tests first backend use by a ready caller, not OS/page-cache or security-scanner coldness.",
+    "sOrder": "First helper use in each new wheel installation is fresh read-one observation0, before any helper-capability/profile probe. Then complete the remaining fresh cases in the literal listCases order, round-robin by observation index. Warmup once per case, retain it but exclude it by this prior rule; run30 scored warm rounds, even rounds literal listCases order, odd rounds reversed. Paired H2/candidate direct-API observations alternate reference-first/candidate-first by index with independent byte-identical roots. Keep all ordinals and failed/missing rows.",
+    "sWarm": "Caller/hub process and imported installed package are already ready; every backend call still spawns one fresh one-shot helper. Each mutation/listing starts from restored declared owned file/lock state outside its clock."
+  },
+  "iDistinctWheelBuildCells": 12,
+  "iRevision": 4,
+  "iTargetCells": 24,
+  "listCases": [
+    {
+      "bMatchedPythonReferenceTimingRequired": true,
+      "iExpectedHelperCalls": 1,
+      "iFreshCallerAnyObservationMaximumMilliseconds": 2000,
+      "iWarmAnyObservationMaximumMilliseconds": 500,
+      "iWarmSortedObservation29MaximumMilliseconds": 150,
+      "sCase": "read-one",
+      "sFixture": "journalOne.json",
+      "sPublicCall": "fdictReadJournalOutcome"
+    },
+    {
+      "bMatchedPythonReferenceTimingRequired": true,
+      "iExpectedHelperCalls": 1,
+      "iFreshCallerAnyObservationMaximumMilliseconds": 2500,
+      "iWarmAnyObservationMaximumMilliseconds": 750,
+      "iWarmSortedObservation29MaximumMilliseconds": 250,
+      "sCase": "read-eight",
+      "sFixture": "journalEight.json",
+      "sPublicCall": "fdictReadJournalOutcome"
+    },
+    {
+      "bMatchedPythonReferenceTimingRequired": true,
+      "iExpectedHelperCalls": 1,
+      "iFreshCallerAnyObservationMaximumMilliseconds": 10000,
+      "iWarmAnyObservationMaximumMilliseconds": 5000,
+      "iWarmSortedObservation29MaximumMilliseconds": 2500,
+      "sCase": "read-maximum",
+      "sFixture": "journalMaximum.json",
+      "sPublicCall": "fdictReadJournalOutcome"
+    },
+    {
+      "bMatchedPythonReferenceTimingRequired": true,
+      "iExpectedHelperCalls": 0,
+      "iFreshCallerAnyObservationMaximumMilliseconds": 250,
+      "iWarmAnyObservationMaximumMilliseconds": 100,
+      "iWarmSortedObservation29MaximumMilliseconds": 25,
+      "sCase": "read-absent",
+      "sFixture": null,
+      "sPublicCall": "fdictReadJournalOutcome"
+    },
+    {
+      "bMatchedPythonReferenceTimingRequired": true,
+      "dictArguments": {
+        "dictIdentityFields": {
+          "iOwnerGeneration": 11
+        },
+        "sOperationId": "operation-001"
+      },
+      "iExpectedHelperCalls": 2,
+      "iFreshCallerAnyObservationMaximumMilliseconds": 3000,
+      "iWarmAnyObservationMaximumMilliseconds": 1000,
+      "iWarmSortedObservation29MaximumMilliseconds": 350,
+      "sCase": "amend-one",
+      "sFixture": "journalOne.json",
+      "sIndependentPostcondition": "The existing identical generation remains 11; all decoded payload fields remain equal; ordinary atomic store is still exercised.",
+      "sOperation": "amend",
+      "sPublicCall": "fnAmendInFlightHolderIdentity"
+    },
+    {
+      "bMatchedPythonReferenceTimingRequired": true,
+      "dictArguments": {
+        "sOperationId": "operation-001"
+      },
+      "iExpectedHelperCalls": 2,
+      "iFreshCallerAnyObservationMaximumMilliseconds": 3000,
+      "iWarmAnyObservationMaximumMilliseconds": 1000,
+      "iWarmSortedObservation29MaximumMilliseconds": 350,
+      "sCase": "cancel-one",
+      "sFixture": "journalOne.json",
+      "sIndependentPostcondition": "Only operation-001.sState becomes CANCEL_REQUESTED; every sibling and other field stays equal.",
+      "sOperation": "cancel",
+      "sPublicCall": "fnRequestOperationCancel"
+    },
+    {
+      "bMatchedPythonReferenceTimingRequired": true,
+      "dictArguments": {
+        "sNote": "Owned fixture reconciliation note",
+        "sOperationId": "operation-001"
+      },
+      "iExpectedHelperCalls": 2,
+      "iFreshCallerAnyObservationMaximumMilliseconds": 3000,
+      "iWarmAnyObservationMaximumMilliseconds": 1000,
+      "iWarmSortedObservation29MaximumMilliseconds": 350,
+      "sCase": "poison-one",
+      "sFixture": "journalOne.json",
+      "sIndependentPostcondition": "Only operation-001.sState becomes NEEDS_RECONCILIATION and sNote becomes the literal supplied string; every sibling and other field stays equal.",
+      "sOperation": "poison",
+      "sPublicCall": "fnMarkOperationNeedsReconciliation"
+    },
+    {
+      "bMatchedPythonReferenceTimingRequired": true,
+      "dictArguments": {
+        "sOperationId": "operation-001"
+      },
+      "iExpectedHelperCalls": 2,
+      "iFreshCallerAnyObservationMaximumMilliseconds": 3000,
+      "iWarmAnyObservationMaximumMilliseconds": 1000,
+      "iWarmSortedObservation29MaximumMilliseconds": 350,
+      "sCase": "settle-one",
+      "sFixture": "journalOne.json",
+      "sIndependentPostcondition": "Only operation-001 is removed; one-record case unlinks the journal, all larger cases preserve every sibling unchanged.",
+      "sOperation": "settle",
+      "sPublicCall": "fnSettleOperation"
+    },
+    {
+      "bMatchedPythonReferenceTimingRequired": true,
+      "dictArguments": {
+        "dictIdentityFields": {
+          "iOwnerGeneration": 11
+        },
+        "sOperationId": "operation-001"
+      },
+      "iExpectedHelperCalls": 2,
+      "iFreshCallerAnyObservationMaximumMilliseconds": 4000,
+      "iWarmAnyObservationMaximumMilliseconds": 1500,
+      "iWarmSortedObservation29MaximumMilliseconds": 500,
+      "sCase": "amend-eight",
+      "sFixture": "journalEight.json",
+      "sIndependentPostcondition": "The existing identical generation remains 11; all decoded payload fields remain equal; ordinary atomic store is still exercised.",
+      "sOperation": "amend",
+      "sPublicCall": "fnAmendInFlightHolderIdentity"
+    },
+    {
+      "bMatchedPythonReferenceTimingRequired": true,
+      "dictArguments": {
+        "sOperationId": "operation-001"
+      },
+      "iExpectedHelperCalls": 2,
+      "iFreshCallerAnyObservationMaximumMilliseconds": 4000,
+      "iWarmAnyObservationMaximumMilliseconds": 1500,
+      "iWarmSortedObservation29MaximumMilliseconds": 500,
+      "sCase": "cancel-eight",
+      "sFixture": "journalEight.json",
+      "sIndependentPostcondition": "Only operation-001.sState becomes CANCEL_REQUESTED; every sibling and other field stays equal.",
+      "sOperation": "cancel",
+      "sPublicCall": "fnRequestOperationCancel"
+    },
+    {
+      "bMatchedPythonReferenceTimingRequired": true,
+      "dictArguments": {
+        "sNote": "Owned fixture reconciliation note",
+        "sOperationId": "operation-001"
+      },
+      "iExpectedHelperCalls": 2,
+      "iFreshCallerAnyObservationMaximumMilliseconds": 4000,
+      "iWarmAnyObservationMaximumMilliseconds": 1500,
+      "iWarmSortedObservation29MaximumMilliseconds": 500,
+      "sCase": "poison-eight",
+      "sFixture": "journalEight.json",
+      "sIndependentPostcondition": "Only operation-001.sState becomes NEEDS_RECONCILIATION and sNote becomes the literal supplied string; every sibling and other field stays equal.",
+      "sOperation": "poison",
+      "sPublicCall": "fnMarkOperationNeedsReconciliation"
+    },
+    {
+      "bMatchedPythonReferenceTimingRequired": true,
+      "dictArguments": {
+        "sOperationId": "operation-001"
+      },
+      "iExpectedHelperCalls": 2,
+      "iFreshCallerAnyObservationMaximumMilliseconds": 4000,
+      "iWarmAnyObservationMaximumMilliseconds": 1500,
+      "iWarmSortedObservation29MaximumMilliseconds": 500,
+      "sCase": "settle-eight",
+      "sFixture": "journalEight.json",
+      "sIndependentPostcondition": "Only operation-001 is removed; one-record case unlinks the journal, all larger cases preserve every sibling unchanged.",
+      "sOperation": "settle",
+      "sPublicCall": "fnSettleOperation"
+    },
+    {
+      "bMatchedPythonReferenceTimingRequired": true,
+      "dictArguments": {
+        "dictIdentityFields": {
+          "iOwnerGeneration": 11
+        },
+        "sOperationId": "operation-001"
+      },
+      "iExpectedHelperCalls": 2,
+      "iFreshCallerAnyObservationMaximumMilliseconds": 15000,
+      "iWarmAnyObservationMaximumMilliseconds": 10000,
+      "iWarmSortedObservation29MaximumMilliseconds": 5000,
+      "sCase": "amend-near-maximum",
+      "sFixture": "journalNearMaximum.json",
+      "sIndependentPostcondition": "The existing identical generation remains 11; all decoded payload fields remain equal; ordinary atomic store is still exercised.",
+      "sOperation": "amend",
+      "sPublicCall": "fnAmendInFlightHolderIdentity"
+    },
+    {
+      "bMatchedPythonReferenceTimingRequired": true,
+      "dictArguments": {
+        "sOperationId": "operation-001"
+      },
+      "iExpectedHelperCalls": 2,
+      "iFreshCallerAnyObservationMaximumMilliseconds": 15000,
+      "iWarmAnyObservationMaximumMilliseconds": 10000,
+      "iWarmSortedObservation29MaximumMilliseconds": 5000,
+      "sCase": "cancel-near-maximum",
+      "sFixture": "journalNearMaximum.json",
+      "sIndependentPostcondition": "Only operation-001.sState becomes CANCEL_REQUESTED; every sibling and other field stays equal.",
+      "sOperation": "cancel",
+      "sPublicCall": "fnRequestOperationCancel"
+    },
+    {
+      "bMatchedPythonReferenceTimingRequired": true,
+      "dictArguments": {
+        "sNote": "Owned fixture reconciliation note",
+        "sOperationId": "operation-001"
+      },
+      "iExpectedHelperCalls": 2,
+      "iFreshCallerAnyObservationMaximumMilliseconds": 15000,
+      "iWarmAnyObservationMaximumMilliseconds": 10000,
+      "iWarmSortedObservation29MaximumMilliseconds": 5000,
+      "sCase": "poison-near-maximum",
+      "sFixture": "journalNearMaximum.json",
+      "sIndependentPostcondition": "Only operation-001.sState becomes NEEDS_RECONCILIATION and sNote becomes the literal supplied string; every sibling and other field stays equal.",
+      "sOperation": "poison",
+      "sPublicCall": "fnMarkOperationNeedsReconciliation"
+    },
+    {
+      "bMatchedPythonReferenceTimingRequired": true,
+      "dictArguments": {
+        "sOperationId": "operation-001"
+      },
+      "iExpectedHelperCalls": 2,
+      "iFreshCallerAnyObservationMaximumMilliseconds": 15000,
+      "iWarmAnyObservationMaximumMilliseconds": 10000,
+      "iWarmSortedObservation29MaximumMilliseconds": 5000,
+      "sCase": "settle-near-maximum",
+      "sFixture": "journalNearMaximum.json",
+      "sIndependentPostcondition": "Only operation-001 is removed; one-record case unlinks the journal, all larger cases preserve every sibling unchanged.",
+      "sOperation": "settle",
+      "sPublicCall": "fnSettleOperation"
+    },
+    {
+      "bMatchedPythonReferenceTimingRequired": false,
+      "iEligibleReaperReads": 1,
+      "iExpectedHelperCalls": 2,
+      "iFreshCallerAnyObservationMaximumMilliseconds": 3000,
+      "iHeldLiveFlocks": 0,
+      "iListedContainerNames": 1,
+      "iPresentJournals": 1,
+      "iWarmAnyObservationMaximumMilliseconds": 1000,
+      "iWarmSortedObservation29MaximumMilliseconds": 400,
+      "sCase": "listing-idle-one",
+      "sFixture": "journalListing.json",
+      "sIndependentPostcondition": "Exactly the named set is returned; every present poisoned journal remains byte-identical and quarantined/locked. Absent journals stay absent. Name, project id, ownership id and operation id are distinct.",
+      "sPublicCall": "GET /api/registry"
+    },
+    {
+      "bMatchedPythonReferenceTimingRequired": false,
+      "iEligibleReaperReads": 8,
+      "iExpectedHelperCalls": 16,
+      "iFreshCallerAnyObservationMaximumMilliseconds": 5000,
+      "iHeldLiveFlocks": 0,
+      "iListedContainerNames": 8,
+      "iPresentJournals": 8,
+      "iWarmAnyObservationMaximumMilliseconds": 3000,
+      "iWarmSortedObservation29MaximumMilliseconds": 1500,
+      "sCase": "listing-idle-eight",
+      "sFixture": "journalListing.json",
+      "sIndependentPostcondition": "Exactly the named set is returned; every present poisoned journal remains byte-identical and quarantined/locked. Absent journals stay absent. Name, project id, ownership id and operation id are distinct.",
+      "sPublicCall": "GET /api/registry"
+    },
+    {
+      "bMatchedPythonReferenceTimingRequired": false,
+      "iEligibleReaperReads": 32,
+      "iExpectedHelperCalls": 64,
+      "iFreshCallerAnyObservationMaximumMilliseconds": 10000,
+      "iHeldLiveFlocks": 0,
+      "iListedContainerNames": 32,
+      "iPresentJournals": 32,
+      "iWarmAnyObservationMaximumMilliseconds": 6000,
+      "iWarmSortedObservation29MaximumMilliseconds": 4000,
+      "sCase": "listing-idle-thirty-two",
+      "sFixture": "journalListing.json",
+      "sIndependentPostcondition": "Exactly the named set is returned; every present poisoned journal remains byte-identical and quarantined/locked. Absent journals stay absent. Name, project id, ownership id and operation id are distinct.",
+      "sPublicCall": "GET /api/registry"
+    },
+    {
+      "bMatchedPythonReferenceTimingRequired": false,
+      "iEligibleReaperReads": 0,
+      "iExpectedHelperCalls": 8,
+      "iFreshCallerAnyObservationMaximumMilliseconds": 4000,
+      "iHeldLiveFlocks": 8,
+      "iListedContainerNames": 8,
+      "iPresentJournals": 8,
+      "iWarmAnyObservationMaximumMilliseconds": 2000,
+      "iWarmSortedObservation29MaximumMilliseconds": 1000,
+      "sCase": "listing-held-eight",
+      "sFixture": "journalListing.json",
+      "sIndependentPostcondition": "Exactly the named set is returned; every present poisoned journal remains byte-identical and quarantined/locked. Absent journals stay absent. Name, project id, ownership id and operation id are distinct.",
+      "sPublicCall": "GET /api/registry"
+    },
+    {
+      "bMatchedPythonReferenceTimingRequired": false,
+      "iEligibleReaperReads": 0,
+      "iExpectedHelperCalls": 0,
+      "iFreshCallerAnyObservationMaximumMilliseconds": 1500,
+      "iHeldLiveFlocks": 0,
+      "iListedContainerNames": 32,
+      "iPresentJournals": 0,
+      "iWarmAnyObservationMaximumMilliseconds": 500,
+      "iWarmSortedObservation29MaximumMilliseconds": 200,
+      "sCase": "listing-absent-thirty-two",
+      "sFixture": null,
+      "sIndependentPostcondition": "Exactly the named set is returned; every present poisoned journal remains byte-identical and quarantined/locked. Absent journals stay absent. Name, project id, ownership id and operation id are distinct.",
+      "sPublicCall": "GET /api/registry"
+    },
+    {
+      "bMatchedPythonReferenceTimingRequired": false,
+      "iExpectedHelperCalls": 19,
+      "iFreshCallerAnyObservationMaximumMilliseconds": 10000,
+      "iWarmAnyObservationMaximumMilliseconds": 6000,
+      "iWarmSortedObservation29MaximumMilliseconds": 3000,
+      "sCase": "workflow-save-http-host-absent",
+      "sFixture": "workflowSaveFixture.PROPOSED.json",
+      "sIndependentPostcondition": "Real Host route, original synchronous carrier and3nested journaled host commands write canonical workflow/state/backup correctly, preserve expected untouched files and owner/lane, settle4 operation records, reap all19 Rust helpers/3host commands and leave journal absent. Full exact preconditions/trace in named fixture; no memory-only save or Docker timing credit.",
+      "sPublicCall": "POST /api/steps/c2-owned-host-project/create"
+    }
+  ],
+  "sProtocolSha256": "0ba09500399f27f7e8e642333dc33e8b43d4345d96936e2e99349edd2339b05a",
+  "sReferenceCommit": "a226e44ded9b8a0b1424bb8f59ec22f47a439abf",
+  "sReferenceJournalSha256": "1b58836e7e5613c22ed02f5d98cb272750cb39a588eb73277e1bb53aee6a0d10"
+}

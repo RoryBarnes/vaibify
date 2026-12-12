@@ -78,11 +78,46 @@ def _fbRunsTextSubprocessWithoutEncoding(nodeCall):
     return bText and not _fbHasKeyword(nodeCall, "encoding")
 
 
+def _fbReadsKnownDistributionMetadata(nodeCall, dictParents):
+    nodeCalled = nodeCall.func
+    if not (isinstance(nodeCalled, ast.Attribute) and nodeCalled.attr == "read_text"
+            and isinstance(nodeCalled.value, ast.Name) and nodeCalled.value.id == "genericDistribution"
+            and len(nodeCall.args) == 1 and not nodeCall.keywords
+            and isinstance(nodeCall.args[0], ast.Constant)
+            and nodeCall.args[0].value in {"RECORD", "direct_url.json"}):
+        return False
+    nodeScope = nodeCall
+    while nodeScope in dictParents:
+        nodeChild = nodeScope
+        nodeScope = dictParents[nodeScope]
+        if isinstance(nodeScope, (ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
+            return False
+        if isinstance(nodeScope, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if nodeChild not in nodeScope.body:
+                return False
+            break
+    if not isinstance(nodeScope, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        return False
+    listAnnotations = [nodeArgument.annotation for nodeArgument in (
+        nodeScope.args.posonlyargs + nodeScope.args.args + nodeScope.args.kwonlyargs)
+        if nodeArgument.arg == "genericDistribution"]
+    listAnnotations.extend(nodeStatement.annotation for nodeStatement in nodeScope.body
+        if isinstance(nodeStatement, ast.AnnAssign) and isinstance(nodeStatement.target, ast.Name)
+        and nodeStatement.target.id == "genericDistribution")
+    return any(nodeAnnotation is not None
+        and ast.unparse(nodeAnnotation) == "importlib.metadata.Distribution" for nodeAnnotation in listAnnotations)
+
+
 def flistFindUndeclaredEncodings(sSourceText):
     """Return (line, kind) for each text I/O call naming no encoding."""
     listFound = []
-    for node in ast.walk(ast.parse(sSourceText)):
+    treeModule = ast.parse(sSourceText)
+    dictParents = {nodeChild: nodeParent for nodeParent in ast.walk(treeModule)
+                   for nodeChild in ast.iter_child_nodes(nodeParent)}
+    for node in ast.walk(treeModule):
         if not isinstance(node, ast.Call):
+            continue
+        if _fbReadsKnownDistributionMetadata(node, dictParents):
             continue
         if _fbOpensTextWithoutEncoding(node):
             listFound.append((node.lineno, "text file"))
@@ -132,3 +167,53 @@ def testTheScannerAcceptsWhatIsAlreadyDeclaredOrBinary():
         "subprocess.run(['x'], text=True, encoding='utf-8')\n"
     )
     assert flistFindUndeclaredEncodings(sSource) == []
+
+
+def testDistributionMetadataReadsUseTheirForeignUtf8Contract():
+    sSource = (
+        "import importlib.metadata\n"
+        "def fsRead(genericDistribution: importlib.metadata.Distribution):\n"
+        "    return genericDistribution.read_text('RECORD')\n"
+        "def fsReadLocal():\n"
+        "    genericDistribution: importlib.metadata.Distribution\n"
+        "    return genericDistribution.read_text('direct_url.json')\n")
+    assert flistFindUndeclaredEncodings(sSource) == []
+
+
+def testDistributionSpellingDoesNotExemptOrdinaryPathOrAnotherScope():
+    sSource = (
+        "import importlib.metadata\nimport pathlib\n"
+        "def fsTyped(genericDistribution: importlib.metadata.Distribution):\n"
+        "    return genericDistribution.read_text('RECORD')\n"
+        "def fsUntyped(genericDistribution):\n"
+        "    return genericDistribution.read_text('RECORD')\n"
+        "def fsPath(genericDistribution: pathlib.Path):\n"
+        "    return genericDistribution.read_text('RECORD')\n"
+        "pathFile = pathlib.Path('ordinary')\n"
+        "pathFile.read_text()\n")
+    assert sorted(flistFindUndeclaredEncodings(sSource)) == [(6, "text file"), (8, "text file"), (10, "text file")]
+
+
+def testRealDistributionMetadataDecodesUtf8Bytes(tmp_path):
+    import importlib.metadata
+    pathMetadata = tmp_path / "example.dist-info"
+    pathMetadata.mkdir()
+    (pathMetadata / "RECORD").write_bytes(b"package/caf\xc3\xa9.py,sha256=literal,12\n")
+    genericDistribution: importlib.metadata.Distribution = importlib.metadata.PathDistribution(pathMetadata)
+    assert genericDistribution.read_text("RECORD") == "package/caf\u00e9.py,sha256=literal,12\n"
+
+
+def testDistributionAnnotationDoesNotExemptDefinitionTimeOrNestedBindings():
+    sSource = (
+        "import importlib.metadata\n"
+        "def fsDefault(genericDistribution: importlib.metadata.Distribution = genericDistribution.read_text('RECORD')):\n"
+        "    pass\n"
+        "@genericDistribution.read_text('RECORD')\n"
+        "def fsDecorated(genericDistribution: importlib.metadata.Distribution):\n"
+        "    pass\n"
+        "def fsNested(genericDistribution: importlib.metadata.Distribution):\n"
+        "    return lambda genericDistribution: genericDistribution.read_text('RECORD')\n"
+        "def fsComprehension(genericDistribution: importlib.metadata.Distribution):\n"
+        "    return [genericDistribution.read_text('RECORD') for genericDistribution in listPaths]\n")
+    assert sorted(flistFindUndeclaredEncodings(sSource)) == [
+        (2, "text file"), (4, "text file"), (8, "text file"), (10, "text file")]

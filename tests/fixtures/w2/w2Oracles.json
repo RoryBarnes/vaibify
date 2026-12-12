@@ -1,0 +1,696 @@
+{
+  "dictOracles": {
+    "absent": {
+      "listChecks": [
+        {
+          "jsonExpected": "absent",
+          "sKey": "sReadState",
+          "sPhase": "decode"
+        },
+        {
+          "jsonExpected": null,
+          "sKey": "dictAfterBytes",
+          "sPhase": "output"
+        }
+      ]
+    },
+    "array-top": {
+      "listChecks": [
+        {
+          "jsonExpected": "malformed",
+          "sKey": "sReadState",
+          "sPhase": "decode"
+        },
+        {
+          "jsonExpected": "journal top level is not an object",
+          "sKey": "sDetail",
+          "sPhase": "decode"
+        }
+      ]
+    },
+    "astral-512": {
+      "listChecks": [
+        {
+          "jsonExpected": "valid",
+          "sKey": "sReadState",
+          "sPhase": "type"
+        },
+        {
+          "jsonExpected": {
+            "unicode-id": {
+              "sKind": "helper",
+              "sPreparedIso": "2000-01-01T00:00:00+00:00",
+              "sState": "PREPARED",
+              "sTarget": "\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80\ud83d\ude80"
+            }
+          },
+          "sKey": "dictOperations",
+          "sPhase": "type"
+        }
+      ]
+    },
+    "astral-513": {
+      "listChecks": [
+        {
+          "jsonExpected": "malformed",
+          "sKey": "sReadState",
+          "sPhase": "type"
+        },
+        {
+          "jsonExpected": "record unicode-id field sTarget is not a bounded string",
+          "sKey": "sDetail",
+          "sPhase": "type"
+        }
+      ]
+    },
+    "atomic-refusal": {
+      "listChecks": [
+        {
+          "jsonExpected": "IsADirectoryError",
+          "sKey": "sExceptionType",
+          "sPhase": "effect"
+        },
+        {
+          "jsonExpected": true,
+          "sKey": "bOriginalBytesPreserved",
+          "sPhase": "output"
+        },
+        {
+          "jsonExpected": [],
+          "sKey": "saTemporaryNames",
+          "sPhase": "output"
+        }
+      ]
+    },
+    "authority-duplicate": {
+      "listChecks": [
+        {
+          "jsonExpected": "malformed",
+          "sKey": "sReadState",
+          "sPhase": "decode"
+        },
+        {
+          "jsonExpected": "authority JSON contains a duplicate key",
+          "sKey": "sDetail",
+          "sPhase": "decode"
+        }
+      ]
+    },
+    "authority-nested-duplicate": {
+      "listChecks": [
+        {
+          "jsonExpected": "malformed",
+          "sKey": "sReadState",
+          "sPhase": "decode"
+        },
+        {
+          "jsonExpected": "authority JSON contains a duplicate key",
+          "sKey": "sDetail",
+          "sPhase": "decode"
+        }
+      ]
+    },
+    "authority-nonfinite": {
+      "listChecks": [
+        {
+          "jsonExpected": "malformed",
+          "sKey": "sReadState",
+          "sPhase": "decode"
+        },
+        {
+          "jsonExpected": "authority JSON contains a nonfinite number",
+          "sKey": "sDetail",
+          "sPhase": "decode"
+        }
+      ]
+    },
+    "boolean-holder": {
+      "listChecks": [
+        {
+          "jsonExpected": "malformed",
+          "sKey": "sReadState",
+          "sPhase": "type"
+        },
+        {
+          "jsonExpected": "record holder-id field iHolderPid is not an integer",
+          "sKey": "sDetail",
+          "sPhase": "type"
+        }
+      ]
+    },
+    "boolean-schema": {
+      "listChecks": [
+        {
+          "jsonExpected": "malformed",
+          "sKey": "sReadState",
+          "sPhase": "type"
+        },
+        {
+          "jsonExpected": "journal has no integer iSchemaVersion",
+          "sKey": "sDetail",
+          "sPhase": "type"
+        }
+      ]
+    },
+    "combining-512": {
+      "listChecks": [
+        {
+          "jsonExpected": "valid",
+          "sKey": "sReadState",
+          "sPhase": "type"
+        },
+        {
+          "jsonExpected": {
+            "unicode-id": {
+              "sKind": "helper",
+              "sPreparedIso": "2000-01-01T00:00:00+00:00",
+              "sState": "PREPARED",
+              "sTarget": "e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301"
+            }
+          },
+          "sKey": "dictOperations",
+          "sPhase": "type"
+        }
+      ]
+    },
+    "correct-multiline": {
+      "listChecks": [
+        {
+          "jsonExpected": {
+            "iBytes": 45,
+            "sHex": "626567696e205b52454441435445443a20766169626966792d73657373696f6e2d7365637265745d20656e640a",
+            "sSha256": "37e07d7e5722e5efc047de3abcd3da38babf64add3211dd31a841ad5070d869e"
+          },
+          "sKey": "dictOutputBytes",
+          "sPhase": "output"
+        },
+        {
+          "jsonExpected": {
+            "vaibify-session-secret": 1
+          },
+          "sKey": "dictCounts",
+          "sPhase": "output"
+        }
+      ]
+    },
+    "correct-wrapped": {
+      "listChecks": [
+        {
+          "jsonExpected": {
+            "iBytes": 4194321,
+            "sSha256": "bc5cbe4dd5aeac72d446e24b6f0275c7b0ee635c985c98282ee87653c184eceb"
+          },
+          "sKey": "dictOutputBytes",
+          "sPhase": "output"
+        },
+        {
+          "jsonExpected": {
+            "vaibify-session-secret": 1
+          },
+          "sKey": "dictCounts",
+          "sPhase": "output"
+        }
+      ]
+    },
+    "duplicate-order": {
+      "listChecks": [
+        {
+          "jsonExpected": "valid",
+          "sKey": "sReadState",
+          "sPhase": "decode"
+        },
+        {
+          "jsonExpected": [
+            "z",
+            "a"
+          ],
+          "sKey": "saOperationIds",
+          "sPhase": "decode"
+        },
+        {
+          "jsonExpected": {
+            "a": {
+              "sKind": "helper",
+              "sPreparedIso": "2000-01-01T00:00:00+00:00",
+              "sState": "PREPARED",
+              "sTarget": "first"
+            },
+            "z": {
+              "iOwnerGeneration": -340282366920938463463374607431768211456,
+              "sKind": "helper",
+              "sPreparedIso": "2000-01-01T00:00:00+00:00",
+              "sState": "PREPARED",
+              "sTarget": "last"
+            }
+          },
+          "sKey": "dictOperations",
+          "sPhase": "decode"
+        }
+      ]
+    },
+    "empty-string": {
+      "listChecks": [
+        {
+          "jsonExpected": "valid",
+          "sKey": "sReadState",
+          "sPhase": "type"
+        },
+        {
+          "jsonExpected": {
+            "unicode-id": {
+              "sKind": "helper",
+              "sPreparedIso": "2000-01-01T00:00:00+00:00",
+              "sState": "PREPARED",
+              "sTarget": ""
+            }
+          },
+          "sKey": "dictOperations",
+          "sPhase": "type"
+        }
+      ]
+    },
+    "float-schema": {
+      "listChecks": [
+        {
+          "jsonExpected": "malformed",
+          "sKey": "sReadState",
+          "sPhase": "decode"
+        },
+        {
+          "jsonExpected": "journal has no integer iSchemaVersion",
+          "sKey": "sDetail",
+          "sPhase": "decode"
+        }
+      ]
+    },
+    "malformed": {
+      "listChecks": [
+        {
+          "jsonExpected": "malformed",
+          "sKey": "sReadState",
+          "sPhase": "decode"
+        }
+      ]
+    },
+    "malformed-sibling": {
+      "listChecks": [
+        {
+          "jsonExpected": "malformed",
+          "sKey": "sReadState",
+          "sPhase": "decode"
+        },
+        {
+          "jsonExpected": "record bad is missing sState",
+          "sKey": "sDetail",
+          "sPhase": "decode"
+        }
+      ]
+    },
+    "minimal": {
+      "listChecks": [
+        {
+          "jsonExpected": "valid",
+          "sKey": "sReadState",
+          "sPhase": "decode"
+        },
+        {
+          "jsonExpected": "",
+          "sKey": "sDetail",
+          "sPhase": "decode"
+        },
+        {
+          "jsonExpected": [],
+          "sKey": "saOperationIds",
+          "sPhase": "decode"
+        }
+      ]
+    },
+    "missing-flight-time": {
+      "listChecks": [
+        {
+          "jsonExpected": "malformed",
+          "sKey": "sReadState",
+          "sPhase": "decode"
+        },
+        {
+          "jsonExpected": "record flight-id is in flight without sInFlightIso",
+          "sKey": "sDetail",
+          "sPhase": "decode"
+        }
+      ]
+    },
+    "missing-operations": {
+      "listChecks": [
+        {
+          "jsonExpected": "malformed",
+          "sKey": "sReadState",
+          "sPhase": "decode"
+        },
+        {
+          "jsonExpected": "journal has no dictOperations object",
+          "sKey": "sDetail",
+          "sPhase": "decode"
+        }
+      ]
+    },
+    "newer-precedence": {
+      "listChecks": [
+        {
+          "jsonExpected": "requiresUpgrade",
+          "sKey": "sReadState",
+          "sPhase": "decode"
+        },
+        {
+          "jsonExpected": "journal schema version 2 is newer than this build understands (1); upgrade vaibify before reconciling this container",
+          "sKey": "sDetail",
+          "sPhase": "decode"
+        }
+      ]
+    },
+    "null-holder": {
+      "listChecks": [
+        {
+          "jsonExpected": "malformed",
+          "sKey": "sReadState",
+          "sPhase": "type"
+        },
+        {
+          "jsonExpected": "record holder-id field iHolderPid is not an integer",
+          "sKey": "sDetail",
+          "sPhase": "type"
+        }
+      ]
+    },
+    "null-schema": {
+      "listChecks": [
+        {
+          "jsonExpected": "malformed",
+          "sKey": "sReadState",
+          "sPhase": "decode"
+        },
+        {
+          "jsonExpected": "journal has no integer iSchemaVersion",
+          "sKey": "sDetail",
+          "sPhase": "decode"
+        }
+      ]
+    },
+    "older-schema": {
+      "listChecks": [
+        {
+          "jsonExpected": "malformed",
+          "sKey": "sReadState",
+          "sPhase": "decode"
+        },
+        {
+          "jsonExpected": "journal schema version 0 is unknown",
+          "sKey": "sDetail",
+          "sPhase": "decode"
+        }
+      ]
+    },
+    "oversize": {
+      "listChecks": [
+        {
+          "jsonExpected": "malformed",
+          "sKey": "sReadState",
+          "sPhase": "decode"
+        },
+        {
+          "jsonExpected": "journal file exceeds the bounded size",
+          "sKey": "sDetail",
+          "sPhase": "decode"
+        },
+        {
+          "jsonExpected": true,
+          "sKey": "bOriginalBytesPreserved",
+          "sPhase": "output"
+        }
+      ]
+    },
+    "owned-child": {
+      "listChecks": [
+        {
+          "jsonExpected": true,
+          "sKey": "bOwnProcessGroup",
+          "sPhase": "effect"
+        },
+        {
+          "jsonExpected": true,
+          "sKey": "bLiveWithCurrentClaim",
+          "sPhase": "effect"
+        },
+        {
+          "jsonExpected": true,
+          "sKey": "bStaleClaimRefused",
+          "sPhase": "effect"
+        },
+        {
+          "jsonExpected": true,
+          "sKey": "bReaped",
+          "sPhase": "settlement"
+        },
+        {
+          "jsonExpected": true,
+          "sKey": "bStreamsEof",
+          "sPhase": "settlement"
+        },
+        {
+          "jsonExpected": true,
+          "sKey": "bGoneAfterReap",
+          "sPhase": "settlement"
+        },
+        {
+          "jsonExpected": 0,
+          "sKey": "iExitCode",
+          "sPhase": "settlement"
+        }
+      ]
+    },
+    "prepared": {
+      "listChecks": [
+        {
+          "jsonExpected": "0000000000000000000000000000000a",
+          "sKey": "sOperationId",
+          "sPhase": "effect"
+        },
+        {
+          "jsonExpected": true,
+          "sKey": "bPreparedBeforeOwnedEffect",
+          "sPhase": "effect"
+        },
+        {
+          "jsonExpected": true,
+          "sKey": "bEffectExists",
+          "sPhase": "effect"
+        },
+        {
+          "jsonExpected": 384,
+          "sKey": "iMode",
+          "sPhase": "output"
+        },
+        {
+          "jsonExpected": [
+            "file-fsync",
+            "replace",
+            "directory-fsync"
+          ],
+          "sKey": "saWriteEvents",
+          "sPhase": "effect"
+        },
+        {
+          "jsonExpected": {
+            "iBytes": 272,
+            "sHex": "7b0a202022646963744f7065726174696f6e73223a207b0a20202020223030303030303030303030303030303030303030303030303030303030303061223a207b0a20202020202022734b696e64223a202268656c706572222c0a2020202020202273507265706172656449736f223a2022323030302d30312d30315430303a30303a30302b30303a3030222c0a20202020202022735374617465223a20225052455041524544222c0a2020202020202273546172676574223a20226f776e65642d656666656374220a202020207d0a20207d2c0a20202269536368656d6156657273696f6e223a20312c0a20202273436f6e7461696e65724e616d65223a2022666978747572652d6e616d65220a7d",
+            "sSha256": "3e75aee948c5d262dac704687e1a02413a45b1ab0668f54584d284238b348216"
+          },
+          "sKey": "dictPersistedBytes",
+          "sPhase": "output"
+        }
+      ]
+    },
+    "record-precedence": {
+      "listChecks": [
+        {
+          "jsonExpected": "malformed",
+          "sKey": "sReadState",
+          "sPhase": "type"
+        },
+        {
+          "jsonExpected": "record id-distinct carries non-allowlisted key foreign",
+          "sKey": "sDetail",
+          "sPhase": "type"
+        }
+      ]
+    },
+    "records-128": {
+      "listChecks": [
+        {
+          "jsonExpected": "valid",
+          "sKey": "sReadState",
+          "sPhase": "type"
+        }
+      ]
+    },
+    "records-129": {
+      "listChecks": [
+        {
+          "jsonExpected": "malformed",
+          "sKey": "sReadState",
+          "sPhase": "type"
+        },
+        {
+          "jsonExpected": "journal exceeds the bounded record count",
+          "sKey": "sDetail",
+          "sPhase": "type"
+        }
+      ]
+    },
+    "refused-write": {
+      "listChecks": [
+        {
+          "jsonExpected": "OperationJournalUnreadableError",
+          "sKey": "sExceptionType",
+          "sPhase": "effect"
+        },
+        {
+          "jsonExpected": true,
+          "sKey": "bOriginalBytesPreserved",
+          "sPhase": "output"
+        },
+        {
+          "jsonExpected": false,
+          "sKey": "bEffectExists",
+          "sPhase": "effect"
+        }
+      ]
+    },
+    "replace": {
+      "listChecks": [
+        {
+          "jsonExpected": true,
+          "sKey": "bReplacedInode",
+          "sPhase": "effect"
+        },
+        {
+          "jsonExpected": true,
+          "sKey": "bPreparedBeforeOwnedEffect",
+          "sPhase": "effect"
+        },
+        {
+          "jsonExpected": {
+            "dictOperations": {
+              "0000000000000000000000000000000a": {
+                "sKind": "helper",
+                "sPreparedIso": "2000-01-01T00:00:00+00:00",
+                "sState": "PREPARED",
+                "sTarget": "owned-effect"
+              },
+              "existing-id": {
+                "sKind": "helper",
+                "sPreparedIso": "2000-01-01T00:00:00+00:00",
+                "sState": "PREPARED",
+                "sTarget": "e\u0301\ud83d\ude80\ud800"
+              }
+            },
+            "iSchemaVersion": 1,
+            "sContainerName": "fixture-name"
+          },
+          "sKey": "dictPersistedPayload",
+          "sPhase": "effect"
+        }
+      ]
+    },
+    "source-identity": {
+      "listChecks": [
+        {
+          "jsonExpected": false,
+          "sKey": "bGitProvenanceVerified",
+          "sPhase": "source"
+        }
+      ]
+    },
+    "surrogate": {
+      "listChecks": [
+        {
+          "jsonExpected": "valid",
+          "sKey": "sReadState",
+          "sPhase": "type"
+        },
+        {
+          "jsonExpected": {
+            "unicode-id": {
+              "sKind": "helper",
+              "sPreparedIso": "2000-01-01T00:00:00+00:00",
+              "sState": "PREPARED",
+              "sTarget": "\ud800"
+            }
+          },
+          "sKey": "dictOperations",
+          "sPhase": "type"
+        }
+      ]
+    },
+    "symlink": {
+      "listChecks": [
+        {
+          "jsonExpected": "malformed",
+          "sKey": "sReadState",
+          "sPhase": "decode"
+        },
+        {
+          "jsonExpected": true,
+          "sKey": "bOriginalBytesPreserved",
+          "sPhase": "output"
+        }
+      ]
+    },
+    "symlink-write": {
+      "listChecks": [
+        {
+          "jsonExpected": "OperationJournalUnreadableError",
+          "sKey": "sExceptionType",
+          "sPhase": "effect"
+        },
+        {
+          "jsonExpected": true,
+          "sKey": "bOriginalBytesPreserved",
+          "sPhase": "effect"
+        },
+        {
+          "jsonExpected": false,
+          "sKey": "bEffectExists",
+          "sPhase": "effect"
+        }
+      ]
+    },
+    "torn-json": {
+      "listChecks": [
+        {
+          "jsonExpected": "malformed",
+          "sKey": "sReadState",
+          "sPhase": "decode"
+        },
+        {
+          "jsonExpected": "journal is not valid JSON: Expecting property name enclosed in double quotes: line 1 column 2 (char 1)",
+          "sKey": "sDetail",
+          "sPhase": "decode"
+        }
+      ]
+    },
+    "unknown-precedence": {
+      "listChecks": [
+        {
+          "jsonExpected": "malformed",
+          "sKey": "sReadState",
+          "sPhase": "decode"
+        },
+        {
+          "jsonExpected": "journal carries non-allowlisted keys",
+          "sKey": "sDetail",
+          "sPhase": "decode"
+        }
+      ]
+    }
+  }
+}

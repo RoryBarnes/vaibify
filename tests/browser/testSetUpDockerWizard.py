@@ -14,6 +14,7 @@ import json
 
 import pytest
 
+from tests.browser.conftest import fnLoadThePickerUntilItsButtonsListen
 from tests.browser.testRemnantsGlyphAndPanel import _fnSeedScan
 
 
@@ -74,7 +75,7 @@ def _fnOpenTheWizard(page, serverHub, listPlans):
         _fnFulfillJson(routeIntercepted,
                        listQueue.pop(0) if len(listQueue) > 1
                        else listQueue[0])))
-    page.goto(serverHub.fsBootstrapUrl(), wait_until="load")
+    fnLoadThePickerUntilItsButtonsListen(page, serverHub)
     page.click("#btnSetupDocker", timeout=15000)
     page.wait_for_selector(
         "#modalRuntimeSetup .runtime-setup-step, "

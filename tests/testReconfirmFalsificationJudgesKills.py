@@ -96,6 +96,29 @@ def testASetupErrorIsNotAKill(moduleToolInTemporaryTree, tmp_path):
     assert sStatus.startswith("ERROR: not a kill"), sStatus
 
 
+def testACallFailureWithATeardownErrorStaysInconclusiveAndNamesTheError(
+    moduleToolInTemporaryTree, tmp_path,
+):
+    """The call's assertion cannot hide the fixture failure that denies credit."""
+    _fnWriteProject(tmp_path, {
+        "testGuard.py": (
+            "import pytest\n\n\n"
+            "@pytest.fixture\n"
+            "def fixtureBroken():\n"
+            "    yield\n"
+            "    raise RuntimeError('fixture teardown broke')\n\n\n"
+            "def testGuard(fixtureBroken):\n"
+            "    assert 0 == 1\n"
+        ),
+    })
+    sStatus = moduleToolInTemporaryTree._fsRunMutatedTestAndJudge(
+        "testGuard.py::testGuard", 120.0,
+    )
+    assert sStatus.startswith("ERROR: not a kill"), sStatus
+    assert "errored-outside-call" in sStatus, sStatus
+    assert "fixture teardown broke" in sStatus, sStatus
+
+
 def testACollectionErrorIsNotAKill(moduleToolInTemporaryTree, tmp_path):
     """A mutation that stops the test module importing defended nothing."""
     _fnWriteProject(tmp_path, {

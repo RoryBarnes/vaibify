@@ -175,3 +175,102 @@ def test_generate_and_choose_attach_a_real_file(pageDashboard, serverHub):
         for sPath in (sDefaultPath, sChosenPath):
             if os.path.exists(sPath):
                 os.remove(sPath)
+
+
+def test_a_delayed_generate_response_cannot_replace_a_newer_chosen_file(pageDashboard, serverHub):
+    """Hold the real response after its file write, then choose another file."""
+    sProject = _fsProjectDirectory(serverHub)
+    sDefaultPath = os.path.join(sProject, S_DEFAULT_DECLARATION)
+    sChosenPath = os.path.join(sProject, S_CHOSEN_RELATIVE)
+    assert not os.path.exists(sDefaultPath)
+    os.makedirs(os.path.dirname(sChosenPath), exist_ok=True)
+    with open(sChosenPath, "w") as fileChosen:
+        fileChosen.write(S_CHOSEN_TEXT)
+    dictHeld = {}
+    listAttachments = []
+    sGeneratePattern = "**/api/workflow/*/ai-declaration/generate-template*"
+
+    def fnHoldGeneratedResponse(routeIntercepted):
+        assert not dictHeld, "Generate was requested more than once"
+        responseActual = routeIntercepted.fetch()
+        assert responseActual.ok
+        dictHeld.update(route=routeIntercepted, response=responseActual, bReleased=False)
+
+    def fnRecordAttachment(request):
+        if request.method == "POST" and request.url.split("?", 1)[0].endswith("/ai-declaration/attach"):
+            listAttachments.append(request.post_data_json["sRelativePath"])
+
+    try:
+        fnOpenTheSeededHostWorkflow(pageDashboard, serverHub)
+        pageDashboard.click(f'.step-item:has-text("{S_HOST_DECLARATION_STEP_NAME}")')
+        elGenerate = pageDashboard.locator(S_DECLARATION_BODY + " .btn-ai-declaration-generate")
+        elGenerate.wait_for(state="visible", timeout=15000)
+        pageDashboard.route(sGeneratePattern, fnHoldGeneratedResponse)
+        pageDashboard.on("request", fnRecordAttachment)
+        pageDashboard.evaluate("""() => {
+            var fnGenerate = VaibifyApp.fnGenerateAiDeclarationTemplate;
+            window.bDeclarationGenerationSettled = false;
+            VaibifyApp.fnGenerateAiDeclarationTemplate = function (sPath) {
+                return fnGenerate(sPath).finally(function () {
+                    window.bDeclarationGenerationSettled = true;
+                });
+            };
+        }""")
+        elGenerate.click()
+        fDeadline = time.monotonic() + F_SAVE_WAIT_SECONDS
+        while not dictHeld and time.monotonic() < fDeadline:
+            pageDashboard.wait_for_timeout(20)
+        assert dictHeld, "the real Generate response was never retained"
+        assert not pageDashboard.evaluate("window.bDeclarationGenerationSettled")
+        with open(sDefaultPath) as fileGenerated:
+            assert fileGenerated.read().startswith("# AI Usage Declaration")
+        assert listAttachments == []
+
+        pageDashboard.click(S_DECLARATION_BODY + " .btn-ai-declaration-choose")
+        pageDashboard.wait_for_selector("#modalFilePicker", timeout=10000)
+        _fnPickFromTheListing(pageDashboard, serverHub)
+        pageDashboard.wait_for_selector(
+            S_DECLARATION_BODY + ' .ai-declaration-preview:has-text("Written by hand")',
+            timeout=15000)
+        _fnWaitForSavedDeclarationFile(serverHub, S_CHOSEN_RELATIVE)
+        assert listAttachments == [S_CHOSEN_RELATIVE]
+
+        dictHeld["bReleased"] = True
+        dictHeld["route"].fulfill(response=dictHeld["response"])
+        pageDashboard.wait_for_function("window.bDeclarationGenerationSettled === true", timeout=15000)
+        assert listAttachments == [S_CHOSEN_RELATIVE], "obsolete Generate completion sent another attach"
+        assert _fsSavedDeclarationFile(serverHub) == S_CHOSEN_RELATIVE
+        assert pageDashboard.locator(S_DECLARATION_BODY + " .ai-declaration-file code").inner_text() == S_CHOSEN_RELATIVE
+        assert "Written by hand" in pageDashboard.locator(S_DECLARATION_BODY + " .ai-declaration-preview").inner_text()
+        with open(sDefaultPath) as fileGenerated:
+            assert fileGenerated.read().startswith("# AI Usage Declaration")
+        assert pageDashboard.listPageErrors == []
+    finally:
+        try:
+            if dictHeld:
+                if not dictHeld["bReleased"]:
+                    dictHeld["bReleased"] = True
+                    dictHeld["route"].fulfill(response=dictHeld["response"])
+                pageDashboard.wait_for_function(
+                    "window.bDeclarationGenerationSettled === true", timeout=15000)
+            # The hub and its project survive this page. Restore through
+            # the ordinary picker before removing either test file.
+            if _fsSavedDeclarationFile(serverHub) != S_DEFAULT_DECLARATION:
+                if pageDashboard.locator("#modalFilePicker").is_visible():
+                    pageDashboard.click("#btnFilePickerCancel")
+                pageDashboard.click(S_DECLARATION_BODY + " .btn-ai-declaration-choose")
+                pageDashboard.wait_for_selector("#modalFilePicker", timeout=10000)
+                pageDashboard.fill("#inputFilePickerPath", S_DEFAULT_DECLARATION)
+                pageDashboard.click("#btnFilePickerAdd")
+                pageDashboard.wait_for_selector(
+                    S_DECLARATION_BODY + ' .ai-declaration-file code:text-is("AI_USAGE.md")',
+                    timeout=15000)
+            _fnWaitForSavedDeclarationFile(serverHub, S_DEFAULT_DECLARATION)
+            for sPath in (sDefaultPath, sChosenPath):
+                if os.path.exists(sPath):
+                    os.remove(sPath)
+        finally:
+            if dictHeld:
+                dictHeld["response"].dispose()
+            pageDashboard.unroute(sGeneratePattern, fnHoldGeneratedResponse)
+            pageDashboard.remove_listener("request", fnRecordAttachment)
