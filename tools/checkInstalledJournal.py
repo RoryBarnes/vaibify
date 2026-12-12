@@ -138,10 +138,14 @@ def _fbaRun(listArgv, pathCwd, dictEnvironment, sOperation, iTimeout=600, bMetad
                 if str(dictRow.get("sRecord", "")).startswith(("journal-", "reference-")):
                     _fnEmit(dictRow)
     if iExitCode:
+        sBuildContext = (
+            "; this build boundary requires the prepared backend declared in pyproject.toml; "
+            "consult retained pip output for the actual cause"
+            if "--check-build-dependencies" in listArgv else "")
         raise RuntimeError(
             f"{sOperation} failed with exit {iExitCode}; "
             f"output retention: {dictObservation['sRawOutputScope']}; "
-            "raw output was not emitted by this witness")
+            "raw output was not emitted by this witness" + sBuildContext)
     return baStdout
 
 
@@ -157,7 +161,8 @@ def _fdictModeEnvironment(pathMode):
 
 def _fpathCreateVirtualEnvironment(pathMode, dictEnvironment):
     pathVenv = pathMode / "venv"
-    _fbaRun([sys.executable, "-m", "venv", "--system-site-packages", pathVenv],
+    _fbaRun([sys.executable, "-m", "venv", "--system-site-packages",
+              "--without-pip", pathVenv],
              pathMode, dictEnvironment, "create-owned-venv")
     return pathVenv / "bin" / "python"
 
@@ -273,7 +278,8 @@ def _fnCheckEditableMode(pathSourceRoot, pathModes):
     pathSource = pathMode / "source"
     _fnCloneExactSource(pathSourceRoot, pathSource, pathMode, dictEnvironment)
     _fnRequirePreparedRustToolchain(pathMode, dictEnvironment)
-    _fbaRun([pathPython, "-m", "pip", "install", "--no-build-isolation", "--no-deps",
+    _fbaRun([pathPython, "-m", "pip", "install", "--no-build-isolation",
+              "--check-build-dependencies", "--no-deps",
               "--editable", pathSource], pathMode, dictEnvironment,
              "actual-pep660-editable-build-install", iTimeout=1200)
     dictResult = _fdictProbe(pathPython, pathMode, dictEnvironment)
@@ -1358,8 +1364,9 @@ def _fpathBuildInstalledControl(pathScratch, pathWheel, pathSourceRoot, sControl
     pathWheels = pathMode / "wheels"
     pathWheels.mkdir()
     _fnRequirePreparedRustToolchain(pathMode, dictEnvironment)
-    _fbaRun([sys.executable, "-m", "pip", "wheel", "--no-deps", "--no-build-isolation",
-        "--wheel-dir", pathWheels, pathSource], pathMode, dictEnvironment,
+    _fbaRun([sys._base_executable, "-m", "pip", "wheel", "--no-deps",
+        "--no-build-isolation", "--check-build-dependencies", "--wheel-dir",
+        pathWheels, pathSource], pathMode, dictEnvironment,
         "build-owned-exact-installed-native-control", iTimeout=1200)
     listWheels = list(pathWheels.glob("*.whl"))
     assert len(listWheels) == 1
@@ -1937,8 +1944,9 @@ def _fnBuildAndCheckDescriptorGuardNegative(pathSource, pathMode, dictEnvironmen
     dictNegativeEnvironment["CARGO_NET_OFFLINE"] = "true"
     dictNegativeEnvironment["RUSTUP_TOOLCHAIN"] = "1.92.0"
     try:
-        _fbaRun([sys.executable, "-m", "pip", "wheel", "--no-deps", "--no-build-isolation",
-            "--wheel-dir", pathWheels, pathSource], pathNegative, dictEnvironment,
+        _fbaRun([sys._base_executable, "-m", "pip", "wheel", "--no-deps",
+            "--no-build-isolation", "--check-build-dependencies", "--wheel-dir",
+            pathWheels, pathSource], pathNegative, dictEnvironment,
             "build-exact-descriptor-guard-negative-wheel", iTimeout=1200)
         listWheels = list(pathWheels.glob("*.whl"))
         assert len(listWheels) == 1
