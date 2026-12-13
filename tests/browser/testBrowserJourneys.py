@@ -288,6 +288,11 @@ def testCreationWizardPersistsSelectedAgent(
         pageDashboard.locator(
             f".directory-entry-name:text-is('{sDirectoryPart}')"
         ).click()
+    pageDashboard.wait_for_function(
+        "(sPath) => document.getElementById('directoryCurrentPath')"
+        ".textContent === sPath",
+        arg=serverHub.sHome,
+    )
     pageDashboard.locator("#btnDirectoryNewFolder").click()
     pageDashboard.locator("#modalInput .input-modal-field").fill(
         sProjectName

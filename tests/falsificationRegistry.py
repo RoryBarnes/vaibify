@@ -10715,6 +10715,18 @@ LIST_FALSIFICATIONS = [
     Falsification(
         nodeid=(
             'tests/browser/testHostProjectPicker.py::'
+            'testNewFolderCreationWaitsForTheOpenedDirectory'
+        ),
+        source='vaibify/gui/static/scriptDirectoryBrowser.js',
+        old=(
+            '        document.getElementById("btnDirectoryNewFolder")'
+            '.disabled = true;\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testHostProjectPicker.py::'
             'testTheDirectoryIsNotChosenUntilTheOpenedFolderHasArrived'
         ),
         source='vaibify/gui/static/scriptDirectoryBrowser.js',
