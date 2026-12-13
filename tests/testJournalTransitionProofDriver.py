@@ -1964,8 +1964,13 @@ def _fnRequireInitialOracleElisionContract(sProof, dictSources):
         assert hashlib.sha256(_fsReadRustProofFunction(sProof, sName).encode("utf-8")).hexdigest() == sDigest
     assert type(dictSources) is dict and set(dictSources) == set(DICT_ELISION_PRODUCTION_DIGESTS)
     for sPath, sDigest in DICT_ELISION_PRODUCTION_DIGESTS.items():
-        assert type(dictSources[sPath]) is str
-        assert hashlib.sha256(dictSources[sPath].encode("utf-8")).hexdigest() == sDigest
+        sSource = dictSources[sPath]
+        assert type(sSource) is str
+        if sPath == "rust/vaibify-domain/src/lib.rs":
+            for sDeclaration in ("\npub mod stepNames;\n", "\npub mod stepLabels;\n"):
+                if sSource.endswith(sDeclaration):
+                    sSource = sSource[:-len(sDeclaration)]
+        assert hashlib.sha256(sSource.encode("utf-8")).hexdigest() == sDigest
     _fnRequirePartitionedSourceContextContract(sProof)
 
 
@@ -2286,6 +2291,63 @@ def test_partitioned_kernel_reinsertion_recovers_the_original_body():
     sOld = "fnRequireUniversalContextCovers(&journalOriginal, iCodepointIndex, iFieldIndex);"
     assert sBody.count(sNew) == 1 and sOld not in sBody
     assert hashlib.sha256(sBody.replace(sNew, sOld, 1).encode("utf-8")).hexdigest() == 'deb660003b28e7f4d185e3e51913d50e6b1ee693223ff99fc3c5d75a81cee8b0'
+
+
+@pytest.mark.parametrize("sRegistrationSuffix", ["", "\npub mod stepLabels;\n",
+    "\npub mod stepNames;\n", "\npub mod stepLabels;\n\npub mod stepNames;\n"])
+def test_initial_oracle_elision_accepts_reviewed_pure_module_registration_suffixes(sRegistrationSuffix):
+    pathRoot = Path(__file__).resolve().parents[1]
+    sProof = (pathRoot / "rust/vaibify-domain/src/operationJournal/journalProof.rs").read_text(encoding="utf-8")
+    dictSources = {sPath: (pathRoot / sPath).read_text(encoding="utf-8")
+        for sPath in DICT_ELISION_PRODUCTION_DIGESTS}
+    sCratePath = "rust/vaibify-domain/src/lib.rs"
+    sOriginalCrate = dictSources[sCratePath][:257]
+    assert hashlib.sha256(sOriginalCrate.encode("utf-8")).hexdigest() == DICT_ELISION_PRODUCTION_DIGESTS[sCratePath]
+    dictSources[sCratePath] = sOriginalCrate + sRegistrationSuffix
+    _fnRequireInitialOracleElisionContract(sProof, dictSources)
+
+
+@pytest.mark.parametrize("sPoison", ["unknown-module", "duplicate-labels", "duplicate-names",
+    "reversed-order", "non-suffix", "changed-declaration", "attached-code", "trailing-whitespace",
+    "unsafe-policy", "no-std", "journal-declaration", "other-source"])
+def test_initial_oracle_elision_refuses_changes_beyond_reviewed_module_registration_suffixes(sPoison):
+    pathRoot = Path(__file__).resolve().parents[1]
+    sProof = (pathRoot / "rust/vaibify-domain/src/operationJournal/journalProof.rs").read_text(encoding="utf-8")
+    dictSources = {sPath: (pathRoot / sPath).read_text(encoding="utf-8")
+        for sPath in DICT_ELISION_PRODUCTION_DIGESTS}
+    sCratePath = "rust/vaibify-domain/src/lib.rs"
+    sOriginalCrate = dictSources[sCratePath][:257]
+    assert hashlib.sha256(sOriginalCrate.encode("utf-8")).hexdigest() == DICT_ELISION_PRODUCTION_DIGESTS[sCratePath]
+    sLabelsDeclaration = "\npub mod stepLabels;\n"
+    sNamesDeclaration = "\npub mod stepNames;\n"
+    sChanged = sOriginalCrate + sLabelsDeclaration
+    if sPoison == "unknown-module":
+        sChanged = sOriginalCrate + "\npub mod unreviewedModule;\n" + sLabelsDeclaration
+    elif sPoison == "duplicate-labels":
+        sChanged += sLabelsDeclaration
+    elif sPoison == "duplicate-names":
+        sChanged = sOriginalCrate + sNamesDeclaration * 2
+    elif sPoison == "reversed-order":
+        sChanged = sOriginalCrate + sNamesDeclaration + sLabelsDeclaration
+    elif sPoison == "non-suffix":
+        sChanged = sOriginalCrate.replace("pub mod operationJournal;", sLabelsDeclaration + "pub mod operationJournal;", 1)
+    elif sPoison == "changed-declaration":
+        sChanged = sOriginalCrate + "\npub(crate) mod stepLabels;\n"
+    elif sPoison == "attached-code":
+        sChanged += "pub const B_UNREVIEWED: bool = true;\n"
+    elif sPoison == "trailing-whitespace":
+        sChanged += "\n"
+    elif sPoison == "unsafe-policy":
+        sChanged = sChanged.replace("#![forbid(unsafe_code)]", "#![allow(unsafe_code)]", 1)
+    elif sPoison == "no-std":
+        sChanged = sChanged.replace("#![no_std]\n", "", 1)
+    elif sPoison == "journal-declaration":
+        sChanged = sChanged.replace("pub mod operationJournal;", "pub mod differentJournal;", 1)
+    else:
+        dictSources["rust/vaibify-domain/src/resourceIdentity.rs"] += "\n"
+    dictSources[sCratePath] = sChanged
+    with pytest.raises(AssertionError):
+        _fnRequireInitialOracleElisionContract(sProof, dictSources)
 
 
 @pytest.mark.parametrize("sKey", ["line", "column"])

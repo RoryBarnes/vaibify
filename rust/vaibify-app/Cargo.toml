@@ -25,3 +25,7 @@ path = "src/journalMain.rs"
 [[bin]]
 name = "vaibify-native-candidate"
 path = "src/nativeCandidateMain.rs"
+
+[[test]]
+name = "stepNamesCli"
+path = "tests/stepNamesCli.rs"

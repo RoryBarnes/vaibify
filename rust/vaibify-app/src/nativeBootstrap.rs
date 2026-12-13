@@ -38,3 +38,16 @@ mod tests {
             OsString::from("wrong")]), Err(String::from("step kind must be A or I")));
     }
 }
+
+
+pub fn fsDescribeStepName(saArguments: &[OsString]) -> Result<String, String> {
+    if saArguments.len() != 2 || saArguments[0].to_str() != Some("step-name") {
+        return Err(String::from("usage: vaibify-native-candidate step-name <name>"));
+    }
+    let sArgument = saArguments[1].to_str().ok_or_else(
+        || String::from("step name must be valid Unicode"),
+    )?;
+    let sName = vaibify_domain::operationJournal::PythonString::fsCreateFromUnicode(sArgument);
+    let (sTrimmed, sSlug) = vaibify_domain::stepNames::ftValidateStepNameAndCreateSlug(&sName)?;
+    Ok(format!("{sTrimmed}\n{sSlug}"))
+}
