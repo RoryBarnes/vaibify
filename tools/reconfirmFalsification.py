@@ -306,6 +306,7 @@ def _fsRunInstallPreparation(listArgv, dictEnvironment, fDeadline):
 def _fdictBindExistingBuildTools(dictEnvironment, fDeadline):
     """Bind and record existing native compiler/Cargo/linker, never wrappers."""
     dictSelected = dict(dictEnvironment)
+    dictSelected["RUSTUP_AUTO_INSTALL"] = "0"
     listCleared = []
     for sName in list(dictSelected):
         if sName in {"RUSTC", "CARGO", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER", "RUSTC_BOOTSTRAP",
@@ -412,7 +413,7 @@ def _contextUseNativeMutantInstall(pathSource, fTimeoutSeconds):
     global PATH_PYTEST_PYTHON
     sRelative = pathSource.relative_to(PATH_TREE).as_posix()
     bNative = sRelative.startswith(("rust/", "vendor/", ".cargo/")) or sRelative in {
-        "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "pyproject.toml", "MANIFEST.in"}
+        "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "pyproject.toml", "MANIFEST.in", "setup.py", "buildWheel.py"}
     if not bNative:
         yield fTimeoutSeconds
         return
