@@ -622,6 +622,12 @@ def _fsRunMutatedTestAndJudge(sNodeId, fTimeoutSeconds):
     if iCode == 0 and sVerdict == S_VERDICT_NO_FAILURE:
         return "SURVIVED: test did NOT catch the mutation"
     if iCode == 1 and sVerdict == S_VERDICT_CALL_FAILED:
+        print(json.dumps({
+            "sRecord": "falsification-mutant-call-failure",
+            "sNodeId": sNodeId, "iPytestExitCode": iCode,
+            "sJunitVerdict": sVerdict,
+            "sFailureSummary": _fsSummarizePytestFailure(sOutput),
+        }, ensure_ascii=True), flush=True)
         return "KILLED"
     sFailureSummary = _fsSummarizePytestFailure(sOutput)
     return (
