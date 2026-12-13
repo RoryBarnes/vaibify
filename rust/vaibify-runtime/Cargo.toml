@@ -25,3 +25,7 @@ path = "tests/stepNames.rs"
 [[test]]
 name = "stepInteractive"
 path = "tests/stepInteractive.rs"
+
+[[test]]
+name = "workflowDependencies"
+path = "tests/workflowDependencies.rs"

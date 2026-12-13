@@ -15,3 +15,5 @@ pub mod resourceIdentity;
 pub mod stepLabels;
 
 pub mod stepNames;
+
+pub mod workflowDependencies;

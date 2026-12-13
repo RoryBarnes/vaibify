@@ -1967,7 +1967,8 @@ def _fnRequireInitialOracleElisionContract(sProof, dictSources):
         sSource = dictSources[sPath]
         assert type(sSource) is str
         if sPath == "rust/vaibify-domain/src/lib.rs":
-            for sDeclaration in ("\npub mod stepNames;\n", "\npub mod stepLabels;\n"):
+            for sDeclaration in ("\npub mod workflowDependencies;\n",
+                    "\npub mod stepNames;\n", "\npub mod stepLabels;\n"):
                 if sSource.endswith(sDeclaration):
                     sSource = sSource[:-len(sDeclaration)]
         assert hashlib.sha256(sSource.encode("utf-8")).hexdigest() == sDigest
@@ -2294,7 +2295,11 @@ def test_partitioned_kernel_reinsertion_recovers_the_original_body():
 
 
 @pytest.mark.parametrize("sRegistrationSuffix", ["", "\npub mod stepLabels;\n",
-    "\npub mod stepNames;\n", "\npub mod stepLabels;\n\npub mod stepNames;\n"])
+    "\npub mod stepNames;\n", "\npub mod stepLabels;\n\npub mod stepNames;\n",
+    "\npub mod workflowDependencies;\n",
+    "\npub mod stepLabels;\n\npub mod workflowDependencies;\n",
+    "\npub mod stepNames;\n\npub mod workflowDependencies;\n",
+    "\npub mod stepLabels;\n\npub mod stepNames;\n\npub mod workflowDependencies;\n"])
 def test_initial_oracle_elision_accepts_reviewed_pure_module_registration_suffixes(sRegistrationSuffix):
     pathRoot = Path(__file__).resolve().parents[1]
     sProof = (pathRoot / "rust/vaibify-domain/src/operationJournal/journalProof.rs").read_text(encoding="utf-8")
@@ -2309,7 +2314,15 @@ def test_initial_oracle_elision_accepts_reviewed_pure_module_registration_suffix
 
 @pytest.mark.parametrize("sPoison", ["unknown-module", "duplicate-labels", "duplicate-names",
     "reversed-order", "non-suffix", "changed-declaration", "attached-code", "trailing-whitespace",
-    "unsafe-policy", "no-std", "journal-declaration", "other-source"])
+    "unsafe-policy", "no-std", "journal-declaration", "other-source",
+    "duplicate-dependencies",
+    "dependencies-before-labels",
+    "dependencies-before-names",
+    "dependencies-mixed-order",
+    "dependencies-non-suffix",
+    "dependencies-changed-declaration",
+    "dependencies-attached-code",
+    "dependencies-trailing-whitespace"])
 def test_initial_oracle_elision_refuses_changes_beyond_reviewed_module_registration_suffixes(sPoison):
     pathRoot = Path(__file__).resolve().parents[1]
     sProof = (pathRoot / "rust/vaibify-domain/src/operationJournal/journalProof.rs").read_text(encoding="utf-8")
@@ -2320,6 +2333,7 @@ def test_initial_oracle_elision_refuses_changes_beyond_reviewed_module_registrat
     assert hashlib.sha256(sOriginalCrate.encode("utf-8")).hexdigest() == DICT_ELISION_PRODUCTION_DIGESTS[sCratePath]
     sLabelsDeclaration = "\npub mod stepLabels;\n"
     sNamesDeclaration = "\npub mod stepNames;\n"
+    sDependenciesDeclaration = "\npub mod workflowDependencies;\n"
     sChanged = sOriginalCrate + sLabelsDeclaration
     if sPoison == "unknown-module":
         sChanged = sOriginalCrate + "\npub mod unreviewedModule;\n" + sLabelsDeclaration
@@ -2343,6 +2357,22 @@ def test_initial_oracle_elision_refuses_changes_beyond_reviewed_module_registrat
         sChanged = sChanged.replace("#![no_std]\n", "", 1)
     elif sPoison == "journal-declaration":
         sChanged = sChanged.replace("pub mod operationJournal;", "pub mod differentJournal;", 1)
+    elif sPoison == "duplicate-dependencies":
+        sChanged = sOriginalCrate + sDependenciesDeclaration * 2
+    elif sPoison == "dependencies-before-labels":
+        sChanged = sOriginalCrate + sDependenciesDeclaration + sLabelsDeclaration
+    elif sPoison == "dependencies-before-names":
+        sChanged = sOriginalCrate + sDependenciesDeclaration + sNamesDeclaration
+    elif sPoison == "dependencies-mixed-order":
+        sChanged = sOriginalCrate + sLabelsDeclaration + sDependenciesDeclaration + sNamesDeclaration
+    elif sPoison == "dependencies-non-suffix":
+        sChanged = sOriginalCrate.replace("pub mod operationJournal;", sDependenciesDeclaration + "pub mod operationJournal;", 1)
+    elif sPoison == "dependencies-changed-declaration":
+        sChanged = sOriginalCrate + "\npub(crate) mod workflowDependencies;\n"
+    elif sPoison == "dependencies-attached-code":
+        sChanged = sOriginalCrate + sDependenciesDeclaration + "pub const B_UNREVIEWED: bool = true;\n"
+    elif sPoison == "dependencies-trailing-whitespace":
+        sChanged = sOriginalCrate + sDependenciesDeclaration + "\n"
     else:
         dictSources["rust/vaibify-domain/src/resourceIdentity.rs"] += "\n"
     dictSources[sCratePath] = sChanged
