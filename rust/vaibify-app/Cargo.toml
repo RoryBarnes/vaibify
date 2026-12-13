@@ -10,9 +10,18 @@ autotests = false
 autoexamples = false
 autobenches = false
 
+[lib]
+path = "src/lib.rs"
+crate-type = ["rlib"]
+
 [dependencies]
+vaibify-domain = { path = "../vaibify-domain" }
 vaibify-runtime = { path = "../vaibify-runtime" }
 
 [[bin]]
 name = "vaibify-journal"
 path = "src/journalMain.rs"
+
+[[bin]]
+name = "vaibify-native-candidate"
+path = "src/nativeCandidateMain.rs"

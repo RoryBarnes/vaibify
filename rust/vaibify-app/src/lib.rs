@@ -1,0 +1,5 @@
+//! Shared native application entry points; no production host flip.
+#![deny(unsafe_code)]
+#![deny(unused_must_use)]
+
+pub mod nativeBootstrap;
