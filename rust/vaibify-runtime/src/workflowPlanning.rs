@@ -470,3 +470,79 @@ pub fn flistResolveStepScratchDirs(jsonStep: &Value, jsonVariables: &Value) -> R
     Ok(saPaths.iter().map(|sPath| fsResolveScratchPathText(sPath, &sStepWorkdir, &dictVariables))
         .filter(|sResolved| !sResolved.is_empty()).collect())
 }
+
+
+fn fjsonReadCategoryFromFields(
+    jsonStep: &Value, sFilePath: &str, saFields: &[&str],
+) -> Result<Value, String> {
+    if !jsonStep.is_object() {
+        return Err(String::from("workflow category step must be an object"));
+    }
+    for &sField in saFields {
+        let Some(jsonCategories) = jsonStep.get(sField) else { continue; };
+        let dictCategories = jsonCategories.as_object()
+            .ok_or_else(|| format!("{sField} must be an object"))?;
+        if let Some(jsonCategory) = dictCategories.get(sFilePath) {
+            return Ok(jsonCategory.clone());
+        }
+    }
+    Ok(Value::String(String::from("archive")))
+}
+
+/// Project category metadata only; this does not select or open an archive path.
+pub fn fjsonReadFileCategory(jsonStep: &Value, sFilePath: &str) -> Result<Value, String> {
+    fjsonReadCategoryFromFields(
+        jsonStep, sFilePath, &["dictPlotFileCategories", "dictOutputDataFileCategories"],
+    )
+}
+
+pub fn fjsonReadPlotCategory(jsonStep: &Value, sFilePath: &str) -> Result<Value, String> {
+    fjsonReadCategoryFromFields(jsonStep, sFilePath, &["dictPlotFileCategories"])
+}
+
+fn flistCollectFilesOfCategory(
+    jsonWorkflow: &Value, sArrayKey: &str, sCategory: &str,
+) -> Result<Vec<String>, String> {
+    let dictWorkflow = jsonWorkflow.as_object()
+        .ok_or_else(|| String::from("workflow category input must be an object"))?;
+    let Some(jsonSteps) = dictWorkflow.get("listSteps") else { return Ok(Vec::new()); };
+    let listSteps = jsonSteps.as_array()
+        .ok_or_else(|| String::from("workflow category listSteps must be an array of objects"))?;
+    let mut saFiles = Vec::new();
+    for jsonStep in listSteps {
+        if !jsonStep.is_object() {
+            return Err(String::from("workflow category step must be an object"));
+        }
+        for sFilePath in flistReadFieldStrings(jsonStep, sArrayKey)? {
+            if fjsonReadFileCategory(jsonStep, &sFilePath)?.as_str() == Some(sCategory) {
+                saFiles.push(sFilePath);
+            }
+        }
+    }
+    Ok(saFiles)
+}
+
+/// Preserve declared ordering and duplicates; returned text grants no file access.
+pub fn flistCollectArchiveFiles(jsonWorkflow: &Value, sArrayKey: &str) -> Result<Vec<String>, String> {
+    flistCollectFilesOfCategory(jsonWorkflow, sArrayKey, "archive")
+}
+
+pub fn flistCollectSupportingFiles(jsonWorkflow: &Value, sArrayKey: &str) -> Result<Vec<String>, String> {
+    flistCollectFilesOfCategory(jsonWorkflow, sArrayKey, "supporting")
+}
+
+pub fn flistCollectArchivePlots(jsonWorkflow: &Value) -> Result<Vec<String>, String> {
+    flistCollectArchiveFiles(jsonWorkflow, "saPlotFiles")
+}
+
+pub fn flistCollectArchiveDataFiles(jsonWorkflow: &Value) -> Result<Vec<String>, String> {
+    flistCollectArchiveFiles(jsonWorkflow, "saOutputDataFiles")
+}
+
+pub fn flistCollectSupportingPlots(jsonWorkflow: &Value) -> Result<Vec<String>, String> {
+    flistCollectSupportingFiles(jsonWorkflow, "saPlotFiles")
+}
+
+pub fn flistCollectSupportingDataFiles(jsonWorkflow: &Value) -> Result<Vec<String>, String> {
+    flistCollectSupportingFiles(jsonWorkflow, "saOutputDataFiles")
+}
