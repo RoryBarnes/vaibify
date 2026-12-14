@@ -1,7 +1,7 @@
-//! Reverse dependency order over an already-materialized adjacency sequence.
+//! Dependency order and one-pass downstream membership over materialized adjacency.
 #![forbid(unsafe_code)]
 
-use alloc::{vec, vec::Vec};
+use alloc::{collections::BTreeSet, string::String, vec, vec::Vec};
 
 pub fn flistCreateReverseTopologicalOrder(listChildren: &[Vec<usize>]) -> Vec<usize> {
     let iStepCount = listChildren.len();
@@ -37,4 +37,22 @@ pub fn flistCreateReverseTopologicalOrder(listChildren: &[Vec<usize>]) -> Vec<us
     }
     listOrder.reverse();
     listOrder
+}
+
+/// Propagate current child membership once in the original reverse order.
+/// Cycles retain the legacy partial result; this is not fixed-point reachability.
+pub fn flistCreateDownstreamIndices(listChildren: &[Vec<usize>]) -> Result<Vec<Vec<usize>>, String> {
+    let iStepCount = listChildren.len();
+    if listChildren.iter().any(|listRow| listRow.iter().any(|&iChild| iChild >= iStepCount)) {
+        return Err(String::from("downstream child index must be within the graph"));
+    }
+    let mut listMembership: Vec<BTreeSet<usize>> = vec![BTreeSet::new(); iStepCount];
+    for iIndex in flistCreateReverseTopologicalOrder(listChildren) {
+        for &iChild in &listChildren[iIndex] {
+            let setInherited = listMembership[iChild].clone();
+            let _ = listMembership[iIndex].insert(iChild);
+            listMembership[iIndex].extend(setInherited);
+        }
+    }
+    Ok(listMembership.into_iter().map(|setMembers| setMembers.into_iter().collect()).collect())
 }

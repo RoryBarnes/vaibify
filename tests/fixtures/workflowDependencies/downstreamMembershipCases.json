@@ -1,0 +1,1474 @@
+{
+  "dictPythonSourceSha256": {
+    "workflowManager": "0f0307d970af2a1d636e4bbbdfdf1b05e3aa578adf3e25bd055f75b0fa7afa22"
+  },
+  "iSchemaVersion": 1,
+  "listCases": [
+    {
+      "dictWorkflow": {
+        "listSteps": []
+      },
+      "listChildren": [],
+      "listExpectedDownstream": [],
+      "listExpectedEdges": [],
+      "sCase": "empty"
+    },
+    {
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "",
+            "saDependencies": []
+          }
+        ]
+      },
+      "listChildren": [
+        []
+      ],
+      "listExpectedDownstream": [
+        []
+      ],
+      "listExpectedEdges": [],
+      "sCase": "one-isolated"
+    },
+    {
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "",
+            "saDependencies": [
+              "{Step01.out}"
+            ]
+          }
+        ]
+      },
+      "listChildren": [
+        [
+          0
+        ]
+      ],
+      "listExpectedDownstream": [
+        [
+          0
+        ]
+      ],
+      "listExpectedEdges": [
+        [
+          0,
+          0
+        ]
+      ],
+      "sCase": "one-self"
+    },
+    {
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "",
+            "saDependencies": []
+          },
+          {
+            "sDirectory": "",
+            "saDependencies": [
+              "{Step01.out}"
+            ]
+          },
+          {
+            "sDirectory": "",
+            "saDependencies": [
+              "{Step02.out}"
+            ]
+          }
+        ]
+      },
+      "listChildren": [
+        [
+          1
+        ],
+        [
+          2
+        ],
+        []
+      ],
+      "listExpectedDownstream": [
+        [
+          1,
+          2
+        ],
+        [
+          2
+        ],
+        []
+      ],
+      "listExpectedEdges": [
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          2
+        ]
+      ],
+      "sCase": "forward-chain"
+    },
+    {
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "",
+            "saDependencies": [
+              "{Step02.out}"
+            ]
+          },
+          {
+            "sDirectory": "",
+            "saDependencies": [
+              "{Step03.out}"
+            ]
+          },
+          {
+            "sDirectory": "",
+            "saDependencies": []
+          }
+        ]
+      },
+      "listChildren": [
+        [],
+        [
+          0
+        ],
+        [
+          1
+        ]
+      ],
+      "listExpectedDownstream": [
+        [],
+        [
+          0
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "listExpectedEdges": [
+        [
+          1,
+          0
+        ],
+        [
+          2,
+          1
+        ]
+      ],
+      "sCase": "reverse-id-chain"
+    },
+    {
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "",
+            "saDependencies": []
+          },
+          {
+            "sDirectory": "",
+            "saDependencies": [
+              "{Step01.out}"
+            ]
+          },
+          {
+            "sDirectory": "",
+            "saDependencies": [
+              "{Step01.out}"
+            ]
+          }
+        ]
+      },
+      "listChildren": [
+        [
+          1,
+          2
+        ],
+        [],
+        []
+      ],
+      "listExpectedDownstream": [
+        [
+          1,
+          2
+        ],
+        [],
+        []
+      ],
+      "listExpectedEdges": [
+        [
+          0,
+          1
+        ],
+        [
+          0,
+          2
+        ]
+      ],
+      "sCase": "fork"
+    },
+    {
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "",
+            "saDependencies": []
+          },
+          {
+            "sDirectory": "",
+            "saDependencies": []
+          },
+          {
+            "sDirectory": "",
+            "saDependencies": [
+              "{Step01.out}",
+              "{Step02.out}"
+            ]
+          }
+        ]
+      },
+      "listChildren": [
+        [
+          2
+        ],
+        [
+          2
+        ],
+        []
+      ],
+      "listExpectedDownstream": [
+        [
+          2
+        ],
+        [
+          2
+        ],
+        []
+      ],
+      "listExpectedEdges": [
+        [
+          0,
+          2
+        ],
+        [
+          1,
+          2
+        ]
+      ],
+      "sCase": "join"
+    },
+    {
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "",
+            "saDependencies": []
+          },
+          {
+            "sDirectory": "",
+            "saDependencies": [
+              "{Step01.out}"
+            ]
+          },
+          {
+            "sDirectory": "",
+            "saDependencies": [
+              "{Step01.out}"
+            ]
+          },
+          {
+            "sDirectory": "",
+            "saDependencies": [
+              "{Step02.out}",
+              "{Step03.out}"
+            ]
+          }
+        ]
+      },
+      "listChildren": [
+        [
+          1,
+          2
+        ],
+        [
+          3
+        ],
+        [
+          3
+        ],
+        []
+      ],
+      "listExpectedDownstream": [
+        [
+          1,
+          2,
+          3
+        ],
+        [
+          3
+        ],
+        [
+          3
+        ],
+        []
+      ],
+      "listExpectedEdges": [
+        [
+          0,
+          1
+        ],
+        [
+          0,
+          2
+        ],
+        [
+          1,
+          3
+        ],
+        [
+          2,
+          3
+        ]
+      ],
+      "sCase": "diamond"
+    },
+    {
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "",
+            "saDependencies": []
+          },
+          {
+            "sDirectory": "",
+            "saDependencies": []
+          },
+          {
+            "sDirectory": "",
+            "saDependencies": []
+          }
+        ]
+      },
+      "listChildren": [
+        [],
+        [],
+        []
+      ],
+      "listExpectedDownstream": [
+        [],
+        [],
+        []
+      ],
+      "listExpectedEdges": [],
+      "sCase": "three-isolated"
+    },
+    {
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "",
+            "saDependencies": []
+          },
+          {
+            "sDirectory": "",
+            "saDependencies": [
+              "{Step01.out}"
+            ]
+          },
+          {
+            "sDirectory": "",
+            "saDependencies": []
+          },
+          {
+            "sDirectory": "",
+            "saDependencies": [
+              "{Step03.out}"
+            ]
+          },
+          {
+            "sDirectory": "",
+            "saDependencies": []
+          }
+        ]
+      },
+      "listChildren": [
+        [
+          1
+        ],
+        [],
+        [
+          3
+        ],
+        [],
+        []
+      ],
+      "listExpectedDownstream": [
+        [
+          1
+        ],
+        [],
+        [
+          3
+        ],
+        [],
+        []
+      ],
+      "listExpectedEdges": [
+        [
+          0,
+          1
+        ],
+        [
+          2,
+          3
+        ]
+      ],
+      "sCase": "disconnected-components"
+    },
+    {
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "",
+            "saDependencies": []
+          },
+          {
+            "sDirectory": "",
+            "saDependencies": [
+              "{Step01.out}",
+              "{Step01.out}"
+            ]
+          },
+          {
+            "sDirectory": "",
+            "saDependencies": [
+              "{Step02.out}",
+              "{Step02.out}"
+            ]
+          }
+        ]
+      },
+      "listChildren": [
+        [
+          1,
+          1
+        ],
+        [
+          2,
+          2
+        ],
+        []
+      ],
+      "listExpectedDownstream": [
+        [
+          1,
+          2
+        ],
+        [
+          2
+        ],
+        []
+      ],
+      "listExpectedEdges": [
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          2
+        ]
+      ],
+      "sCase": "duplicate-edges"
+    },
+    {
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "",
+            "saDependencies": []
+          },
+          {
+            "sDirectory": "",
+            "saDependencies": [
+              "{Step01.out}"
+            ]
+          },
+          {
+            "sDirectory": "",
+            "saDependencies": [
+              "{Step01.out}"
+            ]
+          },
+          {
+            "sDirectory": "",
+            "saDependencies": [
+              "{Step02.out}",
+              "{Step03.out}"
+            ]
+          }
+        ]
+      },
+      "listChildren": [
+        [
+          2,
+          1
+        ],
+        [
+          3
+        ],
+        [
+          3
+        ],
+        []
+      ],
+      "listExpectedDownstream": [
+        [
+          1,
+          2,
+          3
+        ],
+        [
+          3
+        ],
+        [
+          3
+        ],
+        []
+      ],
+      "listExpectedEdges": [
+        [
+          0,
+          1
+        ],
+        [
+          0,
+          2
+        ],
+        [
+          1,
+          3
+        ],
+        [
+          2,
+          3
+        ]
+      ],
+      "sCase": "nonascending-child-order"
+    },
+    {
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "",
+            "saDependencies": [
+              "{Step02.out}",
+              "{Step03.out}",
+              "{Step04.out}"
+            ]
+          },
+          {
+            "sDirectory": "",
+            "saDependencies": []
+          },
+          {
+            "sDirectory": "",
+            "saDependencies": []
+          },
+          {
+            "sDirectory": "",
+            "saDependencies": []
+          }
+        ]
+      },
+      "listChildren": [
+        [],
+        [
+          0
+        ],
+        [
+          0
+        ],
+        [
+          0
+        ]
+      ],
+      "listExpectedDownstream": [
+        [],
+        [
+          0
+        ],
+        [
+          0
+        ],
+        [
+          0
+        ]
+      ],
+      "listExpectedEdges": [
+        [
+          1,
+          0
+        ],
+        [
+          2,
+          0
+        ],
+        [
+          3,
+          0
+        ]
+      ],
+      "sCase": "reverse-star"
+    },
+    {
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "",
+            "saDependencies": [
+              "{Step02.out}"
+            ]
+          },
+          {
+            "sDirectory": "",
+            "saDependencies": [
+              "{Step01.out}"
+            ]
+          }
+        ]
+      },
+      "listChildren": [
+        [
+          1
+        ],
+        [
+          0
+        ]
+      ],
+      "listExpectedDownstream": [
+        [
+          0,
+          1
+        ],
+        [
+          0
+        ]
+      ],
+      "listExpectedEdges": [
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          0
+        ]
+      ],
+      "sCase": "two-cycle-legacy-one-pass"
+    },
+    {
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "",
+            "saDependencies": [
+              "{Step03.out}"
+            ]
+          },
+          {
+            "sDirectory": "",
+            "saDependencies": [
+              "{Step01.out}"
+            ]
+          },
+          {
+            "sDirectory": "",
+            "saDependencies": [
+              "{Step02.out}"
+            ]
+          }
+        ]
+      },
+      "listChildren": [
+        [
+          1
+        ],
+        [
+          2
+        ],
+        [
+          0
+        ]
+      ],
+      "listExpectedDownstream": [
+        [
+          0,
+          1,
+          2
+        ],
+        [
+          0,
+          2
+        ],
+        [
+          0
+        ]
+      ],
+      "listExpectedEdges": [
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          2
+        ],
+        [
+          2,
+          0
+        ]
+      ],
+      "sCase": "three-cycle-legacy-one-pass"
+    },
+    {
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "",
+            "saDependencies": [
+              "{Step01.out}"
+            ]
+          },
+          {
+            "sDirectory": "",
+            "saDependencies": [
+              "{Step01.out}"
+            ]
+          }
+        ]
+      },
+      "listChildren": [
+        [
+          0,
+          1
+        ],
+        []
+      ],
+      "listExpectedDownstream": [
+        [
+          0,
+          1
+        ],
+        []
+      ],
+      "listExpectedEdges": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "sCase": "self-and-child"
+    },
+    {
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "",
+            "saDependencies": []
+          },
+          {
+            "sDirectory": "",
+            "saDependencies": [
+              "{Step01.out}",
+              "{Step02.out}"
+            ]
+          }
+        ]
+      },
+      "listChildren": [
+        [
+          1
+        ],
+        [
+          1
+        ]
+      ],
+      "listExpectedDownstream": [
+        [
+          1
+        ],
+        [
+          1
+        ]
+      ],
+      "listExpectedEdges": [
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          1
+        ]
+      ],
+      "sCase": "child-with-self"
+    },
+    {
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "",
+            "saDependencies": [
+              "{Step02.out}"
+            ]
+          },
+          {
+            "sDirectory": "",
+            "saDependencies": [
+              "{Step01.out}"
+            ]
+          },
+          {
+            "sDirectory": "",
+            "saDependencies": [
+              "{Step02.out}"
+            ]
+          }
+        ]
+      },
+      "listChildren": [
+        [
+          1
+        ],
+        [
+          0,
+          2
+        ],
+        []
+      ],
+      "listExpectedDownstream": [
+        [
+          0,
+          1,
+          2
+        ],
+        [
+          0,
+          2
+        ],
+        []
+      ],
+      "listExpectedEdges": [
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          2
+        ]
+      ],
+      "sCase": "cycle-with-leaf"
+    },
+    {
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "",
+            "saDependencies": []
+          },
+          {
+            "sDirectory": "",
+            "saDependencies": [
+              "{Step01.out}",
+              "{Step03.out}"
+            ]
+          },
+          {
+            "sDirectory": "",
+            "saDependencies": [
+              "{Step02.out}"
+            ]
+          },
+          {
+            "sDirectory": "",
+            "saDependencies": []
+          }
+        ]
+      },
+      "listChildren": [
+        [
+          1
+        ],
+        [
+          2
+        ],
+        [
+          1
+        ],
+        []
+      ],
+      "listExpectedDownstream": [
+        [
+          1,
+          2
+        ],
+        [
+          1,
+          2
+        ],
+        [
+          1
+        ],
+        []
+      ],
+      "listExpectedEdges": [
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          2
+        ],
+        [
+          2,
+          1
+        ]
+      ],
+      "sCase": "incoming-cycle-and-isolated"
+    },
+    {
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "",
+            "saDependencies": []
+          },
+          {
+            "sDirectory": "",
+            "saDependencies": [
+              "{Step03.out}"
+            ]
+          },
+          {
+            "sDirectory": "",
+            "saDependencies": [
+              "{Step02.out}"
+            ]
+          }
+        ]
+      },
+      "listChildren": [
+        [],
+        [
+          2
+        ],
+        [
+          1
+        ]
+      ],
+      "listExpectedDownstream": [
+        [],
+        [
+          1,
+          2
+        ],
+        [
+          1
+        ]
+      ],
+      "listExpectedEdges": [
+        [
+          1,
+          2
+        ],
+        [
+          2,
+          1
+        ]
+      ],
+      "sCase": "high-id-cycle"
+    },
+    {
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "",
+            "saDependencies": [
+              "{Step02.out}"
+            ]
+          },
+          {
+            "sDirectory": "",
+            "saDependencies": [
+              "{Step01.out}"
+            ]
+          },
+          {
+            "sDirectory": "",
+            "saDependencies": [
+              "{Step04.out}"
+            ]
+          },
+          {
+            "sDirectory": "",
+            "saDependencies": [
+              "{Step03.out}"
+            ]
+          }
+        ]
+      },
+      "listChildren": [
+        [
+          1
+        ],
+        [
+          0
+        ],
+        [
+          3
+        ],
+        [
+          2
+        ]
+      ],
+      "listExpectedDownstream": [
+        [
+          0,
+          1
+        ],
+        [
+          0
+        ],
+        [
+          2,
+          3
+        ],
+        [
+          2
+        ]
+      ],
+      "listExpectedEdges": [
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          2,
+          3
+        ],
+        [
+          3,
+          2
+        ]
+      ],
+      "sCase": "two-independent-cycles"
+    },
+    {
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "",
+            "saDependencies": [
+              "{Step02.out}"
+            ]
+          },
+          {
+            "sDirectory": "",
+            "saDependencies": [
+              "{Step01.out}"
+            ]
+          },
+          {
+            "sDirectory": "",
+            "saDependencies": [
+              "{Step02.out}",
+              "{Step04.out}"
+            ]
+          },
+          {
+            "sDirectory": "",
+            "saDependencies": [
+              "{Step03.out}"
+            ]
+          }
+        ]
+      },
+      "listChildren": [
+        [
+          1
+        ],
+        [
+          0,
+          2
+        ],
+        [
+          3
+        ],
+        [
+          2
+        ]
+      ],
+      "listExpectedDownstream": [
+        [
+          0,
+          1,
+          2,
+          3
+        ],
+        [
+          0,
+          2,
+          3
+        ],
+        [
+          2,
+          3
+        ],
+        [
+          2
+        ]
+      ],
+      "listExpectedEdges": [
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          2
+        ],
+        [
+          2,
+          3
+        ],
+        [
+          3,
+          2
+        ]
+      ],
+      "sCase": "cascaded-cycles"
+    },
+    {
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "",
+            "saDependencies": [
+              "{Step02.out}"
+            ]
+          },
+          {
+            "sDirectory": "",
+            "saDependencies": [
+              "{Step01.out}",
+              "{Step02.out}"
+            ]
+          }
+        ]
+      },
+      "listChildren": [
+        [
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "listExpectedDownstream": [
+        [
+          0,
+          1
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "listExpectedEdges": [
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          1,
+          1
+        ]
+      ],
+      "sCase": "cycle-with-self"
+    },
+    {
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "",
+            "saDependencies": []
+          },
+          {
+            "sDirectory": "",
+            "saDependencies": [
+              "{Step01.out}"
+            ]
+          },
+          {
+            "sDirectory": "",
+            "saDependencies": [
+              "{Step02.out}"
+            ]
+          },
+          {
+            "sDirectory": "",
+            "saDependencies": [
+              "{Step03.out}"
+            ]
+          },
+          {
+            "sDirectory": "",
+            "saDependencies": [
+              "{Step04.out}"
+            ]
+          }
+        ]
+      },
+      "listChildren": [
+        [
+          1
+        ],
+        [
+          2
+        ],
+        [
+          3
+        ],
+        [
+          4
+        ],
+        []
+      ],
+      "listExpectedDownstream": [
+        [
+          1,
+          2,
+          3,
+          4
+        ],
+        [
+          2,
+          3,
+          4
+        ],
+        [
+          3,
+          4
+        ],
+        [
+          4
+        ],
+        []
+      ],
+      "listExpectedEdges": [
+        [
+          0,
+          1
+        ],
+        [
+          1,
+          2
+        ],
+        [
+          2,
+          3
+        ],
+        [
+          3,
+          4
+        ]
+      ],
+      "sCase": "five-chain"
+    },
+    {
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "",
+            "saDependencies": [
+              "{Step01.out}",
+              "{Step01.out}"
+            ]
+          }
+        ]
+      },
+      "listChildren": [
+        [
+          0,
+          0
+        ]
+      ],
+      "listExpectedDownstream": [
+        [
+          0
+        ]
+      ],
+      "listExpectedEdges": [
+        [
+          0,
+          0
+        ]
+      ],
+      "sCase": "duplicate-self"
+    },
+    {
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "",
+            "saDependencies": []
+          },
+          {
+            "sDirectory": "",
+            "saDependencies": [
+              "{Step01.out}"
+            ]
+          },
+          {
+            "sDirectory": "",
+            "saDependencies": [
+              "{Step01.out}",
+              "{Step02.out}"
+            ]
+          },
+          {
+            "sDirectory": "",
+            "saDependencies": [
+              "{Step01.out}",
+              "{Step02.out}",
+              "{Step03.out}"
+            ]
+          }
+        ]
+      },
+      "listChildren": [
+        [
+          1,
+          2,
+          3
+        ],
+        [
+          2,
+          3
+        ],
+        [
+          3
+        ],
+        []
+      ],
+      "listExpectedDownstream": [
+        [
+          1,
+          2,
+          3
+        ],
+        [
+          2,
+          3
+        ],
+        [
+          3
+        ],
+        []
+      ],
+      "listExpectedEdges": [
+        [
+          0,
+          1
+        ],
+        [
+          0,
+          2
+        ],
+        [
+          0,
+          3
+        ],
+        [
+          1,
+          2
+        ],
+        [
+          1,
+          3
+        ],
+        [
+          2,
+          3
+        ]
+      ],
+      "sCase": "dense-dag"
+    }
+  ],
+  "listRefusals": [
+    {
+      "listChildren": [
+        [
+          1
+        ]
+      ],
+      "sCase": "child-equals-count",
+      "sExpectedError": "downstream child index must be within the graph"
+    },
+    {
+      "listChildren": [
+        [],
+        [
+          2
+        ]
+      ],
+      "sCase": "last-child-equals-count",
+      "sExpectedError": "downstream child index must be within the graph"
+    },
+    {
+      "listChildren": [
+        [
+          0,
+          3
+        ],
+        [
+          2
+        ],
+        []
+      ],
+      "sCase": "mixed-inrange-and-outofrange",
+      "sExpectedError": "downstream child index must be within the graph"
+    }
+  ],
+  "sScope": "Already-materialized nonnegativeusize adjacency; sorted downstream membership rows from original single reverse-order pass. This is not fixed-point closure on cycles, rawPython set/dict iteration, serialized bytes, cache identity, filesystem, workflow admission, execution or invalid-object parity. All normalized workflow inputs deliberately carry only literal positional reference fields with empty directories; direct relation is checked separately."
+}
