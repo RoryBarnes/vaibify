@@ -1918,13 +1918,16 @@ def testHostHashRouteIsNeverAgentInvokable():
 
 
 _SET_APPROVED_LIST_MODIFIED_WRITERS = frozenset({
-    # Only these two functions may assign directly to
+    # Only these functions may assign directly to
     # dictVerification['listModifiedFiles']. The first is the
     # invalidator (which normalizes via flistNormalizeModifiedFiles
     # before writing); the second is the one-shot loader migration
-    # that rewrites legacy abs paths in place.
+    # that rewrites legacy abs paths in place; the third is the
+    # step-rename cascade, which moves each entry to the renamed
+    # directory and normalizes the result the same way.
     "_fnInvalidateStepFiles",
     "fbMigrateModifiedFilesToRepoRelative",
+    "fnMoveVerificationPaths",
 })
 
 
@@ -5458,7 +5461,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # (levelGates holds the authorities).
     # 4384 -> 4386 (2026-10-31): the poll carries the Zenodo row's PROOF receipt verdict (proof-receipt plan, A11).
     # 4386 -> 4388 (2026-11-30): the reproduce row carries the server's note when a reproduction file is an accepted earlier version (levelGates holds the reading).
-    "routes/pipelineRoutes.py": 4388,
+    # 4388 -> 4416 (2026-12-14): the poll finishes a rename that left a marker's digests behind, after the snapshot and before the verdicts (renameRepair holds the inference).
+    "routes/pipelineRoutes.py": 4416,
     # NEW at 820 (2026-10-28): systemRoutes.py crossed the cap with the
     # bind-mount mode drift finding beside the X11 and limit findings it
     # already renders; one more comparison of the running container

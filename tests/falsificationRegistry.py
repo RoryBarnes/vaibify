@@ -26808,7 +26808,7 @@ LIST_FALSIFICATIONS = [
         source='vaibify/gui/stepRename.py',
         old=(
             '    if isinstance(dictMarker, dict):\n'
-            '        _fnMoveMarkerDigests(\n'
+            '        fnMoveMarkerDigests(\n'
             '            dictMarker, dictPlan["sOldDirectory"], dictPlan["sNewDirectory"])\n'
         ),
         new='',
@@ -26826,7 +26826,7 @@ LIST_FALSIFICATIONS = [
         nodeid='tests/testStepRenameCascadeReachesEverything.py::testVerificationRecordsKeyedByPathFollowTheRenamedDirectory',
         source='vaibify/gui/stepRename.py',
         old=(
-            '    _fnMoveVerificationPaths(\n'
+            '    fnMoveVerificationPaths(\n'
             '        dictWorkflow, dictPlan["sOldDirectory"], dictPlan["sNewDirectory"],\n'
             '    )\n'
         ),
@@ -26837,6 +26837,67 @@ LIST_FALSIFICATIONS = [
         source='vaibify/gui/stepRename.py',
         old='        dictResult.setdefault(sMoved, sDigest)\n',
         new='        dictResult[sMoved] = sDigest\n',
+    ),
+    # --- The poll finishes a rename that left a marker's digests behind ---
+    Falsification(
+        nodeid='tests/testUnfinishedRenameRepair.py::testThePollFinishesAnUnfinishedRenameOnceAndStopsReflagging',
+        source='vaibify/gui/routes/pipelineRoutes.py',
+        old='    if not bPipelineRunning and await asyncio.to_thread(\n        _fbFinishUnfinishedRenames, dictCtx, sContainerId, dictWorkflow,\n        dictMarkersByStep, filesPoll,\n    ):\n        dictCtx["save"](sContainerId, dictWorkflow)\n',
+        new='',
+    ),
+    Falsification(
+        nodeid='tests/testUnfinishedRenameRepair.py::testAPlotDirectoryDigestIsNotTakenForTheStepsOwn',
+        source='vaibify/gui/renameRepair.py',
+        old='    setClaimed.add((dictWorkflow.get("sPlotDirectory") or "Plot").strip("/"))\n',
+        new='',
+    ),
+    Falsification(
+        nodeid='tests/testUnfinishedRenameRepair.py::testARecordedPathStillOnDiskIsNotARename',
+        source='vaibify/gui/renameRepair.py',
+        old='                or dictDeclaredByRest[sRest] in setRecorded\n                or not (dictHashEntries.get(sRecorded) or {}).get(\n                    "bMissing")):\n',
+        new='                or dictDeclaredByRest[sRest] in setRecorded):\n',
+    ),
+    Falsification(
+        nodeid='tests/testUnfinishedRenameRepair.py::testADirectoryAnotherStepOwnsIsNotARename',
+        source='vaibify/gui/renameRepair.py',
+        old='    setClaimed = {\n        (dictStep.get("sDirectory") or "").strip("/") for dictStep in listSteps\n    }\n',
+        new='    setClaimed = set()\n',
+    ),
+    Falsification(
+        nodeid='tests/testUnfinishedRenameRepair.py::testAnOutputTheMarkerAlreadyRecordsIsNotARename',
+        source='vaibify/gui/renameRepair.py',
+        old='                or dictDeclaredByRest[sRest] in setRecorded\n                or not (dictHashEntries',
+        new='                or not (dictHashEntries',
+    ),
+    Falsification(
+        nodeid='tests/testUnfinishedRenameRepair.py::testADirectoryAnotherStepsOutputLivesInIsNotARename',
+        source='vaibify/gui/renameRepair.py',
+        old='            setClaimed.update(\n                "/".join(listParts[:iDepth])\n                for iDepth in range(1, len(listParts) + 1))\n',
+        new='',
+    ),
+    Falsification(
+        nodeid='tests/testUnfinishedRenameRepair.py::testTwoCandidateDirectoriesInferNothing',
+        source='vaibify/gui/renameRepair.py',
+        old='    if len(setOldDirectories) != 1:\n',
+        new='    if not setOldDirectories:\n',
+    ),
+    Falsification(
+        nodeid='tests/testUnfinishedRenameRepair.py::testADirectoryUnderAnotherParentIsNotARename',
+        source='vaibify/gui/renameRepair.py',
+        old='    if sCandidate == sLiveDirectory or posixpath.dirname(\n            sCandidate) != posixpath.dirname(sLiveDirectory):\n',
+        new='    if sCandidate == sLiveDirectory:\n',
+    ),
+    Falsification(
+        nodeid='tests/testUnfinishedRenameRepair.py::testAMarkerNamingAnotherDirectoryIsLeftAlone',
+        source='vaibify/gui/renameRepair.py',
+        old='    if (dictMarker.get("sDirectory") or "").strip("/") != sLiveDirectory:\n        return ""\n',
+        new='',
+    ),
+    Falsification(
+        nodeid='tests/testUnfinishedRenameRepair.py::testAMarkerRewrittenSinceThePollReadItIsNotWritten',
+        source='vaibify/gui/renameRepair.py',
+        old='    if flistInferUnfinishedRenames(\n        dictWorkflow, {iIndex: dictMarker}, dictHashEntries,\n    ) != [tRename]:\n        return None\n',
+        new='',
     ),
     # --- Symbolic cross-step references get the checks the positional form had ---
     Falsification(

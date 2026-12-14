@@ -1465,6 +1465,11 @@ async def _fdictFetchOutputStatus(
         _ffilesFetchPollSnapshot, dictCtx, sContainerId, dictWorkflow,
         dictModTimes, sWorkflowPath, dictMarkersByStep,
     )
+    if not bPipelineRunning and await asyncio.to_thread(
+        _fbFinishUnfinishedRenames, dictCtx, sContainerId, dictWorkflow,
+        dictMarkersByStep, filesPoll,
+    ):
+        dictCtx["save"](sContainerId, dictWorkflow)
     # After the snapshot, because the marker digests are judged against
     # what the snapshot hashed inside the container.
     dictMarkerVerdicts = fdictMarkerVerdictsByStep(
@@ -1698,6 +1703,29 @@ def _fdictLoadMarkersForPoll(dictCtx, sContainerId, dictWorkflow):
         sWorkflowSlug, listSteps,
     )
     return _fdictMarkersByStepIndex(listMarkers, listSteps)
+
+
+def _fbFinishUnfinishedRenames(
+    dictCtx, sContainerId, dictWorkflow, dictMarkersByStep, filesPoll,
+):
+    """Finish an earlier rename that left a marker's digests behind.
+
+    After the snapshot, which says which recorded paths are gone, and
+    before the marker verdicts, so this poll judges the moved digests.
+    The repository adapter is built only when there is one to finish.
+    """
+    from .. import hashStaleness, renameRepair
+    from ..workflowManager import fsWorkflowLoadedFromPath
+    dictHashEntries = hashStaleness.fdictHashEntriesOfSnapshot(filesPoll)
+    listRenames = renameRepair.flistInferUnfinishedRenames(
+        dictWorkflow, dictMarkersByStep, dictHashEntries)
+    if not listRenames:
+        return False
+    return renameRepair.fbApplyUnfinishedRenames(
+        ffilesForWorkflow(dictCtx, sContainerId, dictWorkflow),
+        dictWorkflow, dictMarkersByStep, dictHashEntries,
+        fsWorkflowLoadedFromPath(dictWorkflow), listRenames,
+    )
 
 
 def _fdictMarkersByStepIndex(listMarkers, listSteps):
