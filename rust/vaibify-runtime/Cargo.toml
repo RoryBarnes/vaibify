@@ -69,3 +69,7 @@ path = "tests/workflowReferenceDiagnostics.rs"
 [[test]]
 name = "workflowIdentityConflicts"
 path = "tests/workflowIdentityConflicts.rs"
+
+[[test]]
+name = "stepExitExplanation"
+path = "tests/stepExitExplanation.rs"

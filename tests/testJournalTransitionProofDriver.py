@@ -1967,6 +1967,10 @@ def _fnRequireInitialOracleElisionContract(sProof, dictSources):
         sSource = dictSources[sPath]
         assert type(sSource) is str
         if sPath == "rust/vaibify-domain/src/lib.rs":
+            sExitDeclaration = "\npub mod stepExitExplanation;\n"
+            if sSource.endswith(sExitDeclaration):
+                sSource = sSource[:-len(sExitDeclaration)]
+                assert hashlib.sha256(sSource.encode("utf-8")).hexdigest() == "e70ed9bd41cf752b269486416c160564fc256152429f333b70307a6f269cc368"
             sWhitespaceDeclaration = "\npub mod pythonWhitespace;\n"
             if sSource.endswith(sWhitespaceDeclaration):
                 sSource = sSource[:-len(sWhitespaceDeclaration)]
@@ -2826,6 +2830,49 @@ def test_initial_oracle_elision_refuses_other_shared_whitespace_tail_changes(sPo
     sChanged = sCurrentCrate + dictSuffixes.get(sPoison, sDeclaration)
     if sPoison == "wrong-order":
         sChanged = sCurrentCrate.replace("\npub mod workflowDependencies;\n", sDeclaration + "\npub mod workflowDependencies;\n", 1)
+    elif sPoison == "unsafe-policy":
+        sChanged = sChanged.replace("#![forbid(unsafe_code)]", "#![allow(unsafe_code)]", 1)
+    elif sPoison == "journal-declaration":
+        sChanged = sChanged.replace("pub mod operationJournal;", "pub mod otherJournal;", 1)
+    dictSources[sCratePath] = sChanged
+    with pytest.raises(AssertionError):
+        _fnRequireInitialOracleElisionContract(sProof, dictSources)
+
+
+@pytest.mark.parametrize("bWithExplanation", [False, True])
+def test_initial_oracle_elision_accepts_the_exact_exit_explanation_domain_tail(bWithExplanation):
+    pathRoot = Path(__file__).resolve().parents[1]
+    sProof = (pathRoot / "rust/vaibify-domain/src/operationJournal/journalProof.rs").read_text(encoding="utf-8")
+    dictSources = {sPath: (pathRoot / sPath).read_text(encoding="utf-8")
+        for sPath in DICT_ELISION_PRODUCTION_DIGESTS}
+    sCratePath = "rust/vaibify-domain/src/lib.rs"
+    sOriginalCrate = dictSources[sCratePath][:356]
+    assert hashlib.sha256(sOriginalCrate.encode("utf-8")).hexdigest() == "e70ed9bd41cf752b269486416c160564fc256152429f333b70307a6f269cc368"
+    sDeclaration = "\npub mod stepExitExplanation;\n"
+    assert dictSources[sCratePath] == sOriginalCrate + sDeclaration
+    dictSources[sCratePath] = sOriginalCrate + (sDeclaration if bWithExplanation else "")
+    _fnRequireInitialOracleElisionContract(sProof, dictSources)
+
+
+@pytest.mark.parametrize("sPoison", ["duplicate", "unknown-module", "changed-declaration", "attached-code",
+    "trailing-whitespace", "wrong-order", "unsafe-policy", "journal-declaration"])
+def test_initial_oracle_elision_refuses_other_exit_explanation_tail_changes(sPoison):
+    pathRoot = Path(__file__).resolve().parents[1]
+    sProof = (pathRoot / "rust/vaibify-domain/src/operationJournal/journalProof.rs").read_text(encoding="utf-8")
+    dictSources = {sPath: (pathRoot / sPath).read_text(encoding="utf-8")
+        for sPath in DICT_ELISION_PRODUCTION_DIGESTS}
+    sCratePath = "rust/vaibify-domain/src/lib.rs"
+    sOriginalCrate = dictSources[sCratePath][:356]
+    assert hashlib.sha256(sOriginalCrate.encode("utf-8")).hexdigest() == "e70ed9bd41cf752b269486416c160564fc256152429f333b70307a6f269cc368"
+    sDeclaration = "\npub mod stepExitExplanation;\n"
+    assert dictSources[sCratePath] == sOriginalCrate + sDeclaration
+    dictSuffixes = {"duplicate": sDeclaration * 2, "unknown-module": "\npub mod unreviewedModule;\n",
+        "changed-declaration": "\npub(crate) mod stepExitExplanation;\n",
+        "attached-code": sDeclaration + "pub const B_UNREVIEWED: bool = true;\n",
+        "trailing-whitespace": sDeclaration + "\n"}
+    sChanged = sOriginalCrate + dictSuffixes.get(sPoison, sDeclaration)
+    if sPoison == "wrong-order":
+        sChanged = sOriginalCrate.replace("\npub mod pythonWhitespace;\n", sDeclaration + "\npub mod pythonWhitespace;\n", 1)
     elif sPoison == "unsafe-policy":
         sChanged = sChanged.replace("#![forbid(unsafe_code)]", "#![allow(unsafe_code)]", 1)
     elif sPoison == "journal-declaration":
