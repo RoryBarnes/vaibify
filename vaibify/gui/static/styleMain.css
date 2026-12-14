@@ -7481,6 +7481,10 @@ body.proof-level-3 .vaibify-checkmark[data-proof-level="3"] {
     color: var(--color-orange);
 }
 
+.step-blocker-glyph-outputs-modified {
+    color: var(--color-orange);
+}
+
 .l1-blocker-file-glyph {
     color: var(--color-red);
     margin-right: 4px;

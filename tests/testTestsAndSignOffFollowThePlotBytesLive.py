@@ -154,10 +154,10 @@ class _Dashboard:
         dictDownstream = responseDownstream.json().get("dictVerification") or {}
         return {
             "bDownstreamFlagged": dictDownstream.get("bUpstreamModified") is True,
-            "listUpstreamBlockers": sorted(
-                dictBlocker["sStepLabel"]
-                for dictBlocker in dictPoll.get("listBlockers") or []
-                if dictBlocker.get("sCriterion") == "upstream-modified"),
+            "listUpstreamBlockers": _flistBlockedStepLabels(
+                dictPoll, "upstream-modified"),
+            "listOutputsModifiedBlockers": _flistBlockedStepLabels(
+                dictPoll, "outputs-modified"),
             "sUnitTest": dictIntegrity.get("sState"),
             "bStale": dictMarker.get("bStale"),
             "sUser": (dictPoll.get("dictSignOffByStep") or {}).get(
@@ -193,6 +193,14 @@ def _fdashboardOpen(client, sRepo, fnBody):
         dashboard = _Dashboard(client, sRepo, websocket, dictBound)
         dashboard.fdictPollOnce()
         fnBody(dashboard)
+
+
+def _flistBlockedStepLabels(dictPoll, sCriterion):
+    """Return the sorted labels of the steps a poll blocks on one criterion."""
+    return sorted(
+        dictBlocker["sStepLabel"]
+        for dictBlocker in dictPoll.get("listBlockers") or []
+        if dictBlocker.get("sCriterion") == sCriterion)
 
 
 def _fnAssertEvery(listStates, **dictExpected):
@@ -300,11 +308,13 @@ def _fnCaseDrawingThePlotsAloneVoidsBoth(dashboard):
     dashboard.flistRun({"sAction": "runSelected", "listStepIndices": [0],
                         "sRunMode": "plotsOnly"})
     # The redrawn step's own plot changed after its tests ran, so it is
-    # blocked; the step below reads only the data, which did not
-    # change, so new plot bytes upstream leave it alone.
+    # blocked for its OWN files (it has no upstream step); the step
+    # below reads only the data, which did not change, so new plot
+    # bytes upstream leave it alone.
     _fnAssertEvery(dashboard.flistPoll(), sUnitTest="untested", sReason="drift",
                    sUser="stale", dictHashes=dictBefore[S_KEY], bStale=True,
-                   bDownstreamFlagged=False, listUpstreamBlockers=["A01"])
+                   bDownstreamFlagged=False, listUpstreamBlockers=[],
+                   listOutputsModifiedBlockers=["A01"])
 
 
 def _fnCaseASignOffOverAnUnreadablePlotIsRefused(dashboard):

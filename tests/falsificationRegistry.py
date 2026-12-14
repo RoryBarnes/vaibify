@@ -26924,6 +26924,43 @@ LIST_FALSIFICATIONS = [
         old='        _fnApplyServerModifiedFiles(dictStatus.dictModifiedFilesByStep);\n',
         new='',
     ),
+    # --- A step whose own files changed is told so, not told an upstream step changed ---
+    Falsification(
+        nodeid='tests/testOutputsModifiedCriterion.py::testAStepsOwnChangedFileIsNotCalledAnUpstreamChange',
+        source='vaibify/reproducibility/levelGates.py',
+        old='    return _fdictOutputsModifiedBlocker(dictWorkflow, iStepIndex, dictStep)\n',
+        new='    return _fdictUpstreamModifiedBlocker(\n        dictWorkflow, iStepIndex, dictStep,\n        dictNewModTimes, dictUpstreamByStep,\n    )\n',
+    ),
+    Falsification(
+        nodeid='tests/testOutputsModifiedCriterion.py::testTheBlockerNamesOnlyTheFilesThatChanged',
+        source='vaibify/reproducibility/levelGates.py',
+        old='        "listOffendingFiles": sorted(\n            (dictStep.get("dictVerification") or {}).get(\n                "listModifiedFiles") or []),\n',
+        new='        "listOffendingFiles": _flistStepOutputFiles(\n            dictStep, fdictWorkflowTemplateValues(dictWorkflow)),\n',
+    ),
+    Falsification(
+        nodeid='tests/testOutputsModifiedCriterion.py::testAnUpstreamChangeIsNamedFirst',
+        source='vaibify/reproducibility/levelGates.py',
+        old='    if dictVerification.get("bUpstreamModified") is True:\n        return _fdictUpstreamModifiedBlocker(\n',
+        new='    if False:\n        return _fdictUpstreamModifiedBlocker(\n',
+    ),
+    Falsification(
+        nodeid='tests/testOutputsModifiedCriterion.py::testAChangedFileStillRaisesTheStepsWarning',
+        source='vaibify/reproducibility/levelGates.py',
+        old='    "upstream-modified", "outputs-modified", "script-stale",\n',
+        new='    "upstream-modified", "script-stale",\n',
+    ),
+    Falsification(
+        nodeid='tests/browser/testOutputsModifiedIsSaidOnce.py::testTheServersSentenceIsTheStepsWarning',
+        source='vaibify/gui/static/scriptApplication.js',
+        old='        "outputs-modified": {\n            sIcon: "✎",\n            sLabel: "This step\'s files changed after its results " +\n                "were recorded — re-run to clear blocker",\n            sClass: "step-blocker-glyph-outputs-modified",\n        },\n',
+        new='',
+    ),
+    Falsification(
+        nodeid='tests/browser/testOutputsModifiedIsSaidOnce.py::testThePageAddsNoLineOfItsOwn',
+        source='vaibify/gui/static/scriptApplication.js',
+        old='        if (listModified.length > 0 &&\n                sBlockerCriterion !== "outputs-modified") {\n',
+        new='        if (listModified.length > 0) {\n',
+    ),
     # --- Symbolic cross-step references get the checks the positional form had ---
     Falsification(
         nodeid='tests/testSymbolicStepReferencesAreChecked.py::testAMissingSymbolicDependencyStopsTheStepBeforeItRuns',

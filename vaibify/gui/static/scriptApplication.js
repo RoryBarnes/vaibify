@@ -3382,7 +3382,10 @@ const VaibifyApp = (function () {
                 "its outputs were made — re-run the step");
         }
         var listModified = dictVerify.listModifiedFiles || [];
-        if (listModified.length > 0) {
+        if (listModified.length > 0 &&
+                sBlockerCriterion !== "outputs-modified") {
+            // The outputs-modified blocker's own sentence, pushed
+            // above, already names these files; never say it twice.
             var bResearcherVerified = dictVerify.sUser === "passed" ||
                 dictVerify.sUser === "stale";
             listReasons.push((bResearcherVerified
@@ -3455,6 +3458,12 @@ const VaibifyApp = (function () {
             sIcon: "✎",
             sLabel: "Upstream changed; re-run to clear blocker",
             sClass: "step-blocker-glyph-upstream",
+        },
+        "outputs-modified": {
+            sIcon: "✎",
+            sLabel: "This step's files changed after its results " +
+                "were recorded — re-run to clear blocker",
+            sClass: "step-blocker-glyph-outputs-modified",
         },
         "script-stale": {
             sIcon: "✎",
