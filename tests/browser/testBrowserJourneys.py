@@ -34,6 +34,7 @@ import time
 import pytest
 
 from tests.browser.conftest import (
+    fnLoadThePickerUntilItsButtonsListen,
     fnOpenTheDashboardUntilItHoldsACredential,
 )
 from tests.browser.fakeDockerAdapter import (
@@ -276,7 +277,7 @@ def testCreationWizardPersistsSelectedAgent(
     """
     from vaibify.config.projectConfig import fconfigLoadFromFile
 
-    fnOpenTheDashboardUntilItHoldsACredential(pageDashboard, serverHub)
+    fnLoadThePickerUntilItsButtonsListen(pageDashboard, serverHub)
     pageDashboard.locator("#btnAddContainer").click()
     pageDashboard.locator("#btnChoiceKindContainer").click()
     pageDashboard.locator("#btnChoiceCreateNew").click()
