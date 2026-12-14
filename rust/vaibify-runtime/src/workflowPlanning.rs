@@ -749,3 +749,45 @@ pub fn fjsonFindRemoteDataIdentityConflict(jsonWorkflow: &Value) -> Result<Value
     }
     Ok(Value::Null)
 }
+
+fn fsReadDirectoryContractString<'a>(jsonStep: &'a Value, sField: &str) -> Result<&'a str, String> {
+    match jsonStep.get(sField) {
+        None | Some(Value::Null) => Ok(""),
+        Some(Value::String(sValue)) => Ok(sValue.as_str()),
+        _ => Err(format!("{sField} must be a string or null")),
+    }
+}
+
+fn fsCreateDirectoryContractSlug(sName: &str) -> String {
+    let sName = vaibify_domain::operationJournal::PythonString::fsCreateFromUnicode(sName);
+    let sSlug = vaibify_domain::stepNames::fsCreateRawStepSlug(&sName);
+    sSlug.flistBorrowCodepoints().iter().map(|iCodepoint|
+        char::from_u32(*iCodepoint).expect("scalar source and fixed uppercase mappings remain scalar"),
+    ).collect()
+}
+
+/// Lexical name/directory comparison only; no normalization, access or rename authority.
+pub fn fbStepDirectoryConforms(jsonStep: &Value) -> Result<bool, String> {
+    if !jsonStep.is_object() { return Ok(true); }
+    let sDirectory = fsReadDirectoryContractString(jsonStep, "sDirectory")?.trim_matches('/');
+    if sDirectory.is_empty() || sDirectory.contains('{') { return Ok(true); }
+    let sName = fsReadDirectoryContractString(jsonStep, "sName")?;
+    let sBasename = sDirectory.rsplit('/').next().unwrap_or("");
+    Ok(sBasename == fsCreateDirectoryContractSlug(sName))
+}
+
+/// Ordered diagnostic text, not confinement, filesystem identity or workflow admission.
+pub fn flistDirectoryContractWarnings(jsonWorkflow: &Value) -> Result<Vec<String>, String> {
+    if !jsonWorkflow.is_object() { return Err("workflow must be an object".into()); }
+    let mut listWarnings = Vec::new();
+    for (iIndex, jsonStep) in flistBorrowIdentityEntries(jsonWorkflow, "listSteps")?.iter().enumerate() {
+        if fbStepDirectoryConforms(jsonStep)? { continue; }
+        let sLabel = fsReadDirectoryContractString(jsonStep, "sLabel")?;
+        let sLabel = if sLabel.is_empty() { format!("Step{:02}", iIndex + 1) } else { sLabel.to_string() };
+        let sDirectory = fsReadDirectoryContractString(jsonStep, "sDirectory")?;
+        let sName = fsReadDirectoryContractString(jsonStep, "sName")?;
+        let sSlug = fsCreateDirectoryContractSlug(sName);
+        listWarnings.push(format!("{sLabel}: directory '{sDirectory}' does not match the step name — the contract derives '{sSlug}'. Rename the step or run align-step-directories."));
+    }
+    Ok(listWarnings)
+}

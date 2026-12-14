@@ -2,8 +2,13 @@
 #![forbid(unsafe_code)]
 
 use alloc::string::String;
+use alloc::vec::Vec;
 use crate::operationJournal::PythonString;
 use crate::pythonWhitespace::fbIsPythonWhitespace;
+use crate::unicodeUppercase::LIST_UPPERCASE_MAPPINGS;
+
+pub const T_RAW_SLUG_REFERENCE_PYTHON_VERSION: (u8, u8, u8) = (3, 14, 10);
+pub const T_RAW_SLUG_REFERENCE_UNICODE_VERSION: (u8, u8, u8) = (16, 0, 0);
 
 const S_EMPTY_NAME: &str = "The step name must not be empty";
 const S_LONG_NAME: &str = "Step names are limited to 100 characters";
@@ -35,17 +40,48 @@ pub fn fsValidateStepName(sName: &PythonString) -> Result<String, String> {
     Ok(listTrimmed.iter().map(|iCodepoint| char::from(*iCodepoint as u8)).collect())
 }
 
-pub fn ftValidateStepNameAndCreateSlug(sName: &PythonString) -> Result<(String, String), String> {
-    let sTrimmed = fsValidateStepName(sName)?;
-    let mut sSlug = String::new();
+/// Text projection fixed to Python3.14.10 / Unicode16; never a path permission.
+pub fn fsCreateRawStepSlug(sName: &PythonString) -> PythonString {
+    let mut listSlug = Vec::new();
     let mut bStartOfWord = true;
-    for iByte in sTrimmed.bytes() {
-        if iByte == b' ' {
+    for &iCodepoint in sName.flistBorrowCodepoints() {
+        if fbIsPythonWhitespace(iCodepoint) {
             bStartOfWord = true;
             continue;
         }
-        sSlug.push(char::from(if bStartOfWord { iByte.to_ascii_uppercase() } else { iByte }));
+        if bStartOfWord {
+            let iUpperCodepoint = match iCodepoint {
+                0x019b => 0xa7dc,
+                0x0264 => 0xa7cb,
+                0x1c8a => 0x1c89,
+                0xa7cd => 0xa7cc,
+                0xa7db => 0xa7da,
+                0x10d70..=0x10d85 => iCodepoint - 0x20,
+                _ => iCodepoint,
+            };
+            if iUpperCodepoint != iCodepoint {
+                listSlug.push(iUpperCodepoint);
+            } else if let Ok(iMappingIndex) = LIST_UPPERCASE_MAPPINGS.binary_search_by_key(
+                &iCodepoint, |tMapping| tMapping.0,
+            ) {
+                listSlug.extend_from_slice(LIST_UPPERCASE_MAPPINGS[iMappingIndex].1);
+            } else {
+                listSlug.push(iCodepoint);
+            }
+        } else {
+            listSlug.push(iCodepoint);
+        }
         bStartOfWord = false;
     }
+    PythonString::fsCreateFromCodepoints(listSlug)
+        .expect("validated source codepoints and fixed uppercase mappings remain in range")
+}
+
+pub fn ftValidateStepNameAndCreateSlug(sName: &PythonString) -> Result<(String, String), String> {
+    let sTrimmed = fsValidateStepName(sName)?;
+    let sSlug = fsCreateRawStepSlug(&PythonString::fsCreateFromUnicode(&sTrimmed));
+    let sSlug = sSlug.flistBorrowCodepoints().iter().map(|iCodepoint|
+        char::from_u32(*iCodepoint).expect("validated ASCII slug remains scalar"),
+    ).collect();
     Ok((sTrimmed, sSlug))
 }
