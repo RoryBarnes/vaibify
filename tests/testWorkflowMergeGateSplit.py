@@ -16,8 +16,12 @@ Prose could not hold this. The duplication is one line of YAML to
 reintroduce and is invisible in review, so the rule lives here.
 """
 
+import ast
 import json
+import os
 import re
+import subprocess
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -523,6 +527,13 @@ def testTheMergeStatusDumpIsWrittenOutsideTheCheckout():
 # `ubuntu-24.04:python-3.14` was emitted by two workflows and could not
 # be required independently. Both stayed out of the required set while
 # appearing to gate every pull request.
+_DICT_MANUAL_ONLY_JOBS = {
+    ("falsification.yml", "falsification-prepush"): (
+        "github.event_name == 'workflow_dispatch' && "
+        "(inputs.prepush_request != '' || inputs.prepush_patch != '')"
+    ),
+}
+
 _T_MATRIX_TOKENS = (
     ("${{ matrix.os }}", "os"),
     ("${{ matrix.python-version }}", "python-version"),
@@ -713,10 +724,180 @@ def testTheRequiredCheckToolAgreesWithThisSuite():
     setFromSuite = set()
     for sWorkflow in T_PRE_MERGE_WORKFLOWS:
         setFromSuite.update(_flistExpandJobNames(sWorkflow))
+    assert moduleTool.DICT_MANUAL_ONLY_JOBS == _DICT_MANUAL_ONLY_JOBS
+    for (sWorkflow, sJob), sCondition in _DICT_MANUAL_ONLY_JOBS.items():
+        dictWorkflow = yaml.safe_load((_PATH_WORKFLOWS / sWorkflow).read_text())
+        assert sJob in dictWorkflow["jobs"], "the manual-only catalog is stale"
+        dictManual = dictWorkflow["jobs"][sJob]
+        assert dictManual.get("if") == sCondition, "the manual-only condition drifted"
+        setFromSuite.remove(dictManual["name"])
     assert set(moduleTool.flistRequiredContexts()) == setFromSuite, (
         "the tool and this suite expand the gate workflows to different "
         "check names; the ruleset would be written from the wrong set."
     )
+
+
+def testPrepushMarkerSnapshotIncludesAsyncAndCollectionDecorators():
+    dictWorkflow = yaml.safe_load((_PATH_WORKFLOWS / "falsification.yml").read_text())
+    dictStep = next(dictStep for dictStep in dictWorkflow["jobs"]["falsification-prepush"]["steps"]
+        if dictStep.get("id") == "validation")
+    sSource = dictStep["run"].split("python - <<'PY'\n", 1)[1].rsplit("\nPY", 1)[0]
+    nodeFunction = next(node for node in ast.parse(sSource).body
+        if isinstance(node, ast.FunctionDef) and node.name == "flistReadMarkers")
+    dictNamespace = {"ast": ast}
+    exec(compile(ast.Module(body=[nodeFunction], type_ignores=[]), "<prepush-marker-snapshot>", "exec"), dictNamespace)
+    flistReadMarkers = dictNamespace["flistReadMarkers"]
+    sOriginal = ("pytestmark = pytest.mark.browser\n"
+        "@pytest.mark.browser\nclass TestGroup:\n"
+        "    @pytest.mark.falsification\n    def test_sync(self):\n        assert 1\n"
+        "    @pytest.mark.falsification\n    async def test_async(self):\n        assert 2\n")
+    listOriginal = flistReadMarkers(sOriginal)
+    assert len(listOriginal) == 4 and isinstance(listOriginal[0], str)
+    assert [tMarker[0] for tMarker in listOriginal[1:]] == ["TestGroup", "test_sync", "test_async"]
+    listChanges = [
+        ("assert 1", "assert 3", True),
+        ("assert 2", "assert 4", True),
+        ("    @pytest.mark.falsification\n    async", "    async", False),
+        ("    @pytest.mark.falsification\n    async", "    @pytest.mark.browser\n    async", False),
+        ("    @pytest.mark.falsification\n    def", "    def", False),
+        ("@pytest.mark.browser\nclass", "@pytest.mark.docker\nclass", False),
+        ("pytestmark = pytest.mark.browser", "pytestmark = pytest.mark.docker", False),
+        ("pytestmark = pytest.mark.browser", "pytestmark: object = pytest.mark.browser", False),
+    ]
+    for sOld, sNew, bEqual in listChanges:
+        assert sOriginal.count(sOld) == 1
+        assert (flistReadMarkers(sOriginal.replace(sOld, sNew)) == listOriginal) is bEqual
+    assert flistReadMarkers("pytestmark: object = pytest.mark.browser\n") != flistReadMarkers(
+        "pytestmark: object = pytest.mark.docker\n")
+
+
+@pytest.mark.parametrize("sScenario", ["clean", "pending-test", "unstaged-production",
+    "staged-production", "staged-test", "advanced-head", "assume-unchanged", "skip-worktree"])
+def testPrepushSourceClosureUsesFixedHeadAndCleanIndex(monkeypatch, sScenario):
+    dictWorkflow = yaml.safe_load((_PATH_WORKFLOWS / "falsification.yml").read_text())
+    dictStep = next(dictStep for dictStep in dictWorkflow["jobs"]["falsification-prepush"]["steps"]
+        if dictStep.get("id") == "validation")
+    sSource = dictStep["run"].split("python - <<'PY'\n", 1)[1].rsplit("\nPY", 1)[0]
+    nodeSource = ast.parse(sSource)
+    nodeGit = next(node for node in nodeSource.body if isinstance(node, ast.Assign)
+        and any(isinstance(nodeTarget, ast.Name) and nodeTarget.id == "GIT" for nodeTarget in node.targets))
+    listFunctions = [node for node in nodeSource.body if isinstance(node, ast.FunctionDef)
+        and node.name in {"fnRequire", "fbaReadGit", "fnRequireSourceState"}]
+    assert len(listFunctions) == 3 and all(type(sPart) is str for sPart in ast.literal_eval(nodeGit.value))
+    dictNamespace = {"subprocess": subprocess}
+    exec(compile(ast.Module(body=[nodeGit, *listFunctions], type_ignores=[]),
+        "<prepush-source-closure>", "exec"), dictNamespace)
+    listGit = dictNamespace["GIT"]
+    fnRequireSourceState = dictNamespace["fnRequireSourceState"]
+    with tempfile.TemporaryDirectory() as sDirectory:
+        pathDirectory = Path(sDirectory)
+        pathRepository, pathHome = pathDirectory / "repository", pathDirectory / "home"
+        pathRepository.mkdir()
+        pathHome.mkdir()
+        pathPrevious = Path.cwd()
+        try:
+            monkeypatch.chdir(pathRepository)
+            for sKey in list(os.environ):
+                if sKey.startswith("GIT_"):
+                    monkeypatch.delenv(sKey)
+            for sKey, sValue in {"HOME": str(pathHome), "XDG_CONFIG_HOME": str(pathHome),
+                "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull,
+                "GIT_TERMINAL_PROMPT": "0", "GIT_AUTHOR_NAME": "Source closure test",
+                "GIT_COMMITTER_NAME": "Source closure test", "GIT_AUTHOR_EMAIL": "source-closure@example.invalid",
+                "GIT_COMMITTER_EMAIL": "source-closure@example.invalid"}.items():
+                monkeypatch.setenv(sKey, sValue)
+
+            def fnRunGit(listArguments):
+                subprocess.run(listGit + listArguments, check=True, timeout=60,
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+            fnRunGit(["init", "-q", "--template=" + str(pathHome)])
+            (pathRepository / "tests").mkdir()
+            pathTest, pathProduction = pathRepository / "tests/testExample.py", pathRepository / "production.py"
+            pathTest.write_text("assert 1\n")
+            pathProduction.write_text("setting = 1\n")
+            fnRunGit(["add", "--", "tests/testExample.py", "production.py"])
+            fnRunGit(["commit", "-q", "-m", "Initial source"])
+            sHead = subprocess.check_output(listGit + ["rev-parse", "HEAD"], timeout=60).decode().strip()
+            baExpectedDiff = b""
+            if sScenario not in {"clean", "advanced-head"}:
+                pathTest.write_text("assert 2\n")
+                baExpectedDiff = subprocess.check_output(listGit + ["diff", "--no-ext-diff", "--no-textconv",
+                    "--binary", sHead, "--", "tests/testExample.py"], timeout=60)
+                assert baExpectedDiff
+            if sScenario in {"unstaged-production", "staged-production"}:
+                pathProduction.write_text("setting = 2\n")
+                if sScenario == "staged-production":
+                    fnRunGit(["add", "--", "production.py"])
+                    pathProduction.write_text("setting = 1\n")
+            elif sScenario == "staged-test":
+                fnRunGit(["add", "--", "tests/testExample.py"])
+            elif sScenario in {"assume-unchanged", "skip-worktree"}:
+                fnRunGit(["update-index", "--assume-unchanged" if sScenario == "assume-unchanged" else "--skip-worktree",
+                    "--", "production.py"])
+                pathProduction.write_text("setting = 2\n")
+                assert not subprocess.check_output(listGit + ["diff", "--no-ext-diff", "--no-textconv",
+                    sHead, "--", "production.py"], timeout=60)
+            elif sScenario == "advanced-head":
+                fnRunGit(["commit", "-q", "--allow-empty", "-m", "Advance without a source delta"])
+                assert subprocess.check_output(listGit + ["rev-parse", "HEAD"], timeout=60).decode().strip() != sHead
+                assert not subprocess.check_output(listGit + ["status", "--porcelain"], timeout=60)
+            if sScenario in {"clean", "pending-test"}:
+                fnRequireSourceState(sHead, baExpectedDiff)
+            else:
+                with pytest.raises(ValueError):
+                    fnRequireSourceState(sHead, baExpectedDiff)
+        finally:
+            monkeypatch.chdir(pathPrevious)
+
+
+def testOnlyTheCatalogedManualJobIsExcludedFromRequiredChecks(monkeypatch):
+    moduleTool = _fmoduleLoadRequiredCheckTool()
+    sCondition = _DICT_MANUAL_ONLY_JOBS[("falsification.yml", "falsification-prepush")]
+    dictWorkflow = {"jobs": {
+        "ordinary": {"name": "ordinary-check", "if": "false"},
+        "falsification-prepush": {"name": "manual-check", "if": sCondition},
+    }}
+    with tempfile.TemporaryDirectory() as sDirectory:
+        pathDirectory = Path(sDirectory)
+        (pathDirectory / "falsification.yml").write_text(yaml.safe_dump(dictWorkflow))
+        monkeypatch.setattr(moduleTool, "_PATH_WORKFLOWS", pathDirectory)
+        assert moduleTool.flistExpandJobNames("falsification.yml") == ["ordinary-check"]
+
+
+@pytest.mark.parametrize("sCondition", [None, "true", "github.event_name == 'pull_request'",
+    "github.event_name == 'workflow_dispatch' && (inputs.prepush_request != '' || inputs.prepush_patch != '') "])
+def testManualOnlyRequiredCheckExclusionRefusesAChangedCondition(monkeypatch, sCondition):
+    moduleTool = _fmoduleLoadRequiredCheckTool()
+    dictManual = {"name": "manual-check"}
+    if sCondition is not None:
+        dictManual["if"] = sCondition
+    with tempfile.TemporaryDirectory() as sDirectory:
+        pathDirectory = Path(sDirectory)
+        (pathDirectory / "falsification.yml").write_text(yaml.safe_dump({
+            "jobs": {"falsification-prepush": dictManual}}))
+        monkeypatch.setattr(moduleTool, "_PATH_WORKFLOWS", pathDirectory)
+        with pytest.raises(SystemExit, match="exact dispatch-only condition"):
+            moduleTool.flistExpandJobNames("falsification.yml")
+
+
+def testManualOnlyRequiredCheckCatalogRefusesAMissingJob(monkeypatch):
+    moduleTool = _fmoduleLoadRequiredCheckTool()
+    with tempfile.TemporaryDirectory() as sDirectory:
+        pathDirectory = Path(sDirectory)
+        (pathDirectory / "falsification.yml").write_text(yaml.safe_dump({
+            "jobs": {"ordinary": {"name": "ordinary-check"}}}))
+        monkeypatch.setattr(moduleTool, "_PATH_WORKFLOWS", pathDirectory)
+        with pytest.raises(SystemExit, match="missing cataloged manual-only job"):
+            moduleTool.flistExpandJobNames("falsification.yml")
+
+
+def testManualOnlyRequiredCheckCatalogRefusesAnUnknownWorkflow(monkeypatch):
+    moduleTool = _fmoduleLoadRequiredCheckTool()
+    monkeypatch.setattr(moduleTool, "DICT_MANUAL_ONLY_JOBS", {
+        ("retired.yml", "falsification-prepush"): "github.event_name == 'workflow_dispatch'"})
+    with pytest.raises(SystemExit, match="unknown gate workflow"):
+        moduleTool.flistRequiredContexts()
 
 
 def testNoDerivedCheckNameCarriesAnUnexpandedMatrixToken():
