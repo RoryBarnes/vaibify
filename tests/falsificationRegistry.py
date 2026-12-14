@@ -26803,6 +26803,41 @@ LIST_FALSIFICATIONS = [
         old='    _fnUndoMarkerMove(filesRepo, dictPlan, sWorkflowPath, dictReport)\n',
         new='',
     ),
+    Falsification(
+        nodeid='tests/testStepRenameCascadeReachesEverything.py::testARenamedStepsUnchangedOutputIsNotJudgedModified',
+        source='vaibify/gui/stepRename.py',
+        old=(
+            '    if isinstance(dictMarker, dict):\n'
+            '        _fnMoveMarkerDigests(\n'
+            '            dictMarker, dictPlan["sOldDirectory"], dictPlan["sNewDirectory"])\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid='tests/testStepRenameCascadeReachesEverything.py::testEveryRunsDigestsFollowTheRenamedDirectory',
+        source='vaibify/gui/stepRename.py',
+        old=(
+            '    listRecords = [dictMarker] + list(\n'
+            '        (dictMarker.get("dictRuns") or {}).values())\n'
+        ),
+        new='    listRecords = [dictMarker]\n',
+    ),
+    Falsification(
+        nodeid='tests/testStepRenameCascadeReachesEverything.py::testVerificationRecordsKeyedByPathFollowTheRenamedDirectory',
+        source='vaibify/gui/stepRename.py',
+        old=(
+            '    _fnMoveVerificationPaths(\n'
+            '        dictWorkflow, dictPlan["sOldDirectory"], dictPlan["sNewDirectory"],\n'
+            '    )\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid='tests/testStepRenameCascadeReachesEverything.py::testAnEntryAlreadyAtTheNewPathWinsOverOneMovedOntoIt',
+        source='vaibify/gui/stepRename.py',
+        old='        dictResult.setdefault(sMoved, sDigest)\n',
+        new='        dictResult[sMoved] = sDigest\n',
+    ),
     # --- Symbolic cross-step references get the checks the positional form had ---
     Falsification(
         nodeid='tests/testSymbolicStepReferencesAreChecked.py::testAMissingSymbolicDependencyStopsTheStepBeforeItRuns',
