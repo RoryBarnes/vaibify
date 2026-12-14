@@ -187,3 +187,95 @@ pub fn fsPlanWorkflowText(sWorkflow: &str) -> Result<String, String> {
         .map_err(|_| String::from("workflow input must be one valid JSON value"))?;
     fjsonPlanWorkflow(&jsonWorkflow).map(|jsonPlan| jsonPlan.to_string())
 }
+
+// Declared output tokens are names only; this layer never opens a path.
+fn fsReadPlainOutputTokenStem(sOutputFile: &str) -> String {
+    let sNormalized = sOutputFile.replace('\\', "/");
+    let sBasename = sNormalized.rsplit('/').next().unwrap_or("");
+    match sBasename.rfind('.') {
+        Some(iDot) if sBasename[..iDot].chars().any(|sCharacter| sCharacter != '.') => {
+            sBasename[..iDot].to_string()
+        }
+        _ => sBasename.to_string(),
+    }
+}
+
+fn fsReadQualifiedOutputTokenStem(sOutputFile: &str, sStem: &str, bFullDirectory: bool) -> String {
+    let sNormalized = sOutputFile.replace('\\', "/");
+    let sDirectory = sNormalized.rfind('/').map(|iSlash| {
+        let sPrefix = &sNormalized[..=iSlash];
+        if sPrefix.chars().all(|sCharacter| sCharacter == '/') { sPrefix }
+        else { sPrefix.trim_end_matches('/') }
+    }).unwrap_or("");
+    let sQualifier = if bFullDirectory { sDirectory }
+        else { sDirectory.split('/').next().unwrap_or("") };
+    let sCandidate = if sQualifier.is_empty() { sStem.to_string() }
+        else { format!("{sQualifier}_{sStem}") };
+    sCandidate.chars().map(|sCharacter| {
+        if sCharacter.is_ascii_alphanumeric() || sCharacter == '_' { sCharacter } else { '_' }
+    }).collect()
+}
+
+/// Preserve Python mapping insertion order and final values, including residual collisions.
+pub fn flistCreateOutputStemEntries(saOutputFiles: &[String]) -> Vec<(String, String)> {
+    let listStems: Vec<String> = saOutputFiles.iter()
+        .map(|sOutput| fsReadPlainOutputTokenStem(sOutput)).collect();
+    let mut dictStemCounts = BTreeMap::new();
+    for sStem in &listStems { *dictStemCounts.entry(sStem.as_str()).or_insert(0usize) += 1; }
+    let listQualified: Vec<String> = saOutputFiles.iter().zip(&listStems)
+        .map(|(sOutput, sStem)| fsReadQualifiedOutputTokenStem(sOutput, sStem, false)).collect();
+    let mut dictQualifiedCounts = BTreeMap::new();
+    for (sStem, sQualified) in listStems.iter().zip(&listQualified) {
+        if dictStemCounts[sStem.as_str()] > 1 {
+            *dictQualifiedCounts.entry(sQualified.as_str()).or_insert(0usize) += 1;
+        }
+    }
+    let mut listEntries: Vec<(String, String)> = Vec::new();
+    let mut dictEntryIndices: BTreeMap<String, usize> = BTreeMap::new();
+    for (iIndex, sOutput) in saOutputFiles.iter().enumerate() {
+        let sStem = &listStems[iIndex];
+        let sKey = if dictStemCounts[sStem.as_str()] <= 1 { sStem.clone() }
+            else if dictQualifiedCounts[listQualified[iIndex].as_str()] > 1 {
+                fsReadQualifiedOutputTokenStem(sOutput, sStem, true)
+            } else { listQualified[iIndex].clone() };
+        if let Some(&iEntry) = dictEntryIndices.get(&sKey) {
+            listEntries[iEntry].1 = sOutput.clone();
+        } else {
+            let _ = dictEntryIndices.insert(sKey.clone(), listEntries.len());
+            listEntries.push((sKey, sOutput.clone()));
+        }
+    }
+    listEntries
+}
+
+/// Read only normalized JSON step/output shapes; this does not validate workflow identity or paths.
+pub fn flistCreateOutputProducerEntries(jsonWorkflow: &Value) -> Result<Vec<(String, usize)>, String> {
+    let dictWorkflow = jsonWorkflow.as_object().ok_or("UnsupportedWorkflowObject")?;
+    let listSteps = dictWorkflow.get("listSteps").and_then(Value::as_array)
+        .ok_or("UnsupportedStepsArray")?;
+    let mut listEntries: Vec<(String, usize)> = Vec::new();
+    let mut dictEntryIndices: BTreeMap<String, usize> = BTreeMap::new();
+    for (iIndex, jsonStep) in listSteps.iter().enumerate() {
+        let dictStep = jsonStep.as_object().ok_or("UnsupportedStepObject")?;
+        let sStepId = match dictStep.get("sStepId") {
+            None | Some(Value::Null) => "",
+            Some(Value::String(sValue)) => sValue.as_str(),
+            _ => return Err("UnsupportedStepId".into()),
+        };
+        let mut saOutputs = flistReadFieldStrings(jsonStep, "saOutputDataFiles")?;
+        saOutputs.extend(flistReadFieldStrings(jsonStep, "saPlotFiles")?);
+        for (sStem, _) in flistCreateOutputStemEntries(&saOutputs) {
+            let mut saKeys = vec![format!("Step{:02}.{sStem}", iIndex + 1)];
+            if !sStepId.is_empty() { saKeys.push(format!("step:{sStepId}.{sStem}")); }
+            for sKey in saKeys {
+                if let Some(&iEntry) = dictEntryIndices.get(&sKey) {
+                    listEntries[iEntry].1 = iIndex + 1;
+                } else {
+                    let _ = dictEntryIndices.insert(sKey.clone(), listEntries.len());
+                    listEntries.push((sKey, iIndex + 1));
+                }
+            }
+        }
+    }
+    Ok(listEntries)
+}

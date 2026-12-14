@@ -41,3 +41,7 @@ path = "tests/workflowPlanning.rs"
 [[test]]
 name = "truthDerivation"
 path = "tests/truthDerivation.rs"
+
+[[test]]
+name = "workflowOutputTokens"
+path = "tests/workflowOutputTokens.rs"

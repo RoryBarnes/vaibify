@@ -507,7 +507,15 @@ def flistCheckRustSource(sSource):
                     raise ValueError("unparsed matches! pattern")
                 _fnCheckPattern(listProblems, listArguments[1])
             elif sToken == "let":
-                iEnd = next((iIndex for iIndex in range(iPosition + 1, len(listTokens)) if listTokens[iIndex][0] in {"=", ";"}), len(listTokens))
+                iEnd = iPosition + 1
+                while iEnd < len(listTokens):
+                    sEnd = listTokens[iEnd][0]
+                    if sEnd in {"=", ";"}:
+                        break
+                    if sEnd in {"(", "[", "{", "<"}:
+                        iEnd = _fiFindMatching(listTokens, iEnd) + 1
+                    else:
+                        iEnd += 1
                 _fnCheckPattern(listProblems, listTokens[iPosition + 1:iEnd])
             elif sToken == "for":
                 iEnd = next((iIndex for iIndex in range(iPosition + 1, len(listTokens)) if listTokens[iIndex][0] in {"in", "{", ";"}), len(listTokens))

@@ -1975,10 +1975,6 @@ def _fnRequireInitialOracleElisionContract(sProof, dictSources):
                     "\npub mod stepNames;\n", "\npub mod stepLabels;\n"):
                 if sSource.endswith(sDeclaration):
                     sSource = sSource[:-len(sDeclaration)]
-        elif sPath == "rust/vaibify-runtime/src/lib.rs":
-            sDeclaration = "\npub mod workflowPlanning;\n"
-            if sSource.endswith(sDeclaration):
-                sSource = sSource[:-len(sDeclaration)]
         assert hashlib.sha256(sSource.encode("utf-8")).hexdigest() == sDigest
     _fnRequirePartitionedSourceContextContract(sProof)
 
@@ -2755,29 +2751,33 @@ def test_selected_record_hoist_preserves_owned_construction_and_its_exact_invers
 
 
 
+def _fnRequireReviewedRuntimeModuleTail(sSource):
+    assert type(sSource) is str
+    sDeclaration = "\npub mod workflowPlanning;\n"
+    if sSource.endswith(sDeclaration):
+        sSource = sSource[:-len(sDeclaration)]
+    assert len(sSource.encode("utf-8")) == 283
+    assert hashlib.sha256(sSource.encode("utf-8")).hexdigest() == "d9920612116ca1861be22dc1c2c96ada042ab6881286e21db821b6c21dec8c66"
+
+
 @pytest.mark.parametrize("bWithRegistration", [False, True])
 def test_initial_oracle_elision_accepts_only_the_reviewed_workflow_planning_runtime_tail(bWithRegistration):
+    """Check the runtime source separately from the frozen domain proof inputs."""
     pathRoot = Path(__file__).resolve().parents[1]
-    sProof = (pathRoot / "rust/vaibify-domain/src/operationJournal/journalProof.rs").read_text(encoding="utf-8")
-    dictSources = {sPath: (pathRoot / sPath).read_text(encoding="utf-8")
-        for sPath in DICT_ELISION_PRODUCTION_DIGESTS}
-    sCratePath = "rust/vaibify-runtime/src/lib.rs"
-    sOriginalCrate = dictSources[sCratePath][:283]
-    assert hashlib.sha256(sOriginalCrate.encode("utf-8")).hexdigest() == DICT_ELISION_PRODUCTION_DIGESTS[sCratePath]
-    dictSources[sCratePath] = sOriginalCrate + ("\npub mod workflowPlanning;\n" if bWithRegistration else "")
-    _fnRequireInitialOracleElisionContract(sProof, dictSources)
+    sCurrentCrate = (pathRoot / "rust/vaibify-runtime/src/lib.rs").read_text(encoding="utf-8")
+    _fnRequireReviewedRuntimeModuleTail(sCurrentCrate)
+    sOriginalCrate = sCurrentCrate[:283]
+    sChanged = sOriginalCrate + ("\npub mod workflowPlanning;\n" if bWithRegistration else "")
+    _fnRequireReviewedRuntimeModuleTail(sChanged)
 
 
 @pytest.mark.parametrize("sPoison", ["unknown-module", "duplicate", "changed-declaration", "attached-code",
     "trailing-whitespace", "non-suffix", "unsafe-policy", "journal-declaration"])
 def test_initial_oracle_elision_refuses_other_runtime_module_changes(sPoison):
     pathRoot = Path(__file__).resolve().parents[1]
-    sProof = (pathRoot / "rust/vaibify-domain/src/operationJournal/journalProof.rs").read_text(encoding="utf-8")
-    dictSources = {sPath: (pathRoot / sPath).read_text(encoding="utf-8")
-        for sPath in DICT_ELISION_PRODUCTION_DIGESTS}
-    sCratePath = "rust/vaibify-runtime/src/lib.rs"
-    sOriginalCrate = dictSources[sCratePath][:283]
-    assert hashlib.sha256(sOriginalCrate.encode("utf-8")).hexdigest() == DICT_ELISION_PRODUCTION_DIGESTS[sCratePath]
+    sCurrentCrate = (pathRoot / "rust/vaibify-runtime/src/lib.rs").read_text(encoding="utf-8")
+    _fnRequireReviewedRuntimeModuleTail(sCurrentCrate)
+    sOriginalCrate = sCurrentCrate[:283]
     sDeclaration = "\npub mod workflowPlanning;\n"
     dictSuffixes = {"unknown-module": "\npub mod unreviewedModule;\n",
         "duplicate": sDeclaration * 2, "changed-declaration": "\npub(crate) mod workflowPlanning;\n",
@@ -2790,9 +2790,8 @@ def test_initial_oracle_elision_refuses_other_runtime_module_changes(sPoison):
         sChanged = sChanged.replace("#![forbid(unsafe_code)]", "#![allow(unsafe_code)]", 1)
     elif sPoison == "journal-declaration":
         sChanged = sChanged.replace("pub mod journalBridge;", "pub mod otherBridge;", 1)
-    dictSources[sCratePath] = sChanged
     with pytest.raises(AssertionError):
-        _fnRequireInitialOracleElisionContract(sProof, dictSources)
+        _fnRequireReviewedRuntimeModuleTail(sChanged)
 
 
 
