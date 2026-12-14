@@ -73,3 +73,7 @@ path = "tests/workflowIdentityConflicts.rs"
 [[test]]
 name = "stepExitExplanation"
 path = "tests/stepExitExplanation.rs"
+
+[[test]]
+name = "workflowFieldTypes"
+path = "tests/workflowFieldTypes.rs"

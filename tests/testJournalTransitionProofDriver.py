@@ -2757,6 +2757,10 @@ def test_selected_record_hoist_preserves_owned_construction_and_its_exact_invers
 
 def _fnRequireReviewedRuntimeModuleTail(sSource):
     assert type(sSource) is str
+    sFieldDeclaration = "\npub mod workflowFieldTypes;\n"
+    if sSource.endswith(sFieldDeclaration):
+        sSource = sSource[:-len(sFieldDeclaration)]
+        assert hashlib.sha256(sSource.encode("utf-8")).hexdigest() == "85e178eb74df0e20e093103946a504e0ea0a3e385484675b2b7bdd382c88f730"
     sDeclaration = "\npub mod workflowPlanning;\n"
     if sSource.endswith(sDeclaration):
         sSource = sSource[:-len(sDeclaration)]
@@ -2880,3 +2884,38 @@ def test_initial_oracle_elision_refuses_other_exit_explanation_tail_changes(sPoi
     dictSources[sCratePath] = sChanged
     with pytest.raises(AssertionError):
         _fnRequireInitialOracleElisionContract(sProof, dictSources)
+
+
+@pytest.mark.parametrize("bWithFieldTypes", [False, True])
+def test_runtime_source_accepts_the_exact_field_type_module_tail(bWithFieldTypes):
+    pathRoot = Path(__file__).resolve().parents[1]
+    sCurrentCrate = (pathRoot / "rust/vaibify-runtime/src/lib.rs").read_text(encoding="utf-8")
+    sOriginalCrate = sCurrentCrate[:310]
+    assert hashlib.sha256(sOriginalCrate.encode("utf-8")).hexdigest() == "85e178eb74df0e20e093103946a504e0ea0a3e385484675b2b7bdd382c88f730"
+    sDeclaration = "\npub mod workflowFieldTypes;\n"
+    assert sCurrentCrate == sOriginalCrate + sDeclaration
+    _fnRequireReviewedRuntimeModuleTail(sOriginalCrate + (sDeclaration if bWithFieldTypes else ""))
+
+
+@pytest.mark.parametrize("sPoison", ["duplicate", "unknown-module", "changed-declaration", "attached-code",
+    "trailing-whitespace", "wrong-order", "unsafe-policy", "journal-declaration"])
+def test_runtime_source_refuses_other_field_type_module_tail_changes(sPoison):
+    pathRoot = Path(__file__).resolve().parents[1]
+    sCurrentCrate = (pathRoot / "rust/vaibify-runtime/src/lib.rs").read_text(encoding="utf-8")
+    sOriginalCrate = sCurrentCrate[:310]
+    assert hashlib.sha256(sOriginalCrate.encode("utf-8")).hexdigest() == "85e178eb74df0e20e093103946a504e0ea0a3e385484675b2b7bdd382c88f730"
+    sDeclaration = "\npub mod workflowFieldTypes;\n"
+    assert sCurrentCrate == sOriginalCrate + sDeclaration
+    dictSuffixes = {"duplicate": sDeclaration * 2, "unknown-module": "\npub mod unreviewedModule;\n",
+        "changed-declaration": "\npub(crate) mod workflowFieldTypes;\n",
+        "attached-code": sDeclaration + "pub const B_UNREVIEWED: bool = true;\n",
+        "trailing-whitespace": sDeclaration + "\n"}
+    sChanged = sOriginalCrate + dictSuffixes.get(sPoison, sDeclaration)
+    if sPoison == "wrong-order":
+        sChanged = sOriginalCrate.replace("\npub mod workflowPlanning;\n", sDeclaration + "\npub mod workflowPlanning;\n", 1)
+    elif sPoison == "unsafe-policy":
+        sChanged = sChanged.replace("#![forbid(unsafe_code)]", "#![allow(unsafe_code)]", 1)
+    elif sPoison == "journal-declaration":
+        sChanged = sChanged.replace("pub mod journalBridge;", "pub mod otherBridge;", 1)
+    with pytest.raises(AssertionError):
+        _fnRequireReviewedRuntimeModuleTail(sChanged)
