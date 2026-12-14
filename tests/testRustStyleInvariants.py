@@ -20,7 +20,7 @@ DICT_EXPECTED_TYPE_FAMILIES = {
     "json": {"DecodedJournalValue", "Value", "TruthValue"},
     "dict": {"DecodedJournalObject", "HashMap", "BTreeMap", "Map", "TruthObject"},
     "list": {"Vec", "VecDeque"}, "set": {"HashSet", "BTreeSet"},
-    "record": {"RecordState", "JournalCommitIntent", "HolderUpdate", "HolderField", "JournalRecord", "JournalRecordField", "JournalDecision", "DecodedCloneFrame", "WireBudget", "PendingValue", "PureJournalTransition", "PureJournalTransitionResult", "CanonicalFrame", "KnownOperationKind", "LiteralValue", "TestAxes"},
+    "record": {"RecordState", "JournalCommitIntent", "HolderUpdate", "HolderField", "JournalRecord", "JournalRecordField", "JournalDecision", "DecodedCloneFrame", "WireBudget", "PendingValue", "PureJournalTransition", "PureJournalTransitionResult", "CanonicalFrame", "KnownOperationKind", "LiteralValue", "TestAxes", "QuietViewRequest", "QuietViewReply"},
     "identity": {"OperationIdentity", "JournalHolderIdentity", "BrowserSessionIdentity", "LeaseIdentity", "ResourceId"},
     "journal": {"JournalV1"},
     "error": {"JournalReadError", "JournalReadRefusal", "JournalDecisionRefusal", "JournalMutationRefusal", "JournalBridgeError", "Error"},
@@ -176,6 +176,14 @@ def testRustHouseStyleDoesNotIgnoreRenamedStructArmBinding(moduleChecker):
     ("impl JournalRecordField { fn foptionalsRecognize() -> Option<Self> { None } }", False),
     ("impl ResourceId { fn fsCreate(sId: String) -> Self { Self(sId) } }", False),
     ("fn flistEncode() -> Result<Value, JournalBridgeError> { todo!() }", False),
+    ("fn fjsonReadCanonicalFrame() -> Result<Value, JournalBridgeError> { todo!() }", True),
+    ("fn fresultReadCanonicalFrame() -> Result<Value, JournalBridgeError> { todo!() }", False),
+    ("fn frecordDecodeQuietViewRequest() -> Result<QuietViewRequest, JournalBridgeError> { todo!() }", True),
+    ("fn frecordDecodeQuietViewReply() -> Result<QuietViewReply, JournalBridgeError> { todo!() }", True),
+    ("fn fnUse(recordRequest: QuietViewRequest, recordReply: QuietViewReply) {}", True),
+    ("fn fresultDecodeQuietViewRequest() -> Result<QuietViewRequest, JournalBridgeError> { todo!() }", False),
+    ("fn fresultDecodeQuietViewReply() -> Result<QuietViewReply, JournalBridgeError> { todo!() }", False),
+    ("fn fnUse(jsonRequest: QuietViewRequest, jsonReply: QuietViewReply) {}", False),
 ])
 def testConcreteDomainRegistrationsPreserveSpecificTypeAgreement(sSource, bAccepted, moduleChecker):
     assert (moduleChecker.flistCheckRustSource(sSource) == []) is bAccepted
