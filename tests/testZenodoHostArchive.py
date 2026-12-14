@@ -11,6 +11,7 @@ be an ``AttributeError``, which is the proof that none happens.
 
 import hashlib
 import os
+import tempfile
 
 import pytest
 
@@ -18,7 +19,7 @@ from tests.zenodoTokenFixtures import (  # noqa: F401  (autouse fixture)
     fixtureHostZenodoSlots,
 )
 from vaibify.gui import syncDispatcher
-from vaibify.reproducibility import zenodoClient
+from vaibify.reproducibility import imageDeposit, zenodoClient
 
 S_CONTAINER_ID = "cid-archive-not-the-name"
 DICT_METADATA = {"sTitle": "A project", "listCreators": [{"sName": "X"}]}
@@ -90,7 +91,14 @@ class _RecordingZenodo:
 
 
 @pytest.fixture
-def clientZenodoFake(monkeypatch):
+def clientZenodoFake(monkeypatch, tmp_path):
+    pathScratchRoot = tmp_path / "archiveScratch"
+    pathScratchRoot.mkdir(mode=0o700)
+    sScratchRoot = str(pathScratchRoot.resolve())
+    monkeypatch.setattr(
+        imageDeposit, "fsResolveDepositScratchDirectory",
+        lambda: tempfile.mkdtemp(dir=sScratchRoot),
+    )
     _RecordingZenodo.listBuilt = []
     monkeypatch.setattr(zenodoClient, "ZenodoClient", _RecordingZenodo)
     return _RecordingZenodo
@@ -277,3 +285,30 @@ def testTheConnectivityCheckNamesAPendingTokenAndAnUnreadableKeyring(fixtureHost
     dictCheck = syncDispatcher.fdictCheckConnectivity(object(), S_CONTAINER_ID, "zenodo")
     assert dictCheck["bConnected"] is False
     assert dictCheck["sMessage"].startswith("Could not check")
+
+
+def testTheFakeClientUsesFreshPrivateRootsForActualHostStaging(
+    clientZenodoFake, fixtureHostZenodoSlots, tmp_path, monkeypatch,
+):
+    fixtureHostZenodoSlots.fnStoreActive("sandbox", "active-token")
+    sScratchRoot = os.path.realpath(str(tmp_path / "archiveScratch"))
+    listStaged = []
+    fnOriginalUpload = _RecordingZenodo.fnUploadToBucket
+
+    def fnInspectTheStagedFile(self, sBucketUrl, sPath, **dictKeywords):
+        assert os.path.dirname(os.path.dirname(sPath)) == sScratchRoot
+        assert os.stat(os.path.dirname(sPath)).st_mode & 0o777 == 0o700
+        with open(sPath, "rb") as fileStaged:
+            assert fileStaged.read() == b"a,b\n"
+        listStaged.append(sPath)
+        fnOriginalUpload(self, sBucketUrl, sPath, **dictKeywords)
+
+    monkeypatch.setattr(_RecordingZenodo, "fnUploadToBucket", fnInspectTheStagedFile)
+    for sBasename in ("first.csv", "second.csv"):
+        sPath = "/workspace/repo/" + sBasename
+        iExit, sOut = _ftArchive(_ReadOnlyConnection({sPath: b"a,b\n"}), [sPath])
+        assert iExit == 0, sOut
+        assert listStaged
+        assert not os.path.exists(os.path.dirname(listStaged[-1]))
+    assert [os.path.basename(sPath) for sPath in listStaged] == ["first.csv", "second.csv"]
+    assert len({os.path.dirname(sPath) for sPath in listStaged}) == 2
