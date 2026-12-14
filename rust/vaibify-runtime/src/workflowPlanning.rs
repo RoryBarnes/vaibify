@@ -397,3 +397,76 @@ pub fn fjsonCreateStepOutputVariables(jsonWorkflow: &Value, jsonVariables: &Valu
     }
     Ok(json!(dictStepVariables))
 }
+
+fn fsNormalizeScratchPathText(sPath: &str) -> String {
+    let iLeadingSlashes = if sPath.starts_with("//") && !sPath.starts_with("///") { 2 }
+        else if sPath.starts_with('/') { 1 } else { 0 };
+    let mut listParts = Vec::new();
+    for sPart in sPath.split('/') {
+        match sPart {
+            "" | "." => {},
+            ".." if listParts.last().is_some_and(|sLast| *sLast != "..") => {
+                let _ = listParts.pop();
+            },
+            ".." if iLeadingSlashes != 0 => {},
+            _ => listParts.push(sPart),
+        }
+    }
+    let sJoined = listParts.join("/");
+    if iLeadingSlashes != 0 { format!("{}{sJoined}", "/".repeat(iLeadingSlashes)) }
+    else if sJoined.is_empty() { String::from(".") }
+    else { sJoined }
+}
+
+fn fsResolveWorkdirText(sStepDirectory: &str, dictVariables: &BTreeMap<String, String>) -> String {
+    if sStepDirectory.is_empty() || sStepDirectory.starts_with('/') {
+        return sStepDirectory.to_string();
+    }
+    let sRepoRoot = dictVariables.get("sRepoRoot").map(String::as_str).unwrap_or("");
+    if sRepoRoot.is_empty() { sStepDirectory.to_string() }
+    else if sRepoRoot.ends_with('/') { format!("{sRepoRoot}{sStepDirectory}") }
+    else { format!("{sRepoRoot}/{sStepDirectory}") }
+}
+
+/// Return the original string-only workdir join without expanding or opening paths.
+pub fn fsResolveStepWorkdir(sStepDirectory: &str, jsonVariables: &Value) -> Result<String, String> {
+    let dictVariables = fdictReadWorkflowVariables(jsonVariables)?;
+    Ok(fsResolveWorkdirText(sStepDirectory, &dictVariables))
+}
+
+fn fsResolveScratchPathText(sPath: &str, sStepWorkdir: &str, dictVariables: &BTreeMap<String, String>) -> String {
+    let sResolved = fsSubstituteWorkflowVariables(sPath, dictVariables);
+    if sResolved.is_empty() || sResolved.starts_with('/') { return String::new(); }
+    let sJoined = if sStepWorkdir.is_empty() || sStepWorkdir.ends_with('/') {
+        format!("{sStepWorkdir}{sResolved}")
+    } else { format!("{sStepWorkdir}/{sResolved}") };
+    let sJoined = fsNormalizeScratchPathText(&sJoined);
+    let sWorkdirPrefix = format!("{}/", fsNormalizeScratchPathText(sStepWorkdir));
+    if format!("{sJoined}/").starts_with(&sWorkdirPrefix) { sJoined }
+    else { String::new() }
+}
+
+/// Preserve Python's lexical prefix result, including root/empty-workdir oddities.
+/// A returned string grants no filesystem, deletion, ownership, or confinement authority.
+pub fn fsResolveOneScratchDir(sPath: &str, sStepWorkdir: &str, jsonVariables: &Value) -> Result<String, String> {
+    let dictVariables = fdictReadWorkflowVariables(jsonVariables)?;
+    Ok(fsResolveScratchPathText(sPath, sStepWorkdir, &dictVariables))
+}
+
+/// Filter normalized string entries in order; preserve duplicates and literal unknown tokens.
+pub fn flistResolveStepScratchDirs(jsonStep: &Value, jsonVariables: &Value) -> Result<Vec<String>, String> {
+    let dictStep = jsonStep.as_object().ok_or("scratch step must be an object")?;
+    let dictVariables = fdictReadWorkflowVariables(jsonVariables)?;
+    let sDirectory = fsReadStepString(jsonStep, "sDirectory")?;
+    let saPaths = match dictStep.get("saScratchDirs") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(jsonPaths) => jsonPaths.as_array()
+            .ok_or("saScratchDirs must be an array of strings")?.iter()
+            .map(|jsonPath| jsonPath.as_str().map(String::from)
+                .ok_or_else(|| String::from("saScratchDirs must be an array of strings")))
+            .collect::<Result<Vec<String>, String>>()?,
+    };
+    let sStepWorkdir = fsResolveWorkdirText(&sDirectory, &dictVariables);
+    Ok(saPaths.iter().map(|sPath| fsResolveScratchPathText(sPath, &sStepWorkdir, &dictVariables))
+        .filter(|sResolved| !sResolved.is_empty()).collect())
+}

@@ -1,0 +1,819 @@
+{
+  "iSchemaVersion": 1,
+  "sScope": "Independent lexical string-only workdir and scratch text expectations; no path admission, filesystem operations, deletion, shell, ownership or confinement. Scratch field missing/null/list[str]; directory missing/string. Non-string raw Python coercion/exception behavior, surrogate strings and map order are outside this typed subset.",
+  "dictPythonSourceSha256": {
+    "workflowManager": "0f0307d970af2a1d636e4bbbdfdf1b05e3aa578adf3e25bd055f75b0fa7afa22"
+  },
+  "listCases": [
+    {
+      "sCase": "empty-directory-stays-empty",
+      "sOperation": "workdir",
+      "sStepDirectory": "",
+      "dictVariables": {
+        "sRepoRoot": "/repo"
+      },
+      "sExpected": ""
+    },
+    {
+      "sCase": "absolute-directory-stays-raw",
+      "sOperation": "workdir",
+      "sStepDirectory": "/work//../leaf",
+      "dictVariables": {
+        "sRepoRoot": "/repo"
+      },
+      "sExpected": "/work//../leaf"
+    },
+    {
+      "sCase": "double-leading-directory-stays-raw",
+      "sOperation": "workdir",
+      "sStepDirectory": "//host/work",
+      "dictVariables": {
+        "sRepoRoot": "/repo"
+      },
+      "sExpected": "//host/work"
+    },
+    {
+      "sCase": "relative-directory-no-repo",
+      "sOperation": "workdir",
+      "sStepDirectory": "work",
+      "dictVariables": {},
+      "sExpected": "work"
+    },
+    {
+      "sCase": "relative-directory-empty-repo",
+      "sOperation": "workdir",
+      "sStepDirectory": "work",
+      "dictVariables": {
+        "sRepoRoot": ""
+      },
+      "sExpected": "work"
+    },
+    {
+      "sCase": "relative-directory-joins-repo",
+      "sOperation": "workdir",
+      "sStepDirectory": "work",
+      "dictVariables": {
+        "sRepoRoot": "/repo"
+      },
+      "sExpected": "/repo/work"
+    },
+    {
+      "sCase": "raw-dotdot-not-normalized",
+      "sOperation": "workdir",
+      "sStepDirectory": "../work",
+      "dictVariables": {
+        "sRepoRoot": "/repo/"
+      },
+      "sExpected": "/repo/../work"
+    },
+    {
+      "sCase": "directory-variables-not-expanded",
+      "sOperation": "workdir",
+      "sStepDirectory": "{target}",
+      "dictVariables": {
+        "sRepoRoot": "/repo",
+        "target": "work"
+      },
+      "sExpected": "/repo/{target}"
+    },
+    {
+      "sCase": "repo-variable-value-not-expanded",
+      "sOperation": "workdir",
+      "sStepDirectory": "work",
+      "dictVariables": {
+        "sRepoRoot": "{root}",
+        "root": "/repo"
+      },
+      "sExpected": "{root}/work"
+    },
+    {
+      "sCase": "backslash-is-relative-data",
+      "sOperation": "workdir",
+      "sStepDirectory": "work\\cache",
+      "dictVariables": {
+        "sRepoRoot": "/repo"
+      },
+      "sExpected": "/repo/work\\cache"
+    },
+    {
+      "sCase": "relative-repo-stays-relative",
+      "sOperation": "workdir",
+      "sStepDirectory": "work",
+      "dictVariables": {
+        "sRepoRoot": "relative//root"
+      },
+      "sExpected": "relative//root/work"
+    },
+    {
+      "sCase": "trailing-directory-slash-stays",
+      "sOperation": "workdir",
+      "sStepDirectory": "work/",
+      "dictVariables": {
+        "sRepoRoot": "/repo/"
+      },
+      "sExpected": "/repo/work/"
+    },
+    {
+      "sCase": "simple-child",
+      "sOperation": "scratchOne",
+      "sPath": "cache",
+      "sStepWorkdir": "/repo/work",
+      "dictVariables": {},
+      "sExpected": "/repo/work/cache"
+    },
+    {
+      "sCase": "empty-entry-filtered",
+      "sOperation": "scratchOne",
+      "sPath": "",
+      "sStepWorkdir": "/repo/work",
+      "dictVariables": {},
+      "sExpected": ""
+    },
+    {
+      "sCase": "absolute-entry-filtered",
+      "sOperation": "scratchOne",
+      "sPath": "/cache",
+      "sStepWorkdir": "/repo/work",
+      "dictVariables": {},
+      "sExpected": ""
+    },
+    {
+      "sCase": "double-absolute-entry-filtered",
+      "sOperation": "scratchOne",
+      "sPath": "//cache",
+      "sStepWorkdir": "/repo/work",
+      "dictVariables": {},
+      "sExpected": ""
+    },
+    {
+      "sCase": "parent-escape-filtered",
+      "sOperation": "scratchOne",
+      "sPath": "../outside",
+      "sStepWorkdir": "/repo/work",
+      "dictVariables": {},
+      "sExpected": ""
+    },
+    {
+      "sCase": "sibling-prefix-filtered",
+      "sOperation": "scratchOne",
+      "sPath": "../work-extra/cache",
+      "sStepWorkdir": "/repo/work",
+      "dictVariables": {},
+      "sExpected": ""
+    },
+    {
+      "sCase": "normalized-child",
+      "sOperation": "scratchOne",
+      "sPath": "a//./b/../cache/",
+      "sStepWorkdir": "/repo//work/",
+      "dictVariables": {},
+      "sExpected": "/repo/work/a/cache"
+    },
+    {
+      "sCase": "same-workdir-dot-is-returned",
+      "sOperation": "scratchOne",
+      "sPath": ".",
+      "sStepWorkdir": "/repo/work",
+      "dictVariables": {},
+      "sExpected": "/repo/work"
+    },
+    {
+      "sCase": "same-workdir-cancellation-is-returned",
+      "sOperation": "scratchOne",
+      "sPath": "cache/..",
+      "sStepWorkdir": "/repo/work",
+      "dictVariables": {},
+      "sExpected": "/repo/work"
+    },
+    {
+      "sCase": "internal-parent-retained-by-normalization",
+      "sOperation": "scratchOne",
+      "sPath": "cache/../kept",
+      "sStepWorkdir": "/repo/work",
+      "dictVariables": {},
+      "sExpected": "/repo/work/kept"
+    },
+    {
+      "sCase": "multiple-parent-escape-filtered",
+      "sOperation": "scratchOne",
+      "sPath": "a/../../../outside",
+      "sStepWorkdir": "/repo/work",
+      "dictVariables": {},
+      "sExpected": ""
+    },
+    {
+      "sCase": "root-workdir-child-is-filtered",
+      "sOperation": "scratchOne",
+      "sPath": "cache",
+      "sStepWorkdir": "/",
+      "dictVariables": {},
+      "sExpected": ""
+    },
+    {
+      "sCase": "root-workdir-dot-is-root",
+      "sOperation": "scratchOne",
+      "sPath": ".",
+      "sStepWorkdir": "/",
+      "dictVariables": {},
+      "sExpected": "/"
+    },
+    {
+      "sCase": "root-workdir-parent-is-root",
+      "sOperation": "scratchOne",
+      "sPath": "..",
+      "sStepWorkdir": "/",
+      "dictVariables": {},
+      "sExpected": "/"
+    },
+    {
+      "sCase": "root-workdir-child-parent-is-root",
+      "sOperation": "scratchOne",
+      "sPath": "cache/..",
+      "sStepWorkdir": "/",
+      "dictVariables": {},
+      "sExpected": "/"
+    },
+    {
+      "sCase": "empty-workdir-child-is-filtered",
+      "sOperation": "scratchOne",
+      "sPath": "cache",
+      "sStepWorkdir": "",
+      "dictVariables": {},
+      "sExpected": ""
+    },
+    {
+      "sCase": "empty-workdir-dot-is-dot",
+      "sOperation": "scratchOne",
+      "sPath": ".",
+      "sStepWorkdir": "",
+      "dictVariables": {},
+      "sExpected": "."
+    },
+    {
+      "sCase": "empty-workdir-parent-is-filtered",
+      "sOperation": "scratchOne",
+      "sPath": "..",
+      "sStepWorkdir": "",
+      "dictVariables": {},
+      "sExpected": ""
+    },
+    {
+      "sCase": "dot-workdir-child-is-filtered",
+      "sOperation": "scratchOne",
+      "sPath": "cache",
+      "sStepWorkdir": ".",
+      "dictVariables": {},
+      "sExpected": ""
+    },
+    {
+      "sCase": "dot-workdir-dot-is-dot",
+      "sOperation": "scratchOne",
+      "sPath": ".",
+      "sStepWorkdir": ".",
+      "dictVariables": {},
+      "sExpected": "."
+    },
+    {
+      "sCase": "relative-workdir-child",
+      "sOperation": "scratchOne",
+      "sPath": "cache",
+      "sStepWorkdir": "work",
+      "dictVariables": {},
+      "sExpected": "work/cache"
+    },
+    {
+      "sCase": "relative-parent-workdir-child",
+      "sOperation": "scratchOne",
+      "sPath": "cache",
+      "sStepWorkdir": "../work",
+      "dictVariables": {},
+      "sExpected": "../work/cache"
+    },
+    {
+      "sCase": "collapsed-workdir-child-is-filtered",
+      "sOperation": "scratchOne",
+      "sPath": "cache",
+      "sStepWorkdir": "work/..",
+      "dictVariables": {},
+      "sExpected": ""
+    },
+    {
+      "sCase": "double-slash-workdir-is-preserved",
+      "sOperation": "scratchOne",
+      "sPath": "cache",
+      "sStepWorkdir": "//host/work",
+      "dictVariables": {},
+      "sExpected": "//host/work/cache"
+    },
+    {
+      "sCase": "triple-slash-workdir-collapses",
+      "sOperation": "scratchOne",
+      "sPath": "cache",
+      "sStepWorkdir": "///host/work",
+      "dictVariables": {},
+      "sExpected": "/host/work/cache"
+    },
+    {
+      "sCase": "double-slash-root-child-is-filtered",
+      "sOperation": "scratchOne",
+      "sPath": "cache",
+      "sStepWorkdir": "//",
+      "dictVariables": {},
+      "sExpected": ""
+    },
+    {
+      "sCase": "double-slash-root-dot-is-double-root",
+      "sOperation": "scratchOne",
+      "sPath": ".",
+      "sStepWorkdir": "//",
+      "dictVariables": {},
+      "sExpected": "//"
+    },
+    {
+      "sCase": "relative-backslash-parent-is-data",
+      "sOperation": "scratchOne",
+      "sPath": "..\\outside",
+      "sStepWorkdir": "/repo/work",
+      "dictVariables": {},
+      "sExpected": "/repo/work/..\\outside"
+    },
+    {
+      "sCase": "drive-looking-text-is-relative",
+      "sOperation": "scratchOne",
+      "sPath": "C:/cache",
+      "sStepWorkdir": "/repo/work",
+      "dictVariables": {},
+      "sExpected": "/repo/work/C:/cache"
+    },
+    {
+      "sCase": "unknown-token-stays-literal",
+      "sOperation": "scratchOne",
+      "sPath": "{missing}",
+      "sStepWorkdir": "/repo/work",
+      "dictVariables": {},
+      "sExpected": "/repo/work/{missing}"
+    },
+    {
+      "sCase": "one-pass-replacement-not-recursive",
+      "sOperation": "scratchOne",
+      "sPath": "{first}",
+      "sStepWorkdir": "/repo/work",
+      "dictVariables": {
+        "first": "{second}",
+        "second": "cache"
+      },
+      "sExpected": "/repo/work/{second}"
+    },
+    {
+      "sCase": "expanded-absolute-filtered",
+      "sOperation": "scratchOne",
+      "sPath": "{where}",
+      "sStepWorkdir": "/repo/work",
+      "dictVariables": {
+        "where": "/outside"
+      },
+      "sExpected": ""
+    },
+    {
+      "sCase": "expanded-parent-filtered",
+      "sOperation": "scratchOne",
+      "sPath": "{where}",
+      "sStepWorkdir": "/repo/work",
+      "dictVariables": {
+        "where": "../outside"
+      },
+      "sExpected": ""
+    },
+    {
+      "sCase": "expanded-empty-filtered",
+      "sOperation": "scratchOne",
+      "sPath": "{where}",
+      "sStepWorkdir": "/repo/work",
+      "dictVariables": {
+        "where": ""
+      },
+      "sExpected": ""
+    },
+    {
+      "sCase": "expanded-normalization",
+      "sOperation": "scratchOne",
+      "sPath": "{where}",
+      "sStepWorkdir": "/repo/work",
+      "dictVariables": {
+        "where": "a/../cache"
+      },
+      "sExpected": "/repo/work/cache"
+    },
+    {
+      "sCase": "empty-braces-unchanged",
+      "sOperation": "scratchOne",
+      "sPath": "{}",
+      "sStepWorkdir": "/repo/work",
+      "dictVariables": {},
+      "sExpected": "/repo/work/{}"
+    },
+    {
+      "sCase": "nested-token-unknown",
+      "sOperation": "scratchOne",
+      "sPath": "{{key}}",
+      "sStepWorkdir": "/repo/work",
+      "dictVariables": {
+        "key": "cache"
+      },
+      "sExpected": "/repo/work/{{key}}"
+    },
+    {
+      "sCase": "nested-token-exact-inner-brace-key",
+      "sOperation": "scratchOne",
+      "sPath": "{{key}}",
+      "sStepWorkdir": "/repo/work",
+      "dictVariables": {
+        "{key": "cache"
+      },
+      "sExpected": "/repo/work/cache}"
+    },
+    {
+      "sCase": "newline-token-key-is-data",
+      "sOperation": "scratchOne",
+      "sPath": "{a\nb}",
+      "sStepWorkdir": "/repo/work",
+      "dictVariables": {
+        "a\nb": "cache"
+      },
+      "sExpected": "/repo/work/cache"
+    },
+    {
+      "sCase": "whitespace-is-not-trimmed",
+      "sOperation": "scratchOne",
+      "sPath": " cache\t",
+      "sStepWorkdir": "/repo/work",
+      "dictVariables": {},
+      "sExpected": "/repo/work/ cache\t"
+    },
+    {
+      "sCase": "unicode-is-preserved",
+      "sOperation": "scratchOne",
+      "sPath": "caf\u00e9/\u6c34",
+      "sStepWorkdir": "/repo/work",
+      "dictVariables": {},
+      "sExpected": "/repo/work/caf\u00e9/\u6c34"
+    },
+    {
+      "sCase": "nul-is-string-data",
+      "sOperation": "scratchOne",
+      "sPath": "cache\u0000tail",
+      "sStepWorkdir": "/repo/work",
+      "dictVariables": {},
+      "sExpected": "/repo/work/cache\u0000tail"
+    },
+    {
+      "sCase": "long-text-has-no-new-4096-cap",
+      "sOperation": "scratchOne",
+      "sPath": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "sStepWorkdir": "/repo/work",
+      "dictVariables": {},
+      "sExpected": "/repo/work/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    {
+      "sCase": "missing-scratch-field",
+      "sOperation": "scratchDirs",
+      "dictStep": {
+        "sDirectory": "work"
+      },
+      "dictVariables": {
+        "sRepoRoot": "/repo"
+      },
+      "saExpected": []
+    },
+    {
+      "sCase": "null-scratch-field",
+      "sOperation": "scratchDirs",
+      "dictStep": {
+        "sDirectory": "work",
+        "saScratchDirs": null
+      },
+      "dictVariables": {
+        "sRepoRoot": "/repo"
+      },
+      "saExpected": []
+    },
+    {
+      "sCase": "empty-scratch-list",
+      "sOperation": "scratchDirs",
+      "dictStep": {
+        "sDirectory": "work",
+        "saScratchDirs": []
+      },
+      "dictVariables": {
+        "sRepoRoot": "/repo"
+      },
+      "saExpected": []
+    },
+    {
+      "sCase": "ordered-duplicates-and-filtered-entries",
+      "sOperation": "scratchDirs",
+      "dictStep": {
+        "sDirectory": "work",
+        "saScratchDirs": [
+          "cache",
+          "",
+          "/abs",
+          "../other",
+          "cache",
+          "a/../cache",
+          "."
+        ]
+      },
+      "dictVariables": {
+        "sRepoRoot": "/repo"
+      },
+      "saExpected": [
+        "/repo/work/cache",
+        "/repo/work/cache",
+        "/repo/work/cache",
+        "/repo/work"
+      ]
+    },
+    {
+      "sCase": "missing-directory-is-empty-workdir",
+      "sOperation": "scratchDirs",
+      "dictStep": {
+        "saScratchDirs": [
+          "cache",
+          ".",
+          ".."
+        ]
+      },
+      "dictVariables": {
+        "sRepoRoot": "/repo"
+      },
+      "saExpected": [
+        "."
+      ]
+    },
+    {
+      "sCase": "root-directory-retains-root-oddity",
+      "sOperation": "scratchDirs",
+      "dictStep": {
+        "sDirectory": "/",
+        "saScratchDirs": [
+          "cache",
+          ".",
+          "..",
+          "cache/.."
+        ]
+      },
+      "dictVariables": {},
+      "saExpected": [
+        "/",
+        "/",
+        "/"
+      ]
+    },
+    {
+      "sCase": "relative-workdir-and-unknown-token",
+      "sOperation": "scratchDirs",
+      "dictStep": {
+        "sDirectory": "work",
+        "saScratchDirs": [
+          "a",
+          "{unknown}",
+          "a"
+        ]
+      },
+      "dictVariables": {},
+      "saExpected": [
+        "work/a",
+        "work/{unknown}",
+        "work/a"
+      ]
+    },
+    {
+      "sCase": "directory-template-is-not-substituted",
+      "sOperation": "scratchDirs",
+      "dictStep": {
+        "sDirectory": "{target}",
+        "saScratchDirs": [
+          "{target}"
+        ]
+      },
+      "dictVariables": {
+        "sRepoRoot": "/repo",
+        "target": "cache"
+      },
+      "saExpected": [
+        "/repo/{target}/cache"
+      ]
+    },
+    {
+      "sCase": "irrelevant-step-fields-not-interpreted",
+      "sOperation": "scratchDirs",
+      "dictStep": {
+        "sDirectory": "work",
+        "saScratchDirs": [
+          "cache"
+        ],
+        "dictOther": {
+          "any": [
+            1,
+            null,
+            true
+          ]
+        }
+      },
+      "dictVariables": {
+        "sRepoRoot": "/repo"
+      },
+      "saExpected": [
+        "/repo/work/cache"
+      ]
+    },
+    {
+      "sCase": "empty-expansion-is-filtered-in-order",
+      "sOperation": "scratchDirs",
+      "dictStep": {
+        "sDirectory": "work",
+        "saScratchDirs": [
+          "a",
+          "{empty}",
+          "b"
+        ]
+      },
+      "dictVariables": {
+        "sRepoRoot": "/repo",
+        "empty": ""
+      },
+      "saExpected": [
+        "/repo/work/a",
+        "/repo/work/b"
+      ]
+    },
+    {
+      "sCase": "parent-workdir-prefix-does-not-confine-further-parent",
+      "sOperation": "scratchOne",
+      "sPath": "../outside",
+      "sStepWorkdir": "..",
+      "dictVariables": {},
+      "sExpected": "../../outside"
+    },
+    {
+      "sCase": "parent-directory-list-preserves-lexical-parent-outputs",
+      "sOperation": "scratchDirs",
+      "dictStep": {
+        "sDirectory": "..",
+        "saScratchDirs": [
+          "cache",
+          "../outside",
+          "."
+        ]
+      },
+      "dictVariables": {},
+      "saExpected": [
+        "../cache",
+        "../../outside",
+        ".."
+      ]
+    },
+    {
+      "sCase": "link-looking-component-is-never-inspected",
+      "sOperation": "scratchOne",
+      "sPath": "link/../cache",
+      "sStepWorkdir": "/repo/work",
+      "dictVariables": {},
+      "sExpected": "/repo/work/cache"
+    }
+  ],
+  "listRefusals": [
+    {
+      "sCase": "null-step",
+      "dictStep": null,
+      "dictVariables": {},
+      "sExpectedError": "scratch step must be an object"
+    },
+    {
+      "sCase": "array-step",
+      "dictStep": [],
+      "dictVariables": {},
+      "sExpectedError": "scratch step must be an object"
+    },
+    {
+      "sCase": "string-step",
+      "dictStep": "work",
+      "dictVariables": {},
+      "sExpectedError": "scratch step must be an object"
+    },
+    {
+      "sCase": "null-directory",
+      "dictStep": {
+        "sDirectory": null
+      },
+      "dictVariables": {},
+      "sExpectedError": "sDirectory must be a string"
+    },
+    {
+      "sCase": "number-directory",
+      "dictStep": {
+        "sDirectory": 1
+      },
+      "dictVariables": {},
+      "sExpectedError": "sDirectory must be a string"
+    },
+    {
+      "sCase": "list-directory",
+      "dictStep": {
+        "sDirectory": []
+      },
+      "dictVariables": {},
+      "sExpectedError": "sDirectory must be a string"
+    },
+    {
+      "sCase": "string-scratch-field",
+      "dictStep": {
+        "saScratchDirs": "cache"
+      },
+      "dictVariables": {},
+      "sExpectedError": "saScratchDirs must be an array of strings"
+    },
+    {
+      "sCase": "object-scratch-field",
+      "dictStep": {
+        "saScratchDirs": {}
+      },
+      "dictVariables": {},
+      "sExpectedError": "saScratchDirs must be an array of strings"
+    },
+    {
+      "sCase": "number-scratch-field",
+      "dictStep": {
+        "saScratchDirs": 3
+      },
+      "dictVariables": {},
+      "sExpectedError": "saScratchDirs must be an array of strings"
+    },
+    {
+      "sCase": "bool-scratch-field",
+      "dictStep": {
+        "saScratchDirs": false
+      },
+      "dictVariables": {},
+      "sExpectedError": "saScratchDirs must be an array of strings"
+    },
+    {
+      "sCase": "null-scratch-entry",
+      "dictStep": {
+        "saScratchDirs": [
+          "cache",
+          null
+        ]
+      },
+      "dictVariables": {},
+      "sExpectedError": "saScratchDirs must be an array of strings"
+    },
+    {
+      "sCase": "number-scratch-entry",
+      "dictStep": {
+        "saScratchDirs": [
+          "cache",
+          3
+        ]
+      },
+      "dictVariables": {},
+      "sExpectedError": "saScratchDirs must be an array of strings"
+    },
+    {
+      "sCase": "array-scratch-entry",
+      "dictStep": {
+        "saScratchDirs": [
+          []
+        ]
+      },
+      "dictVariables": {},
+      "sExpectedError": "saScratchDirs must be an array of strings"
+    },
+    {
+      "sCase": "null-globals",
+      "dictStep": {},
+      "dictVariables": null,
+      "sExpectedError": "workflow variables must be an object of strings"
+    },
+    {
+      "sCase": "array-globals",
+      "dictStep": {},
+      "dictVariables": [],
+      "sExpectedError": "workflow variables must be an object of strings"
+    },
+    {
+      "sCase": "non-string-global",
+      "dictStep": {},
+      "dictVariables": {
+        "unused": null
+      },
+      "sExpectedError": "workflow variables must be an object of strings"
+    }
+  ],
+  "dictCaseProvenance": {
+    "iAcceptedSealedBeforeBody": 65,
+    "iAcceptedAddedAfterBody": 3,
+    "sPostbodyReason": "Manual source review exposed the relative-parent workdir prefix concern and explicit link blindness; these are honest postbody adversarial literals, not retrospectively independent prebody expectations. Original65 corpus remains byte-exact in sharedExpectedOracles.PREBODY.json and04.PROPOSED.data."
+  }
+}
