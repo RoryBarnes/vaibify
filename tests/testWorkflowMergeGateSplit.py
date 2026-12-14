@@ -23,6 +23,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import tempfile
 import zlib
 from pathlib import Path
@@ -1135,3 +1136,83 @@ def testCallerModeKeepsTheSingleManualJobAndFixedValidationBoundary():
     nodeDecoder = next(node for node in nodeSource.body if isinstance(node, ast.FunctionDef)
         and node.name == "fbaDecodeCallerPatch")
     assert not any(isinstance(node, ast.Attribute) and node.attr == "flush" for node in ast.walk(nodeDecoder))
+
+
+
+def testPrepushGitPatchChildrenKeepPublicSourceAndPrivateEvidence():
+    """Run real Git through the extracted helper in a private-mask child."""
+    dictWorkflow = yaml.safe_load((_PATH_WORKFLOWS / "falsification.yml").read_text())
+    dictStep = next(dictStep for dictStep in dictWorkflow["jobs"]["falsification-prepush"]["steps"]
+        if dictStep.get("id") == "validation")
+    sSource = dictStep["run"].split("python - <<'PY'\n", 1)[1].rsplit("\nPY", 1)[0]
+    listNodes = [node for node in ast.parse(sSource).body if (
+        isinstance(node, ast.FunctionDef) and node.name in {
+            "fnRequire", "fnWriteJson", "fiRunCommand", "fdictReadSource"}) or (
+        isinstance(node, ast.Assign) and any(isinstance(nodeTarget, ast.Name)
+            and nodeTarget.id == "GIT" for nodeTarget in node.targets))]
+    assert len(listNodes) == 5
+    sExtracted = ast.unparse(ast.Module(body=listNodes, type_ignores=[]))
+    sChild = r"""
+import datetime, hashlib, json, os, pathlib, stat, subprocess, sys
+
+class BoundedCommandRunner:
+    @staticmethod
+    def run(listArgv, **dictKeywords):
+        assert listArgv[:3] == ['/usr/bin/timeout', '--signal=TERM', '--kill-after=30s']
+        assert listArgv[3].endswith('s')
+        iSeconds = int(listArgv[3][:-1])
+        assert 0 < iSeconds <= 60 and dictKeywords['check'] is False
+        return subprocess.run(listArgv[4:], timeout=iSeconds, **dictKeywords)
+
+pathRepository = pathlib.Path(sys.argv[1]).resolve()
+pathEvidence = pathRepository / 'evidence'
+pathEvidence.mkdir(mode=0o700)
+dictNamespace = dict(globals(), subprocess=BoundedCommandRunner,
+    PATH_EVIDENCE=pathEvidence, LIST_OPERATIONS=[])
+""" + "\nexec(" + repr(sExtracted) + ", dictNamespace)\n" + r"""
+listGit = dictNamespace['GIT']
+pathTemplate = pathRepository / 'empty-template'
+pathTemplate.mkdir(mode=0o700)
+subprocess.run(listGit + ['init', '-q', '--template=' + str(pathTemplate)],
+    check=True, timeout=60)
+(pathRepository / 'tests').mkdir(mode=0o700)
+pathSource = pathRepository / 'tests/testExample.py'
+pathSource.write_bytes(b'assert 1\n')
+pathSource.chmod(0o644)
+pathPatch = pathEvidence / 'test.patch'
+pathPatch.write_bytes(b'diff --git a/tests/testExample.py b/tests/testExample.py\n'
+    b'--- a/tests/testExample.py\n+++ b/tests/testExample.py\n'
+    b'@@ -1 +1 @@\n-assert 1\n+assert 2\n')
+for sApply, sRemove in [('apply-patch', 'remove-test-patch'),
+        ('apply-caller-patch', 'remove-caller-patch')]:
+    assert dictNamespace['fiRunCommand'](sApply,
+        listGit + ['apply', '--whitespace=error', '--', str(pathPatch)], 60) == 0
+    dictNamespace['fdictReadSource']('tests/testExample.py')
+    assert pathSource.read_bytes() == b'assert 2\n'
+    assert stat.S_IMODE(pathSource.stat().st_mode) == 0o644
+    assert dictNamespace['fiRunCommand'](sRemove,
+        listGit + ['apply', '--reverse', '--whitespace=error', '--', str(pathPatch)], 60) == 0
+    dictNamespace['fdictReadSource']('tests/testExample.py')
+    assert pathSource.read_bytes() == b'assert 1\n'
+    assert stat.S_IMODE(pathSource.stat().st_mode) == 0o644
+assert dictNamespace['fiRunCommand']('probe-private-mask',
+    [sys.executable, '-I', '-S', '-B', '-c',
+        "import pathlib; pathlib.Path('private-child.bin').write_bytes(b'private')"], 60) == 0
+assert stat.S_IMODE((pathRepository / 'private-child.bin').stat().st_mode) == 0o600
+assert stat.S_IMODE(pathPatch.stat().st_mode) == 0o600
+assert stat.S_IMODE((pathEvidence / 'operations.json').stat().st_mode) == 0o600
+assert stat.S_IMODE(pathEvidence.stat().st_mode) == 0o700
+assert os.umask(0o077) == 0o077
+assert [dictOperation['sStage'] for dictOperation in dictNamespace['LIST_OPERATIONS']] == [
+    'apply-patch', 'remove-test-patch', 'apply-caller-patch', 'remove-caller-patch', 'probe-private-mask']
+print(json.dumps({'iStages': 5, 'iParentMask': 0o077}))
+"""
+    dictEnvironment = {sKey: sValue for sKey, sValue in os.environ.items() if not sKey.startswith("GIT_")}
+    dictEnvironment.update({"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_CONFIG_SYSTEM": os.devnull, "GIT_TERMINAL_PROMPT": "0"})
+    with tempfile.TemporaryDirectory() as sDirectory:
+        processChild = subprocess.run([sys.executable, "-I", "-S", "-B", "-c", sChild, sDirectory],
+            cwd=Path(sDirectory).resolve(), env=dictEnvironment, umask=0o077, timeout=180,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=False)
+    assert processChild.returncode == 0, processChild.stdout + processChild.stderr
+    assert json.loads(processChild.stdout) == {"iStages": 5, "iParentMask": 0o077}

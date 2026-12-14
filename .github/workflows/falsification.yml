@@ -502,7 +502,9 @@ jobs:
               LIST_OPERATIONS.append(dictOperation)
               fnWriteJson('operations.json', LIST_OPERATIONS)
               processCommand = subprocess.run(['/usr/bin/timeout', '--signal=TERM', '--kill-after=30s',
-                  str(iSeconds) + 's', *listArgv], check=False, cwd=sWorkingDirectory)
+                  str(iSeconds) + 's', *listArgv], check=False, cwd=sWorkingDirectory,
+                  umask=0o022 if sStage in ('apply-caller-patch', 'remove-caller-patch',
+                      'apply-patch', 'remove-test-patch') else -1)
               dictOperation['iExitCode'] = processCommand.returncode
               dictOperation['sFinishedUtc'] = datetime.datetime.now(datetime.timezone.utc).isoformat()
               fnWriteJson('operations.json', LIST_OPERATIONS)
