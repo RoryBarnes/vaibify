@@ -49,3 +49,7 @@ path = "tests/workflowOutputTokens.rs"
 [[test]]
 name = "testCommandGroups"
 path = "tests/testCommandGroups.rs"
+
+[[test]]
+name = "workflowVariables"
+path = "tests/workflowVariables.rs"

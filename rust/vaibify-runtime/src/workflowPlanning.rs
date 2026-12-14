@@ -284,14 +284,14 @@ pub fn flistCreateOutputProducerEntries(jsonWorkflow: &Value) -> Result<Vec<(Str
 /// Only exact structured-command mirrors are removed from the legacy group.
 pub fn flistCreateTestCommandGroups(jsonStep: &Value) -> Result<Vec<(String, Vec<String>)>, String> {
     if !jsonStep.is_object() { return Err(String::from("step must be an object")); }
-    let optionalTests = jsonStep.get("dictTests");
-    if optionalTests.is_some_and(|jsonTests| !jsonTests.is_object()) {
+    let optionaljsonTests = jsonStep.get("dictTests");
+    if optionaljsonTests.is_some_and(|jsonTests| !jsonTests.is_object()) {
         return Err(String::from("dictTests must be an object"));
     }
     let mut listGroups = Vec::new();
     let mut setStructured = BTreeSet::new();
     for sCategory in ["dictIntegrity", "dictQualitative", "dictQuantitative"] {
-        let Some(jsonCategory) = optionalTests.and_then(|jsonTests| jsonTests.get(sCategory)) else {
+        let Some(jsonCategory) = optionaljsonTests.and_then(|jsonTests| jsonTests.get(sCategory)) else {
             continue;
         };
         if !jsonCategory.is_object() {
@@ -314,4 +314,86 @@ pub fn flistCreateTestCommandGroups(jsonStep: &Value) -> Result<Vec<(String, Vec
 pub fn flistResolveTestCommands(jsonStep: &Value) -> Result<Vec<String>, String> {
     Ok(flistCreateTestCommandGroups(jsonStep)?.into_iter()
         .flat_map(|(_, saCommands)| saCommands).collect())
+}
+
+fn fdictReadWorkflowVariables(jsonVariables: &Value) -> Result<BTreeMap<String, String>, String> {
+    let dictValues = jsonVariables.as_object()
+        .ok_or("workflow variables must be an object of strings")?;
+    dictValues.iter().map(|(sKey, jsonValue)| {
+        jsonValue.as_str().map(|sValue| (sKey.clone(), sValue.to_string()))
+            .ok_or_else(|| String::from("workflow variables must be an object of strings"))
+    }).collect()
+}
+
+fn fsSubstituteWorkflowVariables(sTemplate: &str, dictVariables: &BTreeMap<String, String>) -> String {
+    let mut sResolved = String::new();
+    let mut iCursor = 0;
+    while let Some(iOffset) = sTemplate[iCursor..].find('{') {
+        let iOpening = iCursor + iOffset;
+        sResolved.push_str(&sTemplate[iCursor..iOpening]);
+        let Some(iOffset) = sTemplate[iOpening + 1..].find('}') else {
+            sResolved.push_str(&sTemplate[iOpening..]);
+            return sResolved;
+        };
+        let iClosing = iOpening + 1 + iOffset;
+        let sKey = &sTemplate[iOpening + 1..iClosing];
+        if !sKey.is_empty() {
+            if let Some(sValue) = dictVariables.get(sKey) { sResolved.push_str(sValue); }
+            else { sResolved.push_str(&sTemplate[iOpening..=iClosing]); }
+        } else { sResolved.push_str("{}"); }
+        iCursor = iClosing + 1;
+    }
+    sResolved.push_str(&sTemplate[iCursor..]);
+    sResolved
+}
+
+/// Substitute one pass of nonempty brace tokens; unknown tokens remain literal.
+/// Strings are data: this neither quotes commands nor admits filesystem paths.
+pub fn fsResolveWorkflowVariables(sTemplate: &str, jsonVariables: &Value) -> Result<String, String> {
+    let dictVariables = fdictReadWorkflowVariables(jsonVariables)?;
+    Ok(fsSubstituteWorkflowVariables(sTemplate, &dictVariables))
+}
+
+fn fsJoinWorkflowOutputPath(sFile: &str, sDirectory: &str, dictVariables: &BTreeMap<String, String>) -> String {
+    if sFile.starts_with('/') { return sFile.to_string(); }
+    let sDirectory = fsSubstituteWorkflowVariables(sDirectory, dictVariables);
+    let mut sPath = dictVariables.get("sRepoRoot").cloned().unwrap_or_default();
+    for sPart in [sDirectory.as_str(), sFile] {
+        if sPart.starts_with('/') { sPath = sPart.to_string(); }
+        else {
+            if !sPath.is_empty() && !sPath.ends_with('/') { sPath.push('/'); }
+            sPath.push_str(sPart);
+        }
+    }
+    sPath
+}
+
+/// Project original output stems onto substituted POSIX path text.
+/// Object values match the normalized Python contract; key iteration order is not promised.
+pub fn fjsonCreateStepOutputVariables(jsonWorkflow: &Value, jsonVariables: &Value) -> Result<Value, String> {
+    let dictWorkflow = jsonWorkflow.as_object().ok_or("UnsupportedWorkflowObject")?;
+    let listSteps = dictWorkflow.get("listSteps").and_then(Value::as_array)
+        .ok_or("UnsupportedStepsArray")?;
+    let dictVariables = fdictReadWorkflowVariables(jsonVariables)?;
+    let mut dictStepVariables = BTreeMap::new();
+    for (iIndex, jsonStep) in listSteps.iter().enumerate() {
+        let dictStep = jsonStep.as_object().ok_or("UnsupportedStepObject")?;
+        let sDirectory = fsReadStepString(jsonStep, "sDirectory")?;
+        let sStepId = match dictStep.get("sStepId") {
+            None | Some(Value::Null) => "",
+            Some(Value::String(sValue)) => sValue.as_str(),
+            _ => return Err("UnsupportedStepId".into()),
+        };
+        let mut saOutputs = flistReadFieldStrings(jsonStep, "saOutputDataFiles")?;
+        saOutputs.extend(flistReadFieldStrings(jsonStep, "saPlotFiles")?);
+        for (sStem, sOutput) in flistCreateOutputStemEntries(&saOutputs) {
+            let sFile = fsSubstituteWorkflowVariables(&sOutput, &dictVariables);
+            let sPath = fsJoinWorkflowOutputPath(&sFile, &sDirectory, &dictVariables);
+            let _ = dictStepVariables.insert(format!("Step{:02}.{sStem}", iIndex + 1), sPath.clone());
+            if !sStepId.is_empty() {
+                let _ = dictStepVariables.insert(format!("step:{sStepId}.{sStem}"), sPath);
+            }
+        }
+    }
+    Ok(json!(dictStepVariables))
 }
