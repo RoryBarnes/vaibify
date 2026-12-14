@@ -740,3 +740,25 @@ correct approach.
   that carries a per-computer identity needs one authority for the
   identity (the registry), a refusal when the file disagrees, and
   changes that travel through git as single commits.
+- **A rename moved the marker and left its digests behind, and no
+  click could clear the result.** A step directory was renamed by
+  case alone. The marker's recorded directory was rewritten, so the
+  poll trusted the marker, but its recorded output digest still named
+  the old path. The poll hashes every path a marker recorded; the
+  container reported that one missing, and the step was re-flagged as
+  modified on every poll, each time saving the workflow. Acknowledging
+  the step or running its tests cleared the flag, and the next poll put
+  it back. The report written inside the container blamed a one-time
+  timestamp change; the hub log showed the same invalidation repeating,
+  which is what pointed at the record rather than the file. vaibify's
+  own rename cascade had the same gap: it moved the marker and every
+  path field of the workflow, but no record KEYED by a path. Three more
+  defects stood behind it. The modified-file flag only ever grew, so
+  even a true entry outlived its evidence. The Level 1 blocker called
+  the step's own changed file an upstream change, for a step with no
+  upstream, and listed files that had not changed. And a step with no
+  plots recorded nothing at sign-off, so no change to its outputs could
+  ever make its sign-off stale. The general form: a record keyed by a
+  path must move with the path, a stored flag must leave when its
+  evidence does, and a verdict must name the condition it found rather
+  than the nearest one that already had a sentence.
