@@ -45,3 +45,7 @@ path = "tests/truthDerivation.rs"
 [[test]]
 name = "workflowOutputTokens"
 path = "tests/workflowOutputTokens.rs"
+
+[[test]]
+name = "testCommandGroups"
+path = "tests/testCommandGroups.rs"

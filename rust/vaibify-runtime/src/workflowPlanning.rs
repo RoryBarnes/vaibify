@@ -279,3 +279,39 @@ pub fn flistCreateOutputProducerEntries(jsonWorkflow: &Value) -> Result<Vec<(Str
     }
     Ok(listEntries)
 }
+
+/// Resolve ordered test groups without executing commands or assigning status.
+/// Only exact structured-command mirrors are removed from the legacy group.
+pub fn flistCreateTestCommandGroups(jsonStep: &Value) -> Result<Vec<(String, Vec<String>)>, String> {
+    if !jsonStep.is_object() { return Err(String::from("step must be an object")); }
+    let optionalTests = jsonStep.get("dictTests");
+    if optionalTests.is_some_and(|jsonTests| !jsonTests.is_object()) {
+        return Err(String::from("dictTests must be an object"));
+    }
+    let mut listGroups = Vec::new();
+    let mut setStructured = BTreeSet::new();
+    for sCategory in ["dictIntegrity", "dictQualitative", "dictQuantitative"] {
+        let Some(jsonCategory) = optionalTests.and_then(|jsonTests| jsonTests.get(sCategory)) else {
+            continue;
+        };
+        if !jsonCategory.is_object() {
+            return Err(format!("{sCategory} must be an object"));
+        }
+        let saCommands = flistReadFieldStrings(jsonCategory, "saCommands")
+            .map_err(|sError| format!("{sCategory}.{sError}"))?;
+        if !saCommands.is_empty() {
+            setStructured.extend(saCommands.iter().cloned());
+            listGroups.push((String::from(sCategory), saCommands));
+        }
+    }
+    let saExtra: Vec<String> = flistReadFieldStrings(jsonStep, "saTestCommands")?.into_iter()
+        .filter(|sCommand| !setStructured.contains(sCommand)).collect();
+    if !saExtra.is_empty() { listGroups.push((String::from("legacy"), saExtra)); }
+    Ok(listGroups)
+}
+
+/// Flatten the same ordered plan; an empty plan does not report a test verdict.
+pub fn flistResolveTestCommands(jsonStep: &Value) -> Result<Vec<String>, String> {
+    Ok(flistCreateTestCommandGroups(jsonStep)?.into_iter()
+        .flat_map(|(_, saCommands)| saCommands).collect())
+}
