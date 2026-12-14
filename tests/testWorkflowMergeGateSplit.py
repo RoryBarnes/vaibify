@@ -17,11 +17,14 @@ reintroduce and is invisible in review, so the rule lives here.
 """
 
 import ast
+import base64
+import hashlib
 import json
 import os
 import re
 import subprocess
 import tempfile
+import zlib
 from pathlib import Path
 
 import pytest
@@ -1050,3 +1053,85 @@ def testTheNightlyMacosMatrixCoversWhatThePullRequestLeavesOut():
     )
     assert not any(sName.startswith("unit:") for sName in listNightlyNames)
     assert "tests-macos-nightly.yml" not in T_PRE_MERGE_WORKFLOWS
+
+
+def _fdictLoadCallerPatchDecoder():
+    dictWorkflow = yaml.safe_load((_PATH_WORKFLOWS / "falsification.yml").read_text())
+    dictStep = next(dictStep for dictStep in dictWorkflow["jobs"]["falsification-prepush"]["steps"]
+        if dictStep.get("id") == "validation")
+    sSource = dictStep["run"].split("python - <<'PY'\n", 1)[1].rsplit("\nPY", 1)[0]
+    listNodes = [node for node in ast.parse(sSource).body if (
+        isinstance(node, ast.FunctionDef) and node.name in {"fnRequire", "fbaDecodeCallerPatch"}) or (
+        isinstance(node, ast.Assign) and any(isinstance(nodeTarget, ast.Name)
+            and nodeTarget.id in {"I_CALLER_PATCH_LIMIT", "I_CALLER_COMPRESSED_LIMIT"} for nodeTarget in node.targets))]
+    assert len(listNodes) == 4
+    dictNamespace = {"base64": base64, "zlib": zlib, "hashlib": hashlib, "re": re}
+    exec(compile(ast.Module(body=listNodes, type_ignores=[]), "<caller-patch-decoder>", "exec"), dictNamespace)
+    return dictNamespace
+
+
+@pytest.mark.parametrize("sScenario", ["valid", "bad-base64", "noncanonical-base64", "bad-zlib",
+    "truncated", "trailing", "concatenated", "expansion-bound", "decoded-size", "decoded-hash",
+    "compressed-size", "compressed-hash", "bool-size", "unknown-key", "compressed-bound"])
+def testCallerPatchDecoderRejectsUnboundedOrUnboundStreams(sScenario):
+    dictNamespace = _fdictLoadCallerPatchDecoder()
+    ffbaDecode = dictNamespace["fbaDecodeCallerPatch"]
+    baPatch = b"diff --git a/tests/testExample.py b/tests/testExample.py\n"
+    baCompressed = zlib.compress(baPatch)
+    dictPin = {"iBytes": len(baPatch), "sSha256": hashlib.sha256(baPatch).hexdigest(),
+        "iCompressedBytes": len(baCompressed), "sCompressedSha256": hashlib.sha256(baCompressed).hexdigest()}
+    sEncoded = base64.b64encode(baCompressed).decode("ascii")
+    if sScenario == "bad-base64":
+        sEncoded = "!"
+    elif sScenario == "noncanonical-base64":
+        sEncoded += "\n"
+    elif sScenario in {"bad-zlib", "truncated", "trailing", "concatenated", "expansion-bound"}:
+        baCompressed = {"bad-zlib": b"not-zlib", "truncated": baCompressed[:-1],
+            "trailing": baCompressed + b"x", "concatenated": baCompressed + zlib.compress(b""),
+            "expansion-bound": zlib.compress(b"x" * (dictNamespace["I_CALLER_PATCH_LIMIT"] + 1))}[sScenario]
+        sEncoded = base64.b64encode(baCompressed).decode("ascii")
+        dictPin["iCompressedBytes"] = len(baCompressed)
+        dictPin["sCompressedSha256"] = hashlib.sha256(baCompressed).hexdigest()
+    elif sScenario == "decoded-size":
+        dictPin["iBytes"] += 1
+    elif sScenario == "decoded-hash":
+        dictPin["sSha256"] = "0" * 64
+    elif sScenario == "compressed-size":
+        dictPin["iCompressedBytes"] += 1
+    elif sScenario == "compressed-hash":
+        dictPin["sCompressedSha256"] = "0" * 64
+    elif sScenario == "bool-size":
+        dictPin["iBytes"] = True
+    elif sScenario == "unknown-key":
+        dictPin["sUrl"] = "unavailable"
+    elif sScenario == "compressed-bound":
+        dictPin["iCompressedBytes"] = dictNamespace["I_CALLER_COMPRESSED_LIMIT"] + 1
+    if sScenario == "valid":
+        assert ffbaDecode(sEncoded, dictPin) == baPatch
+    else:
+        with pytest.raises((ValueError, zlib.error)):
+            ffbaDecode(sEncoded, dictPin)
+
+
+def testCallerModeKeepsTheSingleManualJobAndFixedValidationBoundary():
+    dictWorkflow = yaml.safe_load((_PATH_WORKFLOWS / "falsification.yml").read_text())
+    dictJob = dictWorkflow["jobs"]["falsification-prepush"]
+    assert dictJob["if"] == _DICT_MANUAL_ONLY_JOBS[("falsification.yml", "falsification-prepush")]
+    assert dictJob["runs-on"] == "ubuntu-24.04" and dictJob["timeout-minutes"] == 90
+    assert dictJob["permissions"] == {"contents": "read"}
+    dictCheckout = next(dictStep for dictStep in dictJob["steps"] if dictStep.get("uses", "").startswith("actions/checkout@"))
+    assert dictCheckout["with"]["persist-credentials"] is False
+    dictStep = next(dictStep for dictStep in dictJob["steps"] if dictStep.get("id") == "validation")
+    sSource = dictStep["run"].split("python - <<'PY'\n", 1)[1].rsplit("\nPY", 1)[0]
+    nodeSource = ast.parse(sSource)
+    dictConstants = {node.targets[0].id: ast.literal_eval(node.value) for node in nodeSource.body
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)
+        and node.targets[0].id in {"T_CALLER_FILES", "T_CALLER_NODES", "T_GENERATED_LEDGERS"}}
+    assert len(dictConstants["T_CALLER_FILES"]) == len(set(dictConstants["T_CALLER_FILES"])) == 12
+    assert len(dictConstants["T_CALLER_NODES"]) == 5
+    assert dictConstants["T_GENERATED_LEDGERS"] == ("styleInventory.json", "hostCapabilityInventory.json", "mutationInventory.json")
+    assert "single-existing-falsification-test-v1" in sSource and "reviewed-caller-source-v1" in sSource
+    assert "ACTIONS_JOB_LOG_REQUIRED_SEPARATE_CUSTODY" in sSource and "UNASSESSED" in sSource
+    nodeDecoder = next(node for node in nodeSource.body if isinstance(node, ast.FunctionDef)
+        and node.name == "fbaDecodeCallerPatch")
+    assert not any(isinstance(node, ast.Attribute) and node.attr == "flush" for node in ast.walk(nodeDecoder))
