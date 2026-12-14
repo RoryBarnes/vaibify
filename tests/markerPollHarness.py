@@ -37,6 +37,11 @@ S_PASSED = {
 }
 
 
+# The SHA-256 every step's output hashes to; a verified step's sign-off
+# records it, because a step with no plots signs off its data bytes.
+S_OUTPUT_SHA256 = "0" * 64
+
+
 def fsBaselineDigest(sStepName):
     """Return the 40-hex digest a marker records for a step's output."""
     return (sStepName.lower() * 40)[:40]
@@ -105,8 +110,15 @@ def fdictStepFor(sStepName, listUpstreamNames=(), dictVerification=None):
         "sDirectory": "Step" + sStepName, "bNoInputData": True,
         "saOutputDataFiles": ["out.dat"], "saPlotFiles": [],
         "saDataCommands": listCommands, "saTestCommands": [],
-        "dictVerification": dict(dictVerification or S_PASSED),
+        "dictVerification": dict(
+            dictVerification or fdictVerifiedFor(sStepName)),
     }
+
+
+def fdictVerifiedFor(sStepName):
+    """Return a verified step's record: passing tests, its data signed off."""
+    return dict(S_PASSED, dictUserVerifiedHashes={
+        fsOutputRelativePath(sStepName): S_OUTPUT_SHA256})
 
 
 def fdictMarkerFor(sStepName):
@@ -133,7 +145,7 @@ class MarkerPollProject:
         self.sRoot = fsContainerRootAbsentFromThisHost()
         dictHashEntries = {
             fsOutputRelativePath(sName): fdictSteadyHashEntry(
-                fsBaselineDigest(sName))
+                fsBaselineDigest(sName), S_OUTPUT_SHA256)
             for sName in LIST_STEP_NAMES
         }
         dictHashEntries.update(dictHashOverrides or {})

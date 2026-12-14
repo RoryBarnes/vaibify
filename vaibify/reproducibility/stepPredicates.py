@@ -1,7 +1,7 @@
 """Per-step L1 predicates — pure functions over ``dictStep``.
 
-These three predicates read only ``dictStep["dictVerification"]``
-fields and have no dependency on GUI state, so they live in the
+These predicates read only ``dictStep`` itself and have no dependency
+on GUI state, so they live in the
 reproducibility package as a neutral leaf module. ``levelGates``
 composes them into ``fbStepIsAtLeastLevel1``; the GUI re-exports
 them from ``fileStatusManager`` for backward compatibility with
@@ -22,11 +22,27 @@ _T_GREEN_VERIF_VALUES = ("passed", "passed-from-marker", "unnecessary")
 
 
 __all__ = [
+    "fbSignOffCoversDataFiles",
     "fbStepAttestationFresh",
     "fbStepTestsPassing",
     "fbStepTimingClean",
     "fbStepUserApproved",
 ]
+
+
+def fbSignOffCoversDataFiles(dictStep):
+    """Return True iff a sign-off of this step records its data files.
+
+    A sign-off holds the bytes of what the researcher reviewed: the
+    step's declared plots, or, for a step that declares none, its
+    declared data outputs (ruled 2026-12-14). Before that ruling a
+    plot-less step's sign-off recorded nothing, so no change to its
+    outputs could ever make it stale.
+    """
+    if not isinstance(dictStep, dict):
+        return False
+    return not any(dictStep.get("saPlotFiles") or []) and any(
+        dictStep.get("saOutputDataFiles") or [])
 
 
 def fbStepUserApproved(dictStep):

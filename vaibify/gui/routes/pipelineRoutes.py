@@ -2312,20 +2312,22 @@ def _fdictHydrateShaCacheFromContainer(dictCtx, sContainerId, sRepoRoot):
 def _flistAllOutputRepoPaths(dictWorkflow, sRepoRoot):
     """Return deduplicated repo-relative declared outputs across steps.
 
-    The declared plots are also sampled as ``fsStepFileRepoRelative``
+    The files each sign-off covers (the declared plots, or a plot-less
+    step's data outputs) are also sampled as ``fsStepFileRepoRelative``
     resolves them, with the workflow's variables filled: the sign-off
-    content pass judges each plot by that key, and a plot the snapshot
+    content pass judges each file by that key, and a file the snapshot
     never hashed would read as unreadable and void the sign-off.
     """
     from ..fileStatusManager import (
-        _flistStepOutputsRepoRelative, flistStepPlotsRepoRelative,
+        _flistStepOutputsRepoRelative, flistStepSignedOffFilesRepoRelative,
     )
     setPaths = set()
     for dictStep in dictWorkflow.get("listSteps", []) or []:
         setPaths.update(
             _flistStepOutputsRepoRelative(dictStep, sRepoRoot),
         )
-        setPaths.update(flistStepPlotsRepoRelative(dictWorkflow, dictStep))
+        setPaths.update(
+            flistStepSignedOffFilesRepoRelative(dictWorkflow, dictStep))
     return sorted(sPath for sPath in setPaths if sPath)
 
 

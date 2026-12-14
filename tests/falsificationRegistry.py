@@ -1588,12 +1588,12 @@ LIST_FALSIFICATIONS = [
         # The shipped defect, restored: a passed sign-off whose plots
         # differ adopts the bytes on disk as the ones attested.
         old=(
-            '    if bMatches:\n'
+            '    if sVerdict == "keep":\n'
             '        return False\n'
             '    dictVerification["sUser"] = "stale"\n'
         ),
         new=(
-            '    if bMatches:\n'
+            '    if sVerdict == "keep":\n'
             '        return False\n'
             '    dictVerification[S_USER_VERIFIED_HASHES_KEY] = dictCurrent\n'
         ),
@@ -26960,6 +26960,61 @@ LIST_FALSIFICATIONS = [
         source='vaibify/gui/static/scriptApplication.js',
         old='        if (listModified.length > 0 &&\n                sBlockerCriterion !== "outputs-modified") {\n',
         new='        if (listModified.length > 0) {\n',
+    ),
+    # --- A step with no plots signs off its data files, and is held to them ---
+    Falsification(
+        nodeid='tests/testSignOffCapturesPlotBytes.py::test_a_step_with_no_plots_records_its_data_outputs',
+        source='vaibify/gui/fileStatusManager.py',
+        old='    sKey = ("saOutputDataFiles" if fbSignOffCoversDataFiles(dictStep)\n            else "saPlotFiles")\n',
+        new='    sKey = "saPlotFiles"\n',
+    ),
+    Falsification(
+        nodeid='tests/testPlotlessSignOffHoldsData.py::testAPlotlessSignOffWhoseDataStillMatchStaysPassed',
+        source='vaibify/gui/fileStatusManager.py',
+        old='    sKey = ("saOutputDataFiles" if fbSignOffCoversDataFiles(dictStep)\n            else "saPlotFiles")\n',
+        new='    sKey = "saPlotFiles"\n',
+    ),
+    Falsification(
+        nodeid='tests/testPlotlessSignOffHoldsData.py::testChangedDataVoidsAPlotlessSignOffAndKeepsTheBaseline',
+        source='vaibify/gui/fileStatusManager.py',
+        old='    if any(dictRecorded.get(sPath) != sSha256\n           for sPath, sSha256 in dictCurrent.items()):\n        return "stale"\n',
+        new='',
+    ),
+    Falsification(
+        nodeid='tests/testPlotlessSignOffHoldsData.py::testASignOffFromBeforeDataBaselinesGoesStaleForGood',
+        source='vaibify/gui/fileStatusManager.py',
+        old='    dictRecorded = dictVerification[S_USER_VERIFIED_HASHES_KEY] or {}\n',
+        new='    dictRecorded = dictVerification[S_USER_VERIFIED_HASHES_KEY] or {}\n    if not dictRecorded:\n        return "keep"\n',
+    ),
+    Falsification(
+        nodeid='tests/testPlotlessSignOffHoldsData.py::testALegacyPlotlessSignOffIsNeverTrustedOnFirstUse',
+        source='vaibify/gui/fileStatusManager.py',
+        old='        if fbSignOffCoversDataFiles(dictStep):\n            return "stale"\n',
+        new='',
+    ),
+    Falsification(
+        nodeid='tests/testPlotlessSignOffHoldsData.py::testAnUnansweredFileLeavesASignOffAsItWas',
+        source='vaibify/gui/fileStatusManager.py',
+        old='    if listMissing:\n        return "stale"\n',
+        new='    if listUnhashed:\n        return "stale"\n',
+    ),
+    Falsification(
+        nodeid='tests/testPlotlessSignOffHoldsData.py::testADeletedFileVoidsTheSignOff',
+        source='vaibify/gui/fileStatusManager.py',
+        old='    if listMissing:\n        return "stale"\n',
+        new='',
+    ),
+    Falsification(
+        nodeid='tests/testPlotlessSignOffHoldsData.py::testAFailedSnapshotPassesNoVerdictOnASignOff',
+        source='vaibify/gui/fileStatusManager.py',
+        old='    if listMissing:\n        return "stale"\n',
+        new='    if listUnhashed:\n        return "stale"\n',
+    ),
+    Falsification(
+        nodeid='tests/testPlotlessSignOffHoldsData.py::testASignOffFromBeforeDataBaselinesSaysWhyItIsStale',
+        source='vaibify/reproducibility/levelGates.py',
+        old='    if fbSignOffCoversDataFiles(dictStep) and not dictVerification.get(\n            "dictUserVerifiedHashes"):\n',
+        new='    if False:\n',
     ),
     # --- Symbolic cross-step references get the checks the positional form had ---
     Falsification(

@@ -17,9 +17,10 @@ invalidation skips it; marker-application leaves it sticky.
 
 **User verification** (set by researcher clicking UI badge):
 - ``sUser``:          untested | passed | failed | stale
-- ``dictUserVerifiedHashes``: the SHA-256 of every declared plot,
-  recorded server-side at sign-off; absent for a sign-off made before
-  baselines existed
+- ``dictUserVerifiedHashes``: the SHA-256 of every file the sign-off
+  covers -- the declared plots, or, for a step with none, the declared
+  data outputs -- recorded server-side at sign-off; absent for a
+  sign-off made before baselines existed
 
 **Plot standards** (set by standardize-plots endpoint):
 - ``sPlotStandards``: passed | stale
@@ -40,7 +41,9 @@ content: a byte-identical file with a newer mtime changes nothing.
 - Step executes      -> sUser is left to the content rule below, for
                         every run, whoever dispatched it
 - Data file changes  -> sUnitTest, sIntegrity, sQualitative, sQuantitative
-                        are no longer current ("untested")
+                        are no longer current ("untested"); for a step
+                        with no plots the sign-off becomes "stale" too,
+                        because its sign-off holds the data bytes
 - Plot file changes  -> sUser becomes "stale" (the attested hashes are
                         kept as evidence), AND the step's tests are no
                         longer current: a plot is a declared output
@@ -49,7 +52,8 @@ content: a byte-identical file with a newer mtime changes nothing.
                         names by token against the ones it consumed
 - Tests pass/fail    -> sUnitTest, sIntegrity, sQualitative, sQuantitative updated
 - User clicks verify -> sUser cycles: untested -> passed -> failed -> untested;
-                        a sign-off records the bytes of every declared plot
+                        a sign-off records the bytes of every file it
+                        covers (plots, or a plot-less step's data)
 """
 
 import logging
@@ -57,6 +61,7 @@ import posixpath
 
 from ..docker.dockerConnection import fbErrorMeansContainerUnreachable
 from ..reproducibility.stepPredicates import (
+    fbSignOffCoversDataFiles,
     fbStepTestsPassing,
     fbStepTimingClean,
     fbStepUserApproved,
@@ -77,8 +82,8 @@ __all__ = [
     "fdictWithSignedOffPlots",
     "fdictMatchedPathsByStep",
     "fdictOutputMtimesByStep",
-    "flistStepPlotsRepoRelative",
-    "ftCaptureStepPlotHashes",
+    "flistStepSignedOffFilesRepoRelative",
+    "ftCaptureSignOffHashes",
     "S_USER_VERIFIED_HASHES_KEY",
     "fsStepFileRepoRelative",
     "fdictCollectInputPathsByStep",
@@ -1636,11 +1641,12 @@ def fdictContentVouchedPathsByStep(dictMarkersByStep, dictMatchedPathsByStep):
 
 
 def fdictWithSignedOffPlots(dictWorkflow, dictContentVouchedByStep, filesPoll):
-    """Return the vouched sets, each joined by plots whose bytes match the sign-off.
+    """Return the vouched sets, each joined by files whose bytes match the sign-off.
 
-    A plot is vouched for by the sign-off when the poll snapshot hashed
-    it to exactly the SHA-256 the sign-off recorded; an unsampled or
-    unreadable plot vouches for nothing.
+    A file the sign-off covers (a plot, or a plot-less step's data
+    output) is vouched for when the poll snapshot hashed it to exactly
+    the SHA-256 the sign-off recorded; an unsampled or unreadable file
+    vouches for nothing.
     """
     from . import hashStaleness
     dictHashEntries = hashStaleness.fdictHashEntriesOfSnapshot(filesPoll)
@@ -2584,31 +2590,35 @@ def fbMaybeAutoArchive(
 S_USER_VERIFIED_HASHES_KEY = "dictUserVerifiedHashes"
 
 
-def ftCaptureStepPlotHashes(dictWorkflow, dictStep, filesRepo):
-    """Return ``(dictHashes, listUnhashed)`` for a step's declared plots.
+def ftCaptureSignOffHashes(dictWorkflow, dictStep, filesRepo):
+    """Return ``(dictHashes, listUnhashed, listMissing)`` for a sign-off's files.
 
-    ``dictHashes`` maps each declared plot that hashed to its SHA-256;
-    ``listUnhashed`` names every declared plot that is missing,
-    unreadable, unsampled, or answered with no hash. A capture is
-    COMPLETE only when ``listUnhashed`` is empty: a partial map must
-    never be taken for the whole, because a plot it omits would then
-    compare as "nothing to compare" rather than as a difference.
+    ``dictHashes`` maps each covered file that hashed to its SHA-256;
+    ``listUnhashed`` names every covered file that is missing,
+    unreadable, unsampled, or answered with no hash; ``listMissing`` is
+    the part of it the container reported deleted (``bMissing``), the
+    only absence that is evidence. A capture is COMPLETE only when
+    ``listUnhashed`` is empty: a partial map must never be taken for the
+    whole, because a file it omits would then compare as "nothing to
+    compare" rather than as a difference.
     """
-    listPlotPaths = flistStepPlotsRepoRelative(dictWorkflow, dictStep)
-    if not listPlotPaths:
-        return {}, []
+    listPaths = flistStepSignedOffFilesRepoRelative(dictWorkflow, dictStep)
+    if not listPaths:
+        return {}, [], []
     try:
-        dictEntries = filesRepo.fdictHashFiles(listPlotPaths)
+        dictEntries = filesRepo.fdictHashFiles(listPaths)
     except (OSError, KeyError, ValueError):
         # A control-plane refusal is not one of these, so it passes
-        # through to the route rather than reading as an unreadable plot.
-        return {}, list(listPlotPaths)
+        # through to the route rather than reading as an unreadable file.
+        return {}, list(listPaths), []
     dictHashes = {}
-    for sPath in listPlotPaths:
+    for sPath in listPaths:
         sSha256 = (dictEntries.get(sPath) or {}).get("sSha256")
         if sSha256:
             dictHashes[sPath] = sSha256
-    return dictHashes, [s for s in listPlotPaths if s not in dictHashes]
+    listUnhashed = [s for s in listPaths if s not in dictHashes]
+    return dictHashes, listUnhashed, [
+        s for s in listUnhashed if (dictEntries.get(s) or {}).get("bMissing")]
 
 
 def fsStepFileRepoRelative(dictWorkflow, dictStep, sFile):
@@ -2633,10 +2643,16 @@ def fsStepFileRepoRelative(dictWorkflow, dictStep, sFile):
     return fsAbsToRepoRelative(sAbsolute, sRepoRoot)
 
 
-def flistStepPlotsRepoRelative(dictWorkflow, dictStep):
-    """Return repo-relative paths for this step's declared plot files."""
+def flistStepSignedOffFilesRepoRelative(dictWorkflow, dictStep):
+    """Return, repo-relative, the files a sign-off of this step covers.
+
+    The declared plots; for a step that declares none, its declared
+    data outputs (``fbSignOffCoversDataFiles``).
+    """
+    sKey = ("saOutputDataFiles" if fbSignOffCoversDataFiles(dictStep)
+            else "saPlotFiles")
     listRelative = []
-    for sFile in dictStep.get("saPlotFiles", []) or []:
+    for sFile in dictStep.get(sKey, []) or []:
         if not sFile:
             continue
         sRelative = fsStepFileRepoRelative(dictWorkflow, dictStep, sFile)
@@ -2650,28 +2666,36 @@ def fbReconcileUserVerificationByContentHash(
 ):
     """Hold each sign-off to the bytes it attested; True when any step changed.
 
-    A sign-off attests the exact bytes of every declared plot, recorded
-    server-side at the moment of sign-off (``dictUserVerifiedHashes``,
-    see ``stepRoutes``). Judged by content, never by clock:
+    A sign-off attests the exact bytes of every file it covers -- the
+    declared plots, or, for a step with none, the declared data
+    outputs -- recorded server-side at the moment of sign-off
+    (``dictUserVerifiedHashes``, see ``stepRoutes``). Judged by content,
+    never by clock:
 
-    * ``passed`` with a recorded baseline stays ``passed`` only while
-      every declared plot hashes and the hashes equal the baseline.
-      Different bytes, or a declared plot missing or unreadable, make
-      it ``stale``, and the baseline is KEPT as evidence of what was
+    * ``passed`` with a recorded baseline goes ``stale`` on evidence of
+      change: different bytes, a covered file the container reports
+      deleted, or a change in which files are covered. A covered file
+      vaibify could not hash proves nothing and leaves it ``passed``
+      (ruled 2026-12-14). The baseline is KEPT as evidence of what was
       attested. It is never replaced by what is on disk now.
     * ``stale`` is restored to ``passed`` when a non-empty baseline
-      matches every declared plot again: the mtime moved (a git
+      matches every covered file again: the mtime moved (a git
       checkout stamps every file), the content did not.
     * A ``passed`` sign-off with NO baseline was made before baselines
-      were recorded. It is recorded once, trusting the plots as they
-      are on first use, and only from a COMPLETE capture; a partial
-      or empty capture of declared plots records nothing and makes it
-      ``stale``. A legacy sign-off made stale this way cannot heal,
-      because there is nothing to match against; the researcher signs
-      off again.
+      were recorded. A plot sign-off is recorded once, trusting the
+      plots as they are on first use, and only from a COMPLETE
+      capture; a capture missing a deleted plot makes it ``stale``,
+      one missing only unanswered plots waits for a later poll. A data
+      sign-off is never trusted on first use (ruled 2026-12-14): it
+      goes ``stale``. A legacy sign-off made stale
+      cannot heal, because there is nothing to match against; the
+      researcher signs off again.
 
     Absence of the key means "never recorded"; a present ``{}`` means a
-    step with no declared plots was captured at sign-off. Returns True
+    step that covered no files was captured at sign-off. A plot-less
+    step that declares data and carries ``{}`` was signed off before a
+    sign-off recorded data, so its capture differs and it goes
+    ``stale`` for good: the strict rule, by construction. Returns True
     when any step changed, so the caller can persist; this never saves.
     ``sRepoRoot`` is unused: every path resolves through
     ``fsStepFileRepoRelative`` from the workflow's own root.
@@ -2700,7 +2724,7 @@ def fbReconcileUserVerificationByContentHash(
 def _fbReconcileOneSignOff(dictWorkflow, dictStep, filesRepo):
     """Apply the content rule to one attested step; True when it changed."""
     dictVerification = dictStep["dictVerification"]
-    dictCurrent, listUnhashed = ftCaptureStepPlotHashes(
+    dictCurrent, listUnhashed, listMissing = ftCaptureSignOffHashes(
         dictWorkflow, dictStep, filesRepo)
     bComplete = not listUnhashed
     bRecorded = S_USER_VERIFIED_HASHES_KEY in dictVerification
@@ -2711,10 +2735,39 @@ def _fbReconcileOneSignOff(dictWorkflow, dictStep, filesRepo):
             dictVerification["sUser"] = "passed"
             return True
         return False
-    if not bRecorded and bComplete:
+    sVerdict = _fsPassedSignOffVerdict(
+        dictStep, dictCurrent, listUnhashed, listMissing)
+    if sVerdict == "record":
         dictVerification[S_USER_VERIFIED_HASHES_KEY] = dictCurrent
         return True
-    if bMatches:
+    if sVerdict == "keep":
         return False
     dictVerification["sUser"] = "stale"
     return True
+
+
+def _fsPassedSignOffVerdict(dictStep, dictCurrent, listUnhashed, listMissing):
+    """Return ``record``, ``keep`` or ``stale`` for a ``passed`` sign-off.
+
+    Only evidence of change makes it stale (ruled 2026-12-14): a covered
+    file the container reports deleted, a file whose bytes differ from
+    the baseline, or a change in which files are covered. A covered file
+    vaibify could not hash proves nothing and leaves the sign-off as it
+    was; the marker lane reports such a step as unchecked. A sign-off
+    with no baseline records a COMPLETE plot capture once, and a data
+    sign-off with none is never trusted on first use.
+    """
+    dictVerification = dictStep["dictVerification"]
+    if listMissing:
+        return "stale"
+    if S_USER_VERIFIED_HASHES_KEY not in dictVerification:
+        if fbSignOffCoversDataFiles(dictStep):
+            return "stale"
+        return "keep" if listUnhashed else "record"
+    dictRecorded = dictVerification[S_USER_VERIFIED_HASHES_KEY] or {}
+    if set(dictRecorded) - set(dictCurrent) - set(listUnhashed):
+        return "stale"
+    if any(dictRecorded.get(sPath) != sSha256
+           for sPath, sSha256 in dictCurrent.items()):
+        return "stale"
+    return "keep"

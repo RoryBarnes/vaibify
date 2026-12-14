@@ -1,4 +1,7 @@
-"""A sign-off records the exact bytes of every declared plot, server-side.
+"""A sign-off records the exact bytes of every file it covers, server-side.
+
+The files a sign-off covers are the step's declared plots, or, for a
+step that declares none, its declared data outputs (ruled 2026-12-14).
 
 The researcher's sign-off attests the plots as they were when it was
 given. Nothing recorded that until now: the poll's content pass was
@@ -80,6 +83,17 @@ class MissingPlotDockerDouble(PlotsDockerDouble):
 
 class NoPlotsDockerDouble(PlotsDockerDouble):
     dictWorkflow = copy.deepcopy(agentLaneModule.DICT_WORKFLOW)
+    dictHashAnswers = {"stepA/output.dat": {"sSha256": "3" * 64}}
+
+
+def _fdictWorkflowCoveringNoFiles():
+    dictWorkflow = copy.deepcopy(agentLaneModule.DICT_WORKFLOW)
+    dictWorkflow["listSteps"][0]["saOutputDataFiles"] = []
+    return dictWorkflow
+
+
+class NoOutputsDockerDouble(PlotsDockerDouble):
+    dictWorkflow = _fdictWorkflowCoveringNoFiles()
 
 
 def _fdictStored(clientBrowser):
@@ -154,8 +168,20 @@ def test_a_client_supplied_baseline_is_discarded():
         S_TEMPLATED_KEY: "1" * 64, S_LITERAL_KEY: "2" * 64}
 
 
-def test_a_step_with_no_declared_plots_records_an_empty_baseline():
+@pytest.mark.falsification
+def test_a_step_with_no_plots_records_its_data_outputs():
+    """Kills: a plot-less step's sign-off recording nothing.
+
+    Before 2026-12-14 it recorded ``{}``, so no change to the step's
+    outputs could ever make its sign-off stale.
+    """
     clientBrowser, _clientAgent, _app = ftBuildLanes(NoPlotsDockerDouble)
+    assert _fdictSignOff(clientBrowser)[S_KEY] == {
+        "stepA/output.dat": "3" * 64}
+
+
+def test_a_step_covering_no_files_records_an_empty_baseline():
+    clientBrowser, _clientAgent, _app = ftBuildLanes(NoOutputsDockerDouble)
     assert _fdictSignOff(clientBrowser)[S_KEY] == {}
 
 

@@ -71,6 +71,7 @@ from .reproduceScriptGenerator import S_REPRODUCE_SCRIPT_FILENAME
 from .stepPredicates import (
     _T_GREEN_VERIF_VALUES,
     _T_TEST_VERIF_KEYS,
+    fbSignOffCoversDataFiles,
     fbStepTestsPassing,
     fbStepTimingClean,
     fbStepUserApproved,
@@ -1254,12 +1255,14 @@ def _fdictAttestationStaleBlocker(dictWorkflow, iStepIndex, dictStep):
     ``stale``. ``listOffendingFiles`` projects the step's declared
     outputs so the dashboard can mark them red with the
     *re-verify-or-re-run* remediation; each offending file also
-    carries the same fact in ``dictOffendingFileHints``.
+    carries the same fact in ``dictOffendingFileHints``. A sign-off
+    that predates data baselines says so instead: its outputs did not
+    change, the sign-off never recorded them.
     """
     listOffendingFiles = _flistStepOutputFiles(
         dictStep, fdictWorkflowTemplateValues(dictWorkflow),
     )
-    sFileHint = "This output changed after you verified — re-verify or re-run"
+    sHint, sFileHint = _ftAttestationStaleHints(dictStep)
     dictBlocker = {
         "iLevel": 1,
         "iStepIndex": iStepIndex,
@@ -1268,14 +1271,37 @@ def _fdictAttestationStaleBlocker(dictWorkflow, iStepIndex, dictStep):
         "sCriterion": "attestation-stale",
         "listOffendingFiles": listOffendingFiles,
         "listOffendingUpstreamSteps": [],
-        "sRemediationHint":
-            "Outputs changed since you verified — re-verify or re-run",
+        "sRemediationHint": sHint,
         "dictOffendingFileHints": {
             sPath: sFileHint for sPath in listOffendingFiles
         },
     }
     _fnAttachOffendingFileMarks(dictBlocker, "stale")
     return dictBlocker
+
+
+S_SIGN_OFF_PREDATES_DATA_HINT = (
+    "This sign-off was given before vaibify recorded a step's data "
+    "files, so it holds none of them — sign off again to record them"
+)
+
+
+def _ftAttestationStaleHints(dictStep):
+    """Return ``(sStepHint, sFileHint)`` for a step whose sign-off went stale.
+
+    A plot-less step's sign-off holds its data files (ruled 2026-12-14).
+    One given before then recorded an empty baseline, or none at all,
+    and it is stale because it never covered those files, not because
+    they changed: a sentence saying they changed would be false.
+    """
+    dictVerification = dictStep.get("dictVerification") or {}
+    if fbSignOffCoversDataFiles(dictStep) and not dictVerification.get(
+            "dictUserVerifiedHashes"):
+        return S_SIGN_OFF_PREDATES_DATA_HINT, S_SIGN_OFF_PREDATES_DATA_HINT
+    return (
+        "Outputs changed since you verified — re-verify or re-run",
+        "This output changed after you verified — re-verify or re-run",
+    )
 
 
 def _fbStepScriptStale(

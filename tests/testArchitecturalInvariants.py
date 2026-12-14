@@ -5464,8 +5464,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # (levelGates holds the authorities).
     # 4384 -> 4386 (2026-10-31): the poll carries the Zenodo row's PROOF receipt verdict (proof-receipt plan, A11).
     # 4386 -> 4388 (2026-11-30): the reproduce row carries the server's note when a reproduction file is an accepted earlier version (levelGates holds the reading).
-    # 4388 -> 4437 (2026-12-14): the poll finishes a rename that left a marker's digests behind, after the snapshot and before the verdicts (renameRepair holds the inference), drops modified-file entries the newest test run vouches for, and ships each step's stored list (dictModifiedFilesByStep) beside the sign-off.
-    "routes/pipelineRoutes.py": 4437,
+    # 4388 -> 4439 (2026-12-14): the poll finishes a rename that left a marker's digests behind, after the snapshot and before the verdicts (renameRepair holds the inference), drops modified-file entries the newest test run vouches for, ships each step's stored list (dictModifiedFilesByStep) beside the sign-off, and hashes the files each sign-off covers.
+    "routes/pipelineRoutes.py": 4439,
     # NEW at 820 (2026-10-28): systemRoutes.py crossed the cap with the
     # bind-mount mode drift finding beside the X11 and limit findings it
     # already renders; one more comparison of the running container
@@ -5829,8 +5829,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 2658 -> 2692 (2026-10-29): the unattended auto-archive takes its
     # Overleaf and Zenodo targets from the host-side binding record.
     # 2692 -> 2694 (2026-11-02): it names the project-record kind and logs a coded refusal's sentence (binding-and-rotation plan, A3, A5).
-    # 2694 -> 2720 (2026-12-14): a modified-file entry leaves when the step's newest test run vouches for its bytes, and the timestamp check no longer clears entries without that evidence.
-    "fileStatusManager.py": 2720,
+    # 2694 -> 2773 (2026-12-14): a modified-file entry leaves when the step's newest test run vouches for its bytes, and the timestamp check no longer clears entries without that evidence; a plot-less step's sign-off holds its data files, and only evidence of change (different bytes, a reported deletion, a change in what is covered) voids a sign-off.
+    "fileStatusManager.py": 2773,
     # main +35 (2026-07-10): single serialization authority
     # (_ftSplitAndSerializeWorkflow + fsComputeWorkflowFingerprint)
     # and the loader's _sSourceFingerprint stamp for byte-exact,
@@ -7851,7 +7851,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # after the worker returns, as fdictCommitWorkflowSave does.
     # 1044 -> 1076 (2026-10-27): the step save logs where its time
     # goes, phase by phase, so a slow sign-off is measured.
-    "routes/stepRoutes.py": 1076,
+    # 1076 -> 1077 (2026-12-14): a plot-less step's sign-off records its data files.
+    "routes/stepRoutes.py": 1077,
     # NEW at 962 (2026-08-05): replayRoutes.py crossed the cap when its
     # five remaining routes were migrated (phase 2, under the
     # 2026-08-05 ruling above). Three of the five are probe-then-write

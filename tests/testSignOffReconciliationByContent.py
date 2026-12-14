@@ -4,8 +4,9 @@ One test per row of the reconciliation table
 (``fileStatusManager.fbReconcileUserVerificationByContentHash``). The
 step declares a templated and a literal plot, so every comparison runs
 against the step's FULL declared list as ``fsStepFileRepoRelative``
-resolves it: a plot omitted from the current hashes is a difference,
-never "nothing to compare".
+resolves it. A plot the container reports DELETED is a difference; one
+it did not answer for proves nothing, and leaves the sign-off as it was
+(ruled 2026-12-14).
 """
 
 import pytest
@@ -22,14 +23,21 @@ DICT_ATTESTED = {S_TEMPLATED_KEY: "1" * 64, S_LITERAL_KEY: "2" * 64}
 
 
 class _StubRepoFiles:
-    """Answer each path with the hash given, ``None`` when not given."""
+    """Answer each path with the hash given, ``None`` when not given.
 
-    def __init__(self, dictHashes):
+    A path in ``setDeleted`` is answered as the container answers a
+    FileNotFoundError: no hash, and ``bMissing``.
+    """
+
+    def __init__(self, dictHashes, setDeleted=frozenset()):
         self._dictHashes = dictHashes
+        self._setDeleted = set(setDeleted)
 
     def fdictHashFiles(self, listRelPaths):
         return {
-            sPath: {"sSha256": self._dictHashes.get(sPath)}
+            sPath: dict(
+                {"sSha256": self._dictHashes.get(sPath)},
+                **({"bMissing": True} if sPath in self._setDeleted else {}))
             for sPath in listRelPaths
         }
 
@@ -52,9 +60,9 @@ def _fdictWorkflow(sUser, dictRecorded=None, bWithPlots=True):
     }
 
 
-def _ftReconcile(dictWorkflow, dictOnDisk):
+def _ftReconcile(dictWorkflow, dictOnDisk, setDeleted=frozenset()):
     bChanged = fbReconcileUserVerificationByContentHash(
-        dictWorkflow, _StubRepoFiles(dictOnDisk), S_REPO_ROOT)
+        dictWorkflow, _StubRepoFiles(dictOnDisk, setDeleted), S_REPO_ROOT)
     return bChanged, dictWorkflow["listSteps"][0]["dictVerification"]
 
 
@@ -66,16 +74,17 @@ def test_a_legacy_sign_off_records_a_complete_capture_once():
     assert dictVerification[S_KEY] == DICT_ATTESTED
 
 
-def test_a_legacy_sign_off_with_one_unreadable_plot_goes_stale_and_records_nothing():
+def test_a_legacy_sign_off_with_one_unreadable_plot_waits_and_records_nothing():
     bChanged, dictVerification = _ftReconcile(
         _fdictWorkflow("passed"), {S_TEMPLATED_KEY: "1" * 64})
-    assert bChanged is True
-    assert dictVerification["sUser"] == "stale"
+    assert bChanged is False
+    assert dictVerification["sUser"] == "passed"
     assert S_KEY not in dictVerification
 
 
-def test_a_legacy_sign_off_with_every_plot_missing_goes_stale_and_records_nothing():
-    bChanged, dictVerification = _ftReconcile(_fdictWorkflow("passed"), {})
+def test_a_legacy_sign_off_with_every_plot_deleted_goes_stale_and_records_nothing():
+    bChanged, dictVerification = _ftReconcile(
+        _fdictWorkflow("passed"), {}, {S_TEMPLATED_KEY, S_LITERAL_KEY})
     assert bChanged is True
     assert dictVerification["sUser"] == "stale"
     assert S_KEY not in dictVerification
@@ -101,7 +110,8 @@ def test_a_changed_plot_voids_the_sign_off_and_keeps_the_attested_bytes():
 
 def test_a_deleted_plot_voids_the_sign_off_and_keeps_the_attested_bytes():
     bChanged, dictVerification = _ftReconcile(
-        _fdictWorkflow("passed", DICT_ATTESTED), {S_TEMPLATED_KEY: "1" * 64})
+        _fdictWorkflow("passed", DICT_ATTESTED), {S_TEMPLATED_KEY: "1" * 64},
+        {S_LITERAL_KEY})
     assert bChanged is True
     assert dictVerification["sUser"] == "stale"
     assert dictVerification[S_KEY] == DICT_ATTESTED
@@ -109,7 +119,8 @@ def test_a_deleted_plot_voids_the_sign_off_and_keeps_the_attested_bytes():
 
 def test_every_declared_plot_gone_voids_the_sign_off():
     bChanged, dictVerification = _ftReconcile(
-        _fdictWorkflow("passed", DICT_ATTESTED), {})
+        _fdictWorkflow("passed", DICT_ATTESTED), {},
+        {S_TEMPLATED_KEY, S_LITERAL_KEY})
     assert bChanged is True
     assert dictVerification["sUser"] == "stale"
     assert dictVerification[S_KEY] == DICT_ATTESTED
