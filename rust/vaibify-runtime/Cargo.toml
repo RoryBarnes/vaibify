@@ -37,3 +37,7 @@ path = "tests/quietViewProtocol.rs"
 [[test]]
 name = "workflowPlanning"
 path = "tests/workflowPlanning.rs"
+
+[[test]]
+name = "truthDerivation"
+path = "tests/truthDerivation.rs"
