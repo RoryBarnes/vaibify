@@ -693,3 +693,59 @@ pub fn fjsonPlanReferenceDiagnostics(jsonRequest: &Value) -> Result<Value, Strin
     if listCaptures.len() != listReports.len() { return Err("ReferenceCaptureCountMismatch".into()); }
     Ok(json!({"listTextReports": listReports, "listWarnings": saWarnings}))
 }
+
+fn flistBorrowIdentityEntries<'a>(jsonParent: &'a Value, sField: &str) -> Result<&'a [Value], String> {
+    match jsonParent.get(sField) {
+        None | Some(Value::Null) => Ok(&[]),
+        Some(Value::Array(listValues)) => Ok(listValues),
+        _ => Err(format!("{sField} must be an array or null")),
+    }
+}
+
+/// Find the original first ID conflict as metadata, without merging or attributing results.
+/// General Python repr presentation and non-array collection behavior remain unported.
+pub fn fjsonFindStepIdentityConflict(jsonWorkflow: &Value, bRequirePresent: bool) -> Result<Value, String> {
+    if !jsonWorkflow.is_object() { return Err("workflow must be an object".into()); }
+    let listSteps = flistBorrowIdentityEntries(jsonWorkflow, "listSteps")?;
+    let mut dictSeenAt = BTreeMap::new();
+    for (iIndex, jsonStep) in listSteps.iter().enumerate() {
+        let Some(dictStep) = jsonStep.as_object() else { continue; };
+        let jsonId = dictStep.get("sStepId").unwrap_or(&Value::Null);
+        if jsonId.is_null() || jsonId.as_str() == Some("") {
+            if bRequirePresent {
+                return Ok(json!({"sKind": "MissingStepId", "iStepIndex": iIndex}));
+            }
+            continue;
+        }
+        let Some(sId) = jsonId.as_str() else {
+            return Ok(json!({"sKind": "NonStringStepId", "iStepIndex": iIndex, "jsonStepId": jsonId}));
+        };
+        if let Some(&iFirst) = dictSeenAt.get(sId) {
+            return Ok(json!({"sKind": "DuplicateStepId", "iFirstStepIndex": iFirst,
+                "iSecondStepIndex": iIndex, "sStepId": sId}));
+        }
+        let _ = dictSeenAt.insert(sId.to_string(), iIndex);
+    }
+    Ok(Value::Null)
+}
+
+/// Find a lexical per-step record-path collision; this does not establish file identity,
+/// confinement, existence, permissions, provenance validity or authority to merge a digest.
+pub fn fjsonFindRemoteDataIdentityConflict(jsonWorkflow: &Value) -> Result<Value, String> {
+    if !jsonWorkflow.is_object() { return Err("workflow must be an object".into()); }
+    for (iIndex, jsonStep) in flistBorrowIdentityEntries(jsonWorkflow, "listSteps")?.iter().enumerate() {
+        if !jsonStep.is_object() { continue; }
+        let mut setSeen = BTreeSet::new();
+        for jsonRemote in flistBorrowIdentityEntries(jsonStep, "listRemoteData")? {
+            let Some(sPath) = jsonRemote.as_object().and_then(|dictRemote| dictRemote.get("sPath"))
+                .and_then(Value::as_str) else { continue; };
+            if sPath.is_empty() || sPath.contains('{') { continue; }
+            let sNormalized = fsNormalizeScratchPathText(sPath);
+            if !setSeen.insert(sNormalized.clone()) {
+                return Ok(json!({"sKind": "DuplicateRemoteDataPath", "iStepIndex": iIndex,
+                    "sNormalizedPath": sNormalized}));
+            }
+        }
+    }
+    Ok(Value::Null)
+}
