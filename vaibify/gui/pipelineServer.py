@@ -3402,6 +3402,7 @@ from .fileStatusManager import (  # noqa: F401
     fbStepTestsPassing,
     fbStepTimingClean,
     fbStepUserApproved,
+    fbDropContentVouchedModifications,
     fbReconcileUpstreamFlags,
     fbReconcileUserVerificationTimestamps,
     fdictCollectInputPathsByStep,

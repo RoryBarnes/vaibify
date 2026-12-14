@@ -1924,10 +1924,13 @@ _SET_APPROVED_LIST_MODIFIED_WRITERS = frozenset({
     # before writing); the second is the one-shot loader migration
     # that rewrites legacy abs paths in place; the third is the
     # step-rename cascade, which moves each entry to the renamed
-    # directory and normalizes the result the same way.
+    # directory and normalizes the result the same way; the fourth
+    # drops entries the step's newest test run vouches for by content,
+    # and normalizes what it keeps.
     "_fnInvalidateStepFiles",
     "fbMigrateModifiedFilesToRepoRelative",
     "fnMoveVerificationPaths",
+    "fbDropContentVouchedModifications",
 })
 
 
@@ -5461,8 +5464,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # (levelGates holds the authorities).
     # 4384 -> 4386 (2026-10-31): the poll carries the Zenodo row's PROOF receipt verdict (proof-receipt plan, A11).
     # 4386 -> 4388 (2026-11-30): the reproduce row carries the server's note when a reproduction file is an accepted earlier version (levelGates holds the reading).
-    # 4388 -> 4416 (2026-12-14): the poll finishes a rename that left a marker's digests behind, after the snapshot and before the verdicts (renameRepair holds the inference).
-    "routes/pipelineRoutes.py": 4416,
+    # 4388 -> 4437 (2026-12-14): the poll finishes a rename that left a marker's digests behind, after the snapshot and before the verdicts (renameRepair holds the inference), drops modified-file entries the newest test run vouches for, and ships each step's stored list (dictModifiedFilesByStep) beside the sign-off.
+    "routes/pipelineRoutes.py": 4437,
     # NEW at 820 (2026-10-28): systemRoutes.py crossed the cap with the
     # bind-mount mode drift finding beside the X11 and limit findings it
     # already renders; one more comparison of the running container
@@ -5826,7 +5829,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 2658 -> 2692 (2026-10-29): the unattended auto-archive takes its
     # Overleaf and Zenodo targets from the host-side binding record.
     # 2692 -> 2694 (2026-11-02): it names the project-record kind and logs a coded refusal's sentence (binding-and-rotation plan, A3, A5).
-    "fileStatusManager.py": 2694,
+    # 2694 -> 2720 (2026-12-14): a modified-file entry leaves when the step's newest test run vouches for its bytes, and the timestamp check no longer clears entries without that evidence.
+    "fileStatusManager.py": 2720,
     # main +35 (2026-07-10): single serialization authority
     # (_ftSplitAndSerializeWorkflow + fsComputeWorkflowFingerprint)
     # and the loader's _sSourceFingerprint stamp for byte-exact,
@@ -6422,7 +6426,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 3809 + 3792 -> 3820 (2026-10-29): the two
     # lines of work above, merged.
     # 3820 -> 3821 (2026-11-07): mounts the saved dashboard layout routes.
-    "pipelineServer.py": 3821,
+    # 3821 -> 3822 (2026-12-14): re-exports fbDropContentVouchedModifications, as it does every fileStatusManager public name.
+    "pipelineServer.py": 3822,
     # NEW at 975 (2026-07-31): the commit-guard carrier (design §8) is
     # one normative unit — three commit modes, the shielded supervisor
     # + registry, the out-of-band cancellation plane, the parent-gated

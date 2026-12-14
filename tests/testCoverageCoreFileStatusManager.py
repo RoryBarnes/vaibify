@@ -80,24 +80,27 @@ def testPlotNewerThanAttestationMarksUserStaleAndKeepsTimestamp():
     assert dictAlpha["sLastUserUpdate"] == "2020-01-01 00:00 UTC"
 
 
-def testFreshPlotClearsLeftoverModificationFlags():
-    """A plot older than the attestation clears stale modification flags."""
+@pytest.mark.falsification
+def testAFreshPlotLeavesModificationFlagsToTheContentCheck():
+    """A plot older than the attestation changes nothing.
+
+    Kills: the timestamp check clearing the step's modified-file list.
+
+    It used to clear the step's modification flags, data entries
+    included; an entry now leaves only when the step's newest test run
+    vouches for its bytes (2026-12-14).
+    """
     dictWorkflow = fdictBuildTwoStepWorkflow()
     dictAlpha = dictWorkflow["listSteps"][0]["dictVerification"]
-    dictAlpha["listModifiedFiles"] = ["stepAlpha/figure.pdf"]
-    dictAlpha["bOutputModified"] = True
+    dictAlpha["listModifiedFiles"] = ["stepAlpha/dataFile.csv"]
     dictVars = {"sPlotDirectory": "Plot", "sFigureType": "pdf",
                 "sRepoRoot": S_REPO}
     bChanged = fileStatusManager._fbCheckStaleUserVerification(
         dictWorkflow, {f"{S_REPO}/stepAlpha/figure.pdf": "100"}, dictVars,
     )
-    assert bChanged is True
+    assert bChanged is False
     assert dictAlpha["sUser"] == "passed"
-    assert "listModifiedFiles" not in dictAlpha
-    assert "bOutputModified" not in dictAlpha
-    assert fileStatusManager._fbCheckStaleUserVerification(
-        dictWorkflow, {f"{S_REPO}/stepAlpha/figure.pdf": "100"}, dictVars,
-    ) is False
+    assert dictAlpha["listModifiedFiles"] == ["stepAlpha/dataFile.csv"]
 
 
 def testUnparseableAttestationTimestampIsNotJudged():

@@ -77,6 +77,7 @@ from ..fileStatusManager import (
     _fdictDetectAndInvalidate,
     _fnClearStepModificationState,
     _fnMergeIntoModTimeBaseline,
+    fbDropContentVouchedModifications,
     fbReconcileUpstreamFlags,
     fbReconcileUserVerificationTimestamps,
     fdictCollectInputPathsByStep,
@@ -1098,6 +1099,8 @@ async def fdictComputeFileStatus(
     )
     dictOutputStatus.update(dictTestStatus)
     dictOutputStatus["dictSignOffByStep"] = _fdictSignOffByStep(dictWorkflow)
+    dictOutputStatus["dictModifiedFilesByStep"] = (
+        _fdictModifiedFilesByStep(dictWorkflow))
     return dictOutputStatus
 
 
@@ -1120,6 +1123,22 @@ def _fdictSignOffByStep(dictWorkflow):
             "sLastUserUpdate": dictVerification.get("sLastUserUpdate"),
         }
     return dictResult
+
+
+def _fdictModifiedFilesByStep(dictWorkflow):
+    """Return every step's stored modified-output list, as this poll leaves it.
+
+    The poll adds a file whose bytes changed and drops one whose bytes
+    match the step's newest test record again; the page renders this
+    answer on every poll, as it renders the sign-off, so a dropped entry
+    leaves the screen without waiting for an invalidation or a reload.
+    """
+    return {
+        str(iIndex): list(
+            (dictStep.get("dictVerification") or {}).get(
+                "listModifiedFiles") or [])
+        for iIndex, dictStep in enumerate(dictWorkflow.get("listSteps", []))
+    }
 
 
 def _fbApplyRandomnessLint(dictCtx, sContainerId, dictWorkflow):
@@ -1812,6 +1831,8 @@ def _flistRunPollSideEffects(
         fbReconcileUpstreamFlags(
             dictWorkflow, dictMaxMtimeByStep, dictUpstreamEvidenceByEdge)
         | fbReconcileUserVerificationTimestamps(dictWorkflow)
+        | fbDropContentVouchedModifications(
+            dictWorkflow, dictContentVouchedByStep)
     )
     if bAnyReconciled:
         dictCtx["save"](sContainerId, dictWorkflow)

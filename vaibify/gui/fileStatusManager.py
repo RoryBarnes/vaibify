@@ -86,6 +86,7 @@ __all__ = [
     "fdictHandleCollectMarkerPathsByStep",
     "fsMarkerNameFromStepDirectory",
     "fsWorkflowSlugFromPath",
+    "fbDropContentVouchedModifications",
     "fbReconcileUpstreamFlags",
     "fbReconcileUserVerificationTimestamps",
     "fbStepTestsPassing",
@@ -729,12 +730,6 @@ def _fnResetUserAttestationIfStale(dictVerification):
     dictVerification["sUser"] = "stale"
 
 
-def _fnClearPlotInvalidationFlags(dictVerification):
-    """Clear ``listModifiedFiles`` + ``bOutputModified``. Mutations-only."""
-    dictVerification.pop("listModifiedFiles", None)
-    dictVerification.pop("bOutputModified", None)
-
-
 def _fdictDefaultPlotVars(dictWorkflow):
     """Return the {plot-dir, figure-type} block when caller passed no dictVars."""
     return {
@@ -852,17 +847,19 @@ def _fbCheckStaleUserVerification(dictWorkflow, dictModTimes,
 
 
 def _fbApplyStaleVerdict(dictStep, bStale):
-    """Persist the stale/fresh verdict on a step. Returns True iff mutated."""
+    """Persist a stale verdict on a step. Returns True iff mutated.
+
+    A fresh verdict changes nothing: plots older than the sign-off say
+    nothing about the step's data files, so they never clear
+    ``listModifiedFiles`` (``fbDropContentVouchedModifications`` does,
+    on content evidence).
+    """
+    if not bStale:
+        return False
     dictVerification = dictStep["dictVerification"]
-    if bStale:
-        _fnResetUserAttestationIfStale(dictVerification)
-        dictStep["dictVerification"] = dictVerification
-        return True
-    if dictVerification.get("listModifiedFiles"):
-        _fnClearPlotInvalidationFlags(dictVerification)
-        dictStep["dictVerification"] = dictVerification
-        return True
-    return False
+    _fnResetUserAttestationIfStale(dictVerification)
+    dictStep["dictVerification"] = dictVerification
+    return True
 
 
 _SET_PASSED_TEST_STATES = frozenset({"passed", "passed-from-marker"})
@@ -979,6 +976,35 @@ def _fnInvalidateStepFiles(dictStep, listChangedPaths,
         set(listExistingRel) | set(listChangedRel),
     )
     dictStep["dictVerification"] = dictVerification
+
+
+def fbDropContentVouchedModifications(dictWorkflow, dictContentVouchedByStep):
+    """Drop modified-file entries whose bytes the newest test run recorded.
+
+    An entry says a file changed since the step's results were obtained.
+    Once the poll measures, for that path, the bytes the step's NEWEST
+    test run recorded (``fdictContentVouchedPathsByStep``), it has not
+    changed -- a checkout moved it and moved it back, or a record was
+    moved after a rename -- and the entry goes. Test states it demoted
+    stay demoted. Returns True when any step changed; the caller saves.
+    """
+    sRepoRoot = dictWorkflow.get("sProjectRepoPath", "")
+    bChanged = False
+    for iIndex, dictStep in enumerate(dictWorkflow.get("listSteps", [])):
+        setVouched = (dictContentVouchedByStep or {}).get(iIndex) or set()
+        dictVerification = dictStep.get("dictVerification") or {}
+        listModified = dictVerification.get("listModifiedFiles") or []
+        listKept = [sPath for sPath in listModified if sPath not in setVouched]
+        if len(listKept) == len(listModified):
+            continue
+        if listKept:
+            dictVerification["listModifiedFiles"] = (
+                flistNormalizeModifiedFiles(listKept, sRepoRoot))
+        else:
+            dictVerification.pop("listModifiedFiles", None)
+        dictStep["dictVerification"] = dictVerification
+        bChanged = True
+    return bChanged
 
 
 def _fnInvalidateDownstreamStep(dictStep):

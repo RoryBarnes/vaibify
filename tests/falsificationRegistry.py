@@ -26899,6 +26899,31 @@ LIST_FALSIFICATIONS = [
         old='    if flistInferUnfinishedRenames(\n        dictWorkflow, {iIndex: dictMarker}, dictHashEntries,\n    ) != [tRename]:\n        return None\n',
         new='',
     ),
+    # --- A step's modified-file flag follows the bytes, in both directions ---
+    Falsification(
+        nodeid='tests/testModifiedFilesFollowContent.py::testAnEntryWhoseBytesMatchTheNewestRunLeavesOnThePoll',
+        source='vaibify/gui/routes/pipelineRoutes.py',
+        old='        | fbDropContentVouchedModifications(\n            dictWorkflow, dictContentVouchedByStep)\n',
+        new='',
+    ),
+    Falsification(
+        nodeid='tests/testModifiedFilesFollowContent.py::testAnEntryWhoseBytesDifferStaysOnThePoll',
+        source='vaibify/gui/fileStatusManager.py',
+        old='        listKept = [sPath for sPath in listModified if sPath not in setVouched]\n',
+        new='        listKept = []\n',
+    ),
+    Falsification(
+        nodeid='tests/testCoverageCoreFileStatusManager.py::testAFreshPlotLeavesModificationFlagsToTheContentCheck',
+        source='vaibify/gui/fileStatusManager.py',
+        old='    if not bStale:\n        return False\n',
+        new='    if not bStale:\n        dictStep["dictVerification"].pop("listModifiedFiles", None)\n        return False\n',
+    ),
+    Falsification(
+        nodeid='tests/browser/testModifiedFilesFollowTheServer.py::testAnEntryTheServerDroppedLeavesThePage',
+        source='vaibify/gui/static/scriptApplication.js',
+        old='        _fnApplyServerModifiedFiles(dictStatus.dictModifiedFilesByStep);\n',
+        new='',
+    ),
     # --- Symbolic cross-step references get the checks the positional form had ---
     Falsification(
         nodeid='tests/testSymbolicStepReferencesAreChecked.py::testAMissingSymbolicDependencyStopsTheStepBeforeItRuns',
@@ -31073,6 +31098,8 @@ LIST_FALSIFICATIONS = [
             '        fbReconcileUpstreamFlags(\n'
             '            dictWorkflow, dictMaxMtimeByStep, dictUpstreamEvidenceByEdge)\n'
             '        | fbReconcileUserVerificationTimestamps(dictWorkflow)\n'
+            '        | fbDropContentVouchedModifications(\n'
+            '            dictWorkflow, dictContentVouchedByStep)\n'
             '    )\n'
         ),
         new=(
@@ -31084,6 +31111,8 @@ LIST_FALSIFICATIONS = [
             '        fbReconcileUpstreamFlags(\n'
             '            dictWorkflow, dictMaxMtimeByStep, dictUpstreamEvidenceByEdge)\n'
             '        | fbReconcileUserVerificationTimestamps(dictWorkflow)\n'
+            '        | fbDropContentVouchedModifications(\n'
+            '            dictWorkflow, dictContentVouchedByStep)\n'
             '    )\n'
             '    listInvalidated = _fdictDetectAndInvalidate(\n'
             '        dictCtx, sContainerId, dictWorkflow, dictModTimes, dictVars,\n'

@@ -139,7 +139,7 @@ def testThePollFinishesAnUnfinishedRenameOnceAndStopsReflagging():
     project.fdictRunPoll()
     dictVerification = project.fdictVerificationOf("C")
     assert dictVerification["sUnitTest"] == "passed"
-    assert "StepC/out.dat" not in dictVerification["listModifiedFiles"]
+    assert "StepC/out.dat" not in dictVerification.get("listModifiedFiles", [])
     assert project.connection.dictMarkersByRelativePath[sNewMarker][
         "dictOutputHashes"] == {"StepCee/out.dat": fsBaselineDigest("C")}
     project.fdictRunPoll()
