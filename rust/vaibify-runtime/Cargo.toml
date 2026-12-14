@@ -61,3 +61,7 @@ path = "tests/workflowScratch.rs"
 [[test]]
 name = "workflowOutputCategories"
 path = "tests/workflowOutputCategories.rs"
+
+[[test]]
+name = "workflowReferenceDiagnostics"
+path = "tests/workflowReferenceDiagnostics.rs"

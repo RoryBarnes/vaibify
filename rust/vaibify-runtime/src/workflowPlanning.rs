@@ -546,3 +546,150 @@ pub fn flistCollectSupportingPlots(jsonWorkflow: &Value) -> Result<Vec<String>, 
 pub fn flistCollectSupportingDataFiles(jsonWorkflow: &Value) -> Result<Vec<String>, String> {
     flistCollectSupportingFiles(jsonWorkflow, "saOutputDataFiles")
 }
+
+/// Collect normalized reference-bearing text in the original six-field order.
+/// This only projects strings; it neither parses references nor admits commands.
+pub fn flistCollectReferenceStrings(jsonStep: &Value) -> Result<Vec<String>, String> {
+    if !jsonStep.is_object() { return Err("UnsupportedStepObject".into()); }
+    let mut saTexts = Vec::new();
+    for sField in ["saDataCommands", "saTestCommands", "saPlotCommands",
+        "saSetupCommands", "saCommands", "saDependencies"] {
+        saTexts.extend(flistReadFieldStrings(jsonStep, sField)?);
+    }
+    Ok(saTexts)
+}
+
+fn flistReadCapturedReferenceRows(jsonRows: &Value, iWidth: usize) -> Result<Vec<Vec<String>>, String> {
+    let listRows = jsonRows.as_array().ok_or("UnsupportedReferenceCaptureArray")?;
+    listRows.iter().map(|jsonRow| {
+        let listValues = jsonRow.as_array().ok_or("UnsupportedReferenceCaptureRow")?;
+        if listValues.len() != iWidth { return Err("UnsupportedReferenceCaptureWidth".into()); }
+        listValues.iter().map(|jsonValue| jsonValue.as_str()
+            .filter(|sText| !sText.is_empty()).map(String::from)
+            .ok_or_else(|| String::from("UnsupportedReferenceCaptureString"))).collect()
+    }).collect()
+}
+
+fn fbIsCanonicalReferenceNumber(sNumber: &str) -> bool {
+    !sNumber.is_empty() && sNumber.bytes().all(|iByte| iByte.is_ascii_digit())
+        && (sNumber.len() == 1 || !sNumber.starts_with('0'))
+}
+
+fn fbIsReferenceNumberBeyond(sNumber: &str, iNumber: usize) -> bool {
+    let sLimit = iNumber.to_string();
+    sNumber.len() > sLimit.len() || (sNumber.len() == sLimit.len() && sNumber > sLimit.as_str())
+}
+
+fn flistCreatePositionalReferenceWarningGroups(listRows: &[Vec<String>], sStepLabel: &str,
+    iNumber: usize, iStepCount: usize, dictRegistry: &BTreeMap<String, usize>) -> Vec<Value> {
+    let mut dictGroups = BTreeMap::new();
+    for saRow in listRows {
+        let tRawReference = (saRow[0].clone(), saRow[2].clone());
+        if dictGroups.contains_key(&tRawReference) { continue; }
+        let sNumber = &saRow[1];
+        let sVariable = &saRow[2];
+        let sRefKey = format!("Step{sNumber:0>2}.{sVariable}");
+        let mut saWarnings = vec![format!("{sStepLabel}: reference {{{sRefKey}}} uses the deprecated positional form — migrate to the symbolic {{step:<id>.{sVariable}}} form")];
+        let sSuffix = if fbIsReferenceNumberBeyond(sNumber, iStepCount) {
+            String::from("points beyond the last step")
+        } else if !dictRegistry.contains_key(&sRefKey) {
+            format!("has no matching output file in Step{sNumber:0>2}")
+        } else if sNumber == &iNumber.to_string() || fbIsReferenceNumberBeyond(sNumber, iNumber) {
+            String::from("points to a later step (circular dependency)")
+        } else { String::new() };
+        if !sSuffix.is_empty() { saWarnings.push(format!("{sStepLabel}: reference {{{sRefKey}}} {sSuffix}")); }
+        let _ = dictGroups.insert(tRawReference, json!({"saCapture": saRow, "saWarnings": saWarnings}));
+    }
+    // Normalize only Python's set-element order; each warning group stays intact.
+    dictGroups.into_values().collect()
+}
+
+fn flistCreateSymbolicReferenceWarnings(listRows: &[Vec<String>], sStepLabel: &str,
+    iNumber: usize, dictRegistry: &BTreeMap<String, usize>, dictIds: &BTreeMap<String, usize>) -> Vec<String> {
+    let mut saWarnings = Vec::new();
+    for saRow in listRows {
+        let sId = &saRow[0];
+        let sRefKey = format!("step:{sId}.{}", saRow[1]);
+        let sSuffix = match dictIds.get(sId) {
+            None => "names no step id",
+            Some(_) if !dictRegistry.contains_key(&sRefKey) => "has no matching output file in that step",
+            Some(&iIndex) if iIndex + 1 >= iNumber => "points to a later step (circular dependency)",
+            _ => "",
+        };
+        if !sSuffix.is_empty() { saWarnings.push(format!("{sStepLabel}: reference {{{sRefKey}}} {sSuffix}")); }
+    }
+    saWarnings
+}
+
+fn fjsonCreateReferenceTextReport(jsonCapture: &Value, sText: &str, iIndex: usize,
+    iStepCount: usize, dictRegistry: &BTreeMap<String, usize>, dictIds: &BTreeMap<String, usize>) -> Result<Value, String> {
+    let dictCapture = jsonCapture.as_object().ok_or("UnsupportedReferenceCaptureObject")?;
+    if dictCapture.len() != 3 || !["sText", "listPositional", "listSymbolic"].iter()
+        .all(|sKey| dictCapture.contains_key(*sKey)) { return Err("UnsupportedReferenceCaptureKeys".into()); }
+    if dictCapture["sText"].as_str() != Some(sText) { return Err("ReferenceCaptureTextMismatch".into()); }
+    let listPositional = flistReadCapturedReferenceRows(&dictCapture["listPositional"], 3)?;
+    let listSymbolic = flistReadCapturedReferenceRows(&dictCapture["listSymbolic"], 2)?;
+    for saRow in &listPositional {
+        if !fbIsCanonicalReferenceNumber(&saRow[1]) || saRow[2].contains('}') {
+            return Err("UnsupportedPositionalReferenceCapture".into());
+        }
+    }
+    for saRow in &listSymbolic {
+        let bFirst = saRow[0].bytes().next().is_some_and(|iByte| iByte.is_ascii_lowercase() || iByte.is_ascii_digit());
+        if !bFirst || !saRow[0].bytes().all(|iByte| iByte.is_ascii_lowercase() || iByte.is_ascii_digit() || iByte == b'-')
+            || saRow[1].contains('}') { return Err("UnsupportedSymbolicReferenceCapture".into()); }
+    }
+    let sStepLabel = format!("Step{:02}", iIndex + 1);
+    let listPositionalWarningGroups = flistCreatePositionalReferenceWarningGroups(&listPositional,
+        &sStepLabel, iIndex + 1, iStepCount, dictRegistry);
+    let saSymbolicWarnings = flistCreateSymbolicReferenceWarnings(&listSymbolic,
+        &sStepLabel, iIndex + 1, dictRegistry, dictIds);
+    let mut saResiduals: Vec<String> = listPositional.iter()
+        .map(|saRow| format!("{{Step{}.{}}}", saRow[0], saRow[2])).collect();
+    saResiduals.extend(listSymbolic.iter().map(|saRow| format!("{{step:{}.{}}}", saRow[0], saRow[1])));
+    let mut saWorkflowResiduals = saResiduals.clone();
+    for sName in ["sPlotDirectory", "sRepoRoot", "iNumberOfCores", "sFigureType"] {
+        let sToken = format!("{{{sName}}}");
+        if sText.contains(&sToken) { saWorkflowResiduals.push(sToken); }
+    }
+    Ok(json!({"iStepIndex": iIndex, "sText": sText,
+        "listPositionalWarningGroups": listPositionalWarningGroups, "listSymbolicWarnings": saSymbolicWarnings,
+        "listResidualStepTokens": saResiduals, "listResidualWorkflowTokens": saWorkflowResiduals}))
+}
+
+/// Diagnose caller-captured references without recognizing raw Python regex tokens.
+/// Capture origin and Unicode-digit canonicalization remain caller obligations;
+/// shape acceptance cannot establish source validity, dependency safety or permission.
+pub fn fjsonPlanReferenceDiagnostics(jsonRequest: &Value) -> Result<Value, String> {
+    let dictRequest = jsonRequest.as_object().ok_or("UnsupportedReferenceRequestObject")?;
+    if dictRequest.len() != 2 || !dictRequest.contains_key("dictWorkflow")
+        || !dictRequest.contains_key("listCaptures") { return Err("UnsupportedReferenceRequestKeys".into()); }
+    let jsonWorkflow = &dictRequest["dictWorkflow"];
+    let dictRegistry: BTreeMap<String, usize> = flistCreateOutputProducerEntries(jsonWorkflow)?.into_iter().collect();
+    let listSteps = jsonWorkflow["listSteps"].as_array().ok_or("UnsupportedStepsArray")?;
+    let listCaptures = dictRequest["listCaptures"].as_array().ok_or("UnsupportedReferenceCaptureArray")?;
+    let mut dictIds = BTreeMap::new();
+    for (iIndex, jsonStep) in listSteps.iter().enumerate() {
+        if let Some(sId) = jsonStep.get("sStepId").and_then(Value::as_str).filter(|sId| !sId.is_empty()) {
+            let _ = dictIds.insert(sId.to_string(), iIndex);
+        }
+    }
+    let mut listReports = Vec::new();
+    let mut saWarnings = Vec::new();
+    for (iIndex, jsonStep) in listSteps.iter().enumerate() {
+        for sText in flistCollectReferenceStrings(jsonStep)? {
+            let jsonCapture = listCaptures.get(listReports.len()).ok_or("ReferenceCaptureCountMismatch")?;
+            let jsonReport = fjsonCreateReferenceTextReport(jsonCapture, &sText, iIndex,
+                listSteps.len(), &dictRegistry, &dictIds)?;
+            for jsonGroup in jsonReport["listPositionalWarningGroups"].as_array().ok_or("InvalidReferenceReport")? {
+                saWarnings.extend(jsonGroup["saWarnings"].as_array().ok_or("InvalidReferenceReport")?.iter()
+                    .map(|jsonWarning| jsonWarning.as_str().unwrap_or("").to_string()));
+            }
+            saWarnings.extend(jsonReport["listSymbolicWarnings"].as_array().ok_or("InvalidReferenceReport")?.iter()
+                .map(|jsonWarning| jsonWarning.as_str().unwrap_or("").to_string()));
+            listReports.push(jsonReport);
+        }
+    }
+    if listCaptures.len() != listReports.len() { return Err("ReferenceCaptureCountMismatch".into()); }
+    Ok(json!({"listTextReports": listReports, "listWarnings": saWarnings}))
+}
