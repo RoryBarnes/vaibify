@@ -9,3 +9,5 @@ pub mod journalBridge;
 pub mod workflowPlanning;
 
 pub mod workflowFieldTypes;
+
+pub mod workflowSaveProjection;

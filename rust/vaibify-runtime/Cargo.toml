@@ -81,3 +81,7 @@ path = "tests/workflowFieldTypes.rs"
 [[test]]
 name = "workflowDirectoryNames"
 path = "tests/workflowDirectoryNames.rs"
+
+[[test]]
+name = "workflowSaveProjection"
+path = "tests/workflowSaveProjection.rs"
