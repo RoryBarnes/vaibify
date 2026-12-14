@@ -29,3 +29,7 @@ path = "src/nativeCandidateMain.rs"
 [[test]]
 name = "stepNamesCli"
 path = "tests/stepNamesCli.rs"
+
+[[test]]
+name = "workflowDependenciesCli"
+path = "tests/workflowDependenciesCli.rs"

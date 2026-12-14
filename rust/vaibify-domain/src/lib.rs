@@ -17,3 +17,5 @@ pub mod stepLabels;
 pub mod stepNames;
 
 pub mod workflowDependencies;
+
+pub mod pythonWhitespace;

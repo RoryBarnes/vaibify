@@ -5,3 +5,5 @@
 compile_error!("Vaibify journal runtime supports macOS and Linux only");
 
 pub mod journalBridge;
+
+pub mod workflowPlanning;

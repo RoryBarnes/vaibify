@@ -1967,10 +1967,18 @@ def _fnRequireInitialOracleElisionContract(sProof, dictSources):
         sSource = dictSources[sPath]
         assert type(sSource) is str
         if sPath == "rust/vaibify-domain/src/lib.rs":
+            sWhitespaceDeclaration = "\npub mod pythonWhitespace;\n"
+            if sSource.endswith(sWhitespaceDeclaration):
+                sSource = sSource[:-len(sWhitespaceDeclaration)]
+                assert hashlib.sha256(sSource.encode("utf-8")).hexdigest() == "d64eb675c228fae6641dcf25e6669c8b03e2527d9154e2b4f04e7a2d978cc101"
             for sDeclaration in ("\npub mod workflowDependencies;\n",
                     "\npub mod stepNames;\n", "\npub mod stepLabels;\n"):
                 if sSource.endswith(sDeclaration):
                     sSource = sSource[:-len(sDeclaration)]
+        elif sPath == "rust/vaibify-runtime/src/lib.rs":
+            sDeclaration = "\npub mod workflowPlanning;\n"
+            if sSource.endswith(sDeclaration):
+                sSource = sSource[:-len(sDeclaration)]
         assert hashlib.sha256(sSource.encode("utf-8")).hexdigest() == sDigest
     _fnRequirePartitionedSourceContextContract(sProof)
 
@@ -2744,3 +2752,85 @@ def test_selected_record_hoist_preserves_owned_construction_and_its_exact_invers
     sChanged = sProof.replace(sConstructor, sConstructor.replace(sOld, sNew, 1), 1)
     with pytest.raises(AssertionError):
         _fsRestoreSelectedRecordConstruction(sChanged)
+
+
+
+@pytest.mark.parametrize("bWithRegistration", [False, True])
+def test_initial_oracle_elision_accepts_only_the_reviewed_workflow_planning_runtime_tail(bWithRegistration):
+    pathRoot = Path(__file__).resolve().parents[1]
+    sProof = (pathRoot / "rust/vaibify-domain/src/operationJournal/journalProof.rs").read_text(encoding="utf-8")
+    dictSources = {sPath: (pathRoot / sPath).read_text(encoding="utf-8")
+        for sPath in DICT_ELISION_PRODUCTION_DIGESTS}
+    sCratePath = "rust/vaibify-runtime/src/lib.rs"
+    sOriginalCrate = dictSources[sCratePath][:283]
+    assert hashlib.sha256(sOriginalCrate.encode("utf-8")).hexdigest() == DICT_ELISION_PRODUCTION_DIGESTS[sCratePath]
+    dictSources[sCratePath] = sOriginalCrate + ("\npub mod workflowPlanning;\n" if bWithRegistration else "")
+    _fnRequireInitialOracleElisionContract(sProof, dictSources)
+
+
+@pytest.mark.parametrize("sPoison", ["unknown-module", "duplicate", "changed-declaration", "attached-code",
+    "trailing-whitespace", "non-suffix", "unsafe-policy", "journal-declaration"])
+def test_initial_oracle_elision_refuses_other_runtime_module_changes(sPoison):
+    pathRoot = Path(__file__).resolve().parents[1]
+    sProof = (pathRoot / "rust/vaibify-domain/src/operationJournal/journalProof.rs").read_text(encoding="utf-8")
+    dictSources = {sPath: (pathRoot / sPath).read_text(encoding="utf-8")
+        for sPath in DICT_ELISION_PRODUCTION_DIGESTS}
+    sCratePath = "rust/vaibify-runtime/src/lib.rs"
+    sOriginalCrate = dictSources[sCratePath][:283]
+    assert hashlib.sha256(sOriginalCrate.encode("utf-8")).hexdigest() == DICT_ELISION_PRODUCTION_DIGESTS[sCratePath]
+    sDeclaration = "\npub mod workflowPlanning;\n"
+    dictSuffixes = {"unknown-module": "\npub mod unreviewedModule;\n",
+        "duplicate": sDeclaration * 2, "changed-declaration": "\npub(crate) mod workflowPlanning;\n",
+        "attached-code": sDeclaration + "pub const B_UNREVIEWED: bool = true;\n",
+        "trailing-whitespace": sDeclaration + "\n"}
+    sChanged = sOriginalCrate + dictSuffixes.get(sPoison, sDeclaration)
+    if sPoison == "non-suffix":
+        sChanged = sOriginalCrate.replace("pub mod journalBridge;", sDeclaration + "pub mod journalBridge;", 1)
+    elif sPoison == "unsafe-policy":
+        sChanged = sChanged.replace("#![forbid(unsafe_code)]", "#![allow(unsafe_code)]", 1)
+    elif sPoison == "journal-declaration":
+        sChanged = sChanged.replace("pub mod journalBridge;", "pub mod otherBridge;", 1)
+    dictSources[sCratePath] = sChanged
+    with pytest.raises(AssertionError):
+        _fnRequireInitialOracleElisionContract(sProof, dictSources)
+
+
+
+@pytest.mark.parametrize("bWithWhitespace", [False, True])
+def test_initial_oracle_elision_accepts_the_exact_shared_whitespace_domain_tail(bWithWhitespace):
+    pathRoot = Path(__file__).resolve().parents[1]
+    sProof = (pathRoot / "rust/vaibify-domain/src/operationJournal/journalProof.rs").read_text(encoding="utf-8")
+    dictSources = {sPath: (pathRoot / sPath).read_text(encoding="utf-8")
+        for sPath in DICT_ELISION_PRODUCTION_DIGESTS}
+    sCratePath = "rust/vaibify-domain/src/lib.rs"
+    sCurrentCrate = dictSources[sCratePath][:329]
+    assert hashlib.sha256(sCurrentCrate.encode("utf-8")).hexdigest() == "d64eb675c228fae6641dcf25e6669c8b03e2527d9154e2b4f04e7a2d978cc101"
+    dictSources[sCratePath] = sCurrentCrate + ("\npub mod pythonWhitespace;\n" if bWithWhitespace else "")
+    _fnRequireInitialOracleElisionContract(sProof, dictSources)
+
+
+@pytest.mark.parametrize("sPoison", ["duplicate", "unknown-module", "changed-declaration", "attached-code",
+    "trailing-whitespace", "wrong-order", "unsafe-policy", "journal-declaration"])
+def test_initial_oracle_elision_refuses_other_shared_whitespace_tail_changes(sPoison):
+    pathRoot = Path(__file__).resolve().parents[1]
+    sProof = (pathRoot / "rust/vaibify-domain/src/operationJournal/journalProof.rs").read_text(encoding="utf-8")
+    dictSources = {sPath: (pathRoot / sPath).read_text(encoding="utf-8")
+        for sPath in DICT_ELISION_PRODUCTION_DIGESTS}
+    sCratePath = "rust/vaibify-domain/src/lib.rs"
+    sCurrentCrate = dictSources[sCratePath][:329]
+    assert hashlib.sha256(sCurrentCrate.encode("utf-8")).hexdigest() == "d64eb675c228fae6641dcf25e6669c8b03e2527d9154e2b4f04e7a2d978cc101"
+    sDeclaration = "\npub mod pythonWhitespace;\n"
+    dictSuffixes = {"duplicate": sDeclaration * 2, "unknown-module": "\npub mod unreviewedModule;\n",
+        "changed-declaration": "\npub(crate) mod pythonWhitespace;\n",
+        "attached-code": sDeclaration + "pub const B_UNREVIEWED: bool = true;\n",
+        "trailing-whitespace": sDeclaration + "\n"}
+    sChanged = sCurrentCrate + dictSuffixes.get(sPoison, sDeclaration)
+    if sPoison == "wrong-order":
+        sChanged = sCurrentCrate.replace("\npub mod workflowDependencies;\n", sDeclaration + "\npub mod workflowDependencies;\n", 1)
+    elif sPoison == "unsafe-policy":
+        sChanged = sChanged.replace("#![forbid(unsafe_code)]", "#![allow(unsafe_code)]", 1)
+    elif sPoison == "journal-declaration":
+        sChanged = sChanged.replace("pub mod operationJournal;", "pub mod otherJournal;", 1)
+    dictSources[sCratePath] = sChanged
+    with pytest.raises(AssertionError):
+        _fnRequireInitialOracleElisionContract(sProof, dictSources)

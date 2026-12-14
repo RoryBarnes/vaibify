@@ -33,3 +33,7 @@ path = "tests/workflowDependencies.rs"
 [[test]]
 name = "quietViewProtocol"
 path = "tests/quietViewProtocol.rs"
+
+[[test]]
+name = "workflowPlanning"
+path = "tests/workflowPlanning.rs"

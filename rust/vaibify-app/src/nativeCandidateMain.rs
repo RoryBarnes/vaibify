@@ -2,19 +2,40 @@
 #![forbid(unsafe_code)]
 
 use std::ffi::OsString;
-use std::io::Write;
+use std::io::{Read, Write};
+use vaibify_runtime::workflowPlanning::{fsPlanWorkflowText, I_MAX_WORKFLOW_INPUT_BYTES};
+
+fn fsReadWorkflowDependencies(saArguments: &[OsString]) -> Result<String, (i32, String)> {
+    if saArguments.len() != 1 {
+        return Err((64, String::from("usage: vaibify-native-candidate workflow-dependencies < workflow.json")));
+    }
+    let mut baInput = Vec::new();
+    std::io::stdin().take((I_MAX_WORKFLOW_INPUT_BYTES + 1) as u64).read_to_end(&mut baInput)
+        .map_err(|_| (74, String::from("could not read workflow JSON from stdin")))?;
+    if baInput.len() > I_MAX_WORKFLOW_INPUT_BYTES {
+        return Err((65, String::from("workflow input exceeds the candidate 65536-byte limit")));
+    }
+    let sWorkflow = String::from_utf8(baInput)
+        .map_err(|_| (65, String::from("workflow input must be valid UTF8")))?;
+    fsPlanWorkflowText(&sWorkflow).map_err(|sError| (65, sError))
+}
 
 fn main() {
     let saArguments: Vec<OsString> = std::env::args_os().skip(1).collect();
-    let resultOutput = if saArguments.first().and_then(|sArgument| sArgument.to_str()) == Some("step-name") {
-        vaibify_app::nativeBootstrap::fsDescribeStepName(&saArguments)
+    let resultOutput = if saArguments.first().and_then(|sArgument| sArgument.to_str()) == Some("workflow-dependencies") {
+        fsReadWorkflowDependencies(&saArguments)
     } else {
-        vaibify_app::nativeBootstrap::fsDescribeStepLabels(&saArguments)
+        let resultExisting = if saArguments.first().and_then(|sArgument| sArgument.to_str()) == Some("step-name") {
+            vaibify_app::nativeBootstrap::fsDescribeStepName(&saArguments)
+        } else {
+            vaibify_app::nativeBootstrap::fsDescribeStepLabels(&saArguments)
+        };
+        resultExisting.map_err(|sError| (64, sError))
     };
     let (iExitCode, resultWritten) = match resultOutput {
         Ok(sOutput) => (0, writeln!(std::io::stdout(), "{sOutput}")
             .and_then(|_| std::io::stdout().flush())),
-        Err(sError) => (64, writeln!(std::io::stderr(), "{sError}")
+        Err((iErrorCode, sError)) => (iErrorCode, writeln!(std::io::stderr(), "{sError}")
             .and_then(|_| std::io::stderr().flush())),
     };
     std::process::exit(if resultWritten.is_ok() { iExitCode } else { 74 });

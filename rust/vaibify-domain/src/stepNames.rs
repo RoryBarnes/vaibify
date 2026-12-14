@@ -3,16 +3,12 @@
 
 use alloc::string::String;
 use crate::operationJournal::PythonString;
+use crate::pythonWhitespace::fbIsPythonWhitespace;
 
 const S_EMPTY_NAME: &str = "The step name must not be empty";
 const S_LONG_NAME: &str = "Step names are limited to 100 characters";
 const S_BAD_ALPHABET: &str = "Step names may contain only letters, digits, spaces, and hyphens — the name becomes the step's directory name";
 const S_NO_LETTER_OR_DIGIT: &str = "Step names need at least one letter or digit";
-
-fn fbIsPythonNameWhitespace(iCodepoint: u32) -> bool {
-    matches!(iCodepoint, 0x9..=0xd | 0x1c..=0x20 | 0x85 | 0xa0 | 0x1680
-        | 0x2000..=0x200a | 0x2028 | 0x2029 | 0x202f | 0x205f | 0x3000)
-}
 
 fn fbIsAsciiLetterOrDigit(iCodepoint: u32) -> bool {
     matches!(iCodepoint, 0x30..=0x39 | 0x41..=0x5a | 0x61..=0x7a)
@@ -21,10 +17,10 @@ fn fbIsAsciiLetterOrDigit(iCodepoint: u32) -> bool {
 pub fn fsValidateStepName(sName: &PythonString) -> Result<String, String> {
     let listCodepoints = sName.flistBorrowCodepoints();
     let iStart = listCodepoints.iter().position(
-        |iCodepoint| !fbIsPythonNameWhitespace(*iCodepoint),
+        |iCodepoint| !fbIsPythonWhitespace(*iCodepoint),
     ).unwrap_or(listCodepoints.len());
     let iEnd = listCodepoints.iter().rposition(
-        |iCodepoint| !fbIsPythonNameWhitespace(*iCodepoint),
+        |iCodepoint| !fbIsPythonWhitespace(*iCodepoint),
     ).map_or(iStart, |iIndex| iIndex + 1);
     let listTrimmed = &listCodepoints[iStart..iEnd];
     if listTrimmed.is_empty() { return Err(String::from(S_EMPTY_NAME)); }

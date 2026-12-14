@@ -1,0 +1,189 @@
+//! Read-only normalized workflow planning, without execution or path access.
+#![forbid(unsafe_code)]
+
+use std::collections::{BTreeMap, BTreeSet};
+use serde_json::{json, Value};
+use vaibify_domain::workflowDependencies::flistCreateReverseTopologicalOrder;
+use vaibify_domain::pythonWhitespace::fbIsPythonWhitespace;
+
+pub const I_MAX_WORKFLOW_INPUT_BYTES: usize = 65536;
+
+const SA_REFERENCE_FIELDS: [&str; 8] = [
+    "saDataCommands", "saPlotCommands", "saTestCommands", "saOutputDataFiles",
+    "saPlotFiles", "saDependencies", "saSetupCommands", "saCommands",
+];
+
+fn flistReadFieldStrings(jsonStep: &Value, sField: &str) -> Result<Vec<String>, String> {
+    let Some(jsonField) = jsonStep.get(sField) else { return Ok(Vec::new()); };
+    let listValues = jsonField.as_array()
+        .ok_or_else(|| format!("{sField} must be an array of strings"))?;
+    listValues.iter().map(|jsonValue| jsonValue.as_str().map(String::from)
+        .ok_or_else(|| format!("{sField} must be an array of strings"))).collect()
+}
+
+fn fsReadStepString(jsonStep: &Value, sField: &str) -> Result<String, String> {
+    match jsonStep.get(sField) {
+        None => Ok(String::new()),
+        Some(jsonValue) => jsonValue.as_str().map(String::from)
+            .ok_or_else(|| format!("{sField} must be a string")),
+    }
+}
+
+fn flistReadPositionalReferences(sText: &str, iStepCount: usize) -> Result<Vec<usize>, String> {
+    let mut listIndices = Vec::new();
+    let mut iCursor = 0;
+    while let Some(iOffset) = sText[iCursor..].find("{Step") {
+        let iStart = iCursor + iOffset + 5;
+        let sTail = &sText[iStart..];
+        let iDigits = sTail.bytes().take_while(|iByte| iByte.is_ascii_digit()).count();
+        if iDigits == 0 || sTail.as_bytes().get(iDigits) != Some(&b'.') {
+            return Err(String::from("positional references require positive ASCII indices"));
+        }
+        let iNumber = sTail[..iDigits].parse::<usize>()
+            .map_err(|_| String::from("positional reference is outside the candidate integer range"))?;
+        if iNumber == 0 || iNumber > iStepCount {
+            return Err(String::from("positional reference must name an existing positive step"));
+        }
+        listIndices.push(iNumber - 1);
+        iCursor = iStart + iDigits + 1;
+    }
+    Ok(listIndices)
+}
+
+fn flistReadSymbolicReferences(sText: &str, dictIds: &BTreeMap<String, usize>) -> Vec<usize> {
+    let mut listIndices = Vec::new();
+    let mut iCursor = 0;
+    while let Some(iOffset) = sText[iCursor..].find("{step:") {
+        let iStart = iCursor + iOffset + 6;
+        iCursor = iStart;
+        for (iLength, sCharacter) in sText[iStart..].char_indices() {
+            if sCharacter == '.' {
+                if iLength > 0 {
+                    if let Some(&iIndex) = dictIds.get(&sText[iStart..iStart + iLength]) {
+                        listIndices.push(iIndex);
+                    }
+                    iCursor = iStart + iLength + 1;
+                }
+                break;
+            }
+            if sCharacter == '}' || fbIsPythonWhitespace(sCharacter as u32) {
+                break;
+            }
+        }
+    }
+    listIndices
+}
+
+fn fsNormalizePath(sPath: &str) -> Result<String, String> {
+    if sPath.len() > 4096 {
+        return Err(String::from("workflow paths must fit the candidate 4096-byte limit"));
+    }
+    if sPath.starts_with("//") && !sPath.starts_with("///") {
+        return Err(String::from("double-leading-slash paths are outside the normalized contract"));
+    }
+    let bAbsolute = sPath.starts_with('/');
+    let mut listParts = Vec::new();
+    for sPart in sPath.split('/') {
+        match sPart {
+            "" | "." => {},
+            ".." if listParts.last().is_some_and(|sLast| *sLast != "..") => { let _ = listParts.pop(); },
+            ".." if bAbsolute => {},
+            _ => listParts.push(sPart),
+        }
+    }
+    let sJoined = listParts.join("/");
+    Ok(if bAbsolute { format!("/{sJoined}") }
+        else if sJoined.is_empty() { String::from(".") } else { sJoined })
+}
+
+fn fnInsertEdge(setEdges: &mut BTreeSet<(usize, usize)>, iUpstream: usize, iDownstream: usize) -> Result<(), String> {
+    let _ = setEdges.insert((iUpstream, iDownstream));
+    if setEdges.len() > 4096 {
+        return Err(String::from("dependency relation exceeds the candidate 4096-edge limit"));
+    }
+    Ok(())
+}
+
+fn fnCollectImplicitEdges(listSteps: &[Value], dictDirectories: &BTreeMap<String, usize>,
+    setEdges: &mut BTreeSet<(usize, usize)>) -> Result<(), String> {
+    for (iProducer, jsonStep) in listSteps.iter().enumerate() {
+        let sDirectory = fsReadStepString(jsonStep, "sDirectory")?;
+        if sDirectory.is_empty() { continue; }
+        for sField in ["saOutputDataFiles", "saPlotFiles"] {
+            for sFile in flistReadFieldStrings(jsonStep, sField)? {
+                if sFile.len() > 4096 {
+                    return Err(String::from("workflow paths must fit the candidate 4096-byte limit"));
+                }
+                if sFile.contains('{') { continue; }
+                let sJoined = if sFile.starts_with('/') { sFile }
+                    else { format!("{sDirectory}/{sFile}") };
+                let mut sCandidate = fsNormalizePath(&sJoined)?;
+                loop {
+                    if let Some(&iConsumer) = dictDirectories.get(&sCandidate) {
+                        if iConsumer > iProducer { fnInsertEdge(setEdges, iProducer, iConsumer)?; }
+                    }
+                    if sCandidate == "/" { break; }
+                    sCandidate = match sCandidate.rsplit_once('/') {
+                        Some(("", _)) => String::from("/"),
+                        Some((sParent, _)) => String::from(sParent),
+                        None => break,
+                    };
+                    if sCandidate == "/" { break; }
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+pub fn fjsonPlanWorkflow(jsonWorkflow: &Value) -> Result<Value, String> {
+    if !jsonWorkflow.is_object() {
+        return Err(String::from("workflow must be a JSON object"));
+    }
+    let listSteps = jsonWorkflow.get("listSteps").and_then(Value::as_array)
+        .ok_or_else(|| String::from("listSteps must be an array of step objects"))?;
+    if listSteps.len() > 256 {
+        return Err(String::from("workflow exceeds the candidate 256-step limit"));
+    }
+    let mut dictIds = BTreeMap::new();
+    let mut dictDirectories = BTreeMap::new();
+    for (iIndex, jsonStep) in listSteps.iter().enumerate() {
+        if !jsonStep.is_object() { return Err(String::from("each step must be a JSON object")); }
+        let sId = fsReadStepString(jsonStep, "sStepId")?;
+        if !sId.is_empty() { let _ = dictIds.insert(sId, iIndex); }
+        let sDirectory = fsReadStepString(jsonStep, "sDirectory")?;
+        if !sDirectory.is_empty() {
+            dictDirectories.entry(fsNormalizePath(&sDirectory)?).or_insert(iIndex);
+        }
+        for sField in SA_REFERENCE_FIELDS { let _ = flistReadFieldStrings(jsonStep, sField)?; }
+    }
+    let mut setEdges = BTreeSet::new();
+    for (iDownstream, jsonStep) in listSteps.iter().enumerate() {
+        for sField in SA_REFERENCE_FIELDS {
+            for sText in flistReadFieldStrings(jsonStep, sField)? {
+                let mut listUpstream = flistReadPositionalReferences(&sText, listSteps.len())?;
+                listUpstream.extend(flistReadSymbolicReferences(&sText, &dictIds));
+                for iUpstream in listUpstream { fnInsertEdge(&mut setEdges, iUpstream, iDownstream)?; }
+            }
+        }
+    }
+    fnCollectImplicitEdges(listSteps, &dictDirectories, &mut setEdges)?;
+    let mut listChildren = vec![Vec::new(); listSteps.len()];
+    let listEdges: Vec<[usize; 2]> = setEdges.iter().map(|&(iUpstream, iDownstream)| {
+        listChildren[iUpstream].push(iDownstream);
+        [iUpstream, iDownstream]
+    }).collect();
+    let listOrder = flistCreateReverseTopologicalOrder(&listChildren);
+    Ok(json!({"iStepCount": listSteps.len(), "listEdges": listEdges,
+        "listReverseOrder": listOrder,
+        "sOrderPolicy": "ascending-adjacency-kahn-fifo-reversed"}))
+}
+
+pub fn fsPlanWorkflowText(sWorkflow: &str) -> Result<String, String> {
+    if sWorkflow.len() > I_MAX_WORKFLOW_INPUT_BYTES {
+        return Err(String::from("workflow input exceeds the candidate 65536-byte limit"));
+    }
+    let jsonWorkflow: Value = serde_json::from_str(sWorkflow)
+        .map_err(|_| String::from("workflow input must be one valid JSON value"))?;
+    fjsonPlanWorkflow(&jsonWorkflow).map(|jsonPlan| jsonPlan.to_string())
+}
