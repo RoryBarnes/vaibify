@@ -231,11 +231,11 @@ def testIdleWatchdogSurvivesAFailingTick(monkeypatch, caplog):
     """A reaper failure inside the watchdog is logged; ticks continue."""
     listTicks = []
 
-    def fnReap(app, dictCtx, dictPipelineRunningByName=None):
+    async def fnReap(app, dictCtx, dictPipelineRunningByName, dictOwnerSnapshot):
         listTicks.append(1)
         raise RuntimeError("reaper broke")
 
-    monkeypatch.setattr(serverLifespan, "_fnReapIdleOwnershipsForApp", fnReap)
+    monkeypatch.setattr(serverLifespan, "_fnReapIdleOwnershipsWithoutBlocking", fnReap)
     app = fappBuild(iActiveWebSockets=1)
     with caplog.at_level(logging.WARNING, logger="vaibify"):
         fnRunLoopUntilTicks(

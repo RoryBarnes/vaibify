@@ -1,0 +1,12 @@
+{
+  "dictWorkflowState": {
+    ".vaibify/projects/workflow.json": {
+      "bWarnedHundredSteps": false,
+      "dictStepState": {},
+      "iStateSchemaVersion": 3,
+      "sLastUpdated": "2001-02-03T04:05:06+00:00"
+    }
+  },
+  "iStateSchemaVersion": 3,
+  "sLastUpdated": "2001-02-03T04:05:06+00:00"
+}

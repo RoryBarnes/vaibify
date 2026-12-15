@@ -613,6 +613,103 @@ def testTheDirectoryIsNotChosenUntilTheOpenedFolderHasArrived(
     assert pageDashboard.listPageErrors == []
 
 
+@pytest.mark.falsification
+def testNewFolderCreationWaitsForTheOpenedDirectory(
+    pageDashboard, serverHub,
+):
+    """A held browse cannot leave New folder aimed at the previous path.
+
+    Kills: allowing New folder while the opened directory is still loading.
+    """
+    from pathlib import Path
+    from urllib import parse as moduleUrlParse
+
+    pathOpenedFolder = Path(serverHub.sHome) / "opened-folder-for-creation"
+    pathOpenedFolder.mkdir()
+    sFolderName = "created-in-opened-folder"
+    pathExpectedFolder = pathOpenedFolder / sFolderName
+    _fnOpenTheAddDialog(pageDashboard, serverHub)
+    pageDashboard.click("#btnChoiceKindHost")
+    pageDashboard.click("#btnChoiceCreateNew")
+    pageDashboard.click("#btnWizardChooseDirectory")
+    pathBrowsed = Path.home().resolve()
+    for sDirectoryPart in Path(serverHub.sHome).relative_to(pathBrowsed).parts:
+        pathBrowsed = pathBrowsed / sDirectoryPart
+        pageDashboard.locator(".directory-entry").filter(
+            has=pageDashboard.get_by_text(sDirectoryPart, exact=True),
+        ).click(timeout=5000)
+        pageDashboard.wait_for_function(
+            "(sPath) => document.getElementById('directoryCurrentPath')"
+            ".textContent === sPath",
+            arg=str(pathBrowsed), timeout=5000,
+        )
+    assert pageDashboard.is_visible("#btnDirectoryNewFolder")
+    listHeldRoutes = []
+    pageDashboard.evaluate("() => { window.bFolderBrowseHeld = false; }")
+
+    def fbIsOpenedFolderBrowse(sUrl):
+        dictQuery = moduleUrlParse.parse_qs(moduleUrlParse.urlsplit(sUrl).query)
+        return (
+            moduleUrlParse.urlsplit(sUrl).path == "/api/host-directories"
+            and dictQuery.get("sPath") == [str(pathOpenedFolder)]
+        )
+
+    def fnHoldOpenedFolderBrowse(genericRoute):
+        assert genericRoute.request.method == "GET"
+        listHeldRoutes.append(genericRoute)
+        pageDashboard.evaluate("() => { window.bFolderBrowseHeld = true; }")
+
+    pageDashboard.route(fbIsOpenedFolderBrowse, fnHoldOpenedFolderBrowse)
+    try:
+        pageDashboard.locator(".directory-entry").filter(
+            has=pageDashboard.get_by_text(pathOpenedFolder.name, exact=True),
+        ).click(timeout=5000)
+        pageDashboard.wait_for_function(
+            "() => window.bFolderBrowseHeld === true", timeout=5000,
+        )
+        assert len(listHeldRoutes) == 1
+        assert pageDashboard.is_disabled("#btnDirectoryNewFolder"), (
+            "New folder was available while the opened directory was loading"
+        )
+        assert not pageDashboard.is_visible("#modalInput")
+        listHeldRoutes.pop().continue_()
+        pageDashboard.unroute(fbIsOpenedFolderBrowse, fnHoldOpenedFolderBrowse)
+        pageDashboard.wait_for_function(
+            "(sPath) => document.getElementById('directoryCurrentPath')"
+            ".textContent === sPath",
+            arg=str(pathOpenedFolder), timeout=5000,
+        )
+        pageDashboard.click("#btnDirectoryNewFolder", timeout=5000)
+        pageDashboard.locator("#modalInput .input-modal-field").fill(
+            sFolderName, timeout=5000,
+        )
+        with pageDashboard.expect_response(
+            lambda genericResponse: genericResponse.url.endswith(
+                "/api/host-directories/create"
+            ) and genericResponse.request.method == "POST",
+            timeout=5000,
+        ) as genericResponseInfo:
+            pageDashboard.click("#btnInputConfirm", timeout=5000)
+        genericResponse = genericResponseInfo.value
+        assert genericResponse.status == 200
+        assert genericResponse.request.post_data_json == {
+            "sParentPath": str(pathOpenedFolder), "sFolderName": sFolderName,
+        }
+        assert pathExpectedFolder.is_dir()
+        assert not (Path(serverHub.sHome) / sFolderName).exists()
+        pageDashboard.locator(".directory-entry").filter(
+            has=pageDashboard.get_by_text(sFolderName, exact=True),
+        ).wait_for(state="visible", timeout=5000)
+        assert pageDashboard.text_content("#directoryCurrentPath") == str(
+            pathOpenedFolder
+        )
+        assert pageDashboard.listPageErrors == []
+    finally:
+        for genericRoute in listHeldRoutes:
+            genericRoute.continue_()
+        pageDashboard.unroute(fbIsOpenedFolderBrowse, fnHoldOpenedFolderBrowse)
+
+
 def testTheContainerCreateWizardStillWalksEveryPage(
     pageDashboard, serverHub,
 ):

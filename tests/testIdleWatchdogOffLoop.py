@@ -38,7 +38,7 @@ def _fdictRunOneWatchdogTick():
     dictThreadByCall = {}
     app = SimpleNamespace(state=SimpleNamespace(
         bReapOwnerships=True,
-        dictContainerOwners={S_PROJECT_NAME: object()},
+        dictContainerOwners={S_PROJECT_NAME: _recordBuildOrphanedRecord()},
         fLastActivityMonotonic=0.0,
     ))
 
@@ -53,7 +53,9 @@ def _fdictRunOneWatchdogTick():
         dictThreadByCall["selfExit"] = threading.get_ident()
         return True
 
-    def fnReap(appReaped, dictCtx, dictPipelineRunningByName=None):
+    async def fnReapOwnedSnapshot(
+        appReaped, dictCtx, dictPipelineRunningByName, dictOwnerSnapshot,
+    ):
         dictThreadByCall["reap"] = threading.get_ident()
         dictThreadByCall["snapshot"] = dictPipelineRunningByName
 
@@ -71,7 +73,7 @@ def _fdictRunOneWatchdogTick():
     ), patch.object(
         serverLifespan, "_fnSweepSleepPreventionForApp", fnSweep,
     ), patch.object(
-        serverLifespan, "_fnReapIdleOwnershipsForApp", fnReap,
+        serverLifespan, "_fnReapIdleOwnershipsWithoutBlocking", fnReapOwnedSnapshot,
     ), patch.object(
         pipelineServer, "_fbHubShouldSelfExit", fbShouldSelfExit,
     ), patch.object(serverLifespan.os, "kill", lambda iPid, iSignal: None):

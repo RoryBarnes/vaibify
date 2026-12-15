@@ -69,11 +69,11 @@ def fdictCancelJournaledHostRun(sResourceName):
     """Terminate every provable host-exec group this project recorded.
 
     Returns the three outcomes separately because they mean different
-    things to a researcher: work that was stopped, work that had
-    already finished, and work vaibify refuses to touch. A refusal is
-    never collapsed into the count — a Cancel that silently declined to
-    signal, and reported "0 processes", is the dashboard lying about
-    the state of the machine.
+    things to a researcher: work proved stopped, work already finished,
+    and work whose identity or exit could not be proved. The last
+    outcome includes a group signalled but not yet proved empty. A
+    refusal is never collapsed into the terminated count: an attempted
+    signal alone is not evidence that the work stopped.
 
     Records are left in the journal. The launcher settles its own
     record when its wait returns, and a record nobody is waiting on
@@ -97,15 +97,21 @@ def fdictCancelJournaledHostRun(sResourceName):
 def _fnApplyCancelToOneHolder(dictHolder, dictOutcome):
     """Signal, skip, or refuse one journaled holder, recording which."""
     iProcessGroup = dictHolder["iHolderProcessGroup"]
+    sReason = _S_REASON_IDENTITY_UNPROVABLE
     if dictHolder["bHolderProven"]:
         fnTerminateProcessGroup(iProcessGroup)
-        dictOutcome["listTerminated"].append({
-            **dictHolder,
-            "sOutcome": S_CANCEL_OUTCOME_TERMINATED,
-            "bGroupProvedEmpty": fbProcessGroupProvedEmpty(iProcessGroup),
-        })
-        return
-    if fbProcessGroupProvedEmpty(iProcessGroup):
+        if fbProcessGroupProvedEmpty(iProcessGroup):
+            dictOutcome["listTerminated"].append({
+                **dictHolder,
+                "sOutcome": S_CANCEL_OUTCOME_TERMINATED,
+                "bGroupProvedEmpty": True,
+            })
+            return
+        sReason = (
+            "the recorded process group could not be proved empty after "
+            "cancellation; run 'vaibify reconcile' to settle this record"
+        )
+    elif fbProcessGroupProvedEmpty(iProcessGroup):
         dictOutcome["listAlreadyExited"].append({
             **dictHolder,
             "sOutcome": S_CANCEL_OUTCOME_ALREADY_EXITED,
@@ -114,7 +120,7 @@ def _fnApplyCancelToOneHolder(dictHolder, dictOutcome):
     dictOutcome["listRefused"].append({
         **dictHolder,
         "sOutcome": S_CANCEL_OUTCOME_REFUSED,
-        "sReason": _S_REASON_IDENTITY_UNPROVABLE,
+        "sReason": sReason,
     })
 
 
@@ -135,7 +141,7 @@ def fnTerminateProcessGroup(iProcessGroup):
         return
     for iSignalNumber, fGraceSeconds in (
         (signal.SIGTERM, F_TERMINATE_GRACE_SECONDS),
-        (signal.SIGKILL, 0.0),
+        (signal.SIGKILL, F_TERMINATE_GRACE_SECONDS),
     ):
         try:
             os.killpg(iProcessGroup, iSignalNumber)

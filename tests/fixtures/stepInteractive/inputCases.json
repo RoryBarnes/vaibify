@@ -1,0 +1,875 @@
+{
+  "dictActualOutcomes": {
+    "CI": null,
+    "CLI": null,
+    "KILL": null,
+    "PythonReference": null,
+    "Rust": null,
+    "W4Acceptance": null,
+    "crossLanguage": null,
+    "integration": null
+  },
+  "dictCompositionCase": {
+    "dictExpectedOrdinals": {
+      "A1": 0,
+      "A2": 2,
+      "A3": 4,
+      "I1": 1,
+      "I2": 3
+    },
+    "listExpectedInteractive": [
+      false,
+      true,
+      false,
+      true,
+      false
+    ],
+    "listSteps": [
+      {
+        "bInteractive": " FALSE "
+      },
+      {
+        "bInteractive": [
+          false
+        ]
+      },
+      null,
+      {
+        "bInteractive": -1
+      },
+      {
+        "bInteractive": "\u001cnull\u001f"
+      }
+    ],
+    "saExpectedLabels": [
+      "A01",
+      "I01",
+      "A02",
+      "I02",
+      "A03"
+    ]
+  },
+  "dictPythonReferencePin": {
+    "iBytes": 31111,
+    "sPath": "/Users/rory/.claude/plans/vaibifyRustMigrationCouncil/campaign/worktrees/w3Candidate001/vaibify/gui/pipelineUtils.py",
+    "sSha256": "2b528be87ff7c6de7f3fa56c5c0cb8fdb2d32188c6e4507cbc490b71e62a0b1e"
+  },
+  "iSchemaVersion": 1,
+  "listCanonicalIntegerCases": [
+    {
+      "bExpectedInteractive": false,
+      "sCanonicalDecimal": "0"
+    },
+    {
+      "bExpectedInteractive": true,
+      "sCanonicalDecimal": "1"
+    },
+    {
+      "bExpectedInteractive": true,
+      "sCanonicalDecimal": "-1"
+    },
+    {
+      "bExpectedInteractive": true,
+      "sCanonicalDecimal": "99999999999999999999999999999999999999999999999999"
+    }
+  ],
+  "listCases": [
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": null,
+      "sCase": "top-null",
+      "sIndependentReason": "The outer input is not an ordinary decoded object, so its own truthiness is irrelevant."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": false,
+      "sCase": "top-false",
+      "sIndependentReason": "The outer input is not an ordinary decoded object, so its own truthiness is irrelevant."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": true,
+      "sCase": "top-true",
+      "sIndependentReason": "The outer input is not an ordinary decoded object, so its own truthiness is irrelevant."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": 0,
+      "sCase": "top-zero",
+      "sIndependentReason": "The outer input is not an ordinary decoded object, so its own truthiness is irrelevant."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": 1,
+      "sCase": "top-one",
+      "sIndependentReason": "The outer input is not an ordinary decoded object, so its own truthiness is irrelevant."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": "true",
+      "sCase": "top-text",
+      "sIndependentReason": "The outer input is not an ordinary decoded object, so its own truthiness is irrelevant."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": [],
+      "sCase": "top-empty-array",
+      "sIndependentReason": "The outer input is not an ordinary decoded object, so its own truthiness is irrelevant."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": [
+        {
+          "bInteractive": true
+        }
+      ],
+      "sCase": "top-nonempty-array",
+      "sIndependentReason": "The outer input is not an ordinary decoded object, so its own truthiness is irrelevant."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": {},
+      "sCase": "missing-key",
+      "sIndependentReason": "Missing key uses literal false default."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": {
+        "BInteractive": true
+      },
+      "sCase": "wrong-case-key",
+      "sIndependentReason": "Key matching is exact and case-sensitive."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": {
+        "sName": "x"
+      },
+      "sCase": "unrelated-key",
+      "sIndependentReason": "Other keys do not declare interactivity."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": {
+        "bInteractive": null
+      },
+      "sCase": "flag-null",
+      "sIndependentReason": "Ordinary decoded nonstring truthiness: zero/null/empty containers false, any nonzero or nonempty container true; contained values are not recursively classified."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": {
+        "bInteractive": false
+      },
+      "sCase": "flag-bool-false",
+      "sIndependentReason": "Ordinary decoded nonstring truthiness: zero/null/empty containers false, any nonzero or nonempty container true; contained values are not recursively classified."
+    },
+    {
+      "bExpectedInteractive": true,
+      "jsonStep": {
+        "bInteractive": true
+      },
+      "sCase": "flag-bool-true",
+      "sIndependentReason": "Ordinary decoded nonstring truthiness: zero/null/empty containers false, any nonzero or nonempty container true; contained values are not recursively classified."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": {
+        "bInteractive": 0
+      },
+      "sCase": "flag-integer-zero",
+      "sIndependentReason": "Ordinary decoded nonstring truthiness: zero/null/empty containers false, any nonzero or nonempty container true; contained values are not recursively classified."
+    },
+    {
+      "bExpectedInteractive": true,
+      "jsonStep": {
+        "bInteractive": 1
+      },
+      "sCase": "flag-integer-one",
+      "sIndependentReason": "Ordinary decoded nonstring truthiness: zero/null/empty containers false, any nonzero or nonempty container true; contained values are not recursively classified."
+    },
+    {
+      "bExpectedInteractive": true,
+      "jsonStep": {
+        "bInteractive": -1
+      },
+      "sCase": "flag-integer-negative",
+      "sIndependentReason": "Ordinary decoded nonstring truthiness: zero/null/empty containers false, any nonzero or nonempty container true; contained values are not recursively classified."
+    },
+    {
+      "bExpectedInteractive": true,
+      "jsonStep": {
+        "bInteractive": 100000000000000000000000000000000000000000000000000000000000000000000000000000000
+      },
+      "sCase": "flag-integer-large",
+      "sIndependentReason": "Ordinary decoded nonstring truthiness: zero/null/empty containers false, any nonzero or nonempty container true; contained values are not recursively classified."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": {
+        "bInteractive": 0.0
+      },
+      "sCase": "flag-float-zero",
+      "sIndependentReason": "Ordinary decoded nonstring truthiness: zero/null/empty containers false, any nonzero or nonempty container true; contained values are not recursively classified."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": {
+        "bInteractive": -0.0
+      },
+      "sCase": "flag-float-negative-zero",
+      "sIndependentReason": "Ordinary decoded nonstring truthiness: zero/null/empty containers false, any nonzero or nonempty container true; contained values are not recursively classified."
+    },
+    {
+      "bExpectedInteractive": true,
+      "jsonStep": {
+        "bInteractive": 0.25
+      },
+      "sCase": "flag-float-positive",
+      "sIndependentReason": "Ordinary decoded nonstring truthiness: zero/null/empty containers false, any nonzero or nonempty container true; contained values are not recursively classified."
+    },
+    {
+      "bExpectedInteractive": true,
+      "jsonStep": {
+        "bInteractive": -0.25
+      },
+      "sCase": "flag-float-negative",
+      "sIndependentReason": "Ordinary decoded nonstring truthiness: zero/null/empty containers false, any nonzero or nonempty container true; contained values are not recursively classified."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": {
+        "bInteractive": []
+      },
+      "sCase": "flag-empty-array",
+      "sIndependentReason": "Ordinary decoded nonstring truthiness: zero/null/empty containers false, any nonzero or nonempty container true; contained values are not recursively classified."
+    },
+    {
+      "bExpectedInteractive": true,
+      "jsonStep": {
+        "bInteractive": [
+          false
+        ]
+      },
+      "sCase": "flag-false-element-array",
+      "sIndependentReason": "Ordinary decoded nonstring truthiness: zero/null/empty containers false, any nonzero or nonempty container true; contained values are not recursively classified."
+    },
+    {
+      "bExpectedInteractive": true,
+      "jsonStep": {
+        "bInteractive": [
+          null
+        ]
+      },
+      "sCase": "flag-null-element-array",
+      "sIndependentReason": "Ordinary decoded nonstring truthiness: zero/null/empty containers false, any nonzero or nonempty container true; contained values are not recursively classified."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": {
+        "bInteractive": {}
+      },
+      "sCase": "flag-empty-object",
+      "sIndependentReason": "Ordinary decoded nonstring truthiness: zero/null/empty containers false, any nonzero or nonempty container true; contained values are not recursively classified."
+    },
+    {
+      "bExpectedInteractive": true,
+      "jsonStep": {
+        "bInteractive": {
+          "x": null
+        }
+      },
+      "sCase": "flag-nonempty-object",
+      "sIndependentReason": "Ordinary decoded nonstring truthiness: zero/null/empty containers false, any nonzero or nonempty container true; contained values are not recursively classified."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": {
+        "bInteractive": ""
+      },
+      "sCase": "string-27",
+      "sIndependentReason": "A string is false only when Python strip then lower equals one of seven complete literal tokens; no numeric parsing, substring or compatibility folding."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": {
+        "bInteractive": "false"
+      },
+      "sCase": "string-28",
+      "sIndependentReason": "A string is false only when Python strip then lower equals one of seven complete literal tokens; no numeric parsing, substring or compatibility folding."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": {
+        "bInteractive": "0"
+      },
+      "sCase": "string-29",
+      "sIndependentReason": "A string is false only when Python strip then lower equals one of seven complete literal tokens; no numeric parsing, substring or compatibility folding."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": {
+        "bInteractive": "no"
+      },
+      "sCase": "string-30",
+      "sIndependentReason": "A string is false only when Python strip then lower equals one of seven complete literal tokens; no numeric parsing, substring or compatibility folding."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": {
+        "bInteractive": "off"
+      },
+      "sCase": "string-31",
+      "sIndependentReason": "A string is false only when Python strip then lower equals one of seven complete literal tokens; no numeric parsing, substring or compatibility folding."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": {
+        "bInteractive": "none"
+      },
+      "sCase": "string-32",
+      "sIndependentReason": "A string is false only when Python strip then lower equals one of seven complete literal tokens; no numeric parsing, substring or compatibility folding."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": {
+        "bInteractive": "null"
+      },
+      "sCase": "string-33",
+      "sIndependentReason": "A string is false only when Python strip then lower equals one of seven complete literal tokens; no numeric parsing, substring or compatibility folding."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": {
+        "bInteractive": "FALSE"
+      },
+      "sCase": "string-34",
+      "sIndependentReason": "A string is false only when Python strip then lower equals one of seven complete literal tokens; no numeric parsing, substring or compatibility folding."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": {
+        "bInteractive": "FaLsE"
+      },
+      "sCase": "string-35",
+      "sIndependentReason": "A string is false only when Python strip then lower equals one of seven complete literal tokens; no numeric parsing, substring or compatibility folding."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": {
+        "bInteractive": "NULL"
+      },
+      "sCase": "string-36",
+      "sIndependentReason": "A string is false only when Python strip then lower equals one of seven complete literal tokens; no numeric parsing, substring or compatibility folding."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": {
+        "bInteractive": " NoNe "
+      },
+      "sCase": "string-37",
+      "sIndependentReason": "A string is false only when Python strip then lower equals one of seven complete literal tokens; no numeric parsing, substring or compatibility folding."
+    },
+    {
+      "bExpectedInteractive": true,
+      "jsonStep": {
+        "bInteractive": "true"
+      },
+      "sCase": "string-38",
+      "sIndependentReason": "A string is false only when Python strip then lower equals one of seven complete literal tokens; no numeric parsing, substring or compatibility folding."
+    },
+    {
+      "bExpectedInteractive": true,
+      "jsonStep": {
+        "bInteractive": "yes"
+      },
+      "sCase": "string-39",
+      "sIndependentReason": "A string is false only when Python strip then lower equals one of seven complete literal tokens; no numeric parsing, substring or compatibility folding."
+    },
+    {
+      "bExpectedInteractive": true,
+      "jsonStep": {
+        "bInteractive": "on"
+      },
+      "sCase": "string-40",
+      "sIndependentReason": "A string is false only when Python strip then lower equals one of seven complete literal tokens; no numeric parsing, substring or compatibility folding."
+    },
+    {
+      "bExpectedInteractive": true,
+      "jsonStep": {
+        "bInteractive": "1"
+      },
+      "sCase": "string-41",
+      "sIndependentReason": "A string is false only when Python strip then lower equals one of seven complete literal tokens; no numeric parsing, substring or compatibility folding."
+    },
+    {
+      "bExpectedInteractive": true,
+      "jsonStep": {
+        "bInteractive": "00"
+      },
+      "sCase": "string-42",
+      "sIndependentReason": "A string is false only when Python strip then lower equals one of seven complete literal tokens; no numeric parsing, substring or compatibility folding."
+    },
+    {
+      "bExpectedInteractive": true,
+      "jsonStep": {
+        "bInteractive": "-0"
+      },
+      "sCase": "string-43",
+      "sIndependentReason": "A string is false only when Python strip then lower equals one of seven complete literal tokens; no numeric parsing, substring or compatibility folding."
+    },
+    {
+      "bExpectedInteractive": true,
+      "jsonStep": {
+        "bInteractive": "0.0"
+      },
+      "sCase": "string-44",
+      "sIndependentReason": "A string is false only when Python strip then lower equals one of seven complete literal tokens; no numeric parsing, substring or compatibility folding."
+    },
+    {
+      "bExpectedInteractive": true,
+      "jsonStep": {
+        "bInteractive": "False!"
+      },
+      "sCase": "string-45",
+      "sIndependentReason": "A string is false only when Python strip then lower equals one of seven complete literal tokens; no numeric parsing, substring or compatibility folding."
+    },
+    {
+      "bExpectedInteractive": true,
+      "jsonStep": {
+        "bInteractive": "false false"
+      },
+      "sCase": "string-46",
+      "sIndependentReason": "A string is false only when Python strip then lower equals one of seven complete literal tokens; no numeric parsing, substring or compatibility folding."
+    },
+    {
+      "bExpectedInteractive": true,
+      "jsonStep": {
+        "bInteractive": "f alse"
+      },
+      "sCase": "string-47",
+      "sIndependentReason": "A string is false only when Python strip then lower equals one of seven complete literal tokens; no numeric parsing, substring or compatibility folding."
+    },
+    {
+      "bExpectedInteractive": true,
+      "jsonStep": {
+        "bInteractive": "False\u0000"
+      },
+      "sCase": "string-48",
+      "sIndependentReason": "A string is false only when Python strip then lower equals one of seven complete literal tokens; no numeric parsing, substring or compatibility folding."
+    },
+    {
+      "bExpectedInteractive": true,
+      "jsonStep": {
+        "bInteractive": "\u200bfalse"
+      },
+      "sCase": "string-49",
+      "sIndependentReason": "A string is false only when Python strip then lower equals one of seven complete literal tokens; no numeric parsing, substring or compatibility folding."
+    },
+    {
+      "bExpectedInteractive": true,
+      "jsonStep": {
+        "bInteractive": "\ufefffalse"
+      },
+      "sCase": "string-50",
+      "sIndependentReason": "A string is false only when Python strip then lower equals one of seven complete literal tokens; no numeric parsing, substring or compatibility folding."
+    },
+    {
+      "bExpectedInteractive": true,
+      "jsonStep": {
+        "bInteractive": "\u180efalse"
+      },
+      "sCase": "string-51",
+      "sIndependentReason": "A string is false only when Python strip then lower equals one of seven complete literal tokens; no numeric parsing, substring or compatibility folding."
+    },
+    {
+      "bExpectedInteractive": true,
+      "jsonStep": {
+        "bInteractive": "\uff26alse"
+      },
+      "sCase": "string-52",
+      "sIndependentReason": "A string is false only when Python strip then lower equals one of seven complete literal tokens; no numeric parsing, substring or compatibility folding."
+    },
+    {
+      "bExpectedInteractive": true,
+      "jsonStep": {
+        "bInteractive": "\u212a"
+      },
+      "sCase": "string-53",
+      "sIndependentReason": "A string is false only when Python strip then lower equals one of seven complete literal tokens; no numeric parsing, substring or compatibility folding."
+    },
+    {
+      "bExpectedInteractive": true,
+      "jsonStep": {
+        "bInteractive": "\u0130"
+      },
+      "sCase": "string-54",
+      "sIndependentReason": "A string is false only when Python strip then lower equals one of seven complete literal tokens; no numeric parsing, substring or compatibility folding."
+    },
+    {
+      "bExpectedInteractive": true,
+      "jsonStep": {
+        "bInteractive": "\ud800"
+      },
+      "sCase": "string-55",
+      "sIndependentReason": "A string is false only when Python strip then lower equals one of seven complete literal tokens; no numeric parsing, substring or compatibility folding."
+    },
+    {
+      "bExpectedInteractive": true,
+      "jsonStep": {
+        "bInteractive": "\udfff"
+      },
+      "sCase": "string-56",
+      "sIndependentReason": "A string is false only when Python strip then lower equals one of seven complete literal tokens; no numeric parsing, substring or compatibility folding."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": {
+        "bInteractive": "\tFaLsE\t"
+      },
+      "sCase": "trim-U0009",
+      "sIndependentReason": "This independently enumerated Python whitespace codepoint is stripped at both ends before ASCII false-token comparison."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": {
+        "bInteractive": "\nFaLsE\n"
+      },
+      "sCase": "trim-U000A",
+      "sIndependentReason": "This independently enumerated Python whitespace codepoint is stripped at both ends before ASCII false-token comparison."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": {
+        "bInteractive": "\u000bFaLsE\u000b"
+      },
+      "sCase": "trim-U000B",
+      "sIndependentReason": "This independently enumerated Python whitespace codepoint is stripped at both ends before ASCII false-token comparison."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": {
+        "bInteractive": "\fFaLsE\f"
+      },
+      "sCase": "trim-U000C",
+      "sIndependentReason": "This independently enumerated Python whitespace codepoint is stripped at both ends before ASCII false-token comparison."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": {
+        "bInteractive": "\rFaLsE\r"
+      },
+      "sCase": "trim-U000D",
+      "sIndependentReason": "This independently enumerated Python whitespace codepoint is stripped at both ends before ASCII false-token comparison."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": {
+        "bInteractive": "\u001cFaLsE\u001c"
+      },
+      "sCase": "trim-U001C",
+      "sIndependentReason": "This independently enumerated Python whitespace codepoint is stripped at both ends before ASCII false-token comparison."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": {
+        "bInteractive": "\u001dFaLsE\u001d"
+      },
+      "sCase": "trim-U001D",
+      "sIndependentReason": "This independently enumerated Python whitespace codepoint is stripped at both ends before ASCII false-token comparison."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": {
+        "bInteractive": "\u001eFaLsE\u001e"
+      },
+      "sCase": "trim-U001E",
+      "sIndependentReason": "This independently enumerated Python whitespace codepoint is stripped at both ends before ASCII false-token comparison."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": {
+        "bInteractive": "\u001fFaLsE\u001f"
+      },
+      "sCase": "trim-U001F",
+      "sIndependentReason": "This independently enumerated Python whitespace codepoint is stripped at both ends before ASCII false-token comparison."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": {
+        "bInteractive": " FaLsE "
+      },
+      "sCase": "trim-U0020",
+      "sIndependentReason": "This independently enumerated Python whitespace codepoint is stripped at both ends before ASCII false-token comparison."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": {
+        "bInteractive": "\u0085FaLsE\u0085"
+      },
+      "sCase": "trim-U0085",
+      "sIndependentReason": "This independently enumerated Python whitespace codepoint is stripped at both ends before ASCII false-token comparison."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": {
+        "bInteractive": "\u00a0FaLsE\u00a0"
+      },
+      "sCase": "trim-U00A0",
+      "sIndependentReason": "This independently enumerated Python whitespace codepoint is stripped at both ends before ASCII false-token comparison."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": {
+        "bInteractive": "\u1680FaLsE\u1680"
+      },
+      "sCase": "trim-U1680",
+      "sIndependentReason": "This independently enumerated Python whitespace codepoint is stripped at both ends before ASCII false-token comparison."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": {
+        "bInteractive": "\u2000FaLsE\u2000"
+      },
+      "sCase": "trim-U2000",
+      "sIndependentReason": "This independently enumerated Python whitespace codepoint is stripped at both ends before ASCII false-token comparison."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": {
+        "bInteractive": "\u2001FaLsE\u2001"
+      },
+      "sCase": "trim-U2001",
+      "sIndependentReason": "This independently enumerated Python whitespace codepoint is stripped at both ends before ASCII false-token comparison."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": {
+        "bInteractive": "\u2002FaLsE\u2002"
+      },
+      "sCase": "trim-U2002",
+      "sIndependentReason": "This independently enumerated Python whitespace codepoint is stripped at both ends before ASCII false-token comparison."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": {
+        "bInteractive": "\u2003FaLsE\u2003"
+      },
+      "sCase": "trim-U2003",
+      "sIndependentReason": "This independently enumerated Python whitespace codepoint is stripped at both ends before ASCII false-token comparison."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": {
+        "bInteractive": "\u2004FaLsE\u2004"
+      },
+      "sCase": "trim-U2004",
+      "sIndependentReason": "This independently enumerated Python whitespace codepoint is stripped at both ends before ASCII false-token comparison."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": {
+        "bInteractive": "\u2005FaLsE\u2005"
+      },
+      "sCase": "trim-U2005",
+      "sIndependentReason": "This independently enumerated Python whitespace codepoint is stripped at both ends before ASCII false-token comparison."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": {
+        "bInteractive": "\u2006FaLsE\u2006"
+      },
+      "sCase": "trim-U2006",
+      "sIndependentReason": "This independently enumerated Python whitespace codepoint is stripped at both ends before ASCII false-token comparison."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": {
+        "bInteractive": "\u2007FaLsE\u2007"
+      },
+      "sCase": "trim-U2007",
+      "sIndependentReason": "This independently enumerated Python whitespace codepoint is stripped at both ends before ASCII false-token comparison."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": {
+        "bInteractive": "\u2008FaLsE\u2008"
+      },
+      "sCase": "trim-U2008",
+      "sIndependentReason": "This independently enumerated Python whitespace codepoint is stripped at both ends before ASCII false-token comparison."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": {
+        "bInteractive": "\u2009FaLsE\u2009"
+      },
+      "sCase": "trim-U2009",
+      "sIndependentReason": "This independently enumerated Python whitespace codepoint is stripped at both ends before ASCII false-token comparison."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": {
+        "bInteractive": "\u200aFaLsE\u200a"
+      },
+      "sCase": "trim-U200A",
+      "sIndependentReason": "This independently enumerated Python whitespace codepoint is stripped at both ends before ASCII false-token comparison."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": {
+        "bInteractive": "\u2028FaLsE\u2028"
+      },
+      "sCase": "trim-U2028",
+      "sIndependentReason": "This independently enumerated Python whitespace codepoint is stripped at both ends before ASCII false-token comparison."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": {
+        "bInteractive": "\u2029FaLsE\u2029"
+      },
+      "sCase": "trim-U2029",
+      "sIndependentReason": "This independently enumerated Python whitespace codepoint is stripped at both ends before ASCII false-token comparison."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": {
+        "bInteractive": "\u202fFaLsE\u202f"
+      },
+      "sCase": "trim-U202F",
+      "sIndependentReason": "This independently enumerated Python whitespace codepoint is stripped at both ends before ASCII false-token comparison."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": {
+        "bInteractive": "\u205fFaLsE\u205f"
+      },
+      "sCase": "trim-U205F",
+      "sIndependentReason": "This independently enumerated Python whitespace codepoint is stripped at both ends before ASCII false-token comparison."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": {
+        "bInteractive": "\u3000FaLsE\u3000"
+      },
+      "sCase": "trim-U3000",
+      "sIndependentReason": "This independently enumerated Python whitespace codepoint is stripped at both ends before ASCII false-token comparison."
+    },
+    {
+      "bExpectedInteractive": false,
+      "jsonStep": {
+        "bInteractive": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f \u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000"
+      },
+      "sCase": "all-whitespace",
+      "sIndependentReason": "A whitespace-only string normalizes to the empty false token."
+    },
+    {
+      "bExpectedInteractive": true,
+      "jsonStep": {
+        "bInteractive": "fal\u001cse"
+      },
+      "sCase": "embedded-control",
+      "sIndependentReason": "Strip removes ends only, never interior whitespace."
+    },
+    {
+      "bExpectedInteractive": true,
+      "jsonStep": {
+        "bInteractive": [
+          [],
+          {},
+          false,
+          null,
+          0
+        ]
+      },
+      "sCase": "nested-container-not-recursive",
+      "sIndependentReason": "Nonempty list truthiness does not recurse into its false members."
+    }
+  ],
+  "listDecodedFloatCases": [
+    {
+      "bExpectedInteractive": false,
+      "sCase": "positive-zero",
+      "sFloat64Bits": "0000000000000000"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "negative-zero",
+      "sFloat64Bits": "8000000000000000"
+    },
+    {
+      "bExpectedInteractive": true,
+      "sCase": "positive-subnormal",
+      "sFloat64Bits": "0000000000000001"
+    },
+    {
+      "bExpectedInteractive": true,
+      "sCase": "negative-subnormal",
+      "sFloat64Bits": "8000000000000001"
+    },
+    {
+      "bExpectedInteractive": true,
+      "sCase": "positive-infinity",
+      "sFloat64Bits": "7ff0000000000000"
+    },
+    {
+      "bExpectedInteractive": true,
+      "sCase": "negative-infinity",
+      "sFloat64Bits": "fff0000000000000"
+    },
+    {
+      "bExpectedInteractive": true,
+      "sCase": "quiet-NaN",
+      "sFloat64Bits": "7ff8000000000000"
+    },
+    {
+      "bExpectedInteractive": true,
+      "sCase": "negative-quiet-NaN",
+      "sFloat64Bits": "fff8000000000000"
+    }
+  ],
+  "listFalseTokens": [
+    "",
+    "false",
+    "0",
+    "no",
+    "off",
+    "none",
+    "null"
+  ],
+  "listStripCodepoints": [
+    9,
+    10,
+    11,
+    12,
+    13,
+    28,
+    29,
+    30,
+    31,
+    32,
+    133,
+    160,
+    5760,
+    8192,
+    8193,
+    8194,
+    8195,
+    8196,
+    8197,
+    8198,
+    8199,
+    8200,
+    8201,
+    8202,
+    8232,
+    8233,
+    8239,
+    8287,
+    12288
+  ],
+  "sBoundary": "Already-decoded ordinary object/value only. Custom Python objects, dict/str subclasses, bytes/tuples/sets and custom bool/get/strip/lower are out of scope. No error coercion or resource-bound behavior invented. Existing Python remains public.",
+  "sDerivedFixtureNote": "All89 inputs/expected outcomes preserved from pre-source18ff contract. Only composition metadata key baExpectedKinds is corrected to listExpectedInteractive (ba meansbytes). This fixture is authored DATA, not generator/runtime output.",
+  "sDocMismatch": "Current docstring says everything other than strings/booleans is automated; executable branch returns bool(valueFlag). Preserve executable behavior without claiming docstring parity.",
+  "sFloatScope": "Finite JSON numbers plus already-decoded Float(f64) extension cases; NaN/Infinity are not claimed strict RFC JSON. IEEE bit literals are test construction DATA, not a new production wire/parser.",
+  "sState": "PRE_SOURCE_LITERAL_EXPECTATIONS_NOT_EXECUTED"
+}

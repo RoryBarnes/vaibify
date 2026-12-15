@@ -100,6 +100,8 @@ __all__ = [
 ]
 
 import asyncio
+
+from vaibify.config.journalRustBridge import fgenericAwaitJournalIo
 import logging
 import math
 import os
@@ -561,6 +563,7 @@ def _fdictStartInUse(sName):
 
 async def ftSettleFailedStartOwnership(
     appState, sName, identityOwnership, fbCommitSettlement,
+    fnPrepareJournal=None,
 ):
     """Commit a failed start's settlement, freeing the flock only if clean.
 
@@ -590,6 +593,8 @@ async def ftSettleFailedStartOwnership(
     dictLockStore = _fdictLockStoreForAppState(appState)
     async with _flockObtainContainerMutation(dictLockStore, sName):
         async with _flockObtainSessionCardinality(dictLockStore):
+            if fnPrepareJournal is not None:
+                await fnPrepareJournal()
             dictOwners = getattr(appState, "dictContainerOwners", {})
             recordOwner = dictOwners.get(sName)
             bMayRelease = _fbStartMayFreeOwnership(
@@ -1037,7 +1042,16 @@ async def _ftTransferUnderDrain(
     hand-over must not do.
     """
     tRefusal = _ftRefusalBeforePremint(
+        appState, dictStore, sCapability, sName, iExpectedGen, bCheckJournal=False,
+    )
+    if tRefusal is not None:
+        return tRefusal
+    dictJournalOutcome = await fgenericAwaitJournalIo(
+        operationJournal.fdictReadJournalOutcome, sName,
+    )
+    tRefusal = _ftRefusalBeforePremint(
         appState, dictStore, sCapability, sName, iExpectedGen,
+        dictJournalOutcome=dictJournalOutcome,
     )
     if tRefusal is not None:
         return tRefusal
@@ -1064,6 +1078,7 @@ async def _ftTransferUnderDrain(
 
 def _ftRefusalBeforePremint(
     appState, dictStore, sCapability, sName, iExpectedGen,
+    dictJournalOutcome=None, bCheckJournal=True,
 ):
     """Return the pre-mint refusal outcome, or None to proceed.
 
@@ -1104,7 +1119,9 @@ def _ftRefusalBeforePremint(
                         "cancellation is in progress; retry once it has "
                         "settled.",
         })
-    sJournalReason = _fsUnadoptableJournalReason(appState, sName, recordTask)
+    sJournalReason = _fsUnadoptableJournalReason(
+        appState, sName, recordTask, dictJournalOutcome,
+    ) if bCheckJournal else ""
     if sJournalReason:
         return (S_TRANSFER_REFUSED, {"sMessage": sJournalReason})
     return None
@@ -1120,7 +1137,7 @@ def _frecordLiveDurableTask(appState, sName):
     return recordTask
 
 
-def _fsUnadoptableJournalReason(appState, sName, recordTask):
+def _fsUnadoptableJournalReason(appState, sName, recordTask, dictOutcomeRead=None):
     """Return why the journal blocks a transfer, or '' when adoptable.
 
     The §8 identity-gate exception applied to transfer: an unsettled
@@ -1132,7 +1149,8 @@ def _fsUnadoptableJournalReason(appState, sName, recordTask):
     record, an unreadable journal, an orphaned unsettled operation —
     refuses, fail closed.
     """
-    dictOutcomeRead = operationJournal.fdictReadJournalOutcome(sName)
+    if dictOutcomeRead is None:
+        dictOutcomeRead = operationJournal.fdictReadJournalOutcome(sName)
     if dictOutcomeRead["sReadState"] not in ("absent", "valid"):
         return (
             f"Container '{sName}'s operation journal is "

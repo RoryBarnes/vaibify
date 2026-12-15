@@ -25,6 +25,10 @@ from tests.browser.conftest import (
     fnOpenTheSeededHostWorkflow,
 )
 
+from tests.browser.testHostProjectPicker import (
+    fixtureDropClaimsBetweenJourneys,  # noqa: F401 -- autouse fixture
+)
+
 
 pytestmark = pytest.mark.browser
 

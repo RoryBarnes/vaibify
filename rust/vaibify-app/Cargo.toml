@@ -1,0 +1,35 @@
+[package]
+name = "vaibify-app"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license-file = "../LICENSE"
+build = false
+autobins = false
+autotests = false
+autoexamples = false
+autobenches = false
+
+[lib]
+path = "src/lib.rs"
+crate-type = ["rlib"]
+
+[dependencies]
+vaibify-domain = { path = "../vaibify-domain" }
+vaibify-runtime = { path = "../vaibify-runtime" }
+
+[[bin]]
+name = "vaibify-journal"
+path = "src/journalMain.rs"
+
+[[bin]]
+name = "vaibify-native-candidate"
+path = "src/nativeCandidateMain.rs"
+
+[[test]]
+name = "stepNamesCli"
+path = "tests/stepNamesCli.rs"
+
+[[test]]
+name = "workflowDependenciesCli"
+path = "tests/workflowDependenciesCli.rs"

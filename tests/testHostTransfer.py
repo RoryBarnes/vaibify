@@ -982,7 +982,7 @@ async def testCancelledRequesterKeepsTransferBlockedUntilWorkerDies():
 
 @pytest.mark.asyncio
 @pytest.mark.falsification
-async def testOldTupleLockHeldMutationIsRefusedAfterTransfer():
+async def testOldTupleLockHeldMutationIsRefusedAfterTransfer(monkeypatch):
     """Case 4 (3b half): the mode-(b) revalidation refuses a stale tuple.
 
     A lock-held mutation submitted with the pre-transfer lane tuple is
@@ -1002,6 +1002,14 @@ async def testOldTupleLockHeldMutationIsRefusedAfterTransfer():
     sOutcome, _ = await _tTransfer(stateApp, sCapability)
     assert sOutcome == sessionLifecycle.S_TRANSFER_TRANSFERRED
     listEffectRuns = []
+    listPreparedOperations = []
+    fsPrepareOriginalOperation = operationJournal.fsPrepareOperation
+
+    def fsPrepareAndRecordOperation(sContainerName, sOperationKind, sTarget):
+        listPreparedOperations.append((sContainerName, sOperationKind, sTarget))
+        return fsPrepareOriginalOperation(sContainerName, sOperationKind, sTarget)
+
+    monkeypatch.setattr(operationJournal, "fsPrepareOperation", fsPrepareAndRecordOperation)
 
     def fnWorker(supervisor):
         listEffectRuns.append(True)
@@ -1014,6 +1022,10 @@ async def testOldTupleLockHeldMutationIsRefusedAfterTransfer():
         )
     assert listEffectRuns == [], (
         "a stale-tuple mode-(b) worker must never run"
+    )
+    assert listPreparedOperations == [], (
+        "a stale tuple must be refused before preparing any journal record, "
+        "even if a later revalidation would settle it"
     )
     assert _dictJournalOperations() == {}, (
         "the refusal must precede the journal write"

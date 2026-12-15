@@ -316,3 +316,96 @@ def testAnotherEnvironmentEmptiesTheViewers(pageDashboard, serverHub):
     )
     _fnAssertViewerAEmpty(_fdictViewerAState(pageDashboard))
     assert pageDashboard.listPageErrors == []
+
+@pytest.mark.falsification
+def testALateSavedLayoutCannotUndoBackNavigation(pageDashboard, serverHub):
+    """Kills: restoring saved history over a live file fetch's placeholder.
+
+    The last user action is Back, so its first file must win even when
+    the saved second-file layout arrives while Back is still loading.
+    """
+    _fnOpenTheEnvironmentsHub(pageDashboard, serverHub)
+    _fnOpenTheProjectHubFromTheTile(pageDashboard)
+    _fnOpenTheSeededProject(pageDashboard)
+    pageDashboard.wait_for_function(
+        "() => !document.body.dataset.entryState", timeout=10000)
+    _fnShowTwoFilesInViewerA(pageDashboard)
+    sProjectUrl = pageDashboard.evaluate("""() => {
+        const dictKey = VaibifyApp.fdictGetProjectRecordKey();
+        return location.origin + '/api/dashboard-state/' +
+            encodeURIComponent(dictKey.sContainerId) + '/project' +
+            '?sProjectRepoPath=' + encodeURIComponent(dictKey.sProjectRepoPath) +
+            '&sWorkflowPath=' + encodeURIComponent(dictKey.sWorkflowPath);
+    }""")
+    _fnReturnToTheProjectHub(pageDashboard)
+    dictProject = {"bReleased": False}
+    dictFirstFile = {"bReleased": False}
+    sFirstFileUrl = "**/api/figure/**/" + S_FIRST_FILE
+    pageDashboard.evaluate("""() => {
+        window.__bProjectRecordHeld = false;
+        window.__bBackFileHeld = false;
+    }""")
+
+    def fnHoldProjectRecord(routeIntercepted):
+        dictProject["route"] = routeIntercepted
+        dictProject["response"] = routeIntercepted.fetch()
+        assert dictProject["response"].status == 200
+        dictRecord = dictProject["response"].json()
+        dictSaved = dictRecord["dictState"]["dictViewers"]["dictA"]
+        assert dictSaved["iNavIndex"] == 1
+        assert [dictEntry["sPath"] for dictEntry in
+                dictSaved["listNavigation"]] == [S_FIRST_FILE, S_SECOND_FILE]
+        pageDashboard.evaluate("() => { window.__bProjectRecordHeld = true; }")
+
+    def fnHoldBackFile(routeIntercepted):
+        dictFirstFile["route"] = routeIntercepted
+        pageDashboard.evaluate("() => { window.__bBackFileHeld = true; }")
+
+    pageDashboard.route(sProjectUrl, fnHoldProjectRecord)
+    pageDashboard.route(sFirstFileUrl, fnHoldBackFile)
+    try:
+        _fnOpenTheSeededProject(pageDashboard)
+        pageDashboard.wait_for_function(
+            "() => window.__bProjectRecordHeld", timeout=10000)
+        pageDashboard.click("#btnBackA")
+        pageDashboard.wait_for_function(
+            "() => window.__bBackFileHeld", timeout=10000)
+        assert pageDashboard.locator("#viewportA").inner_text() == "Loading..."
+        dictProject["bReleased"] = True
+        dictProject["route"].fulfill(response=dictProject["response"])
+        pageDashboard.wait_for_function(
+            "() => !document.body.dataset.entryState", timeout=10000)
+        dictViewer = pageDashboard.evaluate(
+            "() => VaibifyFigureViewer.fdictCaptureViewers().dictA")
+        assert dictViewer["iNavIndex"] == 0, (
+            "a late saved layout undid the researcher's Back action")
+        assert [dictEntry["sPath"] for dictEntry in
+                dictViewer["listNavigation"]] == [S_FIRST_FILE, S_SECOND_FILE]
+        dictFirstFile["bReleased"] = True
+        dictFirstFile["route"].fulfill(
+            status=200, content_type="text/plain",
+            body="contents of " + S_FIRST_FILE)
+        pageDashboard.wait_for_function(
+            "(sFile) => document.getElementById('viewportA')"
+            ".innerText.includes('contents of ' + sFile)",
+            arg=S_FIRST_FILE, timeout=10000)
+        assert pageDashboard.locator("#btnBackA").is_disabled()
+        assert pageDashboard.locator("#btnForwardA").is_enabled()
+        assert set(_fdictViewerAState(pageDashboard)["listHistory"]) == {
+            S_FIRST_FILE, S_SECOND_FILE}
+        assert pageDashboard.listPageErrors == []
+    finally:
+        if "route" in dictProject and not dictProject["bReleased"]:
+            dictProject["bReleased"] = True
+            if "response" in dictProject:
+                dictProject["route"].fulfill(response=dictProject["response"])
+            else:
+                dictProject["route"].continue_()
+        if "route" in dictFirstFile and not dictFirstFile["bReleased"]:
+            dictFirstFile["bReleased"] = True
+            dictFirstFile["route"].fulfill(
+                status=200, content_type="text/plain",
+                body="contents of " + S_FIRST_FILE)
+        pageDashboard.unroute(sProjectUrl, fnHoldProjectRecord)
+        pageDashboard.unroute(sFirstFileUrl, fnHoldBackFile)
+

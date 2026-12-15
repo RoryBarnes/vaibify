@@ -1,0 +1,428 @@
+{
+  "listCases": [
+    {
+      "dictInput": {
+        "sRawJson": "{\"name\":1,\"name\":2}"
+      },
+      "sCaseId": "authority-duplicate",
+      "sDialect": "strict-authority",
+      "sDisposition": "SUPPORTED_SEMANTICS",
+      "sOperation": "authority-decode",
+      "sOracleId": "authority-duplicate"
+    },
+    {
+      "dictInput": {
+        "sRawJson": "{\"iSchemaVersion\":1,\"dictOperations\":{}}"
+      },
+      "sCaseId": "minimal",
+      "sDialect": "python-application",
+      "sDisposition": "SUPPORTED_SEMANTICS",
+      "sOperation": "journal-decode",
+      "sOracleId": "minimal"
+    },
+    {
+      "dictInput": {
+        "sRawJson": "{\"iSchemaVersion\":true,\"dictOperations\":{}}"
+      },
+      "sCaseId": "boolean-schema",
+      "sDialect": "python-application",
+      "sDisposition": "SUPPORTED_SEMANTICS",
+      "sOperation": "journal-decode",
+      "sOracleId": "boolean-schema"
+    },
+    {
+      "dictInput": {
+        "sRawJson": "{}"
+      },
+      "sCaseId": "empty-object",
+      "sDialect": "python-application",
+      "sDisposition": "SUPPORTED_SEMANTICS",
+      "sOperation": "journal-decode",
+      "sOracleId": "boolean-schema"
+    },
+    {
+      "dictInput": {
+        "sRawJson": "{\"iSchemaVersion\":2,\"unknown\":true}"
+      },
+      "sCaseId": "newer-precedence",
+      "sDialect": "python-application",
+      "sDisposition": "SUPPORTED_SEMANTICS",
+      "sOperation": "journal-decode",
+      "sOracleId": "newer-precedence"
+    },
+    {
+      "dictInput": {
+        "sRawJson": "{\"iSchemaVersion\":1,\"dictOperations\":{\"id-distinct\":{\"foreign\":true}}}"
+      },
+      "sCaseId": "record-precedence",
+      "sDialect": "python-application",
+      "sDisposition": "SUPPORTED_SEMANTICS",
+      "sOperation": "journal-decode",
+      "sOracleId": "record-precedence"
+    },
+    {
+      "dictInput": {
+        "sRawHex": "ff"
+      },
+      "sCaseId": "invalid-utf8",
+      "sDialect": "python-application",
+      "sDisposition": "SUPPORTED_SEMANTICS",
+      "sOperation": "journal-decode",
+      "sOracleId": "malformed"
+    },
+    {
+      "dictInput": {
+        "sFixture": "absent"
+      },
+      "sCaseId": "absent",
+      "sDialect": "python-application",
+      "sDisposition": "SUPPORTED_SEMANTICS",
+      "sOperation": "journal-file",
+      "sOracleId": "absent"
+    },
+    {
+      "dictInput": {
+        "sFixture": "oversize"
+      },
+      "sCaseId": "oversize",
+      "sDialect": "python-application",
+      "sDisposition": "SUPPORTED_SEMANTICS",
+      "sOperation": "journal-file",
+      "sOracleId": "oversize"
+    },
+    {
+      "dictInput": {
+        "bSymlink": true,
+        "sRawJson": "{\"iSchemaVersion\":1,\"dictOperations\":{}}"
+      },
+      "sCaseId": "symlink",
+      "sDialect": "python-application",
+      "sDisposition": "SUPPORTED_SEMANTICS",
+      "sOperation": "journal-file",
+      "sOracleId": "symlink"
+    },
+    {
+      "dictInput": {
+        "sFixture": "absent"
+      },
+      "sCaseId": "prepared",
+      "sControlledOutcomeId": "fixed-clock-and-id",
+      "sDialect": "python-application",
+      "sDisposition": "SUPPORTED_SEMANTICS",
+      "sOperation": "journal-persist",
+      "sOracleId": "prepared"
+    },
+    {
+      "dictInput": {
+        "sRawJson": "{}"
+      },
+      "sCaseId": "malformed-write",
+      "sControlledOutcomeId": "fixed-clock-and-id",
+      "sDialect": "python-application",
+      "sDisposition": "SUPPORTED_SEMANTICS",
+      "sOperation": "journal-persist",
+      "sOracleId": "refused-write"
+    },
+    {
+      "dictInput": {
+        "sRawJson": "{\"iSchemaVersion\":2}"
+      },
+      "sCaseId": "newer-write",
+      "sControlledOutcomeId": "fixed-clock-and-id",
+      "sDialect": "python-application",
+      "sDisposition": "SUPPORTED_SEMANTICS",
+      "sOperation": "journal-persist",
+      "sOracleId": "refused-write"
+    },
+    {
+      "dictInput": {},
+      "sCaseId": "atomic-refusal",
+      "sDialect": "python-application",
+      "sDisposition": "SUPPORTED_SEMANTICS",
+      "sOperation": "journal-atomic-refusal",
+      "sOracleId": "atomic-refusal"
+    },
+    {
+      "dictInput": {},
+      "sCaseId": "owned-child",
+      "sDialect": "python-application",
+      "sDisposition": "SUPPORTED_SEMANTICS",
+      "sOperation": "host-identity",
+      "sOracleId": "owned-child"
+    },
+    {
+      "dictInput": {},
+      "sCaseId": "source-identity",
+      "sDialect": "python-application",
+      "sDisposition": "SUPPORTED_SEMANTICS",
+      "sOperation": "source-identity",
+      "sOracleId": "source-identity"
+    },
+    {
+      "dictInput": {
+        "sFixture": "wrapped-boundary",
+        "sMode": "serial"
+      },
+      "sCaseId": "wrapped-serial",
+      "sDialect": "python-application",
+      "sDisposition": "SUPPORTED_SEMANTICS",
+      "sOperation": "sanitize",
+      "sOracleId": "correct-wrapped"
+    },
+    {
+      "dictInput": {
+        "sFixture": "wrapped-boundary",
+        "sMode": "parallel"
+      },
+      "sCaseId": "wrapped-parallel",
+      "sDialect": "python-application",
+      "sDisposition": "REFERENCE_EXCEPTION_PENDING",
+      "sOperation": "sanitize",
+      "sOracleId": "correct-wrapped"
+    },
+    {
+      "dictInput": {
+        "sFixture": "multiline",
+        "sMode": "parallel"
+      },
+      "sCaseId": "multiline",
+      "sDialect": "python-application",
+      "sDisposition": "SUPPORTED_SEMANTICS",
+      "sOperation": "sanitize",
+      "sOracleId": "correct-multiline"
+    },
+    {
+      "dictInput": {
+        "sRawJson": "{\"outer\":{\"name\":1,\"name\":2}}"
+      },
+      "sCaseId": "authority-nested-duplicate",
+      "sDialect": "strict-authority",
+      "sDisposition": "SUPPORTED_SEMANTICS",
+      "sOperation": "authority-decode",
+      "sOracleId": "authority-nested-duplicate"
+    },
+    {
+      "dictInput": {
+        "sRawJson": "{\"value\":NaN}"
+      },
+      "sCaseId": "authority-nonfinite",
+      "sDialect": "strict-authority",
+      "sDisposition": "SUPPORTED_SEMANTICS",
+      "sOperation": "authority-decode",
+      "sOracleId": "authority-nonfinite"
+    },
+    {
+      "dictInput": {
+        "sRawJson": "{\"iSchemaVersion\":null}"
+      },
+      "sCaseId": "null-schema",
+      "sDialect": "python-application",
+      "sDisposition": "SUPPORTED_SEMANTICS",
+      "sOperation": "journal-decode",
+      "sOracleId": "null-schema"
+    },
+    {
+      "dictInput": {
+        "sRawJson": "{\"iSchemaVersion\":1.0}"
+      },
+      "sCaseId": "float-schema",
+      "sDialect": "python-application",
+      "sDisposition": "SUPPORTED_SEMANTICS",
+      "sOperation": "journal-decode",
+      "sOracleId": "float-schema"
+    },
+    {
+      "dictInput": {
+        "sRawJson": "{\"iSchemaVersion\":0}"
+      },
+      "sCaseId": "older-schema",
+      "sDialect": "python-application",
+      "sDisposition": "SUPPORTED_SEMANTICS",
+      "sOperation": "journal-decode",
+      "sOracleId": "older-schema"
+    },
+    {
+      "dictInput": {
+        "sRawJson": "[]"
+      },
+      "sCaseId": "array-top",
+      "sDialect": "python-application",
+      "sDisposition": "SUPPORTED_SEMANTICS",
+      "sOperation": "journal-decode",
+      "sOracleId": "array-top"
+    },
+    {
+      "dictInput": {
+        "sRawJson": "{\"iSchemaVersion\":1,\"unknown\":true}"
+      },
+      "sCaseId": "unknown-precedence",
+      "sDialect": "python-application",
+      "sDisposition": "SUPPORTED_SEMANTICS",
+      "sOperation": "journal-decode",
+      "sOracleId": "unknown-precedence"
+    },
+    {
+      "dictInput": {
+        "sRawJson": "{\"iSchemaVersion\":1}"
+      },
+      "sCaseId": "missing-operations",
+      "sDialect": "python-application",
+      "sDisposition": "SUPPORTED_SEMANTICS",
+      "sOperation": "journal-decode",
+      "sOracleId": "missing-operations"
+    },
+    {
+      "dictInput": {
+        "sRawJson": "{"
+      },
+      "sCaseId": "torn-json",
+      "sDialect": "python-application",
+      "sDisposition": "SUPPORTED_SEMANTICS",
+      "sOperation": "journal-decode",
+      "sOracleId": "torn-json"
+    },
+    {
+      "dictInput": {
+        "sRawJson": "{\"iSchemaVersion\":1,\"dictOperations\":{\"bad\":{},\"good\":{\"sState\":\"PREPARED\",\"sKind\":\"helper\",\"sTarget\":\"t\",\"sPreparedIso\":\"now\"}}}"
+      },
+      "sCaseId": "malformed-sibling",
+      "sDialect": "python-application",
+      "sDisposition": "SUPPORTED_SEMANTICS",
+      "sOperation": "journal-decode",
+      "sOracleId": "malformed-sibling"
+    },
+    {
+      "dictInput": {
+        "sRawJson": "{\"iSchemaVersion\": 1, \"dictOperations\": {\"holder-id\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\", \"iHolderPid\": true}}}"
+      },
+      "sCaseId": "boolean-holder",
+      "sDialect": "python-application",
+      "sDisposition": "SUPPORTED_SEMANTICS",
+      "sOperation": "journal-decode",
+      "sOracleId": "boolean-holder"
+    },
+    {
+      "dictInput": {
+        "sRawJson": "{\"iSchemaVersion\": 1, \"dictOperations\": {\"holder-id\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\", \"iHolderPid\": null}}}"
+      },
+      "sCaseId": "null-holder",
+      "sDialect": "python-application",
+      "sDisposition": "SUPPORTED_SEMANTICS",
+      "sOperation": "journal-decode",
+      "sOracleId": "null-holder"
+    },
+    {
+      "dictInput": {
+        "sRawJson": "{\"iSchemaVersion\": 1, \"dictOperations\": {\"flight-id\": {\"sState\": \"IN_FLIGHT\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}}}"
+      },
+      "sCaseId": "missing-flight-time",
+      "sDialect": "python-application",
+      "sDisposition": "SUPPORTED_SEMANTICS",
+      "sOperation": "journal-decode",
+      "sOracleId": "missing-flight-time"
+    },
+    {
+      "dictInput": {
+        "sRawJson": "{\"iSchemaVersion\":0,\"dictOperations\":{\"z\":{\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"first\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"},\"a\":{\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"first\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"},\"z\":{\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"last\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\", \"iOwnerGeneration\": -340282366920938463463374607431768211456}},\"iSchemaVersion\":1}"
+      },
+      "sCaseId": "duplicate-order",
+      "sDialect": "python-application",
+      "sDisposition": "SUPPORTED_SEMANTICS",
+      "sOperation": "journal-decode",
+      "sOracleId": "duplicate-order"
+    },
+    {
+      "dictInput": {
+        "sRawJson": "{\"iSchemaVersion\": 1, \"dictOperations\": {\"unicode-id\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}}}"
+      },
+      "sCaseId": "empty-string",
+      "sDialect": "python-application",
+      "sDisposition": "SUPPORTED_SEMANTICS",
+      "sOperation": "journal-decode",
+      "sOracleId": "empty-string"
+    },
+    {
+      "dictInput": {
+        "sRawJson": "{\"iSchemaVersion\": 1, \"dictOperations\": {\"unicode-id\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}}}"
+      },
+      "sCaseId": "astral-512",
+      "sDialect": "python-application",
+      "sDisposition": "SUPPORTED_SEMANTICS",
+      "sOperation": "journal-decode",
+      "sOracleId": "astral-512"
+    },
+    {
+      "dictInput": {
+        "sRawJson": "{\"iSchemaVersion\": 1, \"dictOperations\": {\"unicode-id\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\\ud83d\\ude80\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}}}"
+      },
+      "sCaseId": "astral-513",
+      "sDialect": "python-application",
+      "sDisposition": "SUPPORTED_SEMANTICS",
+      "sOperation": "journal-decode",
+      "sOracleId": "astral-513"
+    },
+    {
+      "dictInput": {
+        "sRawJson": "{\"iSchemaVersion\": 1, \"dictOperations\": {\"unicode-id\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301e\\u0301\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}}}"
+      },
+      "sCaseId": "combining-512",
+      "sDialect": "python-application",
+      "sDisposition": "SUPPORTED_SEMANTICS",
+      "sOperation": "journal-decode",
+      "sOracleId": "combining-512"
+    },
+    {
+      "dictInput": {
+        "sRawJson": "{\"iSchemaVersion\": 1, \"dictOperations\": {\"unicode-id\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"\\ud800\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}}}"
+      },
+      "sCaseId": "surrogate",
+      "sDialect": "python-application",
+      "sDisposition": "SUPPORTED_SEMANTICS",
+      "sOperation": "journal-decode",
+      "sOracleId": "surrogate"
+    },
+    {
+      "dictInput": {
+        "sRawJson": "{\"iSchemaVersion\": 1, \"dictOperations\": {\"id-0\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-1\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-2\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-3\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-4\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-5\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-6\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-7\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-8\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-9\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-10\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-11\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-12\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-13\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-14\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-15\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-16\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-17\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-18\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-19\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-20\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-21\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-22\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-23\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-24\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-25\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-26\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-27\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-28\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-29\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-30\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-31\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-32\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-33\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-34\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-35\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-36\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-37\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-38\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-39\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-40\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-41\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-42\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-43\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-44\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-45\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-46\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-47\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-48\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-49\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-50\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-51\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-52\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-53\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-54\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-55\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-56\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-57\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-58\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-59\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-60\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-61\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-62\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-63\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-64\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-65\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-66\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-67\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-68\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-69\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-70\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-71\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-72\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-73\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-74\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-75\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-76\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-77\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-78\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-79\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-80\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-81\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-82\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-83\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-84\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-85\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-86\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-87\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-88\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-89\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-90\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-91\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-92\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-93\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-94\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-95\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-96\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-97\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-98\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-99\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-100\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-101\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-102\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-103\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-104\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-105\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-106\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-107\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-108\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-109\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-110\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-111\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-112\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-113\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-114\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-115\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-116\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-117\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-118\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-119\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-120\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-121\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-122\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-123\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-124\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-125\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-126\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-127\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}}}"
+      },
+      "sCaseId": "records-128",
+      "sDialect": "python-application",
+      "sDisposition": "SUPPORTED_SEMANTICS",
+      "sOperation": "journal-decode",
+      "sOracleId": "records-128"
+    },
+    {
+      "dictInput": {
+        "sRawJson": "{\"iSchemaVersion\": 1, \"dictOperations\": {\"id-0\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-1\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-2\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-3\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-4\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-5\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-6\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-7\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-8\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-9\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-10\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-11\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-12\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-13\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-14\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-15\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-16\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-17\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-18\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-19\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-20\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-21\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-22\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-23\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-24\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-25\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-26\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-27\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-28\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-29\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-30\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-31\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-32\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-33\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-34\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-35\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-36\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-37\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-38\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-39\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-40\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-41\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-42\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-43\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-44\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-45\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-46\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-47\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-48\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-49\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-50\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-51\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-52\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-53\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-54\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-55\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-56\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-57\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-58\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-59\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-60\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-61\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-62\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-63\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-64\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-65\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-66\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-67\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-68\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-69\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-70\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-71\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-72\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-73\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-74\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-75\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-76\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-77\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-78\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-79\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-80\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-81\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-82\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-83\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-84\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-85\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-86\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-87\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-88\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-89\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-90\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-91\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-92\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-93\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-94\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-95\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-96\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-97\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-98\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-99\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-100\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-101\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-102\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-103\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-104\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-105\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-106\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-107\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-108\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-109\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-110\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-111\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-112\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-113\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-114\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-115\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-116\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-117\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-118\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-119\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-120\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-121\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-122\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-123\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-124\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-125\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-126\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-127\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}, \"id-128\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"target-name\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}}}"
+      },
+      "sCaseId": "records-129",
+      "sDialect": "python-application",
+      "sDisposition": "SUPPORTED_SEMANTICS",
+      "sOperation": "journal-decode",
+      "sOracleId": "records-129"
+    },
+    {
+      "dictInput": {
+        "sRawJson": "{\"iSchemaVersion\": 1, \"sContainerName\": \"different-name\", \"dictOperations\": {\"existing-id\": {\"sState\": \"PREPARED\", \"sKind\": \"helper\", \"sTarget\": \"e\\u0301\\ud83d\\ude80\\ud800\", \"sPreparedIso\": \"2000-01-01T00:00:00+00:00\"}}}"
+      },
+      "sCaseId": "replace",
+      "sControlledOutcomeId": "fixed-clock-and-id",
+      "sDialect": "python-application",
+      "sDisposition": "SUPPORTED_SEMANTICS",
+      "sOperation": "journal-persist",
+      "sOracleId": "replace"
+    },
+    {
+      "dictInput": {
+        "bSymlink": true,
+        "sRawJson": "{\"iSchemaVersion\":1,\"dictOperations\":{}}"
+      },
+      "sCaseId": "symlink-write",
+      "sControlledOutcomeId": "fixed-clock-and-id",
+      "sDialect": "python-application",
+      "sDisposition": "SUPPORTED_SEMANTICS",
+      "sOperation": "journal-persist",
+      "sOracleId": "symlink-write"
+    }
+  ]
+}

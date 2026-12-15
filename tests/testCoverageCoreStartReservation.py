@@ -262,7 +262,41 @@ def frecordOwnerBuild(sSession=S_SESSION, reservation=None):
     return recordOwner
 
 
-def testInconclusiveFailureQuarantinesJournalOwnerAndResult():
+def fbSettleFailedStart(
+    monkeypatch, appState, reservation, errorStart, dictSettlement,
+    dictTermination,
+):
+    """Drive real async settlement with declared physical cleanup answers."""
+    listCommitted = []
+    fbCommit = startReservation._fbCommitFailedStart
+
+    def fbObserveCommit(*args, **kwargs):
+        bFreed = fbCommit(*args, **kwargs)
+        listCommitted.append(bFreed)
+        return bFreed
+
+    def fdictSettleContainers(sReservationId, bProcessWasSignalled):
+        assert sReservationId == reservation.sReservationId
+        assert bProcessWasSignalled is reservation.recordStartTask.bProcessWasSignalled
+        return dictSettlement
+
+    monkeypatch.setattr(startReservation, "_fbCommitFailedStart", fbObserveCommit)
+    monkeypatch.setattr(
+        reservation.recordStartTask, "fdictTerminateLaunch",
+        lambda: dictTermination,
+    )
+    monkeypatch.setattr(
+        startReservation.containerManager, "fdictSettleReservationContainers",
+        fdictSettleContainers,
+    )
+    asyncio.run(startReservation._fnSettleStartFailure(
+        appState, S_NAME, reservation, errorStart,
+    ))
+    assert len(listCommitted) == 1
+    return listCommitted[0]
+
+
+def testInconclusiveFailureQuarantinesJournalOwnerAndResult(monkeypatch):
     """A launch not proven exited keeps the flock and poisons the record."""
     reservation = freservationBuild()
     reservation.recordStartTask.sCreatedContainerId = S_CREATED_ID
@@ -271,8 +305,8 @@ def testInconclusiveFailureQuarantinesJournalOwnerAndResult():
     startResultStore.fnOpenStartResult(
         appState, reservation.sReservationId, S_NAME, S_SESSION,
     )
-    bFreed = startReservation._fbCommitFailedStart(
-        appState, S_NAME, recordOwner, reservation, RuntimeError("boom"),
+    bFreed = fbSettleFailedStart(
+        monkeypatch, appState, reservation, RuntimeError("boom"),
         {"bConclusive": True, "sDetail": "gone"},
         {"bExited": False},
     )
@@ -290,15 +324,15 @@ def testInconclusiveFailureQuarantinesJournalOwnerAndResult():
     assert "vaibify reconcile" in recordResult.sSafeError
 
 
-def testQuarantineWithoutJournalOrOwnerStillClosesTheResult(caplog):
+def testQuarantineWithoutJournalOrOwnerStillClosesTheResult(monkeypatch, caplog):
     """No journal record and no owner: logged, and the result still fails."""
     reservation = freservationBuild(bJournaled=False)
     appState = fappStateBuild()
     startResultStore.fnOpenStartResult(
         appState, reservation.sReservationId, S_NAME, S_SESSION,
     )
-    bFreed = startReservation._fbCommitFailedStart(
-        appState, S_NAME, None, reservation,
+    bFreed = fbSettleFailedStart(
+        monkeypatch, appState, reservation,
         StartCancelledError("cancelled"),
         {"bConclusive": False, "sDetail": "daemon silent"},
         {"bExited": True},
@@ -312,13 +346,13 @@ def testQuarantineWithoutJournalOrOwnerStillClosesTheResult(caplog):
                for r in caplog.records)
 
 
-def testConclusiveFailureOfAnUnjournaledStartIsLoggedAndFreed(caplog):
+def testConclusiveFailureOfAnUnjournaledStartIsLoggedAndFreed(monkeypatch, caplog):
     """A settle that cannot find its record is reported, not masked."""
     reservation = freservationBuild(bJournaled=False)
     recordOwner = frecordOwnerBuild(reservation=reservation)
     appState = fappStateBuild(recordOwner)
-    bFreed = startReservation._fbCommitFailedStart(
-        appState, S_NAME, recordOwner, reservation, RuntimeError("x"),
+    bFreed = fbSettleFailedStart(
+        monkeypatch, appState, reservation, RuntimeError("x"),
         {"bConclusive": True, "sDetail": ""}, {"bExited": True},
     )
     assert bFreed is True

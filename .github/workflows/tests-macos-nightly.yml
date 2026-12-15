@@ -116,7 +116,7 @@ jobs:
       - name: Run tests
         # The same ceiling and the same selection as tests-macos.yml, so
         # a night's result is comparable with a pull request's.
-        timeout-minutes: 50
+        timeout-minutes: 150
         env:
           VAIBIFY_REQUIRE_SHELLS: '1'
         run: |

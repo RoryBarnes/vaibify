@@ -1,0 +1,122 @@
+{
+  "iSchemaVersion": 1,
+  "sRustToolchain": "1.92.0",
+  "sWorkspaceVersion": "0.1.0",
+  "dictBaselineEdges": {
+    "vaibify-domain": {},
+    "vaibify-runtime": {
+      "vaibify-domain": {
+        "path": "../vaibify-domain"
+      },
+      "serde_json": {
+        "version": "=1.0.149",
+        "default-features": false,
+        "features": [
+          "std"
+        ]
+      },
+      "sha2": {
+        "version": "=0.10.9",
+        "default-features": false,
+        "features": [
+          "std"
+        ]
+      }
+    },
+    "vaibify-app": {
+      "vaibify-domain": {
+        "path": "../vaibify-domain"
+      },
+      "vaibify-runtime": {
+        "path": "../vaibify-runtime"
+      }
+    }
+  },
+  "sWorkspaceRustVersion": "1.92",
+  "dictAppDependencies": {
+    "tokio": {
+      "sVersion": "=1.54.2",
+      "bDefaultFeatures": false,
+      "saFeatures": [
+        "fs",
+        "io-std",
+        "io-util",
+        "macros",
+        "net",
+        "process",
+        "rt-multi-thread",
+        "signal",
+        "sync",
+        "time"
+      ]
+    },
+    "axum": {
+      "sVersion": "=0.8.9",
+      "bDefaultFeatures": false,
+      "saFeatures": [
+        "form",
+        "http1",
+        "json",
+        "matched-path",
+        "multipart",
+        "original-uri",
+        "query",
+        "tokio",
+        "ws"
+      ]
+    },
+    "clap": {
+      "sVersion": "=4.6.10",
+      "bDefaultFeatures": false,
+      "saFeatures": [
+        "derive",
+        "error-context",
+        "help",
+        "std",
+        "string",
+        "usage"
+      ]
+    },
+    "bollard": {
+      "sVersion": "=0.22.0",
+      "bDefaultFeatures": false,
+      "saFeatures": [
+        "http",
+        "pipe",
+        "ssh",
+        "ssl"
+      ]
+    },
+    "serde": {
+      "sVersion": "=1.0.230",
+      "bDefaultFeatures": false,
+      "saFeatures": [
+        "derive",
+        "std"
+      ]
+    },
+    "serde_json": {
+      "sVersion": "=1.0.149",
+      "bDefaultFeatures": false,
+      "saFeatures": [
+        "std"
+      ]
+    },
+    "futures-util": {
+      "sVersion": "=0.3.34",
+      "bDefaultFeatures": false,
+      "saFeatures": [
+        "std",
+        "async-await",
+        "sink"
+      ]
+    },
+    "libc": {
+      "sVersion": "=0.2.191",
+      "bDefaultFeatures": false,
+      "saFeatures": [
+        "std"
+      ]
+    }
+  }
+}

@@ -20,12 +20,11 @@ offline emulation was tried first and does not tear down an
 established loopback socket, which is why the transport is routed
 instead.)
 
-What comes back is a NEW shell, deliberately, and the pane says so.
-The old one is genuinely gone: closing the socket terminates the
-recorded session and proves it dead, which is what lets vaibify say
-anything honest about a project being quiet. A pane that silently
-reconnected to a "resumed" session would be claiming the one thing
-this design refuses to claim.
+The pane advertises a NEW shell after reconnecting. The replacement
+probe requires command output without the first shell's unexported
+marker. This checks usable input and local-state isolation, not that
+the old process or its descendants died. A terminal still leaves
+project quiescence UNPROVEN until reconciled.
 """
 
 import time
@@ -161,11 +160,10 @@ def test_a_cut_connection_brings_back_a_new_and_empty_shell(
     working exactly as designed, so the tests merged rather than the
     model being worked around.
 
-    What is proven here: the pane recovers at all (it used to write
-    "[Connection closed]" and stop forever), the replacement is a
-    USABLE shell rather than a prompt-shaped picture, and it is a NEW
-    one -- the previous shell's state is gone, which is what makes
-    "terminated and proven dead" a true statement rather than a hope.
+    This checks that the pane reconnects, accepts a command, and does
+    not retain the first shell's unexported marker. It does not prove
+    that the old process or descendants died; terminal quiescence stays
+    UNPROVEN until reconciled.
     """
     listRoutes = []
     _fnRouteTheTerminalSocket(pageDashboard, listRoutes)
@@ -190,11 +188,10 @@ def test_a_cut_connection_brings_back_a_new_and_empty_shell(
     )
 
     sPane = _fsRunUntilItEchoes(
-        pageDashboard, "echo AFTER-[$MARKER]", "AFTER-[",
+        pageDashboard, "echo AFTER-[$MARKER]", "AFTER-[]",
         "the marker probe in the replacement shell",
     )
     assert "AFTER-[beforeTheCut]" not in sPane, (
-        "the replacement shell inherited the previous shell's state, "
-        "so the old process is still alive and the terminated-and-"
-        f"proven claim is false: {sPane[-400:]}"
+        "the replacement shell retained the first shell's unexported "
+        f"marker: {sPane[-400:]}"
     )

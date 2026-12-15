@@ -22,12 +22,31 @@ on:
     types:
       - published
   workflow_dispatch:
+    inputs:
+      full_matrix:
+        description: 'Build and test all existing release rows without publishing'
+        type: boolean
+        required: false
+        default: false
+      diagnostic_linux_only:
+        description: 'Run only the existing Linux diagnostic corners; full_matrix takes precedence'
+        type: boolean
+        required: false
+        default: false
 
 jobs:
 
   build:
     name: Build distribution
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ (github.event_name == 'workflow_dispatch' && !inputs.full_matrix && inputs.diagnostic_linux_only)
+          && fromJSON('["ubuntu-22.04"]') || fromJSON('["ubuntu-22.04","macos-15"]') }}
+        python: ${{ (github.event_name == 'release' || inputs.full_matrix)
+          && fromJSON('["3.9","3.10","3.11","3.12","3.13","3.14"]')
+          || fromJSON('["3.9","3.14"]') }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -36,17 +55,257 @@ jobs:
       - uses: actions/setup-python@v5
         name: Install Python
         with:
-          python-version: '3.11'
+          python-version: ${{ matrix.python }}
+
+      - name: Prepare and record the selected native build tools
+        run: |
+          set -euo pipefail
+          mkdir -p compiler-evidence
+          python - <<'PYTHON'
+          import os
+          from pathlib import Path
+          import re
+
+          listNames = sorted(sName for sName in os.environ if sName in {
+              'RUSTC', 'CARGO', 'RUSTC_WRAPPER', 'RUSTC_WORKSPACE_WRAPPER',
+              'RUSTC_BOOTSTRAP', 'RUSTFLAGS', 'CARGO_ENCODED_RUSTFLAGS',
+              'CARGO_BUILD_RUSTFLAGS', 'CARGO_BUILD_TARGET', 'CARGO_BUILD_RUSTC',
+              'CARGO_BUILD_RUSTC_WRAPPER', 'CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER',
+          } or re.fullmatch(r'CARGO_TARGET_.+_(LINKER|RUSTFLAGS|RUNNER)', sName))
+          Path('compiler-evidence/cleared-override-names.txt').write_text('\n'.join(listNames) + '\n')
+          with Path(os.environ['GITHUB_ENV']).open('a') as fileEnvironment:
+              for sName in listNames:
+                  fileEnvironment.write(sName + '=\n')
+          PYTHON
+          unset RUSTC CARGO RUSTC_WRAPPER RUSTC_WORKSPACE_WRAPPER RUSTC_BOOTSTRAP
+          unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS CARGO_BUILD_RUSTFLAGS CARGO_BUILD_TARGET
+          unset CARGO_BUILD_RUSTC CARGO_BUILD_RUSTC_WRAPPER CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER
+          while IFS= read -r sOverride; do
+            if [ -n "$sOverride" ]; then unset "$sOverride"; fi
+          done < compiler-evidence/cleared-override-names.txt
+          rustup --version > compiler-evidence/rustup-version.txt
+          rustup toolchain install 1.92.0 --profile minimal > compiler-evidence/toolchain-install.stdout.txt 2> compiler-evidence/toolchain-install.stderr.txt
+          export RUSTUP_TOOLCHAIN=1.92.0
+          rustup show active-toolchain > compiler-evidence/active-toolchain.txt
+          sRustupHome="$(rustup show home)"
+          sRustcPath="$(rustup which --toolchain 1.92.0 rustc)"
+          sCargoPath="$(rustup which --toolchain 1.92.0 cargo)"
+          if [ "${RUNNER_OS}" = macOS ]; then
+            sLinkerPath="$(xcrun --find clang)"
+            xcrun --show-sdk-path > compiler-evidence/sdk-path.txt
+          else
+            sLinkerPath="$(command -v cc)"
+          fi
+          sRustcPath="$(python -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).resolve(strict=True))' "$sRustcPath")"
+          sCargoPath="$(python -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).resolve(strict=True))' "$sCargoPath")"
+          sLinkerPath="$(python -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).resolve(strict=True))' "$sLinkerPath")"
+          "$sRustcPath" --version --verbose > compiler-evidence/rustc-version.txt 2> compiler-evidence/rustc.stderr.txt
+          grep -Fx 'release: 1.92.0' compiler-evidence/rustc-version.txt
+          "$sCargoPath" --version --verbose > compiler-evidence/cargo-version.txt 2> compiler-evidence/cargo.stderr.txt
+          "$sLinkerPath" --version > compiler-evidence/linker-version.txt 2> compiler-evidence/linker.stderr.txt
+          sHost="$(sed -n 's/^host: //p' compiler-evidence/rustc-version.txt)"
+          sPythonMachine="$(python -c 'import platform; print(platform.machine())')"
+          case "${RUNNER_OS}:$(uname -m):$sHost:$sPythonMachine" in
+            Linux:x86_64:x86_64-unknown-linux-gnu:x86_64|macOS:arm64:aarch64-apple-darwin:arm64) ;;
+            *) echo 'The declared row requires the native Linux x64 or macOS ARM interpreter and compiler.' >&2; exit 1 ;;
+          esac
+          sLinkerKey="CARGO_TARGET_$(printf '%s' "$sHost" | tr '[:lower:]-' '[:upper:]_')_LINKER"
+          mkdir -p "${RUNNER_TEMP}/vaibify-cargo-home"
+          {
+            printf 'RUSTUP_HOME=%s\nRUSTUP_TOOLCHAIN=1.92.0\n' "$sRustupHome"
+            printf 'CARGO_HOME=%s/vaibify-cargo-home\nCARGO_NET_OFFLINE=true\n' "${RUNNER_TEMP}"
+            printf 'RUSTC=%s\nCARGO=%s\nCC=%s\n' "$sRustcPath" "$sCargoPath" "$sLinkerPath"
+            printf 'CARGO_BUILD_TARGET=%s\n%s=%s\n' "$sHost" "$sLinkerKey" "$sLinkerPath"
+          } >> "$GITHUB_ENV"
+          printf '%s\n' "$sRustupHome" > compiler-evidence/rustup-home.txt
+          printf '%s\n' "$sRustcPath" > compiler-evidence/rustc-path.txt
+          printf '%s\n' "$sCargoPath" > compiler-evidence/cargo-path.txt
+          printf '%s\n' "$sLinkerPath" > compiler-evidence/linker-path.txt
+          rustup target list --installed > compiler-evidence/installed-targets.txt
+          shasum -a 256 "$sRustcPath" "$sCargoPath" "$sLinkerPath" > compiler-evidence/compiler-sha256.txt
+          shasum -a 256 rust-toolchain.toml Cargo.lock .cargo/config.toml > compiler-evidence/source-input-sha256.txt
+          git rev-parse HEAD > compiler-evidence/checkout-commit.txt
+          git rev-parse 'HEAD^{tree}' > compiler-evidence/checkout-tree.txt
+          python -c 'import platform, sys; print(sys.version); print(platform.machine()); print(sys.executable)' > compiler-evidence/python.txt
 
       - name: Build
         run: |
-          python -m pip install -U pip build twine setuptools setuptools_scm wheel
-          python -m build
+          python -m pip install --upgrade pip build twine wheel \
+            setuptools==82.0.1 setuptools_scm==9.2.2 setuptools-rust==1.12.1
+          python -m pip freeze --all > compiler-evidence/build-tool-versions.txt
+          python -m build --verbose
+
+
+      - name: Verify the sdist contains the exact Cargo source closure
+        run: |
+          python - <<'PYTHON'
+          import hashlib
+          import json
+          from pathlib import Path
+          import tarfile
+
+          listArchives = list(Path('dist').glob('vaibify*.tar.gz'))
+          if len(listArchives) != 1:
+              raise SystemExit('Expected exactly one source distribution')
+          pathArchive = listArchives[0]
+          listPaths = [Path(sName) for sName in (
+              'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.cargo/config.toml')]
+          for sRoot in ('rust', 'vendor'):
+              listFiles = sorted(pathFile for pathFile in Path(sRoot).rglob('*') if pathFile.is_file())
+              if not listFiles:
+                  raise SystemExit('The required source closure is empty: ' + sRoot)
+              listPaths.extend(listFiles)
+          listEvidence = []
+          with tarfile.open(pathArchive, 'r:gz') as fileArchive:
+              listMembers = fileArchive.getmembers()
+              listNames = [recordMember.name for recordMember in listMembers]
+              if len(listNames) != len(set(listNames)):
+                  raise SystemExit('Duplicate source archive members')
+              setRoots = {sName.split('/', 1)[0] for sName in listNames}
+              if len(setRoots) != 1:
+                  raise SystemExit('Source archive has no unique project root')
+              sPrefix = next(iter(setRoots)) + '/'
+              for pathSource in listPaths:
+                  if pathSource.is_symlink() or not pathSource.is_file():
+                      raise SystemExit('Source closure requires regular files')
+                  recordMember = fileArchive.getmember(sPrefix + pathSource.as_posix())
+                  if not recordMember.isfile() or recordMember.size != pathSource.stat().st_size:
+                      raise SystemExit('Source archive member type or size differs')
+                  with fileArchive.extractfile(recordMember) as fileMember:
+                      baArchived = fileMember.read(recordMember.size + 1)
+                  sExpected = hashlib.sha256(pathSource.read_bytes()).hexdigest()
+                  if len(baArchived) != recordMember.size or hashlib.sha256(baArchived).hexdigest() != sExpected:
+                      raise SystemExit('Source archive member bytes differ')
+                  listEvidence.append({'sPath': pathSource.as_posix(), 'iBytes': recordMember.size, 'sSha256': sExpected})
+          Path('compiler-evidence/sdist-source-inventory.json').write_text(json.dumps({
+              'sState': 'ACTUAL_SDIST_CARGO_LOCK_CONFIG_RUST_AND_VENDOR_BYTES_VERIFIED',
+              'sArchiveSha256': hashlib.sha256(pathArchive.read_bytes()).hexdigest(),
+              'listSourcePins': listEvidence,
+          }, indent=2, sort_keys=True) + '\n')
+          PYTHON
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: unrepaired-${{ matrix.os }}-py${{ matrix.python }}
+          path: dist/*
+
+      - name: Audit and repair the Linux wheel
+        if: matrix.os == 'ubuntu-22.04'
+        run: |
+          mkdir -p abi-evidence wheelhouse
+          python -m venv "${RUNNER_TEMP}/vaibify-wheel-audit"
+          "${RUNNER_TEMP}/vaibify-wheel-audit/bin/python" -m pip install --only-binary=:all: \
+            auditwheel==6.4.2 patchelf==0.17.2.4 packaging==25.0 pyelftools==0.32 \
+            > abi-evidence/tool-install.stdout.txt 2> abi-evidence/tool-install.stderr.txt
+          "${RUNNER_TEMP}/vaibify-wheel-audit/bin/python" -m pip freeze --all > abi-evidence/tool-versions.txt
+          "${RUNNER_TEMP}/vaibify-wheel-audit/bin/patchelf" --version > abi-evidence/patchelf-version.txt
+          getconf GNU_LIBC_VERSION > abi-evidence/build-glibc.txt
+          uname -m > abi-evidence/build-machine.txt
+          export PATH="${RUNNER_TEMP}/vaibify-wheel-audit/bin:${PATH}"
+          set -- dist/vaibify*.whl
+          test "$#" -eq 1
+          test -f "$1"
+          sha256sum "$1" > abi-evidence/unrepaired.sha256
+          "${RUNNER_TEMP}/vaibify-wheel-audit/bin/auditwheel" show "$1" \
+            > abi-evidence/before.stdout.txt 2> abi-evidence/before.stderr.txt
+          "${RUNNER_TEMP}/vaibify-wheel-audit/bin/auditwheel" repair \
+            --plat manylinux_2_35_x86_64 --only-plat --wheel-dir wheelhouse "$1" \
+            > abi-evidence/repair.stdout.txt 2> abi-evidence/repair.stderr.txt
+          set -- wheelhouse/vaibify*-manylinux_2_35_x86_64.whl
+          test "$#" -eq 1
+          test -f "$1"
+          "${RUNNER_TEMP}/vaibify-wheel-audit/bin/auditwheel" show "$1" \
+            > abi-evidence/after.stdout.txt 2> abi-evidence/after.stderr.txt
+          sha256sum "$1" > abi-evidence/repaired.sha256
+          python - <<'PYTHON'
+          import email.parser
+          import hashlib
+          import json
+          from pathlib import Path
+          import re
+          import zipfile
+
+          listRaw = list(Path('dist').glob('vaibify*.whl'))
+          listRepaired = list(Path('wheelhouse').glob('*.whl'))
+          if len(listRaw) != 1 or len(listRepaired) != 1:
+              raise SystemExit('Expected exactly one raw and repaired wheel')
+          pathRaw, pathRepaired = listRaw[0], listRepaired[0]
+          if not pathRepaired.name.endswith('-manylinux_2_35_x86_64.whl'):
+              raise SystemExit('Repaired wheel has the wrong platform tag')
+          with zipfile.ZipFile(pathRaw) as fileRaw, zipfile.ZipFile(pathRepaired) as fileRepaired:
+              listRawNames = [sName for sName in fileRaw.namelist() if not sName.endswith('/')]
+              listRepairedNames = [sName for sName in fileRepaired.namelist() if not sName.endswith('/')]
+              if (len(set(listRawNames)) != len(listRawNames)
+                      or len(set(listRepairedNames)) != len(listRepairedNames)
+                      or set(listRawNames) != set(listRepairedNames)):
+                  raise SystemExit('Repair changed the wheel payload roster')
+              listWheelMetadata = [sName for sName in listRawNames if re.fullmatch(r'vaibify-[^/]+\.dist-info/WHEEL', sName)]
+              listExecutables = [sName for sName in listRawNames if re.fullmatch(r'vaibify-[^/]+\.data/scripts/vaibify-journal', sName)]
+              if len(listWheelMetadata) != 1 or len(listExecutables) != 1:
+                  raise SystemExit('Missing unique wheel metadata or journal executable')
+              sWheelMetadata = listWheelMetadata[0]
+              sRecord = sWheelMetadata.rsplit('/', 1)[0] + '/RECORD'
+              if sRecord not in listRawNames:
+                  raise SystemExit('Missing wheel RECORD')
+              for sName in listRawNames:
+                  if sName not in (sWheelMetadata, sRecord) and fileRaw.read(sName) != fileRepaired.read(sName):
+                      raise SystemExit('Repair changed payload bytes; review graft or shim before publishing')
+              sExecutable = listExecutables[0]
+              iRawMode = (fileRaw.getinfo(sExecutable).external_attr >> 16) & 0o777
+              iRepairedMode = (fileRepaired.getinfo(sExecutable).external_attr >> 16) & 0o777
+              if (not fileRaw.read(sExecutable).startswith(b'\x7fELF')
+                      or not iRawMode & 0o111 or iRawMode != iRepairedMode):
+                  raise SystemExit('Journal executable format or mode changed')
+              dictWheel = email.parser.Parser().parsestr(fileRepaired.read(sWheelMetadata).decode('utf-8'))
+              listTags = dictWheel.get_all('Tag', [])
+              if (dictWheel.get('Root-Is-Purelib') != 'false' or not listTags
+                      or any(sTag.rsplit('-', 1)[-1] != 'manylinux_2_35_x86_64' for sTag in listTags)):
+                  raise SystemExit('Wheel metadata does not declare the audited platform')
+          dictEvidence = {
+              'sState': 'ACTUAL_AUDITWHEEL_REPAIR_AND_UNCHANGED_NATIVE_PAYLOAD',
+              'sRawWheel': pathRaw.name,
+              'sRawSha256': hashlib.sha256(pathRaw.read_bytes()).hexdigest(),
+              'sRepairedWheel': pathRepaired.name,
+              'sRepairedSha256': hashlib.sha256(pathRepaired.read_bytes()).hexdigest(),
+              'sExecutable': sExecutable,
+              'sPlatform': 'manylinux_2_35_x86_64',
+              'iExecutableMode': iRepairedMode,
+          }
+          Path('abi-evidence/payload-check.json').write_text(json.dumps(dictEvidence, indent=2, sort_keys=True) + '\n')
+          PYTHON
+
+      - name: Select the macOS wheel
+        if: matrix.os == 'macos-15'
+        run: |
+          mkdir -p wheelhouse
+          set -- dist/vaibify*.whl
+          test "$#" -eq 1
+          test -f "$1"
+          cp "$1" wheelhouse/
+
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.os == 'ubuntu-22.04'
+        with:
+          name: wheel-abi-${{ matrix.os }}-py${{ matrix.python }}
+          path: abi-evidence/
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: compiler-${{ matrix.os }}-py${{ matrix.python }}
+          path: compiler-evidence/
 
       - uses: actions/upload-artifact@v4
         with:
-          name: dist
-          path: dist/*
+          name: dist-${{ matrix.os }}-py${{ matrix.python }}
+          path: wheelhouse/*.whl
+
+      - uses: actions/upload-artifact@v4
+        if: matrix.os == 'ubuntu-22.04' && matrix.python == '3.9'
+        with:
+          name: dist-sdist
+          path: dist/*.tar.gz
 
   test:
     name: 'Test py${{ matrix.python }} on ${{ matrix.os }}'
@@ -61,18 +320,26 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ github.event_name == 'release'
+        os: ${{ (github.event_name == 'release' || inputs.full_matrix)
           && fromJSON('["macos-15","macos-26","ubuntu-22.04","ubuntu-24.04"]')
-          || fromJSON('["ubuntu-24.04","macos-26"]') }}
-        python: ${{ github.event_name == 'release'
+          || (github.event_name == 'workflow_dispatch' && !inputs.full_matrix && inputs.diagnostic_linux_only)
+          && fromJSON('["ubuntu-24.04"]') || fromJSON('["ubuntu-24.04","macos-26"]') }}
+        python: ${{ (github.event_name == 'release' || inputs.full_matrix)
           && fromJSON('["3.9","3.10","3.11","3.12","3.13","3.14"]')
           || fromJSON('["3.9","3.14"]') }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
 
       - uses: actions/download-artifact@v4
         with:
-          name: dist
+          name: dist-${{ startsWith(matrix.os, 'ubuntu-') && 'ubuntu-22.04' || 'macos-15' }}-py${{ matrix.python }}
+          path: dist
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist-sdist
           path: dist
 
       - uses: actions/setup-python@v5
@@ -80,6 +347,90 @@ jobs:
         with:
           python-version: ${{ matrix.python }}
           allow-prereleases: true
+
+      - name: Prepare and record the selected native build tools
+        run: |
+          set -euo pipefail
+          mkdir -p compiler-evidence
+          python - <<'PYTHON'
+          import os
+          from pathlib import Path
+          import re
+
+          listNames = sorted(sName for sName in os.environ if sName in {
+              'RUSTC', 'CARGO', 'RUSTC_WRAPPER', 'RUSTC_WORKSPACE_WRAPPER',
+              'RUSTC_BOOTSTRAP', 'RUSTFLAGS', 'CARGO_ENCODED_RUSTFLAGS',
+              'CARGO_BUILD_RUSTFLAGS', 'CARGO_BUILD_TARGET', 'CARGO_BUILD_RUSTC',
+              'CARGO_BUILD_RUSTC_WRAPPER', 'CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER',
+          } or re.fullmatch(r'CARGO_TARGET_.+_(LINKER|RUSTFLAGS|RUNNER)', sName))
+          Path('compiler-evidence/cleared-override-names.txt').write_text('\n'.join(listNames) + '\n')
+          with Path(os.environ['GITHUB_ENV']).open('a') as fileEnvironment:
+              for sName in listNames:
+                  fileEnvironment.write(sName + '=\n')
+          PYTHON
+          unset RUSTC CARGO RUSTC_WRAPPER RUSTC_WORKSPACE_WRAPPER RUSTC_BOOTSTRAP
+          unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS CARGO_BUILD_RUSTFLAGS CARGO_BUILD_TARGET
+          unset CARGO_BUILD_RUSTC CARGO_BUILD_RUSTC_WRAPPER CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER
+          while IFS= read -r sOverride; do
+            if [ -n "$sOverride" ]; then unset "$sOverride"; fi
+          done < compiler-evidence/cleared-override-names.txt
+          rustup --version > compiler-evidence/rustup-version.txt
+          rustup toolchain install 1.92.0 --profile minimal > compiler-evidence/toolchain-install.stdout.txt 2> compiler-evidence/toolchain-install.stderr.txt
+          export RUSTUP_TOOLCHAIN=1.92.0
+          rustup show active-toolchain > compiler-evidence/active-toolchain.txt
+          sRustupHome="$(rustup show home)"
+          sRustcPath="$(rustup which --toolchain 1.92.0 rustc)"
+          sCargoPath="$(rustup which --toolchain 1.92.0 cargo)"
+          if [ "${RUNNER_OS}" = macOS ]; then
+            sLinkerPath="$(xcrun --find clang)"
+            xcrun --show-sdk-path > compiler-evidence/sdk-path.txt
+          else
+            sLinkerPath="$(command -v cc)"
+          fi
+          sRustcPath="$(python -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).resolve(strict=True))' "$sRustcPath")"
+          sCargoPath="$(python -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).resolve(strict=True))' "$sCargoPath")"
+          sLinkerPath="$(python -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).resolve(strict=True))' "$sLinkerPath")"
+          "$sRustcPath" --version --verbose > compiler-evidence/rustc-version.txt 2> compiler-evidence/rustc.stderr.txt
+          grep -Fx 'release: 1.92.0' compiler-evidence/rustc-version.txt
+          "$sCargoPath" --version --verbose > compiler-evidence/cargo-version.txt 2> compiler-evidence/cargo.stderr.txt
+          "$sLinkerPath" --version > compiler-evidence/linker-version.txt 2> compiler-evidence/linker.stderr.txt
+          sHost="$(sed -n 's/^host: //p' compiler-evidence/rustc-version.txt)"
+          sPythonMachine="$(python -c 'import platform; print(platform.machine())')"
+          case "${RUNNER_OS}:$(uname -m):$sHost:$sPythonMachine" in
+            Linux:x86_64:x86_64-unknown-linux-gnu:x86_64|macOS:arm64:aarch64-apple-darwin:arm64) ;;
+            *) echo 'The declared row requires the native Linux x64 or macOS ARM interpreter and compiler.' >&2; exit 1 ;;
+          esac
+          sLinkerKey="CARGO_TARGET_$(printf '%s' "$sHost" | tr '[:lower:]-' '[:upper:]_')_LINKER"
+          mkdir -p "${RUNNER_TEMP}/vaibify-cargo-home"
+          {
+            printf 'RUSTUP_HOME=%s\nRUSTUP_TOOLCHAIN=1.92.0\n' "$sRustupHome"
+            printf 'CARGO_HOME=%s/vaibify-cargo-home\nCARGO_NET_OFFLINE=true\n' "${RUNNER_TEMP}"
+            printf 'RUSTC=%s\nCARGO=%s\nCC=%s\n' "$sRustcPath" "$sCargoPath" "$sLinkerPath"
+            printf 'CARGO_BUILD_TARGET=%s\n%s=%s\n' "$sHost" "$sLinkerKey" "$sLinkerPath"
+          } >> "$GITHUB_ENV"
+          printf '%s\n' "$sRustupHome" > compiler-evidence/rustup-home.txt
+          printf '%s\n' "$sRustcPath" > compiler-evidence/rustc-path.txt
+          printf '%s\n' "$sCargoPath" > compiler-evidence/cargo-path.txt
+          printf '%s\n' "$sLinkerPath" > compiler-evidence/linker-path.txt
+          rustup target list --installed > compiler-evidence/installed-targets.txt
+          shasum -a 256 "$sRustcPath" "$sCargoPath" "$sLinkerPath" > compiler-evidence/compiler-sha256.txt
+          shasum -a 256 rust-toolchain.toml Cargo.lock .cargo/config.toml > compiler-evidence/source-input-sha256.txt
+          git rev-parse HEAD > compiler-evidence/checkout-commit.txt
+          git rev-parse 'HEAD^{tree}' > compiler-evidence/checkout-tree.txt
+          python -c 'import platform, sys; print(sys.version); print(platform.machine()); print(sys.executable)' > compiler-evidence/python.txt
+
+      - name: Prepare the installed witness dependencies
+        run: |
+          set -euo pipefail
+          set -- "${GITHUB_WORKSPACE}"/dist/vaibify*.whl
+          test "$#" -eq 1
+          test -f "$1"
+          python -m pip install --upgrade pip
+          python -m pip install "${1}[dev]" \
+            setuptools==82.0.1 setuptools_scm==9.2.2 setuptools-rust==1.12.1 pipx==1.7.1
+          python -m pip uninstall --yes vaibify
+          python -m pip freeze --all > compiler-evidence/installed-witness-tool-versions.txt
+          pipx --version > compiler-evidence/pipx-version.txt
 
       # An import is not a smoke test. Until 2026-07-27 these two steps
       # ran `import vaibify` and nothing else, so every release passed
@@ -101,12 +452,28 @@ jobs:
 
       - name: Test the wheel
         run: |
-          python -m venv venv-wheel
-          venv-wheel/bin/python -m pip install dist/vaibify*.whl
+          set -euo pipefail
+          set -- "${GITHUB_WORKSPACE}"/dist/vaibify*.whl
+          test "$#" -eq 1
+          test -f "$1"
+          sJournalWheel="$1"
+          python -m venv --system-site-packages venv-wheel
+          venv-wheel/bin/python -m pip install --upgrade pip==26.0.1 setuptools==82.0.1 setuptools_scm==9.2.2 setuptools-rust==1.12.1
+          venv-wheel/bin/python -m pip install --ignore-installed --no-deps "$sJournalWheel"
           mkdir -p "${RUNNER_TEMP}/wheel-check" && cd "${RUNNER_TEMP}/wheel-check"
           PATH="${GITHUB_WORKSPACE}/venv-wheel/bin:${PATH}" \
             "${GITHUB_WORKSPACE}/venv-wheel/bin/python" \
-            "${GITHUB_WORKSPACE}/tools/checkInstalledDistribution.py"
+            "${GITHUB_WORKSPACE}/tools/checkInstalledDistribution.py" --journal-latency \
+            --journal-wheel "$sJournalWheel" \
+            --journal-source-root "${GITHUB_WORKSPACE}"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: installed-compiler-${{ matrix.os }}-py${{ matrix.python }}
+          path: |
+            compiler-evidence/
+            ${{ runner.temp }}/vaibify-installed-journal/evidence/**
 
   upload_pypi:
     needs: [build, test]
@@ -117,7 +484,36 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: dist
-          path: dist
+          pattern: dist-*
+          merge-multiple: false
+          path: release-artifacts
+
+      - name: Select tested release bytes without artifact overwrites
+        run: |
+          python - <<'PYTHON'
+          import hashlib
+          from pathlib import Path
+          import shutil
+
+          pathOutput = Path('dist')
+          pathOutput.mkdir()
+          listInputs = sorted(Path('release-artifacts').glob('dist-*/*'))
+          if not listInputs:
+              raise SystemExit('No tested distribution artifacts were retained')
+          dictSelected = {}
+          for pathInput in listInputs:
+              if not pathInput.is_file() or not pathInput.name.startswith('vaibify') or not pathInput.name.endswith(('.whl', '.tar.gz')):
+                  raise SystemExit('Unexpected release artifact')
+              sDigest = hashlib.sha256(pathInput.read_bytes()).hexdigest()
+              if pathInput.name in dictSelected:
+                  if dictSelected[pathInput.name] != sDigest:
+                      raise SystemExit('Different tested artifacts share a distribution filename; release is held')
+              else:
+                  shutil.copyfile(pathInput, pathOutput / pathInput.name)
+                  dictSelected[pathInput.name] = sDigest
+              print(pathInput.parent.name, pathInput.name, sDigest)
+          if len(list(pathOutput.glob('*.whl'))) != 2 or len(list(pathOutput.glob('*.tar.gz'))) != 1:
+              raise SystemExit('Expected exactly two audited native wheels and one source archive')
+          PYTHON
 
       - uses: pypa/gh-action-pypi-publish@release/v1

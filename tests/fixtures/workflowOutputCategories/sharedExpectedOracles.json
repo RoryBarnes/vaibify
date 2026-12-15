@@ -1,0 +1,1058 @@
+{
+  "iSchemaVersion": 1,
+  "sScope": "Pure normalized JSON output-category lookup/ordered selection, not archive IO or policy activation.",
+  "dictPythonSourceSha256": {
+    "workflowManager": "0f0307d970af2a1d636e4bbbdfdf1b05e3aa578adf3e25bd055f75b0fa7afa22"
+  },
+  "listCases": [
+    {
+      "sCase": "file-default-empty-object",
+      "sOperation": "fileCategory",
+      "jsonExpected": "archive",
+      "jsonStep": {},
+      "sFilePath": ""
+    },
+    {
+      "sCase": "file-undeclared-path-default",
+      "sOperation": "fileCategory",
+      "jsonExpected": "archive",
+      "jsonStep": {
+        "saOutputDataFiles": [
+          "a"
+        ]
+      },
+      "sFilePath": "b"
+    },
+    {
+      "sCase": "file-explicit-plot-archive",
+      "sOperation": "fileCategory",
+      "jsonExpected": "archive",
+      "jsonStep": {
+        "dictPlotFileCategories": {
+          "p": "archive"
+        }
+      },
+      "sFilePath": "p"
+    },
+    {
+      "sCase": "file-explicit-plot-supporting",
+      "sOperation": "fileCategory",
+      "jsonExpected": "supporting",
+      "jsonStep": {
+        "dictPlotFileCategories": {
+          "p": "supporting"
+        }
+      },
+      "sFilePath": "p"
+    },
+    {
+      "sCase": "file-data-map-supporting",
+      "sOperation": "fileCategory",
+      "jsonExpected": "supporting",
+      "jsonStep": {
+        "dictOutputDataFileCategories": {
+          "d": "supporting"
+        }
+      },
+      "sFilePath": "d"
+    },
+    {
+      "sCase": "plot-archive-overrides-data-supporting",
+      "sOperation": "fileCategory",
+      "jsonExpected": "archive",
+      "jsonStep": {
+        "dictPlotFileCategories": {
+          "x": "archive"
+        },
+        "dictOutputDataFileCategories": {
+          "x": "supporting"
+        }
+      },
+      "sFilePath": "x"
+    },
+    {
+      "sCase": "plot-supporting-overrides-data-archive",
+      "sOperation": "fileCategory",
+      "jsonExpected": "supporting",
+      "jsonStep": {
+        "dictPlotFileCategories": {
+          "x": "supporting"
+        },
+        "dictOutputDataFileCategories": {
+          "x": "archive"
+        }
+      },
+      "sFilePath": "x"
+    },
+    {
+      "sCase": "explicit-null-plot-value-wins",
+      "sOperation": "fileCategory",
+      "jsonExpected": null,
+      "jsonStep": {
+        "dictPlotFileCategories": {
+          "x": null
+        },
+        "dictOutputDataFileCategories": {
+          "x": "archive"
+        }
+      },
+      "sFilePath": "x"
+    },
+    {
+      "sCase": "explicit-false-plot-value-wins",
+      "sOperation": "fileCategory",
+      "jsonExpected": false,
+      "jsonStep": {
+        "dictPlotFileCategories": {
+          "x": false
+        },
+        "dictOutputDataFileCategories": {
+          "x": "archive"
+        }
+      },
+      "sFilePath": "x"
+    },
+    {
+      "sCase": "explicit-empty-string-plot-value-wins",
+      "sOperation": "fileCategory",
+      "jsonExpected": "",
+      "jsonStep": {
+        "dictPlotFileCategories": {
+          "x": ""
+        },
+        "dictOutputDataFileCategories": {
+          "x": "archive"
+        }
+      },
+      "sFilePath": "x"
+    },
+    {
+      "sCase": "explicit-zero-plot-value-wins",
+      "sOperation": "fileCategory",
+      "jsonExpected": 0,
+      "jsonStep": {
+        "dictPlotFileCategories": {
+          "x": 0
+        },
+        "dictOutputDataFileCategories": {
+          "x": "archive"
+        }
+      },
+      "sFilePath": "x"
+    },
+    {
+      "sCase": "explicit-array-plot-value-wins",
+      "sOperation": "fileCategory",
+      "jsonExpected": [],
+      "jsonStep": {
+        "dictPlotFileCategories": {
+          "x": []
+        },
+        "dictOutputDataFileCategories": {
+          "x": "archive"
+        }
+      },
+      "sFilePath": "x"
+    },
+    {
+      "sCase": "explicit-object-plot-value-wins",
+      "sOperation": "fileCategory",
+      "jsonExpected": {
+        "note": "held"
+      },
+      "jsonStep": {
+        "dictPlotFileCategories": {
+          "x": {
+            "note": "held"
+          }
+        },
+        "dictOutputDataFileCategories": {
+          "x": "archive"
+        }
+      },
+      "sFilePath": "x"
+    },
+    {
+      "sCase": "explicit-data-null-is-not-default",
+      "sOperation": "fileCategory",
+      "jsonExpected": null,
+      "jsonStep": {
+        "dictOutputDataFileCategories": {
+          "x": null
+        }
+      },
+      "sFilePath": "x"
+    },
+    {
+      "sCase": "raw-path-dotdot-key",
+      "sOperation": "fileCategory",
+      "jsonExpected": "supporting",
+      "jsonStep": {
+        "dictPlotFileCategories": {
+          "../x": "supporting"
+        }
+      },
+      "sFilePath": "../x"
+    },
+    {
+      "sCase": "basename-is-not-full-key",
+      "sOperation": "fileCategory",
+      "jsonExpected": "archive",
+      "jsonStep": {
+        "dictPlotFileCategories": {
+          "dir/x": "supporting"
+        }
+      },
+      "sFilePath": "x"
+    },
+    {
+      "sCase": "backslash-is-not-slash-key",
+      "sOperation": "fileCategory",
+      "jsonExpected": "archive",
+      "jsonStep": {
+        "dictPlotFileCategories": {
+          "dir/x": "supporting"
+        }
+      },
+      "sFilePath": "dir\\x"
+    },
+    {
+      "sCase": "unicode-key-is-exact-data",
+      "sOperation": "fileCategory",
+      "jsonExpected": "supporting",
+      "jsonStep": {
+        "dictPlotFileCategories": {
+          "r\u00e9port/\u03b4": "supporting"
+        }
+      },
+      "sFilePath": "r\u00e9port/\u03b4"
+    },
+    {
+      "sCase": "case-sensitive-key",
+      "sOperation": "fileCategory",
+      "jsonExpected": "archive",
+      "jsonStep": {
+        "dictPlotFileCategories": {
+          "A": "supporting"
+        }
+      },
+      "sFilePath": "a"
+    },
+    {
+      "sCase": "empty-path-key-is-valid-data",
+      "sOperation": "fileCategory",
+      "jsonExpected": "supporting",
+      "jsonStep": {
+        "dictPlotFileCategories": {
+          "": "supporting"
+        }
+      },
+      "sFilePath": ""
+    },
+    {
+      "sCase": "plot-hit-does-not-read-invalid-data-map",
+      "sOperation": "fileCategory",
+      "jsonExpected": "supporting",
+      "jsonStep": {
+        "dictPlotFileCategories": {
+          "x": "supporting"
+        },
+        "dictOutputDataFileCategories": null
+      },
+      "sFilePath": "x"
+    },
+    {
+      "sCase": "plot-only-ignores-data-map",
+      "sOperation": "plotCategory",
+      "jsonExpected": "archive",
+      "jsonStep": {
+        "dictOutputDataFileCategories": {
+          "x": "supporting"
+        }
+      },
+      "sFilePath": "x"
+    },
+    {
+      "sCase": "plot-only-null-value-retained",
+      "sOperation": "plotCategory",
+      "jsonExpected": null,
+      "jsonStep": {
+        "dictPlotFileCategories": {
+          "x": null
+        }
+      },
+      "sFilePath": "x"
+    },
+    {
+      "sCase": "plot-only-ignores-malformed-data-map",
+      "sOperation": "plotCategory",
+      "jsonExpected": "archive",
+      "jsonStep": {
+        "dictOutputDataFileCategories": [
+          "x"
+        ]
+      },
+      "sFilePath": "x"
+    },
+    {
+      "sCase": "lookup-ignores-unrelated-malformed-fields",
+      "sOperation": "fileCategory",
+      "jsonExpected": "archive",
+      "jsonStep": {
+        "listSteps": null,
+        "saPlotFiles": 17,
+        "sName": null
+      },
+      "sFilePath": "x"
+    },
+    {
+      "sCase": "empty-workflow-default",
+      "sOperation": "archiveFiles",
+      "jsonExpected": [],
+      "jsonWorkflow": {},
+      "sArrayKey": "saOutputDataFiles"
+    },
+    {
+      "sCase": "empty-step-list",
+      "sOperation": "supportingFiles",
+      "jsonExpected": [],
+      "jsonWorkflow": {
+        "listSteps": []
+      },
+      "sArrayKey": "saOutputDataFiles"
+    },
+    {
+      "sCase": "missing-output-array",
+      "sOperation": "archiveFiles",
+      "jsonExpected": [],
+      "jsonWorkflow": {
+        "listSteps": [
+          {}
+        ]
+      },
+      "sArrayKey": "saOutputDataFiles"
+    },
+    {
+      "sCase": "default-archive-preserves-file-order",
+      "sOperation": "archiveFiles",
+      "jsonExpected": [
+        "b",
+        "a"
+      ],
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "saOutputDataFiles": [
+              "b",
+              "a"
+            ]
+          }
+        ]
+      },
+      "sArrayKey": "saOutputDataFiles"
+    },
+    {
+      "sCase": "supporting-has-no-default",
+      "sOperation": "supportingFiles",
+      "jsonExpected": [],
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "saOutputDataFiles": [
+              "b",
+              "a"
+            ]
+          }
+        ]
+      },
+      "sArrayKey": "saOutputDataFiles"
+    },
+    {
+      "sCase": "mixed-archive",
+      "sOperation": "archiveFiles",
+      "jsonExpected": [
+        "a",
+        "c"
+      ],
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "saOutputDataFiles": [
+              "a",
+              "b",
+              "c"
+            ],
+            "dictOutputDataFileCategories": {
+              "b": "supporting",
+              "c": "archive"
+            }
+          }
+        ]
+      },
+      "sArrayKey": "saOutputDataFiles"
+    },
+    {
+      "sCase": "mixed-supporting",
+      "sOperation": "supportingFiles",
+      "jsonExpected": [
+        "b"
+      ],
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "saOutputDataFiles": [
+              "a",
+              "b",
+              "c"
+            ],
+            "dictOutputDataFileCategories": {
+              "b": "supporting",
+              "c": "archive"
+            }
+          }
+        ]
+      },
+      "sArrayKey": "saOutputDataFiles"
+    },
+    {
+      "sCase": "unknown-values-not-archive",
+      "sOperation": "archiveFiles",
+      "jsonExpected": [],
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "saOutputDataFiles": [
+              "a",
+              "b"
+            ],
+            "dictOutputDataFileCategories": {
+              "a": "ARCHIVE",
+              "b": "other"
+            }
+          }
+        ]
+      },
+      "sArrayKey": "saOutputDataFiles"
+    },
+    {
+      "sCase": "unknown-values-not-supporting",
+      "sOperation": "supportingFiles",
+      "jsonExpected": [],
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "saOutputDataFiles": [
+              "a",
+              "b"
+            ],
+            "dictOutputDataFileCategories": {
+              "a": "ARCHIVE",
+              "b": "other"
+            }
+          }
+        ]
+      },
+      "sArrayKey": "saOutputDataFiles"
+    },
+    {
+      "sCase": "explicit-nonstring-values-excluded-archive",
+      "sOperation": "archiveFiles",
+      "jsonExpected": [],
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "saOutputDataFiles": [
+              "a",
+              "b",
+              "c",
+              "d",
+              "e",
+              "f"
+            ],
+            "dictOutputDataFileCategories": {
+              "a": null,
+              "b": false,
+              "c": 0,
+              "d": "",
+              "e": [],
+              "f": {
+                "kind": "archive"
+              }
+            }
+          }
+        ]
+      },
+      "sArrayKey": "saOutputDataFiles"
+    },
+    {
+      "sCase": "explicit-nonstring-values-excluded-supporting",
+      "sOperation": "supportingFiles",
+      "jsonExpected": [],
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "saOutputDataFiles": [
+              "a",
+              "b",
+              "c",
+              "d",
+              "e",
+              "f"
+            ],
+            "dictOutputDataFileCategories": {
+              "a": null,
+              "b": false,
+              "c": 0,
+              "d": "",
+              "e": [],
+              "f": {
+                "kind": "archive"
+              }
+            }
+          }
+        ]
+      },
+      "sArrayKey": "saOutputDataFiles"
+    },
+    {
+      "sCase": "plot-map-controls-data-file-selection",
+      "sOperation": "supportingFiles",
+      "jsonExpected": [
+        "x"
+      ],
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "saOutputDataFiles": [
+              "x"
+            ],
+            "dictPlotFileCategories": {
+              "x": "supporting"
+            },
+            "dictOutputDataFileCategories": {
+              "x": "archive"
+            }
+          }
+        ]
+      },
+      "sArrayKey": "saOutputDataFiles"
+    },
+    {
+      "sCase": "unmatched-basename-does-not-control-path",
+      "sOperation": "archiveFiles",
+      "jsonExpected": [
+        "dir/x"
+      ],
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "saOutputDataFiles": [
+              "dir/x"
+            ],
+            "dictOutputDataFileCategories": {
+              "x": "supporting"
+            }
+          }
+        ]
+      },
+      "sArrayKey": "saOutputDataFiles"
+    },
+    {
+      "sCase": "duplicate-within-step-retained",
+      "sOperation": "archiveFiles",
+      "jsonExpected": [
+        "x",
+        "x"
+      ],
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "saOutputDataFiles": [
+              "x",
+              "x"
+            ]
+          }
+        ]
+      },
+      "sArrayKey": "saOutputDataFiles"
+    },
+    {
+      "sCase": "duplicate-across-steps-retained",
+      "sOperation": "supportingFiles",
+      "jsonExpected": [
+        "x",
+        "x"
+      ],
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "saOutputDataFiles": [
+              "x"
+            ],
+            "dictOutputDataFileCategories": {
+              "x": "supporting"
+            }
+          },
+          {
+            "saOutputDataFiles": [
+              "x"
+            ],
+            "dictPlotFileCategories": {
+              "x": "supporting"
+            }
+          }
+        ]
+      },
+      "sArrayKey": "saOutputDataFiles"
+    },
+    {
+      "sCase": "step-order-before-map-key-order",
+      "sOperation": "archiveFiles",
+      "jsonExpected": [
+        "b",
+        "a",
+        "d",
+        "c"
+      ],
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "saOutputDataFiles": [
+              "b",
+              "a"
+            ],
+            "dictOutputDataFileCategories": {
+              "a": "archive",
+              "b": "archive"
+            }
+          },
+          {
+            "saOutputDataFiles": [
+              "d",
+              "c"
+            ]
+          }
+        ]
+      },
+      "sArrayKey": "saOutputDataFiles"
+    },
+    {
+      "sCase": "undeclared-metadata-keys-not-added",
+      "sOperation": "supportingFiles",
+      "jsonExpected": [],
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "saOutputDataFiles": [
+              "x"
+            ],
+            "dictOutputDataFileCategories": {
+              "not-listed": "supporting"
+            }
+          }
+        ]
+      },
+      "sArrayKey": "saOutputDataFiles"
+    },
+    {
+      "sCase": "empty-filename-is-data",
+      "sOperation": "archiveFiles",
+      "jsonExpected": [
+        ""
+      ],
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "saOutputDataFiles": [
+              ""
+            ]
+          }
+        ]
+      },
+      "sArrayKey": "saOutputDataFiles"
+    },
+    {
+      "sCase": "unicode-nul-and-dot-paths-not-opened",
+      "sOperation": "archiveFiles",
+      "jsonExpected": [
+        "\u00e9",
+        "\u0000",
+        "../x",
+        "/x",
+        "a\\b"
+      ],
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "saOutputDataFiles": [
+              "\u00e9",
+              "\u0000",
+              "../x",
+              "/x",
+              "a\\b"
+            ]
+          }
+        ]
+      },
+      "sArrayKey": "saOutputDataFiles"
+    },
+    {
+      "sCase": "empty-files-do-not-inspect-invalid-categories",
+      "sOperation": "archiveFiles",
+      "jsonExpected": [],
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "saOutputDataFiles": [],
+            "dictPlotFileCategories": null,
+            "dictOutputDataFileCategories": []
+          }
+        ]
+      },
+      "sArrayKey": "saOutputDataFiles"
+    },
+    {
+      "sCase": "missing-files-do-not-inspect-invalid-categories",
+      "sOperation": "supportingFiles",
+      "jsonExpected": [],
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "dictPlotFileCategories": false
+          }
+        ]
+      },
+      "sArrayKey": "saOutputDataFiles"
+    },
+    {
+      "sCase": "generic-array-key-preserved",
+      "sOperation": "archiveFiles",
+      "jsonExpected": [
+        "custom"
+      ],
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "saOtherFiles": [
+              "custom"
+            ]
+          }
+        ]
+      },
+      "sArrayKey": "saOtherFiles"
+    },
+    {
+      "sCase": "archive-plots-wrapper-only-plot-array",
+      "sOperation": "archivePlots",
+      "jsonExpected": [
+        "p"
+      ],
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "saPlotFiles": [
+              "p"
+            ],
+            "saOutputDataFiles": [
+              "d"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "sCase": "archive-data-wrapper-only-data-array",
+      "sOperation": "archiveData",
+      "jsonExpected": [
+        "d"
+      ],
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "saPlotFiles": [
+              "p"
+            ],
+            "saOutputDataFiles": [
+              "d"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "sCase": "supporting-plots-wrapper",
+      "sOperation": "supportingPlots",
+      "jsonExpected": [
+        "p"
+      ],
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "saPlotFiles": [
+              "p"
+            ],
+            "dictPlotFileCategories": {
+              "p": "supporting"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "sCase": "supporting-data-wrapper",
+      "sOperation": "supportingData",
+      "jsonExpected": [
+        "d"
+      ],
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "saOutputDataFiles": [
+              "d"
+            ],
+            "dictOutputDataFileCategories": {
+              "d": "supporting"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "sCase": "plot-collector-uses-data-map-fallback",
+      "sOperation": "supportingPlots",
+      "jsonExpected": [
+        "p"
+      ],
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "saPlotFiles": [
+              "p"
+            ],
+            "dictOutputDataFileCategories": {
+              "p": "supporting"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "sCase": "plot-collector-data-fallback-not-archive",
+      "sOperation": "archivePlots",
+      "jsonExpected": [],
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "saPlotFiles": [
+              "p"
+            ],
+            "dictOutputDataFileCategories": {
+              "p": "supporting"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "sCase": "unknown-fields-do-not-impose-schema",
+      "sOperation": "archiveFiles",
+      "jsonExpected": [
+        "x"
+      ],
+      "jsonWorkflow": {
+        "unknown": null,
+        "listSteps": [
+          {
+            "saOutputDataFiles": [
+              "x"
+            ],
+            "unexpected": [
+              false
+            ]
+          }
+        ]
+      },
+      "sArrayKey": "saOutputDataFiles"
+    }
+  ],
+  "listRefusals": [
+    {
+      "sCase": "null-step",
+      "sOperation": "fileCategory",
+      "sExpectedError": "workflow category step must be an object",
+      "jsonStep": null,
+      "sFilePath": "x"
+    },
+    {
+      "sCase": "array-step",
+      "sOperation": "fileCategory",
+      "sExpectedError": "workflow category step must be an object",
+      "jsonStep": [],
+      "sFilePath": "x"
+    },
+    {
+      "sCase": "plot-lookup-number-step",
+      "sOperation": "plotCategory",
+      "sExpectedError": "workflow category step must be an object",
+      "jsonStep": 17,
+      "sFilePath": "x"
+    },
+    {
+      "sCase": "null-plot-map",
+      "sOperation": "fileCategory",
+      "sExpectedError": "dictPlotFileCategories must be an object",
+      "jsonStep": {
+        "dictPlotFileCategories": null
+      },
+      "sFilePath": "x"
+    },
+    {
+      "sCase": "array-plot-map",
+      "sOperation": "fileCategory",
+      "sExpectedError": "dictPlotFileCategories must be an object",
+      "jsonStep": {
+        "dictPlotFileCategories": []
+      },
+      "sFilePath": "x"
+    },
+    {
+      "sCase": "null-data-map-after-plot-miss",
+      "sOperation": "fileCategory",
+      "sExpectedError": "dictOutputDataFileCategories must be an object",
+      "jsonStep": {
+        "dictOutputDataFileCategories": null
+      },
+      "sFilePath": "x"
+    },
+    {
+      "sCase": "plot-lookup-string-map",
+      "sOperation": "plotCategory",
+      "sExpectedError": "dictPlotFileCategories must be an object",
+      "jsonStep": {
+        "dictPlotFileCategories": "x"
+      },
+      "sFilePath": "x"
+    },
+    {
+      "sCase": "null-workflow",
+      "sOperation": "archiveFiles",
+      "sExpectedError": "workflow category input must be an object",
+      "jsonWorkflow": null,
+      "sArrayKey": "saOutputDataFiles"
+    },
+    {
+      "sCase": "null-step-list",
+      "sOperation": "archiveFiles",
+      "sExpectedError": "workflow category listSteps must be an array of objects",
+      "jsonWorkflow": {
+        "listSteps": null
+      },
+      "sArrayKey": "saOutputDataFiles"
+    },
+    {
+      "sCase": "object-step-list",
+      "sOperation": "supportingFiles",
+      "sExpectedError": "workflow category listSteps must be an array of objects",
+      "jsonWorkflow": {
+        "listSteps": {}
+      },
+      "sArrayKey": "saOutputDataFiles"
+    },
+    {
+      "sCase": "null-step-in-list",
+      "sOperation": "archiveFiles",
+      "sExpectedError": "workflow category step must be an object",
+      "jsonWorkflow": {
+        "listSteps": [
+          null
+        ]
+      },
+      "sArrayKey": "saOutputDataFiles"
+    },
+    {
+      "sCase": "null-file-array",
+      "sOperation": "archiveFiles",
+      "sExpectedError": "saOutputDataFiles must be an array of strings",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "saOutputDataFiles": null
+          }
+        ]
+      },
+      "sArrayKey": "saOutputDataFiles"
+    },
+    {
+      "sCase": "string-file-array",
+      "sOperation": "archiveFiles",
+      "sExpectedError": "saOutputDataFiles must be an array of strings",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "saOutputDataFiles": "x"
+          }
+        ]
+      },
+      "sArrayKey": "saOutputDataFiles"
+    },
+    {
+      "sCase": "nonstring-file-entry",
+      "sOperation": "supportingFiles",
+      "sExpectedError": "saOutputDataFiles must be an array of strings",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "saOutputDataFiles": [
+              17
+            ]
+          }
+        ]
+      },
+      "sArrayKey": "saOutputDataFiles"
+    },
+    {
+      "sCase": "false-plot-map-with-listed-file",
+      "sOperation": "archiveFiles",
+      "sExpectedError": "dictPlotFileCategories must be an object",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "saOutputDataFiles": [
+              "x"
+            ],
+            "dictPlotFileCategories": false
+          }
+        ]
+      },
+      "sArrayKey": "saOutputDataFiles"
+    },
+    {
+      "sCase": "array-data-map-after-plot-miss",
+      "sOperation": "supportingFiles",
+      "sExpectedError": "dictOutputDataFileCategories must be an object",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "saOutputDataFiles": [
+              "x"
+            ],
+            "dictOutputDataFileCategories": []
+          }
+        ]
+      },
+      "sArrayKey": "saOutputDataFiles"
+    },
+    {
+      "sCase": "false-plot-files-wrapper",
+      "sOperation": "archivePlots",
+      "sExpectedError": "saPlotFiles must be an array of strings",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "saPlotFiles": false
+          }
+        ]
+      }
+    }
+  ]
+}

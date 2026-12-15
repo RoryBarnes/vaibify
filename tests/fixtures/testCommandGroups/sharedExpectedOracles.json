@@ -1,0 +1,849 @@
+{
+  "iSchemaVersion": 1,
+  "dictPythonSourceSha256": {
+    "workflowManager": "0f0307d970af2a1d636e4bbbdfdf1b05e3aa578adf3e25bd055f75b0fa7afa22"
+  },
+  "listCases": [
+    {
+      "sCase": "missing",
+      "dictStep": {},
+      "listExpectedGroups": [],
+      "saExpectedFlat": []
+    },
+    {
+      "sCase": "empty-selected",
+      "dictStep": {
+        "dictTests": {},
+        "saTestCommands": []
+      },
+      "listExpectedGroups": [],
+      "saExpectedFlat": []
+    },
+    {
+      "sCase": "integrity",
+      "dictStep": {
+        "dictTests": {
+          "dictIntegrity": {
+            "saCommands": [
+              "one"
+            ]
+          }
+        }
+      },
+      "listExpectedGroups": [
+        [
+          "dictIntegrity",
+          [
+            "one"
+          ]
+        ]
+      ],
+      "saExpectedFlat": [
+        "one"
+      ]
+    },
+    {
+      "sCase": "qualitative",
+      "dictStep": {
+        "dictTests": {
+          "dictQualitative": {
+            "saCommands": [
+              "two"
+            ]
+          }
+        }
+      },
+      "listExpectedGroups": [
+        [
+          "dictQualitative",
+          [
+            "two"
+          ]
+        ]
+      ],
+      "saExpectedFlat": [
+        "two"
+      ]
+    },
+    {
+      "sCase": "quantitative",
+      "dictStep": {
+        "dictTests": {
+          "dictQuantitative": {
+            "saCommands": [
+              "three"
+            ]
+          }
+        }
+      },
+      "listExpectedGroups": [
+        [
+          "dictQuantitative",
+          [
+            "three"
+          ]
+        ]
+      ],
+      "saExpectedFlat": [
+        "three"
+      ]
+    },
+    {
+      "sCase": "fixed-category-order",
+      "dictStep": {
+        "dictTests": {
+          "dictQuantitative": {
+            "saCommands": [
+              "q"
+            ]
+          },
+          "dictQualitative": {
+            "saCommands": [
+              "l"
+            ]
+          },
+          "dictIntegrity": {
+            "saCommands": [
+              "i"
+            ]
+          }
+        }
+      },
+      "listExpectedGroups": [
+        [
+          "dictIntegrity",
+          [
+            "i"
+          ]
+        ],
+        [
+          "dictQualitative",
+          [
+            "l"
+          ]
+        ],
+        [
+          "dictQuantitative",
+          [
+            "q"
+          ]
+        ]
+      ],
+      "saExpectedFlat": [
+        "i",
+        "l",
+        "q"
+      ]
+    },
+    {
+      "sCase": "legacy-only",
+      "dictStep": {
+        "saTestCommands": [
+          "first",
+          "second"
+        ]
+      },
+      "listExpectedGroups": [
+        [
+          "legacy",
+          [
+            "first",
+            "second"
+          ]
+        ]
+      ],
+      "saExpectedFlat": [
+        "first",
+        "second"
+      ]
+    },
+    {
+      "sCase": "omit-empty-groups",
+      "dictStep": {
+        "dictTests": {
+          "dictIntegrity": {
+            "saCommands": []
+          },
+          "dictQualitative": {},
+          "dictQuantitative": {
+            "saCommands": [
+              "q"
+            ]
+          }
+        }
+      },
+      "listExpectedGroups": [
+        [
+          "dictQuantitative",
+          [
+            "q"
+          ]
+        ]
+      ],
+      "saExpectedFlat": [
+        "q"
+      ]
+    },
+    {
+      "sCase": "mirrored-legacy-is-excluded",
+      "dictStep": {
+        "dictTests": {
+          "dictIntegrity": {
+            "saCommands": [
+              "same"
+            ]
+          }
+        },
+        "saTestCommands": [
+          "same"
+        ]
+      },
+      "listExpectedGroups": [
+        [
+          "dictIntegrity",
+          [
+            "same"
+          ]
+        ]
+      ],
+      "saExpectedFlat": [
+        "same"
+      ]
+    },
+    {
+      "sCase": "extras-run-after-structured",
+      "dictStep": {
+        "dictTests": {
+          "dictIntegrity": {
+            "saCommands": [
+              "i"
+            ]
+          }
+        },
+        "saTestCommands": [
+          "before",
+          "i",
+          "after"
+        ]
+      },
+      "listExpectedGroups": [
+        [
+          "dictIntegrity",
+          [
+            "i"
+          ]
+        ],
+        [
+          "legacy",
+          [
+            "before",
+            "after"
+          ]
+        ]
+      ],
+      "saExpectedFlat": [
+        "i",
+        "before",
+        "after"
+      ]
+    },
+    {
+      "sCase": "structured-duplicates-stay",
+      "dictStep": {
+        "dictTests": {
+          "dictIntegrity": {
+            "saCommands": [
+              "x",
+              "x"
+            ]
+          }
+        }
+      },
+      "listExpectedGroups": [
+        [
+          "dictIntegrity",
+          [
+            "x",
+            "x"
+          ]
+        ]
+      ],
+      "saExpectedFlat": [
+        "x",
+        "x"
+      ]
+    },
+    {
+      "sCase": "cross-category-duplicates-stay",
+      "dictStep": {
+        "dictTests": {
+          "dictIntegrity": {
+            "saCommands": [
+              "x"
+            ]
+          },
+          "dictQualitative": {
+            "saCommands": [
+              "x"
+            ]
+          }
+        },
+        "saTestCommands": [
+          "x"
+        ]
+      },
+      "listExpectedGroups": [
+        [
+          "dictIntegrity",
+          [
+            "x"
+          ]
+        ],
+        [
+          "dictQualitative",
+          [
+            "x"
+          ]
+        ]
+      ],
+      "saExpectedFlat": [
+        "x",
+        "x"
+      ]
+    },
+    {
+      "sCase": "legacy-extra-duplicates-stay",
+      "dictStep": {
+        "dictTests": {
+          "dictIntegrity": {
+            "saCommands": [
+              "x"
+            ]
+          }
+        },
+        "saTestCommands": [
+          "z",
+          "x",
+          "z",
+          "x",
+          "z"
+        ]
+      },
+      "listExpectedGroups": [
+        [
+          "dictIntegrity",
+          [
+            "x"
+          ]
+        ],
+        [
+          "legacy",
+          [
+            "z",
+            "z",
+            "z"
+          ]
+        ]
+      ],
+      "saExpectedFlat": [
+        "x",
+        "z",
+        "z",
+        "z"
+      ]
+    },
+    {
+      "sCase": "no-trimming",
+      "dictStep": {
+        "dictTests": {
+          "dictIntegrity": {
+            "saCommands": [
+              " x "
+            ]
+          }
+        },
+        "saTestCommands": [
+          "x",
+          " x ",
+          "\tx\n"
+        ]
+      },
+      "listExpectedGroups": [
+        [
+          "dictIntegrity",
+          [
+            " x "
+          ]
+        ],
+        [
+          "legacy",
+          [
+            "x",
+            "\tx\n"
+          ]
+        ]
+      ],
+      "saExpectedFlat": [
+        " x ",
+        "x",
+        "\tx\n"
+      ]
+    },
+    {
+      "sCase": "case-is-significant",
+      "dictStep": {
+        "dictTests": {
+          "dictIntegrity": {
+            "saCommands": [
+              "Run"
+            ]
+          }
+        },
+        "saTestCommands": [
+          "run",
+          "Run",
+          "RUN"
+        ]
+      },
+      "listExpectedGroups": [
+        [
+          "dictIntegrity",
+          [
+            "Run"
+          ]
+        ],
+        [
+          "legacy",
+          [
+            "run",
+            "RUN"
+          ]
+        ]
+      ],
+      "saExpectedFlat": [
+        "Run",
+        "run",
+        "RUN"
+      ]
+    },
+    {
+      "sCase": "empty-command-is-data",
+      "dictStep": {
+        "dictTests": {
+          "dictIntegrity": {
+            "saCommands": [
+              ""
+            ]
+          }
+        },
+        "saTestCommands": [
+          "",
+          " "
+        ]
+      },
+      "listExpectedGroups": [
+        [
+          "dictIntegrity",
+          [
+            ""
+          ]
+        ],
+        [
+          "legacy",
+          [
+            " "
+          ]
+        ]
+      ],
+      "saExpectedFlat": [
+        "",
+        " "
+      ]
+    },
+    {
+      "sCase": "legacy-empty-string-is-data",
+      "dictStep": {
+        "saTestCommands": [
+          "",
+          ""
+        ]
+      },
+      "listExpectedGroups": [
+        [
+          "legacy",
+          [
+            "",
+            ""
+          ]
+        ]
+      ],
+      "saExpectedFlat": [
+        "",
+        ""
+      ]
+    },
+    {
+      "sCase": "token-text-is-not-expanded",
+      "dictStep": {
+        "saTestCommands": [
+          "check {step:prepare.data}",
+          "check {Step1.data}"
+        ]
+      },
+      "listExpectedGroups": [
+        [
+          "legacy",
+          [
+            "check {step:prepare.data}",
+            "check {Step1.data}"
+          ]
+        ]
+      ],
+      "saExpectedFlat": [
+        "check {step:prepare.data}",
+        "check {Step1.data}"
+      ]
+    },
+    {
+      "sCase": "nul-is-data-not-executed",
+      "dictStep": {
+        "dictTests": {
+          "dictIntegrity": {
+            "saCommands": [
+              "a\u0000b"
+            ]
+          }
+        },
+        "saTestCommands": [
+          "a\u0000b",
+          "a"
+        ]
+      },
+      "listExpectedGroups": [
+        [
+          "dictIntegrity",
+          [
+            "a\u0000b"
+          ]
+        ],
+        [
+          "legacy",
+          [
+            "a"
+          ]
+        ]
+      ],
+      "saExpectedFlat": [
+        "a\u0000b",
+        "a"
+      ]
+    },
+    {
+      "sCase": "unicode-equality-is-exact",
+      "dictStep": {
+        "dictTests": {
+          "dictIntegrity": {
+            "saCommands": [
+              "\u00e9",
+              "\u96ea"
+            ]
+          }
+        },
+        "saTestCommands": [
+          "e\u0301",
+          "\u00e9",
+          "\u96ea"
+        ]
+      },
+      "listExpectedGroups": [
+        [
+          "dictIntegrity",
+          [
+            "\u00e9",
+            "\u96ea"
+          ]
+        ],
+        [
+          "legacy",
+          [
+            "e\u0301"
+          ]
+        ]
+      ],
+      "saExpectedFlat": [
+        "\u00e9",
+        "\u96ea",
+        "e\u0301"
+      ]
+    },
+    {
+      "sCase": "unknown-fields-are-ignored",
+      "dictStep": {
+        "dictTests": {
+          "dictOther": null,
+          "saCommands": [
+            "ignored"
+          ]
+        },
+        "saCommands": [
+          "also ignored"
+        ],
+        "sStatus": "passed"
+      },
+      "listExpectedGroups": [],
+      "saExpectedFlat": []
+    },
+    {
+      "sCase": "unrelated-category-settings-ignored",
+      "dictStep": {
+        "dictTests": {
+          "dictIntegrity": {
+            "bEnabled": false,
+            "saCommands": [
+              "still scheduled"
+            ]
+          }
+        }
+      },
+      "listExpectedGroups": [
+        [
+          "dictIntegrity",
+          [
+            "still scheduled"
+          ]
+        ]
+      ],
+      "saExpectedFlat": [
+        "still scheduled"
+      ]
+    },
+    {
+      "sCase": "all-mirrors-removed-with-order-held",
+      "dictStep": {
+        "dictTests": {
+          "dictIntegrity": {
+            "saCommands": [
+              "i"
+            ]
+          },
+          "dictQualitative": {
+            "saCommands": [
+              "l"
+            ]
+          },
+          "dictQuantitative": {
+            "saCommands": [
+              "q"
+            ]
+          }
+        },
+        "saTestCommands": [
+          "q",
+          "l",
+          "i",
+          "extra",
+          "q"
+        ]
+      },
+      "listExpectedGroups": [
+        [
+          "dictIntegrity",
+          [
+            "i"
+          ]
+        ],
+        [
+          "dictQualitative",
+          [
+            "l"
+          ]
+        ],
+        [
+          "dictQuantitative",
+          [
+            "q"
+          ]
+        ],
+        [
+          "legacy",
+          [
+            "extra"
+          ]
+        ]
+      ],
+      "saExpectedFlat": [
+        "i",
+        "l",
+        "q",
+        "extra"
+      ]
+    },
+    {
+      "sCase": "unknown-nested-json-ignored",
+      "dictStep": {
+        "dictTests": {
+          "dictIntegrity": {
+            "saCommands": [
+              "i"
+            ],
+            "other": [
+              null,
+              {}
+            ]
+          }
+        },
+        "other": {
+          "saTestCommands": [
+            "ignored"
+          ]
+        }
+      },
+      "listExpectedGroups": [
+        [
+          "dictIntegrity",
+          [
+            "i"
+          ]
+        ]
+      ],
+      "saExpectedFlat": [
+        "i"
+      ]
+    }
+  ],
+  "listRefusals": [
+    {
+      "sCase": "null-step",
+      "jsonStep": null,
+      "sExpectedError": "step must be an object",
+      "sPythonShapeDifference": "Python step.get is unavailable; ordinary contract is decoded step object."
+    },
+    {
+      "sCase": "array-step",
+      "jsonStep": [],
+      "sExpectedError": "step must be an object",
+      "sPythonShapeDifference": "Python step.get is unavailable; ordinary contract is decoded step object."
+    },
+    {
+      "sCase": "string-step",
+      "jsonStep": "x",
+      "sExpectedError": "step must be an object",
+      "sPythonShapeDifference": "Python step.get is unavailable; ordinary contract is decoded step object."
+    },
+    {
+      "sCase": "null-tests",
+      "jsonStep": {
+        "dictTests": null
+      },
+      "sExpectedError": "dictTests must be an object",
+      "sPythonShapeDifference": "Python .get unavailable, including falsy non-object."
+    },
+    {
+      "sCase": "array-tests",
+      "jsonStep": {
+        "dictTests": []
+      },
+      "sExpectedError": "dictTests must be an object",
+      "sPythonShapeDifference": "Python .get unavailable, including falsy non-object."
+    },
+    {
+      "sCase": "null-category",
+      "jsonStep": {
+        "dictTests": {
+          "dictIntegrity": null
+        }
+      },
+      "sExpectedError": "dictIntegrity must be an object",
+      "sPythonShapeDifference": "Python category .get unavailable."
+    },
+    {
+      "sCase": "string-category",
+      "jsonStep": {
+        "dictTests": {
+          "dictIntegrity": "x"
+        }
+      },
+      "sExpectedError": "dictIntegrity must be an object",
+      "sPythonShapeDifference": "Python category .get unavailable."
+    },
+    {
+      "sCase": "null-commands",
+      "jsonStep": {
+        "dictTests": {
+          "dictIntegrity": {
+            "saCommands": null
+          }
+        }
+      },
+      "sExpectedError": "dictIntegrity.saCommands must be an array of strings",
+      "sPythonShapeDifference": "Python falsy null is skipped or truthy string iterates characters; candidate intentionally refuses malformed command container/elements."
+    },
+    {
+      "sCase": "string-commands",
+      "jsonStep": {
+        "dictTests": {
+          "dictIntegrity": {
+            "saCommands": "ab"
+          }
+        }
+      },
+      "sExpectedError": "dictIntegrity.saCommands must be an array of strings",
+      "sPythonShapeDifference": "Python falsy null is skipped or truthy string iterates characters; candidate intentionally refuses malformed command container/elements."
+    },
+    {
+      "sCase": "integer-command",
+      "jsonStep": {
+        "dictTests": {
+          "dictIntegrity": {
+            "saCommands": [
+              7
+            ]
+          }
+        }
+      },
+      "sExpectedError": "dictIntegrity.saCommands must be an array of strings",
+      "sPythonShapeDifference": "Python falsy null is skipped or truthy string iterates characters; candidate intentionally refuses malformed command container/elements."
+    },
+    {
+      "sCase": "mixed-commands",
+      "jsonStep": {
+        "dictTests": {
+          "dictIntegrity": {
+            "saCommands": [
+              "x",
+              null
+            ]
+          }
+        }
+      },
+      "sExpectedError": "dictIntegrity.saCommands must be an array of strings",
+      "sPythonShapeDifference": "Python falsy null is skipped or truthy string iterates characters; candidate intentionally refuses malformed command container/elements."
+    },
+    {
+      "sCase": "null-legacy",
+      "jsonStep": {
+        "saTestCommands": null
+      },
+      "sExpectedError": "saTestCommands must be an array of strings",
+      "sPythonShapeDifference": "Python may fail or iterate/return nonstring values; typed candidate refuses."
+    },
+    {
+      "sCase": "string-legacy",
+      "jsonStep": {
+        "saTestCommands": "ab"
+      },
+      "sExpectedError": "saTestCommands must be an array of strings",
+      "sPythonShapeDifference": "Python may fail or iterate/return nonstring values; typed candidate refuses."
+    },
+    {
+      "sCase": "nonstring-legacy",
+      "jsonStep": {
+        "saTestCommands": [
+          false
+        ]
+      },
+      "sExpectedError": "saTestCommands must be an array of strings",
+      "sPythonShapeDifference": "Python may fail or iterate/return nonstring values; typed candidate refuses."
+    }
+  ]
+}

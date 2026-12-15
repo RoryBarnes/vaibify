@@ -268,7 +268,7 @@ I_LEGACY_ANNOTATION_MISMATCH_BUDGET = 0
 # gone, and the seven syncRoutes helpers that took the dispatcher module
 # as an unprefixed parameter went with it.
 # 316 + 310 -> 309 (2026-10-29): the two lines of work above, merged.
-I_LEGACY_VARIABLE_BUDGET = 309
+I_LEGACY_VARIABLE_BUDGET = 307
 
 DICT_BUDGETS = {
     "legacy-name": I_LEGACY_NAME_BUDGET,

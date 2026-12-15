@@ -1,0 +1,505 @@
+{
+  "dictExpectedPayloads": {
+    "amended": {
+      "dictOperations": {
+        "alpha-operation": {
+          "iHolderPid": 11,
+          "iHolderProcessGroup": 17,
+          "sDockerExecId": "exec-original",
+          "sInFlightIso": "t1",
+          "sKind": "exec",
+          "sNote": "prior-note",
+          "sPreparedIso": "t0",
+          "sState": "IN_FLIGHT",
+          "sTarget": "target-alpha"
+        },
+        "beta-operation": {
+          "sKind": "exec",
+          "sPreparedIso": "t2",
+          "sState": "PREPARED",
+          "sTarget": "target-beta"
+        }
+      },
+      "iSchemaVersion": 1,
+      "sContainerName": "container-literal"
+    },
+    "cancelled": {
+      "dictOperations": {
+        "alpha-operation": {
+          "iHolderPid": 11,
+          "sDockerExecId": "exec-original",
+          "sInFlightIso": "t1",
+          "sKind": "exec",
+          "sNote": "prior-note",
+          "sPreparedIso": "t0",
+          "sState": "CANCEL_REQUESTED",
+          "sTarget": "target-alpha"
+        },
+        "beta-operation": {
+          "sKind": "exec",
+          "sPreparedIso": "t2",
+          "sState": "PREPARED",
+          "sTarget": "target-beta"
+        }
+      },
+      "iSchemaVersion": 1,
+      "sContainerName": "container-literal"
+    },
+    "poison-preserve-note": {
+      "dictOperations": {
+        "alpha-operation": {
+          "iHolderPid": 11,
+          "sDockerExecId": "exec-original",
+          "sInFlightIso": "t1",
+          "sKind": "exec",
+          "sNote": "prior-note",
+          "sPreparedIso": "t0",
+          "sState": "NEEDS_RECONCILIATION",
+          "sTarget": "target-alpha"
+        },
+        "beta-operation": {
+          "sKind": "exec",
+          "sPreparedIso": "t2",
+          "sState": "PREPARED",
+          "sTarget": "target-beta"
+        }
+      },
+      "iSchemaVersion": 1,
+      "sContainerName": "container-literal"
+    },
+    "poison-string512": {
+      "dictOperations": {
+        "alpha-operation": {
+          "iHolderPid": 11,
+          "sDockerExecId": "exec-original",
+          "sInFlightIso": "t1",
+          "sKind": "exec",
+          "sNote": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\ud83d",
+          "sPreparedIso": "t0",
+          "sState": "NEEDS_RECONCILIATION",
+          "sTarget": "target-alpha"
+        },
+        "beta-operation": {
+          "sKind": "exec",
+          "sPreparedIso": "t2",
+          "sState": "PREPARED",
+          "sTarget": "target-beta"
+        }
+      },
+      "iSchemaVersion": 1,
+      "sContainerName": "container-literal"
+    },
+    "settled-alpha": {
+      "dictOperations": {
+        "beta-operation": {
+          "sKind": "exec",
+          "sPreparedIso": "t2",
+          "sState": "PREPARED",
+          "sTarget": "target-beta"
+        }
+      },
+      "iSchemaVersion": 1,
+      "sContainerName": "container-literal"
+    }
+  },
+  "dictExpectedStoredUtf8Literals": {
+    "amended": "{\n  \"dictOperations\": {\n    \"alpha-operation\": {\n      \"iHolderPid\": 11,\n      \"iHolderProcessGroup\": 17,\n      \"sDockerExecId\": \"exec-original\",\n      \"sInFlightIso\": \"t1\",\n      \"sKind\": \"exec\",\n      \"sNote\": \"prior-note\",\n      \"sPreparedIso\": \"t0\",\n      \"sState\": \"IN_FLIGHT\",\n      \"sTarget\": \"target-alpha\"\n    },\n    \"beta-operation\": {\n      \"sKind\": \"exec\",\n      \"sPreparedIso\": \"t2\",\n      \"sState\": \"PREPARED\",\n      \"sTarget\": \"target-beta\"\n    }\n  },\n  \"iSchemaVersion\": 1,\n  \"sContainerName\": \"container-literal\"\n}",
+    "cancelled": "{\n  \"dictOperations\": {\n    \"alpha-operation\": {\n      \"iHolderPid\": 11,\n      \"sDockerExecId\": \"exec-original\",\n      \"sInFlightIso\": \"t1\",\n      \"sKind\": \"exec\",\n      \"sNote\": \"prior-note\",\n      \"sPreparedIso\": \"t0\",\n      \"sState\": \"CANCEL_REQUESTED\",\n      \"sTarget\": \"target-alpha\"\n    },\n    \"beta-operation\": {\n      \"sKind\": \"exec\",\n      \"sPreparedIso\": \"t2\",\n      \"sState\": \"PREPARED\",\n      \"sTarget\": \"target-beta\"\n    }\n  },\n  \"iSchemaVersion\": 1,\n  \"sContainerName\": \"container-literal\"\n}",
+    "poison-preserve-note": "{\n  \"dictOperations\": {\n    \"alpha-operation\": {\n      \"iHolderPid\": 11,\n      \"sDockerExecId\": \"exec-original\",\n      \"sInFlightIso\": \"t1\",\n      \"sKind\": \"exec\",\n      \"sNote\": \"prior-note\",\n      \"sPreparedIso\": \"t0\",\n      \"sState\": \"NEEDS_RECONCILIATION\",\n      \"sTarget\": \"target-alpha\"\n    },\n    \"beta-operation\": {\n      \"sKind\": \"exec\",\n      \"sPreparedIso\": \"t2\",\n      \"sState\": \"PREPARED\",\n      \"sTarget\": \"target-beta\"\n    }\n  },\n  \"iSchemaVersion\": 1,\n  \"sContainerName\": \"container-literal\"\n}",
+    "poison-string512": "{\n  \"dictOperations\": {\n    \"alpha-operation\": {\n      \"iHolderPid\": 11,\n      \"sDockerExecId\": \"exec-original\",\n      \"sInFlightIso\": \"t1\",\n      \"sKind\": \"exec\",\n      \"sNote\": \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\\ud83d\",\n      \"sPreparedIso\": \"t0\",\n      \"sState\": \"NEEDS_RECONCILIATION\",\n      \"sTarget\": \"target-alpha\"\n    },\n    \"beta-operation\": {\n      \"sKind\": \"exec\",\n      \"sPreparedIso\": \"t2\",\n      \"sState\": \"PREPARED\",\n      \"sTarget\": \"target-beta\"\n    }\n  },\n  \"iSchemaVersion\": 1,\n  \"sContainerName\": \"container-literal\"\n}",
+    "settled-alpha": "{\n  \"dictOperations\": {\n    \"beta-operation\": {\n      \"sKind\": \"exec\",\n      \"sPreparedIso\": \"t2\",\n      \"sState\": \"PREPARED\",\n      \"sTarget\": \"target-beta\"\n    }\n  },\n  \"iSchemaVersion\": 1,\n  \"sContainerName\": \"container-literal\"\n}"
+  },
+  "dictFixtures": {
+    "beta-alone": {
+      "dictOperations": {
+        "beta-operation": {
+          "sKind": "exec",
+          "sPreparedIso": "t2",
+          "sState": "PREPARED",
+          "sTarget": "target-beta"
+        }
+      },
+      "iSchemaVersion": 1,
+      "sContainerName": "container-literal"
+    },
+    "poisoned-alpha": {
+      "dictOperations": {
+        "alpha-operation": {
+          "iHolderPid": 11,
+          "sDockerExecId": "exec-original",
+          "sInFlightIso": "t1",
+          "sKind": "exec",
+          "sNote": "prior-note",
+          "sPreparedIso": "t0",
+          "sState": "NEEDS_RECONCILIATION",
+          "sTarget": "target-alpha"
+        },
+        "beta-operation": {
+          "sKind": "exec",
+          "sPreparedIso": "t2",
+          "sState": "PREPARED",
+          "sTarget": "target-beta"
+        }
+      },
+      "iSchemaVersion": 1,
+      "sContainerName": "container-literal"
+    },
+    "prepared-alpha": {
+      "dictOperations": {
+        "alpha-operation": {
+          "iHolderPid": 11,
+          "sDockerExecId": "exec-original",
+          "sKind": "exec",
+          "sNote": "prior-note",
+          "sPreparedIso": "t0",
+          "sState": "PREPARED",
+          "sTarget": "target-alpha"
+        },
+        "beta-operation": {
+          "sKind": "exec",
+          "sPreparedIso": "t2",
+          "sState": "PREPARED",
+          "sTarget": "target-beta"
+        }
+      },
+      "iSchemaVersion": 1,
+      "sContainerName": "container-literal"
+    },
+    "two-distinct-records": {
+      "dictOperations": {
+        "alpha-operation": {
+          "iHolderPid": 11,
+          "sDockerExecId": "exec-original",
+          "sInFlightIso": "t1",
+          "sKind": "exec",
+          "sNote": "prior-note",
+          "sPreparedIso": "t0",
+          "sState": "IN_FLIGHT",
+          "sTarget": "target-alpha"
+        },
+        "beta-operation": {
+          "sKind": "exec",
+          "sPreparedIso": "t2",
+          "sState": "PREPARED",
+          "sTarget": "target-beta"
+        }
+      },
+      "iSchemaVersion": 1,
+      "sContainerName": "container-literal"
+    }
+  },
+  "listCases": [
+    {
+      "dictExpected": {
+        "sDisposition": "write",
+        "sFile": "EXACT_EXPECTED_STORE_BYTES",
+        "sPayload": "amended",
+        "sReturn": "None",
+        "sSibling": "beta-operation exact unchanged"
+      },
+      "listIdentityItems": [
+        [
+          "iHolderProcessGroup",
+          17
+        ]
+      ],
+      "sApi": "fnAmendInFlightHolderIdentity",
+      "sFixture": "two-distinct-records",
+      "sId": "amend-add-distinct-group",
+      "sOperationId": "alpha-operation",
+      "sProfile": "SUPPORTED_PARITY"
+    },
+    {
+      "dictExpected": {
+        "bNewGroupFieldPresent": false,
+        "bOriginalPureInputUnchanged": true,
+        "sError": "OperationJournalRecordError",
+        "sFile": "ORIGINAL_BYTES_UNCHANGED",
+        "sMessage": "Operation alpha-operation already records sDockerExecId; an amendment may add identity, never rewrite it"
+      },
+      "listIdentityItems": [
+        [
+          "iHolderProcessGroup",
+          17
+        ],
+        [
+          "sDockerExecId",
+          "exec-different"
+        ]
+      ],
+      "sApi": "fnAmendInFlightHolderIdentity",
+      "sFixture": "two-distinct-records",
+      "sId": "amend-late-conflict-no-partial-update",
+      "sOperationId": "alpha-operation",
+      "sProfile": "SUPPORTED_PARITY"
+    },
+    {
+      "dictExpected": {
+        "iBackendCalls": 0,
+        "sError": "OperationJournalRecordError",
+        "sFile": "ORIGINAL_BYTES_UNCHANGED",
+        "sMessage": "Promotion to in-flight requires at least one holder-identity field",
+        "sOrder": "holder validation before lock/load/backend discovery; malformed file does not win"
+      },
+      "dictIdentityFields": {},
+      "sApi": "fnAmendInFlightHolderIdentity",
+      "sId": "amend-holder-precondition-before-journal",
+      "sProfile": "SUPPORTED_PARITY",
+      "sRawJournalUtf8": "{"
+    },
+    {
+      "dictExpected": {
+        "iBackendCalls": 0,
+        "sError": "OperationJournalRecordError",
+        "sFile": "ORIGINAL_BYTES_UNCHANGED",
+        "sMessage": "record holder-identity field iHolderPid is not an integer"
+      },
+      "dictIdentityFields": {
+        "iHolderPid": true
+      },
+      "sApi": "fnAmendInFlightHolderIdentity",
+      "sFixture": "two-distinct-records",
+      "sId": "amend-bool-not-int-precondition",
+      "sOperationId": "alpha-operation",
+      "sProfile": "SUPPORTED_PARITY"
+    },
+    {
+      "dictExpected": {
+        "sError": "OperationJournalRecordError",
+        "sFile": "ORIGINAL_BYTES_UNCHANGED",
+        "sMessage": "Operation alpha-operation is PREPARED; only an in-flight operation can have identity fields amended"
+      },
+      "dictIdentityFields": {
+        "sDockerExecId": "exec-different"
+      },
+      "sApi": "fnAmendInFlightHolderIdentity",
+      "sFixture": "prepared-alpha",
+      "sId": "amend-state-before-conflict",
+      "sOperationId": "alpha-operation",
+      "sProfile": "SUPPORTED_PARITY"
+    },
+    {
+      "dictExpected": {
+        "sDisposition": "write",
+        "sFile": "EXACT_EXPECTED_STORE_BYTES",
+        "sPayload": "cancelled",
+        "sReturn": "None",
+        "sSibling": "beta-operation exact unchanged"
+      },
+      "sApi": "fnRequestOperationCancel",
+      "sFixture": "two-distinct-records",
+      "sId": "cancel-once",
+      "sOperationId": "alpha-operation",
+      "sProfile": "SUPPORTED_PARITY"
+    },
+    {
+      "dictExpected": {
+        "sError": "OperationJournalRecordError",
+        "sFile": "ORIGINAL_BYTES_UNCHANGED",
+        "sMessage": "Operation alpha-operation is CANCEL_REQUESTED; only an in-flight operation can have cancellation requested"
+      },
+      "sApi": "fnRequestOperationCancel",
+      "sFixtureExpectedPayload": "cancelled",
+      "sId": "cancel-second-refuses",
+      "sOperationId": "alpha-operation",
+      "sProfile": "SUPPORTED_PARITY"
+    },
+    {
+      "dictExpected": {
+        "sError": "OperationJournalRecordError",
+        "sFile": "ORIGINAL_BYTES_UNCHANGED",
+        "sMessage": "No journal record 'missing-operation' exists for container 'container-literal'",
+        "sOrder": "successful load then lookup; missing wins before corrected note validation"
+      },
+      "jsonNote": [
+        "truthy-list"
+      ],
+      "sApi": "fnMarkOperationNeedsReconciliation",
+      "sFixture": "two-distinct-records",
+      "sId": "missing-target-before-note-type",
+      "sOperationId": "missing-operation",
+      "sProfile": "KNOWN_CORRECTION_ORDER"
+    },
+    {
+      "dictExpected": {
+        "sError": "TypeError",
+        "sFile": "ORIGINAL_BYTES_UNCHANGED",
+        "sMessage": "unhashable type: 'list'",
+        "sOrder": "successful classify/load before Python lookup; no mutation wire for bad selector"
+      },
+      "jsonNote": [
+        "truthy-list"
+      ],
+      "jsonOperationId": [],
+      "sApi": "fnMarkOperationNeedsReconciliation",
+      "sFixture": "two-distinct-records",
+      "sId": "unhashable-target-before-note-type",
+      "sProfile": "SUPPORTED_LOOKUP_ORDER"
+    },
+    {
+      "dictExpected": {
+        "sDisposition": "write",
+        "sFile": "EXACT_EXPECTED_STORE_BYTES",
+        "sMeaning": "separate direct calls; falsey objects normalize no-note, not generic heap transport",
+        "sNote": "prior-note",
+        "sPayload": "poison-preserve-note"
+      },
+      "listSeparateNoteInputs": [
+        null,
+        false,
+        0,
+        "",
+        []
+      ],
+      "sApi": "fnMarkOperationNeedsReconciliation",
+      "sFixture": "two-distinct-records",
+      "sId": "poison-falsey-preserves-prior-note",
+      "sOperationId": "alpha-operation",
+      "sProfile": "SUPPORTED_PARITY"
+    },
+    {
+      "dictExpected": {
+        "iLastCodepoint": 55357,
+        "iNoteCodepoints": 512,
+        "sControl": "Separate note x*511 + U+1F600 has last128512; no JSON normalization may merge surrogate-pair input before Python slice",
+        "sDisposition": "write",
+        "sFile": "EXACT_EXPECTED_STORE_BYTES",
+        "sPayload": "poison-string512"
+      },
+      "dictNoteLiteralRecipe": {
+        "iPrefixCodepoints": 511,
+        "listTailCodepoints": [
+          55357,
+          56832
+        ],
+        "sPrefix": "x"
+      },
+      "sApi": "fnMarkOperationNeedsReconciliation",
+      "sFixture": "two-distinct-records",
+      "sId": "poison-adjacent-surrogate-prefix",
+      "sOperationId": "alpha-operation",
+      "sProfile": "SUPPORTED_PARITY"
+    },
+    {
+      "dictExpected": {
+        "bStateEdited": false,
+        "sError": "OperationJournalRecordError",
+        "sFile": "ORIGINAL_BYTES_UNCHANGED",
+        "sMessage": "A nonempty reconciliation note must be a string"
+      },
+      "dictFrozenH2SourcePrediction": {
+        "jsonStoredNote": [
+          "truthy-list"
+        ],
+        "sState": "NEEDS_RECONCILIATION",
+        "sSubsequentRead": "malformed",
+        "sWhy": "H2 slices a truthy list and stores it as sNote; this is a retained source-derived defect prediction, not an executed result"
+      },
+      "jsonNote": [
+        "truthy-list"
+      ],
+      "sApi": "fnMarkOperationNeedsReconciliation",
+      "sFixture": "two-distinct-records",
+      "sId": "poison-truthy-list-correction",
+      "sOperationId": "alpha-operation",
+      "sProfile": "KNOWN_CORRECTION_NOT_H2_PARITY"
+    },
+    {
+      "dictExpected": {
+        "sDisposition": "write",
+        "sFile": "WRITE_COMPLETE_VALID_PAYLOAD_WITH_512_X_NOTE",
+        "sNoteLiteral": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "sWhy": "Note input length alone is not backend-input failure; Python slices before mutation wire"
+      },
+      "dictNoteLiteralRecipe": {
+        "iCount": 16777217,
+        "sRepeatedCodepoint": "x"
+      },
+      "sApi": "fnMarkOperationNeedsReconciliation",
+      "sFixture": "two-distinct-records",
+      "sId": "poison-huge-builtin-string-prefix",
+      "sOperationId": "alpha-operation",
+      "sProfile": "SUPPORTED_PARITY"
+    },
+    {
+      "dictExpected": {
+        "sDisposition": "write",
+        "sFile": "EXACT_EXPECTED_STORE_BYTES",
+        "sPayload": "settled-alpha",
+        "sSibling": "beta-operation remains exact"
+      },
+      "sApi": "fnSettleOperation",
+      "sFixture": "two-distinct-records",
+      "sId": "settle-one-leaves-sibling",
+      "sOperationId": "alpha-operation",
+      "sProfile": "SUPPORTED_PARITY"
+    },
+    {
+      "dictExpected": {
+        "bEmptyJournalWritten": false,
+        "sDisposition": "remove",
+        "sFile": "PATH_ABSENT_AND_NO_TEMP_RESIDUE"
+      },
+      "sApi": "fnSettleOperation",
+      "sFixture": "beta-alone",
+      "sId": "settle-last-unlinks",
+      "sOperationId": "beta-operation",
+      "sProfile": "SUPPORTED_PARITY"
+    },
+    {
+      "dictExpected": {
+        "sError": "OperationJournalRecordError",
+        "sFile": "ORIGINAL_BYTES_UNCHANGED",
+        "sMessage": "Operation alpha-operation needs reconciliation and cannot be settled by the ordinary completion path; run the reconciliation transaction instead",
+        "sSibling": "beta-operation remains exact"
+      },
+      "sApi": "fnSettleOperation",
+      "sFixture": "poisoned-alpha",
+      "sId": "settle-poison-refuses",
+      "sOperationId": "alpha-operation",
+      "sProfile": "SUPPORTED_PARITY"
+    },
+    {
+      "dictExpected": {
+        "sError": "OperationJournalBackendInputError",
+        "sFile": "ORIGINAL_BYTES_UNCHANGED",
+        "sMessage": "The operation journal input is outside the supported native bridge domain; this journal step was not committed.",
+        "sOrder": "after original holder/load/lookup but before Rust state; frozenH2 would instead reach PREPARED state refusal"
+      },
+      "dictIdentityRecipe": {
+        "iBase": 1000000000,
+        "iExponent": 65536,
+        "sField": "iHolderPid",
+        "sValue": "base**exponent;65537limbs"
+      },
+      "sApi": "fnAmendInFlightHolderIdentity",
+      "sFixture": "prepared-alpha",
+      "sId": "outside-profile-state-and-wide-holder",
+      "sOperationId": "alpha-operation",
+      "sProfile": "OUTSIDE_PROFILE_DECLARED"
+    },
+    {
+      "dictExpected": {
+        "sError": "OperationJournalBackendInputError",
+        "sFile": "ORIGINAL_BYTES_UNCHANGED",
+        "sMessage": "The operation journal input is outside the supported native bridge domain; this journal step was not committed.",
+        "sOrder": "profile rejection before Rust holder conflict; declared difference, not arbitrary-heap parity"
+      },
+      "dictIdentityRecipe": {
+        "listFieldsInOrder": [
+          "iHolderPid",
+          "sDockerExecId"
+        ],
+        "sFirstValue": "1000000000**65536",
+        "sSecondValue": "exec-different"
+      },
+      "sApi": "fnAmendInFlightHolderIdentity",
+      "sFixture": "two-distinct-records",
+      "sId": "outside-profile-conflict-and-wide-holder",
+      "sOperationId": "alpha-operation",
+      "sProfile": "OUTSIDE_PROFILE_DECLARED"
+    }
+  ],
+  "sFileRule": "Expected store bytes use documented H2 indent2/sortedkeys/ensureAscii with NO trailing LF. Refusal compares original raw bytes and source input identity, not JSON reserialization; last settle requires actual unlink. These are constants authored before any candidate execution, not implementation-returned expectations.",
+  "sState": "INDEPENDENT_LITERAL_EXPECTATIONS_SOURCE_DERIVED_NOT_RUN"
+}

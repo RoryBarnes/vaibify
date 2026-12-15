@@ -1,0 +1,449 @@
+{
+  "dictCompositionCase": {
+    "dictExpectedOrdinals": {
+      "A1": 0,
+      "A2": 2,
+      "A3": 4,
+      "I1": 1,
+      "I2": 3
+    },
+    "listExpectedInteractive": [
+      false,
+      true,
+      false,
+      true,
+      false
+    ],
+    "listSteps": [
+      {
+        "bInteractive": " FALSE "
+      },
+      {
+        "bInteractive": [
+          false
+        ]
+      },
+      null,
+      {
+        "bInteractive": -1
+      },
+      {
+        "bInteractive": "\u001cnull\u001f"
+      }
+    ],
+    "saExpectedLabels": [
+      "A01",
+      "I01",
+      "A02",
+      "I02",
+      "A03"
+    ]
+  },
+  "iSchemaVersion": 1,
+  "listCases": [
+    {
+      "bExpectedInteractive": false,
+      "sCase": "top-null"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "top-false"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "top-true"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "top-zero"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "top-one"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "top-text"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "top-empty-array"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "top-nonempty-array"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "missing-key"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "wrong-case-key"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "unrelated-key"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "flag-null"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "flag-bool-false"
+    },
+    {
+      "bExpectedInteractive": true,
+      "sCase": "flag-bool-true"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "flag-integer-zero"
+    },
+    {
+      "bExpectedInteractive": true,
+      "sCase": "flag-integer-one"
+    },
+    {
+      "bExpectedInteractive": true,
+      "sCase": "flag-integer-negative"
+    },
+    {
+      "bExpectedInteractive": true,
+      "sCase": "flag-integer-large"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "flag-float-zero"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "flag-float-negative-zero"
+    },
+    {
+      "bExpectedInteractive": true,
+      "sCase": "flag-float-positive"
+    },
+    {
+      "bExpectedInteractive": true,
+      "sCase": "flag-float-negative"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "flag-empty-array"
+    },
+    {
+      "bExpectedInteractive": true,
+      "sCase": "flag-false-element-array"
+    },
+    {
+      "bExpectedInteractive": true,
+      "sCase": "flag-null-element-array"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "flag-empty-object"
+    },
+    {
+      "bExpectedInteractive": true,
+      "sCase": "flag-nonempty-object"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "string-27"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "string-28"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "string-29"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "string-30"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "string-31"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "string-32"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "string-33"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "string-34"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "string-35"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "string-36"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "string-37"
+    },
+    {
+      "bExpectedInteractive": true,
+      "sCase": "string-38"
+    },
+    {
+      "bExpectedInteractive": true,
+      "sCase": "string-39"
+    },
+    {
+      "bExpectedInteractive": true,
+      "sCase": "string-40"
+    },
+    {
+      "bExpectedInteractive": true,
+      "sCase": "string-41"
+    },
+    {
+      "bExpectedInteractive": true,
+      "sCase": "string-42"
+    },
+    {
+      "bExpectedInteractive": true,
+      "sCase": "string-43"
+    },
+    {
+      "bExpectedInteractive": true,
+      "sCase": "string-44"
+    },
+    {
+      "bExpectedInteractive": true,
+      "sCase": "string-45"
+    },
+    {
+      "bExpectedInteractive": true,
+      "sCase": "string-46"
+    },
+    {
+      "bExpectedInteractive": true,
+      "sCase": "string-47"
+    },
+    {
+      "bExpectedInteractive": true,
+      "sCase": "string-48"
+    },
+    {
+      "bExpectedInteractive": true,
+      "sCase": "string-49"
+    },
+    {
+      "bExpectedInteractive": true,
+      "sCase": "string-50"
+    },
+    {
+      "bExpectedInteractive": true,
+      "sCase": "string-51"
+    },
+    {
+      "bExpectedInteractive": true,
+      "sCase": "string-52"
+    },
+    {
+      "bExpectedInteractive": true,
+      "sCase": "string-53"
+    },
+    {
+      "bExpectedInteractive": true,
+      "sCase": "string-54"
+    },
+    {
+      "bExpectedInteractive": true,
+      "sCase": "string-55"
+    },
+    {
+      "bExpectedInteractive": true,
+      "sCase": "string-56"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "trim-U0009"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "trim-U000A"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "trim-U000B"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "trim-U000C"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "trim-U000D"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "trim-U001C"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "trim-U001D"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "trim-U001E"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "trim-U001F"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "trim-U0020"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "trim-U0085"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "trim-U00A0"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "trim-U1680"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "trim-U2000"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "trim-U2001"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "trim-U2002"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "trim-U2003"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "trim-U2004"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "trim-U2005"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "trim-U2006"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "trim-U2007"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "trim-U2008"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "trim-U2009"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "trim-U200A"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "trim-U2028"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "trim-U2029"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "trim-U202F"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "trim-U205F"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "trim-U3000"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "all-whitespace"
+    },
+    {
+      "bExpectedInteractive": true,
+      "sCase": "embedded-control"
+    },
+    {
+      "bExpectedInteractive": true,
+      "sCase": "nested-container-not-recursive"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "positive-zero"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "negative-zero"
+    },
+    {
+      "bExpectedInteractive": true,
+      "sCase": "positive-subnormal"
+    },
+    {
+      "bExpectedInteractive": true,
+      "sCase": "negative-subnormal"
+    },
+    {
+      "bExpectedInteractive": true,
+      "sCase": "positive-infinity"
+    },
+    {
+      "bExpectedInteractive": true,
+      "sCase": "negative-infinity"
+    },
+    {
+      "bExpectedInteractive": true,
+      "sCase": "quiet-NaN"
+    },
+    {
+      "bExpectedInteractive": true,
+      "sCase": "negative-quiet-NaN"
+    },
+    {
+      "bExpectedInteractive": false,
+      "sCase": "canonical-integer-0"
+    },
+    {
+      "bExpectedInteractive": true,
+      "sCase": "canonical-integer-1"
+    },
+    {
+      "bExpectedInteractive": true,
+      "sCase": "canonical-integer-2"
+    },
+    {
+      "bExpectedInteractive": true,
+      "sCase": "canonical-integer-3"
+    }
+  ]
+}

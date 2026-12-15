@@ -143,7 +143,9 @@ def test_a_sign_off_click_survives_the_file_state_answer_landing_inside_it(
             f'.step-item:has-text("{S_HOST_DECLARATION_STEP_NAME}")')
         pageDashboard.wait_for_selector(
             S_DECLARATION_BODY + " .ai-declaration-preview", timeout=15000)
-        pageDashboard.wait_for_timeout(500)
+        pageDashboard.wait_for_selector(
+            S_DECLARATION_BODY + ' .ai-declaration-preview:has-text("None.")',
+            timeout=15000)
         _fnPressTheCenterOf(pageDashboard, S_SIGN_OFF_ROW)
         # The fetch that raced, re-asked through the module's own seam;
         # its answer rebuilds the slot that holds the pressed row.

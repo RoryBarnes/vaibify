@@ -24,6 +24,7 @@ tree it was written from. A scan that agrees with itself proves nothing.
 import ast
 import collections
 import copy
+import hashlib
 import importlib.util
 import pathlib
 import textwrap
@@ -2197,3 +2198,93 @@ _SET_GATEWAY_NAMES_OUT_OF_SCOPE = {
     # because the council holds a bare client rather than a connection.
     "fdictReadDaemonCapacityFromClient",
 }
+
+
+def _fsReadReviewedJournalTransport():
+    sSource = (PATH_REPOSITORY / "vaibify" / "config" / "journalRustBridge.py").read_bytes().decode("utf-8")
+    assert hashlib.sha256(sSource.encode("utf-8")).hexdigest() == (
+        "7062bdf361ad72978e7b01dcc2146d92511ae9f88973a71ace44f75538104618")
+    return sSource
+
+
+def _ftScanJournalContract(moduleGenerator, sSource, sPath="config/journalRustBridge.py", treeModule=None):
+    visitor = moduleGenerator._VisitorCallSites(sPath, sSource)
+    visitor.fnCollect(ast.parse(sSource) if treeModule is None else treeModule)
+    return visitor.listRows, visitor.listUnresolvedSubprocessSites, visitor.listAcquisitions
+
+
+def testOnlyTheReviewedJournalTransportIsKnownNoncontainer(moduleGenerator):
+    sSource = _fsReadReviewedJournalTransport()
+    listRows, listOpaque, listAcquisitions = _ftScanJournalContract(moduleGenerator, sSource)
+    assert listRows == [] and listOpaque == []
+    assert {(dictAcquisition["sCapabilityName"], dictAcquisition["sCapability"]) for dictAcquisition in listAcquisitions} == {
+        ("subprocess", "process-launch"), ("importlib", "reflection")}
+    assert all(dictAcquisition["sDisposition"] == "separate-authority" for dictAcquisition in listAcquisitions)
+    assert all(dictAcquisition["sScopeFingerprint"] == "7062bdf361ad7297" for dictAcquisition in listAcquisitions)
+    assert all(dictAcquisition["sDispositionRationale"] for dictAcquisition in listAcquisitions)
+
+
+@pytest.mark.parametrize("sPath", ["config/foreignBackend.py", "gui/journalRustBridge.py"])
+def testForeignSourceCannotBorrowJournalTransportJudgment(moduleGenerator, sPath):
+    listRows, listOpaque, listAcquisitions = _ftScanJournalContract(
+        moduleGenerator, _fsReadReviewedJournalTransport(), sPath)
+    assert len(listRows) == len(listOpaque) == 1
+    assert listRows[0]["sAccess"] == "unknown-command"
+    assert listOpaque[0]["sBlindSpotKind"] == "opaque-subprocess-command"
+    assert all(dictAcquisition["sDisposition"] == "UNCLASSIFIED" for dictAcquisition in listAcquisitions)
+
+
+@pytest.mark.parametrize("sOld,sNew", [
+    ('"--journal-v1"', '"--foreign-mode"'),
+    ('close_fds=True, pass_fds=(),', 'shell=True, close_fds=True, pass_fds=(),'),
+    ('close_fds=True, pass_fds=(),', 'close_fds=False, pass_fds=(),'),
+    ('close_fds=True, pass_fds=(),', 'close_fds=True, pass_fds=(9,),'),
+    ('env={"LANG": "C", "LC_ALL": "C"}', 'env={"PATH": "/foreign"}'),
+    ('_fbaExchangeFrames(fdictDescribeInstalledBackend(), baRequest)',
+     '_fbaExchangeFrames({"sExecutablePath": "/foreign"}, baRequest)'),
+    ('[dictBackend["sExecutablePath"], "--journal-v1"]', '["docker", "stop", "owned-target"]'),
+    ('def _fbaExchangeFrames(', 'def _fbaForeignExchangeFrames('),
+])
+def testChangedJournalTransportSourceIsNeverSilentlyReviewed(moduleGenerator, sOld, sNew):
+    sSource = _fsReadReviewedJournalTransport()
+    assert sOld in sSource
+    sChanged = sSource.replace(sOld, sNew)
+    listRows, listOpaque, listAcquisitions = _ftScanJournalContract(moduleGenerator, sChanged)
+    if sNew == '["docker", "stop", "owned-target"]':
+        assert len(listRows) == 1 and listRows[0]["sAccess"] == "direct-docker-cli"
+        assert listRows[0]["bMutationCapable"] is True
+    else:
+        assert len(listRows) == len(listOpaque) == 1
+    assert all(dictAcquisition["sDisposition"] == "UNCLASSIFIED" for dictAcquisition in listAcquisitions)
+    assert all(dictAcquisition["sScopeFingerprint"] != "7062bdf361ad7297" for dictAcquisition in listAcquisitions)
+
+
+def testExtraDynamicCallOrChangedBytesCannotBorrowJournalContract(moduleGenerator):
+    sSource = _fsReadReviewedJournalTransport()
+    sExtra = sSource + "\ndef fnForeign(listArguments):\n    subprocess.Popen(listArguments)\n"
+    listRows, listOpaque, _ = _ftScanJournalContract(moduleGenerator, sExtra)
+    assert len(listRows) == len(listOpaque) == 2
+    listRows, listOpaque, _ = _ftScanJournalContract(moduleGenerator, sSource.replace("\n", "\r\n"))
+    assert len(listRows) == len(listOpaque) == 1
+
+
+def testAnAstDifferentFromTheReviewedBytesRemainsOpaque(moduleGenerator):
+    sSource = _fsReadReviewedJournalTransport()
+    treeChanged = ast.parse(sSource.replace('close_fds=True, pass_fds=(),',
+                                           'shell=True, close_fds=True, pass_fds=(),'))
+    listRows, listOpaque, listAcquisitions = _ftScanJournalContract(
+        moduleGenerator, sSource, treeModule=treeChanged)
+    assert len(listRows) == len(listOpaque) == 1
+    assert all(dictAcquisition["sDisposition"] == "UNCLASSIFIED" for dictAcquisition in listAcquisitions)
+
+
+def testChangedOriginCannotInheritRecordedImportDispositions(moduleGenerator, monkeypatch):
+    sSource = _fsReadReviewedJournalTransport()
+    _, _, listReviewed = _ftScanJournalContract(moduleGenerator, sSource)
+    sChanged = sSource.replace('_fbaExchangeFrames(fdictDescribeInstalledBackend(), baRequest)',
+                              '_fbaExchangeFrames({"sExecutablePath": "/foreign"}, baRequest)')
+    _, _, listChanged = _ftScanJournalContract(moduleGenerator, sChanged)
+    monkeypatch.setattr(moduleGenerator, "flistAcquisitions", lambda: listChanged)
+    listMerged = moduleGenerator._flistMergeAcquisitions({"listAcquisitions": listReviewed})
+    assert len(listMerged) == 2
+    assert all(dictAcquisition["sDisposition"] == "UNCLASSIFIED" for dictAcquisition in listMerged)

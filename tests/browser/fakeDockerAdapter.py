@@ -34,6 +34,7 @@ import hashlib
 import io
 import json
 import posixpath
+import shlex
 import tarfile
 
 from vaibify.config import mutationAdmission
@@ -61,6 +62,41 @@ from vaibify.gui.registryRoutes import (  # noqa: E402
 S_PROJECT_REPO = "/workspace/browserLaneProject"
 S_WORKFLOW_PATH = f"{S_PROJECT_REPO}/.vaibify/workflows/project.json"
 
+
+S_REPOSITORY_PROBE_SCRIPT = (
+    "import json, os, subprocess, sys\n"
+    "paths = json.loads(sys.stdin.read())\n"
+    "out = {}\n"
+    "for p in paths:\n"
+    "    d = os.path.dirname(p)\n"
+    "    if not d: continue\n"
+    "    r = subprocess.run(\n"
+    "        ['git', '-C', d, 'rev-parse', '--show-toplevel'],\n"
+    "        capture_output=True, text=True, timeout=5,\n"
+    "    )\n"
+    "    if r.returncode == 0:\n"
+    "        out[p] = r.stdout.strip()\n"
+    "print(json.dumps(out))\n"
+)
+S_READINESS_PROBE_COMMAND = (
+    "if [ -f /workspace/.vaibify/.entrypoint_ready ]; "
+    "then echo MARKER_PRESENT; "
+    "cat /workspace/.vaibify/.entrypoint_ready; "
+    "elif [ -d /workspace/.vaibify ]; "
+    "then iAge=$(( $(date +%s) - $(stat -c %Y /workspace/.vaibify 2>/dev/null || echo 0) )); "
+    "echo \"DIR_ONLY $iAge\"; "
+    "else echo NOTHING; "
+    "fi"
+)
+S_READY_MARKER_PATH = S_VAIBIFY_MARKER_DIRECTORY + "/.entrypoint_ready"
+BA_DEFAULT_READY_MARKER = (
+    b'{"sStatus":"ok","saWarnings":[],"listObservations":[],'
+    b'"sEntrypointVersion":"2"}'
+)
+TA_WORKFLOW_PARENT_DIRECTORIES = (
+    S_WORKSPACE_ROOT, S_PROJECT_REPO, S_PROJECT_REPO + "/.vaibify",
+    posixpath.dirname(S_WORKFLOW_PATH),
+)
 
 DICT_WORKFLOW = {
     "sWorkflowName": "Browser Lane Project",
@@ -111,6 +147,16 @@ DICT_WORKFLOW = {
 # proves a real container answers it the same way. A row with no
 # sLaneTwoAssertion is a contract hole; the invariant test refuses it.
 LIST_MODELLED_COMMANDS = [
+    {
+        "sMatch": "paths = json.loads(sys.stdin.read())",
+        "sPurpose": "exact candidate-parent repository discovery probe",
+        "sLaneTwoAssertion": "testRealContainerMapsCandidateParentsToRepositories",
+    },
+    {
+        "sMatch": "MARKER_PRESENT",
+        "sPurpose": "exact readiness marker, directory-age and absence probe",
+        "sLaneTwoAssertion": "testRealContainerClassifiesTheExactReadinessProbe",
+    },
     {
         "sMatch": "git rev-parse --show-toplevel",
         "sPurpose": "project-repo detection",
@@ -210,6 +256,21 @@ LIST_MODELLED_FILE_OPERATIONS = [
         "sLaneTwoAssertion":
             "testAFilePastTheFetchCeilingIsWrittenIntactInBoundedMemory",
     },
+    {
+        "sMethod": "fbImageExists",
+        "sPurpose": "known image tags in the same finite lifecycle world as discovery",
+        "sLaneTwoAssertion": "testRealContainerPublicLifecycleReadsMatchKnownFacts",
+    },
+    {
+        "sMethod": "fsReadStagedImageCreatedIso",
+        "sPurpose": "explicit staged-image timestamp or explicit absence",
+        "sLaneTwoAssertion": "testRealContainerPublicLifecycleReadsMatchKnownFacts",
+    },
+    {
+        "sMethod": "fdictGetContainerStatus",
+        "sPurpose": "known container lifecycle state keyed by name, not id",
+        "sLaneTwoAssertion": "testRealContainerPublicLifecycleReadsMatchKnownFacts",
+    },
 ]
 
 I_FILE_STREAM_CHUNK_BYTES = 1 << 20
@@ -241,7 +302,8 @@ class FailClosedDockerAdapter:
     """A Docker stand-in that refuses to invent answers."""
 
     def __init__(self):
-        self._dictFiles = {}
+        self._dictFiles = {S_READY_MARKER_PATH: BA_DEFAULT_READY_MARKER}
+        self.dictReadinessDirectoryAges = {S_VAIBIFY_MARKER_DIRECTORY: 0}
         self.listSeenCommands = []
         # Container paths a workspace seed landed, in the order they
         # crossed. A journey asserts against this to prove the
@@ -251,6 +313,15 @@ class FailClosedDockerAdapter:
         # Containers a journey started after conversion; see
         # fnRecordContainerStarted.
         self.listStartedContainers = []
+        self.dictLifecycleFacts = {
+            S_CONTAINER_NAME: {
+                "sContainerId": S_CONTAINER_ID,
+                "sImageIdentity": S_IMAGE_IDENTITY,
+                "bImageExists": True,
+                "sState": "running",
+                "sStagedCreatedIso": "",
+            },
+        }
         # Modification times the file-status poll reports, keyed by
         # container path. Mutable on purpose: the stale-state journey
         # ages an upstream artifact by bumping its stamp here, which is
@@ -299,6 +370,44 @@ class FailClosedDockerAdapter:
         self.setProjectDirectories = set()
         self.iFreeBytes = I_DEFAULT_FREE_BYTES
         self.listStreamedWrites = []
+
+    def _fdictRequireLifecycleFacts(self, sName):
+        if (type(self.dictLifecycleFacts) is not dict or type(sName) is not str
+                or sName not in self.dictLifecycleFacts):
+            raise UnmodelledContainerCall("Lifecycle read targets an unknown name")
+        dictFacts = self.dictLifecycleFacts[sName]
+        setFields = {"sContainerId", "sImageIdentity", "bImageExists", "sState", "sStagedCreatedIso"}
+        if (type(dictFacts) is not dict or set(dictFacts) != setFields
+                or type(dictFacts["bImageExists"]) is not bool
+                or type(dictFacts["sContainerId"]) is not str
+                or dictFacts["sContainerId"] == sName
+                or type(dictFacts["sImageIdentity"]) is not str
+                or dictFacts["sImageIdentity"] not in ("", S_IMAGE_IDENTITY)
+                or type(dictFacts["sState"]) is not str
+                or dictFacts["sState"] not in (
+                    "created", "restarting", "running", "removing", "paused", "exited", "dead", "not found")
+                or type(dictFacts["sStagedCreatedIso"]) is not str
+                or dictFacts["sStagedCreatedIso"].strip() != dictFacts["sStagedCreatedIso"]
+                or any(sCharacter in dictFacts["sStagedCreatedIso"] for sCharacter in "\x00\r\n")):
+            raise UnmodelledContainerCall("Lifecycle facts are outside the declared world")
+        if (dictFacts["sState"] != "not found" and (
+                not dictFacts["sContainerId"] or dictFacts["sImageIdentity"] != S_IMAGE_IDENTITY)
+                or dictFacts["bImageExists"] and dictFacts["sImageIdentity"] != S_IMAGE_IDENTITY):
+            raise UnmodelledContainerCall("Present lifecycle facts need the modeled identity")
+        return dictFacts
+
+    def fbImageExists(self, sImageName):
+        if type(sImageName) is not str or not sImageName.endswith(":latest"):
+            raise UnmodelledContainerCall("Lifecycle image reference is unmodeled")
+        sName = sImageName[:-len(":latest")]
+        return self._fdictRequireLifecycleFacts(sName)["bImageExists"]
+
+    def fsReadStagedImageCreatedIso(self, sProjectName):
+        return self._fdictRequireLifecycleFacts(sProjectName)["sStagedCreatedIso"]
+
+    def fdictGetContainerStatus(self, sProjectName):
+        sState = self._fdictRequireLifecycleFacts(sProjectName)["sState"]
+        return {"bExists": sState != "not found", "bRunning": sState == "running", "sStatus": sState}
 
     def fdictReadDaemonCapacity(self):
         """Report an unmeasurable daemon, so the bounds are the floors.
@@ -362,13 +471,19 @@ class FailClosedDockerAdapter:
         self.dictFileModifiedTimes[sPath] = iModifiedTime
 
     def flistGetRunningContainers(self):
-        return [{
-            "sContainerId": S_CONTAINER_ID,
-            "sShortId": S_CONTAINER_ID[:12],
-            "sName": S_CONTAINER_NAME,
-            "sImage": "ubuntu:24.04",
-            "sImageIdentity": S_IMAGE_IDENTITY,
-        }] + list(self.listStartedContainers)
+        self._fdictRequireLifecycleFacts(S_CONTAINER_NAME)
+        listContainers = []
+        for sName in self.dictLifecycleFacts:
+            dictFacts = self._fdictRequireLifecycleFacts(sName)
+            if dictFacts["sState"] == "running":
+                listContainers.append({
+                    "sContainerId": dictFacts["sContainerId"],
+                    "sShortId": dictFacts["sContainerId"][:12],
+                    "sName": sName,
+                    "sImage": "ubuntu:24.04",
+                    "sImageIdentity": dictFacts["sImageIdentity"],
+                })
+        return listContainers
 
     # The reaper loop and the remnant scanner run inside the lane's hub
     # on their own cadence. Each call they make is modelled with a world
@@ -389,10 +504,16 @@ class FailClosedDockerAdapter:
         return EveryPathMountedSet()
 
     def flistListAllContainers(self):
-        return [{
-            "sContainerId": dictRow["sContainerId"], "sName": dictRow["sName"],
-            "sStatus": "running", "dictLabels": {},
-        } for dictRow in self.flistGetRunningContainers()]
+        self._fdictRequireLifecycleFacts(S_CONTAINER_NAME)
+        listContainers = []
+        for sName in self.dictLifecycleFacts:
+            dictFacts = self._fdictRequireLifecycleFacts(sName)
+            if dictFacts["sState"] != "not found":
+                listContainers.append({
+                    "sContainerId": dictFacts["sContainerId"], "sName": sName,
+                    "sStatus": dictFacts["sState"], "dictLabels": {},
+                })
+        return listContainers
 
     def fsReadProcessTable(self, sContainerId):
         self._fnRequireKnownContainer(sContainerId)
@@ -413,6 +534,29 @@ class FailClosedDockerAdapter:
                 f"the hub asked about container {sContainerId!r}, which this "
                 "lane is not running")
 
+    def fnRecordConvertedContainer(self, dictProject):
+        """Admit an explicit absent object only after its registry conversion."""
+        self._fdictRequireLifecycleFacts(S_CONTAINER_NAME)
+        if type(dictProject) is not dict:
+            raise UnmodelledContainerCall("Converted lifecycle identity is missing")
+        sName = dictProject.get("sContainerName")
+        if (dictProject.get("sMode") != "container" or type(sName) is not str
+                or not sName or dictProject.get("sName") != sName
+                or sName[0] not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+                or any(sCharacter not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-"
+                       for sCharacter in sName)):
+            raise UnmodelledContainerCall("Converted lifecycle identity is outside the model")
+        for sKnownName in self.dictLifecycleFacts:
+            if sName == self._fdictRequireLifecycleFacts(sKnownName)["sContainerId"]:
+                raise UnmodelledContainerCall("Converted name collides with a modeled id")
+        if sName in self.dictLifecycleFacts:
+            self._fdictRequireLifecycleFacts(sName)
+            return
+        self.dictLifecycleFacts[sName] = {
+            "sContainerId": "", "sImageIdentity": "", "bImageExists": False,
+            "sState": "not found", "sStagedCreatedIso": "",
+        }
+
     def fnRecordContainerStarted(self, sName, sContainerId):
         """Make a container the lane just STARTED report as running.
 
@@ -423,6 +567,18 @@ class FailClosedDockerAdapter:
         not running, and every follow-on route would 404 for a reason
         that has nothing to do with the behaviour under test.
         """
+        self._fdictRequireLifecycleFacts(S_CONTAINER_NAME)
+        if (type(sName) is not str or not sName or type(sContainerId) is not str
+                or not sContainerId or sName == sContainerId):
+            raise UnmodelledContainerCall("Started lifecycle identity is outside the model")
+        for sKnownName in self.dictLifecycleFacts:
+            dictFacts = self._fdictRequireLifecycleFacts(sKnownName)
+            if sKnownName != sName and (
+                    dictFacts["sContainerId"] == sContainerId or sName == dictFacts["sContainerId"]
+                    or sContainerId == sKnownName):
+                raise UnmodelledContainerCall("Started identity collides with another modeled object")
+        sStagedCreatedIso = (self._fdictRequireLifecycleFacts(sName)["sStagedCreatedIso"]
+            if sName in self.dictLifecycleFacts else "")
         self.listStartedContainers.append({
             "sContainerId": sContainerId,
             "sShortId": sContainerId[:12],
@@ -430,6 +586,10 @@ class FailClosedDockerAdapter:
             "sImage": "ubuntu:24.04",
             "sImageIdentity": S_IMAGE_IDENTITY,
         })
+        self.dictLifecycleFacts[sName] = {
+            "sContainerId": sContainerId, "sImageIdentity": S_IMAGE_IDENTITY,
+            "bImageExists": True, "sState": "running", "sStagedCreatedIso": sStagedCreatedIso,
+        }
 
     def _ftAnswerDirectoryCreate(self, sCommand):
         """Answer `mkdir -p`, but only for paths inside the workspace.
@@ -444,6 +604,13 @@ class FailClosedDockerAdapter:
                 "Directory creation outside the workspace volume, "
                 f"which the lane never legitimately does: {sCommand}"
             )
+        if sCommand in (
+            "mkdir -p " + S_VAIBIFY_MARKER_DIRECTORY,
+            "mkdir -p '" + S_VAIBIFY_MARKER_DIRECTORY + "'",
+            'mkdir -p "' + S_VAIBIFY_MARKER_DIRECTORY + '"',
+        ):
+            self.setProjectDirectories.add(S_VAIBIFY_MARKER_DIRECTORY)
+            self.dictReadinessDirectoryAges.setdefault(S_VAIBIFY_MARKER_DIRECTORY, 0)
         return (0, "")
 
     def _ftAnswerDirectoryProbe(self, sCommand):
@@ -476,6 +643,93 @@ class FailClosedDockerAdapter:
             )
         return (0, "")
 
+    def _fnRequireProbeContainer(self, sContainerId, sCommand):
+        bRepository = ("paths = json.loads(sys.stdin.read())" in sCommand
+            or "out[p] = r.stdout.strip()" in sCommand
+            or "subprocess.run(" in sCommand and "rev-parse" in sCommand)
+        bReadiness = ("MARKER_PRESENT" in sCommand or "DIR_ONLY" in sCommand
+            or ".entrypoint_ready" in sCommand)
+        if (bRepository or bReadiness) and sContainerId not in (
+            S_CONTAINER_ID, S_CONTAINER_NAME,
+        ):
+            raise UnmodelledContainerCall("Probe targets an unmodeled container")
+
+    def _fnRequireProbePath(self, sPath):
+        """Keep unsupported byte-filename worlds outside this UTF-8 fixture."""
+        if "\x00" in sPath or any(0xD800 <= ord(sCharacter) <= 0xDFFF
+                for sCharacter in sPath):
+            raise UnmodelledContainerCall("Probe path uses unmodeled NUL or surrogate codepoints")
+        if not posixpath.dirname(sPath):
+            return
+        if (not posixpath.isabs(sPath) or posixpath.normpath(sPath) != sPath
+                or not self._fbIsInsideWorkspace(sPath)
+                or any(sPath == sLink or sPath.startswith(sLink + "/")
+                       for sLink in self.dictProjectSymlinks)):
+            raise UnmodelledContainerCall("Probe path is outside its modeled world")
+
+    def _ftAnswerRepositoryProbe(self, sCommand):
+        try:
+            listParts = shlex.split(sCommand)
+            if (len(listParts) != 6 or listParts[:3] != ["python3", "-I", "-c"]
+                    or listParts[3] != S_REPOSITORY_PROBE_SCRIPT
+                    or listParts[4] != "<<<"):
+                raise ValueError("Unmodeled repository probe shape")
+            listCandidates = json.loads(listParts[5])
+            if (type(listCandidates) is not list
+                    or any(type(sPath) is not str for sPath in listCandidates)):
+                raise ValueError("Repository probe needs a string list")
+            sCanonicalCommand = ("python3 -I -c " + shlex.quote(S_REPOSITORY_PROBE_SCRIPT)
+                + " <<< " + shlex.quote(json.dumps(listCandidates)))
+            if sCommand != sCanonicalCommand:
+                raise ValueError("Repository probe is not the exact public command")
+        except (ValueError, TypeError) as errorProbe:
+            raise UnmodelledContainerCall("Malformed repository probe") from errorProbe
+        setRoots = set()
+        for sRelative in self.setWorkspaceRepositories:
+            sRoot = S_WORKSPACE_ROOT + "/" + sRelative
+            self._fnRequireProbePath(sRoot)
+            setRoots.add(sRoot)
+        setDirectories = (self.setProjectDirectories | setRoots
+            | set(TA_WORKFLOW_PARENT_DIRECTORIES)
+            | set(self.dictReadinessDirectoryAges))
+        dictResults = {}
+        for sPath in listCandidates:
+            self._fnRequireProbePath(sPath)
+            sParent = posixpath.dirname(sPath)
+            if not sParent:
+                continue
+            if sParent not in setDirectories:
+                continue
+            listRoots = [sRoot for sRoot in setRoots
+                if sParent == sRoot or sParent.startswith(sRoot + "/")]
+            if listRoots:
+                dictResults[sPath] = max(listRoots, key=len)
+        return (0, json.dumps(dictResults))
+
+    def _ftAnswerReadinessProbe(self, sCommand):
+        if sCommand != S_READINESS_PROBE_COMMAND:
+            raise UnmodelledContainerCall("Malformed readiness probe")
+        self._fnRequireProbePath(S_READY_MARKER_PATH)
+        bDirectory = self._fbPathExists(S_VAIBIFY_MARKER_DIRECTORY)
+        bMarker = (S_READY_MARKER_PATH in self._dictFiles
+            or S_READY_MARKER_PATH in self.dictProjectFiles)
+        if bMarker:
+            if not bDirectory:
+                raise UnmodelledContainerCall("Marker has no modeled parent directory")
+            baMarker = self.fbaFetchFile(S_CONTAINER_ID, S_READY_MARKER_PATH)
+            if type(baMarker) is not bytes:
+                raise UnmodelledContainerCall("Readiness marker must contain bytes")
+            try:
+                return (0, "MARKER_PRESENT\n" + baMarker.decode("utf-8"))
+            except UnicodeError as errorMarker:
+                raise UnmodelledContainerCall("Unmodeled marker encoding") from errorMarker
+        if bDirectory:
+            iAge = self.dictReadinessDirectoryAges.get(S_VAIBIFY_MARKER_DIRECTORY)
+            if type(iAge) is not int:
+                raise UnmodelledContainerCall("Directory age is not an explicit fixture fact")
+            return (0, "DIR_ONLY " + str(iAge) + "\n")
+        return (0, "NOTHING\n")
+
     def _ftAnswerModelledCommand(self, sCommand):
         """Return ``(iExitCode, sStdout)`` for a modelled command, else raise.
 
@@ -487,6 +741,13 @@ class FailClosedDockerAdapter:
         fabricated success can never stand in for a real one on either API.
         """
         self.listSeenCommands.append(sCommand)
+        if ("paths = json.loads(sys.stdin.read())" in sCommand
+                or "out[p] = r.stdout.strip()" in sCommand
+                or "subprocess.run(" in sCommand and "rev-parse" in sCommand):
+            return self._ftAnswerRepositoryProbe(sCommand)
+        if ("MARKER_PRESENT" in sCommand or "DIR_ONLY" in sCommand
+                or ".entrypoint_ready" in sCommand):
+            return self._ftAnswerReadinessProbe(sCommand)
         if "git rev-parse --show-toplevel" in sCommand:
             return (0, S_PROJECT_REPO + "\n")
         if "find" in sCommand and ".vaibify/workflows" in sCommand:
@@ -610,15 +871,13 @@ class FailClosedDockerAdapter:
         ]
 
     def _fbPathExists(self, sPath):
-        """Answer the typed existence read for the paths it models.
-
-        The vaibify marker directory is answered TRUE because this
-        adapter stands in for a vaibify container: registry recognition
-        asks for it through the typed read (an arbitrary exec would be
-        refused on the enforced request lane), and a fake that said no
-        would report its own container as unrecognized.
-        """
+        """Answer existence from the same fixture facts the probes read."""
         if sPath == S_VAIBIFY_MARKER_DIRECTORY:
+            return (sPath in self.dictReadinessDirectoryAges
+                or sPath in self.setProjectDirectories)
+        if sPath == S_READY_MARKER_PATH:
+            return sPath in self._dictFiles or sPath in self.dictProjectFiles
+        if sPath == S_WORKFLOW_PATH or sPath in TA_WORKFLOW_PARENT_DIRECTORIES:
             return True
         if (sPath in self.dictProjectFiles
                 or sPath in self.dictProjectSymlinks
@@ -637,12 +896,15 @@ class FailClosedDockerAdapter:
     # landed and every download whole.
 
     def fnResetProjectFiles(self):
-        """Forget every modelled file, link, folder and write record."""
+        """Clear project-volume edits and restore default readiness facts."""
         self.dictProjectFiles.clear()
         self.dictProjectSymlinks.clear()
         self.setProjectDirectories.clear()
         self.listStreamedWrites.clear()
         self.iFreeBytes = I_DEFAULT_FREE_BYTES
+        self._dictFiles[S_READY_MARKER_PATH] = BA_DEFAULT_READY_MARKER
+        self.dictReadinessDirectoryAges.clear()
+        self.dictReadinessDirectoryAges[S_VAIBIFY_MARKER_DIRECTORY] = 0
 
     def fnSeedDirectory(self, sPath):
         """Make a folder exist, with every folder above it."""
@@ -653,6 +915,11 @@ class FailClosedDockerAdapter:
         """Make a file exist, as an in-container writer would have."""
         self._fnRequireInsideWorkspace(sPath)
         self._fnRegisterDirectoryChain(posixpath.dirname(sPath))
+        if sPath == S_READY_MARKER_PATH:
+            self._dictFiles[sPath] = baContent
+            self.dictProjectFiles.pop(sPath, None)
+            self.dictReadinessDirectoryAges.setdefault(S_VAIBIFY_MARKER_DIRECTORY, 0)
+            return
         self.dictProjectFiles[sPath] = baContent
 
     def fnSeedSymlink(self, sPath, sTarget):
@@ -680,6 +947,8 @@ class FailClosedDockerAdapter:
     def _fbIsModelledDirectory(self, sPath):
         return (
             sPath == S_WORKSPACE_ROOT
+            or sPath in self.dictReadinessDirectoryAges
+            or sPath in TA_WORKFLOW_PARENT_DIRECTORIES
             or sPath in self.setProjectDirectories
             or sPath[len(S_WORKSPACE_ROOT) + 1:]
             in self.setWorkspaceRepositories
@@ -741,7 +1010,9 @@ class FailClosedDockerAdapter:
             raise ContainerWriteRefusedError(
                 f"Write to {sPath} refused: refused: '{sName}' is a "
                 "symlink or a directory")
-        if sPath in self.dictProjectFiles and not bReplaceAllowed:
+        bExists = (sPath in self.dictProjectFiles or (
+            sPath == S_READY_MARKER_PATH and sPath in self._dictFiles))
+        if bExists and not bReplaceAllowed:
             raise ContainerWriteExistsError(
                 f"Write to {sPath} refused: refused: '{sName}' already "
                 "exists")
@@ -781,7 +1052,11 @@ class FailClosedDockerAdapter:
                 errno.ENOSPC,
                 f"Cannot write {sFilePath} in the container: no space "
                 "left on device")
-        self.dictProjectFiles[sFilePath] = baContent
+        if sFilePath == S_READY_MARKER_PATH:
+            self._dictFiles[sFilePath] = baContent
+            self.dictProjectFiles.pop(sFilePath, None)
+        else:
+            self.dictProjectFiles[sFilePath] = baContent
         self.listStreamedWrites.append({
             "sPath": sFilePath, "iBytes": len(baContent),
             "bReplaceAllowed": bReplaceAllowed,
@@ -801,6 +1076,8 @@ class FailClosedDockerAdapter:
         self._fnRefuseBelowRootOrForbidden(
             sDirectoryPath, sAuthorizedRoot, tForbiddenNames, "Write")
         if (sDirectoryPath in self.dictProjectFiles
+                or (sDirectoryPath == S_READY_MARKER_PATH
+                    and sDirectoryPath in self._dictFiles)
                 or sDirectoryPath in self.dictProjectSymlinks):
             raise ContainerWriteRefusedError(
                 f"Write to {sDirectoryPath} refused: it is not a folder")
@@ -853,11 +1130,13 @@ class FailClosedDockerAdapter:
             raise ContainerReadRefusedError(
                 f"Read of {sFilePath} refused: refused: "
                 f"'{sFilePath}' is not a regular file")
-        if sReal not in self.dictProjectFiles:
+        dictReadableFiles = (self._dictFiles if sReal == S_READY_MARKER_PATH
+            else self.dictProjectFiles)
+        if sReal not in dictReadableFiles:
             raise FileNotFoundError(
                 errno.ENOENT,
                 f"{sFilePath}: not found: '{posixpath.basename(sReal)}'")
-        baContent = self.dictProjectFiles[sReal]
+        baContent = dictReadableFiles[sReal]
         for iStart in range(0, len(baContent), I_FILE_STREAM_CHUNK_BYTES):
             yield baContent[iStart:iStart + I_FILE_STREAM_CHUNK_BYTES]
 
@@ -907,6 +1186,7 @@ class FailClosedDockerAdapter:
             yield baArchive[iStart:iStart + I_FILE_STREAM_CHUNK_BYTES]
 
     def ftResultExecuteCommand(self, sContainerId, sCommand, sLane=None):
+        self._fnRequireProbeContainer(sContainerId, sCommand)
         return self._ftAnswerModelledCommand(sCommand)
 
     def fbaFetchCredentialFile(self, sContainerId, sPath):
@@ -974,6 +1254,7 @@ class FailClosedDockerAdapter:
         # Same fail-closed contract as the blocking API: only modelled
         # commands answer; anything else raises rather than inventing a
         # green exit code the browser lane would read as a real success.
+        self._fnRequireProbeContainer(sContainerId, sCommand)
         iExitCode, sStdout = self._ftAnswerModelledCommand(sCommand)
         return SimpleNamespace(
             iExitCode=iExitCode, sStdout=sStdout, sStderr="",
