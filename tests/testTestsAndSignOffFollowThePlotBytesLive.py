@@ -154,10 +154,10 @@ class _Dashboard:
         dictDownstream = responseDownstream.json().get("dictVerification") or {}
         return {
             "bDownstreamFlagged": dictDownstream.get("bUpstreamModified") is True,
-            "listUpstreamBlockers": sorted(
-                dictBlocker["sStepLabel"]
-                for dictBlocker in dictPoll.get("listBlockers") or []
-                if dictBlocker.get("sCriterion") == "upstream-modified"),
+            "listUpstreamBlockers": _flistBlockedStepLabels(
+                dictPoll, "upstream-modified"),
+            "listOutputsModifiedBlockers": _flistBlockedStepLabels(
+                dictPoll, "outputs-modified"),
             "sUnitTest": dictIntegrity.get("sState"),
             "bStale": dictMarker.get("bStale"),
             "sUser": (dictPoll.get("dictSignOffByStep") or {}).get(
@@ -193,6 +193,14 @@ def _fdashboardOpen(client, sRepo, fnBody):
         dashboard = _Dashboard(client, sRepo, websocket, dictBound)
         dashboard.fdictPollOnce()
         fnBody(dashboard)
+
+
+def _flistBlockedStepLabels(dictPoll, sCriterion):
+    """Return the sorted labels of the steps a poll blocks on one criterion."""
+    return sorted(
+        dictBlocker["sStepLabel"]
+        for dictBlocker in dictPoll.get("listBlockers") or []
+        if dictBlocker.get("sCriterion") == sCriterion)
 
 
 def _fnAssertEvery(listStates, **dictExpected):
@@ -241,15 +249,27 @@ def _fnCaseIdenticalBytesWithANewerMtimeChangeNothing(dashboard):
                    listUpstreamBlockers=[])
 
 
-def _fnCaseASignedOffPlotThatBecomesUnreadableVoidsTheSignOff(dashboard):
-    """Case j: delivered to an up-to-date client, then healed."""
+def _fnCaseASignedOffPlotThatBecomesUnreadableIsUnchecked(dashboard):
+    """Case j: an unreadable plot proves nothing about its bytes.
+
+    The sign-off is left as it was -- only evidence of change voids one
+    (ruled 2026-12-14) -- and the step cannot read Level 1 while the
+    plot's recorded digest cannot be compared. Readable again, the
+    sign-off still stands; the step's Level 1 returns once the snapshot
+    trusts the file again (the chmod moved its ctime, and a just-changed
+    file reads unchecked under the racy-clean rule for a few seconds).
+    """
     dictBefore = dashboard.fdictStoredVerification()
     assert dictBefore["sUser"] == "passed"
     sPlot = dashboard.fsPlotPath()
     os.chmod(sPlot, 0)
     try:
-        _fnAssertEvery(dashboard.flistPoll(2), sUser="stale",
+        listStates = dashboard.flistPoll(2)
+        _fnAssertEvery(listStates, sUser="passed",
                        dictHashes=dictBefore[S_KEY])
+        assert all(
+            dictState["sLevelOneOfTheStep"] != S_LEVEL_ONE_ATTAINED
+            for dictState in listStates), listStates
     finally:
         os.chmod(sPlot, stat.S_IRUSR | stat.S_IWUSR)
     _fnAssertEvery(dashboard.flistPoll(2), sUser="passed",
@@ -300,11 +320,13 @@ def _fnCaseDrawingThePlotsAloneVoidsBoth(dashboard):
     dashboard.flistRun({"sAction": "runSelected", "listStepIndices": [0],
                         "sRunMode": "plotsOnly"})
     # The redrawn step's own plot changed after its tests ran, so it is
-    # blocked; the step below reads only the data, which did not
-    # change, so new plot bytes upstream leave it alone.
+    # blocked for its OWN files (it has no upstream step); the step
+    # below reads only the data, which did not change, so new plot
+    # bytes upstream leave it alone.
     _fnAssertEvery(dashboard.flistPoll(), sUnitTest="untested", sReason="drift",
                    sUser="stale", dictHashes=dictBefore[S_KEY], bStale=True,
-                   bDownstreamFlagged=False, listUpstreamBlockers=["A01"])
+                   bDownstreamFlagged=False, listUpstreamBlockers=[],
+                   listOutputsModifiedBlockers=["A01"])
 
 
 def _fnCaseASignOffOverAnUnreadablePlotIsRefused(dashboard):
@@ -363,7 +385,7 @@ def test_the_tests_and_the_sign_off_follow_the_plot_bytes(hubHost):
         _fnRunTheFirstRunAndSignOff(dashboard)
         _fnCaseRunningTheTestsKeepsTheSignOff(dashboard)
         _fnCaseIdenticalBytesWithANewerMtimeChangeNothing(dashboard)
-        _fnCaseASignedOffPlotThatBecomesUnreadableVoidsTheSignOff(dashboard)
+        _fnCaseASignedOffPlotThatBecomesUnreadableIsUnchecked(dashboard)
         _fnCaseIdenticalDataWithANewerMtimeChangesNothing(dashboard)
         _fnCaseDifferentBytesWithAnOlderMtimeAreCaught(dashboard)
         _fnCaseAFullRunWithNewBytesVoidsOnlyTheSignOff(dashboard)

@@ -29,10 +29,18 @@ class ClockedDockerDouble(agentLaneModule.MockDockerConnection):
 
     ``sClockReading`` is what the container's clock reads; a class
     attribute so a test can make it differ from the hub's, and ``None``
-    makes the clock unreadable.
+    makes the clock unreadable. The step's declared data output exists,
+    because a sign-off of a step with no plots records its data bytes
+    and refuses one it cannot read.
     """
 
     sClockReading = "2026-03-04 05:06:07 UTC"
+    S_DATA_OUTPUT_PATH = "/workspace/stepA/output.dat"
+
+    def fbaFetchFile(self, sContainerId, sPath, iMaxBytes=None, sLane=None):
+        if sPath == self.S_DATA_OUTPUT_PATH:
+            return b"the step's data output\n"
+        return super().fbaFetchFile(sContainerId, sPath, iMaxBytes, sLane)
 
     def fsReadClockUtc(self, sContainerId):
         if self.sClockReading is None:

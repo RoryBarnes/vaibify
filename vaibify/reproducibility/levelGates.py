@@ -71,6 +71,7 @@ from .reproduceScriptGenerator import S_REPRODUCE_SCRIPT_FILENAME
 from .stepPredicates import (
     _T_GREEN_VERIF_VALUES,
     _T_TEST_VERIF_KEYS,
+    fbSignOffCoversDataFiles,
     fbStepTestsPassing,
     fbStepTimingClean,
     fbStepUserApproved,
@@ -584,8 +585,8 @@ def flistLevel1Blockers(
          "sRemediationHint": str}
 
     ``sCriterion`` is one of ``"input-data-undeclared"``,
-    ``"user-not-approved"``,
-    ``"upstream-modified"``, ``"script-stale"``, ``"axis-not-green"``,
+    ``"user-not-approved"``, ``"upstream-modified"``,
+    ``"outputs-modified"``, ``"script-stale"``, ``"axis-not-green"``,
     ``"test-freshness-unchecked"``, or ``"attestation-stale"``.
     ``test-freshness-unchecked`` fires for a step whose test axes are
     green but whose recorded digests the poll could not compare with
@@ -598,8 +599,11 @@ def flistLevel1Blockers(
     unstated is not self-consistent. ``script-stale`` fires when the
     step's script has been edited after its declared outputs landed;
     suppressed when the outputs' hashes still match ``MANIFEST.sha256``
-    (fresh clones). Priority order is ``input-data-undeclared`` >
-    ``upstream-modified`` > ``script-stale``
+    (fresh clones). ``upstream-modified`` fires when an upstream step's
+    outputs changed (``bUpstreamModified``); ``outputs-modified`` when
+    the step's own files did (``listModifiedFiles``), and names exactly
+    those files. Priority order is ``input-data-undeclared`` >
+    ``upstream-modified`` > ``outputs-modified`` > ``script-stale``
     > ``axis-not-green`` > ``test-freshness-unchecked`` >
     ``attestation-stale`` > ``user-not-approved``.
     The list is sorted by ``iStepIndex`` so rendering order is
@@ -625,7 +629,8 @@ def flistLevel1Blockers(
     mirror ``listOffendingFiles``. Emitted by ``axis-not-green``
     (drift files ``"stale"``, ``outputs-missing`` ``"missing"``,
     ``failed`` ``"failed"``; the ``untested`` sub-state attaches no
-    marks), ``upstream-modified`` (all ``"stale"``), ``script-stale``
+    marks), ``upstream-modified`` and ``outputs-modified`` (all
+    ``"stale"``), ``script-stale``
     (all ``"stale"``), and ``attestation-stale`` (all ``"stale"``).
     Consumers must tolerate its absence.
     """
@@ -711,7 +716,8 @@ def _fdictBuildStepBlocker(
     """Return the single dominant blocker dict for a step, or None.
 
     Priority: ``input-data-undeclared`` > ``upstream-modified`` >
-    ``script-stale`` > ``axis-not-green`` > ``test-freshness-unchecked``
+    ``outputs-modified`` > ``script-stale`` > ``axis-not-green`` >
+    ``test-freshness-unchecked``
     > ``attestation-stale`` > ``user-not-approved``. The declaration
     criterion leads because it
     is a contract gap, not a freshness signal — until the researcher
@@ -737,7 +743,7 @@ def _fdictBuildStepBlocker(
         return _fdictDependencyUnreconciledBlocker(
             dictWorkflow, iStepIndex, dictDependencyState)
     if not fbStepTimingClean(dictStep):
-        return _fdictUpstreamModifiedBlocker(
+        return _fdictTimingBlocker(
             dictWorkflow, iStepIndex, dictStep,
             dictNewModTimes, dictUpstreamByStep,
         )
@@ -917,6 +923,51 @@ def _fdictInputUndeclaredBlocker(dictWorkflow, iStepIndex):
             "requires an explicit declaration"
         ),
     }
+
+
+def _fdictTimingBlocker(
+    dictWorkflow, iStepIndex, dictStep, dictNewModTimes, dictUpstreamByStep,
+):
+    """Name which timing signal fails: an upstream step, or the step's files.
+
+    Both used to read ``upstream-modified`` with every declared output
+    listed and "Re-run step to clear stale outputs", so a step with no
+    upstream at all, whose own file was flagged, was told an upstream
+    step had changed and was shown files that had not (2026-12-14).
+    An upstream change is named first when both apply: it explains the
+    step's own files.
+    """
+    dictVerification = dictStep.get("dictVerification") or {}
+    if dictVerification.get("bUpstreamModified") is True:
+        return _fdictUpstreamModifiedBlocker(
+            dictWorkflow, iStepIndex, dictStep,
+            dictNewModTimes, dictUpstreamByStep,
+        )
+    return _fdictOutputsModifiedBlocker(dictWorkflow, iStepIndex, dictStep)
+
+
+S_OUTPUTS_MODIFIED_HINT = (
+    "These files changed after the step's results were recorded — "
+    "re-run the step, or run its tests, to record them"
+)
+
+
+def _fdictOutputsModifiedBlocker(dictWorkflow, iStepIndex, dictStep):
+    """Build the ``outputs-modified`` blocker: exactly the step's changed files."""
+    dictBlocker = {
+        "iLevel": 1,
+        "iStepIndex": iStepIndex,
+        "sStepLabel": _fsLabelForStep(dictWorkflow, iStepIndex),
+        "sScope": "step",
+        "sCriterion": "outputs-modified",
+        "listOffendingFiles": sorted(
+            (dictStep.get("dictVerification") or {}).get(
+                "listModifiedFiles") or []),
+        "listOffendingUpstreamSteps": [],
+        "sRemediationHint": S_OUTPUTS_MODIFIED_HINT,
+    }
+    _fnAttachOffendingFileMarks(dictBlocker, "stale")
+    return dictBlocker
 
 
 def _fdictUpstreamModifiedBlocker(
@@ -1204,12 +1255,14 @@ def _fdictAttestationStaleBlocker(dictWorkflow, iStepIndex, dictStep):
     ``stale``. ``listOffendingFiles`` projects the step's declared
     outputs so the dashboard can mark them red with the
     *re-verify-or-re-run* remediation; each offending file also
-    carries the same fact in ``dictOffendingFileHints``.
+    carries the same fact in ``dictOffendingFileHints``. A sign-off
+    that predates data baselines says so instead: its outputs did not
+    change, the sign-off never recorded them.
     """
     listOffendingFiles = _flistStepOutputFiles(
         dictStep, fdictWorkflowTemplateValues(dictWorkflow),
     )
-    sFileHint = "This output changed after you verified — re-verify or re-run"
+    sHint, sFileHint = _ftAttestationStaleHints(dictStep)
     dictBlocker = {
         "iLevel": 1,
         "iStepIndex": iStepIndex,
@@ -1218,14 +1271,37 @@ def _fdictAttestationStaleBlocker(dictWorkflow, iStepIndex, dictStep):
         "sCriterion": "attestation-stale",
         "listOffendingFiles": listOffendingFiles,
         "listOffendingUpstreamSteps": [],
-        "sRemediationHint":
-            "Outputs changed since you verified — re-verify or re-run",
+        "sRemediationHint": sHint,
         "dictOffendingFileHints": {
             sPath: sFileHint for sPath in listOffendingFiles
         },
     }
     _fnAttachOffendingFileMarks(dictBlocker, "stale")
     return dictBlocker
+
+
+S_SIGN_OFF_PREDATES_DATA_HINT = (
+    "This sign-off was given before vaibify recorded a step's data "
+    "files, so it holds none of them — sign off again to record them"
+)
+
+
+def _ftAttestationStaleHints(dictStep):
+    """Return ``(sStepHint, sFileHint)`` for a step whose sign-off went stale.
+
+    A plot-less step's sign-off holds its data files (ruled 2026-12-14).
+    One given before then recorded an empty baseline, or none at all,
+    and it is stale because it never covered those files, not because
+    they changed: a sentence saying they changed would be false.
+    """
+    dictVerification = dictStep.get("dictVerification") or {}
+    if fbSignOffCoversDataFiles(dictStep) and not dictVerification.get(
+            "dictUserVerifiedHashes"):
+        return S_SIGN_OFF_PREDATES_DATA_HINT, S_SIGN_OFF_PREDATES_DATA_HINT
+    return (
+        "Outputs changed since you verified — re-verify or re-run",
+        "This output changed after you verified — re-verify or re-run",
+    )
 
 
 def _fbStepScriptStale(
@@ -4983,7 +5059,8 @@ def flistStepDependedBinaryPaths(dictStep, listDeclaredBinaries):
 
 
 _T_TIMING_BLOCKER_CRITERIA = (
-    "upstream-modified", "script-stale", "attestation-stale",
+    "upstream-modified", "outputs-modified", "script-stale",
+    "attestation-stale",
 )
 
 # Row labels: _DICT_REQUIREMENT_LABELS in scriptStepRenderer.js.
@@ -5072,7 +5149,8 @@ def fdictComputeStepLevelStates(
     * L1 — each PRESENT test axis green (``passed`` /
       ``passed-from-marker`` / ``unnecessary``), user attestation
       (``sUser`` is ``passed``), and timing clean (no
-      upstream-modified / script-stale / attestation-stale signal).
+      upstream-modified / outputs-modified / script-stale /
+      attestation-stale signal).
       A green axis whose marker digests the poll could not compare
       with the files (``dictUnknownFreshnessByStep``) is unknown, so
       the cell cannot read attained.
@@ -5828,8 +5906,8 @@ def fdictComputeStepLevelWarnings(
 
     A gate-level warning fires when, AT the lowest non-attained level,
     the cell carries ``bRegression`` or — level 1 only — a
-    timestamp-out-of-order blocker (upstream-modified / script-stale /
-    attestation-stale) applies. A regression strictly above the lowest
+    timestamp-out-of-order blocker (upstream-modified / outputs-modified /
+    script-stale / attestation-stale) applies. A regression strictly above the lowest
     non-attained level emits no warning: the researcher's next action
     lives at the lower rung. Severity is ``red`` when the cause
     includes failed tests at that level, ``orange`` for pure

@@ -12,12 +12,14 @@ applied atomically enough to keep every truth surface consistent:
    ``mv`` fallback for untracked directories; nothing is committed —
    the Repos panel shows the staged rename honestly).
 2. The test marker file is renamed and its recorded ``sDirectory``
-   rewritten, so the step keeps its verification record.
+   rewritten, and every digest it recorded under the old directory
+   moves with it, so the step keeps its verification record.
 3. ``MANIFEST.sha256`` paths under the old directory are rewritten
    in place — contents did not change, so the recorded hashes stay
    true.
 4. The workflow dict's ``sName``, ``sDirectory``, path arrays, remote
-   data provenance, and declared-binary paths are rewritten.
+   data provenance, and declared-binary paths are rewritten, and so
+   is every path-keyed verification record on every step.
 
 The directory follows the name only when it already matched the old
 name (the vaibify convention); a custom directory is left alone and
@@ -25,6 +27,7 @@ the plan says so. Cross-step ``{StepNN.varname}`` tokens are
 label-based and survive any rename untouched.
 """
 
+import json
 import logging
 import posixpath
 
@@ -32,6 +35,7 @@ from .fileStatusManager import (
     fsMarkerNameFromStepDirectory,
     fsWorkflowSlugFromPath,
 )
+from .pathContract import flistNormalizeModifiedFiles
 from .pipelineUtils import (
     fnRequireUniqueStepSlug,
     fsShellQuote,
@@ -44,7 +48,12 @@ __all__ = [
     "fdictPlanStepRename",
     "fdictPlanDirectoryAlignment",
     "fdictApplyStepRename",
+    "flistMarkerRunRecords",
     "flistScanScriptsForOldName",
+    "fnMoveMarkerDigests",
+    "fnMoveVerificationPaths",
+    "fnWriteMarker",
+    "fsMarkerRelativePath",
 ]
 
 
@@ -82,6 +91,16 @@ _T_STEP_COMMAND_ARRAY_KEYS = (
 # researcher kept it inside the step directory and renamed the step.
 _T_STEP_PATH_SCALAR_KEYS = ("sDeclarationFile",)
 
+# Records that name files by repo-relative path. A marker's digests and
+# a step's verification maps are KEYED by path, so a directory move that
+# rewrote only ``sDirectory`` left each one naming a file that is gone.
+# The poll then judged the vanished path missing, called it drift, and
+# re-flagged the step on every poll (researcher-reported, 2026-12-14).
+_T_MARKER_HASH_KEYS = ("dictOutputHashes", "dictInputHashes")
+_T_VERIFICATION_PATH_MAP_KEYS = (
+    "dictUserVerifiedHashes", "dictConsumedUpstreamDigests",
+)
+
 S_MANIFEST_FILENAME = "MANIFEST.sha256"
 
 
@@ -101,6 +120,93 @@ def _fsRewriteDirectoryPrefix(sPath, sOldDirectory, sNewDirectory):
     if sPath.startswith(sOldDirectory + "/"):
         return sNewDirectory + sPath[len(sOldDirectory):]
     return sPath
+
+
+def _fdictRekeyUnderDirectory(dictByPath, sOldDirectory, sNewDirectory):
+    """Return the path-to-digest map with keys under the old directory moved.
+
+    An entry already keyed by the new path wins over one moved onto it:
+    it was recorded against the file where it now is.
+    """
+    dictResult = {}
+    listMoved = []
+    for sKey, sDigest in dictByPath.items():
+        sMoved = _fsRewriteDirectoryPrefix(sKey, sOldDirectory, sNewDirectory)
+        if sMoved == sKey:
+            dictResult[sKey] = sDigest
+        else:
+            listMoved.append((sMoved, sDigest))
+    for sMoved, sDigest in listMoved:
+        dictResult.setdefault(sMoved, sDigest)
+    return dictResult
+
+
+def flistMarkerRunRecords(dictMarker):
+    """Return a marker's run records: the legacy top level and every run.
+
+    Both marker shapes hold digests: the single run an old marker kept
+    at its top level, and each run in ``dictRuns``.
+    """
+    listRecords = [dictMarker] + list(
+        (dictMarker.get("dictRuns") or {}).values())
+    return [
+        dictRecord for dictRecord in listRecords
+        if isinstance(dictRecord, dict)
+    ]
+
+
+def fsMarkerRelativePath(sWorkflowPath, sDirectory):
+    """Return a step's marker path in its workflow's namespace, or ''."""
+    sSlug = fsWorkflowSlugFromPath(sWorkflowPath)
+    if not sSlug:
+        return ""
+    return posixpath.join(
+        ".vaibify", "test_markers", sSlug,
+        fsMarkerNameFromStepDirectory(sDirectory),
+    )
+
+
+def fnWriteMarker(filesRepo, sMarkerPath, dictMarker):
+    """Write a verification marker in the layout the cascade has always used."""
+    filesRepo.fnWriteTextAtomic(
+        sMarkerPath, json.dumps(dictMarker, indent=2) + "\n",
+    )
+
+
+def fnMoveMarkerDigests(dictMarker, sOldDirectory, sNewDirectory):
+    """Move every digest a marker recorded under the old directory.
+
+    Mutates the marker in place, in every run record it holds.
+    """
+    for dictRecord in flistMarkerRunRecords(dictMarker):
+        for sHashKey in _T_MARKER_HASH_KEYS:
+            if isinstance(dictRecord.get(sHashKey), dict):
+                dictRecord[sHashKey] = _fdictRekeyUnderDirectory(
+                    dictRecord[sHashKey], sOldDirectory, sNewDirectory)
+
+
+def fnMoveVerificationPaths(dictWorkflow, sOldDirectory, sNewDirectory):
+    """Re-key every step's path-keyed verification records after a move.
+
+    Every step, not only the renamed one: a downstream step records the
+    upstream bytes it consumed under the upstream file's path.
+    """
+    for dictStep in dictWorkflow.get("listSteps") or []:
+        if not isinstance(dictStep, dict):
+            continue
+        dictVerification = dictStep.get("dictVerification")
+        if not isinstance(dictVerification, dict):
+            continue
+        if dictVerification.get("listModifiedFiles"):
+            dictVerification["listModifiedFiles"] = flistNormalizeModifiedFiles(
+                [_fsRewriteDirectoryPrefix(sPath, sOldDirectory, sNewDirectory)
+                 for sPath in dictVerification["listModifiedFiles"]],
+                dictWorkflow.get("sProjectRepoPath", ""),
+            )
+        for sKey in _T_VERIFICATION_PATH_MAP_KEYS:
+            if isinstance(dictVerification.get(sKey), dict):
+                dictVerification[sKey] = _fdictRekeyUnderDirectory(
+                    dictVerification[sKey], sOldDirectory, sNewDirectory)
 
 
 def _flistPlanFieldRewrites(dictStep, sOldDirectory, sNewDirectory):
@@ -371,22 +477,12 @@ def _fbMoveMarkerFile(filesRepo, dictPlan, sWorkflowPath):
     verification record; losing it on rename would silently demote a
     verified step to untested.
     """
-    import json
-
-    sSlug = fsWorkflowSlugFromPath(sWorkflowPath)
-    if not sSlug:
+    sOldRelative = fsMarkerRelativePath(
+        sWorkflowPath, dictPlan["sOldDirectory"])
+    if not sOldRelative or not filesRepo.fbIsFile(sOldRelative):
         return False
-    sMarkerDir = posixpath.join(".vaibify", "test_markers", sSlug)
-    sOldRelative = posixpath.join(
-        sMarkerDir,
-        fsMarkerNameFromStepDirectory(dictPlan["sOldDirectory"]),
-    )
-    if not filesRepo.fbIsFile(sOldRelative):
-        return False
-    sNewRelative = posixpath.join(
-        sMarkerDir,
-        fsMarkerNameFromStepDirectory(dictPlan["sNewDirectory"]),
-    )
+    sNewRelative = fsMarkerRelativePath(
+        sWorkflowPath, dictPlan["sNewDirectory"])
     try:
         dictMarker = json.loads(filesRepo.fsReadText(sOldRelative))
     except (ValueError, OSError) as error:
@@ -402,9 +498,10 @@ def _fbMoveMarkerFile(filesRepo, dictPlan, sWorkflowPath):
     if isinstance(dictMarker, dict) \
             and dictMarker.get("sDirectory"):
         dictMarker["sDirectory"] = dictPlan["sNewDirectory"]
-    filesRepo.fnWriteTextAtomic(
-        sNewRelative, json.dumps(dictMarker, indent=2) + "\n",
-    )
+    if isinstance(dictMarker, dict):
+        fnMoveMarkerDigests(
+            dictMarker, dictPlan["sOldDirectory"], dictPlan["sNewDirectory"])
+    fnWriteMarker(filesRepo, sNewRelative, dictMarker)
     filesRepo.fbRemoveFile(sOldRelative)
     return True
 
@@ -484,6 +581,9 @@ def _fnApplyWorkflowRewrites(dictWorkflow, iStepIndex, dictPlan):
         dictStep, dictPlan["sOldDirectory"], dictPlan["sNewDirectory"],
     )
     _fnRewriteSyncStatusKeys(
+        dictWorkflow, dictPlan["sOldDirectory"], dictPlan["sNewDirectory"],
+    )
+    fnMoveVerificationPaths(
         dictWorkflow, dictPlan["sOldDirectory"], dictPlan["sNewDirectory"],
     )
     for dictRemote in dictStep.get("listRemoteData") or []:
@@ -615,3 +715,4 @@ def fdictApplyStepRename(
             raise
     _fnApplyWorkflowRewrites(dictWorkflow, iStepIndex, dictPlan)
     return dictReport
+

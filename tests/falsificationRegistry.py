@@ -1588,12 +1588,12 @@ LIST_FALSIFICATIONS = [
         # The shipped defect, restored: a passed sign-off whose plots
         # differ adopts the bytes on disk as the ones attested.
         old=(
-            '    if bMatches:\n'
+            '    if sVerdict == "keep":\n'
             '        return False\n'
             '    dictVerification["sUser"] = "stale"\n'
         ),
         new=(
-            '    if bMatches:\n'
+            '    if sVerdict == "keep":\n'
             '        return False\n'
             '    dictVerification[S_USER_VERIFIED_HASHES_KEY] = dictCurrent\n'
         ),
@@ -26803,6 +26803,219 @@ LIST_FALSIFICATIONS = [
         old='    _fnUndoMarkerMove(filesRepo, dictPlan, sWorkflowPath, dictReport)\n',
         new='',
     ),
+    Falsification(
+        nodeid='tests/testStepRenameCascadeReachesEverything.py::testARenamedStepsUnchangedOutputIsNotJudgedModified',
+        source='vaibify/gui/stepRename.py',
+        old=(
+            '    if isinstance(dictMarker, dict):\n'
+            '        fnMoveMarkerDigests(\n'
+            '            dictMarker, dictPlan["sOldDirectory"], dictPlan["sNewDirectory"])\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid='tests/testStepRenameCascadeReachesEverything.py::testEveryRunsDigestsFollowTheRenamedDirectory',
+        source='vaibify/gui/stepRename.py',
+        old=(
+            '    listRecords = [dictMarker] + list(\n'
+            '        (dictMarker.get("dictRuns") or {}).values())\n'
+        ),
+        new='    listRecords = [dictMarker]\n',
+    ),
+    Falsification(
+        nodeid='tests/testStepRenameCascadeReachesEverything.py::testVerificationRecordsKeyedByPathFollowTheRenamedDirectory',
+        source='vaibify/gui/stepRename.py',
+        old=(
+            '    fnMoveVerificationPaths(\n'
+            '        dictWorkflow, dictPlan["sOldDirectory"], dictPlan["sNewDirectory"],\n'
+            '    )\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid='tests/testStepRenameCascadeReachesEverything.py::testAnEntryAlreadyAtTheNewPathWinsOverOneMovedOntoIt',
+        source='vaibify/gui/stepRename.py',
+        old='        dictResult.setdefault(sMoved, sDigest)\n',
+        new='        dictResult[sMoved] = sDigest\n',
+    ),
+    # --- The poll finishes a rename that left a marker's digests behind ---
+    Falsification(
+        nodeid='tests/testUnfinishedRenameRepair.py::testThePollFinishesAnUnfinishedRenameOnceAndStopsReflagging',
+        source='vaibify/gui/routes/pipelineRoutes.py',
+        old='    if not bPipelineRunning and await asyncio.to_thread(\n        _fbFinishUnfinishedRenames, dictCtx, sContainerId, dictWorkflow,\n        dictMarkersByStep, filesPoll,\n    ):\n        dictCtx["save"](sContainerId, dictWorkflow)\n',
+        new='',
+    ),
+    Falsification(
+        nodeid='tests/testUnfinishedRenameRepair.py::testAPlotDirectoryDigestIsNotTakenForTheStepsOwn',
+        source='vaibify/gui/renameRepair.py',
+        old='    setClaimed.add((dictWorkflow.get("sPlotDirectory") or "Plot").strip("/"))\n',
+        new='',
+    ),
+    Falsification(
+        nodeid='tests/testUnfinishedRenameRepair.py::testARecordedPathStillOnDiskIsNotARename',
+        source='vaibify/gui/renameRepair.py',
+        old='                or dictDeclaredByRest[sRest] in setRecorded\n                or not (dictHashEntries.get(sRecorded) or {}).get(\n                    "bMissing")):\n',
+        new='                or dictDeclaredByRest[sRest] in setRecorded):\n',
+    ),
+    Falsification(
+        nodeid='tests/testUnfinishedRenameRepair.py::testADirectoryAnotherStepOwnsIsNotARename',
+        source='vaibify/gui/renameRepair.py',
+        old='    setClaimed = {\n        (dictStep.get("sDirectory") or "").strip("/") for dictStep in listSteps\n    }\n',
+        new='    setClaimed = set()\n',
+    ),
+    Falsification(
+        nodeid='tests/testUnfinishedRenameRepair.py::testAnOutputTheMarkerAlreadyRecordsIsNotARename',
+        source='vaibify/gui/renameRepair.py',
+        old='                or dictDeclaredByRest[sRest] in setRecorded\n                or not (dictHashEntries',
+        new='                or not (dictHashEntries',
+    ),
+    Falsification(
+        nodeid='tests/testUnfinishedRenameRepair.py::testADirectoryAnotherStepsOutputLivesInIsNotARename',
+        source='vaibify/gui/renameRepair.py',
+        old='            setClaimed.update(\n                "/".join(listParts[:iDepth])\n                for iDepth in range(1, len(listParts) + 1))\n',
+        new='',
+    ),
+    Falsification(
+        nodeid='tests/testUnfinishedRenameRepair.py::testTwoCandidateDirectoriesInferNothing',
+        source='vaibify/gui/renameRepair.py',
+        old='    if len(setOldDirectories) != 1:\n',
+        new='    if not setOldDirectories:\n',
+    ),
+    Falsification(
+        nodeid='tests/testUnfinishedRenameRepair.py::testADirectoryUnderAnotherParentIsNotARename',
+        source='vaibify/gui/renameRepair.py',
+        old='    if sCandidate == sLiveDirectory or posixpath.dirname(\n            sCandidate) != posixpath.dirname(sLiveDirectory):\n',
+        new='    if sCandidate == sLiveDirectory:\n',
+    ),
+    Falsification(
+        nodeid='tests/testUnfinishedRenameRepair.py::testAMarkerNamingAnotherDirectoryIsLeftAlone',
+        source='vaibify/gui/renameRepair.py',
+        old='    if (dictMarker.get("sDirectory") or "").strip("/") != sLiveDirectory:\n        return ""\n',
+        new='',
+    ),
+    Falsification(
+        nodeid='tests/testUnfinishedRenameRepair.py::testAMarkerRewrittenSinceThePollReadItIsNotWritten',
+        source='vaibify/gui/renameRepair.py',
+        old='    if flistInferUnfinishedRenames(\n        dictWorkflow, {iIndex: dictMarker}, dictHashEntries,\n    ) != [tRename]:\n        return None\n',
+        new='',
+    ),
+    # --- A step's modified-file flag follows the bytes, in both directions ---
+    Falsification(
+        nodeid='tests/testModifiedFilesFollowContent.py::testAnEntryWhoseBytesMatchTheNewestRunLeavesOnThePoll',
+        source='vaibify/gui/routes/pipelineRoutes.py',
+        old='        | fbDropContentVouchedModifications(\n            dictWorkflow, dictContentVouchedByStep)\n',
+        new='',
+    ),
+    Falsification(
+        nodeid='tests/testModifiedFilesFollowContent.py::testAnEntryWhoseBytesDifferStaysOnThePoll',
+        source='vaibify/gui/fileStatusManager.py',
+        old='        listKept = [sPath for sPath in listModified if sPath not in setVouched]\n',
+        new='        listKept = []\n',
+    ),
+    Falsification(
+        nodeid='tests/testCoverageCoreFileStatusManager.py::testAFreshPlotLeavesModificationFlagsToTheContentCheck',
+        source='vaibify/gui/fileStatusManager.py',
+        old='    if not bStale:\n        return False\n',
+        new='    if not bStale:\n        dictStep["dictVerification"].pop("listModifiedFiles", None)\n        return False\n',
+    ),
+    Falsification(
+        nodeid='tests/browser/testModifiedFilesFollowTheServer.py::testAnEntryTheServerDroppedLeavesThePage',
+        source='vaibify/gui/static/scriptApplication.js',
+        old='        _fnApplyServerModifiedFiles(dictStatus.dictModifiedFilesByStep);\n',
+        new='',
+    ),
+    # --- A step whose own files changed is told so, not told an upstream step changed ---
+    Falsification(
+        nodeid='tests/testOutputsModifiedCriterion.py::testAStepsOwnChangedFileIsNotCalledAnUpstreamChange',
+        source='vaibify/reproducibility/levelGates.py',
+        old='    return _fdictOutputsModifiedBlocker(dictWorkflow, iStepIndex, dictStep)\n',
+        new='    return _fdictUpstreamModifiedBlocker(\n        dictWorkflow, iStepIndex, dictStep,\n        dictNewModTimes, dictUpstreamByStep,\n    )\n',
+    ),
+    Falsification(
+        nodeid='tests/testOutputsModifiedCriterion.py::testTheBlockerNamesOnlyTheFilesThatChanged',
+        source='vaibify/reproducibility/levelGates.py',
+        old='        "listOffendingFiles": sorted(\n            (dictStep.get("dictVerification") or {}).get(\n                "listModifiedFiles") or []),\n',
+        new='        "listOffendingFiles": _flistStepOutputFiles(\n            dictStep, fdictWorkflowTemplateValues(dictWorkflow)),\n',
+    ),
+    Falsification(
+        nodeid='tests/testOutputsModifiedCriterion.py::testAnUpstreamChangeIsNamedFirst',
+        source='vaibify/reproducibility/levelGates.py',
+        old='    if dictVerification.get("bUpstreamModified") is True:\n        return _fdictUpstreamModifiedBlocker(\n',
+        new='    if False:\n        return _fdictUpstreamModifiedBlocker(\n',
+    ),
+    Falsification(
+        nodeid='tests/testOutputsModifiedCriterion.py::testAChangedFileStillRaisesTheStepsWarning',
+        source='vaibify/reproducibility/levelGates.py',
+        old='    "upstream-modified", "outputs-modified", "script-stale",\n',
+        new='    "upstream-modified", "script-stale",\n',
+    ),
+    Falsification(
+        nodeid='tests/browser/testOutputsModifiedIsSaidOnce.py::testTheServersSentenceIsTheStepsWarning',
+        source='vaibify/gui/static/scriptApplication.js',
+        old='        "outputs-modified": {\n            sIcon: "✎",\n            sLabel: "This step\'s files changed after its results " +\n                "were recorded — re-run to clear blocker",\n            sClass: "step-blocker-glyph-outputs-modified",\n        },\n',
+        new='',
+    ),
+    Falsification(
+        nodeid='tests/browser/testOutputsModifiedIsSaidOnce.py::testThePageAddsNoLineOfItsOwn',
+        source='vaibify/gui/static/scriptApplication.js',
+        old='        if (listModified.length > 0 &&\n                sBlockerCriterion !== "outputs-modified") {\n',
+        new='        if (listModified.length > 0) {\n',
+    ),
+    # --- A step with no plots signs off its data files, and is held to them ---
+    Falsification(
+        nodeid='tests/testSignOffCapturesPlotBytes.py::test_a_step_with_no_plots_records_its_data_outputs',
+        source='vaibify/gui/fileStatusManager.py',
+        old='    sKey = ("saOutputDataFiles" if fbSignOffCoversDataFiles(dictStep)\n            else "saPlotFiles")\n',
+        new='    sKey = "saPlotFiles"\n',
+    ),
+    Falsification(
+        nodeid='tests/testPlotlessSignOffHoldsData.py::testAPlotlessSignOffWhoseDataStillMatchStaysPassed',
+        source='vaibify/gui/fileStatusManager.py',
+        old='    sKey = ("saOutputDataFiles" if fbSignOffCoversDataFiles(dictStep)\n            else "saPlotFiles")\n',
+        new='    sKey = "saPlotFiles"\n',
+    ),
+    Falsification(
+        nodeid='tests/testPlotlessSignOffHoldsData.py::testChangedDataVoidsAPlotlessSignOffAndKeepsTheBaseline',
+        source='vaibify/gui/fileStatusManager.py',
+        old='    if any(dictRecorded.get(sPath) != sSha256\n           for sPath, sSha256 in dictCurrent.items()):\n        return "stale"\n',
+        new='',
+    ),
+    Falsification(
+        nodeid='tests/testPlotlessSignOffHoldsData.py::testASignOffFromBeforeDataBaselinesGoesStaleForGood',
+        source='vaibify/gui/fileStatusManager.py',
+        old='    dictRecorded = dictVerification[S_USER_VERIFIED_HASHES_KEY] or {}\n',
+        new='    dictRecorded = dictVerification[S_USER_VERIFIED_HASHES_KEY] or {}\n    if not dictRecorded:\n        return "keep"\n',
+    ),
+    Falsification(
+        nodeid='tests/testPlotlessSignOffHoldsData.py::testALegacyPlotlessSignOffIsNeverTrustedOnFirstUse',
+        source='vaibify/gui/fileStatusManager.py',
+        old='        if fbSignOffCoversDataFiles(dictStep):\n            return "stale"\n',
+        new='',
+    ),
+    Falsification(
+        nodeid='tests/testPlotlessSignOffHoldsData.py::testAnUnansweredFileLeavesASignOffAsItWas',
+        source='vaibify/gui/fileStatusManager.py',
+        old='    if listMissing:\n        return "stale"\n',
+        new='    if listUnhashed:\n        return "stale"\n',
+    ),
+    Falsification(
+        nodeid='tests/testPlotlessSignOffHoldsData.py::testADeletedFileVoidsTheSignOff',
+        source='vaibify/gui/fileStatusManager.py',
+        old='    if listMissing:\n        return "stale"\n',
+        new='',
+    ),
+    Falsification(
+        nodeid='tests/testPlotlessSignOffHoldsData.py::testAFailedSnapshotPassesNoVerdictOnASignOff',
+        source='vaibify/gui/fileStatusManager.py',
+        old='    if listMissing:\n        return "stale"\n',
+        new='    if listUnhashed:\n        return "stale"\n',
+    ),
+    Falsification(
+        nodeid='tests/testPlotlessSignOffHoldsData.py::testASignOffFromBeforeDataBaselinesSaysWhyItIsStale',
+        source='vaibify/reproducibility/levelGates.py',
+        old='    if fbSignOffCoversDataFiles(dictStep) and not dictVerification.get(\n            "dictUserVerifiedHashes"):\n',
+        new='    if False:\n',
+    ),
     # --- Symbolic cross-step references get the checks the positional form had ---
     Falsification(
         nodeid='tests/testSymbolicStepReferencesAreChecked.py::testAMissingSymbolicDependencyStopsTheStepBeforeItRuns',
@@ -30977,6 +31190,8 @@ LIST_FALSIFICATIONS = [
             '        fbReconcileUpstreamFlags(\n'
             '            dictWorkflow, dictMaxMtimeByStep, dictUpstreamEvidenceByEdge)\n'
             '        | fbReconcileUserVerificationTimestamps(dictWorkflow)\n'
+            '        | fbDropContentVouchedModifications(\n'
+            '            dictWorkflow, dictContentVouchedByStep)\n'
             '    )\n'
         ),
         new=(
@@ -30988,6 +31203,8 @@ LIST_FALSIFICATIONS = [
             '        fbReconcileUpstreamFlags(\n'
             '            dictWorkflow, dictMaxMtimeByStep, dictUpstreamEvidenceByEdge)\n'
             '        | fbReconcileUserVerificationTimestamps(dictWorkflow)\n'
+            '        | fbDropContentVouchedModifications(\n'
+            '            dictWorkflow, dictContentVouchedByStep)\n'
             '    )\n'
             '    listInvalidated = _fdictDetectAndInvalidate(\n'
             '        dictCtx, sContainerId, dictWorkflow, dictModTimes, dictVars,\n'

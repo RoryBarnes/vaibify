@@ -404,7 +404,12 @@ class TestFbCheckStaleUserVerification:
         assert _fbCheckStaleUserVerification(
             {"listSteps": []}, {}) is False
 
-    def test_clears_modification_flags_when_fresh(self):
+    def test_a_fresh_plot_clears_no_modification_flags(self):
+        """Plots older than the sign-off say nothing about data files.
+
+        This check used to clear the whole list, data entries included;
+        entries now leave only on content evidence (2026-12-14).
+        """
         dictWorkflow = {
             "sPlotDirectory": "Plot",
             "sFigureType": "pdf",
@@ -423,11 +428,10 @@ class TestFbCheckStaleUserVerification:
         dictMod = {"/work/Plot/fig.pdf": "1712500000"}
         bChanged = _fbCheckStaleUserVerification(
             dictWorkflow, dictMod)
-        assert bChanged is True
+        assert bChanged is False
         dictVerify = dictWorkflow["listSteps"][0][
             "dictVerification"]
-        assert "listModifiedFiles" not in dictVerify
-        assert "bOutputModified" not in dictVerify
+        assert dictVerify["listModifiedFiles"] == ["/work/old.txt"]
         assert dictVerify["sUser"] == "passed"
 
 

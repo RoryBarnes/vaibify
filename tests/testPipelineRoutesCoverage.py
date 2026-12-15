@@ -1586,6 +1586,7 @@ def _fdictPollLevelPatchReturns(listLevel1, listLevel2, listLevel3):
     dictReturns[sModule + "_flistCollectOutputPaths"] = []
     dictReturns[sModule + "ftGetModTimesAndFingerprint"] = ({}, "")
     dictReturns[sModule + "_fbCheckStaleUserVerification"] = False
+    dictReturns[sModule + "_fbReconcileUserVerificationByHash"] = False
     dictReturns[sGates + "fiProofLevel"] = 1
     dictReturns[sGates + "flistLevel1Blockers"] = listLevel1
     dictReturns[sGates + "flistLevel2Blockers"] = listLevel2
@@ -1624,10 +1625,10 @@ def _fdictActivePollStep():
 
     Declares one data file so exactly one L3 criterion applies — the
     expected "attained" L3 cell below is earned, not vacuous. The
-    sign-off carries the baseline recorded at sign-off (no plots, so
-    ``{}``), as every sign-off now does; without it the first poll
-    records the baseline and saves once, and the steady state these
-    tests count saves in is the one after that.
+    sign-off carries the baseline recorded at sign-off: with no plots,
+    the data file's bytes. These tests count saves in the steady state
+    and read no file, so both halves of the sign-off check are stubbed
+    in the patch battery; the files they would hash exist nowhere here.
     """
     return {
         "sDirectory": "stepA", "sName": "A",
@@ -1635,7 +1636,7 @@ def _fdictActivePollStep():
         "bNoInputData": True,
         "dictVerification": {
             "sUser": "passed", "sUnitTest": "passed",
-            "dictUserVerifiedHashes": {},
+            "dictUserVerifiedHashes": {"stepA/stepA/output.json": "0" * 64},
         },
     }
 

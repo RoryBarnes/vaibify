@@ -451,7 +451,9 @@ def testAlignRouteMovesTheMarkerThroughRealWiring(
     assert dictResult["listSkipped"] == []
     assert len(dictResult["listAligned"]) == 1
 
-    # The marker followed the directory: new name, rewritten record.
+    # The marker followed the directory: new name, rewritten record,
+    # and its digests moved with the files they describe -- a digest
+    # left on the old path is judged missing by every poll.
     assert not (sMarkerDir / "legacyDir.json").exists(), (
         "the old marker must not be left behind"
     )
@@ -462,7 +464,7 @@ def testAlignRouteMovesTheMarkerThroughRealWiring(
     dictMarker = moduleJson.loads(sNewMarker.read_text())
     assert dictMarker["sDirectory"] == "OldStep"
     assert dictMarker["dictOutputHashes"] == {
-        "legacyDir/out.csv": "abc",
+        "OldStep/out.csv": "abc",
     }
 
 

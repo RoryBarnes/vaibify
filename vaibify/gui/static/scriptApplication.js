@@ -3382,7 +3382,10 @@ const VaibifyApp = (function () {
                 "its outputs were made — re-run the step");
         }
         var listModified = dictVerify.listModifiedFiles || [];
-        if (listModified.length > 0) {
+        if (listModified.length > 0 &&
+                sBlockerCriterion !== "outputs-modified") {
+            // The outputs-modified blocker's own sentence, pushed
+            // above, already names these files; never say it twice.
             var bResearcherVerified = dictVerify.sUser === "passed" ||
                 dictVerify.sUser === "stale";
             listReasons.push((bResearcherVerified
@@ -3455,6 +3458,12 @@ const VaibifyApp = (function () {
             sIcon: "✎",
             sLabel: "Upstream changed; re-run to clear blocker",
             sClass: "step-blocker-glyph-upstream",
+        },
+        "outputs-modified": {
+            sIcon: "✎",
+            sLabel: "This step's files changed after its results " +
+                "were recorded — re-run to clear blocker",
+            sClass: "step-blocker-glyph-outputs-modified",
         },
         "script-stale": {
             sIcon: "✎",
@@ -7493,6 +7502,7 @@ const VaibifyApp = (function () {
             fnApplyInvalidatedSteps(dictInv);
         }
         _fnApplyServerSignOffs(dictStatus.dictSignOffByStep);
+        _fnApplyServerModifiedFiles(dictStatus.dictModifiedFilesByStep);
         fnUpdateDepsTimestamps();
         VaibifyFileOps.fnUpdateScriptStatus(
             dictStatus.dictScriptStatus, _dictWorkflowState);
@@ -7903,6 +7913,36 @@ const VaibifyApp = (function () {
             dictVerify.sLastDepsCheck = sNow;
             dictStep.dictVerification = dictVerify;
         }
+    }
+
+    function _fnApplyServerModifiedFiles(dictModifiedFilesByStep) {
+        /* The server keeps each step's modified-output list -- it adds
+           a file whose bytes changed and drops one whose bytes match
+           the step's newest test record again -- and ships its stored
+           answer on every poll. The step renders that answer. A click
+           of the researcher's own (acknowledge, sign-off) is held for
+           the grace window, as the sign-off is. */
+        if (!dictModifiedFilesByStep) return;
+        var listSteps = ((_dictWorkflowState.dictWorkflow || {})
+            .listSteps) || [];
+        var bChanged = false;
+        var iNow = Date.now();
+        for (var i = 0; i < listSteps.length; i++) {
+            var listServer = dictModifiedFilesByStep[String(i)];
+            if (!Array.isArray(listServer)) continue;
+            if (_fbWithinGracePeriod(i, iNow, 15000)) continue;
+            var dictVerify = listSteps[i].dictVerification || {};
+            var listClient = dictVerify.listModifiedFiles || [];
+            if (listClient.join("\n") === listServer.join("\n")) continue;
+            if (listServer.length > 0) {
+                dictVerify.listModifiedFiles = listServer.slice();
+            } else {
+                delete dictVerify.listModifiedFiles;
+            }
+            listSteps[i].dictVerification = dictVerify;
+            bChanged = true;
+        }
+        if (bChanged) fnRenderStepList();
     }
 
     function fnApplyInvalidatedSteps(dictStepVerifications) {

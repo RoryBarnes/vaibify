@@ -77,6 +77,7 @@ from ..fileStatusManager import (
     _fdictDetectAndInvalidate,
     _fnClearStepModificationState,
     _fnMergeIntoModTimeBaseline,
+    fbDropContentVouchedModifications,
     fbReconcileUpstreamFlags,
     fbReconcileUserVerificationTimestamps,
     fdictCollectInputPathsByStep,
@@ -1098,6 +1099,8 @@ async def fdictComputeFileStatus(
     )
     dictOutputStatus.update(dictTestStatus)
     dictOutputStatus["dictSignOffByStep"] = _fdictSignOffByStep(dictWorkflow)
+    dictOutputStatus["dictModifiedFilesByStep"] = (
+        _fdictModifiedFilesByStep(dictWorkflow))
     return dictOutputStatus
 
 
@@ -1120,6 +1123,22 @@ def _fdictSignOffByStep(dictWorkflow):
             "sLastUserUpdate": dictVerification.get("sLastUserUpdate"),
         }
     return dictResult
+
+
+def _fdictModifiedFilesByStep(dictWorkflow):
+    """Return every step's stored modified-output list, as this poll leaves it.
+
+    The poll adds a file whose bytes changed and drops one whose bytes
+    match the step's newest test record again; the page renders this
+    answer on every poll, as it renders the sign-off, so a dropped entry
+    leaves the screen without waiting for an invalidation or a reload.
+    """
+    return {
+        str(iIndex): list(
+            (dictStep.get("dictVerification") or {}).get(
+                "listModifiedFiles") or [])
+        for iIndex, dictStep in enumerate(dictWorkflow.get("listSteps", []))
+    }
 
 
 def _fbApplyRandomnessLint(dictCtx, sContainerId, dictWorkflow):
@@ -1465,6 +1484,11 @@ async def _fdictFetchOutputStatus(
         _ffilesFetchPollSnapshot, dictCtx, sContainerId, dictWorkflow,
         dictModTimes, sWorkflowPath, dictMarkersByStep,
     )
+    if not bPipelineRunning and await asyncio.to_thread(
+        _fbFinishUnfinishedRenames, dictCtx, sContainerId, dictWorkflow,
+        dictMarkersByStep, filesPoll,
+    ):
+        dictCtx["save"](sContainerId, dictWorkflow)
     # After the snapshot, because the marker digests are judged against
     # what the snapshot hashed inside the container.
     dictMarkerVerdicts = fdictMarkerVerdictsByStep(
@@ -1700,6 +1724,29 @@ def _fdictLoadMarkersForPoll(dictCtx, sContainerId, dictWorkflow):
     return _fdictMarkersByStepIndex(listMarkers, listSteps)
 
 
+def _fbFinishUnfinishedRenames(
+    dictCtx, sContainerId, dictWorkflow, dictMarkersByStep, filesPoll,
+):
+    """Finish an earlier rename that left a marker's digests behind.
+
+    After the snapshot, which says which recorded paths are gone, and
+    before the marker verdicts, so this poll judges the moved digests.
+    The repository adapter is built only when there is one to finish.
+    """
+    from .. import hashStaleness, renameRepair
+    from ..workflowManager import fsWorkflowLoadedFromPath
+    dictHashEntries = hashStaleness.fdictHashEntriesOfSnapshot(filesPoll)
+    listRenames = renameRepair.flistInferUnfinishedRenames(
+        dictWorkflow, dictMarkersByStep, dictHashEntries)
+    if not listRenames:
+        return False
+    return renameRepair.fbApplyUnfinishedRenames(
+        ffilesForWorkflow(dictCtx, sContainerId, dictWorkflow),
+        dictWorkflow, dictMarkersByStep, dictHashEntries,
+        fsWorkflowLoadedFromPath(dictWorkflow), listRenames,
+    )
+
+
 def _fdictMarkersByStepIndex(listMarkers, listSteps):
     """Map ``[(dictStep, dictMarker)]`` onto live step indices.
 
@@ -1784,6 +1831,8 @@ def _flistRunPollSideEffects(
         fbReconcileUpstreamFlags(
             dictWorkflow, dictMaxMtimeByStep, dictUpstreamEvidenceByEdge)
         | fbReconcileUserVerificationTimestamps(dictWorkflow)
+        | fbDropContentVouchedModifications(
+            dictWorkflow, dictContentVouchedByStep)
     )
     if bAnyReconciled:
         dictCtx["save"](sContainerId, dictWorkflow)
@@ -2263,20 +2312,22 @@ def _fdictHydrateShaCacheFromContainer(dictCtx, sContainerId, sRepoRoot):
 def _flistAllOutputRepoPaths(dictWorkflow, sRepoRoot):
     """Return deduplicated repo-relative declared outputs across steps.
 
-    The declared plots are also sampled as ``fsStepFileRepoRelative``
+    The files each sign-off covers (the declared plots, or a plot-less
+    step's data outputs) are also sampled as ``fsStepFileRepoRelative``
     resolves them, with the workflow's variables filled: the sign-off
-    content pass judges each plot by that key, and a plot the snapshot
+    content pass judges each file by that key, and a file the snapshot
     never hashed would read as unreadable and void the sign-off.
     """
     from ..fileStatusManager import (
-        _flistStepOutputsRepoRelative, flistStepPlotsRepoRelative,
+        _flistStepOutputsRepoRelative, flistStepSignedOffFilesRepoRelative,
     )
     setPaths = set()
     for dictStep in dictWorkflow.get("listSteps", []) or []:
         setPaths.update(
             _flistStepOutputsRepoRelative(dictStep, sRepoRoot),
         )
-        setPaths.update(flistStepPlotsRepoRelative(dictWorkflow, dictStep))
+        setPaths.update(
+            flistStepSignedOffFilesRepoRelative(dictWorkflow, dictStep))
     return sorted(sPath for sPath in setPaths if sPath)
 
 

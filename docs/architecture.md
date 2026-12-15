@@ -190,8 +190,15 @@ plot file changes, its unit-test state resets to `untested`. When a
 plot changes, the researcher's sign-off becomes `stale`: a sign-off
 records the SHA-256 of every declared plot, server-side, at the moment
 it is given (`dictUserVerifiedHashes`), and the poll holds it to those
-bytes. Change is judged by content, not by clock: a byte-identical
-file with a newer mtime changes neither the tests nor the sign-off.
+bytes. A step that declares no plots signs off its declared data
+outputs instead, so a change to those makes its sign-off stale; a
+sign-off given before that rule recorded none of them and stays stale
+until the researcher signs off again. Only evidence of change voids a
+sign-off: different bytes, a file the container reports deleted, or a
+change in which files are covered. A file vaibify could not hash
+proves nothing and leaves the sign-off as it was. Change is judged by
+content, not by clock: a byte-identical file with a newer mtime
+changes neither the tests nor the sign-off.
 Only the server decides whether a sign-off survives a run, whoever
 dispatched the run, and every poll ships each step's stored sign-off
 (`dictSignOffByStep`), which the page renders rather than re-deriving
@@ -199,7 +206,13 @@ it from timestamps. The same content rule decides the modified-file
 report and the Level 1 pencil (`script-stale`): a data, input or plot
 file whose bytes the newest test run, or the sign-off, recorded and
 the poll measured unchanged is not stale; scripts, which nothing
-hashes, keep the timestamp rule. A step is flagged upstream-modified
+hashes, keep the timestamp rule. The modified-file report follows the
+bytes in both directions: an entry is added when a file's bytes
+change and dropped once they match the step's newest test run again,
+and every poll ships each step's stored list
+(`dictModifiedFilesByStep`) for the page to render. A step whose own
+files changed is blocked as `outputs-modified`, which names exactly
+those files. A step is flagged upstream-modified
 only by the upstream files it names by `{step:…}` token, and only when
 their bytes differ from the ones it recorded consuming while it was
 current (`dictConsumedUpstreamDigests`): redrawing a plot no step reads,
