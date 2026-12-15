@@ -6,7 +6,7 @@
   <meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" />
 
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Lessons from past sessions &mdash; Vaibify 0.4.5.dev25 documentation</title>
+  <title>Lessons from past sessions &mdash; Vaibify 0.4.5.dev32 documentation</title>
       <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=03e43079" />
       <link rel="stylesheet" type="text/css" href="_static/css/theme.css?v=9edc463e" />
       <link rel="stylesheet" type="text/css" href="_static/custom.css?v=2e918de1" />
@@ -14,7 +14,7 @@
   
       <script src="_static/jquery.js?v=5d32c60e"></script>
       <script src="_static/_sphinx_javascript_frameworks_compat.js?v=2cd50e6c"></script>
-      <script src="_static/documentation_options.js?v=ce51deab"></script>
+      <script src="_static/documentation_options.js?v=61179e22"></script>
       <script src="_static/doctools.js?v=fd6eb6e6"></script>
       <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
     <script src="_static/js/theme.js"></script>
@@ -849,6 +849,28 @@ environment on new, empty volumes. The general form: a shared file
 that carries a per-computer identity needs one authority for the
 identity (the registry), a refusal when the file disagrees, and
 changes that travel through git as single commits.</p></li>
+<li><p><strong>A rename moved the marker and left its digests behind, and no
+click could clear the result.</strong> A step directory was renamed by
+case alone. The marker’s recorded directory was rewritten, so the
+poll trusted the marker, but its recorded output digest still named
+the old path. The poll hashes every path a marker recorded; the
+container reported that one missing, and the step was re-flagged as
+modified on every poll, each time saving the workflow. Acknowledging
+the step or running its tests cleared the flag, and the next poll put
+it back. The report written inside the container blamed a one-time
+timestamp change; the hub log showed the same invalidation repeating,
+which is what pointed at the record rather than the file. vaibify’s
+own rename cascade had the same gap: it moved the marker and every
+path field of the workflow, but no record KEYED by a path. Three more
+defects stood behind it. The modified-file flag only ever grew, so
+even a true entry outlived its evidence. The Level 1 blocker called
+the step’s own changed file an upstream change, for a step with no
+upstream, and listed files that had not changed. And a step with no
+plots recorded nothing at sign-off, so no change to its outputs could
+ever make its sign-off stale. The general form: a record keyed by a
+path must move with the path, a stored flag must leave when its
+evidence does, and a verdict must name the condition it found rather
+than the nearest one that already had a sentence.</p></li>
 </ul>
 </section>
 
