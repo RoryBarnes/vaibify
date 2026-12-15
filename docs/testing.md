@@ -586,8 +586,8 @@ the branch ruleset requires branches to be up to date with `main`
 before merging, so two individually green pull requests cannot merge
 onto a combination that never ran.
 
-**Before a merge.** These decide whether a change may land. Each runs on
-every pull request (and can be started by hand):
+**Before a merge.** These assess pull requests. Conditional path filters
+and manual triggers are stated in the table:
 
 | Workflow | Runs | Matrix |
 |---|---|---|
@@ -596,6 +596,7 @@ every pull request (and can be started by hand):
 | `falsification.yml` | the architectural invariants, the falsification tests, and the re-kill harness, with a summary job over the union | Ubuntu 24.04 and macOS 26 × Python 3.9 and 3.14; the Linux shareable class split four ways, and the exclusive class split four ways in Linux jobs of its own |
 | `security.yml` | the security-boundary suite, in its own named lane so a green architectural badge can never hide a red security one | Ubuntu 24.04 and macOS 26 × Python 3.9 and 3.14 |
 | `coordinatorProof.yml` | exact coordinator/writer tests, pinned finite TLC baseline and four named negatives, targeted standing mutation reconfirmation and complete registry discovery; no Native or live-activation claim | conditional pull request on coordinator/tool/test/model changes; `workflow_dispatch` on a published revision |
+| `nativeDependencySource.yml` | lock, metadata and vendored source for an explicit dependency request in a metadata-only workspace; no candidate build | conditional pull request on this workflow, its helper or request file; one Ubuntu 22.04 and Python 3.13 cell with pinned Cargo 1.92.0 |
 | `styleContract.yml` | `tests/testStyleInvariants.py`, then `tools/generateStyleInventory.py --check` for inventory drift | one Linux cell |
 | `browser-chromium.yml` | the dashboard in real Chromium against a real hub | one Linux cell |
 | `browser-firefox.yml` | the same suite in Firefox, minus the `clipboardPermissions` tests | one Linux cell |

@@ -1140,7 +1140,7 @@ def testCallerModeKeepsTheSingleManualJobAndFixedValidationBoundary():
 
 
 def testPrepushGitPatchChildrenKeepPublicSourceAndPrivateEvidence():
-    """Run real Git through the extracted helper in a private-mask child."""
+    """Run real Git and tar staging with public source and private evidence."""
     dictWorkflow = yaml.safe_load((_PATH_WORKFLOWS / "falsification.yml").read_text())
     dictStep = next(dictStep for dictStep in dictWorkflow["jobs"]["falsification-prepush"]["steps"]
         if dictStep.get("id") == "validation")
@@ -1164,7 +1164,10 @@ class BoundedCommandRunner:
         assert 0 < iSeconds <= 60 and dictKeywords['check'] is False
         return subprocess.run(listArgv[4:], timeout=iSeconds, **dictKeywords)
 
-pathRepository = pathlib.Path(sys.argv[1]).resolve()
+pathWorkspace = pathlib.Path(sys.argv[1]).resolve()
+pathRepository = pathWorkspace / 'repository'
+pathRepository.mkdir(mode=0o700)
+os.chdir(pathRepository)
 pathEvidence = pathRepository / 'evidence'
 pathEvidence.mkdir(mode=0o700)
 dictNamespace = dict(globals(), subprocess=BoundedCommandRunner,
@@ -1195,6 +1198,46 @@ for sApply, sRemove in [('apply-patch', 'remove-test-patch'),
     dictNamespace['fdictReadSource']('tests/testExample.py')
     assert pathSource.read_bytes() == b'assert 1\n'
     assert stat.S_IMODE(pathSource.stat().st_mode) == 0o644
+pathUntouched = pathRepository / 'tests/testUnchanged.py'
+pathUntouched.write_bytes(b'assert 3\n')
+pathUntouched.chmod(0o644)
+subprocess.run(listGit + ['add', '--', 'tests/testExample.py', 'tests/testUnchanged.py'],
+    check=True, timeout=60)
+subprocess.run(listGit + ['-c', 'user.name=Source regression',
+    '-c', 'user.email=source-regression@example.invalid', 'commit', '-qm', 'Baseline source'],
+    check=True, timeout=60)
+pathArchive = pathEvidence / 'ledger-source.tar'
+assert dictNamespace['fiRunCommand']('archive-ledger-baseline',
+    listGit + ['archive', '--format=tar', '--output=' + str(pathArchive), 'HEAD'], 60) == 0
+pathPrivateSource = pathRepository.parent / 'private-tar-source'
+pathPrivateSource.mkdir(mode=0o700)
+assert dictNamespace['fiRunCommand']('probe-private-tar',
+    ['tar', '--no-same-owner', '-xf', str(pathArchive), '-C', str(pathPrivateSource)], 60) == 0
+assert stat.S_IMODE((pathPrivateSource / 'tests/testUnchanged.py').stat().st_mode) == 0o600
+try:
+    dictNamespace['fdictReadSource']('tests/testUnchanged.py', pathRoot=pathPrivateSource)
+except ValueError as errorSource:
+    assert str(errorSource) == 'Existing regular test required'
+else:
+    raise AssertionError('Private tar source was accepted as public source')
+pathLedgerSource = pathRepository.parent / 'ledger-source'
+pathLedgerSource.mkdir(mode=0o700)
+assert dictNamespace['fiRunCommand']('extract-ledger-baseline',
+    ['tar', '--no-same-owner', '-xf', str(pathArchive), '-C', str(pathLedgerSource)], 60) == 0
+for sName in ['tests/testExample.py', 'tests/testUnchanged.py']:
+    dictNamespace['fdictReadSource'](sName, pathRoot=pathLedgerSource)
+assert dictNamespace['fiRunCommand']('check-ledger-copy-patch',
+    listGit + ['-C', str(pathLedgerSource), 'apply', '--check', '--whitespace=error', '--', str(pathPatch)], 60) == 0
+assert dictNamespace['fiRunCommand']('apply-ledger-copy-patch',
+    listGit + ['-C', str(pathLedgerSource), 'apply', '--whitespace=error', '--', str(pathPatch)], 60) == 0
+for sName in ['tests/testExample.py', 'tests/testUnchanged.py']:
+    dictNamespace['fdictReadSource'](sName, pathRoot=pathLedgerSource)
+assert (pathLedgerSource / 'tests/testExample.py').read_bytes() == b'assert 2\n'
+assert (pathLedgerSource / 'tests/testUnchanged.py').read_bytes() == b'assert 3\n'
+assert pathSource.read_bytes() == b'assert 1\n'
+assert stat.S_IMODE(pathLedgerSource.stat().st_mode) == 0o700
+assert stat.S_IMODE(pathPrivateSource.stat().st_mode) == 0o700
+assert stat.S_IMODE(pathArchive.stat().st_mode) == 0o600
 assert dictNamespace['fiRunCommand']('probe-private-mask',
     [sys.executable, '-I', '-S', '-B', '-c',
         "import pathlib; pathlib.Path('private-child.bin').write_bytes(b'private')"], 60) == 0
@@ -1204,8 +1247,10 @@ assert stat.S_IMODE((pathEvidence / 'operations.json').stat().st_mode) == 0o600
 assert stat.S_IMODE(pathEvidence.stat().st_mode) == 0o700
 assert os.umask(0o077) == 0o077
 assert [dictOperation['sStage'] for dictOperation in dictNamespace['LIST_OPERATIONS']] == [
-    'apply-patch', 'remove-test-patch', 'apply-caller-patch', 'remove-caller-patch', 'probe-private-mask']
-print(json.dumps({'iStages': 5, 'iParentMask': 0o077}))
+    'apply-patch', 'remove-test-patch', 'apply-caller-patch', 'remove-caller-patch',
+    'archive-ledger-baseline', 'probe-private-tar', 'extract-ledger-baseline',
+    'check-ledger-copy-patch', 'apply-ledger-copy-patch', 'probe-private-mask']
+print(json.dumps({'iStages': 10, 'iParentMask': 0o077}))
 """
     dictEnvironment = {sKey: sValue for sKey, sValue in os.environ.items() if not sKey.startswith("GIT_")}
     dictEnvironment.update({"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
@@ -1215,4 +1260,4 @@ print(json.dumps({'iStages': 5, 'iParentMask': 0o077}))
             cwd=Path(sDirectory).resolve(), env=dictEnvironment, umask=0o077, timeout=180,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=False)
     assert processChild.returncode == 0, processChild.stdout + processChild.stderr
-    assert json.loads(processChild.stdout) == {"iStages": 5, "iParentMask": 0o077}
+    assert json.loads(processChild.stdout) == {"iStages": 10, "iParentMask": 0o077}
