@@ -1507,6 +1507,13 @@ const VaibifyTerminal = (function () {
     }
 
     function _fnScheduleShellRedial(dictTab, terminal, event) {
+        /* A detached tab never redials: its socket starts a program
+           (an agent on the host), and a redial would start a second
+           one the researcher never asked for. Its owner is told. */
+        if (!dictTab.bRedialOnClose) {
+            if (dictTab.fnOnSocketClosed) dictTab.fnOnSocketClosed(event);
+            return;
+        }
         var iCode = event ? event.code : 0;
         /* A deliberate refusal answers the same way every time, and a
            normal close is the researcher leaving. Neither is retried. */
@@ -1597,10 +1604,6 @@ const VaibifyTerminal = (function () {
             }
             terminal.write(
                 "\r\n" + fsDescribeTerminalClose(event) + "\r\n");
-            if (!dictTab.bRedialOnClose) {
-                if (dictTab.fnOnSocketClosed) dictTab.fnOnSocketClosed(event);
-                return;
-            }
             _fnScheduleShellRedial(dictTab, terminal, event);
         };
 

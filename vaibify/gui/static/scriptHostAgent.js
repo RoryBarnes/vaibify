@@ -221,7 +221,7 @@ var VaibifyHostAgent = (function () {
         elPanel.classList.remove("host-agent-minimized");
         elPanel.style.display = "";
         document.body.classList.add("host-agent-open");
-        fnPublishPanelHeight(elPanel);
+        fnReservePanelHeight(elPanel);
         document.getElementById("hostAgentPanelTitle").textContent =
             (dictAgent.sDisplayName || dictAgent.sAgent) + " on this computer";
         _dictSession = {bEnded: false, handle: null};
@@ -285,7 +285,7 @@ var VaibifyHostAgent = (function () {
 
     var _resizeObserverPanel = null;
 
-    function fnPublishPanelHeight(elPanel) {
+    function fnReservePanelHeight(elPanel) {
         /* Every view reserves the band's LIVE height, so hiding the
            terminal gives the room back at once. Observed once; the
            observer outlives a close, which costs nothing while the
