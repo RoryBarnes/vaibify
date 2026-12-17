@@ -58,6 +58,11 @@ SET_FORWARDING_MODULES = {
 # wrote. Each is reviewed; adding one is a security decision.
 SET_RESEARCHER_COMMAND_SITES = frozenset({
     "vaibify/cli/commandTest.py::_fiRunTestCommandList",
+    # The `vaibify connect` / `vaibify verify` shell (2026-12-17): the
+    # researcher's own interactive shell, like the dashboard terminal
+    # below. It replaced a `docker exec -it` that also kept the image
+    # PATH, and moved to the API only so its exec id is registered.
+    "vaibify/gui/cliShellContainment.py::_fdictAttachInteractiveExec",
     "vaibify/gui/llmInvoker.py::fbContainerHasClaude",
     "vaibify/gui/llmInvoker.py::ftResultGenerateViaClaude",
     "vaibify/gui/pipelineRunner.py::_ftRunSingleCommand",

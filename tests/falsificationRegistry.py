@@ -43120,4 +43120,32 @@ LIST_FALSIFICATIONS = [
         old='                elItem.textContent = dictExec.sStartedIso + "  " +\n',
         new='                elItem.innerHTML = dictExec.sStartedIso + "  " +\n',
     ),
+    # --- 2026-12-17: the guards Ask an agent and the save seam added ---
+    Falsification(
+        nodeid=(
+            'tests/testWorkflowCacheCoherence.py::'
+            'test_a_save_refusal_carries_its_code_for_the_agent'
+        ),
+        source='vaibify/gui/routeContext.py',
+        old='        "sMessage": sMessage, "sRefusal": sRefusal,\n',
+        new='        "sMessage": sMessage,\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testHostAgentSocket.py::'
+            'testAnAgentTokenBehindAForgedLoopbackOriginIsStillRefused'
+        ),
+        source='vaibify/gui/webSocketAuthorization.py',
+        old='    if _fbPresentsAgentCredential(\n',
+        new='    if False and _fbPresentsAgentCredential(\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testHostAgentSocket.py::'
+            'testAnUnknownNameSaysWhichAndClosesAsInvalid'
+        ),
+        source='vaibify/gui/routes/terminalRoutes.py',
+        old='    await websocket.close(code=I_REJECT_INVALID_REQUEST)\n',
+        new='    await websocket.close()\n',
+    ),
 ]

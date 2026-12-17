@@ -189,9 +189,14 @@ def testAContainerAgentTokenIsRefusedBeforeAnythingIsBuilt(
     assert listMinted == []
 
 
+@pytest.mark.falsification
 def testAnAgentTokenBehindAForgedLoopbackOriginIsStillRefused(
     sRegistryDirectory, fnRecordShells,
 ):
+    """An agent credential is refused first, whatever origin it claims.
+
+    Kills: the gate skipping its agent-credential check.
+    """
     client, _ = _tConnectGatedClient(DockerDoubleThatCallsTheRealGates())
     sAgentToken = client.app.state.dictContainerOwners[
         S_OWNER_KEY].sAgentToken
@@ -221,6 +226,7 @@ def testABrowserNeedsALoopbackOriginAndItsOwnCredential(
     assert _RecordedHostShell.listBuilt == []
 
 
+@pytest.mark.falsification
 @pytest.mark.parametrize("dictBad", [
     {"sAgent": "notAnAgent"}, {"sHub": "dashboard"},
     {"sAbout": "<script>"}, {"sEnvironment": "never registered"},
@@ -228,6 +234,10 @@ def testABrowserNeedsALoopbackOriginAndItsOwnCredential(
 def testAnUnknownNameSaysWhichAndClosesAsInvalid(
     sRegistryDirectory, fnRecordShells, dictBad,
 ):
+    """A name the hub does not know is named, then refused as invalid.
+
+    Kills: the refusal closing with an ordinary close code.
+    """
     client, _ = _tConnectGatedClient(DockerDoubleThatCallsTheRealGates())
     sUrl = fsHostAgentUrl(
         client.headers["X-Session-Token"], **dict({"sEnvironment": ""}, **dictBad))

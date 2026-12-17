@@ -511,6 +511,29 @@ def test_the_poll_skips_saving_a_copy_that_was_replaced(
         "edited")
 
 
+@pytest.mark.falsification
+def test_a_save_refusal_carries_its_code_for_the_agent():
+    """Every save refusal is the typed 409 and names which rule refused.
+
+    The poll skips its own refused save by the exception's type, and an
+    in-container agent reads ``sRefusal`` through ``vaibify-do`` to know
+    whether to re-issue or wait for the reload.
+
+    Kills: a refusal that drops its code.
+    """
+    sMessage = "Not saved: nothing was written."
+    with pytest.raises(routeContext.WorkflowSaveRefusedError) as infoError:
+        routeContext._fnRaiseSaveRefused(
+            "containerUnderTest",
+            routeContext.S_REFUSAL_WORKFLOW_EDITED_OUTSIDE, sMessage,
+        )
+    assert infoError.value.status_code == 409
+    assert infoError.value.detail == {
+        "sMessage": sMessage,
+        "sRefusal": routeContext.S_REFUSAL_WORKFLOW_EDITED_OUTSIDE,
+    }
+
+
 # ---------------------------------------------------------------------------
 # Rule 4: a save never overwrites an outside edit the poll has not seen
 # ---------------------------------------------------------------------------
