@@ -147,6 +147,14 @@ of it, as it does for every terminal, under a name of its own that no
 environment can have, so the agent's shell never affects an
 environment's record.
 
+If the hub stops unexpectedly with the panel open, the shell ends with
+its terminal, and so does any agent that exits when its terminal hangs
+up; the next hub start proves that and removes the record. An agent
+that ignores the hangup keeps running, and its record stays unsettled
+rather than being reported as ended. Once you have ended that agent
+yourself, `vaibify reconcile vaibify-host-agent-…` (the record's name,
+from `~/.vaibify/journal`) proves it and removes the record.
+
 ## Limits
 
 - Vaibify sees outside commands only while its hub is running. A

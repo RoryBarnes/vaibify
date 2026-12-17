@@ -174,6 +174,15 @@ without discussion:
   until its container stops or restarts. With a daemon reached through
   anything but this machine's own socket, detection reports itself
   unavailable; Colima's Unix socket counts as this machine's own.
+- An **Ask an agent** shell whose agent outlived a hub that stopped
+  unexpectedly keeps its journal record unsettled, correctly, but
+  nothing lists it: the remnant panel lists quarantined records only for
+  running registered containers. `vaibify reconcile <record name>`
+  settles it once the agent has ended, but
+  `vaibify reconcile <record name> --terminate-recorded` refuses it as a
+  containerized project, and for any host project that option ends only
+  `host-exec` records, never a stranded terminal's survivors
+  (tests/testHostAgentSocket.py, "A hub that dies under its agent").
 - An agent opened with **Ask an agent** runs with the researcher's
   authority. Its deny list for commands that enter a container exists
   only where the agent offers one (Claude Code, Gemini CLI); Codex CLI
