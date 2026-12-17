@@ -6305,17 +6305,17 @@ LIST_FALSIFICATIONS = [
         ),
         source='vaibify/gui/routes/settingsRoutes.py',
         old=(
-            '    commitCarrier.fdictCommitSynchronousMutation(\n'
-            '        appState, dictLaneTuple["sContainerName"], '
+            '        commitCarrier.fdictCommitSynchronousMutation(\n'
+            '            appState, dictLaneTuple["sContainerName"], '
             'sContainerId,\n'
-            '        dictLaneTuple, "file-write",\n'
+            '            dictLaneTuple, "file-write",\n'
         ),
         new=(
-            '    dictCtx["save"](sContainerId, dictWorkflow)\n'
-            '    _tupleUncarriedArguments = (\n'
-            '        appState, dictLaneTuple["sContainerName"], '
+            '        dictCtx["save"](sContainerId, dictWorkflow)\n'
+            '        _tupleUncarriedArguments = (\n'
+            '            appState, dictLaneTuple["sContainerName"], '
             'sContainerId,\n'
-            '        dictLaneTuple, "file-write",\n'
+            '            dictLaneTuple, "file-write",\n'
         ),
     ),
     Falsification(
@@ -26842,7 +26842,7 @@ LIST_FALSIFICATIONS = [
     Falsification(
         nodeid='tests/testUnfinishedRenameRepair.py::testThePollFinishesAnUnfinishedRenameOnceAndStopsReflagging',
         source='vaibify/gui/routes/pipelineRoutes.py',
-        old='    if not bPipelineRunning and await asyncio.to_thread(\n        _fbFinishUnfinishedRenames, dictCtx, sContainerId, dictWorkflow,\n        dictMarkersByStep, filesPoll,\n    ):\n        dictCtx["save"](sContainerId, dictWorkflow)\n',
+        old='    if not bPipelineRunning and await asyncio.to_thread(\n        _fbFinishUnfinishedRenames, dictCtx, sContainerId, dictWorkflow,\n        dictMarkersByStep, filesPoll,\n    ):\n        _fnSaveFromThePoll(dictCtx, sContainerId, dictWorkflow)\n',
         new='',
     ),
     Falsification(
@@ -42699,5 +42699,75 @@ LIST_FALSIFICATIONS = [
             'COPY credentialRedactor.py /usr/share/vaibify/credentialRedactor.py\n'
             'USER ${CONTAINER_USER}\n'
         ),
+    ),
+    # --- 2026-12-17: an edit made in a row is never lost to a reload ---
+    Falsification(
+        nodeid=(
+            'tests/testWorkflowCacheCoherence.py::'
+            'test_a_save_inside_the_polls_window_causes_no_reload'
+        ),
+        source='vaibify/gui/workflowReloadDetector.py',
+        old=(
+            '    if iSavesBeforeRead is not None and '
+            '_fbASaveStartedSince(\n'
+        ),
+        new='    if False and _fbASaveStartedSince(\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testWorkflowCacheCoherence.py::'
+            'test_a_reload_whose_bytes_predate_a_save_is_abandoned'
+        ),
+        source='vaibify/gui/workflowReloadDetector.py',
+        old=(
+            '        if _fbASaveStartedSince('
+            'dictCtx, sContainerId, iSavesBeforeLoad):\n'
+        ),
+        new='        if False:\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testWorkflowCacheCoherence.py::'
+            'test_an_add_whose_copy_was_replaced_mid_request_saves_nothing'
+        ),
+        source='vaibify/gui/routeContext.py',
+        old=(
+            '    if dictCached is not None and '
+            'dictCached is not dictWorkflow:\n'
+        ),
+        new='    if False:\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testWorkflowCacheCoherence.py::'
+            'test_a_test_run_whose_copy_was_replaced_records_nothing'
+        ),
+        source='vaibify/gui/routeContext.py',
+        old=(
+            '    if dictCached is not None and '
+            'dictCached is not dictWorkflow:\n'
+        ),
+        new='    if False:\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testWorkflowCacheCoherence.py::'
+            'test_the_poll_skips_saving_a_copy_that_was_replaced'
+        ),
+        source='vaibify/gui/routeContext.py',
+        old=(
+            '    if dictCached is not None and '
+            'dictCached is not dictWorkflow:\n'
+        ),
+        new='    if False:\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testWorkflowCacheCoherence.py::'
+            'test_an_outside_edit_the_poll_has_not_seen_survives_a_save'
+        ),
+        source='vaibify/gui/routeContext.py',
+        old='    if sPriorSha256 and sKnownFingerprint and (\n',
+        new='    if False and (\n',
     ),
 ]

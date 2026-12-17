@@ -3574,12 +3574,25 @@ def _ftBuildHelpers(dictRaw, dictWorkflows, dictPaths):
         _fnRequireDocker(dictRaw["docker"], sResourceId=sResourceId)
 
     def fnSave(sContainerId, dictWorkflow):
-        from .routeContext import fnRefuseSaveIntoAnotherProject
+        from .routeContext import (
+            fnRefuseSaveIntoAnotherProject, fnRefuseSaveThatWouldLoseAnEdit,
+            fsPriorHashForTheSeam,
+        )
+        from .workflowReloadDetector import (
+            flockWorkflowSaveAndSwap, fnCountSaveStarted,
+        )
         sPath = fsRequireWorkflowPath(dictPaths, sContainerId)
         fnRefuseSaveIntoAnotherProject(dictPaths, sContainerId, dictWorkflow)
-        workflowManager.fnSaveWorkflowToContainer(
-            dictRaw["docker"], sContainerId, dictWorkflow, sPath)
-        fnRecordSelfWriteOfLoadedWorkflow(dictRaw, sContainerId, dictWorkflow)
+        with flockWorkflowSaveAndSwap(dictRaw, sContainerId):
+            fnRefuseSaveThatWouldLoseAnEdit(
+                dictRaw, sContainerId, dictWorkflow,
+                fsPriorHashForTheSeam(dictRaw, sContainerId, sPath),
+            )
+            fnCountSaveStarted(dictRaw, sContainerId)
+            workflowManager.fnSaveWorkflowToContainer(
+                dictRaw["docker"], sContainerId, dictWorkflow, sPath)
+            fnRecordSelfWriteOfLoadedWorkflow(
+                dictRaw, sContainerId, dictWorkflow)
 
     def fdictBuildVariables(sContainerId):
         return fdictResolveVariables(dictWorkflows, dictPaths, sContainerId)

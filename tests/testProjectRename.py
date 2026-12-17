@@ -155,6 +155,8 @@ def testRenamingAnotherProjectLeavesTheLoadedOneUntouched(dictWorld):
 def testRenamingTheLoadedProjectMovesItsCacheWithTheFile(dictWorld):
     sAlpha = dictWorld["dictPaths"]["Alpha"]
     dictCtx = dictWorld["dictCtx"]
+    dictCtx["save"] = pipelineServer._ftBuildHelpers(
+        dictCtx, dictCtx["workflows"], dictCtx["paths"])[1]
     dictAlphaCached = _fnLoadIntoCache(dictWorld, "Alpha")
     _fdictRename(dictWorld, sAlpha, "Delta")
     assert _fsNameOnDisk(sAlpha) == "Delta"

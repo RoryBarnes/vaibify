@@ -15,6 +15,18 @@ in the same second as a backend save; content comparison has no such
 window, and the baseline is computed host-side from the exact bytes
 written (save) or read (load), so a flaky stat can never poison it.
 
+A hub save and a reload never interleave destructively. Every save
+counts itself, under a per-container lock the reload's swap shares,
+before it writes. A poll whose file reading overlapped a save reports
+no change, because the difference it saw may be the hub's own write;
+and a reload whose bytes were read before a save started is abandoned
+rather than swapped in, because those bytes lack the save. Either way
+the next poll looks again. Without these two rules a hub save landing
+between the poll's fingerprint read and its comparison read as an
+outside edit, and the reload replaced the cache under a route that was
+still editing the old copy, so that route's saved edit was erased by
+the next save from the reloaded copy.
+
 Every cache replacement bumps the per-container **workflow epoch**.
 The file-status route reconciles each client against that epoch and
 re-sends the workflow to any client whose epoch is stale, so delivery
@@ -26,6 +38,10 @@ single response observed it).
 
 __all__ = [
     "fnRecordSelfWriteFingerprint",
+    "fsGetSelfWriteFingerprint",
+    "flockWorkflowSaveAndSwap",
+    "fnCountSaveStarted",
+    "fiCountSavesStarted",
     "fdictMaybeReloadWorkflow",
     "fdictDetectNewlyAvailableWorkflows",
     "S_EPOCH_ORIGIN_DISK",
@@ -37,6 +53,7 @@ __all__ = [
 
 import logging
 import shlex
+import threading
 
 from . import workflowManager
 
@@ -59,6 +76,47 @@ def fnRecordSelfWriteFingerprint(dictCtx, sContainerId, sFingerprint):
         return
     dictFingerprints = _fdictGetSelfWriteMap(dictCtx)
     dictFingerprints[sContainerId] = sFingerprint
+
+
+def fsGetSelfWriteFingerprint(dictCtx, sContainerId):
+    """Return the fingerprint the hub last wrote or read, or ''."""
+    return _fdictGetSelfWriteMap(dictCtx).get(sContainerId, "")
+
+
+def flockWorkflowSaveAndSwap(dictCtx, sContainerId):
+    """Return the lock a container's saves and its cache swaps share.
+
+    A threading lock, because saves run both on the event loop and in
+    worker threads and the poll's reload swaps the cache from a worker
+    thread. Re-entrant, because a committed save holds it across its
+    refusal checks and then saves through the seam, which takes it
+    again on the same thread.
+    """
+    dictLocks = dictCtx.setdefault("dictWorkflowSaveLocks", {})
+    return dictLocks.setdefault(sContainerId, threading.RLock())
+
+
+def fnCountSaveStarted(dictCtx, sContainerId):
+    """Count a save that is about to write; the caller holds the lock."""
+    dictCounts = dictCtx.setdefault("dictWorkflowSavesStarted", {})
+    dictCounts[sContainerId] = dictCounts.get(sContainerId, 0) + 1
+
+
+def fiCountSavesStarted(dictCtx, sContainerId):
+    """Return how many saves have started, read between saves.
+
+    Read under the save lock, so a save in flight is either wholly
+    before this answer, its fingerprint already recorded, or wholly
+    after it, and then it moves the count.
+    """
+    with flockWorkflowSaveAndSwap(dictCtx, sContainerId):
+        return dictCtx.get("dictWorkflowSavesStarted", {}).get(
+            sContainerId, 0)
+
+
+def _fbASaveStartedSince(dictCtx, sContainerId, iSavesBefore):
+    """Return True when a save has started since ``iSavesBefore`` was read."""
+    return fiCountSavesStarted(dictCtx, sContainerId) != iSavesBefore
 
 
 S_EPOCH_ORIGIN_DISK = "disk"
@@ -93,7 +151,7 @@ def fiGetWorkflowEpoch(dictCtx, sContainerId):
 
 def fdictMaybeReloadWorkflow(
     dictCtx, sContainerId, sWorkflowPath, dictModTimes,
-    sPolledFingerprint="",
+    sPolledFingerprint="", iSavesBeforeRead=None,
 ):
     """Re-read project.json from disk if its content moved out-of-band.
 
@@ -115,6 +173,12 @@ def fdictMaybeReloadWorkflow(
     alongside a successful stat is a hash-collection flake — report
     no change and let the next poll retry rather than firing a
     spurious reload.
+
+    ``iSavesBeforeRead`` is :func:`fiCountSavesStarted` as the poll
+    read it BEFORE taking the fingerprint. If a hub save has started
+    since, the fingerprint may predate the hub's own write, so the
+    difference proves nothing and the poll reports no change; the next
+    poll looks again. ``None`` (a caller that read no count) skips it.
     """
     if not sWorkflowPath:
         return _fdictNoChange()
@@ -144,6 +208,14 @@ def fdictMaybeReloadWorkflow(
     sKnownFingerprint = dictFingerprints.get(sContainerId)
     if sPolledFingerprint == sKnownFingerprint:
         return _fdictNoChange()
+    if iSavesBeforeRead is not None and _fbASaveStartedSince(
+        dictCtx, sContainerId, iSavesBeforeRead,
+    ):
+        logger.info(
+            "A hub save overlapped this poll's reading of %s for %s; "
+            "the next poll looks again", sWorkflowPath, sContainerId,
+        )
+        return _fdictNoChange()
     if not sKnownFingerprint:
         # No trusted baseline yet — the container is freshly connected
         # or a prior flake left the baseline unrecorded. Absence of a
@@ -161,7 +233,15 @@ def fdictMaybeReloadWorkflow(
 def _fdictPerformReload(
     dictCtx, sContainerId, sWorkflowPath, sPolledFingerprint,
 ):
-    """Load the workflow, update cache + baseline + epoch, return result."""
+    """Load the workflow, update cache + baseline + epoch, return result.
+
+    The swap happens only if no hub save started after the file was
+    read: such a save is on disk but not in the bytes just read, so
+    swapping them in would leave the cache without it, and the next save
+    from the cache would erase it. The check and the swap sit under the
+    lock every save holds, so no save can land between them.
+    """
+    iSavesBeforeLoad = fiCountSavesStarted(dictCtx, sContainerId)
     try:
         dictWorkflow = workflowManager.fdictLoadWorkflowFromContainer(
             dictCtx["docker"], sContainerId, sWorkflowPath,
@@ -177,12 +257,20 @@ def _fdictPerformReload(
     )
     from .stepDependencyScan import fnReapplyCachedScan
     fnReapplyCachedScan(dictCtx, sContainerId, dictWorkflow)
-    dictCtx["workflows"][sContainerId] = dictWorkflow
-    dictFingerprints = _fdictGetSelfWriteMap(dictCtx)
-    dictFingerprints[sContainerId] = (
-        dictWorkflow.get("_sSourceFingerprint") or sPolledFingerprint
-    )
-    fnBumpWorkflowEpoch(dictCtx, sContainerId)
+    with flockWorkflowSaveAndSwap(dictCtx, sContainerId):
+        if _fbASaveStartedSince(dictCtx, sContainerId, iSavesBeforeLoad):
+            logger.info(
+                "Abandoned reloading %s for %s: a hub save started after "
+                "it was read; the next poll looks again",
+                sWorkflowPath, sContainerId,
+            )
+            return _fdictNoChange()
+        dictCtx["workflows"][sContainerId] = dictWorkflow
+        dictFingerprints = _fdictGetSelfWriteMap(dictCtx)
+        dictFingerprints[sContainerId] = (
+            dictWorkflow.get("_sSourceFingerprint") or sPolledFingerprint
+        )
+        fnBumpWorkflowEpoch(dictCtx, sContainerId)
     logger.info(
         "Workflow reloaded out-of-band for container=%s path=%s",
         sContainerId, sWorkflowPath,

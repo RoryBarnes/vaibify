@@ -115,6 +115,20 @@ def _fdictBuildContext():
     }
 
 
+def _fpatchRequireCachedWorkflow(dictCtx, dictWorkflow):
+    """Patch the route's fetch to return the cached copy, as it does live.
+
+    The live fetch hands back the hub's cached copy, and a save refuses
+    a copy that is no longer the cached one, so the copy the test builds
+    is put in the cache first.
+    """
+    dictCtx["workflows"]["cid-1"] = dictWorkflow
+    return patch(
+        "vaibify.gui.routes.testRoutes.fdictRequireWorkflow",
+        return_value=dictWorkflow,
+    )
+
+
 # -------------------------------------------------------------------
 # _fdictRunTestGeneration (lines 34-51)
 # -------------------------------------------------------------------
@@ -474,10 +488,7 @@ class TestRunTestCategoryRoute:
             "dictVerification": {},
         }]}
 
-        with patch(
-            "vaibify.gui.routes.testRoutes.fdictRequireWorkflow",
-            return_value=dictWorkflow,
-        ):
+        with _fpatchRequireCachedWorkflow(dictCtx, dictWorkflow):
             from fastapi import HTTPException
             with pytest.raises(HTTPException) as excInfo:
                 await fnHandler("cid-1", 0, mockRequest)
@@ -515,10 +526,7 @@ class TestRunTestCategoryRoute:
         }
         dictWorkflow = {"listSteps": [dictStep]}
 
-        with patch(
-            "vaibify.gui.routes.testRoutes.fdictRequireWorkflow",
-            return_value=dictWorkflow,
-        ), patch(
+        with _fpatchRequireCachedWorkflow(dictCtx, dictWorkflow), patch(
             "vaibify.gui.routes.testRoutes._fnUpdateAggregateTestState",
         ):
             dictResult = await fnHandler("cid-1", 0, mockRequest)
@@ -561,10 +569,7 @@ class TestRunTestCategoryRoute:
         }
         dictWorkflow = {"listSteps": [dictStep]}
 
-        with patch(
-            "vaibify.gui.routes.testRoutes.fdictRequireWorkflow",
-            return_value=dictWorkflow,
-        ), patch(
+        with _fpatchRequireCachedWorkflow(dictCtx, dictWorkflow), patch(
             "vaibify.gui.routes.testRoutes._fnUpdateAggregateTestState",
         ):
             dictResult = await fnHandler("cid-1", 0, mockRequest)
@@ -601,10 +606,7 @@ class TestRunTestCategoryRoute:
         }
         dictWorkflow = {"listSteps": [dictStep]}
 
-        with patch(
-            "vaibify.gui.routes.testRoutes.fdictRequireWorkflow",
-            return_value=dictWorkflow,
-        ), patch(
+        with _fpatchRequireCachedWorkflow(dictCtx, dictWorkflow), patch(
             "vaibify.gui.routes.testRoutes._fnUpdateAggregateTestState",
         ):
             dictResult = await fnHandler("cid-1", 0, mockRequest)
@@ -642,10 +644,7 @@ class TestRunTestCategoryRoute:
         }
         dictWorkflow = {"listSteps": [dictStep]}
 
-        with patch(
-            "vaibify.gui.routes.testRoutes.fdictRequireWorkflow",
-            return_value=dictWorkflow,
-        ), patch(
+        with _fpatchRequireCachedWorkflow(dictCtx, dictWorkflow), patch(
             "vaibify.gui.routes.testRoutes._fnUpdateAggregateTestState",
         ):
             dictResult = await fnHandler("cid-1", 0, mockRequest)
@@ -709,10 +708,7 @@ class TestDeleteGeneratedTestRoute:
         )
         fnHandler = listHandlers[sPath]
 
-        with patch(
-            "vaibify.gui.routes.testRoutes.fdictRequireWorkflow",
-            return_value=dictWorkflow,
-        ), patch(
+        with _fpatchRequireCachedWorkflow(dictCtx, dictWorkflow), patch(
             "vaibify.gui.routes.testRoutes._fnRemoveTestDirectory",
         ):
             dictResult = await fnHandler("cid-1", 0, MagicMock())
@@ -773,10 +769,7 @@ class TestSaveAndRunTestRoute:
         }
         dictWorkflow = {"listSteps": [dictStep]}
 
-        with patch(
-            "vaibify.gui.routes.testRoutes.fdictRequireWorkflow",
-            return_value=dictWorkflow,
-        ), patch(
+        with _fpatchRequireCachedWorkflow(dictCtx, dictWorkflow), patch(
             "vaibify.gui.routes.testRoutes._fnRecordTestResult",
         ) as mockRecord, patch(
             "vaibify.gui.routes.testRoutes._fnRegisterTestCommand",
@@ -813,10 +806,7 @@ class TestSaveAndRunTestRoute:
             "dictVerification": {},
         }]}
 
-        with patch(
-            "vaibify.gui.routes.testRoutes.fdictRequireWorkflow",
-            return_value=dictWorkflow,
-        ), patch(
+        with _fpatchRequireCachedWorkflow(dictCtx, dictWorkflow), patch(
             "vaibify.gui.routes.testRoutes._fnRecordTestResult",
         ), patch(
             "vaibify.gui.routes.testRoutes._fnRegisterTestCommand",
@@ -862,10 +852,7 @@ class TestRunTestsRoute:
         }
         dictWorkflow = {"listSteps": [dictStep]}
 
-        with patch(
-            "vaibify.gui.routes.testRoutes.fdictRequireWorkflow",
-            return_value=dictWorkflow,
-        ), patch(
+        with _fpatchRequireCachedWorkflow(dictCtx, dictWorkflow), patch(
             "vaibify.gui.routes.testRoutes._flistResolveTestCommands",
             return_value=[],
         ), patch(
@@ -897,10 +884,7 @@ class TestRunTestsRoute:
             "dictIntegrity": {"bPassed": True, "sOutput": "ok"},
         }
 
-        with patch(
-            "vaibify.gui.routes.testRoutes.fdictRequireWorkflow",
-            return_value=dictWorkflow,
-        ), patch(
+        with _fpatchRequireCachedWorkflow(dictCtx, dictWorkflow), patch(
             "vaibify.gui.routes.testRoutes._flistResolveTestCommands",
             return_value=["pytest"],
         ), patch(
@@ -939,10 +923,7 @@ class TestRunTestsRoute:
             "dictQualitative": {"bPassed": False, "sOutput": "fail"},
         }
 
-        with patch(
-            "vaibify.gui.routes.testRoutes.fdictRequireWorkflow",
-            return_value=dictWorkflow,
-        ), patch(
+        with _fpatchRequireCachedWorkflow(dictCtx, dictWorkflow), patch(
             "vaibify.gui.routes.testRoutes._flistResolveTestCommands",
             return_value=["pytest"],
         ), patch(
@@ -972,6 +953,7 @@ class TestFnApplyGeneratedTests:
         dictCtx = _fdictBuildContext()
         dictStep = {"sDirectory": "/ws", "dictTests": {}}
         dictWorkflow = {"listSteps": [dictStep]}
+        dictCtx["workflows"]["cid-1"] = dictWorkflow
         dictResult = {
             "dictIntegrity": {"saCommands": ["pytest"]},
             "dictQualitative": {"saCommands": ["pytest"]},
@@ -1164,10 +1146,7 @@ class TestRunTestsResolvesRepoRoot:
             "listSteps": [dictStep],
             "sProjectRepoPath": "/workspace/GJ_proj",
         }
-        with patch(
-            "vaibify.gui.routes.testRoutes.fdictRequireWorkflow",
-            return_value=dictWorkflow,
-        ), patch(
+        with _fpatchRequireCachedWorkflow(dictCtx, dictWorkflow), patch(
             "vaibify.gui.routes.testRoutes._flistResolveTestCommands",
             return_value=["pytest test_a.py"],
         ), patch(
@@ -1232,10 +1211,7 @@ class TestRunTestCategoryResolvesRepoRoot:
             "listSteps": [dictStep],
             "sProjectRepoPath": "/workspace/GJ_proj",
         }
-        with patch(
-            "vaibify.gui.routes.testRoutes.fdictRequireWorkflow",
-            return_value=dictWorkflow,
-        ), patch(
+        with _fpatchRequireCachedWorkflow(dictCtx, dictWorkflow), patch(
             "vaibify.gui.routes.testRoutes."
             "_fnUpdateAggregateTestState",
         ):
@@ -1289,10 +1265,7 @@ class TestSaveAndRunTestResolvesRepoRoot:
             "listSteps": [dictStep],
             "sProjectRepoPath": "/workspace/GJ_proj",
         }
-        with patch(
-            "vaibify.gui.routes.testRoutes.fdictRequireWorkflow",
-            return_value=dictWorkflow,
-        ), patch(
+        with _fpatchRequireCachedWorkflow(dictCtx, dictWorkflow), patch(
             "vaibify.gui.routes.testRoutes._fnRecordTestResult",
         ), patch(
             "vaibify.gui.routes.testRoutes._fnRegisterTestCommand",
@@ -1346,10 +1319,7 @@ class TestRunTestsNeverReportsUnexecutedAsPassed:
         dictWorkflow = {
             "listSteps": [dictStep], "sProjectRepoPath": "/workspace/repo",
         }
-        with patch(
-            "vaibify.gui.routes.testRoutes.fdictRequireWorkflow",
-            return_value=dictWorkflow,
-        ), patch(
+        with _fpatchRequireCachedWorkflow(dictCtx, dictWorkflow), patch(
             "vaibify.gui.routes.testRoutes.fiComputeProofLevelUpToOne",
             return_value=1,
         ), patch(
