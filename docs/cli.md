@@ -45,6 +45,7 @@ directory.
 | `config edit \| export FILE \| import FILE` | Edit `vaibify.yml` in `$EDITOR`, write it to a file, or replace it from one |
 | `setup-docker` | Install and start the Docker runtime vaibify's containers need |
 | `doctor` | Diagnose this machine, the container, and the project; changes nothing |
+| `agent` | Start a coding agent on this computer, in ask-before-acting mode, to help with vaibify |
 | `repair dns` | Clear a container's stale name-resolution state |
 | `build` | Build the image from `vaibify.yml` |
 | `update-tools` | Refresh vaibify's own tools in the image without rebuilding its environment |
@@ -181,6 +182,24 @@ errors (503); builds will fail until it recovers."
 | 0 | Everything applicable was assessed and nothing failed |
 | 1 | At least one check failed |
 | 2 | A scope you named contains a check that could not be assessed |
+
+### vaibify agent
+
+Start a coding agent installed on this computer (Claude Code, Gemini
+CLI or Codex CLI) in its ask-before-acting mode, already told what you
+were looking at and given a guide to vaibify's own commands. It is what
+**Ask an agent** on either Hub runs.
+
+```bash
+vaibify agent                                  # asks which agent; starts in your home folder
+vaibify agent --environment myEnvironment      # starts in the environment's folder
+vaibify agent --about buildWarningsBanner --warning clone-auth:analysisPipeline
+vaibify agent --print-guide                    # print the guide every agent is given
+```
+
+The agent runs with your permissions, not in a container. See [Ask an
+Agent](askAnAgent.md) for every option, which agents are offered, and
+what the agent is and is not told.
 
 ### vaibify repair dns
 

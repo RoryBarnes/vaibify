@@ -81,6 +81,32 @@ without the record the quiescence claim depends on; and every other
 containment caller is cleanup
 (`testRemainingContainmentCallsAreCleanupOnly`).
 
+## The second socket: an agent on the host (2026-12-17)
+
+**`/ws/host-agent` is the second socket `terminalRoutes.py` serves**,
+for "Ask an agent" on the Hubs (`docs/askAnAgent.md`). It is
+browser-only: `fiHostAgentSessionRejectionCode` refuses any in-container
+agent credential with 4406 before anything is built, whatever origin
+it claims, and it needs no lease, because it is not a shell in an
+environment. It runs a host PTY journaled under a per-session
+`hostAgentIdentity` key of exactly 64 characters, which the journal
+admits and no environment name can spell, so the record never drains,
+quarantines or reports on an environment. The page sends only names
+(agent, Hub, environment, notice, warning code and repository); the
+hub validates each against a closed set or the registry, refuses an
+unknown one with 4400 after naming it, takes the working folder from
+the registry, and runs the hub's own `vaibify agent` through the shared
+rcfile plus one quoted launch line. Do not let the page send text, a
+path or a folder: the seal is that nothing a container wrote reaches
+the host agent's opening message.
+
+On the page, the panel's terminal is the strip's own tab machinery,
+reached through `VaibifyTerminal.fdictOpenDetachedTab`: the same
+resize barrier, follow state and disposal, its own socket URL, and
+**no redial** on close. A redial would start a second agent the
+researcher never asked for, so a dropped socket ends the panel's
+session and says so.
+
 **A terminal journal record is never swept** — not by an upgrade, not
 by a later session. It stays on disk and keeps its container
 QUARANTINED until the container is positively stopped or its process

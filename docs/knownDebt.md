@@ -152,16 +152,42 @@ without discussion:
 
 - A `vaibify connect` or `vaibify verify` shell is recorded on the host
   (`~/.vaibify/cliShells/`) and ended when its window closes or, once
-  the CLI is provably dead, by the hub's reaper, but it takes no
-  container flock and writes no journal record, so it remains
-  invisible to the quiescence claim: a project in which only a CLI
-  shell has run still reports its quiescence as it did before. The
-  record exists for cleanup, not for the claim; giving the claim sight
-  of CLI execs is a later step that needs no lock to add.
+  the CLI is provably dead, by the hub's reaper. Since 2026-12-17 its
+  exec is also registered before it starts, so no hub reads it as an
+  outside command. It still takes no container flock and writes no
+  journal record, so the journal's part of the quiescence claim does
+  not see it: a project in which only a CLI shell has run still reports
+  that part as it did before.
 - An interactive session in a container that no vaibify window or CLI
-  opened cannot be attributed: vaibify cannot tell a researcher's own
-  `docker exec` or an editor's remote shell from a leak, so the remnant
-  panel lists it as *possibly* orphaned and never ends it on its own.
+  opened is now *seen* while a hub is watching (it marks the
+  environment's quiescence unproven, see "Execs Vaibify did not start"
+  in [Architecture](architecture.md)), but it still cannot be
+  attributed or ended: the remnant panel lists it as *possibly*
+  orphaned and never ends it on its own.
+- Outside-command detection has a watch window. An exec that started
+  before the hub began watching, or while no hub was running, is never
+  seen, and the claim says when watching began rather than implying
+  more. An editor attached to a container, the researcher's own
+  `docker exec`, a hub or CLI running an older vaibify, and the CI
+  acceptance tool's `docker exec` (`tools/bootstrapAcceptanceContainer.py`)
+  all read as outside commands, so the environment stays unproven
+  until its container stops or restarts. With a daemon reached through
+  anything but this machine's own socket, detection reports itself
+  unavailable; Colima's Unix socket counts as this machine's own.
+- An agent opened with **Ask an agent** runs with the researcher's
+  authority. Its deny list for commands that enter a container exists
+  only where the agent offers one (Claude Code, Gemini CLI); Codex CLI
+  has none, and the chooser says so. Allow rules the researcher wrote
+  into an agent's own settings still apply in ask mode.
+- A save that would overwrite an outside edit to `project.json` is
+  refused until the poll reloads the file (see "A save never erases an
+  edit it did not see" in [Architecture](architecture.md)). The poll
+  runs only while a dashboard is open, so an agent driving the hub with
+  no dashboard open after editing the file itself is refused until
+  something reloads it, and the refusal's advice to wait for the
+  dashboard's refresh does not hold then. Reloading at the moment of
+  refusal was tried and reverted: the hub's admission gate blocks the
+  reload's git check there.
 - The `setsid` escape: a descendant that calls `setsid` leaves the
   session the containment record tracks, so every group-based proof,
   the dashboard terminal's, the CLI shell's and the scanner's, can miss
