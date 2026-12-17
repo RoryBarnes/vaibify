@@ -43101,4 +43101,13 @@ LIST_FALSIFICATIONS = [
         old='                    {sCode: dictRow.sCode, sSubject: dictRow.sSubject});',
         new='                    {sCode: dictRow.sCode, sSubject: dictRow.sLine});',
     ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testAskAnAgentReachesARealAgent.py::'
+            'testThePageStartsAnInstalledAgentInAskModeAtHome'
+        ),
+        source='vaibify/gui/static/scriptHostAgent.js',
+        old='            ["sHub", dictRequest.sHub],',
+        new='            ["sHubName", dictRequest.sHub],',
+    ),
 ]
