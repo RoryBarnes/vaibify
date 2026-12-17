@@ -820,6 +820,28 @@ def fnKeepCouncilStartupOffTheRealDaemon(request, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def fnKeepExecWatchingOffTheRealDaemon(request, monkeypatch):
+    """A non-live test's hub must not follow the real daemon's exec events.
+
+    Every hub starts a thread that follows the daemon's exec events and
+    records foreign execs (vaibify/gui/execEventWatcher.py). A TestClient
+    hub would follow the machine's daemon and could record what another
+    lane's live test runs, so outside the live lanes the watcher finds no
+    daemon and reports itself unavailable.
+    """
+    if any(
+        request.node.get_closest_marker(sMarker) is not None
+        for sMarker in ("docker", "docker_live", "dockerProbeUnderTest")
+    ):
+        yield
+        return
+    from vaibify.gui import execEventWatcher
+    monkeypatch.setattr(
+        execEventWatcher, "_fdockerCreateEventClientOrNone", lambda: None)
+    yield
+
+
+@pytest.fixture(autouse=True)
 def fnKeepEgressOffTheRealDaemon(request, monkeypatch):
     """A non-live test's hub must not run egress commands on a real daemon.
 

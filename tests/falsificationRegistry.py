@@ -42982,12 +42982,46 @@ LIST_FALSIFICATIONS = [
     ),
     Falsification(
         nodeid=(
+            'tests/testExecEventWatcherLive.py::'
+            'testAForeignExecMakesTheClaimUnprovenUntilTheContainerStops'
+        ),
+        source='vaibify/gui/execEventWatcher.py',
+        old='    if execRegistry.fbIsExecRegistered(sExecId):\n        return\n',
+        new='    if True:\n        return\n',
+    ),
+    # Registrations are shared by every hub and CLI process on the host.
+    Falsification(
+        nodeid=(
+            'tests/testExecEventWatcherLive.py::'
+            'testAnExecAnotherVaibifyProcessRegisteredIsNotForeign'
+        ),
+        source='vaibify/docker/execRegistry.py',
+        old='    return os.path.join(fsRegistryDirectory(), sExecId)\n',
+        new=(
+            '    return os.path.join(\n'
+            '        fsRegistryDirectory(), str(os.getpid()) + "-" + sExecId)\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
             'tests/testExecRecordsCannotBeMounted.py::'
             'testTheExecRecordsAreRefusedAsABindMount'
         ),
         source='vaibify/config/bindMountValidator.py',
         old='    ".vaibify",\n',
         new='    # .vaibify no longer denied\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testExecEventWatcher.py::'
+            'testAnExecDieNeverClearsAForeignExecButADieOfItsContainerDoes'
+        ),
+        source='vaibify/gui/execEventWatcher.py',
+        old='_SET_POSITIVE_STOP_ACTIONS = frozenset({"die", "destroy"})\n',
+        new=(
+            '_SET_POSITIVE_STOP_ACTIONS = frozenset(\n'
+            '    {"die", "destroy", "exec_die"})\n'
+        ),
     ),
     # A live lane's CLI child wrote registrations into the real home while
     # the directory was a constant fixed at import.

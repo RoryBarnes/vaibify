@@ -300,8 +300,9 @@ def _fnRegisterGetRegistry(app, dictCtx):
             _fsBrowserSessionFor(app, request),
         )
         _fnAnnotatePinnedImageObtainable(listContainers)
-        from . import conversionLifecycle
+        from . import conversionLifecycle, execEventWatcher
         conversionLifecycle.fnAnnotateListingWithPendingConversions(listContainers)
+        execEventWatcher.fnAnnotateListingWithExecWatch(listContainers, app)
         from . import environmentNameAgreement, environmentRename
         environmentRename.fnAnnotateListingWithPendingRenames(listContainers)
         environmentNameAgreement.fnAnnotateListingWithNameDisagreements(
