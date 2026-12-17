@@ -65,6 +65,7 @@ from ..testStatusManager import (
     _fnRemoveTestDirectory,
     _fnUpdateAggregateTestState,
     _fsBuildPytestCommand,
+    fbRefreshAggregateTestStates,
 )
 
 
@@ -193,26 +194,59 @@ def _fnApplyGeneratedTests(
     container-absolute step directory (Docker writes need absolute
     paths); the workflow document stores repo-relative paths, so the
     categories are normalized before saving.
+
+    A category whose generation failed never replaces a declaration
+    that runs: the declaration and its axis stay as they were, and
+    when no category changed nothing is saved at all. An agent once
+    erased a working test this way, and was told it had generated one.
+    The aggregate is recomputed so the returned step already says what
+    the poll will.
     """
     from ..workflowManager import flistBuildTestCommands
     from ..workflowMigrations import fnMigrateAbsoluteTestPaths
     dictStep = dictWorkflow["listSteps"][iStepIndex]
     dictTests = dictStep.setdefault("dictTests", {})
     dictVerification = dictStep.setdefault("dictVerification", {})
+    bAnyApplied = False
     for sCategory, sVerifKey in _LIST_TEST_CATEGORIES:
-        if sCategory in dictResult:
-            dictTests[sCategory] = dictResult[sCategory]
-            _fnSetAxisForGeneratedCategory(
-                dictVerification, sVerifKey, dictResult[sCategory],
-            )
+        if sCategory not in dictResult:
+            continue
+        if _fbAFailureWouldEraseADeclaration(
+                dictResult[sCategory], dictTests.get(sCategory)):
+            continue
+        dictTests[sCategory] = dictResult[sCategory]
+        _fnSetAxisForGeneratedCategory(
+            dictVerification, sVerifKey, dictResult[sCategory],
+        )
+        bAnyApplied = True
+    if not bAnyApplied:
+        return
     fnMigrateAbsoluteTestPaths(
         dictWorkflow, dictWorkflow.get("sProjectRepoPath", ""),
     )
     dictStep["saTestCommands"] = flistBuildTestCommands(dictStep)
+    fbRefreshAggregateTestStates({"listSteps": [dictStep]})
     fdictCommitWorkflowSave(
         dictCtx, sContainerId, dictWorkflow, requestHttp,
         "Recording the generated tests",
     )
+
+
+def _fbCategoryRunsADeclaredTest(dictCategory):
+    """Return True when a category declares a test file or a command."""
+    if not isinstance(dictCategory, dict):
+        return False
+    return bool(dictCategory.get("saCommands") or dictCategory.get("sFilePath"))
+
+
+def _fbAFailureWouldEraseADeclaration(dictGenerated, dictDeclared):
+    """Return True when a failed category would replace a working one.
+
+    A category with nothing declared, or only an N/A or an earlier
+    error, still records the new error: unknown, never N/A.
+    """
+    return bool(dictGenerated.get("sError")) and (
+        _fbCategoryRunsADeclaredTest(dictDeclared))
 
 
 def _fnSetAxisForGeneratedCategory(dictVerification, sVerifKey, dictCategory):
@@ -338,8 +372,16 @@ def _fdictBuildGenerateResponse(dictResult, dictWorkflow, iStepIndex):
     Carries the step as the hub saved it, so the dashboard renders the
     hub's verdict on each category -- N/A, error or untested -- rather
     than deriving and saving its own over it.
+
+    ``bGenerated`` is true only when every requested category was
+    written (an N/A tier is a written answer). Each one that was not is
+    named, with its reason and whether the step's existing declaration
+    was kept, and every file the step no longer declares is named.
     """
     from ..pipelineUtils import fdictStepWithLabel
+    listNotGenerated = _flistDescribeCategoriesNotGenerated(
+        dictResult, dictWorkflow["listSteps"][iStepIndex],
+    )
     return {
         "dictStep": fdictStepWithLabel(dictWorkflow, iStepIndex),
         "sWorkflowFingerprint": (
@@ -348,13 +390,55 @@ def _fdictBuildGenerateResponse(dictResult, dictWorkflow, iStepIndex):
         "sExactSourceFingerprint": dictWorkflow.get(
             "_sSourceFingerprint", "",
         ),
-        "bGenerated": True,
+        "bGenerated": not listNotGenerated,
+        "listCategoriesNotGenerated": listNotGenerated,
+        "listFilesNoLongerDeclared": list(
+            dictResult.get("listFilesNoLongerDeclared", [])),
         "dictIntegrity": dictResult.get("dictIntegrity", {}),
         "dictQualitative": dictResult.get(
             "dictQualitative", {}),
         "dictQuantitative": dictResult.get(
             "dictQuantitative", {}),
     }
+
+
+def _fdictBuildOverwriteConfirmResponse(dictResult):
+    """Return the pending confirmation: what would be overwritten or released.
+
+    ``listModifiedFiles`` would be overwritten or removed;
+    ``listFilesNoLongerDeclared`` are files the step declares that the
+    regeneration would stop running, left on disk. Nothing has been
+    written either way.
+    """
+    return {
+        "bNeedsOverwriteConfirm": True,
+        "listModifiedFiles": dictResult.get("listModifiedFiles", []),
+        "listFilesNoLongerDeclared": dictResult.get(
+            "listFilesNoLongerDeclared", []),
+    }
+
+
+def _flistDescribeCategoriesNotGenerated(dictResult, dictStep):
+    """Return one entry per requested category that was not written.
+
+    ``sCategory`` is the short name a request names it by. The reason
+    is the generator's own, which always names the files it could not
+    use; ``bDeclarationKept`` reads the step as saved.
+    """
+    dictTests = dictStep.get("dictTests") or {}
+    listNotGenerated = []
+    for sCategory, _sVerifKey in _LIST_TEST_CATEGORIES:
+        dictCategory = dictResult.get(sCategory)
+        if not isinstance(dictCategory, dict) or not dictCategory.get(
+                "sError"):
+            continue
+        listNotGenerated.append({
+            "sCategory": sCategory[len("dict"):].lower(),
+            "sReason": dictCategory["sError"],
+            "bDeclarationKept": _fbCategoryRunsADeclaredTest(
+                dictTests.get(sCategory)),
+        })
+    return listNotGenerated
 
 
 def _fsAbsoluteStepWorkdir(dictStep, sRepoRoot):
@@ -790,12 +874,7 @@ def _fnRegisterDeterministicGenerate(app, dictCtx):
             requestHttp, None,
         )
         if dictResult.get("bNeedsOverwriteConfirm"):
-            return {
-                "bNeedsOverwriteConfirm": True,
-                "listModifiedFiles": dictResult.get(
-                    "listModifiedFiles", []
-                ),
-            }
+            return _fdictBuildOverwriteConfirmResponse(dictResult)
         _fnRemoveFilesOfInapplicableCategories(
             dictCtx, sContainerId, dictResult, requestHttp,
         )
@@ -844,12 +923,7 @@ def _fnRegisterTestGenerate(app, dictCtx):
             sResolvedApiKey,
         )
         if dictResult.get("bNeedsOverwriteConfirm"):
-            return {
-                "bNeedsOverwriteConfirm": True,
-                "listModifiedFiles": dictResult.get(
-                    "listModifiedFiles", []
-                ),
-            }
+            return _fdictBuildOverwriteConfirmResponse(dictResult)
         _fnRemoveFilesOfInapplicableCategories(
             dictCtx, sContainerId, dictResult, requestHttp,
         )

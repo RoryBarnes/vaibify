@@ -178,8 +178,13 @@ LIST_AGENT_ACTIONS = [
                      "three. Prefer this over hand-writing a test: it "
                      "pins what is actually in the data. Never reaches "
                      "an LLM and never overwrites an edited test file "
-                     "— it answers bNeedsOverwriteConfirm with the "
-                     "paths, which you bring back to the researcher."},
+                     "or stops running a hand-written one the step "
+                     "declares — it answers bNeedsOverwriteConfirm with "
+                     "the paths, which you bring back to the researcher. "
+                     "bGenerated is true only when every requested "
+                     "category was written; listCategoriesNotGenerated "
+                     "gives each one that was not, its reason, and "
+                     "whether the step's existing tests were kept."},
     {"sName": "generate-tests", "sCategory": "verification",
      "sMethod": "POST",
      "sPath": "/api/steps/{sContainerId}/{iStepIndex}/generate-test",

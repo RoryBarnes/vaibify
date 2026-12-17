@@ -8,6 +8,9 @@ The introspection script is a large f-string that duplicates format handling
 logic from dataLoaders.py. This duplication is inherent: the script runs inside
 containers that cannot import from the host Python environment. No test binds
 its ``_DICT_FORMAT_MAP`` to ``dataLoaders.DICT_FORMAT_MAP``; keep them in step.
+One rule IS bound: a JSON file whose top-level value is a string holding
+JSON is parsed a second time, as ``dataLoaders`` and
+``vaibify/testing/standards.py`` do (``tests/testDoublyEncodedJsonReaders.py``).
 """
 
 __all__ = []
@@ -381,6 +384,8 @@ def _fnAddStatsBenchmarks(
 def _fnBenchmarkJson(sFullPath, sFileName, dictReport):
     with open(sFullPath, encoding="utf-8", errors="replace") as fileHandle:
         dictData = json.load(fileHandle)
+    if isinstance(dictData, str):
+        dictData = json.loads(dictData)
     if isinstance(dictData, dict):
         dictReport["listJsonTopKeys"] = list(dictData.keys())
         _fnWalkJsonValues(

@@ -663,14 +663,23 @@ def _fdictBuildQuantitativeStandards(
 
 
 def _fsCollectIntrospectorErrors(listdictReports):
-    """Concatenate per-file error messages for the unintrospectable banner."""
+    """Say, file by file, why no output yielded a number to compare.
+
+    Every file gets a reason, including one that loaded cleanly and
+    held no numbers: leaving it out once made the whole reason empty,
+    and the researcher was told no output could be loaded.
+    """
     listMessages = []
     for dictReport in listdictReports:
+        sFileName = dictReport.get("sFileName", "")
         sError = dictReport.get("sError", "")
         if sError:
+            listMessages.append(f"{sFileName}: {sError}")
+        elif not dictReport.get("bLoadable"):
+            listMessages.append(f"{sFileName}: could not be loaded")
+        elif not dictReport.get("listBenchmarks"):
             listMessages.append(
-                f"{dictReport.get('sFileName', '')}: {sError}"
-            )
+                f"{sFileName}: loaded, but holds no numeric values")
     return "; ".join(listMessages)
 
 
@@ -843,6 +852,7 @@ def fdictGenerateAllTestsDeterministic(
         listdictReports, fTolerance, bForceOverwrite,
         dictWorkflow.get("sProjectRepoPath", ""),
         sClassification, setCategories,
+        dictDeclaredTests=dictStep.get("dictTests"),
     )
 
 

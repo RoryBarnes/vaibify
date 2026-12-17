@@ -42770,4 +42770,98 @@ LIST_FALSIFICATIONS = [
         old='    if sPriorSha256 and sKnownFingerprint and (\n',
         new='    if False and (\n',
     ),
+    # --- 2026-12-17: a regeneration never erases or orphans a declared
+    # test (design G2 of the Ask-an-agent plan; rulings D5 and D6) ---
+    Falsification(
+        nodeid=(
+            'tests/testTestGenerationKeepsDeclarations.py::'
+            'testAFailedGenerationKeepsTheWorkingDeclaration'
+        ),
+        source='vaibify/gui/routes/testRoutes.py',
+        # a failed tier is written over the declaration it found
+        old=(
+            '        if _fbAFailureWouldEraseADeclaration(\n'
+            '                dictResult[sCategory], dictTests.get(sCategory)):\n'
+            '            continue\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testTestGenerationKeepsDeclarations.py::'
+            'testAnOutputThatLoadsButHoldsNoNumbersSaysSo'
+        ),
+        source='vaibify/gui/testGenerator.py',
+        # a file that loaded but held no numbers contributes no reason
+        old=(
+            '        elif not dictReport.get("listBenchmarks"):\n'
+            '            listMessages.append(\n'
+            '                f"{sFileName}: loaded, but holds no numeric values")\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testTestGenerationKeepsDeclarations.py::'
+            'testAStepWithACategoryInErrorNeverReadsGreen'
+        ),
+        source='vaibify/gui/testStatusManager.py',
+        # an error tier has no commands, so the fold skips it again
+        old='        if not dictCat.get("saCommands", []) and sState != "error":\n',
+        new='        if not dictCat.get("saCommands", []):\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testTestGenerationKeepsDeclarations.py::'
+            'testRegeneratingOverADeclaredHandWrittenTestAsksFirst'
+        ),
+        source='vaibify/gui/deterministicTestWriter.py',
+        # only the generator's own target paths are guarded
+        old=(
+            '        listPlanReleased = [\n'
+            '            sPath for sPath, sOwner in dictReleases.get('
+            'dictPlan["sKey"], [])\n'
+            '            if sOwner == S_RELEASED_RESEARCHER\n'
+            '        ]\n'
+        ),
+        new='        listPlanReleased = []\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testTestGenerationKeepsDeclarations.py::'
+            'testRegeneratingOverVaibifysOwnUneditedDeclaredFilesRemovesThem'
+        ),
+        source='vaibify/gui/deterministicTestWriter.py',
+        # vaibify's own superseded files are left on disk, run by nothing
+        old=(
+            '            if sOwner == S_RELEASED_VAIBIFY:\n'
+            '                dictResult[sKey].setdefault('
+            '"listFilesToRemove", []).append(\n'
+            '                    sPath)\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testDoublyEncodedJsonReaders.py::'
+            'testTheIntrospectorReadsADoublyEncodedJsonFile'
+        ),
+        source='vaibify/gui/introspectionScript.py',
+        # the container program reads the outer string and finds nothing
+        old=(
+            '    if isinstance(dictData, str):\n'
+            '        dictData = json.loads(dictData)\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testAPartlyGeneratedStepKeepsItsTests.py::'
+            'testAPartlyGeneratedStepIsAdoptedAndSaysWhatItKept'
+        ),
+        source='vaibify/gui/static/scriptTestManager.js',
+        # any false bGenerated is "No tests generated" again
+        old='            if (!dictResult.bGenerated && !dictResult.dictStep) {\n',
+        new='            if (!dictResult.bGenerated) {\n',
+    ),
 ]
