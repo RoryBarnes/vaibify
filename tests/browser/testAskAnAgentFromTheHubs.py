@@ -10,6 +10,7 @@ wrote.
 """
 
 import json
+import re
 import urllib.parse
 
 import pytest
@@ -339,3 +340,47 @@ def testTheDoctorReportOffersAnAgentOnlyAfterItsChecks(
     sUrl = dictSocket["listUrls"][0]
     assert _fdictReadDialedParameters(sUrl)["sAbout"] == ["doctorReport"]
     assert "pwned" not in urllib.parse.unquote(sUrl)
+
+
+S_RENAMED_ENVIRONMENT = "renamed environment"
+
+
+def _fnRenameTheEnvironmentInTheListing(pageDashboard):
+    """Give the environment a registry name its container does not have.
+
+    The browser lane's registry names the environment and its container
+    alike, so without this a page that sent the container's name would
+    pass. After a rename the two differ, and the hub looks the
+    environment up by its registry name.
+    """
+
+    def fnAnswer(route):
+        if route.request.method != "GET":
+            route.continue_()
+            return
+        response = route.fetch()
+        dictListing = response.json()
+        for dictContainer in dictListing.get("listContainers", []):
+            if dictContainer.get("sContainerName") == S_CONTAINER_NAME:
+                dictContainer["sName"] = S_RENAMED_ENVIRONMENT
+        route.fulfill(response=response, json=dictListing)
+
+    pageDashboard.route(re.compile(r".*/api/registry(\?.*)?$"), fnAnswer)
+
+
+def testTheProjectHubSendsTheRegistryNameNotTheContainers(
+    pageDashboard, serverHub,
+):
+    _fnRenameTheEnvironmentInTheListing(pageDashboard)
+    _fnAnswerTheAgentList(pageDashboard, DICT_ONE_AGENT)
+    dictSocket = _fdictStandInForTheAgentSocket(pageDashboard)
+    pageDashboard.goto(serverHub.fsBootstrapUrl(), wait_until="load")
+    pageDashboard.wait_for_selector(
+        f'.container-tile[data-name="{S_RENAMED_ENVIRONMENT}"]',
+        timeout=15000)
+    _fnEnterTheProjectHub(pageDashboard)
+    _fnChooseFromHubHelp(pageDashboard, "#btnProjectHubHelp", "Claude Code")
+    _fnWaitForTheGreeting(pageDashboard)
+    dictParameters = _fdictReadDialedParameters(dictSocket["listUrls"][0])
+    assert dictParameters["sEnvironment"] == [S_RENAMED_ENVIRONMENT]
+    assert dictParameters["sHub"] == ["project"]
