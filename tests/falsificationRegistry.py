@@ -43148,4 +43148,20 @@ LIST_FALSIFICATIONS = [
         old='    await websocket.close(code=I_REJECT_INVALID_REQUEST)\n',
         new='    await websocket.close()\n',
     ),
+    # --- 2026-12-17: an agent that outlives its hub stays unsettled ---
+    Falsification(
+        nodeid=(
+            'tests/testHostAgentSocket.py::'
+            'testAnAgentThatOutlivesItsHubKeepsItsRecordUnsettled'
+        ),
+        source='vaibify/config/operationJournal.py',
+        # The host terminal record settled on the Docker leg's word
+        # ("no such container"), which is what the hub's router gives
+        # for an identity no registry entry holds.
+        old='        return _fdictProbeHostTerminalOperation(dictRecord)\n',
+        new=(
+            '        return _fdictProbeOutcome(\n'
+            '            False, True, False, "no such container")\n'
+        ),
+    ),
 ]

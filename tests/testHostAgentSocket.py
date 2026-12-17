@@ -3,9 +3,12 @@
 The gate, the registry folder and the reserved identity are exercised
 through the real application and the real gates
 (``tests/testCarrierMigratedRoutes._tConnectGatedClient``); only the
-shell is recorded instead of spawned, except in the last test, which
-opens the real socket onto a real host PTY whose ``claude`` is a fake
-on ``PATH`` that writes down how it was started.
+shell is recorded instead of spawned, except in the end-to-end test,
+which opens the real socket onto a real host PTY whose ``claude`` is a
+fake on ``PATH`` that writes down how it was started, and in the two
+after it, which start that same shell in a child process standing in
+for the hub and then kill the child, to see what the hub's probes make
+of the record it leaves.
 
 The environment's name, its container's name, its container's id and
 the shell's resource identity are four different strings wherever the
@@ -16,10 +19,14 @@ gate would admit a container.
 """
 
 import json
+import multiprocessing
 import os
 import pathlib
+import signal
 import sys
 import threading
+import time
+import types
 
 import pytest
 
@@ -457,3 +464,232 @@ def testTheRealSocketStartsTheAgentInAskModeInTheRegistryFolder(
     assert os.listdir(operationJournal._S_JOURNAL_DIRECTORY) == [], (
         "closing the panel must drain and prove the shell, leaving no record"
     )
+
+
+# ---------------------------------------------------------------------
+# A hub that dies under its agent.
+# ---------------------------------------------------------------------
+
+F_HANGUP_SECONDS = 10.0
+
+
+class _DockerLegThatNeverCreatedThisName:
+    """Stands in for the daemon, which never made a container by this name.
+
+    The hub's router sends a name no registry entry holds to its Docker
+    leg. Every call is logged and answered with nothing, the daemon's
+    answer for a container it does not have.
+    """
+
+    def __init__(self):
+        self.listCalls = []
+
+    def __getattr__(self, sName):
+        if sName.startswith("_"):
+            raise AttributeError(sName)
+
+        def fnAnswerWithNothing(*tArguments, **dictKeywords):
+            self.listCalls.append(sName)
+            return None
+
+        return fnAnswerWithNothing
+
+
+def fnWriteLingeringClaude(pathBin, pathAlive, bIgnoreHangup):
+    """Write a ``claude`` that says it is running, then waits.
+
+    With ``bIgnoreHangup`` it outlives the hangup its hub's death sends,
+    as a process an agent started and left running would.
+    """
+    pathBin.mkdir()
+    pathFake = pathBin / "claude"
+    sPartial = str(pathAlive) + ".partial"
+    pathFake.write_text(
+        f"#!{sys.executable}\n"
+        "import json, os, signal, sys, time\n"
+        "if sys.argv[1:] == ['--help']:\n"
+        f"    sys.stdout.write(open({str(PATH_CLAUDE_HELP)!r}).read())\n"
+        "    sys.exit(0)\n"
+        + ("signal.signal(signal.SIGHUP, signal.SIG_IGN)\n"
+           if bIgnoreHangup else "")
+        + f"with open({sPartial!r}, 'w') as fileAlive:\n"
+        "    json.dump({'iPid': os.getpid(), 'iSession': os.getsid(0)},\n"
+        "              fileAlive)\n"
+        f"os.rename({sPartial!r}, {str(pathAlive)!r})\n"
+        "time.sleep(300)\n"
+    )
+    pathFake.chmod(0o755)
+
+
+def _fnBeTheHubOfOneHostAgent(dictRequest):
+    """Start the panel's shell as the socket does, then relay it forever."""
+    appHub = types.SimpleNamespace(state=types.SimpleNamespace())
+    session = terminalRoutes._fsessionBuildHostAgent(appHub, dictRequest)
+    session.fnStart()
+    while True:
+        if not session.fbaReadOutput():
+            time.sleep(0.05)
+
+
+def fbProcessIsAlive(iPid):
+    try:
+        os.kill(iPid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def fbAwaitProcessEnd(iPid, fTimeoutSeconds):
+    fDeadline = time.monotonic() + fTimeoutSeconds
+    while fbProcessIsAlive(iPid):
+        if time.monotonic() >= fDeadline:
+            return False
+        time.sleep(0.1)
+    return True
+
+
+def fdictAwaitAgentAlive(pathAlive, processHub):
+    """Return the fake agent's pid and session once it says it runs."""
+    fDeadline = time.monotonic() + 120.0
+    while not pathAlive.exists():
+        assert processHub.is_alive(), (
+            f"the hub child exited with {processHub.exitcode}")
+        assert time.monotonic() < fDeadline, "the agent never started"
+        time.sleep(0.2)
+    return json.loads(pathAlive.read_text())
+
+
+def fnEndAgentIfStillItself(dictAgent):
+    """SIGKILL the agent only while its pid still wears its session."""
+    try:
+        if os.getsid(dictAgent["iPid"]) == dictAgent["iSession"]:
+            os.kill(dictAgent["iPid"], signal.SIGKILL)
+    except OSError:
+        pass
+
+
+@pytest.fixture()
+def fdictStrandHostAgent(sRegistryDirectory, tmp_path, monkeypatch):
+    """Return a function that leaves one host-agent record behind its hub.
+
+    The panel's shell is started in a forked child exactly as the
+    socket starts it, under the test's own HOME and PATH, and relayed
+    there until its fake agent says it runs. The child is then
+    SIGKILLed: no drain runs, the kernel closes the PTY master, and the
+    record stays in flight as the dead hub wrote it. What is left
+    running is ended at teardown.
+    """
+    listHubs, listAgents = [], []
+
+    def fdictStrand(bIgnoreHangup):
+        monkeypatch.setenv("HOME", str(tmp_path / "home"))
+        pathAlive = tmp_path / "agentAlive.json"
+        fnWriteLingeringClaude(tmp_path / "agentBin", pathAlive, bIgnoreHangup)
+        monkeypatch.setenv("PATH", f"{tmp_path / 'agentBin'}:/usr/bin:/bin")
+        dictProject = fdictBuildEnvironment(
+            tmp_path, S_ENVIRONMENT_NAME, S_CONTAINER_NAME)
+        fnWriteRegistry(sRegistryDirectory, [dictProject])
+        processHub = multiprocessing.get_context("fork").Process(
+            target=_fnBeTheHubOfOneHostAgent, args=({
+                "sAgent": "claude", "sHub": "environment",
+                "sEnvironmentName": S_ENVIRONMENT_NAME, "sAbout": "",
+                "listWarnings": [], "sWorkingDirectory": os.path.realpath(
+                    dictProject["sDirectory"]),
+            },))
+        processHub.start()
+        listHubs.append(processHub)
+        dictAgent = fdictAwaitAgentAlive(pathAlive, processHub)
+        listAgents.append(dictAgent)
+        listNames = operationJournal.flistJournaledContainerNames()
+        assert len(listNames) == 1
+        assert hostAgentIdentity.fbIsHostAgentResourceId(listNames[0])
+        (sOperationId, dictRecord), = operationJournal.fdictReadJournalOutcome(
+            listNames[0])["dictOperations"].items()
+        assert dictRecord["sState"] == (
+            operationJournal.S_OPERATION_STATE_IN_FLIGHT)
+        assert dictRecord["iHolderPid"] == dictAgent["iSession"]
+        processHub.kill()
+        processHub.join(F_HANGUP_SECONDS)
+        assert fbAwaitProcessEnd(dictRecord["iHolderPid"], F_HANGUP_SECONDS), (
+            "the PTY hangup did not end the shell")
+        return {"sResourceId": listNames[0], "sOperationId": sOperationId,
+                "dictAgent": dictAgent}
+
+    yield fdictStrand
+    for processHub in listHubs:
+        if processHub.is_alive():
+            processHub.kill()
+            processHub.join(F_HANGUP_SECONDS)
+    for dictAgent in listAgents:
+        fnEndAgentIfStillItself(dictAgent)
+
+
+@pytest.mark.falsification
+def testAnAgentThatOutlivesItsHubKeepsItsRecordUnsettled(
+    fdictStrandHostAgent, monkeypatch,
+):
+    """F7: a stranded host-agent record is never settled over a live agent.
+
+    The agent ignores the hangup that ends its shell. A hub still
+    running finds the record on its reaper cadence and probes it with
+    its router, whose Docker leg is the only one that could answer for
+    a name no registry entry holds, and answers that nothing is there; a
+    restarted hub then probes it at startup with no connection at all.
+    Neither settles it: the record is quarantined naming the live
+    member, the agent still runs, and the Docker leg was never asked.
+    Once the agent has ended, ``vaibify reconcile`` accepts the identity
+    and proves the record settled.
+
+    Kills: settling the record on anything but the host's own proof,
+    here the Docker leg's answer that no such container exists.
+    """
+    from vaibify.cli import commandReconcile
+    from vaibify.config.containerLock import fnReapStaleContainerLocks
+    from vaibify.gui import remnantReapers
+    from vaibify.gui.appFactory import _fdictReapOrphanedTerminals
+    from vaibify.gui.connectionRouter import ConnectionRouter
+    from vaibify.host.hostConnection import HostConnection
+    dictStranded = fdictStrandHostAgent(bIgnoreHangup=True)
+    sResourceId = dictStranded["sResourceId"]
+    dockerLeg = _DockerLegThatNeverCreatedThisName()
+    dictReaped = _fdictReapOrphanedTerminals(
+        {"docker": ConnectionRouter(dockerLeg, HostConnection())})
+    assert dictReaped["sOutcome"] == remnantReapers.S_OUTCOME_RAN
+    assert dictReaped["iRemoved"] == 0
+    dictRecord = operationJournal.fdictReadJournalOutcome(
+        sResourceId)["dictOperations"].get(dictStranded["sOperationId"])
+    assert dictRecord is not None, "settled while its agent still ran"
+    assert dictRecord["sState"] == (
+        operationJournal.S_OPERATION_STATE_NEEDS_RECONCILIATION)
+    assert "live member" in dictRecord["sNote"]
+    fnReapStaleContainerLocks()
+    assert operationJournal.fdictReadJournalOutcome(sResourceId)[
+        "dictOperations"] == {dictStranded["sOperationId"]: dictRecord}
+    assert fbProcessIsAlive(dictStranded["dictAgent"]["iPid"])
+    assert dockerLeg.listCalls == []
+    fnEndAgentIfStillItself(dictStranded["dictAgent"])
+    assert fbAwaitProcessEnd(
+        dictStranded["dictAgent"]["iPid"], F_HANGUP_SECONDS)
+    monkeypatch.setattr(
+        commandReconcile, "_fconnectionCreateDockerQuietly", lambda: dockerLeg)
+    assert commandReconcile.fiRunReconcileCommand(sResourceId, True) == 0
+    assert operationJournal.flistJournaledContainerNames() == []
+    assert dockerLeg.listCalls == []
+
+
+def testAnAgentThatHangsUpWithItsHubIsSettledByProof(fdictStrandHostAgent):
+    """An ordinary agent ends with its hub's hangup, and startup proves it.
+
+    Nothing of vaibify runs between the hub's death and the agent's: the
+    PTY hangup ends the shell and the agent. The restarted hub's startup
+    sweep then proves the recorded session empty and removes the record.
+    """
+    from vaibify.config.containerLock import fnReapStaleContainerLocks
+    dictStranded = fdictStrandHostAgent(bIgnoreHangup=False)
+    assert fbAwaitProcessEnd(
+        dictStranded["dictAgent"]["iPid"], F_HANGUP_SECONDS), (
+        "the PTY hangup did not end the agent")
+    fnReapStaleContainerLocks()
+    assert operationJournal.flistJournaledContainerNames() == []
