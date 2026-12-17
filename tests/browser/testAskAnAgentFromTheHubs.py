@@ -96,6 +96,30 @@ S_RECORD_THE_PAGES_SOCKETS = """
 """
 
 
+@pytest.fixture(autouse=True)
+def fixtureDropClaimsBetweenTests(serverHub):
+    """Give every claim back after each test.
+
+    The hub is module-scoped and the page is not, so a journey that
+    entered the Project Hub or a dashboard leaves the container owned by
+    a lease nobody holds. The next journey's claim is then refused ("In
+    use in another browser session") and the dashboard never opens,
+    which reads as the agent panel blocking it.
+    """
+    yield
+    from vaibify.config.containerLock import fnReleaseContainerLock
+    dictContainerOwners = serverHub.app.state.dictContainerOwners
+    for _sName, recordOwner in list(dictContainerOwners.items()):
+        fileHandle = getattr(recordOwner, "fileHandleLock", None)
+        if fileHandle is not None:
+            try:
+                fnReleaseContainerLock(fileHandle)
+            except OSError:
+                pass
+    dictContainerOwners.clear()
+    serverHub.app.state.dictSessionOwner.clear()
+
+
 def _fdictStandInForTheAgentSocket(pageDashboard):
     """Answer the host-agent socket here, recording what was dialed.
 
