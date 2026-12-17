@@ -43052,4 +43052,43 @@ LIST_FALSIFICATIONS = [
         old='        dictEnvironment=fdictBuildAgentTerminalEnvironment(),\n',
         new='        dictEnvironment=None,\n',
     ),
+    # --- 2026-12-17: the host-agent socket -- gate, folder, identity ---
+    Falsification(
+        nodeid=(
+            'tests/testHostAgentSocket.py::'
+            'testAContainerAgentTokenIsRefusedBeforeAnythingIsBuilt'
+        ),
+        source='vaibify/gui/routes/terminalRoutes.py',
+        old='        iRejectCode = fiHostAgentSessionRejectionCode(websocket, dictCtx)\n',
+        new=(
+            '        iRejectCode = fiContainerSessionRejectionCode(\n'
+            '            websocket, dictCtx, '
+            'websocket.query_params.get("sEnvironment", ""),\n'
+            '        )\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testHostAgentSocket.py::'
+            'testTheFolderIsTheRegistrysWhateverThePageSends'
+        ),
+        source='vaibify/gui/routes/terminalRoutes.py',
+        old='        "sWorkingDirectory": sFolder,\n',
+        new=(
+            '        "sWorkingDirectory": '
+            'websocket.query_params.get("sDirectory") or sFolder,\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testHostAgentSocket.py::'
+            'testTheShellsJournalKeyIsOneNoEnvironmentCanOwn'
+        ),
+        source='vaibify/gui/routes/terminalRoutes.py',
+        old='    sResourceId = fsMintHostAgentResourceId()\n',
+        new=(
+            '    sResourceId = dictRequest["sEnvironmentName"] '
+            'or fsMintHostAgentResourceId()\n'
+        ),
+    ),
 ]

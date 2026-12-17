@@ -3901,7 +3901,14 @@ def testOnlyTheGatedRouteConstructsATerminalSession():
 
 
 def testOnlyOneHandlerServesTheTerminalWebSocket():
-    """Control 2: exactly one handler answers ``/ws/terminal``."""
+    """Control 2: exactly one handler answers ``/ws/terminal``.
+
+    terminalRoutes registers exactly the two sockets named below, each
+    behind its own gate: the environment terminal (the ownership gate)
+    and, since 2026-12-17, the host-agent shell (the browser-only gate,
+    ``fiHostAgentSessionRejectionCode``). A third path would be a
+    session past no gate.
+    """
     listServing = [
         str(pathModule.relative_to(PACKAGE_DIR))
         for pathModule in _flistProductionPythonModules()
@@ -3912,9 +3919,19 @@ def testOnlyOneHandlerServesTheTerminalWebSocket():
         f"{_S_TERMINAL_WS_PATH}; found in: {listServing}"
     )
     sSource = fsReadSource(ROUTES_DIR / "terminalRoutes.py")
-    assert sSource.count("@app.websocket(") == 1, (
-        "terminalRoutes must register exactly one WebSocket endpoint, "
-        "so no second path can serve a session past the gate"
+    listPaths = re.findall(r'@app\.websocket\("([^"]+)"\)', sSource)
+    assert sSource.count("@app.websocket(") == len(listPaths) and sorted(
+        listPaths) == ["/ws/host-agent", "/ws/terminal/{sContainerId}"], (
+        "terminalRoutes must register exactly the terminal and the "
+        "host-agent WebSocket endpoints, so no other path can serve a "
+        f"session past a gate; found {listPaths}"
+    )
+    iHostAgentHandler = sSource.index('@app.websocket("/ws/host-agent")')
+    sHostAgentHandler = sSource[iHostAgentHandler:]
+    assert sHostAgentHandler.index(
+        "fiHostAgentSessionRejectionCode(",
+    ) < sHostAgentHandler.index("fnServeUnderLiveConnectionCounters("), (
+        "the host-agent socket must be gated before it is served"
     )
 
 

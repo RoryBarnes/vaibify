@@ -245,13 +245,18 @@ class HostTerminalSession:
     ``connectionHost`` is the ROUTER: the launch, the drain's signal
     and the drain's probe all dispatch to the host leg by the resource
     name, which is also why ``sContainerId`` on the containment record
-    is the name.
+    is the name. The host-agent socket is the one exception: its
+    resource is a reserved identity no environment owns, which the
+    router would send to the Docker leg, so it passes a host leg of its
+    own (see ``hostAgentIdentity``) together with ``sRcfileText``, the
+    shared rcfile plus the line that runs ``vaibify agent``.
     """
 
     def __init__(self, connectionHost, sResourceName, dictContainment,
-                 dictEnvironmentOverlay=None):
+                 dictEnvironmentOverlay=None, sRcfileText=None):
         self._connectionHost = connectionHost
         self._dictEnvironmentOverlay = dict(dictEnvironmentOverlay or {})
+        self._sRcfileText = sRcfileText
         self._sResourceName = sResourceName
         self._dictContainment = dictContainment
         self._sSessionId = fsGenerateSessionId()
@@ -274,6 +279,7 @@ class HostTerminalSession:
         dictLaunch = self._connectionHost.fdictLaunchTerminalShellSuspended(
             self._sResourceName,
             dictEnvironmentOverlay=self._dictEnvironmentOverlay,
+            sRcfileText=self._sRcfileText,
         )
         self._processChild = dictLaunch["processChild"]
         self._iMasterFd = dictLaunch["iMasterFd"]

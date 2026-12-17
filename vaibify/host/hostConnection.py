@@ -814,7 +814,7 @@ class HostConnection:
     # -----------------------------------------------------------------
 
     def fdictLaunchTerminalShellSuspended(
-        self, sResourceId, dictEnvironmentOverlay=None,
+        self, sResourceId, dictEnvironmentOverlay=None, sRcfileText=None,
     ):
         """Spawn the terminal shell SUSPENDED; return its live handle.
 
@@ -828,6 +828,10 @@ class HostConnection:
 
         The handle is ``{"processChild", "iMasterFd", "fnReleaseGate"}``.
         The caller owns the master fd's lifetime.
+
+        ``sRcfileText`` replaces the shared terminal rcfile; only the
+        host-agent socket passes one, and it is that rcfile with one
+        launch line the hub composed from validated names appended.
         """
         mutationAdmission.fnAssertContainerCommandAdmitted(
             sResourceId, "fdictLaunchTerminalShellSuspended",
@@ -841,7 +845,9 @@ class HostConnection:
         try:
             processChild = subprocess.Popen(
                 [sys.executable, "-I", "-c", _S_TERMINAL_LAUNCH_STUB,
-                 str(iGateRead), S_PROMPT_RESET_RCFILE],
+                 str(iGateRead),
+                 S_PROMPT_RESET_RCFILE if sRcfileText is None
+                 else sRcfileText],
                 stdin=iSlaveFd, stdout=iSlaveFd, stderr=iSlaveFd,
                 cwd=sWorkdir, pass_fds=(iGateRead,), close_fds=True,
                 env=_fdictComposeLaunchEnvironment(dict(
