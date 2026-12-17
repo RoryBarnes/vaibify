@@ -387,6 +387,7 @@ T_REDIRECTED_STATE_STORES = (
     StateStoreRedirect("vaibify.config.sessionRegistry", "_S_SESSION_DIRECTORY", "sessions"),
     StateStoreRedirect("vaibify.config.keepAliveManager", "_S_PID_DIRECTORY", "caffeinate"),
     StateStoreRedirect("vaibify.config.operationJournal", "_S_JOURNAL_DIRECTORY", "journal"),
+    StateStoreRedirect("vaibify.config.hostAgents", "_S_HOST_AGENT_DIRECTORY", "hostAgent"),
     StateStoreRedirect("vaibify.gui.hostControlChannel", "_S_CONTROL_DIRECTORY", "control"),
     StateStoreRedirect(
         "vaibify.gui.routes.sessionRoutes", "_S_SPAWNED_HUB_LOG_DIRECTORY",

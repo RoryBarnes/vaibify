@@ -207,6 +207,15 @@ def fnCheckDashboardAssetsArePresent():
     print(f"  dashboard assets: {pathStatic}")
 
 
+def fnCheckHostAgentGuideIsPresent():
+    """``vaibify agent`` gives every agent this guide; it must ship."""
+    from vaibify.resources import fpathHostAgentGuide
+    pathGuide = fpathHostAgentGuide()
+    if not pathGuide.is_file():
+        fnFailWith(f"host-agent guide missing: {pathGuide}")
+    print(f"  host-agent guide: {pathGuide}")
+
+
 def fnCheckConsoleScriptRuns():
     """``vaibify`` and ``vaib`` must be on PATH and answer --version."""
     for sCommand in ("vaibify", "vaib"):
@@ -387,6 +396,7 @@ def main():
     fnCheckClientDigestResolves()
     fnCheckDashboardAssetsArePresent()
     fnCheckShellCompletionsResolve()
+    fnCheckHostAgentGuideIsPresent()
     fnCheckConsoleScriptRuns()
     with tempfile.TemporaryDirectory() as sScratch:
         pathScratch = pathlib.Path(sScratch)

@@ -170,6 +170,7 @@ include = ["vaibify*"]
 "vaibify" = [
     "templates/**/*",
     "containerImage/**/*",
+    "hostAgent/**/*",
     "docs/*.md",
     "completions/*",
 ]

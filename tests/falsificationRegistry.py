@@ -42913,4 +42913,32 @@ LIST_FALSIFICATIONS = [
             '    )\n'
         ),
     ),
+    # --- 2026-12-17: `vaibify agent` -- ask mode, the fence, the seal ---
+    Falsification(
+        nodeid=(
+            'tests/testHostAgentCommand.py::'
+            'testTheLaunchCarriesTheAskModeEvenWhenSettingsDefaultToBypass'
+        ),
+        source='vaibify/config/hostAgents.py',
+        old='    listArguments += dictAgent["listAskModeArguments"]\n',
+        new='    listArguments += []\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testHostAgentCommand.py::'
+            'testTheFenceCarriesADenyRuleForEveryContainerEntryCommand'
+        ),
+        source='vaibify/config/hostAgents.py',
+        old='    "docker container exec",\n',
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testHostAgentCommand.py::'
+            'testAWarningsOwnTextNeverReachesTheOpeningMessage'
+        ),
+        source='vaibify/gui/hostAgentBriefing.py',
+        old='    if sSubject not in setRepositoryNames:\n',
+        new='    if not sSubject:\n',
+    ),
 ]

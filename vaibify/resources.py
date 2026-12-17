@@ -1,8 +1,9 @@
 """Locator for the data trees that ship inside the vaibify package.
 
-Vaibify needs two directories of non-Python files at runtime: the
-project templates that ``vaibify init`` copies, and the Docker build
-context that ``vaibify build`` sends to the daemon. Both used to live
+Vaibify needs directories of non-Python files at runtime: the project
+templates that ``vaibify init`` copies, the Docker build context that
+``vaibify build`` sends to the daemon, and the guide ``vaibify agent``
+gives an agent on the researcher's computer. Both used to live
 at the repository root and be reached with
 ``Path(__file__).resolve().parents[2]``, which is the repository root
 only when vaibify is running from a checkout. From an installed wheel
@@ -33,12 +34,14 @@ __all__ = [
     "fnRequirePackagedTree",
     "fpathTemplatesRoot",
     "fpathContainerImageRoot",
+    "fpathHostAgentGuide",
     "fnCopyPackagedTree",
 ]
 
 
 S_TEMPLATES_TREE = "templates"
 S_CONTAINER_IMAGE_TREE = "containerImage"
+S_HOST_AGENT_TREE = "hostAgent"
 
 
 def fpathPackagedTree(sTreeName):
@@ -82,6 +85,13 @@ def fpathContainerImageRoot():
     pathTree = fpathPackagedTree(S_CONTAINER_IMAGE_TREE)
     fnRequirePackagedTree(pathTree, S_CONTAINER_IMAGE_TREE)
     return pathTree
+
+
+def fpathHostAgentGuide():
+    """Return the verified path to the guide ``vaibify agent`` delivers."""
+    pathTree = fpathPackagedTree(S_HOST_AGENT_TREE)
+    fnRequirePackagedTree(pathTree, S_HOST_AGENT_TREE)
+    return pathTree / "guide.md"
 
 
 def fnCopyPackagedTree(pathSource, pathDestination):

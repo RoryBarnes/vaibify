@@ -1,0 +1,5 @@
+Usage of agy:
+  --add-dir                       Add a directory to the workspace (repeatable) (default [])
+  --log-file                      Override CLI log file path
+  --mode                          Set the agent execution mode for this session (accept-edits, auto, plan)
+  --project                       Project ID or project name for the current CLI session

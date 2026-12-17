@@ -1,0 +1,6 @@
+Usage: gemini [options] [command]
+  -i, --prompt-interactive        Execute the provided prompt and continue in interactive mode  [string]
+  -y, --yolo                      Automatically accept all actions (aka YOLO mode, see https://www.youtube.com/watch?v=xvFZjo5PgG0 for more details)?  [boolean] [default: false]
+      --approval-mode             Set the approval mode: default (prompt for approval), auto_edit (auto-approve edit tools), yolo (auto-approve all tools), plan (read-only mode)  [string] [choices: "default", "auto_edit", "yolo", "plan"]
+      --policy                    Additional policy files or directories to load (comma-separated or multiple --policy)  [array]
+      --admin-policy              Additional admin policy files or directories to load (comma-separated or multiple --admin-policy)  [array]
