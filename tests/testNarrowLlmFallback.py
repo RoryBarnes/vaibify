@@ -189,7 +189,7 @@ def testWithNoConsentedModelTheErrorNamesBothFailures(listModelCalls):
 def testWhenNothingWasMisunderstoodNoModelIsAsked(listModelCalls, monkeypatch):
     monkeypatch.setattr(
         ContainerDouble, "ftResultExecuteCommand",
-        lambda self, sContainerId, sCommand, sWorkdir=None: (
+        lambda self, sContainerId, sCommand, sWorkdir=None, sLane=None: (
             (0, "[]") if "_vaibify_introspect_" in sCommand else (0, "")))
     dictResult = _fdictGenerate(ContainerDouble(bHasClaude=True))
     assert listModelCalls == []

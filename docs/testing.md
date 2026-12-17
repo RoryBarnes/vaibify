@@ -180,6 +180,12 @@ note on the step's test rows for a model-written tier.
 
 Both are researcher-only, because model-written test content must be
 reviewed, and the agent's deterministic generator cannot reach a model.
+Both follow the same rule for a file the step declares under another
+name: before any model is asked and before anything is written,
+vaibify asks you about one it cannot prove is its own unedited output,
+removes one it can, and names every file the step no longer runs. A
+model-written integrity or qualitative test has no standards file, so
+a standards file its tier declared is one of these.
 Generated standards are the published criteria that judge an output
 whose bytes moved, which is why their author is recorded.
 

@@ -809,7 +809,7 @@ def fnRequireStepOutputsExist(connectionDocker, sContainerId, dictWorkflow,
 def fdictGenerateAllTestsDeterministic(
     connectionDocker, sContainerId, iStepIndex,
     dictWorkflow, dictVariables, bForceOverwrite=False,
-    setCategories=None,
+    setCategories=None, bModelFillsUnknownQuantitative=False,
 ):
     """Generate the requested test categories deterministically.
 
@@ -818,7 +818,8 @@ def fdictGenerateAllTestsDeterministic(
     categories are wanted: it reads the step's declared outputs, and
     reading them three times would be three container round-trips for
     one answer. Missing outputs refuse before anything is written,
-    the tests directory included.
+    the tests directory included. ``bModelFillsUnknownQuantitative`` is
+    set by the researcher's route alone; see the writer it is passed to.
     """
     fnRequireStepOutputsExist(
         connectionDocker, sContainerId, dictWorkflow, iStepIndex,
@@ -853,6 +854,7 @@ def fdictGenerateAllTestsDeterministic(
         dictWorkflow.get("sProjectRepoPath", ""),
         sClassification, setCategories,
         dictDeclaredTests=dictStep.get("dictTests"),
+        bModelFillsUnknownQuantitative=bModelFillsUnknownQuantitative,
     )
 
 

@@ -32583,7 +32583,7 @@ LIST_FALSIFICATIONS = [
             'testTheEveryCategoryFallbackAsksBeforeReplacingAResearchersTest'
         ),
         source='vaibify/gui/llmTestGeneration.py',
-        old='    if listCustomized:\n',
+        old='    if dictConfirm:\n',
         new='    if False:\n',
     ),
     Falsification(
@@ -42863,5 +42863,54 @@ LIST_FALSIFICATIONS = [
         # any false bGenerated is "No tests generated" again
         old='            if (!dictResult.bGenerated && !dictResult.dictStep) {\n',
         new='            if (!dictResult.bGenerated) {\n',
+    ),
+    # --- 2026-12-17: the model lanes ask by the same rule (D6 covers
+    # generation generally, not only the deterministic writer) ---
+    Falsification(
+        nodeid=(
+            'tests/testTestGenerationKeepsDeclarations.py::'
+            'testAModelWrittenRegenerationOverADeclaredHandWrittenTestAsksFirst'
+        ),
+        source='vaibify/gui/llmTestGeneration.py',
+        # the model lane checks only its own target paths again
+        old=(
+            '    dictReleases = moduleWriter._fdictClassifyReleases(\n'
+            '        connectionDocker, sContainerId, listPlans,\n'
+            '        dictStep.get("dictTests"), '
+            'dictWorkflow.get("sProjectRepoPath", ""))\n'
+        ),
+        new='    dictReleases = {}\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testTestGenerationKeepsDeclarations.py::'
+            'testTheModelFallbackAsksBeforeAnythingIsWritten'
+        ),
+        source='vaibify/gui/deterministicTestWriter.py',
+        # a failed tier the model will fill is never checked
+        old=(
+            '        dictPlan["bAModelFillsIt"] = '
+            'bModelFillsUnknownQuantitative and (\n'
+        ),
+        new='        dictPlan["bAModelFillsIt"] = False and (\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testTestGenerationKeepsDeclarations.py::'
+            'testAConfirmedModelRegenerationReplacesWhatWasConfirmed'
+        ),
+        source='vaibify/gui/llmTestGeneration.py',
+        # the model's quantitative writer refuses a confirmed overwrite
+        old=(
+            '        connectionDocker, sContainerId, sDirectory, '
+            'dictStandards,\n'
+            '        bForceOverwrite,\n'
+            '    )\n'
+        ),
+        new=(
+            '        connectionDocker, sContainerId, sDirectory, '
+            'dictStandards,\n'
+            '    )\n'
+        ),
     ),
 ]

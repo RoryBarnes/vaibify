@@ -300,6 +300,8 @@ def test_fdictGenerateAllTests_dispatches_to_deterministic_by_default():
         "fTolerance": 1e-6,
     }
     mockDocker = MagicMock()
+    # The consented-model probe runs first; this container has no CLI.
+    mockDocker.ftResultExecuteCommand.return_value = (1, "")
     with patch(
         "vaibify.gui.testGenerator.fdictGenerateAllTestsDeterministic",
         return_value={},

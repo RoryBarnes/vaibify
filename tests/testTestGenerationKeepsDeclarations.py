@@ -20,7 +20,10 @@ The rulings, not the code, are the oracle here:
   unless vaibify proves the file is its own unedited output, which is
   then replaced and removed (D6, decided 2026-12-17);
 * a step whose test category is in error never reads green or N/A
-  (D5, decided 2026-12-17).
+  (D5, decided 2026-12-17);
+* the rule is generation's, not one generator's: the model lanes --
+  model-written tests, and the model's quantitative fallback -- ask
+  first by the same rule, before any model is called.
 
 Driven over real HTTP through the real carrier and journal, with the
 agent presenting its container's own minted token.
@@ -31,7 +34,7 @@ import json
 
 import pytest
 
-from tests.testDraftRoutes import S_PROJECT_REPO
+from tests.testDraftRoutes import S_CONTAINER_ID, S_PROJECT_REPO
 from tests.testTestGenerationIntegrity import (
     S_ARRAY_OUTPUT,
     S_STEP,
@@ -46,6 +49,7 @@ from tests.testTestGenerationIntegrity import (
 )
 from tests.testCarrierMigratedRoutes import _tConnectGatedClient
 from vaibify.gui import standardsFiles, testGenerator
+from vaibify.gui.routes import testRoutes
 from vaibify.gui.testStatusManager import fbRefreshAggregateTestStates
 
 
@@ -91,6 +95,20 @@ def _fsCanonical(value):
     return json.dumps(value, sort_keys=True)
 
 
+def _fnAssertAskedBeforeTouchingAnything(
+        response, client, connectionDocker, dictDeclaration):
+    """Asked first: the file named, nothing written, the declaration as it was."""
+    assert response.status_code == 200, response.text
+    dictBody = response.json()
+    assert dictBody["bNeedsOverwriteConfirm"] is True, dictBody
+    assert S_HANDWRITTEN_TEST in dictBody["listFilesNoLongerDeclared"]
+    assert _flistWritesUnder(connectionDocker, S_TESTS) == []
+    assert _fsCanonical(_fdictServedStep(client)["dictTests"][
+        "dictQuantitative"]) == _fsCanonical(dictDeclaration)
+    assert connectionDocker._dictFiles[S_HANDWRITTEN_TEST] == (
+        S_HANDWRITTEN_BODY.encode("utf-8"))
+
+
 # ------------------------- G2.1 / G2.2: a failure keeps the declaration
 
 
@@ -104,6 +122,11 @@ def testAFailedGenerationKeepsTheWorkingDeclaration(
     read. Afterwards the declaration and its axis are byte-identical,
     ``bGenerated`` is false, and the response names the category, says
     the declaration was kept, and gives a reason naming the file.
+
+    On the researcher's route the container's model would write the
+    tier instead, so the release was asked about first (D6) and is
+    confirmed here; the model's empty reply then fails it too. The
+    agent's route cannot confirm, and needs no confirmation.
     """
     connectionDocker = DockerDoubleForGeneration(
         dictReport=_fdictUnloadableReport())
@@ -112,7 +135,7 @@ def testAFailedGenerationKeepsTheWorkingDeclaration(
         S_HANDWRITTEN_TEST_RELATIVE, "")
     _fnDeclareQuantitativeTier(client, dictDeclaration)
     _fnPlaceFile(connectionDocker, S_HANDWRITTEN_TEST, S_HANDWRITTEN_BODY)
-    response = _fresponseGenerate(client, bAgentRoute)
+    response = _fresponseGenerate(client, bAgentRoute, bForceOverwrite=True)
     assert response.status_code == 200, response.text
     dictStep = _fdictServedStep(client)
     assert _fsCanonical(dictStep["dictTests"]["dictQuantitative"]) == (
@@ -260,15 +283,8 @@ def testRegeneratingOverADeclaredHandWrittenTestAsksFirst():
     _fnPlaceFile(connectionDocker, S_HANDWRITTEN_TEST, S_HANDWRITTEN_BODY)
     connectionDocker.listAdmittedPrimitives.clear()
     response = _fresponseGenerate(client, bAgentRoute=True)
-    assert response.status_code == 200, response.text
-    dictBody = response.json()
-    assert dictBody["bNeedsOverwriteConfirm"] is True
-    assert S_HANDWRITTEN_TEST in dictBody["listFilesNoLongerDeclared"]
-    assert _flistWritesUnder(connectionDocker, S_TESTS) == []
-    assert _fsCanonical(_fdictServedStep(client)["dictTests"][
-        "dictQuantitative"]) == _fsCanonical(dictDeclaration)
-    assert connectionDocker._dictFiles[S_HANDWRITTEN_TEST] == (
-        S_HANDWRITTEN_BODY.encode("utf-8"))
+    _fnAssertAskedBeforeTouchingAnything(
+        response, client, connectionDocker, dictDeclaration)
 
 
 def testTheResearchersConfirmationReleasesButKeepsTheHandWrittenFile():
@@ -323,3 +339,164 @@ def testRegeneratingOverVaibifysOwnUneditedDeclaredFilesRemovesThem():
     assert dictQuantitative["sFilePath"] == (
         testGenerator.fsQuantitativeTestPath(S_STEP)[
             len(S_PROJECT_REPO) + 1:])
+
+
+# ------------- D6 in the model lanes: the same guard, before any model
+
+
+S_MODEL_STANDARDS_REPLY = json.dumps({"listStandards": [{
+    "sName": "fFirst", "sDataFile": S_ARRAY_OUTPUT,
+    "sAccessPath": "index:0", "fValue": 0.5, "sUnit": "",
+}]})
+
+
+class DockerDoubleWithoutClaude(DockerDoubleForGeneration):
+    """The generation double, in a container with no Claude CLI."""
+
+    def ftResultExecuteCommand(self, sContainerId, sCommand, sWorkdir=None,
+                               sLane=None):
+        tExec = super().ftResultExecuteCommand(
+            sContainerId, sCommand, sWorkdir, sLane)
+        if sCommand == "which claude":
+            return (1, "")
+        return tExec
+
+
+def _fresponseGenerateByModel(client, monkeypatch, bForceOverwrite=False):
+    """The researcher asks for model-written tests, with their stored key."""
+    monkeypatch.setattr(
+        testRoutes, "_fsRequireConfiguredProviderKey",
+        lambda: "placeholder-not-a-key")
+    return client.post(
+        f"/api/steps/{S_CONTAINER_ID}/0/generate-test",
+        json={"bDeterministic": False, "bUseApi": True,
+              "bForceOverwrite": bForceOverwrite},
+    )
+
+
+def _fnAnswerEveryModelCallWithStandards(monkeypatch):
+    """A model whose every reply holds one quantitative standard.
+
+    The reply is also valid Python, so the integrity and qualitative
+    tiers it is asked for are written too.
+    """
+    monkeypatch.setattr(
+        testGenerator, "_fsInvokeLlm",
+        lambda *args, **kwargs: S_MODEL_STANDARDS_REPLY)
+
+
+def _tclientDeclaringTheHandWrittenTest(connectionDocker):
+    """A client whose step runs the hand-written quantitative test."""
+    client, _ = _tConnectGatedClient(connectionDocker)
+    dictDeclaration = _fdictWorkingQuantitativeDeclaration(
+        S_HANDWRITTEN_TEST_RELATIVE, "")
+    _fnDeclareQuantitativeTier(client, dictDeclaration)
+    _fnPlaceFile(connectionDocker, S_HANDWRITTEN_TEST, S_HANDWRITTEN_BODY)
+    connectionDocker.listAdmittedPrimitives.clear()
+    return client, dictDeclaration
+
+
+@pytest.mark.falsification
+def testAModelWrittenRegenerationOverADeclaredHandWrittenTestAsksFirst(
+        listModelCalls, monkeypatch):
+    """Kills: the model lane guarding only its own target paths.
+
+    The researcher asks for model-written tests of a step that declares
+    a hand-written quantitative test under another name. It must stop
+    for them before any model is called: nothing written, the
+    declaration unchanged, and the file named.
+    """
+    connectionDocker = DockerDoubleForGeneration()
+    client, dictDeclaration = _tclientDeclaringTheHandWrittenTest(
+        connectionDocker)
+    response = _fresponseGenerateByModel(client, monkeypatch)
+    _fnAssertAskedBeforeTouchingAnything(
+        response, client, connectionDocker, dictDeclaration)
+    assert listModelCalls == []
+
+
+@pytest.mark.falsification
+def testTheModelFallbackAsksBeforeAnythingIsWritten(listModelCalls):
+    """Kills: the quantitative fallback re-pointing a declaration unasked.
+
+    The output cannot be read, so the container's model would write the
+    quantitative tier, and the step declares a hand-written test. The
+    deterministic writer asks on the model's behalf, before it writes
+    any tier and before the model is called.
+    """
+    connectionDocker = DockerDoubleForGeneration(
+        dictReport=_fdictUnloadableReport())
+    client, dictDeclaration = _tclientDeclaringTheHandWrittenTest(
+        connectionDocker)
+    response = _fresponseGenerate(client, bAgentRoute=False)
+    _fnAssertAskedBeforeTouchingAnything(
+        response, client, connectionDocker, dictDeclaration)
+    assert listModelCalls == []
+
+
+def testWithNoConsentedModelTheFallbackAsksNothing(listModelCalls):
+    """No model will write the tier, so nothing is released or asked about."""
+    connectionDocker = DockerDoubleWithoutClaude(
+        dictReport=_fdictUnloadableReport())
+    client, dictDeclaration = _tclientDeclaringTheHandWrittenTest(
+        connectionDocker)
+    response = _fresponseGenerate(client, bAgentRoute=False)
+    assert response.status_code == 200, response.text
+    dictBody = response.json()
+    assert not dictBody.get("bNeedsOverwriteConfirm"), dictBody
+    assert dictBody["listFilesNoLongerDeclared"] == []
+    assert _fsCanonical(_fdictServedStep(client)["dictTests"][
+        "dictQuantitative"]) == _fsCanonical(dictDeclaration)
+    assert listModelCalls == []
+
+
+def testAConfirmedFallbackNamesTheFileItReleased(monkeypatch):
+    """Confirmed: the model's tier is declared, the hand-written file named."""
+    _fnAnswerEveryModelCallWithStandards(monkeypatch)
+    connectionDocker = DockerDoubleForGeneration(
+        dictReport=_fdictUnloadableReport())
+    client, _ = _tclientDeclaringTheHandWrittenTest(connectionDocker)
+    response = _fresponseGenerate(
+        client, bAgentRoute=False, bForceOverwrite=True)
+    assert response.status_code == 200, response.text
+    dictBody = response.json()
+    assert dictBody["dictQuantitative"]["sGenerator"] == "llm-fallback"
+    assert dictBody["listFilesNoLongerDeclared"] == [S_HANDWRITTEN_TEST]
+    assert _fdictServedStep(client)["dictTests"]["dictQuantitative"][
+        "sFilePath"] == testGenerator.fsQuantitativeTestPath(S_STEP)[
+            len(S_PROJECT_REPO) + 1:]
+    assert connectionDocker._dictFiles[S_HANDWRITTEN_TEST] == (
+        S_HANDWRITTEN_BODY.encode("utf-8"))
+
+
+@pytest.mark.falsification
+def testAConfirmedModelRegenerationReplacesWhatWasConfirmed(monkeypatch):
+    """Kills: the model's quantitative writer ignoring the confirmation.
+
+    The researcher edited vaibify's quantitative test and also declares
+    a hand-written one. Asked, they confirm: the model's tier replaces
+    the edited test and the category runs it, and the hand-written file
+    is named and stays on disk.
+    """
+    _fnAnswerEveryModelCallWithStandards(monkeypatch)
+    connectionDocker = DockerDoubleForGeneration()
+    client, _ = _tclientDeclaringTheHandWrittenTest(connectionDocker)
+    sTargetTest = testGenerator.fsQuantitativeTestPath(S_STEP)
+    _fnPlaceFile(connectionDocker, sTargetTest, S_HANDWRITTEN_BODY)
+    assert _fresponseGenerateByModel(client, monkeypatch).json()[
+        "bNeedsOverwriteConfirm"] is True
+    response = _fresponseGenerateByModel(
+        client, monkeypatch, bForceOverwrite=True)
+    assert response.status_code == 200, response.text
+    dictBody = response.json()
+    assert not dictBody.get("bNeedsOverwriteConfirm"), dictBody
+    assert dictBody["listFilesNoLongerDeclared"] == [S_HANDWRITTEN_TEST]
+    assert connectionDocker._dictFiles[sTargetTest] == (
+        testGenerator.fsBuildQuantitativeTestCode().encode("utf-8"))
+    dictQuantitative = _fdictServedStep(client)["dictTests"][
+        "dictQuantitative"]
+    assert dictQuantitative["sFilePath"] == (
+        sTargetTest[len(S_PROJECT_REPO) + 1:])
+    assert dictQuantitative["saCommands"], dictQuantitative
+    assert connectionDocker._dictFiles[S_HANDWRITTEN_TEST] == (
+        S_HANDWRITTEN_BODY.encode("utf-8"))
