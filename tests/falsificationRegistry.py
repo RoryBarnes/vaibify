@@ -43091,4 +43091,14 @@ LIST_FALSIFICATIONS = [
             'or fsMintHostAgentResourceId()\n'
         ),
     ),
+    # --- 2026-12-17: Ask an agent -- the page sends names, never text ---
+    Falsification(
+        nodeid=(
+            'tests/browser/testAskAnAgentFromTheHubs.py::'
+            'testABuildWarningSendsOnlyItsCodeAndRepository'
+        ),
+        source='vaibify/gui/static/scriptHostAgent.js',
+        old='                    {sCode: dictRow.sCode, sSubject: dictRow.sSubject});',
+        new='                    {sCode: dictRow.sCode, sSubject: dictRow.sLine});',
+    ),
 ]

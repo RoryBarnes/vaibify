@@ -4021,6 +4021,8 @@ var VaibifyContainerManager = (function () {
     ) {
         var elBanner = document.getElementById("buildWarningsBanner");
         if (!elBanner) return;
+        VaibifyHostAgent.fnRememberBuildWarnings(
+            listWarnings && listWarnings.length ? listParsedWarnings : []);
         if (!listWarnings || listWarnings.length === 0) {
             elBanner.style.display = "none";
             elBanner.innerHTML = "";

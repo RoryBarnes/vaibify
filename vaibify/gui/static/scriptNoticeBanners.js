@@ -124,8 +124,19 @@ var VaibifyNoticeBanners = (function () {
             event.preventDefault();
             event.stopPropagation();
             VaibifySyncManager.fnShowHelpPopup(fsLookUpHelpText(sBannerKey));
+            fnOfferAgentInHelpPopup(sBannerKey);
         });
         return elButton;
+    }
+
+    function fnOfferAgentInHelpPopup(sBannerKey) {
+        /* The banner KEY travels with the button, never the banner's
+           text: the hub turns the key into its own sentence. */
+        var elContent = document.querySelector(
+            "#popupHelp .help-popup-content");
+        if (!elContent || typeof VaibifyHostAgent === "undefined") return;
+        elContent.appendChild(
+            VaibifyHostAgent.felementBuildAskButton(sBannerKey));
     }
 
     function fnAttachHelpButton(elBanner, sBannerKey) {

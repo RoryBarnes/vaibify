@@ -264,7 +264,14 @@ const VaibifyTerminal = (function () {
         if (!sContainerId) return;
 
         iTabCounter++;
-        var dictTab = {
+        var dictTab = fdictBuildTabState("Term " + iTabCounter);
+        dictPane.listTabs.push(dictTab);
+        fnRenderPaneTabs(iPaneId);
+        fnActivateTabInPane(iPaneId, dictPane.listTabs.length - 1);
+    }
+
+    function fdictBuildTabState(sLabel) {
+        return {
             iId: iTabCounter,
             /* Names this tab's shell to the hub, which hands it to the
                shell as the place its agent-chat lifecycle is recorded
@@ -274,7 +281,13 @@ const VaibifyTerminal = (function () {
             /* A command to type once this tab's shell opens: a saved
                chat being resumed. Empty for an ordinary tab. */
             sPendingCommand: "",
-            sLabel: "Term " + iTabCounter,
+            sLabel: sLabel,
+            /* A tab outside the strip dials its own socket and is
+               never redialed: a dropped host-agent socket must not
+               start a second agent behind the researcher's back. */
+            fsBuildSocketUrl: null,
+            bRedialOnClose: true,
+            fnOnSocketClosed: null,
             terminal: null,
             fitAddon: null,
             websocket: null,
@@ -293,9 +306,41 @@ const VaibifyTerminal = (function () {
             dictClipboardRequest: null,
             dictHeldClipboardRequest: null,
         };
-        dictPane.listTabs.push(dictTab);
-        fnRenderPaneTabs(iPaneId);
-        fnActivateTabInPane(iPaneId, dictPane.listTabs.length - 1);
+    }
+
+    /* One tab hosted outside the terminal strip, in a panel the caller
+       owns (the host agent's). It is the strip's own tab machinery --
+       the resize barrier, follow state, clipboard and disposal -- not a
+       second terminal, and it is kept out of listPanes so the strip's
+       close-all, layout capture and pane indexing never reach it. */
+    var listDetachedPanes = [];
+
+    function fdictOpenDetachedTab(elPane, dictOptions) {
+        iTabCounter++;
+        var dictTab = fdictBuildTabState(dictOptions.sLabel || "Agent");
+        dictTab.fsBuildSocketUrl = dictOptions.fsBuildSocketUrl;
+        dictTab.bRedialOnClose = false;
+        dictTab.fnOnSocketClosed = dictOptions.fnOnSocketClosed || null;
+        var dictPane = {
+            iId: -1,
+            listTabs: [dictTab],
+            iActiveTabIndex: 0,
+            elPane: elPane,
+            bSelectTextMode: false,
+        };
+        listDetachedPanes.push(dictPane);
+        fnInitializeTerminal(dictPane, dictTab);
+        fnDialTabShell(dictTab);
+        return {
+            fnClose: function () { fnCloseDetachedPane(dictPane); },
+            fbIsConnected: function () { return Boolean(dictTab.websocket); },
+        };
+    }
+
+    function fnCloseDetachedPane(dictPane) {
+        var iIndex = listDetachedPanes.indexOf(dictPane);
+        if (iIndex >= 0) listDetachedPanes.splice(iIndex, 1);
+        dictPane.listTabs.forEach(fnDisposeTab);
     }
 
     function _fsMintTerminalId() {
@@ -1489,17 +1534,23 @@ const VaibifyTerminal = (function () {
         }, fDelay * 1000);
     }
 
-    function fnConnectTerminalWebSocket(dictTab, terminal) {
+    function fsBuildContainerTerminalUrl(dictTab) {
         var sProtocol =
             window.location.protocol === "https:" ? "wss:" : "ws:";
         var sContainerId = VaibifyApp.fsGetContainerId();
         var sToken = VaibifyApp.fsGetSessionToken();
         var sLeaseId = VaibifyApp.fsGetLeaseId();
-        var sUrl = sProtocol + "//" + window.location.host +
+        return sProtocol + "//" + window.location.host +
             "/ws/terminal/" + sContainerId +
             "?sToken=" + encodeURIComponent(sToken) +
             "&sLeaseId=" + encodeURIComponent(sLeaseId) +
             "&sTerminalId=" + encodeURIComponent(dictTab.sTerminalId || "");
+    }
+
+    function fnConnectTerminalWebSocket(dictTab, terminal) {
+        var sUrl = dictTab.fsBuildSocketUrl
+            ? dictTab.fsBuildSocketUrl()
+            : fsBuildContainerTerminalUrl(dictTab);
         var ws = new WebSocket(sUrl);
         dictTab.websocket = ws;
         ws.binaryType = "arraybuffer";
@@ -1546,6 +1597,10 @@ const VaibifyTerminal = (function () {
             }
             terminal.write(
                 "\r\n" + fsDescribeTerminalClose(event) + "\r\n");
+            if (!dictTab.bRedialOnClose) {
+                if (dictTab.fnOnSocketClosed) dictTab.fnOnSocketClosed(event);
+                return;
+            }
             _fnScheduleShellRedial(dictTab, terminal, event);
         };
 
@@ -2250,11 +2305,16 @@ const VaibifyTerminal = (function () {
         }
     }
 
+    function flistEveryOpenPane() {
+        return listPanes.concat(listDetachedPanes);
+    }
+
     function fnUpdateCursorColor(sColor) {
         if (sColor === sCurrentCursorColor) return;
         sCurrentCursorColor = sColor;
-        for (var i = 0; i < listPanes.length; i++) {
-            var listTabs = listPanes[i].listTabs;
+        var listEveryPane = flistEveryOpenPane();
+        for (var i = 0; i < listEveryPane.length; i++) {
+            var listTabs = listEveryPane[i].listTabs;
             for (var j = 0; j < listTabs.length; j++) {
                 if (listTabs[j].terminal) {
                     fnApplyTerminalTheme(
@@ -2277,7 +2337,7 @@ const VaibifyTerminal = (function () {
     }
 
     function fnApplyScrollbackToOpenTerminals() {
-        listPanes.forEach(function (dictPane) {
+        flistEveryOpenPane().forEach(function (dictPane) {
             dictPane.listTabs.forEach(function (dictTab) {
                 if (dictTab.terminal) {
                     dictTab.terminal.options.scrollback = iCurrentScrollback;
@@ -2334,6 +2394,7 @@ const VaibifyTerminal = (function () {
             }
         },
         fnCreatePane: fnCreatePane,
+        fdictOpenDetachedTab: fdictOpenDetachedTab,
         fnCloseAll: fnCloseAll,
         fdictCaptureLayout: fdictCaptureLayout,
         fnRestoreLayout: fnRestoreLayout,

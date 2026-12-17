@@ -1497,6 +1497,26 @@
          class="council-workspace-body"></div>
 </div>
 
+<!-- Ask an agent: one floating panel outside every view, so it stays
+     open across the Environment Hub, the Project Hub and a dashboard.
+     Its agent runs on this computer, never in a container. -->
+<div id="hostAgentPanel" class="host-agent-panel" style="display: none;"
+     role="region" aria-label="Agent on this computer">
+    <div class="host-agent-panel-header">
+        <span id="hostAgentPanelTitle" class="host-agent-panel-title">
+            Agent on this computer</span>
+        <span class="host-agent-panel-where muted-text">Runs on this
+            computer with your permissions, not in a container</span>
+        <button type="button" id="btnHostAgentMinimize"
+                class="btn btn-small">Hide</button>
+        <button type="button" id="btnHostAgentClose"
+                class="btn btn-small">Close</button>
+    </div>
+    <div id="hostAgentPane" class="terminal-pane host-agent-pane">
+        <div class="terminal-pane-container"></div>
+    </div>
+</div>
+
 <!-- Toast Container -->
 <div id="toastContainer"></div>
 
@@ -1562,6 +1582,7 @@
 <script src="/static/scriptDraftManager.js?v=__CACHE_VERSION__"></script>
 <script src="/static/scriptFigureViewer.js?v=__CACHE_VERSION__"></script>
 <script src="/static/scriptTerminal.js?v=__CACHE_VERSION__"></script>
+<script src="/static/scriptHostAgent.js?v=__CACHE_VERSION__"></script>
 <script src="/static/scriptStepEditor.js?v=__CACHE_VERSION__"></script>
 <script src="/static/scriptResourceMonitor.js?v=__CACHE_VERSION__"></script>
 <script src="/static/scriptMemoryWatch.js?v=__CACHE_VERSION__"></script>

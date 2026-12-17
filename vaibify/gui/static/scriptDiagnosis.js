@@ -176,6 +176,22 @@ var VaibifyDiagnosis = (function () {
         var elBody = document.querySelector("#modalInfo .modal-info-body");
         if (elBody) elBody.innerHTML = _fsRenderFailureBlock(sFailure) + sBodyHtml;
         _fnBindCopyFailure(sFailure);
+        _fnOfferAgentAfterReport(elBody);
+    }
+
+    function _fnOfferAgentAfterReport(elBody) {
+        /* The agent is the step AFTER this deterministic report, never
+           a replacement for it, so it is offered only once the checks
+           have answered. The failure text is not passed on. */
+        if (!elBody || typeof VaibifyHostAgent === "undefined") return;
+        var elOffer = document.createElement("p");
+        elOffer.className = "diagnosis-ask-agent";
+        elOffer.appendChild(document.createTextNode(
+            "Still stuck? An agent on this computer can read this " +
+            "report with you and propose a fix. "));
+        elOffer.appendChild(
+            VaibifyHostAgent.felementBuildAskButton("doctorReport"));
+        elBody.appendChild(elOffer);
     }
 
     return {
