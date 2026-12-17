@@ -213,10 +213,12 @@ DICT_BLIND_SPOT_DISPOSITIONS = {
     "untraceable-docker-sdk-root|0": _DICT_COUNCIL_EGRESS_DISPOSITION,
     "gui/agentCouncilDockerGateway.py|_fsRemoveProxyContainer|"
     "untraceable-docker-sdk-root|1": _DICT_COUNCIL_EGRESS_DISPOSITION,
+    # Since 2026-12-17 the turn's exec_create runs in
+    # vaibify/docker/execRegistry.py, which registers the exec id before
+    # the start; the one site left here is the exec_start on the same
+    # handle-resolved council container, so the runner judgement holds.
     "gui/agentCouncilDockerGateway.py|_ftStartExecStream|"
     "untraceable-docker-sdk-root|0": _DICT_COUNCIL_RUNNER_DISPOSITION,
-    "gui/agentCouncilDockerGateway.py|_ftStartExecStream|"
-    "untraceable-docker-sdk-root|1": _DICT_COUNCIL_RUNNER_DISPOSITION,
     "gui/agentCouncilDockerGateway.py|fdictDestroyRunnerAndProveAbsence|"
     "untraceable-docker-sdk-root|0": _DICT_COUNCIL_RUNNER_DISPOSITION,
     "gui/agentCouncilDockerGateway.py|fdictExecuteBoundedTurn|"
@@ -275,6 +277,27 @@ DICT_BLIND_SPOT_DISPOSITIONS = {
             "gui/commitCarrier.py::S_GATED_HELPER_STUB",
             "gui/commitCarrier.py::fdictLaunchGatedHelperProcess",
             "config/mutationAdmission.py::fnAssertOperationAdmittedByIdentity",
+        ],
+    },
+    "gui/execEventWatcher.py|_ftPositiveStopOrNone|"
+    "untraceable-docker-sdk-root|0": {
+        "sDisposition": S_DISPOSITION_DETERMINED_IN_SOURCE,
+        "sRationale": (
+            "Opaque to the scanner, determined in the source: the call is "
+            "the literal read inspect_container, by container name, on "
+            "the exec watcher's own client (_fdockerCreateEventClientOrNone), "
+            "and its answer is only compared -- gone, replaced, not "
+            "running, or started since -- to decide whether a positive "
+            "stop has ended the foreign execs recorded for a registered "
+            "environment. It changes nothing in any container; the only "
+            "write it can lead to is the host-side foreign-exec record. "
+            "Reached only for names in the registry "
+            "(fnSettleRecordsByContainerState)."
+        ),
+        "listSupportingSymbols": [
+            "gui/execEventWatcher.py::_ftPositiveStopOrNone",
+            "gui/execEventWatcher.py::fnSettleRecordsByContainerState",
+            "gui/execEventWatcher.py::_fdockerCreateEventClientOrNone",
         ],
     },
     "gui/gitStatus.py|fsRunGit|opaque-subprocess-command|0": {
@@ -402,6 +425,11 @@ DICT_SUPPORTING_SYMBOL_FINGERPRINTS = {
     "gui/commitCarrier.py::S_GATED_HELPER_STUB": "2bd6936769eb618c",
     "gui/commitCarrier.py::fdictLaunchGatedHelperProcess":
         "58b0217540f74765",
+    "gui/execEventWatcher.py::_fdockerCreateEventClientOrNone":
+        "a65e557fe9132776",
+    "gui/execEventWatcher.py::_ftPositiveStopOrNone": "f8b5a96cb2e04d3b",
+    "gui/execEventWatcher.py::fnSettleRecordsByContainerState":
+        "fd5907f8d28422b6",
     "gui/gitStatus.py::_fdictBaseEnv": "944845e8671a1808",
     # Re-read 2026-10-01 and the ruling SURVIVES: the change names the
     # text encoding of the captured output (encoding="utf-8"). The

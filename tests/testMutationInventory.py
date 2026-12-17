@@ -479,7 +479,19 @@ I_UNCLASSIFIED_ROW_BUDGET = 259
 # creates a link where nothing exists (follow-up-after-210 plan, A7).
 # Classified at birth; the guards behind it are kill-confirmed
 # (tests/testSeedLinks.py).
-I_MUTATION_CAPABLE_OUTSIDE_GATEWAY_BUDGET = 229
+# 229 -> 231 (2026-12-17), two rows:
+# - `vaibify agent`'s help reader (hostAgents._fsReadHelpText), counted
+#   as mutation-capable only because its program is a resolved path the
+#   scan cannot read. It runs an installed agent CLI's --help on the
+#   host, reaches no container, and is classified at birth.
+# - `vaibify connect` and `vaibify verify` create their shell through
+#   the API instead of `docker exec -it`, so the exec id is registered
+#   before it starts and no hub reads the researcher's own shell as
+#   foreign. The launch and the client wait (two rows) became the
+#   exec's create, start and window resize (three), all on the
+#   researcher's own host lane and classified at birth
+#   (tests/testCliExecIsCleanedUp.py, tests/testCliExecLive.py).
+I_MUTATION_CAPABLE_OUTSIDE_GATEWAY_BUDGET = 231
 
 
 # Every acquisition of a declared capability that still has no reviewed
@@ -797,7 +809,13 @@ DICT_UNRESOLVED_BUDGET = {
     # takes the docker arguments as a parameter (built by the module's
     # own argument composers from validated values); the row carries a
     # reviewed disposition.
-    "opaque-subprocess-command": 26,
+    # 26 -> 27 (2026-12-17), NEW host reach, named: `vaibify agent`'s
+    # help reader, hostAgents._fsReadHelpText, which runs an installed
+    # agent CLI's --help. Its program is the path shutil.which resolved
+    # for a fixed vendor name, so the scan cannot read it; the argv is
+    # that path and "--help", read-only, and the row carries a reviewed
+    # classification.
+    "opaque-subprocess-command": 27,
     # 52 since fsImageState (2026-09-18): a gateway image lookup, read
     # through the same SDK root as flistGetRunningContainers beside it.
     # 53 since fdictSweepSurvivorsOfVanishedResources (2026-09-21): the
@@ -836,7 +854,14 @@ DICT_UNRESOLVED_BUDGET = {
     # proxy binds only its internal address and never the default bridge;
     # a daemon that cannot report the subnet refuses the launch. The
     # site carries its ruling in tests/testBlindSpotDispositions.py.
-    "untraceable-docker-sdk-root": 57,
+    # 57 -> 58 (2026-12-17) since execEventWatcher._ftPositiveStopOrNone:
+    # the exec watcher asks the daemon, by container name, whether a
+    # registered environment's container is gone, replaced, stopped or
+    # restarted, to clear the foreign execs a stop ended. A read on the
+    # watcher's own client; it changes nothing in any container. Ruled
+    # on in tests/testBlindSpotDispositions.py. The execs that moved into
+    # the registration seam (execRegistry) left the count unchanged.
+    "untraceable-docker-sdk-root": 58,
 }
 
 
