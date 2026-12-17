@@ -837,6 +837,29 @@ a:where([href]) {
     text-decoration: underline;
 }
 
+/* A command Vaibify did not start ran in this container, so its quiet
+   is unproven. Orange and dark text like the name-differs chip: it asks
+   for a look, and nothing is blocked. */
+.containment-chip--unproven {
+    background: var(--color-orange, #d08a2a);
+    border: 1px solid var(--color-orange, #d08a2a);
+    color: var(--bg-primary);
+    font-family: inherit;
+    letter-spacing: 0.04em;
+    cursor: pointer;
+    font-size: 0.75em;
+    font-weight: 600;
+    white-space: nowrap;
+    -webkit-appearance: none;
+    appearance: none;
+}
+
+.containment-chip--unproven:hover,
+.containment-chip--unproven:focus-visible {
+    filter: brightness(1.1);
+    text-decoration: underline;
+}
+
 .containment-chip--containerizing[data-pending-conversion-state="waiting"],
 .containment-chip--containerizing[data-pending-conversion-state="interrupted"],
 .containment-chip--containerizing[data-pending-conversion-state="ready"] {

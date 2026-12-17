@@ -43110,4 +43110,14 @@ LIST_FALSIFICATIONS = [
         old='            ["sHub", dictRequest.sHub],',
         new='            ["sHubName", dictRequest.sHub],',
     ),
+    # --- 2026-12-17: an outside command shows on its tile, as text ---
+    Falsification(
+        nodeid=(
+            'tests/browser/testAnOutsideCommandShowsOnItsTile.py::'
+            'testTheChipShowsWhatRanAsTextAndWhatClearsIt'
+        ),
+        source='vaibify/gui/static/scriptContainerManager.js',
+        old='                elItem.textContent = dictExec.sStartedIso + "  " +\n',
+        new='                elItem.innerHTML = dictExec.sStartedIso + "  " +\n',
+    ),
 ]
