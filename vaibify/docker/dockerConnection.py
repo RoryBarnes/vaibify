@@ -28,6 +28,7 @@ from vaibify.config import mutationAdmission
 from vaibify.config.ephemeralStore import fbIsManagedSecretSource
 from vaibify.docker import confinedRead
 from vaibify.docker import confinedWrite
+from vaibify.docker import execRegistry
 from vaibify.docker.dockerErrorDiagnosis import fsExplainArchiveReadFailure
 from vaibify.docker.execArgumentBudget import (
     I_EXEC_ARGUMENT_BUDGET_BYTES,
@@ -2366,7 +2367,9 @@ class DockerConnection:
             sCommand, sWorkdir, sUser,
             _fdictResolveLaneEnvironment(container, sLane),
         )
-        iExitCode, tOutput = container.exec_run(**dictKwargs)
+        iExitCode, tOutput = execRegistry.ftRunRegisteredExec(
+            container, **dictKwargs,
+        )
         baStdout, baStderr = self._ftSplitDemuxedOutput(tOutput)
         return ExecResult(
             iExitCode=iExitCode,
@@ -2441,8 +2444,8 @@ class DockerConnection:
         dictExecHandle = mutationAdmission.fdictBeginJournaledExec(
             sContainerId,
         )
-        sExecId = self._clientDocker.api.exec_create(
-            container.id, **dictKwargs,
+        sExecId = execRegistry.fdictCreateRegisteredExec(
+            self._clientDocker, container.id, **dictKwargs,
         )["Id"]
         mutationAdmission.fnPromoteJournaledExec(dictExecHandle, sExecId)
         sStdout, sStderr = self._ftStreamExecLines(sExecId, fnEmitChunk)
@@ -4064,8 +4067,8 @@ class DockerConnection:
             dictKwargs["environment"] = dictEnvironment
         if sWorkdir:
             dictKwargs["workdir"] = sWorkdir
-        sExecId = self._clientDocker.api.exec_create(
-            container.id, **dictKwargs
+        sExecId = execRegistry.fdictCreateRegisteredExec(
+            self._clientDocker, container.id, **dictKwargs
         )["Id"]
         return sExecId
 
@@ -4114,7 +4117,8 @@ class DockerConnection:
         planted.
         """
         container = self.fcontainerGetById(sContainerId)
-        iExitCode, baOutput = container.exec_run(
+        iExitCode, baOutput = execRegistry.ftRunRegisteredExec(
+            container,
             ["/bin/sh", "-c", sScript], user=sUser, demux=False,
             environment=_fdictResolveLaneEnvironment(
                 container, S_EXEC_LANE_HUB_INTERNAL,

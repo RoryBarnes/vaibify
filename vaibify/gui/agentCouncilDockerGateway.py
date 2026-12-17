@@ -44,7 +44,7 @@ import secrets
 import socket
 import time
 
-from vaibify.docker import disposableSpecification
+from vaibify.docker import disposableSpecification, execRegistry
 from vaibify.docker.dockerConnection import (
     _fmoduleGetDocker,
     _fnEnsureDockerHost,
@@ -253,8 +253,8 @@ def _fnSettleFailedCreation(dictGateway, sReservationId, iEpoch,
 def _ftStartExecStream(dockerCouncil, sContainerId, listCommand,
                        bStdin, sWorkingDirectory=None):
     """Create an exec as the council user; return (execId, rawSocket)."""
-    dictExecCreated = dockerCouncil.api.exec_create(
-        sContainerId, listCommand,
+    dictExecCreated = execRegistry.fdictCreateRegisteredExec(
+        dockerCouncil, sContainerId, listCommand,
         stdin=bStdin, stdout=True, stderr=True,
         user=agentCouncilRunner.S_COUNCIL_CONTAINER_USER,
         workdir=sWorkingDirectory,

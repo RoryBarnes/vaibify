@@ -90,21 +90,72 @@ def test_the_record_names_the_session_the_cli_and_their_clocks():
     assert _flistRecords() == []
 
 
-class _ProcessChildFake:
-    def __init__(self, fnOnWait=None):
-        self.fnOnWait = fnOnWait
-        self.bKilled = False
+class _SocketFake:
+    def __init__(self):
+        self.bClosed = False
 
-    def wait(self, timeout=None):
-        if self.fnOnWait is not None and timeout is None:
-            self.fnOnWait()
-        return 0
-
-    def kill(self):
-        self.bKilled = True
+    def close(self):
+        self.bClosed = True
 
 
-def test_a_hangup_during_the_wait_ends_the_session_and_deletes_the_record():
+def _fdictAttachmentRelaying(monkeypatch, fnDuringRelay=None):
+    """Return an attachment whose relay runs ``fnDuringRelay``, then ends."""
+
+    def fnRelay(connectionDocker, dictAttached):
+        if fnDuringRelay is not None:
+            fnDuringRelay()
+
+    monkeypatch.setattr(cliShellContainment, "_fnPumpTerminalUntilExit", fnRelay)
+    return {"sExecId": "e" * 64, "socketExec": _SocketFake()}
+
+
+class _ExecCreatingConnectionFake:
+    """Records the CLI shell's exec as the API would create and start it."""
+
+    def __init__(self):
+        self.listCreated = []
+        self.listStarted = []
+
+    def fsExecCreate(self, sContainerId, **dictKeywords):
+        self.listCreated.append((sContainerId, dictKeywords))
+        return "e" * 64
+
+    def fsocketExecStart(self, sExecId, bTty=True):
+        self.listStarted.append((sExecId, bTty))
+        return _SocketFake()
+
+    def fnExecResize(self, sExecId, iRows, iColumns):
+        pass
+
+
+@pytest.mark.falsification
+def test_the_cli_shell_exec_carries_the_classic_renderer_switch():
+    """The API-created ``vaibify connect`` exec sets the switch on the exec.
+
+    A container created before the switch existed keeps its old
+    environment, so the exec carries the variable itself, as the
+    ``docker exec -it`` this replaced did. The shell runs in the
+    researcher's lane, keeping the image PATH.
+
+    Kills: creating the CLI exec without the agent terminal environment.
+    """
+    from vaibify.docker.execLane import S_EXEC_LANE_RESEARCHER_COMMAND
+    connectionDocker = _ExecCreatingConnectionFake()
+    cliShellContainment._fdictAttachInteractiveExec(
+        connectionDocker, S_CONTAINER_ID, "researcher", "exec sh")
+    sContainerId, dictKeywords = connectionDocker.listCreated[0]
+    assert sContainerId == S_CONTAINER_ID
+    assert (dictKeywords["dictEnvironment"] or {}).get(
+        "CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN") == "1", dictKeywords
+    assert dictKeywords["listCommand"] == ["/bin/sh", "-c", "exec sh"]
+    assert dictKeywords["sUser"] == "researcher"
+    assert dictKeywords["sLane"] == S_EXEC_LANE_RESEARCHER_COMMAND
+    assert connectionDocker.listStarted == [("e" * 64, True)]
+
+
+def test_a_hangup_during_the_wait_ends_the_session_and_deletes_the_record(
+    monkeypatch,
+):
     connectionDocker = ConnectionDockerFake()
     sPath = cliShellContainment._fsWriteCliShellRecord(
         connectionDocker, S_NAME, S_CONTAINER_ID, I_SESSION)
@@ -119,34 +170,36 @@ def test_a_hangup_during_the_wait_ends_the_session_and_deletes_the_record():
         iSignal: signal.getsignal(iSignal)
         for iSignal in (signal.SIGHUP, signal.SIGTERM)
     }
+    dictAttached = _fdictAttachmentRelaying(monkeypatch, fnHangupOurselves)
     cliShellContainment._fnAwaitCliExecThenEndItsSession(
-        _ProcessChildFake(fnHangupOurselves), connectionDocker, S_NAME,
+        dictAttached, connectionDocker, S_NAME,
         S_CONTAINER_ID, I_SESSION, sPath)
     assert (I_SESSION, "TERM") in connectionDocker.listSignals
+    assert dictAttached["socketExec"].bClosed
     assert _flistRecords() == [], "the record outlived a proven-empty session"
     assert {
         iSignal: signal.getsignal(iSignal) for iSignal in dictHandlersBefore
     } == dictHandlersBefore
 
 
-def test_a_normal_exit_ends_the_session_too():
+def test_a_normal_exit_ends_the_session_too(monkeypatch):
     connectionDocker = ConnectionDockerFake()
     sPath = cliShellContainment._fsWriteCliShellRecord(
         connectionDocker, S_NAME, S_CONTAINER_ID, I_SESSION)
     cliShellContainment._fnAwaitCliExecThenEndItsSession(
-        _ProcessChildFake(), connectionDocker, S_NAME, S_CONTAINER_ID,
-        I_SESSION, sPath)
+        _fdictAttachmentRelaying(monkeypatch), connectionDocker, S_NAME,
+        S_CONTAINER_ID, I_SESSION, sPath)
     assert connectionDocker.listSignals[0] == (I_SESSION, "TERM")
     assert _flistRecords() == []
 
 
-def test_an_indeterminate_proof_keeps_the_record_for_the_reaper():
+def test_an_indeterminate_proof_keeps_the_record_for_the_reaper(monkeypatch):
     connectionDocker = ConnectionDockerFake(bConclusive=False)
     sPath = cliShellContainment._fsWriteCliShellRecord(
         connectionDocker, S_NAME, S_CONTAINER_ID, I_SESSION)
     cliShellContainment._fnAwaitCliExecThenEndItsSession(
-        _ProcessChildFake(), connectionDocker, S_NAME, S_CONTAINER_ID,
-        I_SESSION, sPath)
+        _fdictAttachmentRelaying(monkeypatch), connectionDocker, S_NAME,
+        S_CONTAINER_ID, I_SESSION, sPath)
     assert (I_SESSION, "KILL") in connectionDocker.listSignals
     assert _flistRecords() == [os.path.basename(sPath)]
 

@@ -394,6 +394,13 @@ T_REDIRECTED_STATE_STORES = (
         "spawnedHubs",
     ),
     StateStoreRedirect("vaibify.gui.cliShellContainment", "_S_CLI_SHELL_DIRECTORY", "cliShells"),
+    # The exec registrations and the foreign execs a hub saw. A live
+    # lane's CLI child wrote registrations into the real home before
+    # these resolved per call (2026-12-17).
+    StateStoreRedirect("vaibify.docker.execRegistry", "fsRegistryDirectory", "execRegistry"),
+    StateStoreRedirect(
+        "vaibify.config.foreignExecRecords", "fsForeignExecDirectory", "foreignExecs",
+    ),
     StateStoreRedirect("vaibify.cli.commandBuild", "_S_BUILD_STAGING_DIRECTORY", "build"),
     StateStoreRedirect("vaibify.cli.commandBuild", "_S_BUILD_HASH_DIRECTORY", "cache"),
     StateStoreRedirect(

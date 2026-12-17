@@ -29,6 +29,7 @@ import pytest
 
 from vaibify.docker import dockerConnection as dockerConnectionModule
 from vaibify.docker.dockerConnection import DockerConnection
+from tests.execRunFake import fnRouteExecsThroughExecRun
 
 
 S_CONTAINER_ID = "3f9c2a7be41d0c55aa9e"
@@ -53,6 +54,7 @@ class LocalProgramContainer:
         )
         self.listExecCalls = []
         self.dictEnvironment = dictEnvironment
+        fnRouteExecsThroughExecRun(self)
 
     def exec_run(self, cmd, demux=True, user=None, workdir=None, environment=None):
         self.listExecCalls.append({"listCommand": cmd, "sUser": user})
@@ -82,6 +84,7 @@ class CannedAnswerContainer:
         )
         self.listAnswers = list(listAnswers)
         self.listPrograms = []
+        fnRouteExecsThroughExecRun(self)
 
     def exec_run(self, cmd, demux=True, user=None, workdir=None, environment=None):
         self.listPrograms.append(shlex.split(cmd[2])[3])

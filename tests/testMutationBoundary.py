@@ -41,6 +41,7 @@ import pytest
 from vaibify.config import mutationAdmission
 from vaibify.docker import dockerConnection as dockerConnectionModule
 from vaibify.docker.dockerConnection import DockerConnection
+from tests.execRunFake import fnRouteExecsThroughExecRun
 
 
 PATH_REPOSITORY = pathlib.Path(__file__).resolve().parent.parent
@@ -55,6 +56,7 @@ class _StubContainer:
     def __init__(self):
         self.listExecuted = []
         self.id = "cid-1"
+        fnRouteExecsThroughExecRun(self)
 
     def exec_run(self, **dictKwargs):
         self.listExecuted.append(dictKwargs)

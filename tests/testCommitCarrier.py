@@ -1386,6 +1386,7 @@ class _StubContainerDelegatingExecRun(_StubContainer):
     def __init__(self, sContainerId, apiDaemon):
         super().__init__(sContainerId)
         self.apiDaemon = apiDaemon
+        self.client = SimpleNamespace(api=apiDaemon)
 
     def exec_run(self, cmd, demux=False, **dictKwargs):
         sExecId = self.apiDaemon.exec_create(

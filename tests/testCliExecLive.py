@@ -57,19 +57,27 @@ def tLiveContainer():
         except Exception:
             pass
 
+# The child is a separate process, so the isolation fixture's redirects
+# do not reach it: each store it writes is handed over explicitly, or it
+# would write the researcher's real ~/.vaibify.
 S_CLI_UNDER_PTY_SCRIPT = textwrap.dedent('''
     import sys
+    from vaibify.docker import execRegistry
     from vaibify.gui import cliShellContainment
     cliShellContainment._S_CLI_SHELL_DIRECTORY = sys.argv[2]
+    execRegistry.fsRegistryDirectory = lambda: sys.argv[3]
     cliShellContainment.fnRunCleanedUpCliExec(sys.argv[1], "root", ["sh"])
 ''')
 
 
 def _ftLaunchCliUnderPty(sName, sRecordDirectory):
+    from vaibify.docker import execRegistry
+    sRegistryDirectory = execRegistry.fsRegistryDirectory()
     iPid, iMasterFd = pty.fork()
     if iPid == 0:  # pragma: no cover - the child execs the CLI helper
         os.execv(sys.executable, [
-            sys.executable, "-c", S_CLI_UNDER_PTY_SCRIPT, sName, sRecordDirectory])
+            sys.executable, "-c", S_CLI_UNDER_PTY_SCRIPT, sName, sRecordDirectory,
+            sRegistryDirectory])
     return iPid, iMasterFd
 
 

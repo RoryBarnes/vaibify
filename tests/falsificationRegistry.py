@@ -2476,10 +2476,10 @@ LIST_FALSIFICATIONS = [
         source='vaibify/gui/cliShellContainment.py',
         old="""        _fnEndCliSessionAndRecord(
             connectionDocker, sContainerName, sContainerId, iSessionId,
-            sRecordPath, processChild,
+            sRecordPath, dictAttached,
         )""",
         new="""        del connectionDocker, sContainerName, sContainerId, iSessionId
-        del sRecordPath, processChild""",
+        del sRecordPath, dictAttached""",
     ),
     # Removal of a session whose pid was recycled must be refused: the
     # live re-check compares the start clock, never the pid alone.
@@ -42940,5 +42940,82 @@ LIST_FALSIFICATIONS = [
         source='vaibify/gui/hostAgentBriefing.py',
         old='    if sSubject not in setRepositoryNames:\n',
         new='    if not sSubject:\n',
+    ),
+    # --- 2026-12-17: every Vaibify exec is registered; a foreign one is seen ---
+    # A hub reads an exec whose id no Vaibify process registered as foreign,
+    # so an exec created anywhere but the registration seam is a false alarm.
+    Falsification(
+        nodeid=(
+            'tests/testExecRegistrationSeam.py::'
+            'testEveryExecCreatingCallGoesThroughTheRegistrationSeam'
+        ),
+        source='vaibify/docker/dockerConnection.py',
+        old=(
+            '        sExecId = execRegistry.fdictCreateRegisteredExec(\n'
+            '            self._clientDocker, container.id, **dictKwargs\n'
+            '        )["Id"]\n'
+            '        return sExecId\n'
+        ),
+        new=(
+            '        sExecId = self._clientDocker.api.exec_create(\n'
+            '            container.id, **dictKwargs\n'
+            '        )["Id"]\n'
+            '        return sExecId\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testExecRegistrationSeam.py::'
+            'testEveryExecIsRegisteredBeforeItStarts'
+        ),
+        source='vaibify/docker/execRegistry.py',
+        # the exec starts, and is reported, before its registration exists
+        old=(
+            '    fnRegisterExecId(sExecId)\n'
+            '    return _ftStartAndCollect(dockerClient, sExecId, dictStartKeywords)\n'
+        ),
+        new=(
+            '    tAnswer = _ftStartAndCollect(dockerClient, sExecId, dictStartKeywords)\n'
+            '    fnRegisterExecId(sExecId)\n'
+            '    return tAnswer\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testExecRecordsCannotBeMounted.py::'
+            'testTheExecRecordsAreRefusedAsABindMount'
+        ),
+        source='vaibify/config/bindMountValidator.py',
+        old='    ".vaibify",\n',
+        new='    # .vaibify no longer denied\n',
+    ),
+    # A live lane's CLI child wrote registrations into the real home while
+    # the directory was a constant fixed at import.
+    Falsification(
+        nodeid=(
+            'tests/testExecRecordsStayInTheTestHome.py::'
+            'testTheRecordDirectoriesResolveWhenUsedNotWhenImported'
+        ),
+        source='vaibify/docker/execRegistry.py',
+        old=(
+            '    return os.path.join(os.path.expanduser("~"), ".vaibify", '
+            '"execRegistry")\n'
+        ),
+        new=(
+            '    return _S_FROZEN_AT_IMPORT\n'
+            '\n\n'
+            '_S_FROZEN_AT_IMPORT = os.path.expanduser("~/.vaibify/execRegistry")\n'
+        ),
+    ),
+    # The connect shell moved from `docker exec -it` to an API exec; the
+    # renderer switch rides the exec there.
+    Falsification(
+        nodeid=(
+            'tests/testCliExecIsCleanedUp.py::'
+            'test_the_cli_shell_exec_carries_the_classic_renderer_switch'
+        ),
+        source='vaibify/gui/cliShellContainment.py',
+        old='        dictEnvironment=fdictBuildAgentTerminalEnvironment(),\n',
+        new='        dictEnvironment=None,\n',
     ),
 ]
