@@ -2535,16 +2535,17 @@ def fsProjectModeOfResource(sResourceId):
 
 
 async def _fnScanDependenciesBackground(
-    dictCtx, sContainerId, dictWorkflow,
+    dictCtx, sContainerId, dictWorkflow, iToken=None,
 ):
     """Scan every step's scripts for dependencies and file the result.
 
     A scan that dies records every step FAILED rather than keeping the
-    previous findings (``stepDependencyScan``).
+    previous findings (``stepDependencyScan``). ``iToken``: a flight the
+    caller already opened.
     """
     from . import stepDependencyScan
     await stepDependencyScan.fnScanAndLogRefusal(
-        dictCtx, sContainerId, dictWorkflow,
+        dictCtx, sContainerId, dictWorkflow, iToken=iToken,
     )
 
 
@@ -3134,12 +3135,16 @@ async def _fdictComputeConnectFileStatus(
 def _fnLaunchDependencyScan(
     dictCtx, sContainerId, dictWorkflow,
 ):
-    """Schedule background source-code dependency scan."""
+    """Schedule the scan; its flight opens HERE, before the task first
+    runs, so the poll that follows a connect starts no second scan."""
+    from . import stepDependencyScan
     try:
         loopRunning = asyncio.get_running_loop()
+        iToken = stepDependencyScan.fiOpenScanFlight(
+            dictCtx, sContainerId, dictWorkflow)
         fnKeepTaskReferenced(loopRunning.create_task(
             _fnScanDependenciesBackground(
-                dictCtx, sContainerId, dictWorkflow,
+                dictCtx, sContainerId, dictWorkflow, iToken,
             )
         ))
     except RuntimeError:

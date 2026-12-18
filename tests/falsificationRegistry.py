@@ -26558,14 +26558,14 @@ LIST_FALSIFICATIONS = [
         old=(
             '        fnKeepTaskReferenced(loopRunning.create_task(\n'
             '            _fnScanDependenciesBackground(\n'
-            '                dictCtx, sContainerId, dictWorkflow,\n'
+            '                dictCtx, sContainerId, dictWorkflow, iToken,\n'
             '            )\n'
             '        ))\n'
         ),
         new=(
             '        loopRunning.create_task(\n'
             '            _fnScanDependenciesBackground(\n'
-            '                dictCtx, sContainerId, dictWorkflow,\n'
+            '                dictCtx, sContainerId, dictWorkflow, iToken,\n'
             '            )\n'
             '        )\n'
         ),
@@ -42791,6 +42791,16 @@ LIST_FALSIFICATIONS = [
              '            == _fsWorkflowCacheKey(dictWorkflow)):\n'),
         new=('    if isinstance(dictCurrent, dict) and dictCurrent is not '
              'dictWorkflow:\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testDependencyScanRescansItself.py::'
+            'testAConnectScanIsInFlightBeforeItsTaskFirstRuns'
+        ),
+        source='vaibify/gui/pipelineServer.py',
+        old=('        iToken = stepDependencyScan.fiOpenScanFlight(\n'
+             '            dictCtx, sContainerId, dictWorkflow)\n'),
+        new='        iToken = None\n',
     ),
     Falsification(
         nodeid=(

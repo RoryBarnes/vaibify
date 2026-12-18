@@ -6429,8 +6429,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # lines of work above, merged.
     # 3820 -> 3821 (2026-11-07): mounts the saved dashboard layout routes.
     # 3821 -> 3822 (2026-12-14): re-exports fbDropContentVouchedModifications, as it does every fileStatusManager public name.
-    # 3822 -> 3815 (2026-12-18): a scan's own failure handling moved to stepDependencyScan with the rest of its lifecycle; the scan-flight map is registered here.
-    "pipelineServer.py": 3815,
+    # 3822 -> 3820 (2026-12-18): a scan's own failure handling moved to stepDependencyScan with the rest of its lifecycle; the scan-flight map is registered here.
+    "pipelineServer.py": 3820,
     # NEW at 975 (2026-07-31): the commit-guard carrier (design §8) is
     # one normative unit — three commit modes, the shielded supervisor
     # + registry, the out-of-band cancellation plane, the parent-gated

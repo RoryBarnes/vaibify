@@ -494,12 +494,14 @@ var VaibifyStepRenderer = (function () {
 
     function _fsDependencyScanNotCurrentHtml(dictEntry, dictContext) {
         /* A changed script is rescanned by the hub, and the row says
-           so only while the poll reports that scan in flight. Every
+           so only while the poll reports that scan in flight. The
+           sentence names the project, not the step: a scan in flight
+           covers the steps that had changed when it started. Every
            other case names the server's reason and offers the scan. */
         if (dictEntry.sDependencyCause === "changed" &&
                 dictContext.bDependencyScanRunning === true) {
             return '<div class="step-level-requirement-hint ' +
-                'dependency-scan-running">Checking this step\'s ' +
+                'dependency-scan-running">Scanning this project\'s ' +
                 'scripts for undeclared dependencies…</div>';
         }
         return '<div class="step-level-requirement-hint">' +

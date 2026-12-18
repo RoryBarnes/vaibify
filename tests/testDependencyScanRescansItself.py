@@ -466,6 +466,45 @@ def testTheFlagIsTrueOnlyWhileAScanIsInFlight(sRepo, tHarness, monkeypatch):
     asyncio.run(fnDrive())
 
 
+@pytest.mark.falsification
+def testAConnectScanIsInFlightBeforeItsTaskFirstRuns(
+    sRepo, tHarness, monkeypatch,
+):
+    """The poll that follows a connect finds a scan in flight and starts none.
+
+    A connect schedules its scan and computes a poll in the same breath,
+    before the scheduled task has run a line. A flight opened inside the
+    task would leave that poll free to start a second scan of its own.
+
+    Kills: opening the connect scan's flight inside its task.
+    """
+    clock, listTasks = tHarness
+    dictWorkflow = _fdictWorkflow(sRepo)
+    dictCtx = _fdictContext(dictWorkflow)
+    listConnectTasks = []
+    monkeypatch.setattr(
+        pipelineServer, "fnKeepTaskReferenced", listConnectTasks.append)
+
+    async def fnDrive():
+        await _fnScanEverything(dictCtx, dictWorkflow)
+        _fnWriteScript(sRepo, S_EDITED_SOURCE)
+        heldScan = _fheldInstallHeldScan(monkeypatch)
+        pipelineServer._fnLaunchDependencyScan(
+            dictCtx, S_CONTAINER, dictWorkflow)
+        assert heldScan.listScopes == []
+        assert _fdictPoll(dictCtx, dictWorkflow) == {
+            "bDependencyScanRunning": True}
+        await asyncio.sleep(0)
+        heldScan.listGates[0].set()
+        await asyncio.gather(*listConnectTasks)
+        return heldScan.listScopes
+
+    assert asyncio.run(fnDrive()) == [None]
+    assert listTasks == []
+    assert stepDependencyScan.fbScanIsRunning(
+        dictCtx, S_CONTAINER, dictWorkflow) is False
+
+
 def testACancelledScanClearsItsFlagAndStoresNothing(
     sRepo, tHarness, monkeypatch,
 ):

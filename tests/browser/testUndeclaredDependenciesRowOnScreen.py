@@ -41,7 +41,8 @@ S_ROW = S_DETAIL + " .verification-block .undeclared-dependencies-row"
 S_FAILED_REASON = (
     "the last dependency scan of this step failed (daemon unreachable)")
 S_CHANGED_REASON = S_SCRIPT + " changed since the dependency scan"
-S_CHECKING = "Checking this step's scripts for undeclared dependencies"
+S_CHECKING = (
+    "Scanning this project's scripts for undeclared dependencies")
 
 
 @pytest.fixture(autouse=True)
