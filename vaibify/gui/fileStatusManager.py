@@ -1994,6 +1994,7 @@ _LIST_CONTAINER_KEYED_CACHES = (
     "pipelineTasks",
     "dictLastRunByProject",
     "sourceCodeDeps",
+    "dictDependencyScanFlights",
     "lastSelfWriteFingerprints",
     "lastDiscoveredWorkflows",
     "dictSyncEpochs",

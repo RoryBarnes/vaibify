@@ -278,8 +278,7 @@ var VaibifyStepRenderer = (function () {
         "user-attestation": "Your sign-off recorded",
         "timing-clean": "Nothing changed since verification",
         "input-data-declared": "Input data declared",
-        "dependencies-reconciled": "Cross-step reads declared or " +
-            "dismissed",
+        "dependencies-reconciled": "No undeclared dependencies",
         // "Outputs" until 2026-08-25, when the projection behind
         // these rows widened from the step's output arrays to every
         // path it declares — inputs, scripts, test standards,
@@ -391,6 +390,12 @@ var VaibifyStepRenderer = (function () {
             "? Passed, couldn't check freshness</span>";
     }
 
+    /* A dependency scan that no longer describes the step's scripts:
+       unknown, and not for the reason a stale remote verify is. */
+    var _S_DEPENDENCIES_REQUIREMENT = "dependencies-reconciled";
+    var _S_DEPENDENCIES_UNCHECKED_TITLE = "Not checked against the " +
+        "current scripts yet";
+
     function _fsBuildRequirementMark(bMet, sName) {
         if (bMet === true) {
             return VaibifyUtilities.fsBuildAttainedFavicon(
@@ -405,6 +410,12 @@ var VaibifyStepRenderer = (function () {
                 'freshness-unchecked-diagnose" role="button" ' +
                 'tabindex="0" title="' +
                 fnEscapeHtml(_S_FRESHNESS_UNCHECKED_TITLE) +
+                '"></span>';
+        }
+        if (sName === _S_DEPENDENCIES_REQUIREMENT) {
+            return '<span class="envelope-light envelope-light-unknown"' +
+                ' title="' +
+                fnEscapeHtml(_S_DEPENDENCIES_UNCHECKED_TITLE) +
                 '"></span>';
         }
         return '<span class="envelope-light envelope-light-unknown"' +
@@ -481,20 +492,32 @@ var VaibifyStepRenderer = (function () {
         return dictEntry.sRemediationHint || "";
     }
 
+    function _fsDependencyScanNotCurrentHtml(dictEntry, dictContext) {
+        /* A changed script is rescanned by the hub, and the row says
+           so only while the poll reports that scan in flight. Every
+           other case names the server's reason and offers the scan. */
+        if (dictEntry.sDependencyCause === "changed" &&
+                dictContext.bDependencyScanRunning === true) {
+            return '<div class="step-level-requirement-hint ' +
+                'dependency-scan-running">Checking this step\'s ' +
+                'scripts for undeclared dependencies…</div>';
+        }
+        return '<div class="step-level-requirement-hint">' +
+            fnEscapeHtml("Dependency scan not current: " +
+                (dictEntry.sDependencyReason || "unknown reason") +
+                ".") + ' <button class="btn btn-small ' +
+            'wf-rescan-dependencies">Scan again</button></div>';
+    }
+
     function _fsDependencyFindingsHtml(dictReq, iIndex, dictContext) {
-        /* The scan's own findings and reason, carried on the step's
-           Level 1 blocker whichever criterion dominates it. Each
-           unreconciled read is declared in the workflow or dismissed
-           by the researcher; a scan that is not current is rescanned. */
+        /* The scan's own findings, reason and cause, carried on the
+           step's Level 1 blocker whichever criterion dominates it.
+           Each unreconciled read is declared in the workflow or
+           dismissed by the researcher. */
         var dictEntry = (dictContext.dictBlockersByStep || {})[iIndex] ||
             {};
         if (dictReq.bMet === null) {
-            return '<div class="step-level-requirement-hint">' +
-                fnEscapeHtml("Dependency scan not current: " +
-                    (dictEntry.sDependencyReason || "unknown reason") +
-                    ".") + ' <button class="btn btn-small ' +
-                'wf-rescan-dependencies">Rescan dependencies</button>' +
-                '</div>';
+            return _fsDependencyScanNotCurrentHtml(dictEntry, dictContext);
         }
         return (dictEntry.listDependencyFindings || []).map(
             function (dictFinding) {
@@ -580,6 +603,10 @@ var VaibifyStepRenderer = (function () {
         if (_fbIsTestAxisRequirement(sName)) {
             return "(hollow circle = the tests passed, but could not " +
                 "be checked against the files right now)";
+        }
+        if (sName === _S_DEPENDENCIES_REQUIREMENT) {
+            return "(hollow circle = not checked against the current " +
+                "scripts yet)";
         }
         return "(hollow circle = not verifiable right now — " +
             "the last remote verify is stale)";
@@ -983,6 +1010,7 @@ var VaibifyStepRenderer = (function () {
                 sHtml += fsRenderDepsExpanded(iIndex, dictContext);
             }
         }
+        sHtml += _fsRenderUndeclaredDependenciesRow(iIndex, dictContext);
         sHtml += fsRenderVerificationRow(
             dictContext.sUserName, dictVerify.sUser, "user", iIndex,
             dictContext
@@ -993,6 +1021,28 @@ var VaibifyStepRenderer = (function () {
             '</div>';
         sHtml += '</div>';
         return sHtml;
+    }
+
+    function _fsRenderUndeclaredDependenciesRow(iIndex, dictContext) {
+        /* What the dependency scan found in this step's scripts, where
+           the researcher works. Drawn only while the Level 1 cell
+           itself carries the requirement (the server lists it only
+           when it fails or is unknown), so the row and the cell fail
+           on the same set; a step with no declared dependency is the
+           usual case, so it does not hang off the Dependencies row. */
+        var dictCell = _fdictStepLevelCell(dictContext, iIndex, 1);
+        var dictReq = ((dictCell && dictCell.listRequirements) || [])
+            .filter(function (dictEach) {
+                return dictEach.sName === _S_DEPENDENCIES_REQUIREMENT;
+            })[0];
+        if (!dictReq || dictReq.bMet === true) return "";
+        return '<div class="undeclared-dependencies-row" data-step="' +
+            iIndex + '"><div class="step-level-requirement-row">' +
+            _fsBuildRequirementMark(dictReq.bMet, dictReq.sName) +
+            '<span class="step-level-requirement-label">' +
+            'Undeclared dependencies</span></div>' +
+            _fsDependencyFindingsHtml(dictReq, iIndex, dictContext) +
+            '</div>';
     }
 
     function fsRenderUnitTestsExpanded(step, iIndex, dictContext) {

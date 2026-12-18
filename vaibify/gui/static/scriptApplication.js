@@ -64,6 +64,7 @@ const VaibifyApp = (function () {
             dictTestCategoryMtimes: {},
             dictPlotStandardExists: {},
             dictBlockersByStep: {},
+            bDependencyScanRunning: false,
             dictBlockersByStepLevel2: {},
             dictAiDeclarationFreshness: null,
             dictOutputContextNotes: {},
@@ -1320,6 +1321,7 @@ const VaibifyApp = (function () {
 
     function _fnClearBlockerAndLevelState() {
         _dictWorkflowState.dictBlockersByStep = {};
+        _dictWorkflowState.bDependencyScanRunning = false;
         _dictWorkflowState.dictBlockersByStepLevel2 = {};
         _dictWorkflowState.dictBlockersByStepLevel3 = {};
         _dictWorkflowState.dictAiDeclarationFreshness = null;
@@ -2576,6 +2578,8 @@ const VaibifyApp = (function () {
             fsetGetExpandedCategory: fsetGetExpandedCategory,
             fdictBuildClientVariables: fdictBuildClientVariables,
             dictBlockersByStep: _dictWorkflowState.dictBlockersByStep,
+            bDependencyScanRunning:
+                _dictWorkflowState.bDependencyScanRunning,
             dictBlockersByStepLevel2:
                 _dictWorkflowState.dictBlockersByStepLevel2,
             dictBlockersByStepLevel3:
@@ -2745,6 +2749,7 @@ const VaibifyApp = (function () {
         var sIdx = String(iIndex);
         return [
             (dictContext.dictBlockersByStep || {})[iIndex] || null,
+            dictContext.bDependencyScanRunning === true,
             (dictContext.dictBlockersByStepLevel2 || {})[iIndex] ||
                 null,
             (dictContext.dictBlockersByStepLevel3 || {})[iIndex] ||
@@ -3490,13 +3495,15 @@ const VaibifyApp = (function () {
         },
         "dependency-unreconciled": {
             sIcon: "⚠",
-            sLabel: "The dependency scan found a cross-step read the " +
-                "workflow does not declare — declare it or dismiss it",
+            sLabel: "Undeclared dependency: a script reads another " +
+                "step's output that the workflow does not declare — " +
+                "declare it or dismiss it",
             sClass: "step-blocker-glyph-l1-dependency",
         },
         "dependency-scan-not-current": {
             sIcon: "?",
-            sLabel: "Dependency scan not current — rescan " +
+            sLabel: "Dependency scan not current — the step's " +
+                "current scripts have not been checked for undeclared " +
                 "dependencies",
             sClass: "step-blocker-glyph-l1-dependency-unknown",
         },
@@ -7558,6 +7565,10 @@ const VaibifyApp = (function () {
         var dictByStep = _fdictBlockersByStepIndex(
             dictStatus.listBlockers);
         _dictWorkflowState.dictBlockersByStep = dictByStep;
+        /* The hub's own flag, true only while a dependency scan of
+           this project is in flight; an absent key is "not running". */
+        _dictWorkflowState.bDependencyScanRunning =
+            dictStatus.bDependencyScanRunning === true;
         _dictWorkflowState.iL1BlockerCount =
             (typeof dictStatus.iL1BlockerCount === "number")
                 ? dictStatus.iL1BlockerCount
@@ -7591,6 +7602,7 @@ const VaibifyApp = (function () {
                 ? _dictWorkflowState.dictWorkflow.iProofLevel
                 : null,
             _dictWorkflowState.dictBlockersByStep,
+            _dictWorkflowState.bDependencyScanRunning,
             _dictWorkflowState.dictBlockersByStepLevel2,
             _dictWorkflowState.dictBlockersByStepLevel3,
             _dictWorkflowState.dictStepLevels,

@@ -2540,19 +2540,11 @@ async def _fnScanDependenciesBackground(
     """Scan every step's scripts for dependencies and file the result.
 
     A scan that dies records every step FAILED rather than keeping the
-    previous findings: old findings would let old data pass or fail a
-    step (``stepDependencyScan``).
+    previous findings (``stepDependencyScan``).
     """
     from . import stepDependencyScan
-    try:
-        dictScan = await stepDependencyScan.fdictScanWorkflowDependencies(
-            dictCtx, sContainerId, dictWorkflow,
-        )
-    except Exception as error:
-        logger.warning("Source-code dep scan failed: %s", error)
-        dictScan = stepDependencyScan.fdictFailEveryStep(dictWorkflow, error)
-    stepDependencyScan.fnStoreScanResults(
-        dictCtx, sContainerId, dictWorkflow, dictScan,
+    await stepDependencyScan.fnScanAndLogRefusal(
+        dictCtx, sContainerId, dictWorkflow,
     )
 
 
@@ -3644,6 +3636,7 @@ def fdictBuildContext(connectionDocker):
         "pipelineTasks": {},
         "dictLastRunByProject": {},
         "sourceCodeDeps": {},
+        "dictDependencyScanFlights": {},
         "lastSelfWriteFingerprints": {},
         "lastDiscoveredWorkflows": {},
         "dictProjectCreationRequests": {},

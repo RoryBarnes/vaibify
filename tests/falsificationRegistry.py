@@ -32476,8 +32476,8 @@ LIST_FALSIFICATIONS = [
             'testAScriptEditedSinceTheScanReadsNotCurrentUntilRescanned'
         ),
         source='vaibify/reproducibility/dependencyFindings.py',
-        old='        if dictContext["dictHashes"].get(sScript) != sSha256:\n',
-        new='        if False:\n',
+        old='        elif sCurrent != sSha256:\n',
+        new='        elif False:\n',
     ),
     Falsification(
         nodeid=(
@@ -42699,5 +42699,144 @@ LIST_FALSIFICATIONS = [
             'COPY credentialRedactor.py /usr/share/vaibify/credentialRedactor.py\n'
             'USER ${CONTAINER_USER}\n'
         ),
+    ),
+    # --- 2026-12-18: the dependency scan says why it is not current,
+    # rescans a changed script by itself, and is drawn where the
+    # researcher works ---
+    Falsification(
+        nodeid=(
+            'tests/testDependencyScanSaysWhyItIsNotCurrent.py::'
+            'testAnUnreadableScriptIsNeverCalledChanged'
+        ),
+        source='vaibify/reproducibility/dependencyFindings.py',
+        old=('        if sCurrent is None:\n'
+             '            listUnreadable.append(sScript)\n'
+             '        elif sCurrent != sSha256:\n'),
+        new='        if sCurrent != sSha256:\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testDependencyScanRescansItself.py::'
+            'testAChangedScriptStartsExactlyOneScanAcrossManyPolls'
+        ),
+        source='vaibify/gui/stepDependencyScan.py',
+        old=('    if fbScanIsRunning(dictCtx, sContainerId, dictWorkflow):\n'
+             '        return False\n'
+             '    fLastSeconds = _fdictFlightOf(\n'),
+        new='    fLastSeconds = _fdictFlightOf(\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testDependencyScanRescansItself.py::'
+            'testThePollHandsItsOwnBlockersToTheRescan'
+        ),
+        source='vaibify/gui/routes/pipelineRoutes.py',
+        old=('    dictOutputStatus.update('
+             'stepDependencyScan.fdictRescanChangedSteps(\n'
+             '        dictCtx, sContainerId, dictWorkflow,\n'
+             '        dictOutputStatus.get("listBlockers")))\n'),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testDependencyScanRescansItself.py::'
+            'testAFailedOrUnreadableScanStartsNone'
+        ),
+        source='vaibify/gui/stepDependencyScan.py',
+        old=('        if dictBlocker.get("sDependencyCause") != '
+             'S_CAUSE_CHANGED:\n'
+             '            continue\n'),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testDependencyScanRescansItself.py::'
+            'testAStepStillChangedAfterAScanIsNotRescannedInsideTheSpacing'
+        ),
+        source='vaibify/gui/stepDependencyScan.py',
+        old=('    return fLastSeconds is None or (\n'
+             '        _ffReadMonotonicSeconds() - fLastSeconds\n'
+             '        >= I_SECONDS_BETWEEN_AUTOMATIC_SCANS)\n'),
+        new='    return True\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testDependencyScanRescansItself.py::'
+            'testAnAbandonedScanThatReturnsLateChangesNothing'
+        ),
+        source='vaibify/gui/stepDependencyScan.py',
+        old=('    return _fdictFlightOf(\n'
+             '        dictCtx, sContainerId, dictWorkflow)["iToken"] == '
+             'iToken\n'),
+        new='    return True\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testDependencyScanRescansItself.py::'
+            'testTheResultLandsOnTheWorkflowReloadedDuringTheScan'
+        ),
+        source='vaibify/gui/stepDependencyScan.py',
+        old='        fnApplyScanToWorkflow(dictCurrent, dictMerged)\n',
+        new='        pass\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testDependencyScanRescansItself.py::'
+            'testAScanOfOneProjectFileLeavesAnothersAlone'
+        ),
+        source='vaibify/gui/stepDependencyScan.py',
+        old=('    if (isinstance(dictCurrent, dict) and dictCurrent is not '
+             'dictWorkflow\n'
+             '            and _fsWorkflowCacheKey(dictCurrent)\n'
+             '            == _fsWorkflowCacheKey(dictWorkflow)):\n'),
+        new=('    if isinstance(dictCurrent, dict) and dictCurrent is not '
+             'dictWorkflow:\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testDependencyRescanAnswersWithVerdicts.py::'
+            'testADeclaredReadIsNotCountedAsWorkLeftToDo'
+        ),
+        source='vaibify/gui/routes/scriptRoutes.py',
+        old=('            "iUnreconciledFindings": '
+             'len(dictState["listFindings"]),\n'),
+        new=('            "iUnreconciledFindings": len(\n'
+             '                (listSteps[iStepIndex].get('
+             'S_SCAN_ANNOTATION_KEY) or {}).get(\n'
+             '                    "listFindings", [])),\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testUndeclaredDependenciesRowOnScreen.py::'
+            'test_an_undeclared_dependency_is_listed_with_its_dismiss'
+        ),
+        source='vaibify/gui/static/scriptStepRenderer.js',
+        old=('        sHtml += _fsRenderUndeclaredDependenciesRow('
+             'iIndex, dictContext);\n'),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testUndeclaredDependenciesRowOnScreen.py::'
+            'test_checking_is_said_only_while_a_scan_is_in_flight'
+        ),
+        source='vaibify/gui/static/scriptStepRenderer.js',
+        old=('        if (dictEntry.sDependencyCause === "changed" &&\n'
+             '                dictContext.bDependencyScanRunning === true) '
+             '{\n'),
+        new='        if (dictEntry.sDependencyCause === "changed") {\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testUndeclaredDependenciesRowOnScreen.py::'
+            'test_the_unknown_mark_says_what_is_unknown'
+        ),
+        source='vaibify/gui/static/scriptStepRenderer.js',
+        old=('        if (sName === _S_DEPENDENCIES_REQUIREMENT) {\n'
+             '            return "(hollow circle = not checked against '
+             'the current " +\n'
+             '                "scripts yet)";\n'
+             '        }\n'),
+        new='',
     ),
 ]

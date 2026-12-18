@@ -676,7 +676,8 @@ def _flistComputeLevel1Blockers(
     A step whose scan-found dependencies are unreconciled or not current
     carries ``sDependencyState`` on whichever blocker dominates it, so
     the step's cell sees that state even when another criterion wins
-    the glyph.
+    the glyph. ``sDependencyCause`` rides beside it and says why a scan
+    is not current (``dependencyFindings``).
     """
     if not fbWorkflowHasProjectRepo(filesRepo):
         return []
@@ -703,6 +704,8 @@ def _flistComputeLevel1Blockers(
                     dictState.get("listFindings") or [])
                 dictBlocker["sDependencyReason"] = dictState.get(
                     "sReason", "")
+                dictBlocker["sDependencyCause"] = dictState.get(
+                    "sCause", "")
             listBlockers.append(dictBlocker)
     return sorted(listBlockers, key=lambda dictEntry: dictEntry["iStepIndex"])
 
@@ -816,9 +819,8 @@ def _fdictDependencyUnreconciledBlocker(
             if dictFinding.get("sUpstreamStepId") in dictIndexById}),
         "listDependencyFindings": listFindings,
         "sRemediationHint":
-            "The dependency scan found an undeclared cross-step read: "
-            + sFound + ". Declare it with a {step:<id>.<stem>} token or "
-            "saDependencies, or dismiss the finding.",
+            "Undeclared dependency: " + sFound + ". Declare it with a "
+            "{step:<id>.<stem>} token or saDependencies, or dismiss it.",
     }
 
 
@@ -829,7 +831,8 @@ def _fdictDependencyNotCurrentBlocker(
 
     Not a failure: the scan's findings no longer describe the files, or
     the scan failed, so nothing is known about this step's hidden
-    reads until it is scanned again.
+    reads until it is scanned again. The remedy follows the cause, and
+    never says a scan is running: this gate cannot know.
     """
     return {
         "iLevel": 1,
@@ -842,8 +845,21 @@ def _fdictDependencyNotCurrentBlocker(
         "sRemediationHint":
             "Dependency scan not current: "
             + (dictDependencyState.get("sReason") or "unknown reason")
-            + ". Rescan dependencies.",
+            + ". " + _fsRescanRemedy(dictDependencyState.get("sCause")),
     }
+
+
+S_RESCAN_COMMAND_REMEDY = "run `vaibify do rescan-dependencies`."
+
+
+def _fsRescanRemedy(sCause):
+    """Return what clears a scan that is not current, for its cause."""
+    from .dependencyFindings import S_CAUSE_CHANGED
+    if sCause == S_CAUSE_CHANGED:
+        return ("The dashboard rescans a changed script by itself; to "
+                "scan now, " + S_RESCAN_COMMAND_REMEDY)
+    return ("Scan again from the step's Undeclared dependencies row, or "
+            + S_RESCAN_COMMAND_REMEDY)
 
 
 def _fdictFreshnessUncheckedBlocker(dictWorkflow, iStepIndex, listPaths):

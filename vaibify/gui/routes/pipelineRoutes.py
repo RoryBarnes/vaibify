@@ -31,6 +31,7 @@ from .. import containerOwnership
 from .. import outputProvenance
 from .. import researcherNotices
 from .. import runOutputBaseline
+from .. import stepDependencyScan
 from .. import verificationProgress
 from ..actionCatalog import ffnAgentAction
 from ..agentClientFreshness import fsStaleClientWarningForSocket
@@ -1101,6 +1102,9 @@ async def fdictComputeFileStatus(
     dictOutputStatus["dictSignOffByStep"] = _fdictSignOffByStep(dictWorkflow)
     dictOutputStatus["dictModifiedFilesByStep"] = (
         _fdictModifiedFilesByStep(dictWorkflow))
+    dictOutputStatus.update(stepDependencyScan.fdictRescanChangedSteps(
+        dictCtx, sContainerId, dictWorkflow,
+        dictOutputStatus.get("listBlockers")))
     return dictOutputStatus
 
 

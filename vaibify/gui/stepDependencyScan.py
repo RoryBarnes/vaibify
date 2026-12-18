@@ -15,13 +15,25 @@ a scan, a clean one included, that still describes the files from one
 that no longer does. A step whose scan raised is recorded FAILED with the
 reason, which clears its findings: a failed scan says nothing about the
 step, and keeping the old findings would let old data pass or fail it.
+
+A scan runs at connect, on request, and by itself when a poll sees that
+a scanned script changed (``fdictRescanChangedSteps``): rescanning
+involves no judgment, so it is not left to the researcher. Each scan of
+one Project file is a FLIGHT with its own token. A result is stored only
+while its token is still the newest for that file, so a scan abandoned
+as too old, or overtaken by a later one, returns to find nothing left to
+write. Whether a scan is running is hub memory read back to the poll,
+aged out when read: a scan that never returns cannot clear its own flag.
 """
 
+import asyncio
 import hashlib
 import logging
 import posixpath
+import time
 
 from vaibify.reproducibility.dependencyFindings import (
+    S_CAUSE_CHANGED,
     S_INPUTS_FINGERPRINT_KEY,
     S_SCAN_ANNOTATION_KEY,
     S_SCRIPT_HASHES_KEY,
@@ -31,10 +43,20 @@ from vaibify.reproducibility.dependencyFindings import (
 )
 from vaibify.reproducibility.manifestPaths import fsResolveStepPathToRepoPath
 
+from .backgroundTasks import fnKeepTaskReferenced
+
 
 __all__ = [
+    "F_SCAN_ABANDONED_AFTER_SECONDS",
+    "I_SECONDS_BETWEEN_AUTOMATIC_SCANS",
+    "S_SCAN_FLIGHTS_KEY",
+    "fbScanIsRunning",
     "fdictScanWorkflowDependencies",
+    "fdictRescanChangedSteps",
+    "fiOpenScanFlight",
     "fnApplyScanToWorkflow",
+    "fnScanAndStoreUnlessSuperseded",
+    "fnScanAndLogRefusal",
     "fnStoreScanResults",
     "fdictCachedScanByStepId",
     "fdictDeriveIndexDependencies",
@@ -45,6 +67,17 @@ __all__ = [
 logger = logging.getLogger("vaibify")
 
 I_ERROR_TEXT_MAX_CHARACTERS = 300
+
+# The hub-context key holding ``{sContainerId: {sProjectFile: flight}}``.
+S_SCAN_FLIGHTS_KEY = "dictDependencyScanFlights"
+
+# A storm guard, never a performance budget: it bounds a defect that
+# leaves a step reading "changed" after a scan of it completed.
+I_SECONDS_BETWEEN_AUTOMATIC_SCANS = 30
+
+# Far longer than a scan of a large project takes. Past it a scan reads
+# as not running and stops holding the place of the next one.
+F_SCAN_ABANDONED_AFTER_SECONDS = 300.0
 
 
 def _fsWorkflowCacheKey(dictWorkflow):
@@ -154,23 +187,34 @@ async def _fdictScanOneStep(dictCtx, sContainerId, dictWorkflow, iStep):
             S_INPUTS_FINGERPRINT_KEY: sInputsFingerprint}
 
 
-async def fdictScanWorkflowDependencies(dictCtx, sContainerId, dictWorkflow):
-    """Return ``{sStepId: scan entry}`` for every step that has an id."""
+def _fbStepIsInScope(dictStep, setStepIds):
+    """True for a step with an id that the scan was asked to cover."""
+    return (isinstance(dictStep, dict) and bool(dictStep.get("sStepId"))
+            and (setStepIds is None or dictStep["sStepId"] in setStepIds))
+
+
+async def fdictScanWorkflowDependencies(
+    dictCtx, sContainerId, dictWorkflow, setStepIds=None,
+):
+    """Return ``{sStepId: scan entry}`` for every step that has an id.
+
+    ``setStepIds`` narrows the scan to those steps; ``None`` scans all.
+    """
     dictScanByStepId = {}
     for iStep, dictStep in enumerate(dictWorkflow.get("listSteps", []) or []):
-        if isinstance(dictStep, dict) and dictStep.get("sStepId"):
+        if _fbStepIsInScope(dictStep, setStepIds):
             dictScanByStepId[dictStep["sStepId"]] = await _fdictScanOneStep(
                 dictCtx, sContainerId, dictWorkflow, iStep)
     return dictScanByStepId
 
 
-def fdictFailEveryStep(dictWorkflow, sError):
-    """Return a scan in which every step failed, for a scan that died."""
+def fdictFailEveryStep(dictWorkflow, sError, setStepIds=None):
+    """Return a scan in which every covered step failed, for a scan that died."""
     return {dictStep["sStepId"]: {
         "sState": S_STATE_FAILED, "listFindings": [],
         "sError": str(sError)[:I_ERROR_TEXT_MAX_CHARACTERS]}
         for dictStep in dictWorkflow.get("listSteps", []) or []
-        if isinstance(dictStep, dict) and dictStep.get("sStepId")}
+        if _fbStepIsInScope(dictStep, setStepIds)}
 
 
 def fnApplyScanToWorkflow(dictWorkflow, dictScanByStepId):
@@ -235,3 +279,206 @@ def fdictDeriveIndexDependencies(dictWorkflow, dictScanByStepId):
                 dictDeps.setdefault(iUpstream, set()).add(
                     dictIndexById[sStepId])
     return dictDeps
+
+
+# ---------------------------------------------------------------------------
+# Scan flights: one scan of one Project file at a time, newest token wins
+# ---------------------------------------------------------------------------
+
+
+def _ffReadMonotonicSeconds():
+    """Return the monotonic clock's reading."""
+    return time.monotonic()
+
+
+def _fdictFlightOf(dictCtx, sContainerId, dictWorkflow):
+    """Return this (container, Project file)'s flight record, creating it."""
+    dictByContainer = dictCtx.setdefault(S_SCAN_FLIGHTS_KEY, {})
+    return dictByContainer.setdefault(sContainerId, {}).setdefault(
+        _fsWorkflowCacheKey(dictWorkflow), {
+            "iToken": 0, "bRunning": False, "fStartedSeconds": 0.0,
+            "fLastAutomaticSeconds": None})
+
+
+def fiOpenScanFlight(dictCtx, sContainerId, dictWorkflow):
+    """Start a flight for this Project file and return its token.
+
+    A newer flight supersedes any still in the air: the older one keeps
+    running, and finds on landing that its token is no longer current.
+    """
+    dictFlight = _fdictFlightOf(dictCtx, sContainerId, dictWorkflow)
+    dictFlight["iToken"] += 1
+    dictFlight["bRunning"] = True
+    dictFlight["fStartedSeconds"] = _ffReadMonotonicSeconds()
+    return dictFlight["iToken"]
+
+
+def fbScanIsRunning(dictCtx, sContainerId, dictWorkflow):
+    """True while a scan of this Project file is in flight and not abandoned."""
+    dictFlight = _fdictFlightOf(dictCtx, sContainerId, dictWorkflow)
+    if not dictFlight["bRunning"]:
+        return False
+    fElapsedSeconds = _ffReadMonotonicSeconds() - dictFlight["fStartedSeconds"]
+    return fElapsedSeconds <= F_SCAN_ABANDONED_AFTER_SECONDS
+
+
+def _fbFlightIsCurrent(dictCtx, sContainerId, dictWorkflow, iToken):
+    """True when no later flight has started for this Project file."""
+    return _fdictFlightOf(
+        dictCtx, sContainerId, dictWorkflow)["iToken"] == iToken
+
+
+def _fnCloseScanFlight(dictCtx, sContainerId, dictWorkflow, iToken):
+    """Clear the running flag, unless a later flight now owns it."""
+    if _fbFlightIsCurrent(dictCtx, sContainerId, dictWorkflow, iToken):
+        _fdictFlightOf(dictCtx, sContainerId, dictWorkflow)["bRunning"] = False
+
+
+def _fdictScanOnRecord(dictCtx, sContainerId, dictWorkflow):
+    """Return the scan a partial result is merged onto.
+
+    The cached scan of this Project file; failing that, the annotations
+    the workflow itself carries.
+    """
+    dictCached = fdictCachedScanByStepId(dictCtx, sContainerId, dictWorkflow)
+    if dictCached is not None:
+        return dict(dictCached)
+    return {dictStep["sStepId"]: dictStep[S_SCAN_ANNOTATION_KEY]
+            for dictStep in dictWorkflow.get("listSteps", []) or []
+            if isinstance(dictStep, dict) and dictStep.get("sStepId")
+            and isinstance(dictStep.get(S_SCAN_ANNOTATION_KEY), dict)}
+
+
+def _fnLandScan(dictCtx, sContainerId, dictWorkflow, dictScanByStepId,
+                setStepIds):
+    """File a finished scan and annotate the workflow now on screen.
+
+    The workflow may have been reloaded while the scan ran, so the
+    object the container holds NOW is annotated too, when it was loaded
+    from the same Project file. Another project's is never touched.
+    """
+    dictMerged = dictScanByStepId
+    if setStepIds is not None:
+        dictMerged = _fdictScanOnRecord(dictCtx, sContainerId, dictWorkflow)
+        dictMerged.update(dictScanByStepId)
+    fnStoreScanResults(dictCtx, sContainerId, dictWorkflow, dictMerged)
+    dictCurrent = (dictCtx.get("workflows") or {}).get(sContainerId)
+    if (isinstance(dictCurrent, dict) and dictCurrent is not dictWorkflow
+            and _fsWorkflowCacheKey(dictCurrent)
+            == _fsWorkflowCacheKey(dictWorkflow)):
+        fnApplyScanToWorkflow(dictCurrent, dictMerged)
+
+
+async def fnScanAndStoreUnlessSuperseded(
+    dictCtx, sContainerId, dictWorkflow, setStepIds=None, iToken=None,
+):
+    """Scan, then store the result unless a later scan has started.
+
+    A scan that dies records every step it covered FAILED rather than
+    keeping the previous findings: old findings would let old data pass
+    or fail a step. A control-plane refusal is recorded the same way,
+    in its own words, and then passed on to the caller.
+    """
+    from vaibify.config.mutationAdmission import fnReRaiseControlPlaneRefusal
+    if iToken is None:
+        iToken = fiOpenScanFlight(dictCtx, sContainerId, dictWorkflow)
+    dictScan = None
+    try:
+        dictScan = await fdictScanWorkflowDependencies(
+            dictCtx, sContainerId, dictWorkflow, setStepIds)
+    except Exception as error:
+        logger.warning("Source-code dep scan failed: %s", error)
+        dictScan = fdictFailEveryStep(dictWorkflow, error, setStepIds)
+        fnReRaiseControlPlaneRefusal(error)
+    finally:
+        try:
+            if dictScan is not None and _fbFlightIsCurrent(
+                    dictCtx, sContainerId, dictWorkflow, iToken):
+                _fnLandScan(dictCtx, sContainerId, dictWorkflow, dictScan,
+                            setStepIds)
+        finally:
+            _fnCloseScanFlight(dictCtx, sContainerId, dictWorkflow, iToken)
+
+
+async def fnScanAndLogRefusal(
+    dictCtx, sContainerId, dictWorkflow, setStepIds=None, iToken=None,
+):
+    """Scan and store, for a caller with no use for a refusal.
+
+    A refused scan has already recorded each covered step FAILED with
+    the refusal's own words, which is where the researcher reads it:
+    a background task has nobody to raise it to, and the rescan route
+    answers with those recorded states.
+    """
+    from vaibify.config.mutationAdmission import ControlPlaneRefusalError
+    try:
+        await fnScanAndStoreUnlessSuperseded(
+            dictCtx, sContainerId, dictWorkflow, setStepIds, iToken)
+    except ControlPlaneRefusalError as error:
+        logger.warning("Dependency scan refused: %s", error)
+
+
+# ---------------------------------------------------------------------------
+# The automatic rescan a poll starts when a scanned script changed
+# ---------------------------------------------------------------------------
+
+
+def _fsetStepIdsWhoseScriptsChanged(dictWorkflow, listBlockers):
+    """Return the ids of steps whose scan is not current BECAUSE of a change.
+
+    Never a failed scan and never an unreadable script: nothing says a
+    retry of either would answer differently, and retrying on every
+    poll is a storm.
+    """
+    listSteps = dictWorkflow.get("listSteps", []) or []
+    setStepIds = set()
+    for dictBlocker in listBlockers or []:
+        iStepIndex = dictBlocker.get("iStepIndex", -1)
+        if dictBlocker.get("sDependencyCause") != S_CAUSE_CHANGED:
+            continue
+        if isinstance(iStepIndex, int) and 0 <= iStepIndex < len(listSteps):
+            sStepId = (listSteps[iStepIndex] or {}).get("sStepId")
+            if sStepId:
+                setStepIds.add(sStepId)
+    return setStepIds
+
+
+def _fbAutomaticScanMayStart(dictCtx, sContainerId, dictWorkflow):
+    """True when no scan is in flight and the spacing since the last has passed."""
+    if fbScanIsRunning(dictCtx, sContainerId, dictWorkflow):
+        return False
+    fLastSeconds = _fdictFlightOf(
+        dictCtx, sContainerId, dictWorkflow)["fLastAutomaticSeconds"]
+    return fLastSeconds is None or (
+        _ffReadMonotonicSeconds() - fLastSeconds
+        >= I_SECONDS_BETWEEN_AUTOMATIC_SCANS)
+
+
+def _fnLaunchAutomaticScan(dictCtx, sContainerId, dictWorkflow, setStepIds):
+    """Start a background rescan of the given steps, and note when."""
+    try:
+        loopRunning = asyncio.get_running_loop()
+    except RuntimeError:
+        logger.debug("No event loop for the automatic dependency rescan")
+        return
+    _fdictFlightOf(dictCtx, sContainerId, dictWorkflow)[
+        "fLastAutomaticSeconds"] = _ffReadMonotonicSeconds()
+    iToken = fiOpenScanFlight(dictCtx, sContainerId, dictWorkflow)
+    fnKeepTaskReferenced(loopRunning.create_task(fnScanAndLogRefusal(
+        dictCtx, sContainerId, dictWorkflow, setStepIds, iToken)))
+
+
+def fdictRescanChangedSteps(dictCtx, sContainerId, dictWorkflow, listBlockers):
+    """Rescan steps whose scripts changed; report whether a scan is running.
+
+    Called once per poll with the Level 1 blockers that poll computed.
+    The poll awaits no container read here: the scan is a background
+    task, and the answer is ``{"bDependencyScanRunning": bool}``, true
+    only while a scan of this Project file is in flight.
+    """
+    setStepIds = _fsetStepIdsWhoseScriptsChanged(dictWorkflow, listBlockers)
+    if setStepIds and _fbAutomaticScanMayStart(
+            dictCtx, sContainerId, dictWorkflow):
+        _fnLaunchAutomaticScan(dictCtx, sContainerId, dictWorkflow, setStepIds)
+    return {"bDependencyScanRunning": fbScanIsRunning(
+        dictCtx, sContainerId, dictWorkflow)}
