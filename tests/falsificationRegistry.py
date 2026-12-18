@@ -37147,16 +37147,6 @@ LIST_FALSIFICATIONS = [
     ),
     Falsification(
         nodeid=(
-            'tests/testContainerManager.py::'
-            'test_the_connect_shell_carries_the_classic_renderer_switch'
-        ),
-        source='vaibify/docker/containerManager.py',
-        # vaibify connect's exec omits the switch
-        old='        *flistBuildAgentTerminalEnvironmentArguments(),\n',
-        new='',
-    ),
-    Falsification(
-        nodeid=(
             'tests/testDockerConnection.py::'
             'test_fsExecCreate_forwards_an_exec_environment'
         ),

@@ -27,15 +27,6 @@ PATH_PACKAGE = pathlib.Path(__file__).resolve().parent.parent / "vaibify"
 S_SEAM_MODULE = "docker/execRegistry.py"
 SET_EXEC_CREATING_ATTRIBUTES = frozenset({"exec_create", "exec_run"})
 
-# The `docker exec -it` launcher the CLI's interactive shell used until it
-# moved to an API-created, registered exec (cliShellContainment). It lives
-# in a maintainer-gated module, so its deletion is the maintainer's; until
-# then it is exempt from the scan only while nothing calls it, which
-# testTheRetiredDockerExecLauncherHasNoCaller holds.
-T_RETIRED_DOCKER_EXEC_LAUNCHER = (
-    "docker/containerManager.py", "fprocessLaunchInteractiveExec",
-)
-
 
 def _fbIsDockerExecArgv(nodeSequence):
     """Return True for a literal argv holding ``"docker", "exec"`` in a row."""
@@ -79,9 +70,7 @@ class _BypassFinder(ast.NodeVisitor):
         self.generic_visit(nodeCall)
 
     def _fnVisitSequence(self, nodeSequence):
-        tWhere = (self.sRelativePath, self.listFunctionNames[-1])
-        if _fbIsDockerExecArgv(nodeSequence) and tWhere != (
-                T_RETIRED_DOCKER_EXEC_LAUNCHER):
+        if _fbIsDockerExecArgv(nodeSequence):
             self._fnRecord(nodeSequence, '["docker", "exec", ...]')
         self.generic_visit(nodeSequence)
 
@@ -135,33 +124,13 @@ def testTheScanCatchesEachWayToCreateAnExec(sSource, sForm):
     assert len(listBypasses) == 1 and listBypasses[0].endswith(sForm)
 
 
-def testTheScanExemptsOnlyTheSeamAndTheRetiredLauncher():
+def testTheScanExemptsOnlyTheSeam():
     sCreate = "def fnRun(client):\n    client.api.exec_create('c', 'ls')\n"
     assert _flistBypassesInSource(S_SEAM_MODULE, sCreate) == []
-    sLauncher = (
-        "def fprocessLaunchInteractiveExec(s):\n"
-        "    return ['docker', 'exec', '-it', s]\n"
-        "def fnOther(s):\n    return ['docker', 'exec', s]\n"
-    )
+    sDockerExec = "def fnLaunch(s):\n    return ['docker', 'exec', '-it', s]\n"
     listBypasses = _flistBypassesInSource(
-        T_RETIRED_DOCKER_EXEC_LAUNCHER[0], sLauncher)
-    assert [sLine.split(" ")[1] for sLine in listBypasses] == ["fnOther:"]
-
-
-def testTheRetiredDockerExecLauncherHasNoCaller():
-    """The scan's one exemption shields no live path."""
-    sLauncher = T_RETIRED_DOCKER_EXEC_LAUNCHER[1]
-    listCallers = []
-    for sRelativePath, sSource in _flistPackageModules():
-        for nodeAny in ast.walk(ast.parse(sSource)):
-            if isinstance(nodeAny, ast.Call) and sLauncher in {
-                    getattr(nodeAny.func, "attr", None),
-                    getattr(nodeAny.func, "id", None)}:
-                listCallers.append(f"{sRelativePath}:{nodeAny.lineno}")
-    assert listCallers == [], (
-        f"{sLauncher} runs an unregistered `docker exec`; it may not be "
-        f"called: {listCallers}"
-    )
+        "docker/containerManager.py", sDockerExec)
+    assert [sLine.split(" ")[1] for sLine in listBypasses] == ["fnLaunch:"]
 
 
 class _SocketDouble:
