@@ -1021,8 +1021,22 @@ var VaibifyStepRenderer = (function () {
             fsRenderVerificationTimestamp(
                 "Last updated", dictVerify.sLastUserUpdate) +
             '</div>';
+        sHtml += _fsRenderSignOffStaleReason(
+            iIndex, dictVerify, dictContext);
         sHtml += '</div>';
         return sHtml;
+    }
+
+    function _fsRenderSignOffStaleReason(iIndex, dictVerify, dictContext) {
+        /* Why the researcher's sign-off went stale, in the server's
+           words, under the badge it explains. The step's blocker can
+           carry the same sentence, but another blocker hides it. */
+        var sReason = (dictContext.dictSignOffStaleReasons ||
+            {})[String(iIndex)];
+        if (dictVerify.sUser !== "stale" || !sReason) return "";
+        return '<div class="output-modified-warning ' +
+            'sign-off-stale-reason">\u26A0 ' + fnEscapeHtml(sReason) +
+            '</div>';
     }
 
     function _fsRenderUndeclaredDependenciesRow(iIndex, dictContext) {

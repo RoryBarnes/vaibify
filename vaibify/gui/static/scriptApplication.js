@@ -68,6 +68,7 @@ const VaibifyApp = (function () {
             dictBlockersByStepLevel2: {},
             dictAiDeclarationFreshness: null,
             dictOutputContextNotes: {},
+            dictSignOffStaleReasons: {},
             dictBlockersByStepLevel3: {},
             dictStepLevels: {},
             dictStepLevelHighWater: {},
@@ -1326,6 +1327,7 @@ const VaibifyApp = (function () {
         _dictWorkflowState.dictBlockersByStepLevel3 = {};
         _dictWorkflowState.dictAiDeclarationFreshness = null;
         _dictWorkflowState.dictOutputContextNotes = {};
+        _dictWorkflowState.dictSignOffStaleReasons = {};
         _dictWorkflowState.dictStepLevels = {};
         _dictWorkflowState.dictStepLevelHighWater = {};
         _dictWorkflowState.dictStepLevelWarnings = {};
@@ -2534,6 +2536,8 @@ const VaibifyApp = (function () {
                 _dictWorkflowState.dictAiDeclarationFreshness || null,
             dictOutputContextNotes:
                 _dictWorkflowState.dictOutputContextNotes || {},
+            dictSignOffStaleReasons:
+                _dictWorkflowState.dictSignOffStaleReasons || {},
             setExpandedUnitTests: VaibifyTestManager.fsetGetExpandedUnitTests(),
             fdictGetFalsificationState:
                 VaibifyTestManager.fdictGetFalsificationState,
@@ -2737,6 +2741,7 @@ const VaibifyApp = (function () {
             dictContext.dictMaxPlotMtimeByStep[sIdx] || "",
             dictContext.dictTestCategoryMtimes[sIdx] || null,
             (dictContext.dictOutputContextNotes || {})[sIdx] || null,
+            (dictContext.dictSignOffStaleReasons || {})[sIdx] || "",
             dictContext.fdictGetFalsificationState ?
                 dictContext.fdictGetFalsificationState(iIndex) : null,
         ].concat(_flistBlockerAndLevelSlice(iIndex, dictContext)));
@@ -7881,6 +7886,23 @@ const VaibifyApp = (function () {
                 : Object.keys(dictByStepL3).length;
     }
 
+    function _fbMirrorSignOffStaleReasons(dictSignOffByStep) {
+        /* The server's sentence for why each sign-off is stale, kept
+           beside the workflow and never inside a step's verification
+           block: that block is sent back whole on the next save, and
+           a sentence stored there would be saved with it. Returns
+           true when a sentence moved, so the cards re-render. */
+        var dictReasons = {};
+        Object.keys(dictSignOffByStep).forEach(function (sIndex) {
+            var sReason = (dictSignOffByStep[sIndex] || {}).sStaleReason;
+            if (sReason) dictReasons[sIndex] = sReason;
+        });
+        var bMoved = JSON.stringify(dictReasons) !== JSON.stringify(
+            _dictWorkflowState.dictSignOffStaleReasons || {});
+        _dictWorkflowState.dictSignOffStaleReasons = dictReasons;
+        return bMoved;
+    }
+
     function _fnApplyServerSignOffs(dictSignOffByStep) {
         /* The server decides whether a sign-off survives -- by the
            bytes of the step's plots, on every poll -- and ships its
@@ -7892,7 +7914,7 @@ const VaibifyApp = (function () {
         var listSteps = ((_dictWorkflowState.dictWorkflow || {})
             .listSteps) || [];
         if (!dictSignOffByStep) return;
-        var bChanged = false;
+        var bChanged = _fbMirrorSignOffStaleReasons(dictSignOffByStep);
         var iNow = Date.now();
         for (var i = 0; i < listSteps.length; i++) {
             var dictServer = dictSignOffByStep[String(i)];

@@ -5466,7 +5466,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 4386 -> 4388 (2026-11-30): the reproduce row carries the server's note when a reproduction file is an accepted earlier version (levelGates holds the reading).
     # 4388 -> 4439 (2026-12-14): the poll finishes a rename that left a marker's digests behind, after the snapshot and before the verdicts (renameRepair holds the inference), drops modified-file entries the newest test run vouches for, ships each step's stored list (dictModifiedFilesByStep) beside the sign-off, and hashes the files each sign-off covers.
     # 4439 -> 4443 (2026-12-18): the poll hands its Level 1 blockers to the dependency rescan and reports whether a scan is in flight (stepDependencyScan holds the launch, the flights and the spacing).
-    "routes/pipelineRoutes.py": 4443,
+    # 4443 -> 4451 (2026-12-18): the poll hashes the scripts recorded sign-offs need and ships the gate's sentence for a stale sign-off beside it.
+    "routes/pipelineRoutes.py": 4451,
     # NEW at 820 (2026-10-28): systemRoutes.py crossed the cap with the
     # bind-mount mode drift finding beside the X11 and limit findings it
     # already renders; one more comparison of the running container
@@ -5832,7 +5833,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 2692 -> 2694 (2026-11-02): it names the project-record kind and logs a coded refusal's sentence (binding-and-rotation plan, A3, A5).
     # 2694 -> 2773 (2026-12-14): a modified-file entry leaves when the step's newest test run vouches for its bytes, and the timestamp check no longer clears entries without that evidence; a plot-less step's sign-off holds its data files, and only evidence of change (different bytes, a reported deletion, a change in what is covered) voids a sign-off.
     # 2773 -> 2774 (2026-12-18): the dependency-scan flights join the container-keyed sweep list.
-    "fileStatusManager.py": 2774,
+    # 2774 -> 2790 (2026-12-18): a script the sign-off recorded is judged by its bytes: the status entry joins the content verdict, the timestamp rule skips those scripts, and the manifest shortcut never clears them (scriptChangeEvidence holds the rule).
+    "fileStatusManager.py": 2790,
     # main +35 (2026-07-10): single serialization authority
     # (_ftSplitAndSerializeWorkflow + fsComputeWorkflowFingerprint)
     # and the loader's _sSourceFingerprint stamp for byte-exact,
@@ -7106,7 +7108,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # researcher's own program (execLane holds the rule).
     # 1958 -> 1960 (2026-10-28): the integrity-read lane import for the
     # remote-data hasher.
-    "pipelineRunner.py": 1960,
+    # 1960 -> 1966 (2026-12-18): a run hashes its scripts before the first command and settles the record after the last (scriptChangeEvidence holds both).
+    "pipelineRunner.py": 1966,
     # NEW at 876 (2026-08-13, slice 1): pipelineState.py crossed the
     # default cap gaining the acknowledged-write path
     # (fbWriteStateAcknowledged) and the StateWriter's terminal flush
@@ -7855,7 +7858,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 1044 -> 1076 (2026-10-27): the step save logs where its time
     # goes, phase by phase, so a slow sign-off is measured.
     # 1076 -> 1077 (2026-12-14): a plot-less step's sign-off records its data files.
-    "routes/stepRoutes.py": 1077,
+    # 1077 -> 1081 (2026-12-18): a sign-off records its scripts' bytes and every other update carries the stored record forward.
+    "routes/stepRoutes.py": 1081,
     # NEW at 962 (2026-08-05): replayRoutes.py crossed the cap when its
     # five remaining routes were migrated (phase 2, under the
     # 2026-08-05 ruling above). Three of the five are probe-then-write

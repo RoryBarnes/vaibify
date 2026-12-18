@@ -1730,7 +1730,8 @@ LIST_FALSIFICATIONS = [
         source='vaibify/gui/routes/pipelineRoutes.py',
         old=(
             '    dictOutputStatus["dictSignOffByStep"] = '
-            '_fdictSignOffByStep(dictWorkflow)\n'
+            '_fdictSignOffByStep(\n'
+            '        dictWorkflow, dictOutputStatus.get("dictScriptStatus"))\n'
         ),
         new='    dictOutputStatus["dictSignOffByStep"] = {}\n',
     ),
@@ -42847,6 +42848,262 @@ LIST_FALSIFICATIONS = [
              'the current " +\n'
              '                "scripts yet)";\n'
              '        }\n'),
+        new='',
+    ),
+    # --- A sign-off and a run record their scripts; a script is judged by its bytes ---
+    Falsification(
+        nodeid=(
+            'tests/testScriptChangeAgainstSignOff.py::'
+            'testASignOffWithNoScriptRecordKeepsTheTimestampRule'
+        ),
+        source='vaibify/gui/fileStatusManager.py',
+        old=(
+            '            '
+            'scriptChangeEvidence.fbSignOffRecordsScripts(dictVerify))\n'
+        ),
+        new='            True)\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testScriptChangeAgainstSignOff.py::'
+            'testARecordedScriptWithANewerTimestampAndTheSameBytesSaysNothing'
+        ),
+        source='vaibify/gui/fileStatusManager.py',
+        old=(
+            '            '
+            'scriptChangeEvidence.fbSignOffRecordsScripts(dictVerify))\n'
+        ),
+        new='            False)\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testScriptChangeAgainstSignOff.py::'
+            'testAChangedScriptWithAnOlderOutputAwaitsARerun'
+        ),
+        source='vaibify/gui/scriptChangeEvidence.py',
+        old=(
+            '    if _fbAnOutputPredatesScript(sScript, listOutputs, '
+            'dictHashEntries):\n'
+            '        return S_EVIDENCE_OUTPUT_OLDER\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testScriptChangeAgainstSignOff.py::'
+            'testAChangedScriptWhoseOutputsWereRedrawnIdenticalLeavesNothingStale'
+        ),
+        source='vaibify/gui/scriptChangeEvidence.py',
+        old=(
+            '            if sEvidence and '
+            'dictVerification.get("sUser") == "passed":\n'
+        ),
+        new=(
+            '            if dictVerification.get("sUser") == "passed":\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testScriptChangeAgainstSignOff.py::'
+            'testARunThatStartedFromTheseBytesNeedsNoFurtherRun'
+        ),
+        source='vaibify/gui/scriptChangeEvidence.py',
+        old=(
+            '    if bRunSucceeded and dictRunScripts.get(sScript) '
+            '== sCurrentSha256:\n'
+            '        return ""\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testScriptChangeAgainstSignOff.py::'
+            'testAScriptChangedDuringARunAwaitsARerunThoughItsOutputsAreNewer'
+        ),
+        source='vaibify/gui/scriptChangeEvidence.py',
+        old=(
+            '    if bRunSucceeded and sScript in (\n'
+            '            '
+            'dictRunStats.get(S_RUN_SCRIPTS_CHANGED_KEY) or []):\n'
+            '        return S_EVIDENCE_CHANGED_DURING_RUN\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testScriptChangeAgainstSignOff.py::'
+            'testTheManifestNeverClearsAChangedScriptInTheStatusEntry'
+        ),
+        source='vaibify/gui/fileStatusManager.py',
+        old=(
+            '    if listStale and not listAwaitingRerun and '
+            '_fbStepHashesMatchManifest(\n'
+        ),
+        new='    if listStale and _fbStepHashesMatchManifest(\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testScriptChangeAgainstSignOff.py::'
+            'testTheManifestNeverClearsAChangedScriptAtTheGate'
+        ),
+        source='vaibify/reproducibility/levelGates.py',
+        old=(
+            '    if dictEntry.get(S_AWAITING_RERUN_KEY):\n'
+            '        return True\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testScriptChangeAgainstSignOff.py::'
+            'testAManifestThatPinsAChangedScriptSuppressesNothing'
+        ),
+        source='vaibify/gui/hashStaleness.py',
+        old=(
+            '        filesRepo, listRelPaths + '
+            'flistStepScriptRepoPaths(dictStep),\n'
+        ),
+        new='        filesRepo, listRelPaths,\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testScriptChangeAgainstSignOff.py::'
+            'testAStaleSignOffNamesTheScriptThatChanged'
+        ),
+        source='vaibify/reproducibility/levelGates.py',
+        old=(
+            '    listChanged = (dictScriptEntry or '
+            '{}).get(S_CHANGED_SINCE_SIGN_OFF_KEY)\n'
+        ),
+        new='    listChanged = []\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testScriptChangeAgainstSignOff.py::'
+            'testTheLevelOneAnswerMovesWhenOnlyAScriptsBytesChange'
+        ),
+        source='vaibify/reproducibility/levelGates.py',
+        old='        _fsScriptStatusFingerprint(dictScriptStatus),\n',
+        new='        "none",\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testSignOffRecordsItsScripts.py::'
+            'test_a_sign_off_records_the_bytes_of_every_script_its_commands_name'
+        ),
+        source='vaibify/gui/routes/stepRoutes.py',
+        old=(
+            '    '
+            'dictUpdate[scriptChangeEvidence.S_SIGN_OFF_SCRIPT_HASHE'
+            'S_KEY] = (\n'
+            '        scriptChangeEvidence.fdictCaptureSignOffScripts(\n'
+            '            filesRepo, dictWorkflow, dictStep))\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testSignOffRecordsItsScripts.py::'
+            'test_a_client_supplied_script_record_is_discarded'
+        ),
+        source='vaibify/gui/scriptChangeEvidence.py',
+        old='    dictUpdate.pop(S_SIGN_OFF_SCRIPT_HASHES_KEY, None)\n',
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testSignOffRecordsItsScripts.py::'
+            'test_an_update_that_omits_the_script_record_keeps_it'
+        ),
+        source='vaibify/gui/routes/stepRoutes.py',
+        old=(
+            '    '
+            'scriptChangeEvidence.fnCarrySignOffScriptRecord(dictSto'
+            'red, dictUpdate)\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testRunRecordsItsScripts.py::'
+            'test_a_successful_run_records_the_bytes_its_scripts_started_from'
+        ),
+        source='vaibify/gui/pipelineRunner.py',
+        old=(
+            '        dictScriptRecord=await '
+            'scriptChangeEvidence.fdictSettleRunScriptRecord(\n'
+            '            connectionDocker, sContainerId, dictVariables,\n'
+            '            dictScriptsAtStart, iExitCode),\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testRunRecordsItsScripts.py::'
+            'test_the_record_holds_the_bytes_at_the_start_never_those_at_the_end'
+        ),
+        source='vaibify/gui/scriptChangeEvidence.py',
+        old=(
+            '    dictRecord = {S_RUN_SCRIPT_HASHES_KEY: '
+            'dict(dictAtStart)}\n'
+        ),
+        new=(
+            '    dictRecord = {S_RUN_SCRIPT_HASHES_KEY: '
+            'dict(dictAtEnd)}\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testRunRecordsItsScripts.py::'
+            'test_a_run_that_failed_records_no_scripts'
+        ),
+        source='vaibify/gui/scriptChangeEvidence.py',
+        old='    if iExitCode != 0 or not dictAtStart:\n',
+        new='    if not dictAtStart:\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testRunRecordsItsScripts.py::'
+            'test_a_run_records_only_the_scripts_of_the_sections_it_ran'
+        ),
+        source='vaibify/gui/scriptChangeEvidence.py',
+        old=(
+            '    if sRunMode != "plotsOnly" and not '
+            'dictStep.get("bPlotOnly", False):\n'
+        ),
+        new='    if True:\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testStepRenameCascadeReachesEverything.py::'
+            'testTheSignOffsScriptRecordFollowsTheRenamedDirectory'
+        ),
+        source='vaibify/gui/stepRename.py',
+        old='    "dictUserVerifiedScriptHashes",\n',
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testStepRenameCascadeReachesEverything.py::'
+            'testTheRunsScriptRecordFollowsTheRenamedDirectory'
+        ),
+        source='vaibify/gui/stepRename.py',
+        old=(
+            '        _fnMoveRunScriptRecord(dictStep, '
+            'sOldDirectory, sNewDirectory)\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testStaleSignOffSaysWhyOnScreen.py::'
+            'test_a_stale_sign_off_shows_the_servers_sentence_under_its_row'
+        ),
+        source='vaibify/gui/static/scriptStepRenderer.js',
+        old=(
+            '        sHtml += _fsRenderSignOffStaleReason(\n'
+            '            iIndex, dictVerify, dictContext);\n'
+        ),
         new='',
     ),
 ]

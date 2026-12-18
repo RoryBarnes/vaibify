@@ -16,6 +16,7 @@ from vaibify.docker.execLane import (
 from vaibify.config.registryManager import fbIsHostProject
 from . import outputProvenance
 from . import pipelineState
+from . import scriptChangeEvidence
 from . import stateManager
 from . import workflowManager
 
@@ -1308,6 +1309,8 @@ async def _fiExecuteAndRecord(
         connectionDocker, sContainerId, sStepDir,
         _fiDiscoveryMaxDepthForStep(dictStep),
     )
+    dictScriptsAtStart = await scriptChangeEvidence.fdictHashScriptsOfRun(
+        connectionDocker, sContainerId, dictStep, dictVariables, sRunMode)
     iExitCode, fCpuTime = await ftRunStepCommands(
         connectionDocker, sContainerId,
         dictStep, sWorkdir, dictVariables, fnStatusCallback,
@@ -1317,6 +1320,9 @@ async def _fiExecuteAndRecord(
     _fnRecordRunStats(
         dictStep, fStartTime, fCpuTime, iExitCode=iExitCode,
         bDeterminismApplied=dictVariables.get(S_DETERMINISM_APPLIED_KEY),
+        dictScriptRecord=await scriptChangeEvidence.fdictSettleRunScriptRecord(
+            connectionDocker, sContainerId, dictVariables,
+            dictScriptsAtStart, iExitCode),
     )
     await fnStatusCallback({
         "sType": "stepStats", "iStepNumber": iStepNumber,

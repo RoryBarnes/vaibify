@@ -21,6 +21,10 @@ invalidation skips it; marker-application leaves it sticky.
   covers -- the declared plots, or, for a step with none, the declared
   data outputs -- recorded server-side at sign-off; absent for a
   sign-off made before baselines existed
+- ``dictUserVerifiedScriptHashes``: the SHA-256 of each script the
+  step's commands name, recorded at the same sign-off as evidence, not
+  as something attested; with it a script is judged by its bytes
+  (``scriptChangeEvidence``), without it by its timestamp
 
 **Plot standards** (set by standardize-plots endpoint):
 - ``sPlotStandards``: passed | stale
@@ -154,6 +158,7 @@ def fdictHandleCollectMarkerPathsByStep(
     return dictResult
 
 from . import pipelineState
+from . import scriptChangeEvidence
 from . import workflowManager
 from .commandUtilities import flistExtractScripts
 from .fileIntegrity import _fsNormalizePath
@@ -1277,10 +1282,14 @@ def _fnAppendTestStale(listStale, listBuckets, iEpoch, dictModTimes):
         ), "test", sCategory)
 
 
-def _fnAppendUserStale(listStale, listBuckets, iEpoch, dictModTimes):
-    """Append user-validator stale artifacts for every artifact bucket."""
+def _fnAppendUserStale(
+    listStale, listBuckets, iEpoch, dictModTimes, bSkipScripts=False,
+):
+    """Append user-side stale artifacts; skipped scripts go by content."""
     for sCategory in ("dataScript", "dataFile",
                       "plotScript", "plotFile", "inputFile"):
+        if bSkipScripts and sCategory.endswith("Script"):
+            continue
         _fnAppendStaleArtifacts(listStale, _flistNewerPaths(
             listBuckets[sCategory], dictModTimes, iEpoch,
         ), "user", sCategory)
@@ -1311,7 +1320,8 @@ def _ftStepIsPencilStale(
             listStale, listBuckets, iMarkerMtime, dictModTimes)
     if iLastUser is not None and bUserPassed:
         _fnAppendUserStale(
-            listStale, listBuckets, iLastUser, dictModTimes)
+            listStale, listBuckets, iLastUser, dictModTimes,
+            scriptChangeEvidence.fbSignOffRecordsScripts(dictVerify))
     return (len(listStale) > 0, listStale)
 
 
@@ -1363,7 +1373,7 @@ def _ftSplitOutputPaths(
 def _fdictBuildStepStatusEntry(
     dictStep, dictStepScripts, listOutputs, dictModTimes,
     dictResolvedVars, iMarkerMtime=None, dictManifestCache=None,
-    filesRepo=None, setContentVouched=None,
+    filesRepo=None, setContentVouched=None, dictScriptVerdict=None,
 ):
     """Compute {sStatus, listStaleArtifacts} for a single step.
 
@@ -1371,21 +1381,23 @@ def _fdictBuildStepStatusEntry(
     of "may be stale", over the data, input and plot files whose bytes
     no recorded digest vouches for (``setContentVouched``, repo-relative:
     the newest test run's matched digests and the plots matching the
-    sign-off) -- the same bytes earn the same verdict. Scripts are
-    hashed by nothing and keep the timestamp rule. The optional
-    manifest short-circuit refines it
-    to "is/isn't actually drifted": if the project repo carries a
-    ``MANIFEST.sha256`` that matches every output of this step, an
-    mtime-stale verdict is downgraded to ``unchanged``. This prevents
-    a fresh git clone — where every mtime is "now" — from
-    false-positively flagging every step as modified.
+    sign-off) -- the same bytes earn the same verdict. A script keeps
+    the timestamp rule unless the sign-off recorded its bytes; then
+    ``dictScriptVerdict`` (``scriptChangeEvidence``) judges it by
+    content. The optional manifest short-circuit refines a timestamp
+    verdict to "is/isn't actually drifted": if the project repo carries
+    a ``MANIFEST.sha256`` that matches every output of this step, it is
+    downgraded to ``unchanged``. This prevents a fresh git clone — where
+    every mtime is "now" — from false-positively flagging every step as
+    modified. It never clears a script the content rule found changed
+    and not yet run: matching outputs are not evidence of that run.
     """
     setPlotPaths = {
         sResolved for sResolved, _sBase
         in _flistResolvePlotPaths(dictStep, dictResolvedVars)
     }
     sRepoRoot = (dictResolvedVars or {}).get("sRepoRoot", "")
-    bStale, listStale = _ftStepIsPencilStale(
+    _bStale, listStale = _ftStepIsPencilStale(
         dictStep, dictStepScripts,
         _flistWithoutContentVouched(listOutputs, setContentVouched, sRepoRoot),
         dictModTimes,
@@ -1396,15 +1408,15 @@ def _fdictBuildStepStatusEntry(
             setContentVouched, sRepoRoot,
         ),
     )
-    if bStale and _fbStepHashesMatchManifest(
+    listAwaitingRerun = scriptChangeEvidence.flistRowsAwaitingRerun(
+        dictScriptVerdict)
+    listStale = listStale + listAwaitingRerun
+    if listStale and not listAwaitingRerun and _fbStepHashesMatchManifest(
         dictStep, dictResolvedVars, dictManifestCache, filesRepo,
     ):
-        bStale = False
         listStale = []
-    return {
-        "sStatus": "modified" if bStale else "unchanged",
-        "listStaleArtifacts": listStale,
-    }
+    return scriptChangeEvidence.fdictBuildStatusEntry(
+        listStale, dictScriptVerdict)
 
 
 def _fbStepHashesMatchManifest(
@@ -1471,7 +1483,8 @@ def _fdictBuildScriptStatus(
     ``filesRepo`` is the poll's repo snapshot; when supplied, the
     manifest short-circuit reads container truth instead of probing
     the host filesystem at a container path. A file in
-    ``dictContentVouchedByStep`` is judged by its bytes, not its mtime.
+    ``dictContentVouchedByStep`` is judged by its bytes, not its mtime,
+    and so is a script whose bytes the step's sign-off recorded.
     """
     dictScriptsByStep = fdictHandleCollectScriptPathsByStep(dictWorkflow)
     dictOutputsByStep = fdictCollectOutputPathsByStep(
@@ -1480,6 +1493,8 @@ def _fdictBuildScriptStatus(
     dictResolvedVars = dictVars or _fdictBuildFileStatusVars(dictWorkflow)
     dictMarkerMtimes = dictMarkerMtimeByStep or {}
     dictManifestCache = {}
+    dictScriptVerdicts = scriptChangeEvidence.fdictJudgeScriptsByStep(
+        dictWorkflow, filesRepo)
     dictResult = {}
     for iIndex, dictStep in enumerate(
         dictWorkflow.get("listSteps", [])
@@ -1493,6 +1508,7 @@ def _fdictBuildScriptStatus(
             dictManifestCache=dictManifestCache,
             filesRepo=filesRepo,
             setContentVouched=(dictContentVouchedByStep or {}).get(iIndex),
+            dictScriptVerdict=dictScriptVerdicts.get(iIndex),
         )
     return dictResult
 

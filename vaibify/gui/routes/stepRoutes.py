@@ -9,7 +9,7 @@ import time
 
 from fastapi import HTTPException, Request
 
-from .. import stepRename, workflowManager
+from .. import scriptChangeEvidence, stepRename, workflowManager
 from ..actionCatalog import ffnAgentAction
 from ..fileStatusManager import (
     S_USER_VERIFIED_HASHES_KEY, fbMaybeAutoArchive, ftCaptureSignOffHashes,
@@ -497,6 +497,7 @@ def _fnRecordUserVerifiedHashes(
     if S_USER_VERIFIED_HASHES_KEY in dictStored:
         dictUpdate[S_USER_VERIFIED_HASHES_KEY] = dictStored[
             S_USER_VERIFIED_HASHES_KEY]
+    scriptChangeEvidence.fnCarrySignOffScriptRecord(dictStored, dictUpdate)
     if fbStepIsAiDeclaration(dictStep) or dictUpdate.get("sUser") != (
             "passed") or dictStored.get("sUser") == "passed":
         return
@@ -511,6 +512,9 @@ def _fnRecordUserVerifiedHashes(
             "Check that each declared output exists and is readable, "
             "then sign off again.")
     dictUpdate[S_USER_VERIFIED_HASHES_KEY] = dictHashes
+    dictUpdate[scriptChangeEvidence.S_SIGN_OFF_SCRIPT_HASHES_KEY] = (
+        scriptChangeEvidence.fdictCaptureSignOffScripts(
+            filesRepo, dictWorkflow, dictStep))
 
 
 def _fnRecordDeclarationBaseline(

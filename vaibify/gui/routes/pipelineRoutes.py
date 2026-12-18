@@ -31,6 +31,7 @@ from .. import containerOwnership
 from .. import outputProvenance
 from .. import researcherNotices
 from .. import runOutputBaseline
+from .. import scriptChangeEvidence
 from .. import stepDependencyScan
 from .. import verificationProgress
 from ..actionCatalog import ffnAgentAction
@@ -1099,7 +1100,8 @@ async def fdictComputeFileStatus(
         dictMatchedPathsByStep=dictMatchedPathsByStep,
     )
     dictOutputStatus.update(dictTestStatus)
-    dictOutputStatus["dictSignOffByStep"] = _fdictSignOffByStep(dictWorkflow)
+    dictOutputStatus["dictSignOffByStep"] = _fdictSignOffByStep(
+        dictWorkflow, dictOutputStatus.get("dictScriptStatus"))
     dictOutputStatus["dictModifiedFilesByStep"] = (
         _fdictModifiedFilesByStep(dictWorkflow))
     dictOutputStatus.update(stepDependencyScan.fdictRescanChangedSteps(
@@ -1108,7 +1110,7 @@ async def fdictComputeFileStatus(
     return dictOutputStatus
 
 
-def _fdictSignOffByStep(dictWorkflow):
+def _fdictSignOffByStep(dictWorkflow, dictScriptStatus=None):
     """Return every step's stored sign-off, as this poll leaves it.
 
     The server alone decides whether a sign-off survives (the mtime
@@ -1118,13 +1120,18 @@ def _fdictSignOffByStep(dictWorkflow):
     at-least-once: a client that missed the poll on which a sign-off
     went stale still learns it on the next, and nothing depends on the
     one-shot invalidation list or on the workflow epoch moving.
+    ``sStaleReason`` is the gate's own sentence for a stale sign-off,
+    shipped here because its blocker is hidden behind any other.
     """
+    from vaibify.reproducibility.levelGates import fsDescribeStaleSignOff
     dictResult = {}
     for iIndex, dictStep in enumerate(dictWorkflow.get("listSteps", [])):
         dictVerification = dictStep.get("dictVerification") or {}
         dictResult[str(iIndex)] = {
             "sUser": dictVerification.get("sUser", "untested"),
             "sLastUserUpdate": dictVerification.get("sLastUserUpdate"),
+            "sStaleReason": fsDescribeStaleSignOff(
+                dictStep, (dictScriptStatus or {}).get(iIndex)),
         }
     return dictResult
 
@@ -2470,6 +2477,7 @@ def _flistPollHashRelPaths(
     if sWorkflowRelative:
         listPaths.append(sWorkflowRelative)
     listPaths.extend(hashStaleness.flistMarkerHashedPaths(dictMarkersByStep))
+    listPaths.extend(scriptChangeEvidence.flistScriptPathsToHash(dictWorkflow))
     return listPaths
 
 

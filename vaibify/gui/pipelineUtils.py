@@ -650,7 +650,7 @@ def fnAttachStepLabels(dictWorkflow):
 
 def _fnRecordRunStats(
     dictStep, fStartTime, fCpuTime=0.0, iExitCode=None,
-    bDeterminismApplied=None,
+    bDeterminismApplied=None, dictScriptRecord=None,
 ):
     """Store timing, finish stamp, and outcome in the step's run stats.
 
@@ -664,6 +664,10 @@ def _fnRecordRunStats(
     mismatch must be able to distinguish "ran deterministically",
     "ran without the guarantee", and "nobody recorded it" — an absent
     key is *unknown*, never clean.
+
+    ``dictScriptRecord`` holds the script bytes a successful run
+    started from (``scriptChangeEvidence``); absent, nothing is known
+    about which bytes ran.
     """
     dictRunStats = {
         "fWallClock": round(time.time() - fStartTime, 1),
@@ -682,6 +686,7 @@ def _fnRecordRunStats(
         dictRunStats["iExitCode"] = int(iExitCode)
     if bDeterminismApplied is not None:
         dictRunStats["bDeterminismEnvApplied"] = bool(bDeterminismApplied)
+    dictRunStats.update(dictScriptRecord or {})
     dictStep["dictRunStats"] = dictRunStats
 
 
