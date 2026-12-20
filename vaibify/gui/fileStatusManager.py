@@ -447,31 +447,6 @@ def _fsAbsolutizeTestPath(sPath, sRepoRoot):
     return sPath
 
 
-def _fdictComputeMaxTestSourceMtimeByStep(
-    dictWorkflow, dictModTimes, dictVars=None,
-):
-    """Return {stepIndex: maxTestSourceMtimeString} per step.
-
-    Steps with no test source files on disk (i.e. none of the
-    candidate paths are present in ``dictModTimes``) are omitted from
-    the result, signalling "no contract" to the caller.
-    """
-    if dictVars is None:
-        dictVars = _fdictBuildFileStatusVars(dictWorkflow)
-    dictResult = {}
-    for iIndex, dictStep in enumerate(
-        dictWorkflow.get("listSteps", []),
-    ):
-        listSources = _flistResolveTestSourcePaths(dictStep, dictVars)
-        listMtimes = [
-            int(dictModTimes[sPath])
-            for sPath in listSources if sPath in dictModTimes
-        ]
-        if listMtimes:
-            dictResult[str(iIndex)] = str(max(listMtimes))
-    return dictResult
-
-
 _T_TEST_CATEGORY_KEYS = ("integrity", "qualitative", "quantitative")
 
 _DICT_CATEGORY_TO_TESTS_KEY = {
@@ -1085,12 +1060,13 @@ S_CONSUMED_UPSTREAM_DIGESTS_KEY = "dictConsumedUpstreamDigests"
 def fdictUpstreamEvidenceByEdge(dictWorkflow, dictModTimes, dictVars, filesPoll):
     """Return, for each dependency edge, the upstream files the step reads.
 
-    ``{(iUpstream, iDownstream): {"iMtime", "dictDigests"}}``. The files
-    are the ones the downstream names by step token -- a plot it never
-    reads is no reason to flag it -- or every upstream output when it
-    names none. ``iMtime`` is their newest mtime; ``dictDigests`` maps
+    ``{(iUpstream, iDownstream): {"iMtime", "dictDigests",
+    "dictMtimeByPath"}}``. The files are the ones the downstream names
+    by step token -- a plot it never reads is no reason to flag it -- or
+    every upstream output when it names none. ``iMtime`` is their newest
+    mtime and ``dictMtimeByPath`` each one's own; ``dictDigests`` maps
     each (repo-relative) to the SHA-256 this poll's snapshot measured,
-    ``None`` when it measured none. See :func:`fbReconcileUpstreamFlags`.
+    ``None`` when it measured none. See :func:`_fsJudgeUpstreamEdge`.
     """
     from . import hashStaleness
     from .pathContract import fsAbsToRepoRelative
@@ -1118,23 +1094,34 @@ def fdictUpstreamEvidenceByEdge(dictWorkflow, dictModTimes, dictVars, filesPoll)
                     for sRelative in (
                         fsAbsToRepoRelative(sPath, sRepoRoot)
                         for sPath in listPaths)},
+                "dictMtimeByPath": {
+                    fsAbsToRepoRelative(sPath, sRepoRoot): dictMtimes[sPath]
+                    for sPath in listPaths if sPath in dictMtimes},
             }
     return dictResult
+
+
+def _flistFindFilesNotConsumed(dictVerify, dictEdge):
+    """Return the edge's files that are not proven to be the bytes the step used.
+
+    An unmeasured digest or a file with no record proves nothing, so
+    each is listed beside a file whose bytes differ.
+    """
+    dictConsumed = dictVerify.get(S_CONSUMED_UPSTREAM_DIGESTS_KEY) or {}
+    return sorted(
+        sPath for sPath, sSha256 in dictEdge["dictDigests"].items()
+        if not (sSha256 and dictConsumed.get(sPath) == sSha256))
 
 
 def _fbStepConsumedTheseBytes(dictVerify, dictEdge):
     """Return True when every upstream file the step reads is the bytes it consumed.
 
     The step recorded the digests while its outputs were newer than
-    those files (:func:`_fbRecordConsumedDigests`); an unmeasured digest
-    or a file with no record proves nothing and returns False.
+    those files (:func:`_fbRecordConsumedDigests`).
     """
     if not dictEdge or not dictEdge["dictDigests"]:
         return False
-    dictConsumed = dictVerify.get(S_CONSUMED_UPSTREAM_DIGESTS_KEY) or {}
-    return all(
-        sSha256 and dictConsumed.get(sPath) == sSha256
-        for sPath, sSha256 in dictEdge["dictDigests"].items())
+    return not _flistFindFilesNotConsumed(dictVerify, dictEdge)
 
 
 def _fbRecordConsumedDigests(dictVerify, listEdges):
@@ -1217,25 +1204,47 @@ def _fdictBuildUpstreamMap(dictWorkflow):
     return dictUpstream
 
 
+_S_EDGE_CURRENT = "current"
+_S_EDGE_STALE = "stale"
+_S_EDGE_UNKNOWN = "unknown"
+
+
+def _fiOutputMtimeOfStep(dictMaxMtimeByStep, iStep):
+    """Return the newest mtime of a step's outputs; 0 when it has not run."""
+    return int(dictMaxMtimeByStep.get(str(iStep), "0") or 0)
+
+
+def _fsJudgeUpstreamEdge(iStep, iUp, dictMaxMtimeByStep, dictVerify, dictEdges):
+    """Return whether a step is up to date against ONE upstream step.
+
+    ``current``, ``stale``, or ``unknown`` when the step has no output
+    to compare. THE one judgment of an edge: ``bUpstreamModified`` is
+    "any edge is stale", and the Dependencies badge draws this answer.
+    """
+    iMyMtime = _fiOutputMtimeOfStep(dictMaxMtimeByStep, iStep)
+    if not iMyMtime:
+        return _S_EDGE_UNKNOWN
+    dictEdge = (dictEdges or {}).get((iUp, iStep))
+    iUpMtime = dictEdge["iMtime"] if dictEdge else _fiOutputMtimeOfStep(
+        dictMaxMtimeByStep, iUp)
+    if iUpMtime and iUpMtime > iMyMtime and not (
+            _fbStepConsumedTheseBytes(dictVerify or {}, dictEdge)
+    ):
+        return _S_EDGE_STALE
+    return _S_EDGE_CURRENT
+
+
 def _fiMtimeStalenessSignal(
     iStep, dictUpstream, dictMaxMtimeByStep, dictVerify=None, dictEdges=None,
 ):
     """Return 1 (stale), 0 (fresh), or -1 (unknown — step not run)."""
-    iMyMtime = int(
-        dictMaxMtimeByStep.get(str(iStep), "0") or 0,
-    )
-    if not iMyMtime:
+    if not _fiOutputMtimeOfStep(dictMaxMtimeByStep, iStep):
         return -1
-    for iUp in dictUpstream.get(iStep, set()):
-        dictEdge = (dictEdges or {}).get((iUp, iStep))
-        iUpMtime = dictEdge["iMtime"] if dictEdge else int(
-            dictMaxMtimeByStep.get(str(iUp), "0") or 0,
-        )
-        if iUpMtime and iUpMtime > iMyMtime and not (
-            _fbStepConsumedTheseBytes(dictVerify or {}, dictEdge)
-        ):
-            return 1
-    return 0
+    return int(any(
+        _fsJudgeUpstreamEdge(
+            iStep, iUp, dictMaxMtimeByStep, dictVerify, dictEdges,
+        ) == _S_EDGE_STALE
+        for iUp in dictUpstream.get(iStep, set())))
 
 
 def _flistNewerPaths(listPaths, dictModTimes, iThreshold):

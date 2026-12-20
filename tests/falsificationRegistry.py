@@ -43423,4 +43423,112 @@ LIST_FALSIFICATIONS = [
         old=('            if (!(dictSpoken || {})[sCatKey.slice(4).toLowerCase()]) {\n'),
         new=('            if (true) {\n'),
     ),
+    # --- The Dependencies badge draws the hub's verdict on each edge ---
+    Falsification(
+        nodeid=(
+            'tests/testDependencyEdgesAreJudgedOnce.py::'
+            'testAnEdgeIsStaleExactlyWhenTheFlagIsSet'
+        ),
+        source='vaibify/gui/fileStatusManager.py',
+        old='            _fbStepConsumedTheseBytes(dictVerify or {}, dictEdge)\n',
+        new='            False\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testDependencyEdgesAreJudgedOnce.py::'
+            'testOneStaleEdgeAmongSeveralSetsTheFlag'
+        ),
+        source='vaibify/gui/fileStatusManager.py',
+        old=('    return int(any(\n'
+             '        _fsJudgeUpstreamEdge(\n'),
+        new=('    return int(all(\n'
+             '        _fsJudgeUpstreamEdge(\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testDependencyEdgesAreJudgedOnce.py::'
+            'testTheUpstreamStandingIsItsLevelOneCell'
+        ),
+        source='vaibify/gui/dependencyEdges.py',
+        old=('    if sState == "attained":\n'
+             '        return S_STANDING_PASSED\n'),
+        new=('    if sState in ("attained", "unknown", "not-applicable"):\n'
+             '        return S_STANDING_PASSED\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testDependencyEdgesAreJudgedOnce.py::'
+            'testEveryPollShipsEachEdgeAsTheFlagJudgedIt'
+        ),
+        source='vaibify/gui/routes/pipelineRoutes.py',
+        old=('    dictRest[dependencyEdges.S_EDGES_WIRE_KEY] = (\n'
+             '        dependencyEdges.fdictDescribeEdgesByStep(\n'
+             '            dictWorkflow, dictRest.get("dictMaxMtimeByStep"),\n'
+             '            dictUpstreamEvidence, '
+             'dictRest.get("dictStepLevels")))\n'),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testDependenciesBadgeDrawsTheHubsVerdict.py::'
+            'test_an_edge_the_hub_calls_current_reads_passed'
+        ),
+        source='vaibify/gui/static/scriptApplication.js',
+        old=('        if (dictEdges) return dictEdges[String(iStep)] || [];\n'),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testDependenciesBadgeDrawsTheHubsVerdict.py::'
+            'test_an_edge_the_hub_calls_stale_fails_the_badge'
+        ),
+        source='vaibify/gui/static/scriptApplication.js',
+        old=('                : dictEdge.sUpToDate === "stale" ? "failed" '
+             ': "unknown",\n'),
+        new='                : "unknown",\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testDependenciesBadgeDrawsTheHubsVerdict.py::'
+            'test_a_stale_edge_carries_the_hubs_sentence'
+        ),
+        source='vaibify/gui/static/scriptStepRenderer.js',
+        old=('                "Up to date", tStates.sUpToDate, '
+             'tStates.sReason,\n'),
+        new='                "Up to date", tStates.sUpToDate, "",\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testDependenciesBadgeDrawsTheHubsVerdict.py::'
+            'test_the_warning_column_says_the_hubs_sentence'
+        ),
+        source='vaibify/gui/static/scriptApplication.js',
+        old=('            flistStaleDependencyReasons(iStepIndex).forEach(\n'
+             '                function (sReason) { listReasons.push(sReason); '
+             '});\n'),
+        new=('            listReasons.push("An earlier step\'s outputs changed '
+             '— " +\n'
+             '                "re-run to stay consistent");\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testDependenciesBadgeDrawsTheHubsVerdict.py::'
+            'test_an_upstream_step_below_level_one_fails_the_badge'
+        ),
+        source='vaibify/gui/static/scriptApplication.js',
+        old=('            if (dictStates.sStepStatus === "failed" ||\n'
+             '                    dictStates.sUpToDate === "failed") {\n'),
+        new='            if (dictStates.sUpToDate === "failed") {\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testDependenciesBadgeDrawsTheHubsVerdict.py::'
+            'test_before_the_hub_answers_nothing_reads_passed_or_failed'
+        ),
+        source='vaibify/gui/static/scriptApplication.js',
+        old=('            return {iUpstreamStep: iDep, sUpToDate: "unknown",\n'
+             '                sUpstreamStatus: "unknown", sReason: ""};\n'),
+        new=('            return {iUpstreamStep: iDep, sUpToDate: "current",\n'
+             '                sUpstreamStatus: "passed", sReason: ""};\n'),
+    ),
 ]

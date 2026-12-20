@@ -521,7 +521,7 @@ class TestFdictFetchOutputStatus:
             )
             assert "dictMaxDataMtimeByStep" in dictResult
             assert "dictMarkerMtimeByStep" in dictResult
-            assert "dictTestSourceMtimeByStep" in dictResult
+            assert "dictDependencyEdgesByStep" in dictResult
             assert "dictTestCategoryMtimes" in dictResult
 
     @pytest.mark.asyncio
@@ -1145,7 +1145,7 @@ class TestFdictComputeFileStatus:
             "dictMaxPlotMtimeByStep": {},
             "dictMaxDataMtimeByStep": {"0": 10},
             "dictMarkerMtimeByStep": {},
-            "dictTestSourceMtimeByStep": {"0": "5"},
+            "dictDependencyEdgesByStep": {},
             "dictTestCategoryMtimes": {
                 "0": {"integrity": "5"},
             },
@@ -1175,7 +1175,7 @@ class TestFdictComputeFileStatus:
             "dictMaxPlotMtimeByStep",
             "dictMaxDataMtimeByStep",
             "dictMarkerMtimeByStep",
-            "dictTestSourceMtimeByStep",
+            "dictDependencyEdgesByStep",
             "dictTestCategoryMtimes",
             "dictInvalidatedSteps",
             "dictScriptStatus",

@@ -2101,54 +2101,65 @@ def testStepPayloadsCarrySLabel():
     )
 
 
-def testDepsExpandedShowsStepStatusAndTimingAxes():
-    """Per-dep expansion must show Step Status + Timing axes.
+def testDepsExpandedShowsStepStatusAndUpToDateAxes():
+    """Per-dep expansion shows two axes, and the page judges neither.
 
-    Every dependency shown in the expanded Dependencies row must
-    render two sub-axes: Step Status (is the dep itself fully
-    passing) and Timing (was the dep's output produced before or
-    after *this step's own output*). Timing compares dep output
-    mtime to THIS step's output mtime — not the verification time —
-    so the researcher can tell whether my output was built from the
-    dep's current state or from an earlier version.
+    Every dependency in the expanded Dependencies row renders two
+    sub-axes: Step Status (does the upstream step hold Level 1) and
+    Up to date (did this step use the upstream files as they are now).
+    Both are the hub's verdicts, shipped on the poll as
+    ``dictDependencyEdgesByStep``: the page once computed "Timing"
+    itself from file times, the upstream step's test files included, a
+    rule the Level 1 gate never had, so the badge and the gate could
+    disagree.
 
-    ``ftComputeDepAxisStates`` in ``scriptApplication.js`` owns the
-    computation; ``fsRenderDepAxisRow`` in ``scriptStepRenderer.js``
+    ``ftComputeDepAxisStates`` in ``scriptApplication.js`` reads one
+    edge's verdict; ``fsRenderDepAxisRow`` in ``scriptStepRenderer.js``
     owns the rendering. The per-dep breakdown replaces the earlier
     floating ``"Dependencies failing"`` / ``"Upstream step outputs
-    changed"`` lines inside the verification block — those must not
+    changed"`` lines inside the verification block -- those must not
     reappear.
     """
     sAppSource = fsReadSource(STATIC_DIR / "scriptApplication.js")
     assert "function ftComputeDepAxisStates" in sAppSource, (
         "scriptApplication.js must define ftComputeDepAxisStates "
-        "with step-status + timing sub-axes for per-dep breakdown"
+        "with the step-status and up-to-date sub-axes of one edge"
     )
     assert "function fbAnyDepTimingStale" in sAppSource, (
         "scriptApplication.js must derive the staleness signal for "
-        "the ⚠ warning badge from per-dep Timing (fresh mtime "
-        "comparison), not from the sticky bUpstreamModified flag — "
-        "the flag lags user attestation and gives false warnings"
+        "the ⚠ warning badge from the per-dep verdicts, not from the "
+        "sticky bUpstreamModified flag on the page's copy of the step"
     )
-    assert "iMyOutputMtime" in sAppSource, (
-        "Timing comparison must reference the step's OWN output "
-        "mtime, not its verification time — so 'my output was "
-        "built before dep was regenerated' is caught"
+    assert "dictDependencyEdgesByStep" in sAppSource, (
+        "The dependency axes must be read from the hub's edge "
+        "verdicts on the poll"
     )
+    for sPageSideComparison in (
+        "_fsComputeDepLineageTiming", "dictTestSourceMtimeByStep",
+        "iMyOutputMtime",
+    ):
+        assert sPageSideComparison not in sAppSource, (
+            "The page must not compare file times to judge a "
+            "dependency; found " + sPageSideComparison
+        )
     sRendererSource = fsReadSource(
         STATIC_DIR / "scriptStepRenderer.js",
     )
     assert "fsRenderDepAxisRow" in sRendererSource, (
         "scriptStepRenderer.js must render a sub-row per axis "
-        "(Step Status and Timing) inside each dep-item"
+        "(Step Status and Up to date) inside each dep-item"
     )
     assert "Step Status" in sRendererSource, (
         "Deps expansion must label the step-passing sub-axis "
         "as 'Step Status'"
     )
-    assert "Timing" in sRendererSource, (
-        "Deps expansion must label the output-mtime sub-axis "
-        "as 'Timing'"
+    assert '"Up to date"' in sRendererSource, (
+        "Deps expansion must label the content sub-axis "
+        "as 'Up to date'"
+    )
+    assert "after my output" not in sRendererSource, (
+        "The renderer must not compose a sentence about a stale "
+        "dependency; the hub's sentence is the one shown"
     )
     assert "Dependencies failing" not in sRendererSource, (
         "The floating 'Dependencies failing' line must not reappear "
@@ -2157,7 +2168,7 @@ def testDepsExpandedShowsStepStatusAndTimingAxes():
     )
     assert "Upstream step outputs changed" not in sRendererSource, (
         "The floating 'Upstream step outputs changed' line must not "
-        "reappear in the verification block — see per-dep Timing axis"
+        "reappear in the verification block — see the per-dep axes"
     )
 
 
@@ -5839,7 +5850,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 2694 -> 2773 (2026-12-14): a modified-file entry leaves when the step's newest test run vouches for its bytes, and the timestamp check no longer clears entries without that evidence; a plot-less step's sign-off holds its data files, and only evidence of change (different bytes, a reported deletion, a change in what is covered) voids a sign-off.
     # 2773 -> 2774 (2026-12-18): the dependency-scan flights join the container-keyed sweep list.
     # 2774 -> 2790 (2026-12-18): a script the sign-off recorded is judged by its bytes: the status entry joins the content verdict, the timestamp rule skips those scripts, and the manifest shortcut never clears them (scriptChangeEvidence holds the rule).
-    "fileStatusManager.py": 2790,
+    # 2790 -> 2799 (2026-12-20): one function judges a single dependency edge and the upstream flag folds it; the edge evidence carries each file's own mtime for the stale sentence (dependencyEdges holds the sentence and the poll payload). The test-source time helper, read only by the page rule this retires, is gone.
+    "fileStatusManager.py": 2799,
     # main +35 (2026-07-10): single serialization authority
     # (_ftSplitAndSerializeWorkflow + fsComputeWorkflowFingerprint)
     # and the loader's _sSourceFingerprint stamp for byte-exact,

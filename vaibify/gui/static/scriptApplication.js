@@ -60,11 +60,11 @@ const VaibifyApp = (function () {
             dictMaxDataMtimeByStep: {},
             dictMaxInputMtimeByStep: {},
             dictMarkerMtimeByStep: {},
-            dictTestSourceMtimeByStep: {},
             dictTestCategoryMtimes: {},
             dictPlotStandardExists: {},
             dictBlockersByStep: {},
             bDependencyScanRunning: false,
+            dictDependencyEdgesByStep: null,
             dictBlockersByStepLevel2: {},
             dictAiDeclarationFreshness: null,
             dictOutputContextNotes: {},
@@ -1314,7 +1314,6 @@ const VaibifyApp = (function () {
         _dictWorkflowState.dictMaxDataMtimeByStep = {};
         _dictWorkflowState.dictMaxInputMtimeByStep = {};
         _dictWorkflowState.dictMarkerMtimeByStep = {};
-        _dictWorkflowState.dictTestSourceMtimeByStep = {};
         _dictWorkflowState.dictTestCategoryMtimes = {};
         _dictWorkflowState.dictPlotStandardExists = {};
         _fnClearBlockerAndLevelState();
@@ -1323,6 +1322,7 @@ const VaibifyApp = (function () {
     function _fnClearBlockerAndLevelState() {
         _dictWorkflowState.dictBlockersByStep = {};
         _dictWorkflowState.bDependencyScanRunning = false;
+        _dictWorkflowState.dictDependencyEdgesByStep = null;
         _dictWorkflowState.dictBlockersByStepLevel2 = {};
         _dictWorkflowState.dictBlockersByStepLevel3 = {};
         _dictWorkflowState.dictAiDeclarationFreshness = null;
@@ -2578,7 +2578,7 @@ const VaibifyApp = (function () {
             fsVerificationStateLabel: fsVerificationStateLabel,
             fsVerificationStateIcon: fsVerificationStateIcon,
             flistGetStepDependencies: flistGetStepDependencies,
-            fbStepFullyPassing: fbStepFullyPassing,
+            flistDependencyEdgesOfStep: flistDependencyEdgesOfStep,
             fbAnyUpstreamModified: fbAnyUpstreamModified,
             ftComputeDepAxisStates: ftComputeDepAxisStates,
             fsetGetExpandedCategory: fsetGetExpandedCategory,
@@ -2757,6 +2757,8 @@ const VaibifyApp = (function () {
         return [
             (dictContext.dictBlockersByStep || {})[iIndex] || null,
             dictContext.bDependencyScanRunning === true,
+            dictContext.flistDependencyEdgesOfStep
+                ? dictContext.flistDependencyEdgesOfStep(iIndex) : null,
             (dictContext.dictBlockersByStepLevel2 || {})[iIndex] ||
                 null,
             (dictContext.dictBlockersByStepLevel3 || {})[iIndex] ||
@@ -3412,8 +3414,8 @@ const VaibifyApp = (function () {
         }
         if (fbAnyDepTimingStale(iStepIndex) &&
                 sBlockerCriterion !== "upstream-modified") {
-            listReasons.push("An earlier step's outputs changed — " +
-                "re-run to stay consistent");
+            flistStaleDependencyReasons(iStepIndex).forEach(
+                function (sReason) { listReasons.push(sReason); });
         }
         if (dictVerify.bUnseededRandomnessWarning === true) {
             listReasons.push("Unseeded randomness detected — add a " +
@@ -5527,15 +5529,20 @@ const VaibifyApp = (function () {
         };
     }
 
+    function flistStaleDependencyReasons(iStep) {
+        /* The hub's sentence for each dependency this step is not up
+           to date against: which step wrote which file, and the
+           remedy. */
+        return flistDependencyEdgesOfStep(iStep).filter(
+            function (dictEdge) { return dictEdge.sUpToDate === "stale"; }
+        ).map(function (dictEdge) {
+            return dictEdge.sReason || "An earlier step's outputs " +
+                "changed — re-run to stay consistent";
+        });
+    }
+
     function fbAnyDepTimingStale(iStep) {
-        var listDeps = flistGetStepDependencies(iStep);
-        for (var i = 0; i < listDeps.length; i++) {
-            var iDep = listDeps[i];
-            if (iDep === iStep) continue;
-            var tStates = ftComputeDepAxisStates(iStep, iDep);
-            if (tStates.sTiming === "failed") return true;
-        }
-        return false;
+        return flistStaleDependencyReasons(iStep).length > 0;
     }
 
     function fdictGetVerification(step) {
@@ -5744,45 +5751,6 @@ const VaibifyApp = (function () {
         }
     }
 
-    function fbStepFullyPassing(iStep, dictVisited) {
-        if (!_dictWorkflowState.dictWorkflow || !_dictWorkflowState.dictWorkflow.listSteps[iStep]) {
-            return false;
-        }
-        if (dictVisited[iStep]) return dictVisited[iStep] === "pass";
-        dictVisited[iStep] = "checking";
-        var step = _dictWorkflowState.dictWorkflow.listSteps[iStep];
-        var dictVerify = fdictGetVerification(step);
-        var bInteractive = fbStepIsInteractive(step);
-        var bPlotOnly = (step.saDataCommands || []).length === 0;
-        if (bInteractive) {
-            if (dictVerify.sUser !== "passed") {
-                dictVisited[iStep] = "fail";
-                return false;
-            }
-        } else if (bPlotOnly) {
-            if (dictVerify.sUser !== "passed") {
-                dictVisited[iStep] = "fail";
-                return false;
-            }
-        } else {
-            var sTestState = fsEffectiveTestState(step);
-            if (sTestState !== "passed" ||
-                dictVerify.sUser !== "passed") {
-                dictVisited[iStep] = "fail";
-                return false;
-            }
-        }
-        var listDeps = flistGetStepDependencies(iStep);
-        for (var i = 0; i < listDeps.length; i++) {
-            if (!fbStepFullyPassing(listDeps[i], dictVisited)) {
-                dictVisited[iStep] = "fail";
-                return false;
-            }
-        }
-        dictVisited[iStep] = "pass";
-        return true;
-    }
-
     function fbAnyUpstreamModified(iStep) {
         var listDeps = flistGetStepDependencies(iStep);
         for (var i = 0; i < listDeps.length; i++) {
@@ -5794,77 +5762,64 @@ const VaibifyApp = (function () {
         return false;
     }
 
-    function fsComputeDepsState(iStep) {
-        var listDeps = flistGetStepDependencies(iStep);
-        if (listDeps.length === 0) return "none";
-        var bAnyFailed = false;
-        var bAnyUnknown = false;
-        for (var i = 0; i < listDeps.length; i++) {
-            var iDep = listDeps[i];
-            if (iDep === iStep) continue;
-            var tStates = ftComputeDepAxisStates(iStep, iDep);
-            if (tStates.sStepStatus === "failed" ||
-                    tStates.sTiming === "failed") {
-                bAnyFailed = true;
-            } else if (tStates.sTiming === "unknown") {
-                bAnyUnknown = true;
-            }
-        }
-        if (bAnyFailed) return "failed";
-        if (bAnyUnknown) return "untested";
-        return "passed";
+    function flistDependencyEdgesOfStep(iStep) {
+        /* The hub's verdict on each dependency of a step: the upstream
+           step, whether this step is up to date against it, and
+           whether that step itself holds Level 1. The page draws these
+           and decides none of them: it once failed a dependency
+           because the upstream step's TEST files were newer than this
+           step's outputs, a rule the Level 1 gate never had. Until a
+           poll delivers the verdicts, the steps the commands name are
+           listed with nothing known about any of them. */
+        var dictEdges = _dictWorkflowState.dictDependencyEdgesByStep;
+        if (dictEdges) return dictEdges[String(iStep)] || [];
+        return flistGetStepDependencies(iStep).filter(
+            function (iDep) { return iDep !== iStep; }
+        ).map(function (iDep) {
+            return {iUpstreamStep: iDep, sUpToDate: "unknown",
+                sUpstreamStatus: "unknown", sReason: ""};
+        });
     }
 
-    function ftComputeDepAxisStates(iStep, iDep) {
-        var dictVisited = {};
-        var bStepStatus = fbStepFullyPassing(iDep, dictVisited);
-        var dictMax = _dictWorkflowState.dictOutputMtimes || {};
-        var iDepMtime = parseInt(dictMax[String(iDep)] || "0", 10);
-        var iMyOutputMtime = parseInt(
-            dictMax[String(iStep)] || "0", 10);
-        var sTiming = _fsComputeDepLineageTiming(
-            iStep, iDep, iDepMtime, iMyOutputMtime,
-        );
-        var dictTestSrc =
-            _dictWorkflowState.dictTestSourceMtimeByStep || {};
-        var sTestSrc = dictTestSrc[String(iDep)];
-        var iDepTestSrcMtime = sTestSrc !== undefined
-            ? parseInt(sTestSrc, 10) : null;
+    function _fdictAxisStatesOfEdge(dictEdge) {
+        /* The badge words for the hub's: anything it did not say,
+           an unknown included, draws the dash. */
+        var sStatus = dictEdge.sUpstreamStatus;
         return {
-            sStepStatus: bStepStatus ? "passed" : "failed",
-            sTiming: sTiming,
-            iDepMtime: iDepMtime,
-            iMyOutputMtime: iMyOutputMtime,
-            iDepTestSrcMtime: iDepTestSrcMtime,
+            sStepStatus: sStatus === "passed" || sStatus === "failed"
+                ? sStatus : "unknown",
+            sUpToDate: dictEdge.sUpToDate === "current" ? "passed"
+                : dictEdge.sUpToDate === "stale" ? "failed" : "unknown",
+            sReason: dictEdge.sUpToDate === "stale"
+                ? (dictEdge.sReason || "") : "",
         };
     }
 
-    function _fsComputeDepLineageTiming(
-        iStep, iDep, iDepMtime, iMyOutputMtime,
-    ) {
-        /* The unit-test source mtime is the contract: when the
-           upstream's correctness criteria were last written. If the
-           contract was in force at the moment downstream was built
-           (and is still currently met, captured by sStepStatus
-           passing), the lineage is intact — even if the upstream
-           data was rerun and produced bit-identical bytes with a
-           fresher mtime. Falls back to upstream-output-mtime
-           comparison for steps without a test contract (interactive
-           and plot-only steps). Key-presence (not value > 0) marks
-           "contract exists" so a legitimate mtime=0 (e.g. files
-           placed by a sync that did not preserve mtimes) still
-           satisfies the gate. */
-        if (!iMyOutputMtime) return "unknown";
-        var dictTestSrc =
-            _dictWorkflowState.dictTestSourceMtimeByStep || {};
-        var sTestSrc = dictTestSrc[String(iDep)];
-        if (sTestSrc !== undefined) {
-            var iDepTestSrcMtime = parseInt(sTestSrc, 10);
-            return iDepTestSrcMtime <= iMyOutputMtime
-                ? "passed" : "failed";
+    function fsComputeDepsState(iStep) {
+        var listEdges = flistDependencyEdgesOfStep(iStep);
+        if (listEdges.length === 0) return "none";
+        var bAnyUnknown = false;
+        for (var i = 0; i < listEdges.length; i++) {
+            var dictStates = _fdictAxisStatesOfEdge(listEdges[i]);
+            if (dictStates.sStepStatus === "failed" ||
+                    dictStates.sUpToDate === "failed") {
+                return "failed";
+            }
+            bAnyUnknown = bAnyUnknown ||
+                dictStates.sStepStatus === "unknown" ||
+                dictStates.sUpToDate === "unknown";
         }
-        if (!iDepMtime) return "unknown";
-        return iDepMtime <= iMyOutputMtime ? "passed" : "failed";
+        return bAnyUnknown ? "untested" : "passed";
+    }
+
+    function ftComputeDepAxisStates(iStep, iDep) {
+        var listEdges = flistDependencyEdgesOfStep(iStep);
+        for (var i = 0; i < listEdges.length; i++) {
+            if (listEdges[i].iUpstreamStep === iDep) {
+                return _fdictAxisStatesOfEdge(listEdges[i]);
+            }
+        }
+        return {sStepStatus: "unknown", sUpToDate: "unknown", sReason: ""};
     }
 
     function fnSetVerificationUserName(sName) {
@@ -7499,10 +7454,6 @@ const VaibifyApp = (function () {
             _dictWorkflowState.dictMarkerMtimeByStep =
                 dictStatus.dictMarkerMtimeByStep;
         }
-        if (dictStatus.dictTestSourceMtimeByStep) {
-            _dictWorkflowState.dictTestSourceMtimeByStep =
-                dictStatus.dictTestSourceMtimeByStep;
-        }
         if (dictStatus.dictTestCategoryMtimes) {
             _dictWorkflowState.dictTestCategoryMtimes =
                 dictStatus.dictTestCategoryMtimes;
@@ -7576,6 +7527,11 @@ const VaibifyApp = (function () {
            this project is in flight; an absent key is "not running". */
         _dictWorkflowState.bDependencyScanRunning =
             dictStatus.bDependencyScanRunning === true;
+        /* The hub's verdict on every dependency edge, replaced
+           whole by each poll; a poll without one leaves nothing
+           known rather than the previous poll's answer. */
+        _dictWorkflowState.dictDependencyEdgesByStep =
+            dictStatus.dictDependencyEdgesByStep || null;
         _dictWorkflowState.iL1BlockerCount =
             (typeof dictStatus.iL1BlockerCount === "number")
                 ? dictStatus.iL1BlockerCount
@@ -7610,6 +7566,7 @@ const VaibifyApp = (function () {
                 : null,
             _dictWorkflowState.dictBlockersByStep,
             _dictWorkflowState.bDependencyScanRunning,
+            _dictWorkflowState.dictDependencyEdgesByStep,
             _dictWorkflowState.dictBlockersByStepLevel2,
             _dictWorkflowState.dictBlockersByStepLevel3,
             _dictWorkflowState.dictStepLevels,
@@ -7942,8 +7899,8 @@ const VaibifyApp = (function () {
                 !_dictWorkflowState.dictWorkflow.listSteps) return;
         var sNow = fsFormatUtcTimestamp();
         for (var i = 0; i < _dictWorkflowState.dictWorkflow.listSteps.length; i++) {
-            var listDeps = flistGetStepDependencies(i);
-            if (listDeps.length === 0) continue;
+            if (!_dictWorkflowState.dictDependencyEdgesByStep ||
+                flistDependencyEdgesOfStep(i).length === 0) continue;
             var dictStep = _dictWorkflowState.dictWorkflow.listSteps[i];
             var dictVerify = dictStep.dictVerification || {};
             dictVerify.sLastDepsCheck = sNow;

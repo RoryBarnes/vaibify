@@ -996,7 +996,7 @@ var VaibifyStepRenderer = (function () {
                     step, iIndex, dictContext);
             }
         }
-        var bHasDeps = dictContext.flistGetStepDependencies(
+        var bHasDeps = dictContext.flistDependencyEdgesOfStep(
             iIndex).length > 0;
         if (bHasDeps) {
             var sDepsState = dictContext.fsComputeDepsState(iIndex);
@@ -1379,11 +1379,12 @@ var VaibifyStepRenderer = (function () {
     }
 
     function fsRenderDepsExpanded(iIndex, dictContext) {
-        var listDeps = dictContext.flistGetStepDependencies(iIndex);
+        /* One item per dependency the HUB lists for the step, with
+           the hub's verdict on each; the page judges none. */
+        var listEdges = dictContext.flistDependencyEdgesOfStep(iIndex);
         var sHtml = '<div class="deps-expanded">';
-        for (var i = 0; i < listDeps.length; i++) {
-            var iDep = listDeps[i];
-            if (iDep === iIndex) continue;
+        for (var i = 0; i < listEdges.length; i++) {
+            var iDep = listEdges[i].iUpstreamStep;
             var depStep = dictContext.dictWorkflow.listSteps[iDep];
             if (!depStep) continue;
             sHtml += fsRenderDepItem(iIndex, iDep, depStep, dictContext);
@@ -1417,8 +1418,8 @@ var VaibifyStepRenderer = (function () {
             fsRenderDepAxisRow(
                 "Step Status", tStates.sStepStatus, "", dictContext) +
             fsRenderDepAxisRow(
-                "Timing", tStates.sTiming,
-                fsFormatTimingDetail(tStates), dictContext) +
+                "Up to date", tStates.sUpToDate, tStates.sReason,
+                dictContext) +
             '</div>';
     }
 
@@ -1440,21 +1441,6 @@ var VaibifyStepRenderer = (function () {
                 '&#9888; ' + fnEscapeHtml(sDetail) + '</div>';
         }
         return sHtml;
-    }
-
-    function fsFormatTimingDetail(tStates) {
-        if (tStates.sTiming !== "failed") return "";
-        if (tStates.iDepTestSrcMtime !== null
-                && tStates.iDepTestSrcMtime !== undefined) {
-            return "Unit tests edited " +
-                fsFormatUnixTimestamp(
-                    String(tStates.iDepTestSrcMtime)) +
-                " after my output";
-        }
-        if (!tStates.iDepMtime) return "";
-        return "Outputs regenerated " +
-            fsFormatUnixTimestamp(String(tStates.iDepMtime)) +
-            " after my output";
     }
 
     function fsRenderVerificationRow(

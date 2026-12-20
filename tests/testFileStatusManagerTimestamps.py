@@ -5,7 +5,6 @@ from vaibify.gui.fileStatusManager import (
     _fdictBuildScriptStatus,
     _fdictComputeMarkerMtimeByStep,
     _fdictComputeMaxDataMtimeByStep,
-    _fdictComputeMaxTestSourceMtimeByStep,
     _fdictComputeTestCategoryMtimes,
     _flistResolveTestSourcePaths,
     fbReconcileUserVerificationTimestamps,
@@ -550,64 +549,6 @@ def test_resolveTestSourcePaths_includes_user_tests():
 def test_resolveTestSourcePaths_no_directory_empty():
     dictStep = {"sDirectory": "", "dictTests": {}}
     assert _flistResolveTestSourcePaths(dictStep, {}) == []
-
-
-def test_computeMaxTestSourceMtime_picks_latest_present():
-    dictStep = _fdictBuildStepWithTests("stepA")
-    dictWorkflow = {"listSteps": [dictStep]}
-    dictModTimes = {
-        "/repo/stepA/tests/test_integrity_stepA.py": 1000,
-        "/repo/stepA/tests/test_qualitative_stepA.py": 2500,
-        "/repo/stepA/tests/test_quantitative_stepA.py": 1700,
-    }
-    dictResult = _fdictComputeMaxTestSourceMtimeByStep(
-        dictWorkflow, dictModTimes,
-        dictVars={"sRepoRoot": "/repo"},
-    )
-    assert dictResult == {"0": "2500"}
-
-
-def test_computeMaxTestSourceMtime_omits_steps_without_test_files():
-    dictStep = _fdictBuildStepWithTests("stepA")
-    dictWorkflow = {"listSteps": [dictStep]}
-    dictResult = _fdictComputeMaxTestSourceMtimeByStep(
-        dictWorkflow, dictModTimes={},
-        dictVars={"sRepoRoot": "/repo"},
-    )
-    assert dictResult == {}
-
-
-def test_computeMaxTestSourceMtime_subset_present():
-    dictStep = _fdictBuildStepWithTests("stepA")
-    dictWorkflow = {"listSteps": [dictStep]}
-    dictResult = _fdictComputeMaxTestSourceMtimeByStep(
-        dictWorkflow,
-        dictModTimes={
-            "/repo/stepA/tests/test_integrity_stepA.py": 5000,
-        },
-        dictVars={"sRepoRoot": "/repo"},
-    )
-    assert dictResult == {"0": "5000"}
-
-
-def test_computeMaxTestSourceMtime_preserves_zero_mtime():
-    """A test source file existing with mtime=0 (e.g. placed by a sync
-    that did not preserve mtimes) is still a valid contract. The
-    helper must return "0" — *key present* — so the frontend can
-    distinguish 'contract exists, ancient' from 'no contract'."""
-    dictStep = _fdictBuildStepWithTests("stepA")
-    dictWorkflow = {"listSteps": [dictStep]}
-    dictResult = _fdictComputeMaxTestSourceMtimeByStep(
-        dictWorkflow,
-        dictModTimes={
-            "/repo/stepA/tests/test_integrity_stepA.py": 0,
-            "/repo/stepA/tests/test_qualitative_stepA.py": 0,
-            "/repo/stepA/tests/test_quantitative_stepA.py": 0,
-        },
-        dictVars={"sRepoRoot": "/repo"},
-    )
-    assert "0" in dictResult
-    assert dictResult["0"] == "0"
 
 
 # ---------------------------------------------------------------

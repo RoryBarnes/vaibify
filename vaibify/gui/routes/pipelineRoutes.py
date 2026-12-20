@@ -28,6 +28,7 @@ from ...reproducibility.reproductionLabel import (
 
 from .. import archiveProgress
 from .. import containerOwnership
+from .. import dependencyEdges
 from .. import outputProvenance
 from .. import researcherNotices
 from .. import runOutputBaseline
@@ -72,7 +73,6 @@ from ..fileStatusManager import (
     _fdictComputeMaxInputMtimeByStep,
     _fdictComputeMaxMtimeByStep,
     _fdictComputeMaxPlotMtimeByStep,
-    _fdictComputeMaxTestSourceMtimeByStep,
     _fdictComputeTestCategoryMtimes,
     _fdictGetModTimes,
     ftGetModTimesAndFingerprint,
@@ -1513,6 +1513,8 @@ async def _fdictFetchOutputStatus(
     dictContentVouchedByStep = fdictContentVouchedPathsByStep(
         dictMarkersByStep, dictMatchedPathsByStep,
     )
+    dictUpstreamEvidence = fdictUpstreamEvidenceByEdge(
+        dictWorkflow, dictModTimes, dictVars, filesPoll)
     listInvalidated = _flistRunPollSideEffects(
         dictCtx, sContainerId, dictWorkflow, dictModTimes, dictVars,
         fdictHashDriftToInvalidate(
@@ -1520,9 +1522,7 @@ async def _fdictFetchOutputStatus(
         ),
         bPipelineRunning=bPipelineRunning,
         dictContentVouchedByStep=dictContentVouchedByStep,
-        dictUpstreamEvidenceByEdge=fdictUpstreamEvidenceByEdge(
-            dictWorkflow, dictModTimes, dictVars, filesPoll,
-        ),
+        dictUpstreamEvidenceByEdge=dictUpstreamEvidence,
     )
     if _fbReconcileUserVerificationByHash(
         dictCtx, sContainerId, dictWorkflow, filesPoll, sRepoRoot,
@@ -1591,6 +1591,10 @@ async def _fdictFetchOutputStatus(
         outputProvenance.fdictBuildOutputContextNotes(
             dictWorkflow, filesPoll,
             outputProvenance.fdictCurrentContext(sContainerId)))
+    dictRest[dependencyEdges.S_EDGES_WIRE_KEY] = (
+        dependencyEdges.fdictDescribeEdgesByStep(
+            dictWorkflow, dictRest.get("dictMaxMtimeByStep"),
+            dictUpstreamEvidence, dictRest.get("dictStepLevels")))
     _fnSaveIfLevelHighWaterChanged(
         dictCtx, sContainerId, dictWorkflow, dictRest,
     )
@@ -2267,10 +2271,6 @@ def _fdictComputeAllPerStepMtimes(
         "dictMarkerMtimeByStep": _fdictComputeMarkerMtimeByStep(
             dictMarkerPathsByStep, dictModTimes,
         ),
-        "dictTestSourceMtimeByStep":
-            _fdictComputeMaxTestSourceMtimeByStep(
-                dictWorkflow, dictModTimes, dictVars,
-            ),
         "dictTestCategoryMtimes": _fdictComputeTestCategoryMtimes(
             dictWorkflow, dictModTimes, dictVars,
         ),

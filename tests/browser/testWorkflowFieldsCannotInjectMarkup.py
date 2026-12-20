@@ -49,7 +49,9 @@ def testAHostileVerificationStateNeverBecomesAnAttribute(
                     sUnitTest: sHostile, sLastUserUpdate: ""}),
                 fsEffectiveTestState: () => sHostile,
                 fsComputeDepsState: () => sHostile,
-                flistGetStepDependencies: () => [1],
+                flistDependencyEdgesOfStep: () => [{
+                    iUpstreamStep: 1, sUpToDate: sHostile,
+                    sUpstreamStatus: sHostile, sReason: sHostile}],
                 fsVerificationStateLabel: () => "Untested",
                 fsVerificationStateIcon: () => "-",
                 setGeneratingInFlight: new Set(),
