@@ -1155,7 +1155,30 @@ pass while reading the wrong one.
   When any of these has moved, a step reorder included, or the scan
   failed, the step reads "dependency scan not current" — never a pass
   and never a red verdict drawn from old data. A failed scan clears the
-  step's findings. Findings and dismissals are keyed by step id.
+  step's findings. Findings and dismissals are keyed by step id. A
+  not-current state carries WHY (`sCause` in `dependencyFindings.py`):
+  `changed`, `unreadable` or `scan-failed`. Only `changed` is evidence
+  that a rescan would answer differently, so only it makes the hub
+  rescan by itself (`stepDependencyScan.fdictRescanChangedSteps`); a
+  script whose hash could not be read is `unreadable` and is never
+  called changed, because nothing was compared. The gate's hint follows
+  the cause and never says a scan is running, which the gate cannot
+  know. `testAnUnreadableScriptIsNeverCalledChanged` and
+  `testAChangedScriptsHintNeverClaimsAScanIsRunning` are the
+  kill-confirmed guards.
+- **A script is evidence at Level 1 only once a sign-off recorded it.**
+  `_fbStepScriptStale` fires on a script whose bytes differ from the
+  sign-off's record and that the step has not run since
+  (`scriptChangeEvidence.py`), and the manifest shortcut must not clear
+  that verdict: outputs that still match the manifest are exactly what
+  an un-run change leaves behind. `fbStepHashesMatchManifest` also
+  refuses to suppress when the manifest pins one of the step's scripts
+  and its bytes differ; a script the manifest does not list changes
+  nothing. The sentences name the script (`_fsScriptStaleHint`,
+  `fsDescribeStaleSignOff`), and what the gate reads about scripts
+  rides its cache key with the script status.
+  `testTheManifestNeverClearsAChangedScriptAtTheGate` and
+  `testAManifestThatPinsAChangedScriptSuppressesNothing` guard it.
 - **Context is not cause.** A recorded production/rerun context
   difference makes possible causes inspectable; it never explains a
   difference. Messages say "produced under different settings or

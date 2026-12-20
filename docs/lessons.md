@@ -762,3 +762,50 @@ correct approach.
   path must move with the path, a stored flag must leave when its
   evidence does, and a verdict must name the condition it found rather
   than the nearest one that already had a sentence.
+- **A control was built on a row its section never drew.** The scan
+  for undeclared dependencies shipped with a Rescan button and a
+  Dismiss button, both rendered on the requirement-row path. The
+  requirement is a Level 1 one, and the Level 1 section of a step is
+  its workbench, which draws no requirement rows. The blocker told the
+  researcher to rescan, the nearest visible button had a similar name
+  and did something else, and the right one existed in the source and
+  on no screen. No test read the screen, so nothing failed. A control
+  is shipped when a browser test clicks it where a researcher would
+  look for it, not when the function that builds it returns the right
+  markup.
+- **A remedy could not clear the state it was shown for.** Three were
+  found in one session. "Rescan dependencies" named a button that was
+  never drawn. "Test category never run — run tests" was shown for a
+  category that had been run and that running could not clear, because
+  an earlier test file left beside its regenerated successor was run
+  by no command. "Script edited after output — re-run" could not clear
+  when the re-run reproduced the same outputs, because the rule
+  compared the script with the sign-off's time, not with the outputs.
+  In each the sentence was true of the common case and written once.
+  When a state can be reached more than one way, the remedy has to be
+  derived from the evidence that produced the state, and a test should
+  apply the remedy and assert the state clears.
+- **The page kept a rule the gate never had.** The Dependencies badge
+  failed a dependency when the upstream step's test files were newer
+  than the downstream outputs. The server's rule for the same edge
+  compared the upstream file's bytes with the ones the step had
+  consumed, and never read test-file times. Regenerating one step's
+  tests, with its data untouched, turned every step below it red on
+  screen while the level gate reported nothing wrong, and the remedy
+  on offer was hours of re-running. The page's rule predated the
+  server's content rule and was never retired when that arrived. When
+  the server learns to answer a question better, look for the copy of
+  the old answer in the page; the fix is for the server to ship its
+  verdict per item and for the page to draw it.
+- **A reason given for a decision was plausible and false.** An agent
+  advised against recording a new field for existing records at the
+  first poll, on the ground that the write would change a published
+  file and so lower a published project's level. The maintainer agreed
+  on that ground. The field lives in the per-machine state file, which
+  is gitignored and never published, so the stated consequence could
+  not happen. The agent had read where the field was written and had
+  not read where that structure is persisted. A claim about what a
+  write will disturb is a claim about which file the bytes land in;
+  check it there before offering it as a reason, and when a reason
+  turns out false, say so and let the decision be made again on its
+  merits.

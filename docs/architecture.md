@@ -1997,6 +1997,19 @@ These carry the core execution logic:
   change detection.
 - `syncDispatcher.py` — sync operations (Overleaf, GitHub, Zenodo),
   DAG visualization, test marker commands.
+- `scriptChangeEvidence.py` — whether a step's scripts are the ones its
+  sign-off and its last run saw (see "A script is judged by its bytes
+  once a sign-off has recorded them").
+- `stepDependencyScan.py` — the scan for undeclared dependencies, its
+  results in hub memory, and the flights that run it.
+- `dependencyEdges.py` — what each poll tells the dashboard about every
+  dependency edge.
+- `testMarkerContract.py`, `testCommandCoverage.py`,
+  `testCategoryVerdict.py` — the one reading of a test marker into
+  category states, whether a declared command runs each test file, and
+  the derivation the poll and a test run share.
+- `supersededTests.py` — which earlier test files a regeneration
+  replaces, and which of them may be removed.
 
 ### Test generation modules
 
@@ -2113,6 +2126,10 @@ Key fields:
   results.
 - `bUpstreamModified` — `True` when an upstream step's outputs changed.
 - `listModifiedFiles` — list of changed output paths, set by polling.
+- `dictUserVerifiedScriptHashes` — the bytes of the step's command
+  scripts as they were at the sign-off, recorded as evidence beside the
+  attested outputs; see "A script is judged by its bytes once a
+  sign-off has recorded them" below.
 
 State transitions:
 
@@ -2349,6 +2366,271 @@ refusal names its cause: `POST .../level3/verify` used to answer "open
 the tab to see gaps" while holding the failing verifier list in the
 frame that raised, which is the shape of refusal this product exists to
 abolish.
+
+## A script is judged by its bytes once a sign-off has recorded them
+
+A sign-off attested output bytes and nothing about the scripts that
+made them, so the only script rule the poll had was a clock: a script
+whose mtime was later than the sign-off made the step read modified,
+with the remedy "re-run". When the re-run reproduced the same outputs
+the remedy could not work. The outputs matched the sign-off and left
+the comparison, the script was still newer than the sign-off, and only
+a new sign-off or a matching manifest cleared the step.
+
+The rule lives in `scriptChangeEvidence.py`, and it rests on two
+records, both in the per-machine `.vaibify/state.json`:
+
+* **The sign-off's.** `stepRoutes._fnRecordUserVerifiedHashes` stores
+  `dictUserVerifiedScriptHashes` at the same moment as the output
+  baseline, hashed on the server and never taken from the client. It is
+  a separate key on purpose: the key set of `dictUserVerifiedHashes` is
+  itself compared, so a script filed there would become a covered file.
+  A script that cannot be hashed is left out and the sign-off proceeds,
+  because the record is evidence about the scripts, not what the
+  researcher attested. No poll writes this key. A sign-off made before
+  it existed has none and keeps the clock rule until the step is signed
+  again.
+* **The run's.** A run vaibify performs hashes the scripts of the
+  sections it is about to execute before the first command and stores
+  them in the step's run statistics (`dictScriptHashes`), only when the
+  run exits 0. It hashes them again at the end; a script whose bytes
+  moved in between is listed in `listScriptsChangedDuringRun`, because
+  the outputs of that run came from the earlier version and their
+  newer timestamps would otherwise vouch for the edit. The attestation
+  rerun records nothing, since its statistics describe a shadow copy,
+  and neither does an interactive step, whose commands vaibify does not
+  execute. The record describes the last run only.
+
+For a `passed` sign-off that holds a script record, each script the
+step's commands name is then judged by content:
+
+| Script now | Verdict |
+|---|---|
+| the recorded bytes | no claim, whatever its timestamp |
+| a hash this poll did not measure | no claim: only evidence of change counts |
+| other bytes, which the last successful run started from | no claim; the content rule on the outputs decides |
+| other bytes, edited during the last successful run | the step awaits a re-run |
+| other bytes, with an output it produces older than the script | the step awaits a re-run |
+| other bytes, and none of the above | no claim: absence of evidence is not a change |
+
+So identical outputs after a re-run leave nothing stale, and different
+outputs make the sign-off stale by the rule that already existed. The
+status entry names what it found (`listScriptsAwaitingRerun`, each with
+its evidence, and `listScriptsChangedSinceSignOff`), the Level 1 gate
+reads those, and both ride its cache key with the rest of the script
+status. The sentences follow the evidence: `script-stale` names the
+script and says whether it changed after the outputs were made or
+while the step was running, and a stale sign-off names the recorded
+script that changed. That second sentence also ships beside the
+sign-off itself (`sStaleReason` in `dictSignOffByStep`), because the
+`attestation-stale` blocker is hidden whenever another blocker ranks
+above it.
+
+Three things not to undo:
+
+* **The manifest shortcut never clears this verdict.** It exists so a
+  fresh clone, where every mtime is "now", does not flag every step.
+  Outputs that still match the manifest are exactly what an un-run
+  script change leaves behind, so a verdict resting on content evidence
+  is exempt from it in the status entry and in
+  `levelGates._fbStepScriptStale`. Separately,
+  `hashStaleness.fbStepHashesMatchManifest` now compares the step's
+  scripts too: a script the manifest pins whose bytes differ suppresses
+  nothing, and a script the manifest does not list changes nothing, so
+  a manifest written before scripts were pinned reads as it did.
+* **The poll pays nothing extra.** The scripts to judge join the poll's
+  one hash request (`flistScriptPathsToHash`), and the rule reads every
+  hash and time from that snapshot. It adds no container read of its
+  own, and must not gain one per step.
+* **The records move with the step.** Both are keyed by repo-relative
+  path, so the rename cascade re-keys the sign-off's with the other
+  verification maps and the run's in `_fnMoveRunScriptRecord`.
+
+What the rule cannot see is stated in the user guide, because that is
+where a researcher meets it: scripts a command does not name, a run
+made outside vaibify that left an output's timestamp untouched, and a
+record replaced by a later partial run.
+`tests/testScriptChangeAgainstSignOff.py`,
+`tests/testSignOffRecordsItsScripts.py` and
+`tests/testRunRecordsItsScripts.py` hold it.
+
+## The dependency scan rescans itself, one flight at a time
+
+The scan for undeclared dependencies ran when a project was opened and
+when asked, and a scan is evidence only for the script bytes it read.
+Any script edited during a session therefore left its step reading
+"dependency scan not current", a state that ranks below the staleness
+and test blockers, so it surfaced only after those had been cleared.
+The remedy was a rescan, which involves no judgment, and the button
+that offered it was built on a row the Level 1 section never drew.
+
+A rescan is now the hub's job (`stepDependencyScan.py`). Each
+not-current state carries a cause, and only one of them starts a scan:
+
+* `changed` — a script's bytes, or the declarations the scan matched
+  against, are known to differ. `fdictRescanChangedSteps`, called once
+  per poll with the blockers that poll computed, rescans those steps
+  and merges the result into the scan on file.
+* `unreadable` and `scan-failed` — unknowns that a retry would only
+  repeat. Retrying them on every poll is a storm, so they wait for the
+  researcher's **Scan again**, `vaibify do rescan-dependencies`, or the
+  next time the project is opened, and the row says why. An unreadable
+  script was once reported as changed; nothing had been compared, so it
+  is now reported as unread.
+
+This is the one place a poll starts container reads, and four things
+keep it honest:
+
+* **The poll awaits none of them.** The scan is a background task kept
+  referenced; the poll only reports whether one is running.
+* **One flight per Project file.** Connect, the manual route and the
+  poll all open a flight through one function. The poll starts none
+  while one is in the air, and connect opens its flight when it
+  schedules the scan rather than inside the task, because the poll that
+  follows a connect runs before that task has run a line.
+* **A late result does not land.** Each flight takes a token, and a
+  finished scan stores its result and clears the running flag only if
+  its token is still the newest for that file. A scan that reads as
+  abandoned (`F_SCAN_ABANDONED_AFTER_SECONDS`, evaluated when the flag
+  is read, since a scan that never returns cannot clear it) stops
+  holding the place of the next one, and returns later to find nothing
+  left to write. The result is filed under the Project file it read
+  and lands on the workflow object the container holds when the scan
+  finishes, which may have been reloaded since it started.
+* **Automatic scans are spaced** (`I_SECONDS_BETWEEN_AUTOMATIC_SCANS`).
+  The spacing is a storm guard for a defect that would leave a step
+  reading `changed` after a scan of it completed, not a performance
+  budget.
+
+"Scanning" is said only while a scan is in flight, and the sentence
+names the project rather than the step, because a flight covers the
+steps that had changed when it started. The gate's own hint never
+claims a scan is running: the gate cannot know.
+`tests/testDependencyScanRescansItself.py` and
+`tests/testDependencyScanSaysWhyItIsNotCurrent.py` are the guards, and
+`tests/browser/testUndeclaredDependenciesRowOnScreen.py` reads the row
+where a researcher would.
+
+## A test file no command runs is named, and a run answers for its own runs
+
+A test category counts every category-named file present in the step's
+`tests/` folder (`testMarkerContract`), while the dashboard runs only
+the commands the step declares. A file left beside its regenerated
+successor was run by no command, so its recorded results went out of
+date and held the category at untested. The blocker said "never run …
+run tests", which was false twice, and the badge showed passed after
+each run and untested on the next poll.
+
+Three repairs, and the category rule itself did not change:
+
+* **Coverage is proved or it is not asserted**
+  (`testCommandCoverage.py`). For each present test file the step's
+  commands are read with `shlex`: `declared` when a pytest command
+  names the file, a selector of it, a directory that contains it, or no
+  path at all; `not-declared` when every command is a pytest invocation
+  the module fully understands and none covers the file; `unknown`
+  otherwise. Only `not-declared` earns the sentence "no test command
+  runs it". The parser this replaced split on spaces, so `pytest
+  tests/` covered nothing and a quoted absolute path was missed, and
+  either would have made that sentence a lie.
+* **The state names the file.** `fdictCategoryStatesFromMarker` adds
+  `listUndeclaredFiles` and `listCoverageUnknownFiles`, listing only
+  files whose own results are not passing, and the server writes the
+  sentence (`sUnrunFilesNote`). The tier row draws it. The Level 1
+  gate reads the same names from a transient step annotation
+  (`dictUnrunTestFiles`, never saved) written wherever the category
+  states are applied, so the hint an agent reads names the file as
+  well.
+* **A run answers for its own runs** (`testCategoryVerdict.py`). The
+  page used to paint each category from its command's exit status. A
+  route that has just run tests now reads the marker's run ids before
+  and after, derives the category states for the runs it made with the
+  poll's own function, applies them, and answers with them; the exit
+  status sets a category only where the marker does not speak for it.
+  A route holds no hash verdicts, so a present file with no result from
+  that request reads untested in its answer. That can understate for
+  one poll and never overstates. All four entry points behave alike:
+  a step's tests, one category, a test saved and run, and the
+  `testResult` event of a pipeline run, which carries the verdict
+  without writing to the step, since the page applies the event and the
+  poll owns the saved state.
+
+`tests/testTestCommandCoverage.py`,
+`tests/testATestFileNoCommandRunsIsNamed.py`,
+`tests/testATestRunAnswersForItsOwnRuns.py`,
+`tests/testAPipelineTestEventCarriesTheMarkersVerdict.py` and
+`tests/browser/testATestRunNeverPaintsWhatThePollTakesBack.py` hold
+the three.
+
+## A regeneration retires the pair it replaces, and nothing else
+
+The file that started the trouble above was left by vaibify itself:
+regenerating a category wrote `test_<category>_<step>.py` and repointed
+the declaration at it, without looking at the file the declaration had
+named before. A regeneration now retires what it replaces
+(`supersededTests.py`), and the definition of "replaces" is narrow on
+purpose. Two pairs qualify, each a test file with the standards file
+its name pairs with: the pair the step declared for the category before
+the regeneration, and the unsuffixed pair an older generator wrote. A
+renamed step is the first case, because the rename cascade moves the
+directory in the declaration while the file keeps the old step's
+suffix.
+
+Unedited does not mean obsolete, so nothing else goes. Another
+generated file of the category may be a benchmark the researcher added,
+and it is left for the row above to name if nothing runs it. Within the
+two pairs, a file is removed only when it is vaibify's own unedited
+output; one that was edited, cannot be read, or whose standards file
+cannot be identified is kept and named in the generation's notice.
+Force overwrite widens none of this: the code never receives the flag.
+
+The delete is checked twice and confined. The plan is made after the
+replacement is written and before the declaration is repointed, and
+records the digest of each file it judged. The removal re-reads every
+file immediately before deleting and keeps any whose bytes moved. Only
+a path directly inside the folder the replacement was just written
+into is accepted, the shell refuses a symbolic link at the folder or
+the file, and what was removed is read back rather than assumed. The
+delete runs under the route's own mode-(a) admission
+(`_fnRemoveFilesTheGenerationRetired`), with the files of a category
+that became N/A. The logic sits at the route, not in the deterministic
+writer, so the model-written path gets it too.
+`tests/testARegenerationRetiresWhatItReplaces.py` and
+`tests/testRetiredTestsGoUnderTheirOwnAdmission.py` hold it.
+
+## One judgment per dependency edge, for the flag and for the badge
+
+The Dependencies badge was computed in the page, by a rule the server
+never had: an edge failed when the upstream step's test files were
+newer than this step's outputs. The server's rule for the same edge
+(`fbReconcileUpstreamFlags`) flags a step only when an upstream file it
+reads is newer and is not proven to be the bytes the step consumed. So
+regenerating an upstream step's tests, with its data untouched, failed
+every step below it on screen while the Level 1 gate reported nothing
+wrong. This is the failure the section above on requirement rows
+describes, met again in a badge: a mirrored predicate in the page is a
+second authority.
+
+The edge now has one judgment, `fileStatusManager._fsJudgeUpstreamEdge`
+(`current`, `stale`, or `unknown` when the step has no output to
+compare). `bUpstreamModified` is "any edge is stale" from that
+function, and every poll ships each edge of the server's own graph as
+`dictDependencyEdgesByStep` (`dependencyEdges.py`): the verdict, the
+server's sentence for a stale edge, and the upstream step's standing
+read off the Level 1 cell that poll computed. The page draws them and
+judges none. Before the first verdict arrives it lists the steps the
+commands name with nothing known about any of them, so no badge reads
+passed or failed on the page's own say.
+
+The sentence says which of three facts holds of a file, because
+"differs" is false of two of them: its bytes differ from what the step
+used, the step has no record of having used it, or it could not be
+read. No rule changed on the server; a step with no consumed-digest
+record keeps the time comparison it had.
+`tests/testDependencyEdgesAreJudgedOnce.py` asserts an edge is stale
+exactly when the flag is set, and
+`tests/browser/testDependenciesBadgeDrawsTheHubsVerdict.py` that the
+page shows the hub's answer.
 
 ## A batched container probe is split to fit one exec argument
 

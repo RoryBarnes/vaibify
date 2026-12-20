@@ -54,6 +54,33 @@ Click the badge to run a diagnosis. The condition is recomputed on every
 poll and is never saved, so it clears by itself as soon as a poll can
 answer.
 
+A category counts every test file in the step's `tests/` directory
+that is named for it (`test_integrity…`, `test_qualitative…`,
+`test_quantitative…`), whichever command runs it. A test file that
+none of the step's test commands runs therefore holds its category at
+untested once its last results go out of date, and running the tests
+cannot clear it. The category's row names such a file and says what
+will: delete it if it is obsolete, or add it to the step's test
+commands. Vaibify says "no test command runs it" only when it can read
+every test command as a plain pytest invocation and none of them covers
+the file. When a command is something else (a script, `make`, a shell
+pipeline, or a pytest option that selects or excludes tests), the row
+says instead that vaibify cannot tell whether a command runs the file,
+and asks you to run the tests first.
+
+The badge after a test run comes from the results that run recorded,
+never from the command's exit status: a command that exits 0 says
+nothing about a test file it did not run. That holds whether you run a
+step's tests, one category, a test saved and run from the test editor,
+or the tests that follow a step run. Two limits:
+
+- A run vouches only for the test files it ran. When an earlier run of
+  another file is still current, the category can read untested until
+  the next poll, which compares every recorded run with the files. It
+  never reads passed without results.
+- If the recorded results cannot be read right after a run, the exit
+  status is shown until the next poll reads them.
+
 ### Test standards
 
 A quantitative standards file holds a default relative tolerance
@@ -130,6 +157,20 @@ generated tier N/A, vaibify removes its own test and standards files if
 neither was edited; if either was, it asks first, as for any overwrite.
 Projects generated before this rule keep their old placeholder tests
 until you regenerate them.
+
+Regenerating a category also retires the pair of files it replaces,
+because a test file left behind is run by no command and would hold the
+category at untested. Two pairs count as replaced: the test and
+standards files the step declared for the category before (a step
+renamed since its tests were generated still has files carrying its old
+name), and the unsuffixed pair an older vaibify wrote
+(`test_<category>.py`, `<category>_standards.json`). A pair is removed
+only when each of its files is vaibify's own unedited output. A file
+you edited or wrote, one that cannot be read, or a test whose standards
+file cannot be identified is kept, and the generation says which file
+it kept and why; forcing an overwrite does not change that. Any other
+test file of the category is left alone, generated or not, since it may
+be a benchmark you added on purpose.
 
 The generator is a foundation, not a complete answer. Generating
 meaningful tests for arbitrary data structures is hard, so you, or an

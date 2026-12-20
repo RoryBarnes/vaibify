@@ -186,7 +186,31 @@ pattern wholesale.
   severity source and feed the legend catalog. Do not introduce an
   acknowledge affordance in any blocker context — the only path to
   clear a blocker is `run-step` (or `verify-step` for
-  `user-not-approved`).
+  `user-not-approved`). The two dependency-scan blockers are the
+  exception by design: an undeclared dependency clears when the
+  researcher declares it or presses **Dismiss** (a recorded,
+  researcher-only decision bound to the script's bytes), and a scan
+  that is not current clears when a scan answers.
+- The **Undeclared dependencies** row is drawn in the Level 1
+  workbench (`_fsRenderUndeclaredDependenciesRow`), only while the
+  Level 1 cell's `listRequirements` carries `dependencies-reconciled`,
+  so the row and the cell fail on the same set. It was once built on
+  the requirement-row path, which Level 1 never takes, and appeared on
+  no screen. State, cause, reason and the running flag
+  (`bDependencyScanRunning`) all come from the poll; "Scanning" is
+  drawn only while that flag is true.
+- The **Dependencies** badge draws the hub's verdict on each edge
+  (`flistDependencyEdgesOfStep`, from the poll's
+  `dictDependencyEdgesByStep`): its **Step Status** and **Up to date**
+  rows, the stale sentence, and the ⚠ line. The page judges no edge.
+  Until a poll delivers the verdicts every row is unknown, never
+  passed or failed. Do not reintroduce a comparison of timestamps here.
+- A stale sign-off's reason and a test tier's note about a file no
+  command runs are the server's sentences (`dictSignOffStaleReasons`,
+  `fsUnrunTestFilesNote`); the page composes neither. After a test run
+  the page applies the category states the answer carries
+  (`fdictApplyRunVerdict`), and paints from the exit status only a
+  category the hub did not speak for.
 
 ## L2 and L3 blocker surfacing
 

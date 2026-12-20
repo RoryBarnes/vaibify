@@ -173,7 +173,33 @@ Invariants:
   `sUnitTest` and every test category to `untested` (an `unnecessary`
   category stays). Only the upstream files a step names by `{step:…}`
   token count, and only when their bytes differ from the ones the step
-  recorded consuming (`dictConsumedUpstreamDigests`).
+  recorded consuming (`dictConsumedUpstreamDigests`). One function
+  judges each dependency edge, `_fsJudgeUpstreamEdge`: the flag is "any
+  edge is stale", and every poll ships each edge's verdict and sentence
+  (`dictDependencyEdgesByStep`, `dependencyEdges.py`) for the
+  Dependencies badge, which computes none of it. An upstream step's
+  test files never enter the judgment.
+  `testAnEdgeIsStaleExactlyWhenTheFlagIsSet` binds the two.
+- A sign-off also records the bytes of the scripts the step's commands
+  name (`dictUserVerifiedScriptHashes`) as evidence, never as something
+  attested, and no poll writes that key. With the record a script is
+  judged by content (`scriptChangeEvidence.py`): the recorded bytes say
+  nothing, whatever the mtime; other bytes ask for a re-run only on
+  evidence (an output the script produces is older than it, or the last
+  run saw it change while running), and never when the last successful
+  run started from those bytes (`dictScriptHashes` in `dictRunStats`).
+  Without the record the timestamp rule stands unchanged. The manifest
+  shortcut never clears a content verdict
+  (`testTheManifestNeverClearsAChangedScriptAtTheGate`).
+- A test category's state is the marker's fold over every
+  category-named file present in the step's `tests/` folder, not over
+  the declared commands. A file holding a category back that no
+  declared command runs is named in the state (`listUndeclaredFiles`,
+  or `listCoverageUnknownFiles` when a command cannot be read as plain
+  pytest; `testCommandCoverage.py`). A route that ran tests applies the
+  marker-derived states for the runs it made, and the exit status sets
+  a category only where the marker does not speak for it
+  (`testCategoryVerdict.py`).
 
 Any change to these transitions is an ask-first operation — consult
 the user before proceeding.
