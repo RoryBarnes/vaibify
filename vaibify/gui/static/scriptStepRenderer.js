@@ -1136,6 +1136,7 @@ var VaibifyStepRenderer = (function () {
             '<span class="verification-label">' +
             sTriangle + fnEscapeHtml(sLabel) + '</span>' +
             sBadge + '</div>' +
+            _fsRenderUnrunFilesNote(sState, sCategory, iIndex, dictContext) +
             _fsRenderNeverRunNote(sState, sCategory, iIndex, dictContext);
     }
 
@@ -1166,6 +1167,22 @@ var VaibifyStepRenderer = (function () {
         if (sState !== "unnecessary" || !sReason) return "";
         return '<div class="sub-test-note test-not-applicable-note">' +
             fnEscapeHtml(sReason) + '</div>';
+    }
+
+    function _fsRenderUnrunFilesNote(sState, sCategory, iIndex,
+        dictContext) {
+        /* The hub's own sentence about this tier's test files that no
+           test command is known to run. Such a file holds the tier
+           back whatever the step's tests do, so "run tests" cannot
+           clear it; the sentence says what can. Shown beside a failed
+           tier too: the failing file may be the one nothing runs. */
+        if (sState === "unnecessary" || !dictContext.fsUnrunTestFilesNote) {
+            return "";
+        }
+        var sNote = dictContext.fsUnrunTestFilesNote(iIndex, sCategory);
+        if (!sNote) return "";
+        return '<div class="sub-test-note test-unrun-files-note">' +
+            fnEscapeHtml(sNote) + '</div>';
     }
 
     function _fsRenderNeverRunNote(sState, sCategory, iIndex, dictContext) {

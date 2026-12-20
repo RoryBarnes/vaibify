@@ -5593,7 +5593,12 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # One concern -- what the test routes may do -- so not split.
     # 1325 -> 1328 (2026-10-27): a saved test is registered against
     # the project repo, so a category's file is not run twice.
-    "routes/testRoutes.py": 1328,
+    # 1328 -> 1355 (2026-12-18): the three run handlers answer with the
+    # marker's verdict on their own runs rather than the exit status,
+    # and a generation plans and removes the pair it supersedes. Only
+    # the wiring is here: the rules live in testCategoryVerdict and
+    # supersededTests.
+    "routes/testRoutes.py": 1355,
     # +21 (2026-07-09): removing the arXiv connection also clears its
     # cached verify result (_fsClearArxivSyncCache) so the dashboard
     # cannot render a ghost divergence count — cohesive with the

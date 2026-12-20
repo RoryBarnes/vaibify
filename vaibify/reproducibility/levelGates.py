@@ -321,7 +321,7 @@ def _fdictBlockerRelevantStep(dictStep):
         "saDataCommands", "saPlotCommands", "saTestCommands",
         "saSetupCommands", "saCommands", "saDependencies",
         "dictVerification", "dictTests", "sLastUserUpdate",
-        "bInteractive",
+        "bInteractive", "dictUnrunTestFiles",
     )}
     dictRelevant["bUnseededRandomnessWarning"] = (
         fbStepHasUnseededRandomnessWarning(dictStep))
@@ -1097,27 +1097,54 @@ def _fsAxisNotGreenSubState(dictStep):
     return "untested"
 
 
+def _fsUnrunTestFilesHint(dictStep, listNonGreenAxes, sTargetValue):
+    """Return the sentences naming test files no command is known to run.
+
+    Read from the step's transient ``dictUnrunTestFiles`` annotation,
+    written with the category states by whoever last read the test
+    marker (the poll, or a test-run route). A file no declared command
+    runs holds its category back whatever the step's tests do, so "run
+    tests" alone is a remedy that cannot clear it; the definite
+    sentence is said only of a file proven undeclared
+    (``testCommandCoverage``).
+    """
+    from vaibify.gui import testCommandCoverage
+    dictUnrunFiles = (dictStep or {}).get(
+        testCommandCoverage.S_UNRUN_FILES_KEY) or {}
+    return " ".join(
+        sSentence for sSentence in (
+            testCommandCoverage.fsDescribeUnrunFiles(
+                sName, dictUnrunFiles.get(sName))
+            for sName, sValue in listNonGreenAxes if sValue == sTargetValue)
+        if sSentence)
+
+
 def _fsAxisNotGreenHint(dictStep):
     """Return the state-aware remediation hint for ``axis-not-green``.
 
     A lookup over :func:`_fsAxisNotGreenSubState` so the hint and the
     blocker's ``sSubState`` field can never disagree about the cause.
+    A category held back by a test file no command is known to run
+    names that file: running the tests cannot clear it.
     """
     sSubState = _fsAxisNotGreenSubState(dictStep)
     listNonGreenAxes = _flistNonGreenAxes(dictStep)
     if sSubState == "failed":
         sFailedNames = _fsJoinAxisNames(listNonGreenAxes, "failed")
-        return f"Re-run failing tests ({sFailedNames}), then verify"
+        return " ".join(sPart for sPart in (
+            f"Re-run failing tests ({sFailedNames}), then verify",
+            _fsUnrunTestFilesHint(dictStep, listNonGreenAxes, "failed"),
+        ) if sPart)
     if sSubState == "outputs-missing":
         return "Declared output missing — re-run step, then verify"
     if sSubState == "outputs-changed":
         return _S_MARKER_DRIFT_HINT
     sUntestedNames = _fsJoinAxisNames(listNonGreenAxes, "untested")
     if sUntestedNames:
-        return (
-            f"Test category never run ({sUntestedNames}) — "
-            "run tests, then verify"
-        )
+        return _fsUnrunTestFilesHint(
+            dictStep, listNonGreenAxes, "untested") or (
+            f"Tests not current ({sUntestedNames}) — "
+            "run tests, then verify")
     return "Re-run failing tests, then verify"
 
 

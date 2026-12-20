@@ -1926,20 +1926,25 @@ const VaibifyFigureViewer = (function () {
             '<span class="test-fail-glyph">&#9888;</span> ' +
             'Some tests failed.';
         elProgress.appendChild(elResult);
-        _fnRecordTestVerification(iStep, bPassed);
+        _fnRecordTestVerification(iStep, bPassed, dictResult);
         if (dictResult.sOutput) {
             _fnDisplayTestAcceptOutput(
                 dictResult.sOutput, elProgressViewport);
         }
     }
 
-    function _fnRecordTestVerification(iStep, bPassed) {
+    function _fnRecordTestVerification(iStep, bPassed, dictResult) {
         var dictWorkflow = VaibifyApp.fdictGetWorkflow();
         if (!dictWorkflow || !dictWorkflow.listSteps[iStep]) return;
         var dictV = dictWorkflow.listSteps[iStep]
             .dictVerification || {};
-        dictV.sUnitTest = bPassed ? "passed" : "failed";
         dictWorkflow.listSteps[iStep].dictVerification = dictV;
+        /* The hub's verdict for the run it just made, when it sent
+           one; the exit status only where it sent none. */
+        VaibifyTestManager.fdictApplyRunVerdict(iStep, dictResult);
+        if (typeof (dictResult || {}).sUnitTest !== "string") {
+            dictV.sUnitTest = bPassed ? "passed" : "failed";
+        }
         if (bPassed) VaibifyApp.fnClearOutputModified(iStep);
         VaibifyApp.fnRenderStepList();
     }

@@ -33,6 +33,8 @@ from .. import researcherNotices
 from .. import runOutputBaseline
 from .. import scriptChangeEvidence
 from .. import stepDependencyScan
+from .. import testCategoryVerdict
+from .. import testCommandCoverage
 from .. import verificationProgress
 from ..actionCatalog import ffnAgentAction
 from ..agentClientFreshness import fsStaleClientWarningForSocket
@@ -3753,6 +3755,7 @@ async def _fdictFetchTestStatus(
     bChanged = _fbApplyExternalTestResults(
         dictWorkflow, dictTestMarkers,
     )
+    testCategoryVerdict.fnAnnotateUnrunTestFiles(dictWorkflow, dictTestMarkers)
     bChanged = fbRefreshAggregateTestStates(dictWorkflow) or bChanged
     if bChanged:
         dictCtx["save"](sContainerId, dictWorkflow)
@@ -3966,11 +3969,11 @@ def _fdictBuildTestMarkerStatus(
         dictResult[str(iIndex)] = {
             "dictMarker": _fdictLatestRunSummary(dictMarker),
             "dictCategoryStates":
-                testMarkerContract.fdictCategoryStatesFromMarker(
-                    dictMarker, dictFileInfo.get("listFiles", []),
-                    dictFileInfo.get("dictMtimes", {}),
-                    dictVerdicts.get(iIndex, {}), dictOutputMtimes,
-                    dictMatchedPathsByRun),
+                testCategoryVerdict.fdictDeriveCategoryStates(
+                    dictWorkflow, dictStep, dictMarker, dictFileInfo,
+                    dictRunVerdicts=dictVerdicts.get(iIndex, {}),
+                    dictOutputMtimes=dictOutputMtimes,
+                    dictMatchedPathsByRun=dictMatchedPathsByRun),
             "bStale": _fbMarkerStale(
                 dictMarker, dictFileInfo, dictOutputMtimes=dictOutputMtimes,
                 dictMatchedPathsByRun=dictMatchedPathsByRun,
@@ -4110,18 +4113,8 @@ def _fbApplyExternalTestResults(dictWorkflow, dictTestMarkers):
 
 
 def _fsetExtractRegisteredTestFiles(dictStep):
-    """Return the test file names in the commands the step's tests run."""
-    from ..workflowManager import flistResolveTestCommands
-    setRegistered = set()
-    for sCmd in flistResolveTestCommands(dictStep):
-        for sPart in sCmd.split():
-            if (sPart.startswith("test_")
-                    and sPart.endswith(".py")):
-                setRegistered.add(sPart)
-            elif sPart.startswith("tests/test_"):
-                setRegistered.add(
-                    sPart.replace("tests/", ""))
-    return setRegistered
+    """Return the test file names the step's pytest commands name outright."""
+    return testCommandCoverage.fsetTestFilesCommandsName(dictStep)
 
 
 def _fdictExpectedTemplateHashes():
@@ -4139,13 +4132,19 @@ def _fdictExpectedTemplateHashes():
 
 
 def _fdictBuildStepTestChangeEntry(
-    dictStep, dictDirInfo, dictExpectedHashes,
+    dictStep, dictDirInfo, dictExpectedHashes, sProjectRepoPath="",
 ):
-    """Return the per-step change entry, or ``{}`` if nothing differs."""
+    """Return the per-step change entry, or ``{}`` if nothing differs.
+
+    New means PROVABLY run by no test command (``testCommandCoverage``).
+    """
     listDiscovered = dictDirInfo.get("listFiles", [])
-    setRegistered = _fsetExtractRegisteredTestFiles(dictStep)
-    listNew = [f for f in listDiscovered if f not in setRegistered]
-    listMissing = [f for f in setRegistered if f not in listDiscovered]
+    dictCoverage = testCommandCoverage.fdictCoverageOfTestFiles(
+        dictStep, listDiscovered, sProjectRepoPath)
+    listNew = [f for f in listDiscovered if dictCoverage[f]
+               == testCommandCoverage.S_COVERAGE_NOT_DECLARED]
+    listMissing = sorted(
+        _fsetExtractRegisteredTestFiles(dictStep) - set(listDiscovered))
     listCustom = _flistFindCustomTestFiles(
         dictDirInfo.get("dictHashes", {}), dictExpectedHashes,
     )
@@ -4171,6 +4170,7 @@ def _fdictBuildTestFileChanges(dictWorkflow, dictTestInfo):
             continue
         dictEntry = _fdictBuildStepTestChangeEntry(
             dictStep, dictTestFiles[sDir], dictExpectedHashes,
+            dictWorkflow.get("sProjectRepoPath", ""),
         )
         if dictEntry:
             dictResult[str(iIndex)] = dictEntry

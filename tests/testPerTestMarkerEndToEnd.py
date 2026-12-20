@@ -276,9 +276,11 @@ def test_the_poll_wire_carries_states_and_a_run_summary_never_the_test_lists(
 
     A marker now holds a node id per test, which is the reason it can
     outgrow the batched read. The wire carries only what the page
-    applies: each category's derived state with its counts and the
-    names of any test file no run has recorded (file names, never node
-    ids), the newest run's identity, and whether that run still stands. The per-run
+    applies: each category's derived state with its counts, the names
+    of any test file no run has recorded and of any that no command is
+    known to run, with the sentence for the latter (file names, never
+    node ids), the newest run's identity, and whether that run still
+    stands. The per-run
     verdicts the file half computes ride a private key that is popped
     before the answer leaves.
 
@@ -298,7 +300,11 @@ def test_the_poll_wire_carries_states_and_a_run_summary_never_the_test_lists(
         assert set(dictState) == {
             "sState", "iTotalTests", "iCurrentTests", "iFailedTests",
             "bHasMarkerInfo", "bLegacy", "sNotCurrentBecause",
-            "listNeverRunFiles"}
+            "listNeverRunFiles", "listUndeclaredFiles",
+            "listCoverageUnknownFiles", "sUnrunFilesNote"}
         assert dictState["sState"] in ("failed", "passed", "untested")
         assert dictState["listNeverRunFiles"] == []
+        assert dictState["listUndeclaredFiles"] == []
+        assert dictState["listCoverageUnknownFiles"] == []
+        assert dictState["sUnrunFilesNote"] == ""
     assert "dictTestFiles" not in json.dumps(dictAnswer)
