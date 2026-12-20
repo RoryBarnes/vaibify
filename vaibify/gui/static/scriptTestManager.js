@@ -636,9 +636,21 @@ var VaibifyTestManager = (function () {
         }
     }
 
+    function _fsCategoryExitStatus(dictCatEntry, sResult) {
+        /* What a pipeline run's exit statuses say of one category. */
+        if (dictCatEntry && typeof dictCatEntry === "object") {
+            return dictCatEntry.sStatus || sResult;
+        }
+        return typeof dictCatEntry === "string" ? dictCatEntry : sResult;
+    }
+
     function fnApplyTestResultToCategories(
-        dictStep, sResult, sOutput, dictCategoryResults
+        dictStep, sResult, sOutput, dictCategoryResults, dictSpoken
     ) {
+        /* The exit status sets a category only where the hub's answer
+           did not speak for it (dictSpoken, from fdictApplyRunVerdict):
+           a command that exited 0 says nothing of a test file it did
+           not run. Each category's output is kept either way. */
         var dictVerify = dictStep.dictVerification;
         var dictTests = dictStep.dictTests || {};
         var listKeys = [
@@ -652,22 +664,14 @@ var VaibifyTestManager = (function () {
             var dictCat = dictTests[sCatKey] || {};
             if ((dictCat.saCommands || []).length === 0) continue;
             var dictCatEntry = (dictCategoryResults || {})[sCatKey];
-            if (dictCatEntry && typeof dictCatEntry === "object") {
-                dictVerify[sVerifyKey] = dictCatEntry.sStatus || sResult;
-                if (dictCatEntry.sOutput) {
-                    dictCat.sLastOutput = dictCatEntry.sOutput;
-                }
-            } else if (typeof dictCatEntry === "string") {
-                dictVerify[sVerifyKey] = dictCatEntry;
-                if (sOutput) {
-                    dictCat.sLastOutput = sOutput;
-                }
-            } else {
-                dictVerify[sVerifyKey] = sResult;
-                if (sOutput) {
-                    dictCat.sLastOutput = sOutput;
-                }
+            if (!(dictSpoken || {})[sCatKey.slice(4).toLowerCase()]) {
+                dictVerify[sVerifyKey] = _fsCategoryExitStatus(
+                    dictCatEntry, sResult);
             }
+            var sCatOutput = (dictCatEntry &&
+                typeof dictCatEntry === "object")
+                ? dictCatEntry.sOutput : sOutput;
+            if (sCatOutput) dictCat.sLastOutput = sCatOutput;
         }
     }
 
@@ -680,10 +684,17 @@ var VaibifyTestManager = (function () {
                 sUnitTest: "untested", sUser: "untested",
             };
         }
-        dictStep.dictVerification.sUnitTest = dictEvent.sResult;
+        /* A pipeline run's event carries the hub's verdict on the
+           runs it made, exactly as a test-run route's answer does. The
+           exit status sets the aggregate, and a category, only where
+           that verdict is silent. */
+        var dictSpoken = fdictApplyRunVerdict(iStep, dictEvent);
+        if (typeof dictEvent.sUnitTest !== "string") {
+            dictStep.dictVerification.sUnitTest = dictEvent.sResult;
+        }
         fnApplyTestResultToCategories(
             dictStep, dictEvent.sResult, dictEvent.sOutput || "",
-            dictEvent.dictCategoryResults || null);
+            dictEvent.dictCategoryResults || null, dictSpoken);
         VaibifyApp.fnClearOutputModified(iStep);
         var dictUpdate = {
             dictVerification: dictStep.dictVerification,

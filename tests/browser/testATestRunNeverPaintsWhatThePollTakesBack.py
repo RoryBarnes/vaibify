@@ -328,3 +328,59 @@ def test_a_regeneration_says_which_earlier_file_it_kept(
         if "Kept test_quantitative.py" in sText)
     assert sNotice in sToast, sToast
     assert pageDashboard.listPageErrors == []
+
+
+_S_DELIVER_A_PIPELINE_TEST_RESULT = """(dictVerdict) => {
+    VaibifyPipelineRunner.fnHandlePipelineEvent(Object.assign({
+        sType: "testResult", iStepNumber: 1, sResult: "passed",
+        sOutput: "2 passed",
+        dictCategoryResults: {
+            dictQuantitative: {sStatus: "passed", sOutput: "2 passed"},
+        },
+    }, dictVerdict));
+}"""
+
+
+@pytest.mark.falsification
+def test_a_pipeline_runs_event_never_paints_a_held_back_category_passed(
+    pageDashboard, serverHub,
+):
+    """A Run Step's testResult event is applied like a route's answer.
+
+    The event arrives through the page's own pipeline dispatcher. Its
+    exit statuses say passed; the hub's states on the same event say
+    the category is held back, and those are what the page applies.
+
+    Kills: painting each category from the event's exit status when
+    the event's states speak for the category.
+    """
+    _fnOpenTheStepHeldBack(
+        pageDashboard, serverHub, _fdictHeldBackQuantitative())
+    pageDashboard.evaluate(_S_DELIVER_A_PIPELINE_TEST_RESULT, {
+        "dictCategoryStates": {"quantitative": _fdictHeldBackQuantitative()},
+        "sUnitTest": "untested"})
+    pageDashboard.wait_for_selector("text=Tests passed", timeout=15000)
+    assert "passed" not in _flistAssignments(pageDashboard), (
+        _flistAssignments(pageDashboard))
+    dictVerification = pageDashboard.evaluate(
+        "() => VaibifyApp.fdictGetWorkflow().listSteps[0].dictVerification")
+    assert dictVerification["sQuantitative"] == "untested"
+    assert dictVerification["sUnitTest"] == "untested"
+    assert "Passed" not in _fsQuantitativeBadge(pageDashboard)
+    assert pageDashboard.listPageErrors == []
+
+
+def test_a_pipeline_event_with_no_verdict_is_painted_from_its_exit_status(
+    pageDashboard, serverHub,
+):
+    """Where the event carries no states, the exit status decides as before."""
+    _fnOpenTheStepHeldBack(
+        pageDashboard, serverHub,
+        _fdictState("untested", bHasMarkerInfo=False))
+    pageDashboard.evaluate(_S_DELIVER_A_PIPELINE_TEST_RESULT, {})
+    pageDashboard.wait_for_selector("text=Tests passed", timeout=15000)
+    assert _flistAssignments(pageDashboard) == ["passed"]
+    dictVerification = pageDashboard.evaluate(
+        "() => VaibifyApp.fdictGetWorkflow().listSteps[0].dictVerification")
+    assert dictVerification["sUnitTest"] == "passed"
+    assert pageDashboard.listPageErrors == []

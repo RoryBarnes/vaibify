@@ -32,6 +32,7 @@ __all__ = [
     "fdictApplyVerdictOfRun",
     "fdictCategoryStatesOfRuns",
     "fdictDeriveCategoryStates",
+    "fdictVerdictARunWouldGive",
     "flistCategoriesARunSpeaksFor",
     "fnAnnotateUnrunTestFiles",
     "fsCategoryOfTestFile",
@@ -232,6 +233,31 @@ def _fnMergeUnrunFilesOfStep(dictStep, dictSpoken, listCategories):
     _fnSetUnrunFilesOfStep(dictStep, dictUnrunFiles)
 
 
+def _fdictSettleVerdictOnStep(
+    dictStep, sStepLabel, dictCategoryStates, listCategories,
+):
+    """Write a run's verdict onto ``dictStep``; return what a page needs of it.
+
+    Only ``listCategories`` are touched, and of those only the ones the
+    marker speaks for: any other keeps the value it holds. The
+    aggregate is refolded from the axes, as the poll refolds it.
+    """
+    from .routes.pipelineRoutes import _fbApplyCategoryStates
+    from .testStatusManager import (
+        _flistEligibleCategoryStates, _fnUpdateAggregateTestState,
+    )
+    dictVerification = dictStep.setdefault("dictVerification", {})
+    dictSpoken = _fdictStatesTheMarkerSpeaksFor(
+        dictCategoryStates or {}, listCategories)
+    _fbApplyCategoryStates(
+        dictVerification, dictSpoken, sStepLabel=sStepLabel)
+    _fnMergeUnrunFilesOfStep(dictStep, dictSpoken, listCategories)
+    if dictSpoken and _flistEligibleCategoryStates(dictStep):
+        _fnUpdateAggregateTestState(dictStep)
+    return {"dictCategoryStates": dictSpoken,
+            "sUnitTest": dictVerification.get("sUnitTest", "untested")}
+
+
 def fdictApplyVerdictOfRun(
     dictWorkflow, iStepIndex, dictCategoryStates, listCategories,
 ):
@@ -240,23 +266,51 @@ def fdictApplyVerdictOfRun(
     Only ``listCategories`` -- the categories whose commands this
     request ran -- are touched, and of those only the ones the marker
     speaks for: any other keeps the value the exit status gave it. The
-    aggregate is refolded from the axes, as the poll refolds it. The
     answer carries the applied states and the aggregate as saved.
     """
     from .pipelineUtils import fsLabelFromStepIndex
-    from .routes.pipelineRoutes import _fbApplyCategoryStates
-    from .testStatusManager import (
-        _flistEligibleCategoryStates, _fnUpdateAggregateTestState,
-    )
-    dictStep = dictWorkflow["listSteps"][iStepIndex]
-    dictVerification = dictStep.setdefault("dictVerification", {})
-    dictSpoken = _fdictStatesTheMarkerSpeaksFor(
-        dictCategoryStates or {}, listCategories)
-    _fbApplyCategoryStates(
-        dictVerification, dictSpoken,
-        sStepLabel=fsLabelFromStepIndex(dictWorkflow, iStepIndex))
-    _fnMergeUnrunFilesOfStep(dictStep, dictSpoken, listCategories)
-    if dictSpoken and _flistEligibleCategoryStates(dictStep):
-        _fnUpdateAggregateTestState(dictStep)
-    return {"dictCategoryStates": dictSpoken,
-            "sUnitTest": dictVerification.get("sUnitTest", "untested")}
+    return _fdictSettleVerdictOnStep(
+        dictWorkflow["listSteps"][iStepIndex],
+        fsLabelFromStepIndex(dictWorkflow, iStepIndex),
+        dictCategoryStates, listCategories)
+
+
+def _fdictStepAsItsExitCodesLeaveIt(dictStep, dictExitCodeByCategory):
+    """Return a copy of the step with each run category set by its exit code.
+
+    What a route's own recording leaves on the step before the marker's
+    verdict is applied: the aggregate from whether every group exited
+    0, and each category that ran from its own exit code.
+    """
+    from . import truthDerivation
+    dictVerification = dict((dictStep or {}).get("dictVerification") or {})
+    dictVerification["sUnitTest"] = (
+        truthDerivation.fsResolveUnitTestFromExitCode(int(any(
+            iExitCode != 0 for iExitCode in dictExitCodeByCategory.values()))))
+    for sCategory in T_MARKER_CATEGORIES:
+        if sCategory in dictExitCodeByCategory:
+            dictVerification["s" + sCategory.capitalize()] = (
+                truthDerivation.fsResolveUnitTestFromExitCode(
+                    dictExitCodeByCategory[sCategory]))
+    return dict(dictStep or {}, dictVerification=dictVerification)
+
+
+def fdictVerdictARunWouldGive(
+    dictStep, dictCategoryStates, dictExitCodeByCategory,
+):
+    """Return a whole-step run's verdict without changing the step.
+
+    For a caller that reports a run and does not own the step's saved
+    state -- the pipeline runner, whose events the page applies and
+    whose step the poll writes. ``dictExitCodeByCategory`` holds every
+    test group's exit code, by marker category where the group is one.
+    The answer has the shape ``fdictApplyVerdictOfRun`` gives, and is
+    ``{}`` when the marker speaks for no category: the exit status is
+    then all there is, and the caller reports it as it always did.
+    """
+    dictProbe = _fdictStepAsItsExitCodesLeaveIt(
+        dictStep, dictExitCodeByCategory or {})
+    dictVerdict = _fdictSettleVerdictOnStep(
+        dictProbe, "", dictCategoryStates,
+        flistCategoriesARunSpeaksFor(dictStep))
+    return dictVerdict if dictVerdict["dictCategoryStates"] else {}

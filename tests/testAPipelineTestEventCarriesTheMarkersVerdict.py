@@ -1,0 +1,299 @@
+"""A pipeline run's testResult event carries the marker's verdict, not the exit status.
+
+The three test-run routes answer with the marker's verdict on the runs
+they made. The pipeline runner was the fourth way to run a step's
+tests, and it still reported each category from its command's exit
+code: the page painted that, saved it, and the next poll took it back
+whenever a test file of the category was run by no declared command.
+
+Here the runner's own function is driven over a real project. The
+declared commands are run by real pytest sessions, so the marker the
+runner reads before and after is a real one, read through the
+container's real listing program. Only the command execution and the
+run-log write are stood in for; the reads, the verdict and the event
+are the runner's.
+
+The runner does not write the verdict to its step. No pipeline path
+records test results on the server -- the page applies the event and
+the poll owns the saved state -- so the event is the only thing that
+changes, and the tests assert the step is left exactly as it was.
+"""
+
+import asyncio
+import copy
+import os
+from unittest.mock import AsyncMock, patch
+
+import pytest
+
+from tests.perTestMarkerHarness import (
+    S_ONE_FAILS, S_PASS, S_STEP, fiRunPytest, fnWrite, fsBuildProject,
+)
+from tests.testPerTestMarkerEndToEnd import (
+    LIST_CATEGORIES, S_CONTAINER_ID, LocalProjectConnection,
+    _fdictWorkflowFor,
+)
+from vaibify.gui import (
+    pipelineTestRunner, testCategoryVerdict, workflowManager,
+)
+from vaibify.gui.determinismEnvironment import (
+    S_WORKFLOW_PATH_KEY, _fnInjectDeterminismEnvPrefix,
+)
+from vaibify.gui.rerunEvidence import S_RERUN_EVIDENCE_KEY
+
+S_LEFTOVER = "test_quantitative.py"
+S_DEFINITE = (
+    "test_quantitative.py is in this step's tests folder but no test "
+    "command runs it, so the quantitative tests cannot pass. Delete it "
+    "if it is obsolete, or add it to the step's test commands.")
+
+
+class _ConnectionThatCountsItsCommands(LocalProjectConnection):
+    """The real local connection, counting the commands it is asked to run."""
+
+    def __init__(self):
+        super().__init__()
+        self.iCommands = 0
+
+    def ftResultExecuteCommand(self, sContainerId, sCommand, sWorkdir=None,
+                               sLane=None):
+        self.iCommands += 1
+        return super().ftResultExecuteCommand(
+            sContainerId, sCommand, sWorkdir, sLane)
+
+
+class _ConnectionWhoseMarkerReadFails(LocalProjectConnection):
+    def ftResultExecuteCommand(self, sContainerId, sCommand, sWorkdir=None,
+                               sLane=None):
+        raise OSError("the container did not answer")
+
+
+def _fsBuildProjectWithALeftover(tmp_path, sLeftoverBody=S_ONE_FAILS):
+    """An earlier quantitative file ran once, then the data moved on."""
+    sRepo = fsBuildProject(tmp_path, {
+        "test_integrity_x.py": S_PASS, "test_qualitative_x.py": S_PASS,
+        S_LEFTOVER: sLeftoverBody, "test_quantitative_x.py": S_PASS})
+    fiRunPytest(sRepo, ["tests/" + S_LEFTOVER], "quantitative")
+    fnWrite(os.path.join(sRepo, S_STEP, "out.dat"), "v2 -- changed")
+    return sRepo
+
+
+def _fdictVariablesOfRun(sRepo, dictWorkflow):
+    """The two things the run's variables carry for a marker read."""
+    return {
+        "sRepoRoot": sRepo,
+        S_WORKFLOW_PATH_KEY: workflowManager.fsWorkflowLoadedFromPath(
+            dictWorkflow)}
+
+
+def _ftRunTheStepsTests(sRepo, dictWorkflow, dictVariables,
+                        connectionDocker=None):
+    """Run the declared commands through the runner; return (iExit, event)."""
+    listEvents = []
+
+    async def fnRecordEvent(dictEvent):
+        listEvents.append(dictEvent)
+
+    async def fdictRunTheDeclaredCommands(*args, **dictKeywords):
+        dictResults = {}
+        for sCategory in LIST_CATEGORIES:
+            iExit, sOutput = fiRunPytest(
+                sRepo, ["tests/test_%s_x.py" % sCategory], sCategory)
+            dictResults["dict" + sCategory.capitalize()] = {
+                "iExitCode": iExit, "sOutput": sOutput}
+        return dictResults
+
+    with patch.object(
+        pipelineTestRunner, "_fdictRunTestsByCategory",
+        fdictRunTheDeclaredCommands,
+    ), patch.object(pipelineTestRunner, "_fnWriteTestLog", AsyncMock()):
+        iExit = asyncio.run(pipelineTestRunner._fiRunTestCommands(
+            connectionDocker or LocalProjectConnection(), S_CONTAINER_ID,
+            dictWorkflow["listSteps"][0], os.path.join(sRepo, S_STEP),
+            dictVariables, fnRecordEvent, 1))
+    listResults = [
+        dictEvent for dictEvent in listEvents
+        if dictEvent["sType"] == "testResult"]
+    assert len(listResults) == 1, listEvents
+    return iExit, listResults[0]
+
+
+@pytest.mark.falsification
+def testTheEventCarriesTheMarkersVerdictNotTheExitStatus(tmp_path):
+    """Every command exits 0 and the event still says quantitative is untested.
+
+    The leftover is run by no declared command and its results are out
+    of date, so the category cannot be called passed. The exit statuses
+    ride on the event as before; the marker's states ride beside them,
+    with the file named and the aggregate they fold to.
+
+    Kills: emitting the testResult event without the marker's verdict.
+    """
+    sRepo = _fsBuildProjectWithALeftover(tmp_path)
+    dictWorkflow = _fdictWorkflowFor(sRepo)
+    dictStepBefore = copy.deepcopy(dictWorkflow["listSteps"][0])
+    iExit, dictEvent = _ftRunTheStepsTests(
+        sRepo, dictWorkflow, _fdictVariablesOfRun(sRepo, dictWorkflow))
+    assert iExit == 0 and dictEvent["sResult"] == "passed"
+    assert dictEvent["dictCategoryResults"]["dictQuantitative"][
+        "sStatus"] == "passed"
+    dictStates = dictEvent["dictCategoryStates"]
+    assert {sCategory: dictStates[sCategory]["sState"]
+            for sCategory in LIST_CATEGORIES} == {
+        "integrity": "passed", "qualitative": "passed",
+        "quantitative": "untested"}
+    assert dictStates["quantitative"]["listUndeclaredFiles"] == [S_LEFTOVER]
+    assert dictStates["quantitative"]["sUnrunFilesNote"] == S_DEFINITE
+    assert dictEvent["sUnitTest"] == "untested"
+    assert dictWorkflow["listSteps"][0] == dictStepBefore
+
+
+@pytest.mark.falsification
+def testOnlyTheRunsTheStepJustMadeAreJudged(tmp_path):
+    """An earlier run's pass is not this run's to count.
+
+    The leftover PASSED before the data changed. The runner holds no
+    hash verdicts, so it must not count that pass; the marker's run ids
+    are read before the tests so the runs made now can be told apart.
+
+    Kills: reading no run ids before the tests, which makes every
+    recorded run look like one this step just made.
+    """
+    sRepo = _fsBuildProjectWithALeftover(tmp_path, sLeftoverBody=S_PASS)
+    dictWorkflow = _fdictWorkflowFor(sRepo)
+    _iExit, dictEvent = _ftRunTheStepsTests(
+        sRepo, dictWorkflow, _fdictVariablesOfRun(sRepo, dictWorkflow))
+    assert dictEvent["dictCategoryStates"]["quantitative"][
+        "sState"] == "untested"
+    assert dictEvent["sUnitTest"] == "untested"
+
+
+def testWithNothingLeftOverTheEventReadsPassed(tmp_path):
+    sRepo = fsBuildProject(tmp_path, {
+        "test_integrity_x.py": S_PASS, "test_qualitative_x.py": S_PASS,
+        "test_quantitative_x.py": S_PASS})
+    dictWorkflow = _fdictWorkflowFor(sRepo)
+    _iExit, dictEvent = _ftRunTheStepsTests(
+        sRepo, dictWorkflow, _fdictVariablesOfRun(sRepo, dictWorkflow))
+    assert {dictState["sState"] for dictState in dictEvent[
+        "dictCategoryStates"].values()} == {"passed"}
+    assert dictEvent["sUnitTest"] == "passed"
+
+
+def testTheAttestationRerunReadsNoMarkerAndCarriesNoVerdict(tmp_path):
+    """A rerun's tests run in a shadow copy; its events describe that copy."""
+    sRepo = _fsBuildProjectWithALeftover(tmp_path)
+    dictWorkflow = _fdictWorkflowFor(sRepo)
+    dictVariables = _fdictVariablesOfRun(sRepo, dictWorkflow)
+    dictVariables[S_RERUN_EVIDENCE_KEY] = {"listLedger": []}
+    connectionDocker = _ConnectionThatCountsItsCommands()
+    _iExit, dictEvent = _ftRunTheStepsTests(
+        sRepo, dictWorkflow, dictVariables, connectionDocker)
+    assert connectionDocker.iCommands == 0
+    assert "dictCategoryStates" not in dictEvent
+    assert "sUnitTest" not in dictEvent
+    assert dictEvent["sResult"] == "passed"
+
+
+def testWithoutTheWorkflowsFileNoVerdictIsCarried(tmp_path):
+    """No marker namespace, no marker: the exit status is all there is."""
+    sRepo = _fsBuildProjectWithALeftover(tmp_path)
+    _iExit, dictEvent = _ftRunTheStepsTests(
+        sRepo, _fdictWorkflowFor(sRepo), {"sRepoRoot": sRepo})
+    assert "dictCategoryStates" not in dictEvent
+    assert dictEvent["sResult"] == "passed"
+
+
+def testAMarkerThatCannotBeReadNeverFailsTheRun(tmp_path, caplog):
+    """The run is reported by its exit status, and the reason is logged."""
+    sRepo = _fsBuildProjectWithALeftover(tmp_path)
+    dictWorkflow = _fdictWorkflowFor(sRepo)
+    with caplog.at_level("WARNING", logger="vaibify"):
+        iExit, dictEvent = _ftRunTheStepsTests(
+            sRepo, dictWorkflow, _fdictVariablesOfRun(sRepo, dictWorkflow),
+            _ConnectionWhoseMarkerReadFails())
+    assert iExit == 0
+    assert "dictCategoryStates" not in dictEvent
+    assert any(
+        "test marker not read after a run" in recordLog.getMessage()
+        for recordLog in caplog.records)
+
+
+@pytest.mark.falsification
+def testTheRunsVariablesCarryTheWorkflowsOwnFile():
+    """The runner finds the marker through the file the workflow was loaded from.
+
+    Kills: preparing a run's variables without the workflow's own file,
+    which leaves every pipeline event without a verdict.
+    """
+    from tests.testDeterminismEnvHonesty import _fMockDocker
+    sWorkflowPath = "/workspace/repo/.vaibify/projects/demo.json"
+    dictVariables = {}
+    asyncio.run(_fnInjectDeterminismEnvPrefix(
+        _fMockDocker(0, "1745798400\n"), "cid", {
+            "sProjectRepoPath": "/workspace/repo",
+            workflowManager.S_LOADED_FROM_KEY: sWorkflowPath},
+        dictVariables))
+    assert dictVariables[S_WORKFLOW_PATH_KEY] == sWorkflowPath
+    assert pipelineTestRunner._ftMarkerReaderOfRun(
+        None, "cid", {"sDirectory": "StepA"},
+        dict(dictVariables, sRepoRoot="/workspace/repo"))[2] == {
+            "sProjectRepoPath": "/workspace/repo",
+            workflowManager.S_LOADED_FROM_KEY: sWorkflowPath}
+
+
+# ------------------------------------- the verdict, without applying it
+
+
+def _fdictState(sState, bHasMarkerInfo=True):
+    return {"sState": sState, "bHasMarkerInfo": bHasMarkerInfo}
+
+
+def _fdictStepWithThreeCategories(**dictAxes):
+    return {
+        "sName": "Step A", "sDirectory": "StepA",
+        "dictTests": {
+            "dict" + sCategory.capitalize(): {"saCommands": ["run it"]}
+            for sCategory in LIST_CATEGORIES},
+        "dictVerification": dict({
+            "sUnitTest": "untested", "sIntegrity": "untested",
+            "sQualitative": "untested", "sQuantitative": "untested"},
+            **dictAxes)}
+
+
+def testTheAggregateFoldsMarkerStatesWithTheOtherCategoriesExitCodes():
+    """Where the marker is silent on a category, its exit code stands in the fold."""
+    dictStep = _fdictStepWithThreeCategories()
+    dictBefore = copy.deepcopy(dictStep)
+    dictStates = {
+        "integrity": _fdictState("untested", bHasMarkerInfo=False),
+        "qualitative": _fdictState("passed"),
+        "quantitative": _fdictState("passed")}
+    dictExitCodes = {"integrity": 0, "qualitative": 0, "quantitative": 0}
+    assert testCategoryVerdict.fdictVerdictARunWouldGive(
+        dictStep, dictStates, dictExitCodes) == {
+            "dictCategoryStates": {
+                "qualitative": dictStates["qualitative"],
+                "quantitative": dictStates["quantitative"]},
+            "sUnitTest": "passed"}
+    assert testCategoryVerdict.fdictVerdictARunWouldGive(
+        dictStep, dictStates, dict(dictExitCodes, integrity=1))[
+            "sUnitTest"] == "failed"
+    assert dictStep == dictBefore
+
+
+def testAMarkerThatSpeaksForNothingGivesNoVerdict():
+    dictStep = _fdictStepWithThreeCategories()
+    assert testCategoryVerdict.fdictVerdictARunWouldGive(
+        dictStep, {}, {"integrity": 0}) == {}
+    assert testCategoryVerdict.fdictVerdictARunWouldGive(dictStep, {
+        "integrity": _fdictState("passed", bHasMarkerInfo=False)},
+        {"integrity": 0}) == {}
+
+
+def testACategoryShowingAnErrorKeepsItAndIsLeftOffTheEvent():
+    dictStep = _fdictStepWithThreeCategories(sQualitative="error")
+    dictVerdict = testCategoryVerdict.fdictVerdictARunWouldGive(dictStep, {
+        "qualitative": _fdictState("passed"),
+        "quantitative": _fdictState("passed")}, {"quantitative": 0})
+    assert sorted(dictVerdict["dictCategoryStates"]) == ["quantitative"]

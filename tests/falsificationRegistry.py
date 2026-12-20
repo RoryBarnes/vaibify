@@ -43205,8 +43205,7 @@ LIST_FALSIFICATIONS = [
         source='vaibify/gui/testCategoryVerdict.py',
         old=(
             '    _fbApplyCategoryStates(\n'
-            '        dictVerification, dictSpoken,\n'
-            '        sStepLabel=fsLabelFromStepIndex(dictWorkflow, iStepIndex))\n'
+            '        dictVerification, dictSpoken, sStepLabel=sStepLabel)\n'
         ),
         new='',
     ),
@@ -43386,5 +43385,42 @@ LIST_FALSIFICATIONS = [
         source='vaibify/gui/static/scriptStepRenderer.js',
         old=('            _fsRenderUnrunFilesNote(sState, sCategory, iIndex, dictContext) +\n'),
         new='',
+    ),
+    # --- A pipeline run's testResult event carries the marker's verdict ---
+    Falsification(
+        nodeid=(
+            'tests/testAPipelineTestEventCarriesTheMarkersVerdict.py::'
+            'testTheEventCarriesTheMarkersVerdictNotTheExitStatus'
+        ),
+        source='vaibify/gui/pipelineTestRunner.py',
+        old=('    dictEvent.update(dictVerdict or {})\n'),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testAPipelineTestEventCarriesTheMarkersVerdict.py::'
+            'testOnlyTheRunsTheStepJustMadeAreJudged'
+        ),
+        source='vaibify/gui/pipelineTestRunner.py',
+        old=('    setRunIdsBefore = await _fsetRunIdsBeforeTheTests(tMarkerReader)\n'),
+        new=('    setRunIdsBefore = set()\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testAPipelineTestEventCarriesTheMarkersVerdict.py::'
+            'testTheRunsVariablesCarryTheWorkflowsOwnFile'
+        ),
+        source='vaibify/gui/determinismEnvironment.py',
+        old=('    dictVariables[S_WORKFLOW_PATH_KEY] = fsWorkflowLoadedFromPath(dictWorkflow)\n'),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testATestRunNeverPaintsWhatThePollTakesBack.py::'
+            'test_a_pipeline_runs_event_never_paints_a_held_back_category_passed'
+        ),
+        source='vaibify/gui/static/scriptTestManager.js',
+        old=('            if (!(dictSpoken || {})[sCatKey.slice(4).toLowerCase()]) {\n'),
+        new=('            if (true) {\n'),
     ),
 ]
