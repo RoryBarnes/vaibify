@@ -170,6 +170,7 @@ DICT_TIER_TWO_REGISTRY_COPY = {
     "executor": {"ThreadPoolExecutor", "ProcessPoolExecutor"},
     "admission": {"MutationAdmission"},
     "module": {"ModuleType"},
+    "selector": {"BaseSelector"},
     # Approved 2026-08-21. An abstract-syntax-tree node, as yielded by
     # ast.walk and carried by ast.Import/ast.ImportFrom. It was already
     # the codebase's live convention -- determinismGate.py's node,
@@ -1594,3 +1595,18 @@ def testScannerParsesLongestPrefix():
     assert tool.fsParseFunctionPrefix("flistBuildThings") == "list"
     assert tool.fsParseFunctionPrefix("fsSlugFromStepName") == "s"
     assert tool.fsParseFunctionPrefix("fReadValue") is None
+
+
+@pytest.mark.parametrize("sSource,sDebtClass,sBinding,bCaught", [
+    ("selectorExchange: BaseSelector = fselectorCreate()\n", "legacy-annotation-mismatch", "selectorExchange", False),
+    ("selectorExchange: int = 1\n", "legacy-annotation-mismatch", "selectorExchange", True),
+    ("def fselectorCreate() -> BaseSelector:\n    return fselectorOther()\n", "legacy-return-annotation", "fselectorCreate", False),
+    ("def fselectorCreate() -> int:\n    return fiOther()\n", "legacy-return-annotation", "fselectorCreate", True),
+    ("libraryBackend: CDLL = fdictCreate()\n", "legacy-variable", "libraryBackend", True),
+    ("bufferResult: Array = fdictCreate()\n", "legacy-annotation-mismatch", "bufferResult", True),
+    ("bufferResult: BytesIO = fdictCreate()\n", "legacy-annotation-mismatch", "bufferResult", False),
+])
+def testTheSelectorFamilyIsRegisteredWithoutTheDeferredBridgeFamilies(
+    sSource, sDebtClass, sBinding, bCaught,
+):
+    assert _fbSyntheticCaught(sSource, sDebtClass, sBinding) is bCaught

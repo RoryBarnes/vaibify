@@ -1046,3 +1046,96 @@ def test_a_pending_result_is_never_expired_out_from_under_a_slow_start(
         assert dictStatus["sReservationId"] == dictStart["sReservationId"]
         executor.eventRelease.set()
         fnWaitForSettledResult(client, appHub, dictStart["sReservationId"])
+
+
+def _fnReapOwnedStartTestChild(processChild):
+    try:
+        if processChild.poll() is None:
+            processChild.kill()
+        processChild.wait(timeout=5.0)
+    finally:
+        if processChild.stdin is not None:
+            processChild.stdin.close()
+
+
+@pytest.mark.falsification
+@pytest.mark.parametrize("bTerminationFails", [False, True])
+def testJournalCancelFailureStillAttemptsOnlyTheAdoptedChildAfterTheLock(
+    monkeypatch, bTerminationFails,
+):
+    """Kills: skipping adopted-child cleanup when journal cancellation raises."""
+    import asyncio
+    import subprocess
+    import sys
+    from types import SimpleNamespace
+    from vaibify.config import operationJournal
+    from vaibify.gui import sessionLifecycle
+    processChild = subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.buffer.read()"],
+        stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
+    recordTask = startReservation.StartTaskRecord("task-not-id", "journal-operation")
+    recordTask.fnAdoptProcess(processChild)
+    reservation = startReservation.StartReservation("reservation-current", recordTask)
+    appState = SimpleNamespace(dictContainerOwners={"OwnedName": SimpleNamespace(
+        sBrowserSessionId="browser-owner", reservation=reservation)}, dictDurableTaskRecords={})
+    errorBackend = operationJournal.OperationJournalBackendError("controlled journal failure")
+    listCleanupFacts = []
+    ffdictTerminate = recordTask.fdictTerminateLaunch
+    def fnFailJournalCancel(sName, sOperation):
+        assert (sName, sOperation) == ("OwnedName", "journal-operation")
+        raise errorBackend
+    def fdictObserveOwnedTermination():
+        listCleanupFacts.append((sessionLifecycle.flockContainerMutationForAppState(
+            appState, "OwnedName").locked(), recordTask.bCancelRequested))
+        if bTerminationFails:
+            raise RuntimeError("controlled termination failure")
+        return ffdictTerminate()
+    monkeypatch.setattr(startReservation, "_fnRequestJournalCancelQuietly", fnFailJournalCancel)
+    monkeypatch.setattr(recordTask, "fdictTerminateLaunch", fdictObserveOwnedTermination)
+    try:
+        with pytest.raises(RuntimeError) as errorObserved:
+            asyncio.run(startReservation.ftCancelStart(appState, "OwnedName", "browser-owner",
+                sReservationId="reservation-current"))
+        assert listCleanupFacts == [(False, True)]
+        assert appState.dictContainerOwners["OwnedName"].reservation is reservation
+        if bTerminationFails:
+            assert str(errorObserved.value) == "controlled termination failure"
+            assert errorObserved.value.__context__ is errorBackend
+            assert processChild.poll() is None  # Product cleanup failed; test still owns it.
+        else:
+            assert errorObserved.value is errorBackend
+            assert processChild.poll() is not None
+            assert recordTask.bProcessWasSignalled
+    finally:
+        _fnReapOwnedStartTestChild(processChild)
+
+
+@pytest.mark.parametrize("sCaller,sRequested,bPresent,iExpected", [
+    ("foreign-browser", "reservation-current", True, 403),
+    ("browser-owner", "reservation-stale", True, 409),
+    ("browser-owner", "reservation-current", False, 409),
+])
+def testARefusedCancelDoesNotTouchTheUnreturnedOwnedChild(
+    monkeypatch, sCaller, sRequested, bPresent, iExpected,
+):
+    import asyncio
+    import subprocess
+    import sys
+    from types import SimpleNamespace
+    processChild = subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.buffer.read()"],
+        stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
+    recordTask = startReservation.StartTaskRecord("task-not-id", "journal-operation")
+    recordTask.fnAdoptProcess(processChild)
+    reservation = startReservation.StartReservation("reservation-current", recordTask)
+    appState = SimpleNamespace(dictContainerOwners={"OwnedName": SimpleNamespace(
+        sBrowserSessionId="browser-owner", reservation=reservation if bPresent else None)})
+    def fnMustNotRequestJournalCancel(sName, sOperation):
+        raise AssertionError("A refused caller reached journal cancellation")
+    monkeypatch.setattr(startReservation, "_fnRequestJournalCancelQuietly", fnMustNotRequestJournalCancel)
+    try:
+        iCode, dictBody = asyncio.run(startReservation.ftCancelStart(
+            appState, "OwnedName", sCaller, sReservationId=sRequested))
+        assert iCode == iExpected
+        assert not recordTask.bCancelRequested
+        assert processChild.poll() is None
+    finally:
+        _fnReapOwnedStartTestChild(processChild)

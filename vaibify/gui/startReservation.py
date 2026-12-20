@@ -963,21 +963,25 @@ async def ftCancelStart(
     single party that settles the journal, clears the reservation, and
     frees the flock, after its process is confirmed exited.
     """
-    async with sessionLifecycle.flockContainerMutationForAppState(
-        appState, sName,
-    ):
-        iCode, dictBody, reservation = _ftMarkCancelRequested(
-            appState, sName, sBrowserSessionId, sReservationId,
-            bWriteJournal=False,
-        )
-        if reservation is not None:
-            await fgenericAwaitJournalIo(
-                _fnRequestJournalCancelQuietly,
-                sName, reservation.recordStartTask.sJournalOperationId,
+    reservation = None
+    try:
+        async with sessionLifecycle.flockContainerMutationForAppState(
+            appState, sName,
+        ):
+            iCode, dictBody, reservation = _ftMarkCancelRequested(
+                appState, sName, sBrowserSessionId, sReservationId,
+                bWriteJournal=False,
             )
+            if reservation is not None:
+                await fgenericAwaitJournalIo(
+                    _fnRequestJournalCancelQuietly,
+                    sName, reservation.recordStartTask.sJournalOperationId,
+                )
+    finally:
+        if reservation is not None:
+            await asyncio.to_thread(reservation.recordStartTask.fdictTerminateLaunch)
     if reservation is None:
         return (iCode, dictBody)
-    await asyncio.to_thread(reservation.recordStartTask.fdictTerminateLaunch)
     bSettled = await _fbAwaitStartTaskSettlement(appState, sName)
     return (200, _fdictCancelOutcome(
         appState, sName, reservation, bSettled,

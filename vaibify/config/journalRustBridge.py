@@ -15,7 +15,7 @@ import io
 import json
 import os
 import re
-import select
+import selectors
 import stat
 import struct
 import subprocess
@@ -446,61 +446,67 @@ def _fbaExchangeFrames(dictBackend, baRequest):
         iSent = 0
         bProfile = False
         bInputClosed = False
-        while iaReadDescriptors or iaWriteDescriptors or processChild.poll() is None:
-            fRemaining = fDeadline - time.monotonic()
-            if fRemaining <= 0:
-                raise TimeoutError
-            if not iaReadDescriptors and not iaWriteDescriptors and bInputClosed:
-                try:
-                    processChild.wait(timeout=fRemaining)
-                except subprocess.TimeoutExpired as errorCaught:
-                    raise TimeoutError from errorCaught
-                break
-            iaReadable, iaWritable, _ = select.select(
-                iaReadDescriptors, iaWriteDescriptors, [], min(fRemaining, 0.1),
-            )
-            for iDescriptor in iaWritable:
-                try:
-                    iSent += os.write(iDescriptor, baRequest[iSent:iSent + 65536])
-                except BlockingIOError:
-                    continue
-                if iSent == len(baRequest):
-                    iaWriteDescriptors.clear()
-                    processChild.stdin.close()
-                    bInputClosed = True
-            for iDescriptor in iaReadable:
-                bStdout = iDescriptor == processChild.stdout.fileno()
-                baTarget = baStdout if bStdout else baStderr
-                iCap = _I_MAXIMUM_FRAME_BYTES if bStdout else _I_MAXIMUM_STDERR_BYTES
-                try:
-                    baChunk = os.read(iDescriptor, min(65536, iCap - len(baTarget) + 1))
-                except BlockingIOError:
-                    continue
-                if not baChunk:
-                    iaReadDescriptors.remove(iDescriptor)
-                    continue
-                baTarget.extend(baChunk)
-                if len(baTarget) > iCap:
+        with selectors.DefaultSelector() as selectorExchange:
+            for iDescriptor in iaReadDescriptors:
+                selectorExchange.register(iDescriptor, selectors.EVENT_READ)
+            while iaReadDescriptors or iaWriteDescriptors or processChild.poll() is None:
+                fRemaining = fDeadline - time.monotonic()
+                if fRemaining <= 0:
+                    raise TimeoutError
+                if not iaReadDescriptors and not iaWriteDescriptors and bInputClosed:
+                    try:
+                        processChild.wait(timeout=fRemaining)
+                    except subprocess.TimeoutExpired as errorCaught:
+                        raise TimeoutError from errorCaught
+                    break
+                listReady = selectorExchange.select(min(fRemaining, 0.1))
+                iaReadable = [tReady[0].fd for tReady in listReady if tReady[1] & selectors.EVENT_READ]
+                iaWritable = [tReady[0].fd for tReady in listReady if tReady[1] & selectors.EVENT_WRITE]
+                for iDescriptor in iaWritable:
+                    try:
+                        iSent += os.write(iDescriptor, baRequest[iSent:iSent + 65536])
+                    except BlockingIOError:
+                        continue
+                    if iSent == len(baRequest):
+                        selectorExchange.unregister(iDescriptor)
+                        iaWriteDescriptors.clear()
+                        processChild.stdin.close()
+                        bInputClosed = True
+                for iDescriptor in iaReadable:
+                    bStdout = iDescriptor == processChild.stdout.fileno()
+                    baTarget = baStdout if bStdout else baStderr
+                    iCap = _I_MAXIMUM_FRAME_BYTES if bStdout else _I_MAXIMUM_STDERR_BYTES
+                    try:
+                        baChunk = os.read(iDescriptor, min(65536, iCap - len(baTarget) + 1))
+                    except BlockingIOError:
+                        continue
+                    if not baChunk:
+                        selectorExchange.unregister(iDescriptor)
+                        iaReadDescriptors.remove(iDescriptor)
+                        continue
+                    baTarget.extend(baChunk)
+                    if len(baTarget) > iCap:
+                        raise OperationJournalBackendError(_S_PROTOCOL_ERROR)
+                    if not bProfile and bStdout:
+                        iNewline = baStdout.find(b"\n")
+                        if iNewline == -1:
+                            if len(baStdout) > 1024:
+                                raise OperationJournalBackendError(_S_PROTOCOL_ERROR)
+                        else:
+                            dictProfile = _fdictParseFrame(bytes(baStdout[:iNewline + 1]))
+                            if iNewline + 1 > 1024 or dictProfile != _DICT_PROFILE or type(dictProfile.get("iProtocolVersion")) is not int:
+                                raise OperationJournalBackendError(_S_PROTOCOL_ERROR)
+                            bProfile = True
+                            iaWriteDescriptors.append(processChild.stdin.fileno())
+                            selectorExchange.register(processChild.stdin.fileno(), selectors.EVENT_WRITE)
+                if not iaReadDescriptors and not bInputClosed and not iaWriteDescriptors:
                     raise OperationJournalBackendError(_S_PROTOCOL_ERROR)
-                if not bProfile and bStdout:
-                    iNewline = baStdout.find(b"\n")
-                    if iNewline == -1:
-                        if len(baStdout) > 1024:
-                            raise OperationJournalBackendError(_S_PROTOCOL_ERROR)
-                    else:
-                        dictProfile = _fdictParseFrame(bytes(baStdout[:iNewline + 1]))
-                        if iNewline + 1 > 1024 or dictProfile != _DICT_PROFILE or type(dictProfile.get("iProtocolVersion")) is not int:
-                            raise OperationJournalBackendError(_S_PROTOCOL_ERROR)
-                        bProfile = True
-                        iaWriteDescriptors.append(processChild.stdin.fileno())
-            if not iaReadDescriptors and not bInputClosed and not iaWriteDescriptors:
-                raise OperationJournalBackendError(_S_PROTOCOL_ERROR)
         if processChild.returncode != 0 or not bProfile or not bInputClosed:
             raise OperationJournalBackendError(_S_PROTOCOL_ERROR)
         return bytes(baStdout[baStdout.find(b"\n") + 1:])
     except TimeoutError as errorCaught:
         raise OperationJournalBackendError(_S_TIMEOUT_ERROR) from errorCaught
-    except OSError as errorCaught:
+    except (OSError, ValueError) as errorCaught:
         sMessage = _S_INSTALLATION_ERROR if processChild is None else _S_PROTOCOL_ERROR
         raise OperationJournalBackendError(sMessage) from errorCaught
     finally:

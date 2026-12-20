@@ -4413,7 +4413,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # in-flight carrier mutation; both end the hub through one signal.
     # Idle reap prepares journal/terminal evidence off-loop, then consumes
     # the same owner/generation/snapshot before its local lifecycle commit.
-    "serverLifespan.py": 1000,
+    # Typed journal failure stays scoped to one owner in the existing reaper.
+    "serverLifespan.py": 1016,
     # NEW at 823 (2026-10-09): the orphan terminator, which rebuilds a
     # dead hub's terminal records from the journal and ends them, and
     # the record-free group terminate-and-prove the CLI-shell lane
@@ -6906,7 +6907,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 1141 -> 1174 (2026-11-04): the start route asks, before reserving, to approve what the container may reach (ruling D2).
     # The existing start controller records FAILED/quarantine on journal
     # failure while preserving actual physical cleanup and created-ID facts.
-    "startReservation.py": 1240,
+    # Owned cancellation cleanup runs after the lock even when journal persistence fails.
+    "startReservation.py": 1244,
     # +5 (2026-07-02): push-staged guards the commit on "anything
     # staged?" so an already-committed repo still pushes.
     # +13 (2026-07-10): the host ls-remote validation resets ambient

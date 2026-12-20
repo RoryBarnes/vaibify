@@ -7,11 +7,12 @@ children; they do not establish native semantics or installed identity.
 """
 
 import copy
+import fcntl
 import hashlib
 import json
 import os
 import pathlib
-import select
+import selectors
 import signal
 import struct
 import subprocess
@@ -666,15 +667,22 @@ os._exit(0)
         monkeypatch.setattr(processChild, "wait", fiObserveWait)
         return processChild
 
-    def ftObserveSelect(iaReadDescriptors, iaWriteDescriptors, iaErrorDescriptors, fTimeout):
-        if not iaReadDescriptors and not iaWriteDescriptors and not iaErrorDescriptors:
-            processChild = dictControl["listChildren"][-1]
-            dictControl["listEmptySelectCalls"].append({
-                "bInputClosed": processChild.stdin.closed,
-                "bReady": pathReady.exists()})
-            if bReleaseAtEof and processChild.stdin.closed and pathReady.exists():
-                pathRelease.touch()
-        return select.select(iaReadDescriptors, iaWriteDescriptors, iaErrorDescriptors, fTimeout)
+    def fselectorCreateObservedSelector():
+        selectorObserved = selectors.DefaultSelector()
+        fflistSelect = selectorObserved.select
+
+        def flistObserveReady(fTimeout=None):
+            if not selectorObserved.get_map():
+                processChild = dictControl["listChildren"][-1]
+                dictControl["listEmptySelectCalls"].append({
+                    "bInputClosed": processChild.stdin.closed,
+                    "bReady": pathReady.exists()})
+                if bReleaseAtEof and processChild.stdin.closed and pathReady.exists():
+                    pathRelease.touch()
+            return fflistSelect(fTimeout)
+
+        monkeypatch.setattr(selectorObserved, "select", flistObserveReady)
+        return selectorObserved
 
     try:
         processSibling = subprocess.Popen(
@@ -685,7 +693,9 @@ os._exit(0)
         dictControl["processSibling"] = processSibling
         monkeypatch.setattr(journalRustBridge, "subprocess", types.SimpleNamespace(
             Popen=fprocessLaunch, PIPE=subprocess.PIPE, TimeoutExpired=subprocess.TimeoutExpired))
-        monkeypatch.setattr(journalRustBridge, "select", types.SimpleNamespace(select=ftObserveSelect))
+        monkeypatch.setattr(journalRustBridge, "selectors", types.SimpleNamespace(
+            DefaultSelector=fselectorCreateObservedSelector,
+            EVENT_READ=selectors.EVENT_READ, EVENT_WRITE=selectors.EVENT_WRITE))
         monkeypatch.setattr(journalRustBridge, "fdictDescribeInstalledBackend", lambda: {
             "sExecutablePath": str(pathHelper), "sDistributionRoot": str(tmp_path)})
         monkeypatch.setattr(journalRustBridge, "_F_CALL_TIMEOUT_SECONDS", 5.0)
@@ -756,3 +766,70 @@ def testPostEofChildTimeoutRetainsTheTypedFailure(dictEofExchange, bReleaseAtEof
         "The operation journal backend did not finish within its bounded "
         "deadline; this journal step was not committed.")
     assert isinstance(errorObserved.__cause__, TimeoutError)
+
+
+@pytest.fixture(name="dictHighDescriptorExchange")
+def fiterCreateHighDescriptorExchange(tmp_path, monkeypatch, pathJournalRoot):
+    """Drive the actual selected backend with a real parent pipe above1023."""
+    pathJournal = pathlib.Path(operationJournal.fsJournalPathFor("high-descriptor"))
+    baBefore = b'{"iSchemaVersion":1,"dictOperations":{}}\n'
+    pathJournal.write_bytes(baBefore)
+    dictControl = {"listChildren": [], "listHighDescriptors": [], "errorObserved": None}
+    processSibling = subprocess.Popen(
+        [sys.executable, "-c", "import sys; sys.stdin.buffer.read()"],
+        stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        close_fds=True)
+
+    def fprocessLaunch(listArguments, **kwargs):
+        processChild = subprocess.Popen(listArguments, **kwargs)
+        dictControl["listChildren"].append(processChild)
+        iHighDescriptor = fcntl.fcntl(processChild.stdout.fileno(), fcntl.F_DUPFD_CLOEXEC, 1024)
+        fileOriginalPipe = processChild.stdout
+        try:
+            processChild.stdout = os.fdopen(iHighDescriptor, "rb", buffering=0)
+        except BaseException:
+            os.close(iHighDescriptor)
+            raise
+        fileOriginalPipe.close()
+        dictControl["listHighDescriptors"].append(iHighDescriptor)
+        return processChild
+
+    try:
+        monkeypatch.setattr(journalRustBridge, "subprocess", types.SimpleNamespace(
+            Popen=fprocessLaunch, PIPE=subprocess.PIPE, TimeoutExpired=subprocess.TimeoutExpired))
+        try:
+            dictControl["tResult"] = journalRustBridge.ftCallBackend(
+                "classify", [{"iSchemaVersion": 1, "dictOperations": {}}])
+        except Exception as errorCaught:
+            dictControl["errorObserved"] = errorCaught
+        if len(dictControl["listChildren"]) != 1 or not dictControl["listHighDescriptors"]:
+            raise RuntimeError("High-descriptor control did not reach its real pipe boundary")
+        processChild = dictControl["listChildren"][0]
+        if (processChild.returncode is None or not all(filePipe.closed for filePipe in (
+                processChild.stdin, processChild.stdout, processChild.stderr))
+                or processSibling.poll() is not None or pathJournal.read_bytes() != baBefore):
+            raise RuntimeError("High-descriptor control did not preserve cleanup, sibling and journal facts")
+        dictControl["iReturnCode"] = processChild.returncode
+        yield dictControl
+    finally:
+        for processChild in [*dictControl["listChildren"], processSibling]:
+            if processChild.poll() is None:
+                processChild.kill()
+            for filePipe in (processChild.stdin, processChild.stdout, processChild.stderr):
+                if filePipe is not None:
+                    filePipe.close()
+            processChild.wait(timeout=5.0)
+
+
+@pytest.mark.falsification
+def testNativeBackendAcceptsHighPipeDescriptor(dictHighDescriptorExchange):
+    """Kills: restoring select.select's descriptor ceiling on the real pipe.
+
+    Fixture setup owns the real high FD, child cleanup, independent sibling
+    and unchanged journal. Only normal associated backend success is judged
+    here. No descriptor limit is raised and a setup failure is not a kill.
+    """
+    assert dictHighDescriptorExchange["listHighDescriptors"][0] >= 1024
+    assert dictHighDescriptorExchange["errorObserved"] is None
+    assert dictHighDescriptorExchange["tResult"] == ("classify", ["valid", {}, ""])
+    assert dictHighDescriptorExchange["iReturnCode"] == 0

@@ -42930,15 +42930,39 @@ LIST_FALSIFICATIONS = [
     Falsification(
         nodeid='tests/testJournalRustBridge.py::testPostEofChildWaitAvoidsEmptyDescriptorPolling',
         source='vaibify/config/journalRustBridge.py',
-        old='            if not iaReadDescriptors and not iaWriteDescriptors and bInputClosed:\n',
-        new='            if False and not iaReadDescriptors and not iaWriteDescriptors and bInputClosed:\n',
+        old='                if not iaReadDescriptors and not iaWriteDescriptors and bInputClosed:\n',
+        new='                if False and not iaReadDescriptors and not iaWriteDescriptors and bInputClosed:\n',
         iExpectedOccurrences=1,
     ),
     Falsification(
         nodeid='tests/testJournalRustBridge.py::testPostEofChildTimeoutRetainsTheTypedFailure',
         source='vaibify/config/journalRustBridge.py',
-        old='                    raise TimeoutError from errorCaught\n',
-        new='                    raise\n',
+        old='                        raise TimeoutError from errorCaught\n',
+        new='                        raise\n',
         iExpectedOccurrences=1,
     ),
+    Falsification(
+        nodeid='tests/testJournalRustBridge.py::testNativeBackendAcceptsHighPipeDescriptor',
+        source='vaibify/config/journalRustBridge.py',
+        old='                listReady = selectorExchange.select(min(fRemaining, 0.1))\n',
+        new='                import select\n                iaReadable, iaWritable, _ = select.select(iaReadDescriptors, iaWriteDescriptors, [], min(fRemaining, 0.1))\n                listReady = [(selectorExchange.get_key(iDescriptor), selectors.EVENT_READ) for iDescriptor in iaReadable]\n                listReady += [(selectorExchange.get_key(iDescriptor), selectors.EVENT_WRITE) for iDescriptor in iaWritable]\n',
+        iExpectedOccurrences=1,
+    ),
+
+    Falsification(
+        nodeid='tests/testIdleWatchdogOffLoop.py::testOneBackendErrorRetainsOnlyItsOwnerAndCompletesTheTick',
+        source='vaibify/gui/serverLifespan.py',
+        old='        except operationJournal.OperationJournalBackendError:\n            logger.warning(\n                "Could not inspect the journal for owner %r; retaining ownership",\n',
+        new='        except operationJournal.OperationJournalBackendError:\n            raise\n            logger.warning(\n                "Could not inspect the journal for owner %r; retaining ownership",\n',
+        iExpectedOccurrences=1,
+    ),
+
+    Falsification(
+        nodeid='tests/testStartReservation.py::testJournalCancelFailureStillAttemptsOnlyTheAdoptedChildAfterTheLock',
+        source='vaibify/gui/startReservation.py',
+        old='    finally:\n        if reservation is not None:\n            await asyncio.to_thread(reservation.recordStartTask.fdictTerminateLaunch)\n',
+        new='    finally:\n        if False:\n            await asyncio.to_thread(reservation.recordStartTask.fdictTerminateLaunch)\n',
+        iExpectedOccurrences=1,
+    ),
+
 ]
