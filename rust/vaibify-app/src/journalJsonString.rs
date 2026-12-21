@@ -76,6 +76,13 @@ pub fn frecordScanJournalJsonString(
     let sInput = std::str::from_utf8(baInput).map_err(|errorUtf8| JournalStringDecodeError {
         recordProblem: JournalStringProblem::InvalidUtf8, iByteOffset: errorUtf8.valid_up_to(),
     })?;
+    frecordScanJournalJsonStringText(sInput, iStartByteOffset)
+}
+
+/// Reuse the same lexer after a whole document has already passed strict UTF8.
+pub fn frecordScanJournalJsonStringText(
+    sInput: &str, iStartByteOffset: usize,
+) -> Result<JournalStringToken, JournalStringDecodeError> {
     let sText = sInput.get(iStartByteOffset..).ok_or(JournalStringDecodeError {
         recordProblem: JournalStringProblem::InvalidStartOffset, iByteOffset: iStartByteOffset,
     })?;
