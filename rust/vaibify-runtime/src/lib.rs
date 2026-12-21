@@ -11,3 +11,5 @@ pub mod workflowPlanning;
 pub mod workflowFieldTypes;
 
 pub mod workflowSaveProjection;
+
+pub mod ownershipRegistry;

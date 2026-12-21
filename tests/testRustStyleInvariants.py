@@ -18,7 +18,7 @@ DICT_EXPECTED_TYPE_FAMILIES = {
     "f": {"f32"}, "d": {"f64"},
     "s": {"str", "String", "PythonString", "OsStr", "OsString", "CString", "ResourceName", "TruthString"},
     "json": {"DecodedJournalValue", "Value", "TruthValue"},
-    "dict": {"DecodedJournalObject", "HashMap", "BTreeMap", "Map", "TruthObject"},
+    "dict": {"DecodedJournalObject", "HashMap", "BTreeMap", "Map", "TruthObject", "RuntimeOwnershipRegistry"},
     "list": {"Vec", "VecDeque"}, "set": {"HashSet", "BTreeSet"},
     "record": {"RecordState", "JournalCommitIntent", "HolderUpdate", "HolderField", "JournalRecord", "JournalRecordField", "JournalDecision", "DecodedCloneFrame", "WireBudget", "PendingValue", "PureJournalTransition", "PureJournalTransitionResult", "CanonicalFrame", "KnownOperationKind", "LiteralValue", "TestAxes", "QuietViewRequest", "QuietViewReply",
         "CapturedJournalBytes", "JournalReadPhase", "JournalReadObservation",
@@ -31,8 +31,7 @@ DICT_EXPECTED_TYPE_FAMILIES = {
         "JournalResourceStage", "JournalFixtureState", "JournalResourceBinding",
         "ParentJournalAdmission", "JournalResourceLease", "JournalPythonControl",
         "JournalMutationFixture", "JournalStoreStage", "JournalStoreReceipt",
-        "PreparedJournalSnapshot"
-    },
+        "PreparedJournalSnapshot", "OwnershipRegistryRecord", "OwnershipSnapshot"},
     "identity": {"OperationIdentity", "JournalHolderIdentity", "BrowserSessionIdentity", "LeaseIdentity", "ResourceId", "OwnershipIdentity"},
     "journal": {"JournalV1"},
     "error": {"JournalReadError", "JournalReadRefusal", "JournalDecisionRefusal", "JournalMutationRefusal", "JournalBridgeError", "Error",
@@ -42,8 +41,7 @@ DICT_EXPECTED_TYPE_FAMILIES = {
         "JournalSnapshotRuntimeFailure", "Utf8Error",
         "JournalDiskPathInputError", "JournalDiskIoIssue", "JournalDiskReadFailure",
         "JournalResourceRefusal", "JournalResourceIoIssue", "JournalResourceError",
-        "JournalStoreIoIssue", "JournalStoreFailure", "JournalStoreError"
-    },
+        "JournalStoreIoIssue", "JournalStoreFailure", "JournalStoreError", "OwnershipRegistryError", "OwnershipMaintenanceFailure"},
     "formatter": {"Formatter"}, "serializer": {"Serializer"},
     "deserializer": {"Deserializer"}, "access": {"SeqAccess", "MapAccess"},
     "path": {"Path", "PathBuf"}, "file": {"File", "Stdin", "Stdout", "Stderr"},
@@ -585,3 +583,32 @@ def testOwnershipIdentityNominalPreservesItsExistingPrefixFamily(moduleChecker):
         ('fn fnUse(recordOwner: OwnershipIdentity) {}', False),
     ]:
         assert (moduleChecker.flistCheckRustSource(sSource) == []) is bExpected
+
+
+LIST_RUNTIME_OWNERSHIP_NOMINAL_EXAMPLES = [
+    ('fn fdictRead() -> RuntimeOwnershipRegistry { todo!() }', True),
+    ('fn frecordRead() -> RuntimeOwnershipRegistry { todo!() }', False),
+    ('fn fnUse(dictValue: RuntimeOwnershipRegistry) {}', True),
+    ('fn fnUse(recordValue: RuntimeOwnershipRegistry) {}', False),
+    ('fn frecordRead() -> OwnershipRegistryRecord { todo!() }', True),
+    ('fn fidentityRead() -> OwnershipRegistryRecord { todo!() }', False),
+    ('fn fnUse(recordValue: OwnershipRegistryRecord) {}', True),
+    ('fn fnUse(identityValue: OwnershipRegistryRecord) {}', False),
+    ('fn frecordRead() -> OwnershipSnapshot { todo!() }', True),
+    ('fn fidentityRead() -> OwnershipSnapshot { todo!() }', False),
+    ('fn fnUse(recordValue: OwnershipSnapshot) {}', True),
+    ('fn fnUse(identityValue: OwnershipSnapshot) {}', False),
+    ('fn ferrorRead() -> OwnershipRegistryError { todo!() }', True),
+    ('fn frecordRead() -> OwnershipRegistryError { todo!() }', False),
+    ('fn fnUse(errorValue: OwnershipRegistryError) {}', True),
+    ('fn fnUse(recordValue: OwnershipRegistryError) {}', False),
+    ('fn ferrorRead() -> OwnershipMaintenanceFailure { todo!() }', True),
+    ('fn frecordRead() -> OwnershipMaintenanceFailure { todo!() }', False),
+    ('fn fnUse(errorValue: OwnershipMaintenanceFailure) {}', True),
+    ('fn fnUse(recordValue: OwnershipMaintenanceFailure) {}', False),
+]
+
+
+def testRuntimeOwnershipNominalTypesKeepTheirExistingPrefixFamilies(moduleChecker):
+    for sSource, bAccepted in LIST_RUNTIME_OWNERSHIP_NOMINAL_EXAMPLES:
+        assert (moduleChecker.flistCheckRustSource(sSource) == []) is bAccepted, sSource

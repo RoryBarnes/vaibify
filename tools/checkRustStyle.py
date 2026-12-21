@@ -20,7 +20,7 @@ DICT_RUST_TYPE_FAMILIES = {
     "f": {"f32"}, "d": {"f64"},
     "s": {"str", "String", "PythonString", "OsStr", "OsString", "CString", "TruthString", "ResourceName"},
     "json": {"DecodedJournalValue", "Value", "TruthValue"},
-    "dict": {"DecodedJournalObject", "HashMap", "BTreeMap", "Map", "TruthObject"},
+    "dict": {"DecodedJournalObject", "HashMap", "BTreeMap", "Map", "TruthObject", "RuntimeOwnershipRegistry"},
     "list": {"Vec", "VecDeque"}, "set": {"HashSet", "BTreeSet"},
     "record": {"RecordState", "JournalCommitIntent", "HolderUpdate", "HolderField", "JournalRecord", "JournalRecordField", "JournalDecision", "DecodedCloneFrame", "WireBudget", "PendingValue", "PureJournalTransition", "PureJournalTransitionResult", "CanonicalFrame", "KnownOperationKind", "TestAxes", "LiteralValue", "QuietViewRequest", "QuietViewReply",
         "CapturedJournalBytes", "JournalReadPhase", "JournalReadObservation",
@@ -33,8 +33,7 @@ DICT_RUST_TYPE_FAMILIES = {
         "JournalResourceStage", "JournalFixtureState", "JournalResourceBinding",
         "ParentJournalAdmission", "JournalResourceLease", "JournalPythonControl",
         "JournalMutationFixture", "JournalStoreStage", "JournalStoreReceipt",
-        "PreparedJournalSnapshot"
-    },
+        "PreparedJournalSnapshot", "OwnershipRegistryRecord", "OwnershipSnapshot"},
     "identity": {"OperationIdentity", "JournalHolderIdentity", "ResourceId", "LeaseIdentity", "BrowserSessionIdentity", "OwnershipIdentity"},
     "journal": {"JournalV1"},
     "error": {"JournalReadError", "JournalReadRefusal", "JournalDecisionRefusal", "JournalMutationRefusal", "JournalBridgeError", "Error",
@@ -44,8 +43,7 @@ DICT_RUST_TYPE_FAMILIES = {
         "JournalSnapshotRuntimeFailure", "Utf8Error",
         "JournalDiskPathInputError", "JournalDiskIoIssue", "JournalDiskReadFailure",
         "JournalResourceRefusal", "JournalResourceIoIssue", "JournalResourceError",
-        "JournalStoreIoIssue", "JournalStoreFailure", "JournalStoreError"
-    },
+        "JournalStoreIoIssue", "JournalStoreFailure", "JournalStoreError", "OwnershipRegistryError", "OwnershipMaintenanceFailure"},
     "formatter": {"Formatter"}, "serializer": {"Serializer"},
     "deserializer": {"Deserializer"}, "access": {"SeqAccess", "MapAccess"},
     "path": {"Path", "PathBuf"}, "file": {"File", "Stdin", "Stdout", "Stderr"},
