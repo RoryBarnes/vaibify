@@ -584,6 +584,16 @@ mod tests {
 
     #[tokio::test]
     async fn fnUseActuallyHighOwnedPipeDescriptorsWithoutASelectFdSet() {
+        // Parallel tests can free low descriptors between filling the table and spawning.
+        let saArguments = ["--exact", "ownedChild::tests::fnUseActuallyHighOwnedPipeDescriptorsWithoutASelectFdSet", "--nocapture"];
+        if !std::env::args_os().skip(1).eq(saArguments) {
+            let recordOutput = Command::new(std::env::current_exe().unwrap())
+                .args(saArguments).output().await.unwrap();
+            assert!(recordOutput.status.success(), "{recordOutput:?}");
+            assert!(String::from_utf8_lossy(&recordOutput.stdout).contains("verified both high pipes"),
+                "the isolated descriptor test did not reach its assertions: {recordOutput:?}");
+            return;
+        }
         let mut listFiles = Vec::new();
         loop {
             let fileExtra = File::open("/dev/null").unwrap();
@@ -600,6 +610,7 @@ mod tests {
         assert_eq!(recordReceipt.recordStdout.baRetained, b"highfd");
         assert_eq!(recordReceipt.recordStderr.baRetained, b"errorfd");
         drop(listFiles);
+        println!("verified both high pipes");
     }
 
     #[tokio::test]
