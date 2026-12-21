@@ -5,6 +5,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
+use std::time::Instant;
 use vaibify_domain::operationJournal::PythonString;
 use vaibify_domain::ownershipIdentity::OwnershipIdentity;
 use vaibify_domain::resourceIdentity::{BrowserSessionIdentity, LeaseIdentity, ResourceId, ResourceName};
@@ -16,6 +17,9 @@ pub enum OwnershipRegistryError {
     StaleOwnership,
     AlreadyOwned,
     SessionAlreadyBound { sHeldName: ResourceName },
+    ForeignLease,
+    DuplicatePipeline,
+    ConnectionCountOverflow,
     Poisoned,
 }
 
@@ -28,8 +32,30 @@ pub enum OwnershipMaintenanceFailure {
 struct OwnershipRegistryRecord {
     identityResource: ResourceId,
     identityOwnership: Arc<OwnershipIdentity>,
+    recordActivity: BrowserActivity,
     optionalsPoison: Option<PythonString>,
     optionalerrorLastMaintenanceFailure: Option<OwnershipMaintenanceFailure>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BrowserLane {
+    Pipeline,
+    Terminal,
+}
+
+/// No timestamp means this owner has never had a browser socket.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BrowserActivity {
+    pub iLiveConnectionCount: usize,
+    pub bPipelineConnected: bool,
+    pub optionalrecordLastChange: Option<Instant>,
+}
+
+/// Only an explicit disconnect ends the accounting for this socket.
+#[must_use]
+pub struct BrowserConnection {
+    recordOwnership: OwnershipSnapshot,
+    recordLane: BrowserLane,
 }
 
 /// An opaque observation, never a lease or proof of physical settlement.
@@ -77,6 +103,7 @@ impl RuntimeOwnershipRegistry {
         }
         self.dictOwners.insert(sName, OwnershipRegistryRecord {
             identityResource, identityOwnership: Arc::new(identityOwnership),
+            recordActivity: BrowserActivity::default(),
             optionalsPoison, optionalerrorLastMaintenanceFailure: None,
         });
         Ok(())
@@ -125,8 +152,8 @@ impl RuntimeOwnershipRegistry {
         self.dictOwners.get_mut(&recordSnapshot.sName).ok_or(OwnershipRegistryError::MissingOwner)
     }
 
-    /// Records an already-arbitrated app supersession; it does not arbitrate
-    /// admission, transfer credentials, update sockets or release exclusion.
+    /// Detach the old counts on a committed supersession. The app still
+    /// owns credential transfer and physical closure of detached sockets.
     pub fn frecordReplaceAdoptedOwnership(
         &mut self, recordSnapshot: &OwnershipSnapshot, identitySuccessor: OwnershipIdentity,
     ) -> Result<OwnershipSnapshot, OwnershipRegistryError> {
@@ -138,11 +165,61 @@ impl RuntimeOwnershipRegistry {
             return Err(OwnershipRegistryError::Poisoned);
         }
         recordOwner.identityOwnership = Arc::new(identitySuccessor);
+        recordOwner.recordActivity = BrowserActivity::default();
         recordOwner.optionalerrorLastMaintenanceFailure = None;
         Ok(OwnershipSnapshot {
             sName: recordSnapshot.sName.clone(), identityResource: recordOwner.identityResource.clone(),
             identityOwnership: Arc::clone(&recordOwner.identityOwnership),
         })
+    }
+
+    pub fn frecordReadBrowserActivity(
+        &self, recordSnapshot: &OwnershipSnapshot,
+    ) -> Result<BrowserActivity, OwnershipRegistryError> {
+        Ok(self.frecordReadCurrentOwner(recordSnapshot)?.recordActivity)
+    }
+
+    /// The app checks origin, browser credential and bound lease before shutdown
+    /// admission. Recheck the pair here when counting the browser socket.
+    pub fn frecordOpenBrowserConnection(
+        &mut self, recordSnapshot: &OwnershipSnapshot, identityBrowser: &BrowserSessionIdentity,
+        identityLease: &LeaseIdentity, recordLane: BrowserLane,
+    ) -> Result<BrowserConnection, OwnershipRegistryError> {
+        let recordOwner = self.frecordReadCurrentOwnerMut(recordSnapshot)?;
+        if !recordOwner.identityOwnership.fbBrowserSessionOwnsLease(identityBrowser, identityLease) {
+            return Err(OwnershipRegistryError::ForeignLease);
+        }
+        let recordActivity = &mut recordOwner.recordActivity;
+        if recordLane == BrowserLane::Pipeline {
+            if recordOwner.optionalsPoison.is_some() {
+                return Err(OwnershipRegistryError::Poisoned);
+            }
+            if recordActivity.bPipelineConnected {
+                return Err(OwnershipRegistryError::DuplicatePipeline);
+            }
+        }
+        recordActivity.iLiveConnectionCount = recordActivity.iLiveConnectionCount.checked_add(1)
+            .ok_or(OwnershipRegistryError::ConnectionCountOverflow)?;
+        recordActivity.bPipelineConnected |= recordLane == BrowserLane::Pipeline;
+        recordActivity.optionalrecordLastChange = Some(Instant::now());
+        Ok(BrowserConnection { recordOwnership: recordSnapshot.clone(), recordLane })
+    }
+
+    /// Consume one unique record. A detached socket cannot change its successor's clock.
+    pub fn fnRecordBrowserDisconnect(
+        &mut self, recordConnection: BrowserConnection,
+    ) -> Result<(), (OwnershipRegistryError, BrowserConnection)> {
+        let recordOwner = match self.frecordReadCurrentOwnerMut(&recordConnection.recordOwnership) {
+            Ok(recordOwner) => recordOwner,
+            Err(errorOwner) => return Err((errorOwner, recordConnection)),
+        };
+        let recordActivity = &mut recordOwner.recordActivity;
+        recordActivity.iLiveConnectionCount -= 1;
+        if recordConnection.recordLane == BrowserLane::Pipeline {
+            recordActivity.bPipelineConnected = false;
+        }
+        recordActivity.optionalrecordLastChange = Some(Instant::now());
+        Ok(())
     }
 
     /// Identity binding only; mutation admission must also inspect current poison.
@@ -380,5 +457,80 @@ mod tests {
             &recordUnbound, &identityForeignBrowser, &LeaseIdentity::fidentityCreateLease(String::from("lease-B")),
         ), Ok(true));
         assert_eq!(dictRegistry.fbReadPoisonPresence(&recordUnbound), Ok(false));
+    }
+
+    fn frecordOpenFixture(
+        dictRegistry: &mut RuntimeOwnershipRegistry, recordOwner: &OwnershipSnapshot, recordLane: BrowserLane,
+    ) -> Result<BrowserConnection, OwnershipRegistryError> {
+        dictRegistry.frecordOpenBrowserConnection(recordOwner,
+            &BrowserSessionIdentity::fidentityCreateSession("browser-A".into()),
+            &LeaseIdentity::fidentityCreateLease("lease-A".into()), recordLane)
+    }
+
+    #[test]
+    fn fnKeepOnePipelineAndMultipleTerminalsForTheCurrentOwner() {
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let recordOwner = frecordAdoptFixture(&mut dictRegistry, "alpha-name", "opaque-id", "lease-A", "7", "browser-A");
+        let recordFirst = frecordOpenFixture(&mut dictRegistry, &recordOwner, BrowserLane::Terminal).unwrap();
+        let recordPipeline = frecordOpenFixture(&mut dictRegistry, &recordOwner, BrowserLane::Pipeline).unwrap();
+        let recordSecond = frecordOpenFixture(&mut dictRegistry, &recordOwner, BrowserLane::Terminal).unwrap();
+        let recordBefore = dictRegistry.frecordReadBrowserActivity(&recordOwner).unwrap();
+        assert_eq!(recordBefore.iLiveConnectionCount, 3);
+        assert!(recordBefore.bPipelineConnected);
+        assert!(matches!(frecordOpenFixture(&mut dictRegistry, &recordOwner, BrowserLane::Pipeline),
+            Err(OwnershipRegistryError::DuplicatePipeline)));
+        assert_eq!(dictRegistry.frecordReadBrowserActivity(&recordOwner), Ok(recordBefore));
+        assert!(dictRegistry.fnRecordBrowserDisconnect(recordSecond).is_ok());
+        assert!(dictRegistry.frecordReadBrowserActivity(&recordOwner).unwrap().bPipelineConnected);
+        assert!(dictRegistry.fnRecordBrowserDisconnect(recordPipeline).is_ok());
+        let recordRemaining = dictRegistry.frecordReadBrowserActivity(&recordOwner).unwrap();
+        assert!(!recordRemaining.bPipelineConnected);
+        assert_eq!(recordRemaining.iLiveConnectionCount, 1);
+        assert!(dictRegistry.fnRecordBrowserDisconnect(recordFirst).is_ok());
+        let recordIdle = dictRegistry.frecordReadBrowserActivity(&recordOwner).unwrap();
+        assert_eq!(recordIdle.iLiveConnectionCount, 0);
+        assert!(recordIdle.optionalrecordLastChange.is_some());
+    }
+
+    #[test]
+    fn fnIgnoreLateDisconnectEvenWhenTheSuccessorReusesEveryIdentityValue() {
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let recordOld = frecordAdoptFixture(&mut dictRegistry, "alpha-name", "opaque-id", "lease-A", "7", "browser-A");
+        let recordDetached = frecordOpenFixture(&mut dictRegistry, &recordOld, BrowserLane::Pipeline).unwrap();
+        let recordNew = dictRegistry.frecordReplaceAdoptedOwnership(
+            &recordOld, fidentityCreateFixture("lease-A", "7", "browser-A")).unwrap();
+        assert_eq!(dictRegistry.frecordReadBrowserActivity(&recordNew), Ok(BrowserActivity::default()));
+        let recordCurrent = frecordOpenFixture(&mut dictRegistry, &recordNew, BrowserLane::Pipeline).unwrap();
+        let recordBefore = dictRegistry.frecordReadBrowserActivity(&recordNew).unwrap();
+        assert!(matches!(dictRegistry.fnRecordBrowserDisconnect(recordDetached),
+            Err((OwnershipRegistryError::StaleOwnership, _))));
+        assert_eq!(dictRegistry.frecordReadBrowserActivity(&recordNew), Ok(recordBefore));
+        assert!(dictRegistry.fnRecordBrowserDisconnect(recordCurrent).is_ok());
+    }
+
+    #[test]
+    fn fnRefuseForeignPairsBeforePoisonAndKeepTerminalAccountingIndependent() {
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let recordOwner = frecordAdoptFixture(&mut dictRegistry, "alpha-name", "opaque-id", "lease-A", "7", "browser-A");
+        let recordPipeline = frecordOpenFixture(&mut dictRegistry, &recordOwner, BrowserLane::Pipeline).unwrap();
+        let recordBefore = dictRegistry.frecordReadBrowserActivity(&recordOwner).unwrap();
+        dictRegistry.fnRecordPoison(&recordOwner, PythonString::fsCreateFromUnicode("")).unwrap();
+        for (sBrowser, sLease) in [("browser-B", "lease-A"), ("browser-A", "lease-B"), ("", "lease-A")] {
+            for recordLane in [BrowserLane::Pipeline, BrowserLane::Terminal] {
+                assert!(matches!(dictRegistry.frecordOpenBrowserConnection(
+                    &recordOwner, &BrowserSessionIdentity::fidentityCreateSession(sBrowser.into()),
+                    &LeaseIdentity::fidentityCreateLease(sLease.into()), recordLane),
+                    Err(OwnershipRegistryError::ForeignLease)));
+            }
+        }
+        assert!(matches!(frecordOpenFixture(&mut dictRegistry, &recordOwner, BrowserLane::Pipeline),
+            Err(OwnershipRegistryError::Poisoned)));
+        assert_eq!(dictRegistry.frecordReadBrowserActivity(&recordOwner), Ok(recordBefore));
+        assert!(dictRegistry.fnRecordBrowserDisconnect(recordPipeline).is_ok());
+        assert!(matches!(frecordOpenFixture(&mut dictRegistry, &recordOwner, BrowserLane::Pipeline),
+            Err(OwnershipRegistryError::Poisoned)));
+        let recordTerminal = frecordOpenFixture(&mut dictRegistry, &recordOwner, BrowserLane::Terminal).unwrap();
+        assert!(dictRegistry.fnRecordBrowserDisconnect(recordTerminal).is_ok());
+        assert_eq!(dictRegistry.fbReadPoisonPresence(&recordOwner), Ok(true));
     }
 }
