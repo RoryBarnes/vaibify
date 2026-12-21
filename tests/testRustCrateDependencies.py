@@ -1,5 +1,6 @@
 """Independent dependency-direction and effect-free domain checks for W3."""
 
+import base64
 import hashlib
 import importlib.util
 import json
@@ -39,20 +40,38 @@ def _flistCheckLocalEdges(dictEdges):
     return listProblems
 
 
-def testActualThreeCrateWorkspaceRetainsTheAllowedDirection():
+def testActualThreeCrateWorkspaceRetainsTheAllowedDirection(capsys):
     pathLock = PATH_REPOSITORY / "Cargo.lock"
     sLockBefore = hashlib.sha256(pathLock.read_bytes()).hexdigest()
     resultMetadata = subprocess.run(
         ["cargo", "+1.92.0", "metadata", "--manifest-path",
          str(PATH_REPOSITORY / "Cargo.toml"), "--locked", "--offline",
-         "--format-version", "1", "--no-deps"],
-        cwd=PATH_REPOSITORY, capture_output=True, text=True,
+         "--format-version", "1"],
+        cwd=PATH_REPOSITORY, capture_output=True,
         timeout=120, check=False)
-    assert resultMetadata.returncode == 0, resultMetadata.stderr
+    baMetadata = resultMetadata.stdout
+    sMetadataSha256 = hashlib.sha256(baMetadata).hexdigest()
+    with capsys.disabled():
+        print("VAIBIFY_CARGO_METADATA_BEGIN", len(baMetadata),
+              sMetadataSha256, flush=True)
+        for iOffset in range(0, len(baMetadata), 3072):
+            print("VAIBIFY_CARGO_METADATA_CHUNK", iOffset,
+                  base64.b64encode(baMetadata[iOffset:iOffset + 3072]).decode("ascii"),
+                  flush=True)
+        print("VAIBIFY_CARGO_METADATA_END", sMetadataSha256, flush=True)
+    assert resultMetadata.returncode == 0, resultMetadata.stderr.decode("utf-8", "replace")
     assert hashlib.sha256(pathLock.read_bytes()).hexdigest() == sLockBefore
     dictMetadata = json.loads(resultMetadata.stdout)
+    assert pathlib.Path(dictMetadata["workspace_root"]).resolve() == PATH_REPOSITORY
+    dictAllPackages = {dictPackage["id"]: dictPackage
+                       for dictPackage in dictMetadata["packages"]}
+    assert len(dictAllPackages) == len(dictMetadata["packages"])
+    setWorkspaceIds = set(dictMetadata["workspace_members"])
+    assert len(setWorkspaceIds) == len(dictMetadata["workspace_members"])
+    assert setWorkspaceIds <= set(dictAllPackages)
     dictPackages = {dictPackage["name"]: dictPackage
-                    for dictPackage in dictMetadata["packages"]}
+                    for sId, dictPackage in dictAllPackages.items()
+                    if sId in setWorkspaceIds}
     assert set(dictPackages) == set(DICT_ALLOWED_LOCAL_EDGES)
     setOwnedIds = {dictPackage["id"] for dictPackage in dictPackages.values()}
     assert set(dictMetadata["workspace_members"]) == setOwnedIds
@@ -75,6 +94,23 @@ def testActualThreeCrateWorkspaceRetainsTheAllowedDirection():
     assert dictRuntimeExternal["sha2"]["req"] == "=0.10.9"
     assert dictRuntimeExternal["sha2"]["uses_default_features"] is False
     assert set(dictRuntimeExternal["sha2"]["features"]) == {"std"}
+    dictNodes = {dictNode["id"]: dictNode
+                 for dictNode in dictMetadata["resolve"]["nodes"]}
+    assert len(dictNodes) == len(dictMetadata["resolve"]["nodes"])
+    assert set(dictNodes) == set(dictAllPackages)
+    for dictNode in dictNodes.values():
+        setDependencyIds = {dictDependency["pkg"]
+                            for dictDependency in dictNode["deps"]}
+        assert setDependencyIds == set(dictNode["dependencies"])
+        assert setDependencyIds <= set(dictAllPackages)
+    dictResolvedEdges = {
+        sCrate: {dictAllPackages[sId]["name"]
+                 for sId in dictNodes[dictPackage["id"]]["dependencies"]
+                 if sId in setOwnedIds}
+        for sCrate, dictPackage in dictPackages.items()
+    }
+    assert _flistCheckLocalEdges(dictResolvedEdges) == []
+    assert dictNodes[dictPackages["vaibify-domain"]["id"]]["dependencies"] == []
 
 
 @pytest.mark.falsification
