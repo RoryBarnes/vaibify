@@ -1953,6 +1953,18 @@ def _fsRestoreInitialOracleKernel(sProof):
     return sRestored
 
 
+def _fsRestoreReviewedOwnershipIdentityDeclaration(sSource):
+    sDeclaration = "\npub mod ownershipIdentity;\n"
+    if sDeclaration not in sSource:
+        return sSource
+    assert len(sSource.encode("utf-8")) == 414
+    assert hashlib.sha256(sSource.encode("utf-8")).hexdigest() == "23c7b136dbfc74e235d11bc516378e415038a4746dfc759a7f0182131e2cc6b0"
+    assert sSource.count(sDeclaration) == 1 and sSource.index(sDeclaration) == 257
+    sRestored = sSource[:257] + sSource[257 + len(sDeclaration):]
+    assert hashlib.sha256(sRestored.encode("utf-8")).hexdigest() == "2f148a45650e43980f734b406606a1ad431769f6c41533dbfe68ecdd5f9e3601"
+    return sRestored
+
+
 def _fnRequireInitialOracleElisionContract(sProof, dictSources):
     sProof = _fsRestoreSelectedRecordConstruction(sProof)
     _fsRestoreInitialOracleKernel(sProof)
@@ -1967,6 +1979,7 @@ def _fnRequireInitialOracleElisionContract(sProof, dictSources):
         sSource = dictSources[sPath]
         assert type(sSource) is str
         if sPath == "rust/vaibify-domain/src/lib.rs":
+            sSource = _fsRestoreReviewedOwnershipIdentityDeclaration(sSource)
             sExitDeclaration = "\npub mod stepExitExplanation;\n"
             if sSource.endswith(sExitDeclaration):
                 sSource = sSource[:-len(sExitDeclaration)]
@@ -2820,6 +2833,7 @@ def test_initial_oracle_elision_accepts_the_exact_shared_whitespace_domain_tail(
     dictSources = {sPath: (pathRoot / sPath).read_text(encoding="utf-8")
         for sPath in DICT_ELISION_PRODUCTION_DIGESTS}
     sCratePath = "rust/vaibify-domain/src/lib.rs"
+    dictSources[sCratePath] = _fsRestoreReviewedOwnershipIdentityDeclaration(dictSources[sCratePath])
     sCurrentCrate = dictSources[sCratePath][:329]
     assert hashlib.sha256(sCurrentCrate.encode("utf-8")).hexdigest() == "d64eb675c228fae6641dcf25e6669c8b03e2527d9154e2b4f04e7a2d978cc101"
     dictSources[sCratePath] = sCurrentCrate + ("\npub mod pythonWhitespace;\n" if bWithWhitespace else "")
@@ -2834,6 +2848,7 @@ def test_initial_oracle_elision_refuses_other_shared_whitespace_tail_changes(sPo
     dictSources = {sPath: (pathRoot / sPath).read_text(encoding="utf-8")
         for sPath in DICT_ELISION_PRODUCTION_DIGESTS}
     sCratePath = "rust/vaibify-domain/src/lib.rs"
+    dictSources[sCratePath] = _fsRestoreReviewedOwnershipIdentityDeclaration(dictSources[sCratePath])
     sCurrentCrate = dictSources[sCratePath][:329]
     assert hashlib.sha256(sCurrentCrate.encode("utf-8")).hexdigest() == "d64eb675c228fae6641dcf25e6669c8b03e2527d9154e2b4f04e7a2d978cc101"
     sDeclaration = "\npub mod pythonWhitespace;\n"
@@ -2860,6 +2875,7 @@ def test_initial_oracle_elision_accepts_the_exact_exit_explanation_domain_tail(b
     dictSources = {sPath: (pathRoot / sPath).read_text(encoding="utf-8")
         for sPath in DICT_ELISION_PRODUCTION_DIGESTS}
     sCratePath = "rust/vaibify-domain/src/lib.rs"
+    dictSources[sCratePath] = _fsRestoreReviewedOwnershipIdentityDeclaration(dictSources[sCratePath])
     sOriginalCrate = dictSources[sCratePath][:356]
     assert hashlib.sha256(sOriginalCrate.encode("utf-8")).hexdigest() == "e70ed9bd41cf752b269486416c160564fc256152429f333b70307a6f269cc368"
     sDeclaration = "\npub mod stepExitExplanation;\n"
@@ -2876,6 +2892,7 @@ def test_initial_oracle_elision_refuses_other_exit_explanation_tail_changes(sPoi
     dictSources = {sPath: (pathRoot / sPath).read_text(encoding="utf-8")
         for sPath in DICT_ELISION_PRODUCTION_DIGESTS}
     sCratePath = "rust/vaibify-domain/src/lib.rs"
+    dictSources[sCratePath] = _fsRestoreReviewedOwnershipIdentityDeclaration(dictSources[sCratePath])
     sOriginalCrate = dictSources[sCratePath][:356]
     assert hashlib.sha256(sOriginalCrate.encode("utf-8")).hexdigest() == "e70ed9bd41cf752b269486416c160564fc256152429f333b70307a6f269cc368"
     sDeclaration = "\npub mod stepExitExplanation;\n"
@@ -2966,3 +2983,37 @@ def test_runtime_source_refuses_other_save_projection_module_tail_changes(sPoiso
         sChanged = sChanged.replace("pub mod journalBridge;", "pub mod otherBridge;", 1)
     with pytest.raises(AssertionError):
         _fnRequireReviewedRuntimeModuleTail(sChanged)
+
+
+@pytest.mark.parametrize("sPoison", ["current", "historical", "duplicate", "unknown-module",
+    "private-declaration", "wrong-position", "attached-code", "trailing-whitespace",
+    "unsafe-policy", "no-std", "journal-declaration", "other-module"])
+def testInitialOracleElisionKeepsExactReviewedOwnershipRegistrationBoundary(sPoison):
+    pathRoot = Path(__file__).resolve().parents[1]
+    sProof = (pathRoot / "rust/vaibify-domain/src/operationJournal/journalProof.rs").read_text(encoding="utf-8")
+    dictSources = {sPath: (pathRoot / sPath).read_text(encoding="utf-8")
+        for sPath in DICT_ELISION_PRODUCTION_DIGESTS}
+    sCratePath = "rust/vaibify-domain/src/lib.rs"
+    sCurrent = dictSources[sCratePath]
+    sDeclaration = "\npub mod ownershipIdentity;\n"
+    assert sCurrent.count(sDeclaration) == 1 and sCurrent.index(sDeclaration) == 257
+    dictChanged = {
+        "current": sCurrent,
+        "historical": sCurrent.replace(sDeclaration, "", 1),
+        "duplicate": sCurrent.replace(sDeclaration, sDeclaration * 2, 1),
+        "unknown-module": sCurrent.replace(sDeclaration, "\npub mod unreviewedModule;\n", 1),
+        "private-declaration": sCurrent.replace(sDeclaration, "\npub(crate) mod ownershipIdentity;\n", 1),
+        "wrong-position": sCurrent.replace(sDeclaration, "", 1) + sDeclaration,
+        "attached-code": sCurrent.replace(sDeclaration, sDeclaration + "pub const B_UNREVIEWED: bool = true;\n", 1),
+        "trailing-whitespace": sCurrent + "\n",
+        "unsafe-policy": sCurrent.replace("#![forbid(unsafe_code)]", "#![allow(unsafe_code)]", 1),
+        "no-std": sCurrent.replace("#![no_std]\n", "", 1),
+        "journal-declaration": sCurrent.replace("pub mod operationJournal;", "pub mod otherJournal;", 1),
+        "other-module": sCurrent.replace("pub mod resourceIdentity;", "pub mod otherIdentity;", 1),
+    }
+    dictSources[sCratePath] = dictChanged[sPoison]
+    if sPoison in {"current", "historical"}:
+        _fnRequireInitialOracleElisionContract(sProof, dictSources)
+    else:
+        with pytest.raises(AssertionError):
+            _fnRequireInitialOracleElisionContract(sProof, dictSources)

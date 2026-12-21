@@ -242,7 +242,7 @@ mod operatingSystem {
         // File remains live; CString is terminated. Only a new nofollow0600 leaf is admitted.
         let iDescriptor = unsafe { libc::openat(fileRoot.as_raw_fd(), sLeaf.as_ptr(),
             libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-            0o600 as libc::mode_t) };
+            0o600 as libc::c_uint) };
         if iDescriptor < 0 { Err(io::Error::last_os_error()) }
         else {
             // A successful exclusive open transfers this fresh descriptor exactly once.
