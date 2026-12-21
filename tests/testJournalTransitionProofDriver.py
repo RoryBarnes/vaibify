@@ -2768,8 +2768,21 @@ def test_selected_record_hoist_preserves_owned_construction_and_its_exact_invers
 
 
 
+def _fsRestoreReviewedOwnershipRegistryTail(sSource):
+    assert type(sSource) is str
+    sDeclaration = "\npub mod ownershipRegistry;\n"
+    if sSource.endswith(sDeclaration):
+        assert len(sSource.encode("utf-8")) == 400
+        assert hashlib.sha256(sSource.encode("utf-8")).hexdigest() == "50f6d3bbed59f602601428d5b5cb191ad76abb888b17b61a56988f491eb1f2d6"
+        sSource = sSource[:-len(sDeclaration)]
+        assert len(sSource.encode("utf-8")) == 372
+        assert hashlib.sha256(sSource.encode("utf-8")).hexdigest() == "04278133252e9359aa6a97864a162501e7c206f914e72e327d01b0026cd92f75"
+    return sSource
+
+
 def _fsRestoreReviewedSaveProjectionTail(sSource):
     assert type(sSource) is str
+    sSource = _fsRestoreReviewedOwnershipRegistryTail(sSource)
     sDeclaration = "\npub mod workflowSaveProjection;\n"
     if sSource.endswith(sDeclaration):
         sSource = sSource[:-len(sDeclaration)]
@@ -2953,7 +2966,8 @@ def test_runtime_source_refuses_other_field_type_module_tail_changes(sPoison):
 @pytest.mark.parametrize("bWithSaveProjection", [False, True])
 def test_runtime_source_accepts_the_exact_save_projection_module_tail(bWithSaveProjection):
     pathRoot = Path(__file__).resolve().parents[1]
-    sCurrentCrate = (pathRoot / "rust/vaibify-runtime/src/lib.rs").read_text(encoding="utf-8")
+    sCurrentCrate = _fsRestoreReviewedOwnershipRegistryTail(
+        (pathRoot / "rust/vaibify-runtime/src/lib.rs").read_text(encoding="utf-8"))
     sOriginalCrate = sCurrentCrate[:339]
     assert hashlib.sha256(sOriginalCrate.encode("utf-8")).hexdigest() == "c1de234aeccb393cb10ca28e84673dec47d27caae6cfdcea1278709855baf2d8"
     sDeclaration = "\npub mod workflowSaveProjection;\n"
@@ -2965,7 +2979,8 @@ def test_runtime_source_accepts_the_exact_save_projection_module_tail(bWithSaveP
     "trailing-whitespace", "wrong-order", "unsafe-policy", "journal-declaration"])
 def test_runtime_source_refuses_other_save_projection_module_tail_changes(sPoison):
     pathRoot = Path(__file__).resolve().parents[1]
-    sCurrentCrate = (pathRoot / "rust/vaibify-runtime/src/lib.rs").read_text(encoding="utf-8")
+    sCurrentCrate = _fsRestoreReviewedOwnershipRegistryTail(
+        (pathRoot / "rust/vaibify-runtime/src/lib.rs").read_text(encoding="utf-8"))
     sOriginalCrate = sCurrentCrate[:339]
     assert hashlib.sha256(sOriginalCrate.encode("utf-8")).hexdigest() == "c1de234aeccb393cb10ca28e84673dec47d27caae6cfdcea1278709855baf2d8"
     sDeclaration = "\npub mod workflowSaveProjection;\n"
@@ -3017,3 +3032,40 @@ def testInitialOracleElisionKeepsExactReviewedOwnershipRegistrationBoundary(sPoi
     else:
         with pytest.raises(AssertionError):
             _fnRequireInitialOracleElisionContract(sProof, dictSources)
+
+
+
+def test_runtime_source_restores_the_exact_ownership_registry_tail():
+    pathRoot = Path(__file__).resolve().parents[1]
+    sCurrentCrate = (pathRoot / "rust/vaibify-runtime/src/lib.rs").read_text(encoding="utf-8")
+    assert len(sCurrentCrate.encode("utf-8")) == 400
+    assert hashlib.sha256(sCurrentCrate.encode("utf-8")).hexdigest() == "50f6d3bbed59f602601428d5b5cb191ad76abb888b17b61a56988f491eb1f2d6"
+    sHistoricalCrate = _fsRestoreReviewedOwnershipRegistryTail(sCurrentCrate)
+    assert sHistoricalCrate == sCurrentCrate[:372]
+    assert len(sHistoricalCrate.encode("utf-8")) == 372
+    assert hashlib.sha256(sHistoricalCrate.encode("utf-8")).hexdigest() == "04278133252e9359aa6a97864a162501e7c206f914e72e327d01b0026cd92f75"
+    assert _fsRestoreReviewedSaveProjectionTail(sCurrentCrate) == sCurrentCrate[:339]
+    assert len(sCurrentCrate[:283].encode("utf-8")) == 283
+    assert hashlib.sha256(sCurrentCrate[:283].encode("utf-8")).hexdigest() == "d9920612116ca1861be22dc1c2c96ada042ab6881286e21db821b6c21dec8c66"
+    for iLength in (283, 310, 339, 372, 400):
+        _fnRequireReviewedRuntimeModuleTail(sCurrentCrate[:iLength])
+
+
+def test_runtime_source_refuses_unreviewed_ownership_registry_tails():
+    pathRoot = Path(__file__).resolve().parents[1]
+    sCurrentCrate = (pathRoot / "rust/vaibify-runtime/src/lib.rs").read_text(encoding="utf-8")
+    sDeclaration = "\npub mod ownershipRegistry;\n"
+    dictChanged = {
+        "duplicate": sCurrentCrate + sDeclaration,
+        "unknown-module": sCurrentCrate.replace(sDeclaration, "\npub mod unreviewedModule;\n", 1),
+        "private-declaration": sCurrentCrate.replace(sDeclaration, "\npub(crate) mod ownershipRegistry;\n", 1),
+        "wrong-position": sCurrentCrate[:339] + sDeclaration + "\npub mod workflowSaveProjection;\n",
+        "attached-code": sCurrentCrate + "pub const B_UNREVIEWED: bool = true;\n",
+        "trailing-whitespace": sCurrentCrate + "\n",
+        "missing-planning": sCurrentCrate.replace("\npub mod workflowPlanning;\n", "", 1),
+        "unsafe-policy": sCurrentCrate.replace("#![forbid(unsafe_code)]", "#![allow(unsafe_code)]", 1),
+        "journal-declaration": sCurrentCrate.replace("pub mod journalBridge;", "pub mod otherBridge;", 1),
+    }
+    for sChanged in dictChanged.values():
+        with pytest.raises(AssertionError):
+            _fnRequireReviewedRuntimeModuleTail(sChanged)
