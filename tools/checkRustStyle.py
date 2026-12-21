@@ -542,12 +542,117 @@ def _fnCheckTypeFields(listProblems, listTokens, iPosition):
                 _fnCheckNamedFields(listProblems, listVariant, iFields)
 
 
+def _fiFindSelectGenericEnd(listTokens, iStart, iLimit):
+    """Skip type arguments only after a known generic or return-type opener."""
+    iDepth = 1
+    iPosition = iStart + 1
+    while iPosition < iLimit:
+        sToken = listTokens[iPosition][0]
+        if sToken in {"(", "[", "{"}:
+            iPosition = _fiFindMatching(listTokens, iPosition) + 1
+            continue
+        if sToken == "<":
+            iDepth += 1
+        elif sToken == ">":
+            iDepth -= 1
+            if not iDepth:
+                return iPosition + 1
+        iPosition += 1
+    raise ValueError("unclosed select-handler generic arguments")
+
+
+def _fiFindSelectHandlerEnd(listTokens, iStart, iLimit):
+    """Find an arm comma outside groups, closure parameters and known types."""
+    iPosition = iStart
+    bReturnType = False
+    while iPosition < iLimit:
+        sToken = listTokens[iPosition][0]
+        sPrior = listTokens[iPosition - 1][0] if iPosition else ""
+        bClosure = iPosition == iStart or sPrior in {"move", "async", "return", "=", "|", "||"}
+        if sToken in {"|", "||"} and bClosure:
+            if sToken == "|":
+                iPosition += 1
+                while iPosition < iLimit and listTokens[iPosition][0] != "|":
+                    if listTokens[iPosition][0] in {"(", "[", "{"}:
+                        iPosition = _fiFindMatching(listTokens, iPosition) + 1
+                    else:
+                        iPosition += 1
+                if iPosition == iLimit:
+                    raise ValueError("unclosed select-handler closure parameters")
+            iPosition += 1
+            if iPosition < iLimit and listTokens[iPosition][0] == "->":
+                bReturnType = True
+                iPosition += 1
+            continue
+        if sToken == "<" and (bReturnType or sPrior == "::"):
+            iPosition = _fiFindSelectGenericEnd(listTokens, iPosition, iLimit)
+        elif sToken in {"(", "[", "{"}:
+            iEnd = _fiFindMatching(listTokens, iPosition) + 1
+            if sToken == "{":
+                bReturnType = False
+                if iPosition == iStart and iEnd < iLimit and listTokens[iEnd][0] not in {
+                        ".", "?", "(", "[", "as", "+", "-", "*", "/", "%", "&", "|", "^", "&&", "||", "<", ">", "=", "!"}:
+                    return iEnd
+            iPosition = iEnd
+        elif sToken == ",":
+            if bReturnType:
+                raise ValueError("unparsed select-handler closure return type")
+            return iPosition
+        else:
+            iPosition += 1
+    if bReturnType:
+        raise ValueError("select-handler closure return type has no body")
+    return iPosition
+
+
+def _fdictReadSelectPatterns(listTokens):
+    """Index select-arm targets while the ordinary token walk checks their bodies."""
+    dictPatterns = {}
+    for iMacro, (sToken, _) in enumerate(listTokens[:-2]):
+        if sToken != "select" or [sPart for sPart, _ in listTokens[iMacro + 1:iMacro + 3]] != ["!", "{"]:
+            continue
+        if iMacro and listTokens[iMacro - 1][0] == "::" and listTokens[iMacro - 2][0] != "tokio":
+            continue
+        iEnd = _fiFindMatching(listTokens, iMacro + 2)
+        iBranch = iMacro + 3
+        if [sPart for sPart, _ in listTokens[iBranch:iBranch + 2]] == ["biased", ";"]:
+            iBranch += 2
+        while iBranch < iEnd:
+            if listTokens[iBranch][0] == ",":
+                iBranch += 1
+                continue
+            iEquals = None
+            iArrow = iBranch
+            while iArrow < iEnd and listTokens[iArrow][0] != "=>":
+                sPart = listTokens[iArrow][0]
+                if sPart in {"(", "[", "{"}:
+                    iArrow = _fiFindMatching(listTokens, iArrow) + 1
+                    continue
+                if sPart == "=" and iEquals is None:
+                    iEquals = iArrow
+                iArrow += 1
+            if iArrow == iEnd:
+                raise ValueError("unparsed select branch")
+            if listTokens[iBranch][0] == "else" and iArrow == iBranch + 1:
+                dictPatterns[iArrow] = []
+            elif iEquals is not None and iEquals > iBranch:
+                listPattern = listTokens[iBranch:iEquals]
+                if any(sPart in {"if", ";", "=>"} for sPart, _ in listPattern) or len(_flistSplitTop(listPattern, ",")) != 1:
+                    raise ValueError("unparsed select binding pattern")
+                dictPatterns[iArrow] = listPattern
+            else:
+                raise ValueError("select branch has no binding pattern")
+            iBranch = _fiFindSelectHandlerEnd(listTokens, iArrow + 1, iEnd)
+    return dictPatterns
+
+
 def flistCheckRustSource(sSource):
     """Report declarations we can inspect and refuse unsupported lexical forms."""
     try:
         listTokens = flistTokenizeRust(sSource)
         _fnRequireBalancedDelimiters(listTokens)
         listScopes = _flistImplementationScopes(listTokens)
+        dictSelectPatterns = _fdictReadSelectPatterns(listTokens)
         setLocalTraits = {listTokens[iIndex + 1][0] for iIndex, (sValue, _) in enumerate(listTokens[:-1]) if sValue == "trait"}
         listProblems = []
         for iPosition, (sToken, iLine) in enumerate(listTokens):
@@ -585,6 +690,9 @@ def flistCheckRustSource(sSource):
                 for listParameter in _flistSplitTop(listTokens[iPosition + 1:iEnd], ","):
                     _fnCheckPattern(listProblems, listParameter)
             elif sToken == "=>":
+                if iPosition in dictSelectPatterns:
+                    _fnCheckPattern(listProblems, dictSelectPatterns[iPosition])
+                    continue
                 iStart = iPosition - 1
                 iDepth = 0
                 while iStart >= 0:

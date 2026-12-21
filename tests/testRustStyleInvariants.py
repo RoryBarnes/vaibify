@@ -1041,3 +1041,73 @@ LIST_DOCKER_CONTAINER_READ_NOMINAL_EXAMPLES = [
 def testDockerContainerReadTypesKeepTheirExistingPrefixFamilies(moduleChecker):
     for sSource, bAccepted in LIST_DOCKER_CONTAINER_READ_NOMINAL_EXAMPLES:
         assert (moduleChecker.flistCheckRustSource(sSource) == []) is bAccepted, sSource
+
+
+@pytest.mark.parametrize("sSource,bAccepted", [
+    ('async fn fnObserve() { let optionaltSignal = tokio::select! { optionaltSignal = recordInterrupt.recv() => optionaltSignal, _ = sleep_until(recordWake) => None, }; }', True),
+    ('async fn fnObserve() { tokio::select! { resultRead = async { recordStream.recv().await }, if bReady => {}, _ = sleep_until(recordWake) => {}, } }', True),
+    ('async fn fnObserve() { tokio::select! { Some((iCount, sName)) = recordStream.recv(), if bReady => {}, else => {} } }', True),
+    ('async fn fnObserve() { tokio::select! { Event { count: iCount, name: sName } = recordStream.recv() => {} } }', True),
+    ('async fn fnObserve() { tokio::select! { Some(iCount) | Other(iCount) = recordStream.recv() => {} } }', True),
+    ('async fn fnObserve() { tokio::select! { biased; _ = sleep_until(recordWake) => {}, else => {} } }', True),
+    ('async fn fnObserve() { select! { (iCount, bReady) = async { let iNested = 1; recordStream.recv().await } => {}, } }', True),
+    ('async fn fnObserve() { tokio::select! { iCount = recordStream.recv() => { tokio::select! { bReady = recordOther.recv() => {} } } } }', True),
+    ('async fn fnObserve() { tokio::select! { iCount = recordStream.recv().map(|iValue| iValue) => {} } }', True),
+    ('async fn fnObserve() { tokio::select! { iCount = recordStream.recv() => (|iOne, iTwo| iOne + iTwo), _ = sleep_until(recordWake) => {}, } }', True),
+    ('fn fnObserve() { match recordValue { Some((iCount, sName)) if bReady => {}, _ => {} } }', True),
+    ('fn fnObserve() { let optionaltSignal = Some(()); }', True),
+    ('async fn fnObserve() { tokio::select! { value = recordStream.recv() => {} } }', False),
+    ('async fn fnObserve() { tokio::select! { Some((iCount, value)) = recordStream.recv(), if false => {} } }', False),
+    ('async fn fnObserve() { tokio::select! { Event { count: value } = async { recordStream.recv().await }, if bReady => {} } }', False),
+    ('async fn fnObserve() { tokio::select! { Some(value) | Other(value) = recordStream.recv() => {} } }', False),
+    ('async fn fnObserve() { tokio::select! { iCount = async { let value = 1; recordStream.recv().await } => {} } }', False),
+    ('async fn fnObserve() { tokio::select! { iCount = recordStream.recv().map(|value| value) => {} } }', False),
+    ('async fn fnObserve() { tokio::select! { iCount = recordStream.recv() => { let value = iCount; } } }', False),
+    ('async fn fnObserve() { tokio::select! { iCount = recordStream.recv() => { tokio::select! { value = recordOther.recv() => {} } } } }', False),
+    ('fn fnObserve() { match recordValue { Some((iCount, value)) => {}, _ => {} } }', False),
+    ('fn fnObserve() { let optionalSignal = Some(()); }', False),
+    ('async fn fnObserve() { tokio::select! { biased; value = recordStream.recv() => {}, else => {} } }', False),
+    ('async fn fnObserve() { tokio::select! { Some(iCount) recordStream.recv() => {} } }', False),
+])
+def testSelectArmsSeparatePatternsFromFuturesWithoutHidingBindings(sSource, bAccepted, moduleChecker):
+    assert (moduleChecker.flistCheckRustSource(sSource) == []) is bAccepted
+
+
+@pytest.mark.parametrize("sSource,saExpectedBindings", [
+    ('async fn fnObserve() { let _: fn(i32, i32) -> i32 = tokio::select! { _ = std::future::pending::<()>() => |iOne, iTwo| if true { iOne } else { iTwo }, iValue = std::future::pending::<()>() => |iOne, iTwo| iOne, }; }', []),
+    ('async fn fnObserve() { let _: fn(i32, i32) -> i32 = tokio::select! { _ = std::future::pending::<()>() => |iOne, iTwo| if true { iOne } else { iTwo }, value = std::future::pending::<()>() => |iOne, iTwo| iOne, }; }', ['value']),
+    ('async fn fnObserve() { let _: fn(i32, i32) -> i32 = tokio::select! { _ = std::future::pending::<()>() => move |iOne, iTwo| if true { iOne } else { iTwo }, iValue = std::future::pending::<()>() => |iOne, iTwo| iOne, }; }', []),
+    ('async fn fnObserve() { let _: fn(i32, i32) -> i32 = tokio::select! { _ = std::future::pending::<()>() => move |iOne, iTwo| if true { iOne } else { iTwo }, value = std::future::pending::<()>() => |iOne, iTwo| iOne, }; }', ['value']),
+    ('async fn fnObserve() { let _: fn(i32, i32) -> i32 = tokio::select! { _ = std::future::pending::<()>() => |value, iTwo| if true { value } else { iTwo }, iValue = std::future::pending::<()>() => |iOne, iTwo| iOne, }; }', ['value']),
+    ('async fn fnObserve() { let _: fn((i32, i32), i32) -> i32 = tokio::select! { _ = std::future::pending::<()>() => |(iOne, iTwo), iThree| if true { iOne + iThree } else { iTwo }, iValue = std::future::pending::<()>() => |tPair, iThree| tPair.0 + iThree, }; }', []),
+    ('async fn fnObserve() { let _: fn((i32, i32), i32) -> i32 = tokio::select! { _ = std::future::pending::<()>() => |(iOne, iTwo), iThree| if true { iOne + iThree } else { iTwo }, value = std::future::pending::<()>() => |tPair, iThree| tPair.0 + iThree, }; }', ['value']),
+    ('async fn fnObserve() { let _: fn((i32, i32), i32) -> i32 = tokio::select! { _ = std::future::pending::<()>() => |(iOne, value), iThree| if true { iOne + iThree } else { value }, iValue = std::future::pending::<()>() => |tPair, iThree| tPair.0 + iThree, }; }', ['value']),
+])
+def testSelectHandlerClosureCommasPreserveTheNextActualPattern(sSource, saExpectedBindings, moduleChecker):
+    listProblems = moduleChecker.flistCheckRustSource(sSource)
+    assert sorted(dictProblem["sName"] for dictProblem in listProblems) == saExpectedBindings
+    assert all(dictProblem["sProblem"] == "unregistered binding prefix" for dictProblem in listProblems)
+
+
+@pytest.mark.parametrize("sSource,saExpectedBindings", [
+    ('async fn fnObserve() { let _: fn() -> Result<(), ()> = tokio::select! { _ = std::future::pending::<()>() => || -> Result<(), ()> { if true { Ok(()) } else { Err(()) } }, iValue = std::future::pending::<()>() => || -> Result<(), ()> { Ok(()) }, }; }', []),
+    ('async fn fnObserve() { let _: fn() -> Result<(), ()> = tokio::select! { _ = std::future::pending::<()>() => || -> Result<(), ()> { if true { Ok(()) } else { Err(()) } }, value = std::future::pending::<()>() => || -> Result<(), ()> { Ok(()) }, }; }', ['value']),
+    ('async fn fnObserve() { let _: fn(i32) -> Result<(), ()> = tokio::select! { _ = std::future::pending::<()>() => |iCount| -> Result<(), ()> { if iCount > 0 { Ok(()) } else { Err(()) } }, iValue = std::future::pending::<()>() => |iCount| -> Result<(), ()> { Ok(()) }, }; }', []),
+    ('async fn fnObserve() { let _: fn(i32) -> Result<(), ()> = tokio::select! { _ = std::future::pending::<()>() => |iCount| -> Result<(), ()> { if iCount > 0 { Ok(()) } else { Err(()) } }, value = std::future::pending::<()>() => |iCount| -> Result<(), ()> { Ok(()) }, }; }', ['value']),
+    ('async fn fnObserve() { let _: fn() -> Result<Option<(i32, i32)>, ()> = tokio::select! { _ = std::future::pending::<()>() => || -> Result<Option<(i32, i32)>, ()> { if true { Ok(Some((1, 2))) } else { Err(()) } }, iValue = std::future::pending::<()>() => || -> Result<Option<(i32, i32)>, ()> { Ok(None) }, }; }', []),
+    ('async fn fnObserve() { let _: fn() -> Result<Option<(i32, i32)>, ()> = tokio::select! { _ = std::future::pending::<()>() => || -> Result<Option<(i32, i32)>, ()> { if true { Ok(Some((1, 2))) } else { Err(()) } }, value = std::future::pending::<()>() => || -> Result<Option<(i32, i32)>, ()> { Ok(None) }, }; }', ['value']),
+    ('async fn fnObserve() { let _: Result<(), ()> = tokio::select! { _ = std::future::pending::<()>() => std::result::Result::<(), ()>::Ok(()), iValue = std::future::pending::<()>() => Ok(()), }; }', []),
+    ('async fn fnObserve() { let _: Result<(), ()> = tokio::select! { _ = std::future::pending::<()>() => std::result::Result::<(), ()>::Ok(()), value = std::future::pending::<()>() => Ok(()), }; }', ['value']),
+    ('async fn fnObserve() { let _: Result<(), ()> = tokio::select! { _ = std::future::pending::<()>() => std::convert::identity::<Result<(), ()>>(if true { Ok(()) } else { Err(()) }), iValue = std::future::pending::<()>() => Ok(()), }; }', []),
+    ('async fn fnObserve() { let _: Result<(), ()> = tokio::select! { _ = std::future::pending::<()>() => std::convert::identity::<Result<(), ()>>(if true { Ok(()) } else { Err(()) }), value = std::future::pending::<()>() => Ok(()), }; }', ['value']),
+    ('async fn fnObserve() { let _: i32 = tokio::select! { _ = std::future::pending::<()>() => if 1 < 2 && 3 > 2 { 1 } else { 2 }, iValue = std::future::pending::<()>() => 3, }; }', []),
+    ('async fn fnObserve() { let _: i32 = tokio::select! { _ = std::future::pending::<()>() => if 1 < 2 && 3 > 2 { 1 } else { 2 }, value = std::future::pending::<()>() => 3, }; }', ['value']),
+    ('async fn fnObserve() { let _: fn() -> Result<[u8; { if 1 < 2 { 1 } else { 2 } }], ()> = tokio::select! { _ = std::future::pending::<()>() => || -> Result<[u8; { if 1 < 2 { 1 } else { 2 } }], ()> { Ok([0u8; 1]) }, iValue = std::future::pending::<()>() => || -> Result<[u8; { if 1 < 2 { 1 } else { 2 } }], ()> { Ok([0u8; 1]) }, }; }', []),
+    ('async fn fnObserve() { let _: fn() -> Result<[u8; { if 1 < 2 { 1 } else { 2 } }], ()> = tokio::select! { _ = std::future::pending::<()>() => || -> Result<[u8; { if 1 < 2 { 1 } else { 2 } }], ()> { Ok([0u8; 1]) }, value = std::future::pending::<()>() => || -> Result<[u8; { if 1 < 2 { 1 } else { 2 } }], ()> { Ok([0u8; 1]) }, }; }', ['value']),
+    ('async fn fnObserve() { let _: Result<(), ()> = tokio::select! { _ = std::future::pending::<()>() => { Ok::<(), ()>(()) }.map_err(std::convert::identity::<()>), iValue = std::future::pending::<()>() => Ok(()), }; }', []),
+    ('async fn fnObserve() { let _: Result<(), ()> = tokio::select! { _ = std::future::pending::<()>() => { Ok::<(), ()>(()) }.map_err(std::convert::identity::<()>), value = std::future::pending::<()>() => Ok(()), }; }', ['value']),
+])
+def testSelectHandlerTypeArgumentsKeepRealArmBoundaries(sSource, saExpectedBindings, moduleChecker):
+    listProblems = moduleChecker.flistCheckRustSource(sSource)
+    assert sorted(dictProblem["sName"] for dictProblem in listProblems) == saExpectedBindings
+    assert all(dictProblem["sProblem"] == "unregistered binding prefix" for dictProblem in listProblems)

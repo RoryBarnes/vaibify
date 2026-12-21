@@ -112,15 +112,15 @@ async fn fnRunHeadlessBootstrap(iPort: u16, recordPolicy: JournalIntegerDigitPol
     let (recordStop, recordShutdown) = oneshot::channel();
     let futureServe = recordApplication.fnServe(recordShutdown);
     tokio::pin!(futureServe);
-    let optionalSignal = tokio::select! {
+    let optionaltSignal = tokio::select! {
         resultServe = &mut futureServe => return resultServe.map_err(NativeApplicationError::Serve),
-        optionalSignal = recordInterrupt.recv() => optionalSignal,
-        optionalSignal = recordTerminate.recv() => optionalSignal,
-        optionalSignal = recordHangup.recv() => optionalSignal,
+        optionaltSignal = recordInterrupt.recv() => optionaltSignal,
+        optionaltSignal = recordTerminate.recv() => optionaltSignal,
+        optionaltSignal = recordHangup.recv() => optionaltSignal,
     };
     let _ = recordStop.send(());
     let resultServe = futureServe.await;
-    if optionalSignal.is_none() {
+    if optionaltSignal.is_none() {
         return Err(NativeApplicationError::SignalStreamEnded { optionalerrorServe: resultServe.err() });
     }
     resultServe.map_err(NativeApplicationError::Serve)
