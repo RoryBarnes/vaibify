@@ -1,4 +1,4 @@
-//! Cargo-only opt-in candidate; no public alias or installed RustBin change.
+//! Opt-in installed candidate; the public Python aliases remain unchanged.
 #![forbid(unsafe_code)]
 
 use std::ffi::OsString;

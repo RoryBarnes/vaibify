@@ -219,11 +219,15 @@ jobs:
             > abi-evidence/after.stdout.txt 2> abi-evidence/after.stderr.txt
           sha256sum "$1" > abi-evidence/repaired.sha256
           python - <<'PYTHON'
+          import base64
+          import csv
           import email.parser
           import hashlib
+          import io
           import json
           from pathlib import Path
           import re
+          import struct
           import zipfile
 
           listRaw = list(Path('dist').glob('vaibify*.whl'))
@@ -241,9 +245,11 @@ jobs:
                       or set(listRawNames) != set(listRepairedNames)):
                   raise SystemExit('Repair changed the wheel payload roster')
               listWheelMetadata = [sName for sName in listRawNames if re.fullmatch(r'vaibify-[^/]+\.dist-info/WHEEL', sName)]
-              listExecutables = [sName for sName in listRawNames if re.fullmatch(r'vaibify-[^/]+\.data/scripts/vaibify-journal', sName)]
-              if len(listWheelMetadata) != 1 or len(listExecutables) != 1:
-                  raise SystemExit('Missing unique wheel metadata or journal executable')
+              listExecutables = [sName for sName in listRawNames if re.fullmatch(r'vaibify-[^/]+\.data/scripts/[^/]+', sName)]
+              if (len(listWheelMetadata) != 1 or len(listExecutables) != 2
+                      or {sName.rsplit('/', 1)[-1] for sName in listExecutables}
+                          != {'vaibify-journal', 'vaibify-native-candidate'}):
+                  raise SystemExit('Expected exactly the journal and native candidate executables')
               sWheelMetadata = listWheelMetadata[0]
               sRecord = sWheelMetadata.rsplit('/', 1)[0] + '/RECORD'
               if sRecord not in listRawNames:
@@ -251,12 +257,31 @@ jobs:
               for sName in listRawNames:
                   if sName not in (sWheelMetadata, sRecord) and fileRaw.read(sName) != fileRepaired.read(sName):
                       raise SystemExit('Repair changed payload bytes; review graft or shim before publishing')
-              sExecutable = listExecutables[0]
-              iRawMode = (fileRaw.getinfo(sExecutable).external_attr >> 16) & 0o777
-              iRepairedMode = (fileRepaired.getinfo(sExecutable).external_attr >> 16) & 0o777
-              if (not fileRaw.read(sExecutable).startswith(b'\x7fELF')
-                      or not iRawMode & 0o111 or iRawMode != iRepairedMode):
-                  raise SystemExit('Journal executable format or mode changed')
+              for fileArchive in (fileRaw, fileRepaired):
+                  listRows = list(csv.reader(io.StringIO(fileArchive.read(sRecord).decode('utf-8'))))
+                  if (any(len(listRow) != 3 for listRow in listRows)
+                          or len({listRow[0] for listRow in listRows}) != len(listRows)):
+                      raise SystemExit('Wheel RECORD has malformed or duplicate rows')
+                  dictRows = {listRow[0]: listRow for listRow in listRows}
+                  for sExecutable in listExecutables:
+                      baExecutable = fileArchive.read(sExecutable)
+                      sDigest = base64.urlsafe_b64encode(hashlib.sha256(baExecutable).digest()).rstrip(b'=').decode('ascii')
+                      if dictRows.get(sExecutable) != [sExecutable, 'sha256=' + sDigest, str(len(baExecutable))]:
+                          raise SystemExit('Native executable does not match its wheel RECORD')
+              dictNativeExecutables = {}
+              for sExecutable in sorted(listExecutables):
+                  baExecutable = fileRaw.read(sExecutable)
+                  iRawMode = (fileRaw.getinfo(sExecutable).external_attr >> 16) & 0o777
+                  iRepairedMode = (fileRepaired.getinfo(sExecutable).external_attr >> 16) & 0o777
+                  if (len(baExecutable) < 64 or baExecutable[:7] != b'\x7fELF\x02\x01\x01'
+                          or struct.unpack_from('<H', baExecutable, 18)[0] != 62
+                          or struct.unpack_from('<H', baExecutable, 16)[0] not in (2, 3)
+                          or not iRawMode & 0o111 or iRawMode != iRepairedMode):
+                      raise SystemExit('Native executable CPU, format or mode changed')
+                  dictNativeExecutables[sExecutable] = {
+                      'sSha256': hashlib.sha256(baExecutable).hexdigest(), 'iExecutableMode': iRepairedMode}
+              sExecutable = next(sName for sName in listExecutables if sName.endswith('/vaibify-journal'))
+              iRepairedMode = dictNativeExecutables[sExecutable]['iExecutableMode']
               dictWheel = email.parser.Parser().parsestr(fileRepaired.read(sWheelMetadata).decode('utf-8'))
               listTags = dictWheel.get_all('Tag', [])
               if (dictWheel.get('Root-Is-Purelib') != 'false' or not listTags
@@ -271,6 +296,7 @@ jobs:
               'sExecutable': sExecutable,
               'sPlatform': 'manylinux_2_35_x86_64',
               'iExecutableMode': iRepairedMode,
+              'dictNativeExecutables': dictNativeExecutables,
           }
           Path('abi-evidence/payload-check.json').write_text(json.dumps(dictEvidence, indent=2, sort_keys=True) + '\n')
           PYTHON

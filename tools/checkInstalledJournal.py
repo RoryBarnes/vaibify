@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import pathlib
+import runpy
 import shutil
 import stat
 import subprocess
@@ -22,7 +23,7 @@ _S_INSTALLATION_ERROR = (
     "The operation journal backend is unavailable; reinstall this Vaibify "
     "distribution.")
 _S_PROBE = r'''
-import json,sys,sysconfig,vaibify
+import json,runpy,sys,sysconfig,vaibify
 from vaibify.config import journalRustBridge
 if sys.argv[1] == 'refuse':
     try:
@@ -35,7 +36,9 @@ if sys.argv[1] == 'refuse':
 else:
     dictOrigin = journalRustBridge.fdictDescribeInstalledBackend()
     assert journalRustBridge.ftCallBackend('classify',[{'iSchemaVersion':1,'dictOperations':{}}]) == ('classify',['valid',{},''])
-    print(json.dumps({'sState':'ACTUAL_INSTALLED_PROTOCOL_PASS','sImportedPath':vaibify.__file__,'dictOrigin':dictOrigin,'sPython':sys.executable,'dictScheme':sysconfig.get_paths()},sort_keys=True))
+    dictCandidate = runpy.run_path(sys.argv[2])['fdictObserveInstalledCandidate']()
+    assert dictCandidate['dictOrigin']['sDistributionRoot'] == dictOrigin['sDistributionRoot']
+    print(json.dumps({'sState':'ACTUAL_INSTALLED_PROTOCOL_PASS','sImportedPath':vaibify.__file__,'dictOrigin':dictOrigin,'dictCandidate':dictCandidate,'sPython':sys.executable,'dictScheme':sysconfig.get_paths()},sort_keys=True))
 '''
 
 
@@ -171,7 +174,8 @@ def _fdictProbe(pathPython, pathMode, dictEnvironment, sExpected="pass", pathTar
     sProgram = _S_PROBE
     if pathTarget is not None:
         sProgram = "import sys;sys.path.insert(0," + repr(str(pathTarget)) + ")\n" + sProgram
-    baResult = _fbaRun([pathPython, "-c", sProgram, sExpected], pathMode,
+    pathVerifier = pathlib.Path(__file__).resolve().with_name("checkInstalledNativeCandidate.py")
+    baResult = _fbaRun([pathPython, "-c", sProgram, sExpected, pathVerifier], pathMode,
                         dictEnvironment, "actual-installed-protocol-" + sExpected,
                         iTimeout=75)
     dictResult = json.loads(baResult)
@@ -185,13 +189,22 @@ def _fnInstallWheel(pathPython, pathWheel, pathMode, dictEnvironment, listExtra=
              pathMode, dictEnvironment, "install-exact-owned-wheel")
 
 
-def _fnRequireModeOwnership(dictResult, pathOwnedRoot):
+def _fnRequireModeOwnership(dictResult, pathOwnedRoot, pathWheel=None):
     pathlib.Path(dictResult["sImportedPath"]).resolve().relative_to(pathOwnedRoot.resolve())
-    dictOrigin = dictResult["dictOrigin"]
-    pathlib.Path(dictOrigin["sExecutablePath"]).resolve().relative_to(pathOwnedRoot.resolve())
-    baExecutable = pathlib.Path(dictOrigin["sExecutablePath"]).read_bytes()
-    assert hashlib.sha256(baExecutable).hexdigest() == dictOrigin["sSha256"]
-    assert len(baExecutable) == dictOrigin["iBytes"]
+    dictCandidate = dictResult["dictCandidate"]["dictOrigin"]
+    for dictOrigin in (dictResult["dictOrigin"], dictCandidate):
+        pathlib.Path(dictOrigin["sExecutablePath"]).resolve().relative_to(pathOwnedRoot.resolve())
+        hasherExecutable = hashlib.sha256()
+        iBytes = 0
+        with pathlib.Path(dictOrigin["sExecutablePath"]).open("rb") as fileExecutable:
+            for baChunk in iter(lambda: fileExecutable.read(65536), b""):
+                hasherExecutable.update(baChunk)
+                iBytes += len(baChunk)
+        assert hasherExecutable.hexdigest() == dictOrigin["sSha256"]
+        assert iBytes == dictOrigin["iBytes"]
+    if pathWheel is not None:
+        dictVerifier = runpy.run_path(str(pathlib.Path(__file__).resolve().with_name("checkInstalledNativeCandidate.py")))
+        dictVerifier["fnRequireInstalledPairMatchesWheel"](dictResult["dictOrigin"], dictCandidate, pathWheel)
 
 
 def _fnCheckNormalVenvSymlinkRefusal(pathPython, pathMode, dictEnvironment, dictPositive):
@@ -224,7 +237,7 @@ def _fnCheckWheelMode(pathWheel, pathModes, sMode):
         dictEnvironment["PYTHONUSERBASE"] = str(pathUser)
         _fnInstallWheel(pathPython, pathWheel, pathMode, dictEnvironment, ["--user"])
         dictResult = _fdictProbe(pathPython, pathMode, dictEnvironment)
-        _fnRequireModeOwnership(dictResult, pathUser)
+        _fnRequireModeOwnership(dictResult, pathUser, pathWheel)
     elif sMode == "target":
         pathTarget = pathMode / "owned" / "deep" / "target"
         _fnInstallWheel(pathPython, pathWheel, pathMode, dictEnvironment,
@@ -234,15 +247,15 @@ def _fnCheckWheelMode(pathWheel, pathModes, sMode):
         pathOutside.write_bytes(b"foreign stale target script; never execute\n")
         pathOutside.chmod(0o700)
         dictResult = _fdictProbe(pathPython, pathMode, dictEnvironment, pathTarget=pathTarget)
-        _fnRequireModeOwnership(dictResult, pathTarget)
+        _fnRequireModeOwnership(dictResult, pathTarget, pathWheel)
         assert pathOutside.read_bytes() == b"foreign stale target script; never execute\n"
     else:
         _fnInstallWheel(pathPython, pathWheel, pathMode, dictEnvironment)
         dictResult = _fdictProbe(pathPython, pathMode, dictEnvironment)
-        _fnRequireModeOwnership(dictResult, pathMode / "venv")
+        _fnRequireModeOwnership(dictResult, pathMode / "venv", pathWheel)
         _fnCheckNormalVenvSymlinkRefusal(pathPython, pathMode, dictEnvironment, dictResult)
     _fnEmit({"sRecord": "actual-install-mode-complete", "sMode": sMode,
-             "bPassed": True, "dictActualOrigin": dictResult["dictOrigin"]})
+             "bPassed": True, "dictActualOrigin": dictResult["dictOrigin"], "dictActualCandidate": dictResult["dictCandidate"]})
 
 
 def _fnCheckPipxMode(pathWheel, pathModes):
@@ -260,12 +273,12 @@ def _fnCheckPipxMode(pathWheel, pathModes):
              pathMode, dictEnvironment, "actual-pipx-install")
     pathPython = pathMode / "pipx-home" / "venvs" / "vaibify" / "bin" / "python"
     dictResult = _fdictProbe(pathPython, pathMode, dictEnvironment)
-    _fnRequireModeOwnership(dictResult, pathMode / "pipx-home")
+    _fnRequireModeOwnership(dictResult, pathMode / "pipx-home", pathWheel)
     pathLauncher = pathMode / "pipx-bin" / "vaibify"
     assert pathLauncher.exists()
     _fnEmit({"sRecord": "actual-install-mode-complete", "sMode": "pipx",
              "bPassed": True, "bActualLauncherSymlink": pathLauncher.is_symlink(),
-             "dictActualOrigin": dictResult["dictOrigin"]})
+             "dictActualOrigin": dictResult["dictOrigin"], "dictActualCandidate": dictResult["dictCandidate"]})
 
 
 def _fnCheckEditableMode(pathSourceRoot, pathModes):
@@ -286,15 +299,18 @@ def _fnCheckEditableMode(pathSourceRoot, pathModes):
     pathlib.Path(dictResult["sImportedPath"]).resolve().relative_to(pathSource.resolve())
     pathlib.Path(dictResult["dictOrigin"]["sExecutablePath"]).resolve().relative_to(
         (pathMode / "venv").resolve())
+    pathlib.Path(dictResult["dictCandidate"]["dictOrigin"]["sExecutablePath"]).resolve().relative_to(
+        (pathMode / "venv").resolve())
     pathRust = pathSource / "rust" / "vaibify-app" / "src" / "journalMain.rs"
     with pathRust.open("ab") as fileRust:
         fileRust.write(b"\n// Owned editable freshness witness; reinstall is required.\n")
     dictAfter = _fdictProbe(pathPython, pathMode, dictEnvironment)
     assert dictAfter["dictOrigin"]["sSha256"] == dictResult["dictOrigin"]["sSha256"]
+    assert dictAfter["dictCandidate"]["dictOrigin"]["sSha256"] == dictResult["dictCandidate"]["dictOrigin"]["sSha256"]
     _fnEmit({"sRecord": "actual-install-mode-complete", "sMode": "editable",
              "bPassed": True, "bAutomaticRustSourceFreshnessClaimed": False,
              "bUnrebuiltSourceChangeWasMade": True,
-             "dictActualOrigin": dictAfter["dictOrigin"]})
+             "dictActualOrigin": dictAfter["dictOrigin"], "dictActualCandidate": dictAfter["dictCandidate"]})
 
 
 def _fnCloneExactSource(pathSourceRoot, pathSource, pathMode, dictEnvironment):
@@ -334,6 +350,11 @@ def fnCheckSelectedJournalProtocol():
         raise RuntimeError("the installed journal helper returned the wrong literal outcome")
     _fnEmit({"sRecord": "actual-installed-journal-protocol", "bPassed": True,
              "dictOrigin": dictOrigin})
+    dictVerifier = runpy.run_path(str(pathlib.Path(__file__).resolve().with_name("checkInstalledNativeCandidate.py")))
+    dictCandidate = dictVerifier["fdictObserveInstalledCandidate"]()
+    if dictCandidate["dictOrigin"]["sDistributionRoot"] != dictOrigin["sDistributionRoot"]:
+        raise RuntimeError("the two native executables have different installed owners")
+    _fnEmit({"sRecord": "actual-installed-native-candidate", **dictCandidate})
 
 
 class ForwardingJournalObserver:

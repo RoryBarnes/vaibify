@@ -52,7 +52,10 @@ class EditableCommandModel:
         self.listEvents.append("build")
         pathScripts = Path(sUnpacked, sName + ".data", "scripts")
         pathScripts.mkdir(parents=True)
-        (pathScripts / "vaibify-journal").write_bytes(BA_ARM_HEADER + BA_BUILD_VERSION)
+        for sName in ("vaibify-journal", "vaibify-native-candidate"):
+            pathExecutable = pathScripts / sName
+            pathExecutable.write_bytes(BA_ARM_HEADER + BA_BUILD_VERSION)
+            pathExecutable.chmod(0o755)
         return ["one-build-output"], {"one-output": "one-source"}
 
     def _select_strategy(self, sName, sTag, sLibrary):
@@ -129,9 +132,11 @@ def fpathCreateTemporaryRoot(request):
 def _fpathStageExecutable(pathTemporary, baExecutable):
     pathScripts = pathTemporary / "wheel" / "vaibify-test.data" / "scripts"
     pathScripts.mkdir(parents=True)
-    pathExecutable = pathScripts / "vaibify-journal"
-    pathExecutable.write_bytes(baExecutable)
-    return pathExecutable
+    for sName in ("vaibify-journal", "vaibify-native-candidate"):
+        pathExecutable = pathScripts / sName
+        pathExecutable.write_bytes(baExecutable)
+        pathExecutable.chmod(0o755)
+    return pathScripts / "vaibify-journal"
 
 
 @pytest.mark.parametrize("sParentPlatform, sExpectedPlatform", [
@@ -155,7 +160,7 @@ def testMacTagUsesPayloadAndRetainsHigherParentMinimum(
 
 
 def testMacTagReadsHigherNativeMinimumRatherThanSdk(moduleNativeWheel, pathTemporary):
-    baCommand = bytes.fromhex("32000000180000000100000000020e0000050f0000000000")
+    baCommand = bytes.fromhex("32000000180000000100000000000e0000050f0000000000")
     _fpathStageExecutable(pathTemporary, BA_ARM_HEADER + baCommand)
     genericCommand = moduleNativeWheel.NativeWheel()
     genericCommand.tBaseTag = ("cp314", "cp314", "macosx_10_15_universal2")
@@ -233,3 +238,85 @@ def testEditableStagesOnceBeforeTagAndMetadata(moduleNativeWheel, pathTemporary)
     pathWheel = genericEditable.dist_dir / ("vaibify-test-0.editable-" + sExpected + ".whl")
     assert pathWheel.read_text() == "Tag: " + sExpected
     assert not Path(genericWheel.bdist_dir).exists()
+
+
+
+def testCandidateHigherMinimumControlsThePairFloor(moduleNativeWheel, pathTemporary):
+    pathJournal = _fpathStageExecutable(pathTemporary, BA_ARM_HEADER + BA_BUILD_VERSION)
+    baHigher = bytes.fromhex("32000000180000000100000000000e0000050f0000000000")
+    pathJournal.with_name("vaibify-native-candidate").write_bytes(BA_ARM_HEADER + baHigher)
+    genericCommand = moduleNativeWheel.NativeWheel()
+    genericCommand.tBaseTag = ("cp314", "cp314", "macosx_10_15_universal2")
+    genericCommand.bdist_dir = str(pathTemporary / "wheel")
+    genericCommand.data_dir = "vaibify-test.data"
+    assert genericCommand.get_tag() == ("cp314", "cp314", "macosx_14_0_arm64")
+
+
+@pytest.mark.parametrize("sChange", ["missing", "third", "symlink", "mode", "cpu", "malformed"])
+def testTheMacPairCannotHideAnInvalidCandidate(moduleNativeWheel, pathTemporary, sChange):
+    pathJournal = _fpathStageExecutable(pathTemporary, BA_ARM_HEADER + BA_BUILD_VERSION)
+    pathCandidate = pathJournal.with_name("vaibify-native-candidate")
+    if sChange == "missing":
+        pathCandidate.unlink()
+    elif sChange == "third":
+        pathJournal.with_name("foreign-native").write_bytes(b"unexpected")
+    elif sChange == "symlink":
+        pathCandidate.unlink()
+        pathCandidate.symlink_to(pathJournal)
+    elif sChange == "mode":
+        pathCandidate.chmod(0o600)
+    elif sChange == "cpu":
+        pathCandidate.write_bytes(BA_ARM_HEADER[:4] + bytes.fromhex("07000001") + BA_ARM_HEADER[8:] + BA_BUILD_VERSION)
+    else:
+        pathCandidate.write_bytes(b"truncated")
+    genericCommand = moduleNativeWheel.NativeWheel()
+    genericCommand.tBaseTag = ("cp39", "cp39", "macosx_10_9_universal2")
+    genericCommand.bdist_dir = str(pathTemporary / "wheel")
+    genericCommand.data_dir = "vaibify-test.data"
+    with pytest.raises((ValueError, FileNotFoundError)):
+        genericCommand.get_tag()
+
+
+@pytest.fixture(name="moduleInstalledNativeHeader")
+def fmoduleLoadInstalledNativeHeader():
+    pathSource = Path(__file__).resolve().parents[1] / "tools" / "checkInstalledNativeCandidate.py"
+    genericSpecification = importlib.util.spec_from_file_location(
+        "vaibifyInstalledNativeHeaderFloorModel", pathSource,
+    )
+    moduleInstalledNativeHeader = importlib.util.module_from_spec(genericSpecification)
+    genericSpecification.loader.exec_module(moduleInstalledNativeHeader)
+    return moduleInstalledNativeHeader
+
+
+@pytest.mark.parametrize("sExecutable", ["vaibify-journal", "vaibify-native-candidate"])
+@pytest.mark.parametrize("baExecutable", [
+    BA_ARM_HEADER + bytes.fromhex("32000000180000000100000000020e0000050f0000000000"),
+    BA_ARM_HEADER + bytes.fromhex("32000000180000000100000001000e0000050f0000000000"),
+    bytes.fromhex("cffaedfe07000001030000000200000001000000100000000000000000000000")
+    + bytes.fromhex("2400000010000000010d0a0000050f00"),
+])
+def testUnrepresentableMacMinimumIsRefusedByBuildAndInstalledReaders(
+    moduleNativeWheel, moduleInstalledNativeHeader, pathTemporary, sExecutable, baExecutable,
+):
+    pathJournal = _fpathStageExecutable(pathTemporary, BA_ARM_HEADER + BA_BUILD_VERSION)
+    pathExecutable = pathJournal.with_name(sExecutable)
+    pathExecutable.write_bytes(baExecutable)
+    genericCommand = moduleNativeWheel.NativeWheel()
+    genericCommand.tBaseTag = ("cp39", "cp39", "macosx_10_9_universal2")
+    genericCommand.bdist_dir = str(pathTemporary / "wheel")
+    genericCommand.data_dir = "vaibify-test.data"
+    with pytest.raises(ValueError, match="cannot be represented exactly"):
+        genericCommand.get_tag()
+    with pytest.raises(ValueError, match="cannot be represented exactly"):
+        moduleInstalledNativeHeader._fdictReadExecutable(pathExecutable)
+
+
+def testInstalledMetadataReadsRepresentableMinimumInsteadOfSdk(
+    moduleInstalledNativeHeader, pathTemporary,
+):
+    baCommand = bytes.fromhex("32000000180000000100000000000e0000050f0000000000")
+    pathExecutable = _fpathStageExecutable(pathTemporary, BA_ARM_HEADER + baCommand)
+    with pathExecutable.open("rb") as fileExecutable:
+        assert moduleInstalledNativeHeader._DICT_NATIVE_METADATA["ftReadMacExecutablePlatform"](
+            fileExecutable, pathExecutable.stat().st_size,
+        ) == ("arm64", (14, 0))

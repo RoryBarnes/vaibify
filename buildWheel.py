@@ -1,6 +1,6 @@
-"""Derive wheel metadata from the native journal executable.
+"""Derive wheel metadata from the exact two native executables.
 
-Only the configured native thin journal executable is inspected here;
+Both configured native thin executables are inspected here;
 adding native libraries requires an architecture check. The method names
 get_tag, run, and _create_wheel_file are setuptools command overrides.
 
@@ -29,7 +29,8 @@ IN THE SOFTWARE.
 import os
 from pathlib import Path
 import shutil
-import struct
+import stat
+import runpy
 from tempfile import TemporaryDirectory
 
 from setuptools.command.bdist_wheel import bdist_wheel as WheelCommand
@@ -37,47 +38,12 @@ from setuptools.command.editable_wheel import editable_wheel as EditableWheelCom
 from setuptools.compat import py310 as modulePythonCompatibility
 from wheel.wheelfile import WheelFile
 
+_DICT_NATIVE_METADATA = runpy.run_path(str(Path(__file__).with_name("nativeExecutableMetadata.py")))
+
 
 def _ftReadMacExecutablePlatform(pathExecutable):
     with pathExecutable.open("rb") as fileExecutable:
-        baHeader = fileExecutable.read(32)
-        if len(baHeader) != 32:
-            raise ValueError("The staged journal executable has a truncated Mach-O header.")
-        tHeader = struct.unpack("<8I", baHeader)
-        dictArchitectures = {0x0100000C: "arm64", 0x01000007: "x86_64"}
-        if tHeader[0] != 0xFEEDFACF or tHeader[1] not in dictArchitectures or tHeader[3] != 2:
-            raise ValueError("The staged journal must be a native thin ARM64 or x86_64 Mach-O executable.")
-        iCommandEnd = 32 + tHeader[5]
-        if iCommandEnd > os.fstat(fileExecutable.fileno()).st_size or tHeader[4] > tHeader[5] // 8:
-            raise ValueError("The staged journal has truncated Mach-O load commands.")
-        listVersions = []
-        for _ in range(tHeader[4]):
-            iPosition = fileExecutable.tell()
-            baCommand = fileExecutable.read(8)
-            if len(baCommand) != 8 or iPosition + 8 > iCommandEnd:
-                raise ValueError("The staged journal has a truncated Mach-O load command.")
-            iCommand, iSize = struct.unpack("<2I", baCommand)
-            if iSize < 8 or iPosition + iSize > iCommandEnd:
-                raise ValueError("The staged journal has an invalid Mach-O load-command size.")
-            if iCommand == 0x32:
-                if iSize < 24:
-                    raise ValueError("The staged journal has a truncated build-version command.")
-                iPlatform, iVersion = struct.unpack("<2I", fileExecutable.read(8))
-                if iPlatform != 1:
-                    raise ValueError("The staged journal targets a platform other than macOS.")
-                listVersions.append((iVersion >> 16, (iVersion >> 8) & 255))
-            elif iCommand == 0x24:
-                if iSize < 16:
-                    raise ValueError("The staged journal has a truncated macOS-version command.")
-                iVersion = struct.unpack("<I", fileExecutable.read(4))[0]
-                listVersions.append((iVersion >> 16, (iVersion >> 8) & 255))
-            fileExecutable.seek(iPosition + iSize)
-        if fileExecutable.tell() != iCommandEnd or len(listVersions) != 1:
-            raise ValueError("The staged journal must declare one unambiguous macOS minimum version.")
-        tMinimum = listVersions[0]
-        if tMinimum[0] < 10 or (tHeader[1] == 0x0100000C and tMinimum[0] < 11):
-            raise ValueError("The staged journal declares an unsupported macOS minimum version.")
-        return dictArchitectures[tHeader[1]], tMinimum
+        return _DICT_NATIVE_METADATA["ftReadMacExecutablePlatform"](fileExecutable, os.fstat(fileExecutable.fileno()).st_size)
 
 
 class NativeWheel(WheelCommand):
@@ -87,8 +53,21 @@ class NativeWheel(WheelCommand):
         tBaseTag = super().get_tag()
         if not tBaseTag[2].startswith("macosx_"):
             return tBaseTag
-        pathExecutable = Path(self.bdist_dir) / self.data_dir / "scripts" / "vaibify-journal"
-        sArchitecture, tMinimum = _ftReadMacExecutablePlatform(pathExecutable)
+        pathScripts = Path(self.bdist_dir) / self.data_dir / "scripts"
+        saExpected = ("vaibify-journal", "vaibify-native-candidate")
+        if sorted(pathFile.name for pathFile in pathScripts.iterdir()) != sorted(saExpected):
+            raise ValueError("The staged wheel must contain exactly the two native executables.")
+        listPlatforms = []
+        for sName in saExpected:
+            pathExecutable = pathScripts / sName
+            tMetadata = pathExecutable.lstat()
+            if not stat.S_ISREG(tMetadata.st_mode) or not stat.S_IMODE(tMetadata.st_mode) & 0o111:
+                raise ValueError("Each staged native executable must be a regular executable file.")
+            listPlatforms.append(_ftReadMacExecutablePlatform(pathExecutable))
+        if len({tPlatform[0] for tPlatform in listPlatforms}) != 1:
+            raise ValueError("The staged native executable CPUs must agree.")
+        sArchitecture = listPlatforms[0][0]
+        tMinimum = max(tPlatform[1] for tPlatform in listPlatforms)
         listPlatform = tBaseTag[2].split("_")
         tMinimum = max(tMinimum, (int(listPlatform[1]), int(listPlatform[2])))
         if tMinimum[0] > 10:

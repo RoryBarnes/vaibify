@@ -241,3 +241,11 @@ args = ["--bin", "vaibify-journal"]
 cargo-manifest-args = ["--locked", "--offline"]
 debug = false
 optional = false
+
+[[tool.setuptools-rust.bins]]
+target = "vaibify-native-candidate"
+path = "rust/vaibify-app/Cargo.toml"
+args = ["--bin", "vaibify-native-candidate"]
+cargo-manifest-args = ["--locked", "--offline"]
+debug = false
+optional = false
