@@ -5479,7 +5479,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 4439 -> 4443 (2026-12-18): the poll hands its Level 1 blockers to the dependency rescan and reports whether a scan is in flight (stepDependencyScan holds the launch, the flights and the spacing).
     # 4443 -> 4451 (2026-12-18): the poll hashes the scripts recorded sign-offs need and ships the gate's sentence for a stale sign-off beside it.
     # 4451 -> 4452 (2026-12-20): the poll hashes every script the dependency scans on record read, the list the gate asks for (dependencyFindings holds it).
-    "routes/pipelineRoutes.py": 4452,
+    # 4452 -> 4453 (2026-12-20): the script status goes on the wire with the gate's script-stale sentence (levelGates words it).
+    "routes/pipelineRoutes.py": 4453,
     # NEW at 820 (2026-10-28): systemRoutes.py crossed the cap with the
     # bind-mount mode drift finding beside the X11 and limit findings it
     # already renders; one more comparison of the running container
@@ -5852,7 +5853,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 2773 -> 2774 (2026-12-18): the dependency-scan flights join the container-keyed sweep list.
     # 2774 -> 2790 (2026-12-18): a script the sign-off recorded is judged by its bytes: the status entry joins the content verdict, the timestamp rule skips those scripts, and the manifest shortcut never clears them (scriptChangeEvidence holds the rule).
     # 2790 -> 2799 (2026-12-20): one function judges a single dependency edge and the upstream flag folds it; the edge evidence carries each file's own mtime for the stale sentence (dependencyEdges holds the sentence and the poll payload). The test-source time helper, read only by the page rule this retires, is gone.
-    "fileStatusManager.py": 2799,
+    # 2799 -> 2806 (2026-12-20): the timestamp rule skips a script only when the content rule judged that script, so one it cannot hash keeps the rule it always had.
+    "fileStatusManager.py": 2806,
     # main +35 (2026-07-10): single serialization authority
     # (_ftSplitAndSerializeWorkflow + fsComputeWorkflowFingerprint)
     # and the loader's _sSourceFingerprint stamp for byte-exact,
@@ -6019,7 +6021,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # researcher's own program (execLane holds the rule).
     # 2994 + 2968 -> 2995 (2026-10-29): the two
     # lines of work above, merged.
-    "workflowManager.py": 2995,
+    # 2995 -> 3000 (2026-12-20): the one function every client step update passes through keeps the stored run script record, so a client can neither plant nor clobber it.
+    "workflowManager.py": 3000,
     # NEW at 802 (2026-08-13): stateManager.py crossed the default cap
     # adding the schema-v3 workflow namespace. state.json is
     # repo-scoped and a repo may hold several projects, but v2 kept one
@@ -7127,7 +7130,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 1958 -> 1960 (2026-10-28): the integrity-read lane import for the
     # remote-data hasher.
     # 1960 -> 1966 (2026-12-18): a run hashes its scripts before the first command and settles the record after the last (scriptChangeEvidence holds both).
-    "pipelineRunner.py": 1966,
+    # 1966 -> 1969 (2026-12-20): a forced run of every step keeps each step's script record while it clears the rest of the statistics; the record's key names are re-exported with the rest of pipelineUtils.
+    "pipelineRunner.py": 1969,
     # NEW at 876 (2026-08-13, slice 1): pipelineState.py crossed the
     # default cap gaining the acknowledged-write path
     # (fbWriteStateAcknowledged) and the StateWriter's terminal flush

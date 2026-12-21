@@ -634,24 +634,35 @@ whether the change came from you, a script, or a coding agent.
 records the contents of the scripts its commands name. From then on a
 script counts as changed only when its contents differ from that
 record; a timestamp that merely moved changes nothing. A changed script
-asks for a re-run when an output it produces is older than the script,
-or when the script was edited while the step was running, in which case
-the outputs came from the earlier version. Once the step has run with
-the changed script, its outputs decide. If they are identical to the
-ones you signed, nothing is stale. If they differ, your sign-off goes
-stale, and the line under your badge names the script that changed.
+asks for a re-run when an output of its own kind is older than the
+script (a data file for a data script, a figure for a plot script), or
+when the script was edited while the step was running, in which case
+the outputs came from the earlier version. A figure redrawn by a run of
+the plots alone says nothing about a data script. Once the step has run
+with the changed script, its outputs decide. If they are identical to
+the ones you signed, nothing is stale. If they differ, your sign-off
+goes stale, and the line under your badge names the script that
+changed.
+
+When a step declares no output of a script's kind, no file can show
+that the script ran. A changed script then asks you to run the step
+from vaibify, which records the run, or to sign off again to accept the
+script as it is.
 
 Limits of that rule:
 
 - Only the scripts a command names are watched, not the modules those
   scripts import.
 - A sign-off made before vaibify recorded scripts goes by the script's
-  timestamp until you sign the step again.
+  timestamp until you sign the step again. So does a script outside the
+  Project's repository, or one vaibify cannot read, whenever you signed.
 - Vaibify knows which script contents a run used only for runs it
-  performs, and it keeps the last run's record only: a later run of the
-  plots alone replaces the record of an earlier full run. For a run
-  made in a terminal, and for an interactive step, it goes by file
-  times instead, so the outputs must be newer than the script.
+  performs. It keeps that record for each script separately, so a later
+  run of the plots alone leaves the data script's record standing, and
+  a run that fails drops the record of the scripts it was to run. For a
+  run made in a terminal, and for an interactive step, it goes by file
+  times instead, so the outputs of the script's kind must be newer than
+  the script.
 - After a script was edited while its step was running, the step asks
   for a re-run until it is run from vaibify or signed off again.
 

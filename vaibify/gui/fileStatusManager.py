@@ -23,8 +23,8 @@ invalidation skips it; marker-application leaves it sticky.
   sign-off made before baselines existed
 - ``dictUserVerifiedScriptHashes``: the SHA-256 of each script the
   step's commands name, recorded at the same sign-off as evidence, not
-  as something attested; with it a script is judged by its bytes
-  (``scriptChangeEvidence``), without it by its timestamp
+  as something attested; a script it holds, or one the poll hashed,
+  is judged by its bytes (``scriptChangeEvidence``), any other by time
 
 **Plot standards** (set by standardize-plots endpoint):
 - ``sPlotStandards``: passed | stale
@@ -1292,29 +1292,33 @@ def _fnAppendTestStale(listStale, listBuckets, iEpoch, dictModTimes):
 
 
 def _fnAppendUserStale(
-    listStale, listBuckets, iEpoch, dictModTimes, bSkipScripts=False,
+    listStale, listBuckets, iEpoch, dictModTimes,
+    setJudgedByContent=frozenset(),
 ):
-    """Append user-side stale artifacts; skipped scripts go by content."""
+    """Append user-side stale artifacts; a script judged by content is skipped."""
     for sCategory in ("dataScript", "dataFile",
                       "plotScript", "plotFile", "inputFile"):
-        if bSkipScripts and sCategory.endswith("Script"):
-            continue
+        listPaths = [
+            sPath for sPath in listBuckets[sCategory]
+            if sPath not in setJudgedByContent]
         _fnAppendStaleArtifacts(listStale, _flistNewerPaths(
-            listBuckets[sCategory], dictModTimes, iEpoch,
+            listPaths, dictModTimes, iEpoch,
         ), "user", sCategory)
 
 
 def _ftStepIsPencilStale(
     dictStep, dictStepScripts, listStepOutputPaths, dictModTimes,
     iMarkerMtime=None, setResolvedPlotPaths=None,
-    listStepInputPaths=None,
+    listStepInputPaths=None, setScriptsJudgedByContent=frozenset(),
 ):
     """Return (bStale, listStaleArtifacts) via timestamp comparisons.
 
     The ``sLastUserUpdate`` comparison only fires when ``sUser`` is
     currently ``passed`` — if the researcher has not attested (or has
     been flipped back to ``untested``), there is nothing for the
-    artifact freshness to be "stale relative to."
+    artifact freshness to be "stale relative to." It skips exactly the
+    scripts the content rule judged (``setScriptsJudgedByContent``);
+    every other script keeps this rule, whatever the sign-off recorded.
     """
     dictVerify = dictStep.get("dictVerification", {})
     iLastUser = _fiValidatorEpoch(dictVerify, "sLastUserUpdate")
@@ -1330,7 +1334,7 @@ def _ftStepIsPencilStale(
     if iLastUser is not None and bUserPassed:
         _fnAppendUserStale(
             listStale, listBuckets, iLastUser, dictModTimes,
-            scriptChangeEvidence.fbSignOffRecordsScripts(dictVerify))
+            setScriptsJudgedByContent)
     return (len(listStale) > 0, listStale)
 
 
@@ -1391,9 +1395,10 @@ def _fdictBuildStepStatusEntry(
     no recorded digest vouches for (``setContentVouched``, repo-relative:
     the newest test run's matched digests and the plots matching the
     sign-off) -- the same bytes earn the same verdict. A script keeps
-    the timestamp rule unless the sign-off recorded its bytes; then
-    ``dictScriptVerdict`` (``scriptChangeEvidence``) judges it by
-    content. The optional manifest short-circuit refines a timestamp
+    the timestamp rule unless ``dictScriptVerdict``
+    (``scriptChangeEvidence``) judged it by content, which it can only
+    for a script the sign-off recorded or this poll hashed. The
+    optional manifest short-circuit refines a timestamp
     verdict to "is/isn't actually drifted": if the project repo carries
     a ``MANIFEST.sha256`` that matches every output of this step, it is
     downgraded to ``unchanged``. This prevents a fresh git clone — where
@@ -1416,6 +1421,8 @@ def _fdictBuildStepStatusEntry(
             _flistResolveInputPaths(dictStep, dictResolvedVars),
             setContentVouched, sRepoRoot,
         ),
+        setScriptsJudgedByContent=(
+            scriptChangeEvidence.fsetScriptsJudgedByContent(dictScriptVerdict)),
     )
     listAwaitingRerun = scriptChangeEvidence.flistRowsAwaitingRerun(
         dictScriptVerdict)

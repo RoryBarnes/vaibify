@@ -134,6 +134,7 @@ __all__ = [
     "fiLowestNonAttainedLevel",
     "fiStepProofLevel",
     "flistLevel1Blockers",
+    "fdictScriptStatusWithHints",
     "fsDescribeStaleSignOff",
     "flistLevel2Blockers",
     "S_L3_HOST_MODE_CRITERION",
@@ -1428,25 +1429,89 @@ def _fbStepHashesMatchManifest(dictStep, filesRepo):
     )
 
 
+_S_SCRIPT_NEWER_HINT = "Script edited after output — re-run step to clear blocker"
+
+
+def _fsDescribeNewerFiles(listStaleRows):
+    """Return the sentence for timestamp rows, saying what is newer than what.
+
+    A row is a file newer than the step's last test run or than the
+    sign-off. When a script is among them the long-standing sentence
+    stands; when none is, calling the cause an edited script would be
+    false, so the files are named instead.
+    """
+    if not listStaleRows or any(
+            dictRow.get("sCategory", "").endswith("Script")
+            for dictRow in listStaleRows):
+        return _S_SCRIPT_NEWER_HINT
+    listClauses = []
+    for sValidator, sNewerThan in (
+            ("test", "this step's last test run"), ("user", "your sign-off")):
+        listNames = sorted({
+            posixpath.basename(dictRow.get("sPath", ""))
+            for dictRow in listStaleRows
+            if dictRow.get("sValidator") == sValidator})
+        if listNames:
+            listClauses.append(
+                "newer than " + sNewerThan + ": " + ", ".join(listNames))
+    sSentence = "; ".join(listClauses) + " — re-run the step"
+    return sSentence[0].upper() + sSentence[1:]
+
+
+def _flistScriptsWithEvidence(listAwaiting, sEvidence, setAmong=None):
+    """Return the awaiting scripts with one evidence, optionally filtered."""
+    return [
+        dictScript["sPath"] for dictScript in listAwaiting
+        if dictScript.get("sEvidence") == sEvidence and (
+            setAmong is None or dictScript["sPath"] in setAmong)]
+
+
+def _flistClausesForScriptsNeverRun(dictScriptEntry, listAwaiting):
+    """Return the clauses for scripts only a run's own record could vouch for.
+
+    A script the sign-off recorded has changed since; one it did not
+    record cannot be said to have changed, only not to be among them.
+    """
+    from vaibify.gui import scriptChangeEvidence
+    listNeverRun = _flistScriptsWithEvidence(
+        listAwaiting, scriptChangeEvidence.S_EVIDENCE_NO_RUN_RECORD)
+    setRecorded = set((dictScriptEntry or {}).get(
+        scriptChangeEvidence.S_CHANGED_SINCE_SIGN_OFF_KEY) or [])
+    listClauses = []
+    for listNames, sSaidOfOne, sSaidOfMany in (
+            ([sPath for sPath in listNeverRun if sPath in setRecorded],
+             " changed since you signed off", " changed since you signed off"),
+            ([sPath for sPath in listNeverRun if sPath not in setRecorded],
+             " is not among the scripts your sign-off recorded",
+             " are not among the scripts your sign-off recorded")):
+        if listNames:
+            bMany = len(listNames) > 1
+            listClauses.append(
+                ", ".join(listNames) + (sSaidOfMany if bMany else sSaidOfOne)
+                + ", and vaibify has no record of the step running "
+                + ("them" if bMany else "it"))
+    return listClauses
+
+
 def _fsScriptStaleHint(dictScriptEntry):
     """Return the ``script-stale`` sentence, naming the script when known.
 
     The content rule says which script changed and on what evidence;
-    the timestamp rule knows only that something is newer.
+    the timestamp rule knows only that something is newer. THE one
+    wording of this criterion: the blocker carries it, and so does the
+    script status the page reads (``fdictScriptStatusWithHints``).
     """
     from vaibify.gui import scriptChangeEvidence
     listAwaiting = (dictScriptEntry or {}).get(
         scriptChangeEvidence.S_AWAITING_RERUN_KEY) or []
     if not listAwaiting:
-        return "Script edited after output — re-run step to clear blocker"
-    listDuringRun = [
-        dictScript["sPath"] for dictScript in listAwaiting
-        if dictScript.get("sEvidence")
-        == scriptChangeEvidence.S_EVIDENCE_CHANGED_DURING_RUN]
-    listAfterOutputs = [
-        dictScript["sPath"] for dictScript in listAwaiting
-        if dictScript["sPath"] not in listDuringRun]
+        return _fsDescribeNewerFiles(
+            (dictScriptEntry or {}).get("listStaleArtifacts"))
     listClauses = []
+    listAfterOutputs = _flistScriptsWithEvidence(
+        listAwaiting, scriptChangeEvidence.S_EVIDENCE_OUTPUT_OLDER)
+    listDuringRun = _flistScriptsWithEvidence(
+        listAwaiting, scriptChangeEvidence.S_EVIDENCE_CHANGED_DURING_RUN)
     if listAfterOutputs:
         listClauses.append(", ".join(listAfterOutputs) + " changed after "
                            "this step's outputs were made")
@@ -1454,7 +1519,38 @@ def _fsScriptStaleHint(dictScriptEntry):
         listClauses.append(
             ", ".join(listDuringRun) + " changed while the step was "
             "running, so its outputs came from the earlier version")
+    listNeverRun = _flistClausesForScriptsNeverRun(
+        dictScriptEntry, listAwaiting)
+    if listNeverRun:
+        return "; ".join(listClauses + listNeverRun) + (
+            " — run the step from vaibify, or sign off again to accept it")
     return "; ".join(listClauses) + " — re-run the step"
+
+
+def fdictScriptStatusWithHints(dictWorkflow, dictScriptStatus, filesRepo):
+    """Return the script status, each ``script-stale`` step with its sentence.
+
+    ``sScriptStaleHint`` is the sentence that step's ``script-stale``
+    blocker carries, from the function that words the blocker, on every
+    step the criterion holds for -- whether or not another criterion
+    ranks above it. The page shows it when one does and composes none
+    of its own: a sentence written in the page said "you edited this
+    step's script" of a stale data file.
+    """
+    filesRepo = ffilesEnsureRepoFiles(filesRepo)
+    listSteps = (dictWorkflow or {}).get("listSteps", []) or []
+    dictResult = {}
+    for iStepIndex, dictEntry in (dictScriptStatus or {}).items():
+        bInRange = isinstance(iStepIndex, int) and (
+            0 <= iStepIndex < len(listSteps))
+        dictStep = listSteps[iStepIndex] if bInRange else None
+        if isinstance(dictStep, dict) and not fbStepIsAiDeclaration(
+                dictStep) and _fbStepScriptStale(
+                    iStepIndex, dictStep, dictScriptStatus, filesRepo):
+            dictEntry = dict(
+                dictEntry, sScriptStaleHint=_fsScriptStaleHint(dictEntry))
+        dictResult[iStepIndex] = dictEntry
+    return dictResult
 
 
 def _fdictScriptStaleBlocker(

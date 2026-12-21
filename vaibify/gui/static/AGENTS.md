@@ -173,7 +173,8 @@ pattern wholesale.
   (populated from each poll's `listBlockers`). Collapsed
   rows render NO inline blocker glyphs: every warning a step carries
   (the backend level warning, the dominant L1 blocker's remediation
-  hint, script/output/upstream staleness, unseeded randomness) is
+  hint, the hub's own script-stale sentence when another blocker
+  outranks it, output/upstream staleness, unseeded randomness) is
   consolidated by `fdictRegressionWarning` →
   `_flistStepWarningReasons` into the single ⚠ column of the level
   strip, one plain-English tooltip line per reason, deduplicated

@@ -50,6 +50,7 @@ const VaibifyApp = (function () {
             dictStepStatus: {},
             dictStepTaint: {},
             dictScriptModified: {},
+            dictScriptStaleHints: {},
             dictStaleArtifacts: {},
             dictDiscoveredOutputs: {},
             dictUserVerifiedAt: {},
@@ -2549,6 +2550,8 @@ const VaibifyApp = (function () {
             setGeneratingInFlight: VaibifyTestManager.fsetGetGeneratingInFlight(),
             dictPlotStandardExists: _dictWorkflowState.dictPlotStandardExists,
             dictScriptModified: _dictWorkflowState.dictScriptModified,
+            dictScriptStaleHints:
+                _dictWorkflowState.dictScriptStaleHints || {},
             dictStaleArtifacts: _dictWorkflowState.dictStaleArtifacts,
             dictOutputMtimes: _dictWorkflowState.dictOutputMtimes,
             dictMaxDataMtimeByStep:
@@ -2734,6 +2737,7 @@ const VaibifyApp = (function () {
         var sIdx = String(iIndex);
         return JSON.stringify([
             dictContext.dictScriptModified[iIndex] || "",
+            (dictContext.dictScriptStaleHints || {})[iIndex] || "",
             dictContext.dictStaleArtifacts[iIndex] || null,
             dictContext.dictDiscoveredOutputs[iIndex] || null,
             dictContext.dictOutputMtimes[sIdx] || "",
@@ -3390,10 +3394,13 @@ const VaibifyApp = (function () {
         var dictStep = ((_dictWorkflowState.dictWorkflow || {})
             .listSteps || [])[iStepIndex] || {};
         var dictVerify = dictStep.dictVerification || {};
-        if (_dictWorkflowState.dictScriptModified[iStepIndex] ===
-                "modified" && sBlockerCriterion !== "script-stale") {
-            listReasons.push("You edited this step's script after " +
-                "its outputs were made — re-run the step");
+        var sScriptStaleHint = (_dictWorkflowState.dictScriptStaleHints ||
+            {})[iStepIndex];
+        if (sScriptStaleHint && sBlockerCriterion !== "script-stale") {
+            // The hub's own sentence for a script-stale step whose
+            // blocker another criterion outranks; never composed
+            // here, because "modified" has causes that are no script.
+            listReasons.push(sScriptStaleHint);
         }
         var listModified = dictVerify.listModifiedFiles || [];
         if (listModified.length > 0 &&

@@ -201,8 +201,17 @@ stylesheet with no rule in it.
   `llm-fallback`, `llm`) and the step's test rows show it.
 
 **A remedy must be able to clear the state it is shown for, and a
-badge has one judge.** Four contracts from one session (2026-12), each
+badge has one judge.** Five contracts from one session (2026-12), each
 a screen that contradicted the gate behind it:
+
+- A script-stale step that another blocker outranks shows the hub's
+  sentence (`sScriptStaleHint` on its script status, from the function
+  that words the blocker) and the page composes none. The page once
+  wrote "you edited this step's script" whenever the status read
+  modified, which is false of a stale data file and of a script that
+  changed while its step ran.
+  `test_a_dominated_script_stale_step_shows_the_hubs_sentence` guards
+  it.
 
 - The Dependencies badge draws the hub's verdict on each edge
   (`dictDependencyEdgesByStep`). The page once failed an edge because

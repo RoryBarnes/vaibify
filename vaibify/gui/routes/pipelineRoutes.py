@@ -2697,7 +2697,8 @@ def _fdictAssemblePollResponse(
                 dictWorkflow, filesPoll)
         ),
         "dictInvalidatedSteps": listInvalidated,
-        "dictScriptStatus": dictScriptStatus,
+        "dictScriptStatus": levelGatesModule.fdictScriptStatusWithHints(
+            dictWorkflow, dictScriptStatus, filesPoll),
         "sWorkflowFingerprint": (
             workflowManager.fsComputeWorkflowFingerprint(dictWorkflow)
         ),

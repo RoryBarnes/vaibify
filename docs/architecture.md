@@ -2391,42 +2391,86 @@ records, both in the per-machine `.vaibify/state.json`:
   it existed has none and keeps the clock rule until the step is signed
   again.
 * **The run's.** A run vaibify performs hashes the scripts of the
-  sections it is about to execute before the first command and stores
-  them in the step's run statistics (`dictScriptHashes`), only when the
-  run exits 0. It hashes them again at the end; a script whose bytes
-  moved in between is listed in `listScriptsChangedDuringRun`, because
-  the outputs of that run came from the earlier version and their
-  newer timestamps would otherwise vouch for the edit. The attestation
-  rerun records nothing, since its statistics describe a shadow copy,
-  and neither does an interactive step, whose commands vaibify does not
-  execute. The record describes the last run only.
+  sections it is about to execute before the first command, and hashes
+  them again at the end. The record in the step's run statistics
+  (`dictScriptHashes`) is kept per script. A script the run executed
+  gets the bytes the run started from, when the run exits 0. A script
+  it did not execute keeps the entry an earlier run gave it, so a
+  plots-only run does not erase what a full run recorded for the data
+  script. A script whose bytes moved during the run is listed in
+  `listScriptsChangedDuringRun`, because the outputs of that run came
+  from the earlier version and their newer timestamps would otherwise
+  vouch for the edit. A run that fails drops the entries of the scripts
+  it was to execute, and no others: it may have rewritten part of
+  their outputs, and it cannot say which of its sections ran. The
+  attestation rerun changes nothing, since it runs a shadow copy, and
+  neither does an interactive step, whose commands vaibify does not
+  execute: its statistics are written with no record and the stored
+  one is kept.
+
+Only a run writes the run's record. The step-update route accepts a
+whole `dictRunStats` block from the browser, so
+`workflowManager.fnUpdateStep`, which every client update passes
+through, keeps the stored record whatever the update carries
+(`pipelineUtils.fdictCarryRunScriptRecord`). A client could otherwise
+plant a record, and an edited script that never ran would read as run;
+or the page's own copy of the block, taken before a run finished,
+would overwrite the record that run wrote. The forced run's reset of
+the statistics keeps the record for the same reason.
 
 For a `passed` sign-off that holds a script record, each script the
-step's commands name is then judged by content:
+content rule can judge is then judged by content. It can judge a script
+the record holds, or one whose hash this poll measured:
 
 | Script now | Verdict |
 |---|---|
 | the recorded bytes | no claim, whatever its timestamp |
-| a hash this poll did not measure | no claim: only evidence of change counts |
-| other bytes, which the last successful run started from | no claim; the content rule on the outputs decides |
-| other bytes, edited during the last successful run | the step awaits a re-run |
-| other bytes, with an output it produces older than the script | the step awaits a re-run |
+| recorded, and a hash this poll did not measure | no claim: only evidence of change counts |
+| other bytes, which that script's last successful run started from | no claim; the content rule on the outputs decides |
+| other bytes, edited during that run | the step awaits a re-run |
+| other bytes, with an output of its own kind older than the script | the step awaits a re-run |
+| other bytes, and the step declares no output of its kind | the step awaits a run from vaibify |
 | other bytes, and none of the above | no claim: absence of evidence is not a change |
+
+"Its own kind" is a data file for a data script and a figure for a
+plot script, and never the other. A plots-only run redraws the figure
+without running the data script, so a figure newer than an edited data
+script is no evidence that the script ran. When the step declares no
+output of the script's kind, no file can show it ran, and the run's
+own record is the only evidence there is; without one the step awaits
+a run from vaibify.
+
+Every other script keeps the timestamp rule: one outside the
+repository, or one the record does not hold and the poll could not
+hash. The timestamp rule is skipped per script, for exactly the
+scripts the content rule judged (`fsetScriptsJudgedByContent`). It was
+once skipped for every script of a sign-off that held a record, even
+an empty one, and a script nothing could hash was then watched by
+nothing as soon as the step was signed off again.
 
 So identical outputs after a re-run leave nothing stale, and different
 outputs make the sign-off stale by the rule that already existed. The
 status entry names what it found (`listScriptsAwaitingRerun`, each with
 its evidence, and `listScriptsChangedSinceSignOff`), the Level 1 gate
 reads those, and both ride its cache key with the rest of the script
-status. The sentences follow the evidence: `script-stale` names the
-script and says whether it changed after the outputs were made or
-while the step was running, and a stale sign-off names the recorded
-script that changed. That second sentence also ships beside the
-sign-off itself (`sStaleReason` in `dictSignOffByStep`), because the
-`attestation-stale` blocker is hidden whenever another blocker ranks
-above it.
+status. The sentences follow the evidence. `script-stale` names the
+script and says whether it changed after the outputs were made, while
+the step was running, or with no record of the step running it; for
+timestamp rows that name no script it names the files and what they
+are newer than. A stale sign-off names the recorded script that
+changed.
 
-Three things not to undo:
+Both sentences ship beside what they describe, because a step shows
+one blocker and any other can outrank these. The stale sign-off's is
+`sStaleReason` in `dictSignOffByStep`. The script-stale one is
+`sScriptStaleHint` on the step's script status
+(`levelGates.fdictScriptStatusWithHints`, worded by the function that
+words the blocker), and the page shows it and composes none. A
+sentence written in the page once said "you edited this step's script"
+whenever the status read modified, which is false of a stale data
+file.
+
+Five things not to undo:
 
 * **The manifest shortcut never clears this verdict.** It exists so a
   fresh clone, where every mtime is "now", does not flag every step.
@@ -2445,14 +2489,21 @@ Three things not to undo:
 * **The records move with the step.** Both are keyed by repo-relative
   path, so the rename cascade re-keys the sign-off's with the other
   verification maps and the run's in `_fnMoveRunScriptRecord`.
+* **An output of the other kind is never evidence.** Do not restore a
+  fallback from "no output of this kind" to "every declared output":
+  that is how a plots-only run cleared a data script that never ran.
+* **Nothing but a run writes the run's record.** Not a client update,
+  not a statistics write that ran none of the step's commands, not the
+  forced run's reset.
 
 What the rule cannot see is stated in the user guide, because that is
-where a researcher meets it: scripts a command does not name, a run
-made outside vaibify that left an output's timestamp untouched, and a
-record replaced by a later partial run.
+where a researcher meets it: scripts a command does not name, and a
+run made outside vaibify, which leaves no record and is known only by
+the file times it moved.
 `tests/testScriptChangeAgainstSignOff.py`,
-`tests/testSignOffRecordsItsScripts.py` and
-`tests/testRunRecordsItsScripts.py` hold it.
+`tests/testSignOffRecordsItsScripts.py`,
+`tests/testRunRecordsItsScripts.py` and
+`tests/testRunScriptRecordIsNeverTakenFromAClient.py` hold it.
 
 ## The dependency scan rescans itself, one flight at a time
 

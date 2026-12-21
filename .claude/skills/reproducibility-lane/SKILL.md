@@ -1186,9 +1186,16 @@ pass while reading the wrong one.
   and its bytes differ; a script the manifest does not list changes
   nothing. The sentences name the script (`_fsScriptStaleHint`,
   `fsDescribeStaleSignOff`), and what the gate reads about scripts
-  rides its cache key with the script status.
-  `testTheManifestNeverClearsAChangedScriptAtTheGate` and
-  `testAManifestThatPinsAChangedScriptSuppressesNothing` guard it.
+  rides its cache key with the script status. Evidence that a script
+  ran is an output of its OWN kind or that script's own entry in the
+  run's record, never an output of the other kind: a plots-only run
+  redraws the figure without running the data script. The run's record
+  is per script and written only by a run; `fnUpdateStep` keeps the
+  stored one whatever a client's update carries.
+  `testTheManifestNeverClearsAChangedScriptAtTheGate`,
+  `testAManifestThatPinsAChangedScriptSuppressesNothing`,
+  `testAPlotsOnlyRunNeverVouchesForADataScriptItDidNotRun` and
+  `test_a_client_cannot_plant_the_bytes_a_run_started_from` guard it.
 - **Context is not cause.** A recorded production/rerun context
   difference makes possible causes inspectable; it never explains a
   difference. Messages say "produced under different settings or

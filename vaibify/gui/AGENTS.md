@@ -182,15 +182,19 @@ Invariants:
   `testAnEdgeIsStaleExactlyWhenTheFlagIsSet` binds the two.
 - A sign-off also records the bytes of the scripts the step's commands
   name (`dictUserVerifiedScriptHashes`) as evidence, never as something
-  attested, and no poll writes that key. With the record a script is
-  judged by content (`scriptChangeEvidence.py`): the recorded bytes say
-  nothing, whatever the mtime; other bytes ask for a re-run only on
-  evidence (an output the script produces is older than it, or the last
-  run saw it change while running), and never when the last successful
-  run started from those bytes (`dictScriptHashes` in `dictRunStats`).
-  Without the record the timestamp rule stands unchanged. The manifest
-  shortcut never clears a content verdict
-  (`testTheManifestNeverClearsAChangedScriptAtTheGate`).
+  attested, and no poll writes that key. A script the record holds, or
+  one the poll hashed, is judged by content
+  (`scriptChangeEvidence.py`): the recorded bytes say nothing, whatever
+  the mtime; other bytes ask for a run only on evidence (an output of
+  the script's OWN kind is older than it, its last run saw it change
+  while running, or the step declares no output of that kind and no
+  run recorded it), and never when that script's last successful run
+  started from those bytes (`dictScriptHashes` in `dictRunStats`, kept
+  per script). Only a run writes that record: a client's step update
+  never sets or drops it (`fdictCarryRunScriptRecord`). Any other
+  script, and every script of a sign-off with no record, keeps the
+  timestamp rule unchanged. The manifest shortcut never clears a
+  content verdict (`testTheManifestNeverClearsAChangedScriptAtTheGate`).
 - A test category's state is the marker's fold over every
   category-named file present in the step's `tests/` folder, not over
   the declared commands. A file holding a category back that no

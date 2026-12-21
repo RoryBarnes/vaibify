@@ -82,6 +82,8 @@ from .pipelineUtils import (  # noqa: F401
     fsDescribeStepIdConflict,
     T_EXECUTED_COMMAND_KEYS,
     T_RUN_CLEARED_VERIFICATION_FLAGS,
+    T_RUN_SCRIPT_RECORD_KEYS,
+    fdictCarryRunScriptRecord,
     _fnRecordRunStats,
     _fdictBuildWorkflowVars,
     fnClearOutputModifiedFlags,
@@ -1321,8 +1323,8 @@ async def _fiExecuteAndRecord(
         dictStep, fStartTime, fCpuTime, iExitCode=iExitCode,
         bDeterminismApplied=dictVariables.get(S_DETERMINISM_APPLIED_KEY),
         dictScriptRecord=await scriptChangeEvidence.fdictSettleRunScriptRecord(
-            connectionDocker, sContainerId, dictVariables,
-            dictScriptsAtStart, iExitCode),
+            connectionDocker, sContainerId, dictStep, dictVariables,
+            sRunMode, dictScriptsAtStart, iExitCode),
     )
     await fnStatusCallback({
         "sType": "stepStats", "iStepNumber": iStepNumber,
@@ -1885,7 +1887,8 @@ async def fiRunAllSteps(
     """
     if bForceRun:
         for dictStep in dictWorkflow.get("listSteps", []):
-            dictStep["dictRunStats"] = {}
+            dictStep["dictRunStats"] = fdictCarryRunScriptRecord(
+                dictStep.get("dictRunStats"), {})
     return await _fiRunWithLogging(
         connectionDocker, sContainerId, dictWorkflow,
         sWorkdir, fnStatusCallback,

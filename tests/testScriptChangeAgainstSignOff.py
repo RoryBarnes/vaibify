@@ -67,6 +67,19 @@ S_SINCE_SIGN_OFF = (
     S_SCRIPT + " changed since you signed off, and the step's outputs "
     "now differ from what you signed — review them and sign off again")
 S_OUTPUTS_CHANGED = "Outputs changed since you verified — re-verify or re-run"
+S_FIT_SCRIPT = "MakeFigure/fitModel.py"
+S_FIT_OUTPUT = "MakeFigure/fit.json"
+BA_FIT_SIGNED = b"print('fit the model')\n"
+BA_FIT_EDITED = BA_FIT_SIGNED + b"# a later edit, never run\n"
+BA_FIT_OUTPUT = b'{"slope": 2.0}\n'
+S_FIT_NEVER_RUN = (
+    S_FIT_SCRIPT + " changed since you signed off, and vaibify has no "
+    "record of the step running it — run the step from vaibify, or "
+    "sign off again to accept it")
+S_FIGURE_SCRIPT_NEVER_RUN = (
+    S_SCRIPT + " changed since you signed off, and vaibify has no "
+    "record of the step running it — run the step from vaibify, or "
+    "sign off again to accept it")
 S_CLOCK_SENTENCE = "Script edited after output — re-run step to clear blocker"
 
 
@@ -305,14 +318,16 @@ def testARunThatStartedFromTheseBytesNeedsNoFurtherRun(sRepo):
     assert dictBlocker is None
 
 
-def testARunThatFailedOrRanOtherBytesIsNoEvidence(sRepo):
-    """A record of a failed run, or of the signed bytes, vouches for nothing."""
+def testARunThatStartedFromOtherBytesIsNoEvidence(sRepo):
+    """A record of the signed bytes vouches for nothing about the edit.
+
+    The record is kept per script, and a run that fails drops its own
+    scripts' entries when it is written (``testRunRecordsItsScripts``),
+    so an entry is never read against the newest run's exit code.
+    """
     dictWorkflow = _fdictWorkflow(sRepo)
     _fnEditScript(sRepo)
     dictStep = dictWorkflow["listSteps"][I_FIGURE]
-    dictStep["dictRunStats"] = {"iExitCode": 1, "dictScriptHashes": {
-        S_SCRIPT: _fsSha256(S_SOURCE_EDITED.encode("utf-8"))}}
-    assert _ftPoll(dictWorkflow, sRepo)[0]["sStatus"] == "modified"
     dictStep["dictRunStats"] = {"iExitCode": 0, "dictScriptHashes": {
         S_SCRIPT: _fsSha256(S_SOURCE_SIGNED.encode("utf-8"))}}
     assert _ftPoll(dictWorkflow, sRepo)[0]["sStatus"] == "modified"
@@ -362,6 +377,176 @@ def testAScriptTheSignOffNeverRecordedIsJudgedButNeverNamedAsChanged(sRepo):
     assert _fsScriptStaleHint(dictBlocker) == (
         "MakeFigure/annotate.py changed after this step's outputs were "
         "made — re-run the step")
+
+
+# ------------------------- one section's outputs never vouch for the other
+
+
+def _fdictWorkflowWithADataScript(sRepo, listDataFiles):
+    """The figure step also runs a data script, declaring ``listDataFiles``."""
+    dictWorkflow = _fdictWorkflow(sRepo)
+    dictStep = dictWorkflow["listSteps"][I_FIGURE]
+    dictStep["saDataCommands"] = ["python fitModel.py"]
+    dictStep["saOutputDataFiles"] = list(listDataFiles)
+    dictStep["dictVerification"]["dictUserVerifiedScriptHashes"][
+        S_FIT_SCRIPT] = _fsSha256(BA_FIT_SIGNED)
+    _fnWrite(sRepo, S_FIT_SCRIPT, BA_FIT_SIGNED, I_SCRIPT_WRITTEN)
+    _fnWrite(sRepo, S_FIT_OUTPUT, BA_FIT_OUTPUT, I_FIGURE_WRITTEN)
+    return dictWorkflow
+
+
+def _fnRunPlotsOnly(dictWorkflow, sRepo):
+    """Redraw the figure and record, as a plots-only run does, its script."""
+    _fnWrite(sRepo, S_FIGURE, BA_FIGURE, I_FIGURE_REWRITTEN)
+    dictWorkflow["listSteps"][I_FIGURE]["dictRunStats"] = {
+        "iExitCode": 0, "dictScriptHashes": {
+            S_SCRIPT: _fsSha256(S_SOURCE_SIGNED.encode("utf-8"))}}
+
+
+@pytest.mark.falsification
+def testAPlotsOnlyRunNeverVouchesForADataScriptItDidNotRun(sRepo):
+    """The data script declares no data file, so no file can say it ran.
+
+    It is edited and never run. A plots-only run then redraws the
+    figure, which is newer than the edit and was drawn by another
+    script. The only evidence that the data script ran is a run's own
+    record of it, and there is none.
+
+    Kills: taking an output of another kind as evidence a script ran.
+    """
+    dictWorkflow = _fdictWorkflowWithADataScript(sRepo, [])
+    _fnWrite(sRepo, S_FIT_SCRIPT, BA_FIT_EDITED, I_SCRIPT_EDITED)
+    listAwaiting = [{
+        "sPath": S_FIT_SCRIPT, "sCategory": "dataScript",
+        "sEvidence": "no-record-of-a-run"}]
+    dictEntry, dictBlocker = _ftPoll(dictWorkflow, sRepo)
+    assert dictEntry["listScriptsAwaitingRerun"] == listAwaiting
+    assert _fsScriptStaleHint(dictBlocker) == S_FIT_NEVER_RUN
+    _fnRunPlotsOnly(dictWorkflow, sRepo)
+    dictEntry, dictBlocker = _ftPoll(dictWorkflow, sRepo)
+    assert dictEntry["listScriptsAwaitingRerun"] == listAwaiting
+    assert _fsScriptStaleHint(dictBlocker) == S_FIT_NEVER_RUN
+
+
+def testAPlotsOnlyRunLeavesADataScriptWithAnOlderDataFileAwaitingARerun(
+    sRepo,
+):
+    """With a data file declared, that file's age is the evidence."""
+    dictWorkflow = _fdictWorkflowWithADataScript(sRepo, ["fit.json"])
+    _fnWrite(sRepo, S_FIT_SCRIPT, BA_FIT_EDITED, I_SCRIPT_EDITED)
+    _fnRunPlotsOnly(dictWorkflow, sRepo)
+    dictEntry, dictBlocker = _ftPoll(dictWorkflow, sRepo)
+    assert dictEntry["listScriptsAwaitingRerun"] == [{
+        "sPath": S_FIT_SCRIPT, "sCategory": "dataScript",
+        "sEvidence": "output-older-than-script"}]
+    assert _fsScriptStaleHint(dictBlocker) == (
+        S_FIT_SCRIPT + " changed after this step's outputs were made — "
+        "re-run the step")
+
+
+def testARunsOwnRecordOfADataScriptWithNoDataFileIsTheEvidenceItRan(sRepo):
+    """The record names the data script at its current bytes: no claim."""
+    dictWorkflow = _fdictWorkflowWithADataScript(sRepo, [])
+    _fnWrite(sRepo, S_FIT_SCRIPT, BA_FIT_EDITED, I_SCRIPT_EDITED)
+    dictWorkflow["listSteps"][I_FIGURE]["dictRunStats"] = {
+        "iExitCode": 0, "dictScriptHashes": {
+            S_FIT_SCRIPT: _fsSha256(BA_FIT_EDITED)}}
+    dictEntry, dictBlocker = _ftPoll(dictWorkflow, sRepo)
+    assert dictEntry == {
+        "sStatus": "unchanged", "listStaleArtifacts": [],
+        "listScriptsChangedSinceSignOff": [S_FIT_SCRIPT]}
+    assert dictBlocker is None
+
+
+def testADataOnlyRunNeverVouchesForAPlotScriptItDidNotRun(sRepo):
+    """The mirror case: a step that declares a data file and no figure.
+
+    Its plot script is edited; a data-only run rewrites the data file,
+    newer than the edit, and records the data script alone.
+    """
+    dictWorkflow = _fdictWorkflowWithADataScript(sRepo, ["fit.json"])
+    dictStep = dictWorkflow["listSteps"][I_FIGURE]
+    dictStep["saPlotFiles"] = []
+    dictStep["dictVerification"]["dictUserVerifiedHashes"] = {
+        S_FIT_OUTPUT: _fsSha256(BA_FIT_OUTPUT)}
+    _fnEditScript(sRepo)
+    _fnWrite(sRepo, S_FIT_OUTPUT, BA_FIT_OUTPUT, I_FIGURE_REWRITTEN)
+    dictStep["dictRunStats"] = {"iExitCode": 0, "dictScriptHashes": {
+        S_FIT_SCRIPT: _fsSha256(BA_FIT_SIGNED)}}
+    dictEntry, dictBlocker = _ftPoll(dictWorkflow, sRepo)
+    assert dictEntry["listScriptsAwaitingRerun"] == [{
+        "sPath": S_SCRIPT, "sCategory": "plotScript",
+        "sEvidence": "no-record-of-a-run"}]
+    assert _fsScriptStaleHint(dictBlocker) == S_FIGURE_SCRIPT_NEVER_RUN
+
+
+def testALaterFailedRunOfAnotherSectionDoesNotUnsayAnEarlierRecord(sRepo):
+    """The record is per script: the newest run's exit code is not its own."""
+    dictWorkflow = _fdictWorkflowWithADataScript(sRepo, [])
+    _fnWrite(sRepo, S_FIT_SCRIPT, BA_FIT_EDITED, I_SCRIPT_EDITED)
+    dictWorkflow["listSteps"][I_FIGURE]["dictRunStats"] = {
+        "iExitCode": 1, "dictScriptHashes": {
+            S_FIT_SCRIPT: _fsSha256(BA_FIT_EDITED)}}
+    assert _ftPoll(dictWorkflow, sRepo)[1] is None
+
+
+# ----------------------------- a script the content rule cannot judge
+
+
+@pytest.mark.falsification
+def testAScriptTheContentRuleCannotJudgeKeepsTheTimestampRule(
+    sRepo, tmp_path,
+):
+    """A script outside the repository is hashed by nothing, signed or not.
+
+    A sign-off made now records no bytes for it, and the poll measures
+    none, so the content rule has nothing to judge it by. It reads
+    exactly as it does under a sign-off that recorded no scripts at all.
+
+    Kills: skipping the timestamp rule for a script the record does not
+    hold and the poll did not hash.
+    """
+    sOutside = str(tmp_path / "sharedTools" / "makeFigure.py")
+    _fnWrite(str(tmp_path), "sharedTools/makeFigure.py",
+             S_SOURCE_EDITED.encode("utf-8"), I_SCRIPT_EDITED)
+    dictExpected = {"sStatus": "modified", "listStaleArtifacts": [
+        {"sValidator": "user", "sCategory": "plotScript", "sPath": sOutside}]}
+    for bSignedByThisVersion in (False, True):
+        dictWorkflow = _fdictWorkflow(sRepo, bRecordScripts=False)
+        dictStep = dictWorkflow["listSteps"][I_FIGURE]
+        dictStep["saPlotCommands"] = ["python " + sOutside]
+        if bSignedByThisVersion:
+            dictRecord = scriptChangeEvidence.fdictCaptureSignOffScripts(
+                _ffilesSnapshot(dictWorkflow, sRepo), dictWorkflow, dictStep)
+            assert dictRecord == {}
+            dictStep["dictVerification"][
+                "dictUserVerifiedScriptHashes"] = dictRecord
+        dictEntry, dictBlocker = _ftPoll(
+            dictWorkflow, sRepo, {sOutside: str(I_SCRIPT_EDITED)})
+        assert dictEntry == dictExpected, bSignedByThisVersion
+        assert _fsScriptStaleHint(dictBlocker) == S_CLOCK_SENTENCE
+
+
+def testASymlinkedScriptTheSnapshotRefusesKeepsTheTimestampRule(
+    sRepo, tmp_path,
+):
+    """A script that is a link out of the repository is never hashed."""
+    _fnWrite(str(tmp_path), "sharedTools/makeFigure.py",
+             S_SOURCE_EDITED.encode("utf-8"), I_SCRIPT_EDITED)
+    os.remove(os.path.join(sRepo, S_SCRIPT))
+    os.symlink(str(tmp_path / "sharedTools" / "makeFigure.py"),
+               os.path.join(sRepo, S_SCRIPT))
+    dictWorkflow = _fdictWorkflow(sRepo, bRecordScripts=False)
+    dictStep = dictWorkflow["listSteps"][I_FIGURE]
+    dictStep["dictVerification"]["dictUserVerifiedScriptHashes"] = (
+        scriptChangeEvidence.fdictCaptureSignOffScripts(
+            _ffilesSnapshot(dictWorkflow, sRepo), dictWorkflow, dictStep))
+    assert dictStep["dictVerification"]["dictUserVerifiedScriptHashes"] == {}
+    dictEntry, dictBlocker = _ftPoll(
+        dictWorkflow, sRepo, _fdictClockTimes(I_SCRIPT_EDITED))
+    assert dictEntry == {"sStatus": "modified", "listStaleArtifacts": [
+        {"sValidator": "user", "sCategory": "plotScript", "sPath": S_SCRIPT}]}
+    assert _fsScriptStaleHint(dictBlocker) == S_CLOCK_SENTENCE
 
 
 # -------------------------------------------------------- the manifest
@@ -489,6 +674,104 @@ def testASignOffThatStandsShipsNoStaleReason(sRepo):
     dictWorkflow = _fdictWorkflow(sRepo)
     _fnEditScript(sRepo)
     assert _fsShippedReason(dictWorkflow, sRepo) == ""
+
+
+# --------------------- the hub's sentence rides with the script status
+
+
+def _fdictPollResponse(dictWorkflow, sRepo, dictModTimes=None):
+    """One poll's answer, built by the poll's own assembly."""
+    dictNoReload = {"bReplaced": False, "dictWorkflow": None, "sError": None}
+    return pipelineRoutes._fdictBuildPollResponseRest(
+        dictWorkflow, dictModTimes or {}, None, dictNoReload, "", {}, sRepo,
+        _ffilesSnapshot(dictWorkflow, sRepo), False,
+        bVerificationRunning=False, sRunningRecordKind="",
+        dictImageCurrency={}, dictImageArchive={},
+        dictUnknownFreshnessByStep={}, dictContentVouchedByStep={})
+
+
+@pytest.mark.falsification
+def testTheHubShipsItsScriptStaleSentenceWithTheScriptStatus(sRepo):
+    """Another blocker outranks script-stale, and the sentence still ships.
+
+    The figure step's own output is flagged modified, so that criterion
+    owns the step's one blocker. The script status carries the sentence
+    the script-stale blocker would have carried, for the page to show:
+    a page that wrote its own called every cause an edited script.
+
+    Kills: shipping the script status without the gate's sentence.
+    """
+    dictWorkflow = _fdictWorkflow(sRepo)
+    _fnEditScript(sRepo)
+    dictWorkflow["listSteps"][I_FIGURE]["dictVerification"][
+        "listModifiedFiles"] = [S_FIGURE]
+    dictResponse = _fdictPollResponse(dictWorkflow, sRepo)
+    assert _fdictBlockerOf(dictResponse["listBlockers"], I_FIGURE)[
+        "sCriterion"] == "outputs-modified"
+    assert dictResponse["dictScriptStatus"][I_FIGURE][
+        "sScriptStaleHint"] == S_AFTER_OUTPUTS
+    assert "sScriptStaleHint" not in dictResponse["dictScriptStatus"][0]
+
+
+@pytest.mark.falsification
+def testAStaleDataFileIsNeverCalledAnEditedScript(sRepo):
+    """A data file newer than the last test run is named as what it is.
+
+    No script is among the stale rows, so "script edited" would be a
+    false cause. The blocker and the shipped sentence are one string.
+
+    Kills: wording every stale row as an edited script.
+    """
+    dictWorkflow = _fdictWorkflow(sRepo)
+    sTable = os.path.join(sRepo, "PrepareData/table.csv")
+    filesPoll = _ffilesSnapshot(dictWorkflow, sRepo)
+    dictScriptStatus = fileStatusManager._fdictBuildScriptStatus(
+        dictWorkflow, {sTable: str(I_FIGURE_REWRITTEN)}, None,
+        dictMarkerMtimeByStep={"0": str(I_SIGNED_AT)}, filesRepo=filesPoll)
+    assert dictScriptStatus[0]["listStaleArtifacts"] == [
+        {"sValidator": "test", "sCategory": "dataFile", "sPath": sTable},
+        {"sValidator": "user", "sCategory": "dataFile", "sPath": sTable}]
+    sExpected = ("Newer than this step's last test run: table.csv; newer "
+                 "than your sign-off: table.csv — re-run the step")
+    dictBlocker = _fdictBlockerOf(levelGates.flistLevel1Blockers(
+        dictWorkflow, {}, filesPoll, dictScriptStatus), 0)
+    assert _fsScriptStaleHint(dictBlocker) == sExpected
+    assert levelGates.fdictScriptStatusWithHints(
+        dictWorkflow, dictScriptStatus, filesPoll)[0][
+            "sScriptStaleHint"] == sExpected
+
+
+def testAScriptAmongTimestampRowsKeepsTheLongStandingSentence(sRepo):
+    """With a script newer than the sign-off, the old sentence stands."""
+    dictWorkflow = _fdictWorkflow(sRepo, bRecordScripts=False)
+    filesPoll = _ffilesSnapshot(dictWorkflow, sRepo)
+    dictScriptStatus = fileStatusManager._fdictBuildScriptStatus(
+        dictWorkflow, _fdictClockTimes(I_SCRIPT_EDITED), None,
+        filesRepo=filesPoll)
+    assert levelGates.fdictScriptStatusWithHints(
+        dictWorkflow, dictScriptStatus, filesPoll)[I_FIGURE][
+            "sScriptStaleHint"] == S_CLOCK_SENTENCE
+
+
+def testAClientUpdateCannotMakeAnEditedScriptReadAsRun(sRepo):
+    """The reviewer's probe: a PUT carrying only run statistics.
+
+    The update names the edited script at its current bytes with an
+    exit code of 0. It passes through the one function every client
+    update does, which keeps the stored record (none), so the script
+    still awaits a run.
+    """
+    from vaibify.gui import workflowManager
+    dictWorkflow = _fdictWorkflow(sRepo)
+    _fnEditScript(sRepo)
+    workflowManager.fnUpdateStep(dictWorkflow, I_FIGURE, {"dictRunStats": {
+        "iExitCode": 0, "dictScriptHashes": {
+            S_SCRIPT: _fsSha256(S_SOURCE_EDITED.encode("utf-8"))}}})
+    assert dictWorkflow["listSteps"][I_FIGURE]["dictRunStats"] == {
+        "iExitCode": 0}
+    dictEntry, dictBlocker = _ftPoll(dictWorkflow, sRepo)
+    assert dictEntry["sStatus"] == "modified"
+    assert _fsScriptStaleHint(dictBlocker) == S_AFTER_OUTPUTS
 
 
 # ------------------------------------------------------- the cache key

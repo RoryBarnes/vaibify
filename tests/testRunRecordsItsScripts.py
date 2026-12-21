@@ -8,10 +8,18 @@ counts. Four properties keep it honest:
 * the bytes are read BEFORE the first command, so an edit made while
   the step runs reads as a change, and the run says which scripts it
   found changed at its end;
-* only a run that exits 0 records anything;
+* only a run that exits 0 records the scripts it ran;
 * only the scripts of the sections the run executed are recorded: a
   plots-only run, or a step set to plot only, never vouches for a data
   script;
+* the record is kept PER SCRIPT: a run leaves standing the entry of
+  every script it did not execute, so a later plots-only run does not
+  erase what an earlier full run recorded for the data script;
+* a run that fails drops the entries of the scripts it was to execute
+  and no others: it may have rewritten part of their outputs, so no
+  earlier run still vouches for those;
+* statistics written with no record at all (an interactive session,
+  whose commands vaibify does not execute) keep the stored one;
 * the attestation rerun records nothing, because its statistics
   describe a shadow copy.
 
@@ -136,7 +144,8 @@ def test_the_record_holds_the_bytes_at_the_start_never_those_at_the_end(
     dictAtStart = {S_PLOT_SCRIPT: _fsSha256(BA_PLOT_SOURCE)}
     _fnEditPlotScript(sRepo)
     dictRecord = asyncio.run(scriptChangeEvidence.fdictSettleRunScriptRecord(
-        _HashingDocker(), S_CONTAINER, {"sRepoRoot": sRepo}, dictAtStart, 0))
+        _HashingDocker(), S_CONTAINER, _fdictStep(), {"sRepoRoot": sRepo},
+        "plotsOnly", dictAtStart, 0))
     assert dictRecord == {
         "dictScriptHashes": {S_PLOT_SCRIPT: _fsSha256(BA_PLOT_SOURCE)},
         "listScriptsChangedDuringRun": [S_PLOT_SCRIPT]}
@@ -161,6 +170,104 @@ def test_a_run_records_only_the_scripts_of_the_sections_it_ran(sRepo):
         "dictScriptHashes"] == dictPlotOnly
     assert _fdictRunStep(sRepo, _fdictStep(), sRunMode="dataOnly")[
         "dictScriptHashes"] == {S_DATA_SCRIPT: _fsSha256(BA_DATA_SOURCE)}
+
+
+# ------------------------------------------- the record is per script
+
+
+def _fdictBothRecorded():
+    return {S_DATA_SCRIPT: _fsSha256(BA_DATA_SOURCE),
+            S_PLOT_SCRIPT: _fsSha256(BA_PLOT_SOURCE)}
+
+
+@pytest.mark.falsification
+def test_a_later_run_keeps_the_entry_of_a_script_it_did_not_execute(sRepo):
+    """A full run records both scripts; a plots-only run redraws and keeps both.
+
+    Kills: a run replacing the whole record with the scripts it executed.
+    """
+    dictStep = _fdictStep()
+    assert _fdictRunStep(sRepo, dictStep)[
+        "dictScriptHashes"] == _fdictBothRecorded()
+    _fnEditPlotScript(sRepo)
+    dictRunStats = _fdictRunStep(sRepo, dictStep, sRunMode="plotsOnly")
+    assert dictRunStats["dictScriptHashes"] == {
+        S_DATA_SCRIPT: _fsSha256(BA_DATA_SOURCE),
+        S_PLOT_SCRIPT: _fsSha256(BA_PLOT_EDITED)}
+
+
+@pytest.mark.falsification
+def test_a_failed_run_drops_its_own_scripts_entries_and_keeps_the_others(
+    sRepo,
+):
+    """A plots-only run fails after a full run recorded both scripts.
+
+    The failed run may have rewritten part of the figure, so the earlier
+    run no longer vouches for the plot script; it never touched the data
+    section, whose entry stands.
+
+    Kills: a failed run leaving its own scripts' earlier entries standing.
+    """
+    dictStep = _fdictStep()
+    _fdictRunStep(sRepo, dictStep)
+    dictRunStats = _fdictRunStep(
+        sRepo, dictStep, sRunMode="plotsOnly", iExitCode=3)
+    assert dictRunStats["iExitCode"] == 3
+    assert dictRunStats["dictScriptHashes"] == {
+        S_DATA_SCRIPT: _fsSha256(BA_DATA_SOURCE)}
+
+
+def test_the_changed_during_run_list_follows_each_script_separately(sRepo):
+    """A data-only run leaves the plot script's mark; its own next run lifts it."""
+    dictStep = _fdictStep()
+    _fdictRunStep(sRepo, dictStep, fnDuringRun=lambda: _fnEditPlotScript(sRepo))
+    dictRunStats = _fdictRunStep(sRepo, dictStep, sRunMode="dataOnly")
+    assert dictRunStats["listScriptsChangedDuringRun"] == [S_PLOT_SCRIPT]
+    dictRunStats = _fdictRunStep(sRepo, dictStep, sRunMode="plotsOnly")
+    assert "listScriptsChangedDuringRun" not in dictRunStats
+    assert dictRunStats["dictScriptHashes"][S_PLOT_SCRIPT] == _fsSha256(
+        BA_PLOT_EDITED)
+
+
+@pytest.mark.falsification
+def test_statistics_written_with_no_record_keep_the_stored_one(sRepo):
+    """An interactive session's statistics say nothing about scripts.
+
+    vaibify does not execute an interactive step's commands, so that
+    write passes no record; the one a run left must survive it.
+
+    Kills: a statistics write that passes no record erasing the stored one.
+    """
+    from vaibify.gui.pipelineUtils import _fnRecordRunStats
+    dictStep = _fdictStep()
+    _fdictRunStep(sRepo, dictStep, fnDuringRun=lambda: _fnEditPlotScript(sRepo))
+    _fnRecordRunStats(dictStep, 0.0, 0.0, iExitCode=0)
+    assert dictStep["dictRunStats"]["dictScriptHashes"] == _fdictBothRecorded()
+    assert dictStep["dictRunStats"]["listScriptsChangedDuringRun"] == [
+        S_PLOT_SCRIPT]
+
+
+@pytest.mark.falsification
+def test_a_forced_run_of_every_step_clears_the_statistics_and_keeps_the_record(
+    sRepo,
+):
+    """The forced run empties each step's statistics before it starts.
+
+    A step it then skips, or a section it does not execute, would lose
+    the only evidence that its script ran.
+
+    Kills: the forced run's reset erasing each step's script record.
+    """
+    dictStep = _fdictStep()
+    _fdictRunStep(sRepo, dictStep)
+    dictWorkflow = {"listSteps": [dictStep]}
+    with patch.object(pipelineRunner, "_fiRunWithLogging",
+                      AsyncMock(return_value=0)):
+        asyncio.run(pipelineRunner.fiRunAllSteps(
+            _HashingDocker(), S_CONTAINER, dictWorkflow, "", sRepo,
+            AsyncMock(), bForceRun=True))
+    assert dictStep["dictRunStats"] == {
+        "dictScriptHashes": _fdictBothRecorded()}
 
 
 def test_the_attestation_rerun_records_nothing(sRepo):

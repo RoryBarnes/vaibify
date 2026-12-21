@@ -4,27 +4,35 @@ A sign-off attests a step's outputs, and it records beside them the
 bytes of the scripts the step's commands name
 (``dictUserVerifiedScriptHashes``), so a later poll can tell a script
 that CHANGED from one whose timestamp merely moved. A run vaibify
-performs records the script bytes it started from (``dictScriptHashes``
-in the step's run statistics), so a changed script the step has since
-run asks for no further run.
+performs records, per script, the bytes that script last ran from
+(``dictScriptHashes`` in the step's run statistics), so a changed
+script the step has since run asks for no further run.
 
 For a ``passed`` sign-off that holds a script record, each script the
-step's commands name is judged by content:
+content rule can judge -- one the record holds, or one whose hash this
+poll measured -- is judged by content:
 
 * the recorded bytes: no claim, whatever its timestamp;
 * a hash this poll did not measure: no claim -- only evidence of
   change counts;
-* other bytes, which the last successful run vaibify performed started
-  from: no claim, and the content rule on the outputs decides;
+* other bytes, which that script's last successful run under vaibify
+  started from: no claim, and the content rule on the outputs decides;
 * other bytes, and evidence that the outputs were not made by them:
-  the step awaits a re-run. The evidence is an output the script
-  produces that is older than the script, or a run that found the
-  script changed while it was running.
+  the step awaits a run. The evidence is a run that found the script
+  changed while it was running, or an output OF THE SCRIPT'S OWN KIND
+  that is older than the script. A figure never vouches for a data
+  script, nor a data file for a plot script: a plots-only run redraws
+  the one without running the other.
+* other bytes, when the step declares no output of the script's kind:
+  nothing but a run's own record can show it ran, so with no such
+  record the step awaits a run from vaibify.
 
-A sign-off with no script record is not judged here at all and keeps
-the timestamp rule it always had. No poll writes a script record: one
-is made when the researcher signs off, and replaced at the next
-sign-off.
+Every other script -- one outside the repository, or one neither
+recorded nor hashed -- keeps the timestamp rule it always had, and so
+does every script of a sign-off with no script record. No poll writes
+a sign-off's script record: one is made when the researcher signs off,
+and replaced at the next sign-off. Only a run writes the run's record;
+a client's update never does (``pipelineUtils.fdictCarryRunScriptRecord``).
 """
 
 import asyncio
@@ -33,12 +41,14 @@ import posixpath
 
 from .commandUtilities import flistExtractScripts
 from .fileIntegrity import _fsNormalizePath
+from .pipelineUtils import T_RUN_SCRIPT_RECORD_KEYS
 
 
 __all__ = [
     "S_AWAITING_RERUN_KEY",
     "S_CHANGED_SINCE_SIGN_OFF_KEY",
     "S_EVIDENCE_CHANGED_DURING_RUN",
+    "S_EVIDENCE_NO_RUN_RECORD",
     "S_EVIDENCE_OUTPUT_OLDER",
     "S_RUN_SCRIPTS_CHANGED_KEY",
     "S_RUN_SCRIPT_HASHES_KEY",
@@ -50,6 +60,7 @@ __all__ = [
     "fdictJudgeScriptsByStep",
     "fdictSettleRunScriptRecord",
     "fdictStepScriptsByKind",
+    "fsetScriptsJudgedByContent",
     "flistRowsAwaitingRerun",
     "flistScriptPathsToHash",
     "fnCarrySignOffScriptRecord",
@@ -58,8 +69,7 @@ __all__ = [
 logger = logging.getLogger("vaibify")
 
 S_SIGN_OFF_SCRIPT_HASHES_KEY = "dictUserVerifiedScriptHashes"
-S_RUN_SCRIPT_HASHES_KEY = "dictScriptHashes"
-S_RUN_SCRIPTS_CHANGED_KEY = "listScriptsChangedDuringRun"
+S_RUN_SCRIPT_HASHES_KEY, S_RUN_SCRIPTS_CHANGED_KEY = T_RUN_SCRIPT_RECORD_KEYS
 
 # Keys a step's script-status entry carries when the content rule
 # speaks: the Level 1 gate reads both, and both ride its cache key.
@@ -68,6 +78,11 @@ S_CHANGED_SINCE_SIGN_OFF_KEY = "listScriptsChangedSinceSignOff"
 
 S_EVIDENCE_OUTPUT_OLDER = "output-older-than-script"
 S_EVIDENCE_CHANGED_DURING_RUN = "changed-during-run"
+S_EVIDENCE_NO_RUN_RECORD = "no-record-of-a-run"
+
+# A verdict's own note of the scripts it judged, in the form the
+# timestamp rule names them; never part of a status entry.
+_S_JUDGED_SCRIPTS_KEY = "listJudgedScriptPaths"
 
 _T_KINDS = (
     ("data", "dataScript", "saOutputDataFiles"),
@@ -101,25 +116,32 @@ def _flistRepoRelative(listScriptPaths, sRepoRoot):
     return listRelative
 
 
-def fdictStepScriptsByKind(dictWorkflow, dictStep):
-    """Return a step's scripts by kind, repo-relative: ``{"data", "plot"}``.
+def _fdictStepScriptPathsByKind(dictStep):
+    """Return a step's scripts by kind, as the script-status rows name them.
 
-    The set the script-status rows judge
-    (``fdictHandleCollectScriptPathsByStep``), so "a script" is one set
-    everywhere. A script outside the project repository is left out:
-    nothing here can hash it.
+    ``fdictHandleCollectScriptPathsByStep``'s own collection, so "a
+    script" is one set everywhere.
     """
     from .fileStatusManager import (
         _T_DATA_SCRIPT_KEYS, _T_PLOT_SCRIPT_KEYS, _flistScriptPaths,
     )
     sDirectory = dictStep.get("sDirectory", "")
+    return {
+        "data": _flistScriptPaths(dictStep, sDirectory, _T_DATA_SCRIPT_KEYS),
+        "plot": _flistScriptPaths(dictStep, sDirectory, _T_PLOT_SCRIPT_KEYS),
+    }
+
+
+def fdictStepScriptsByKind(dictWorkflow, dictStep):
+    """Return a step's scripts by kind, repo-relative: ``{"data", "plot"}``.
+
+    A script outside the project repository is left out: nothing here
+    can hash it.
+    """
     sRepoRoot = (dictWorkflow or {}).get("sProjectRepoPath", "")
     return {
-        "data": _flistRepoRelative(_flistScriptPaths(
-            dictStep, sDirectory, _T_DATA_SCRIPT_KEYS), sRepoRoot),
-        "plot": _flistRepoRelative(_flistScriptPaths(
-            dictStep, sDirectory, _T_PLOT_SCRIPT_KEYS), sRepoRoot),
-    }
+        sKind: _flistRepoRelative(listPaths, sRepoRoot)
+        for sKind, listPaths in _fdictStepScriptPathsByKind(dictStep).items()}
 
 
 def _fdictHashScripts(filesRepo, listRelPaths):
@@ -206,8 +228,12 @@ def _flistScriptsRunExecutes(dictStep, sRepoRoot, sRunMode):
 
     The data section runs unless the mode is plots-only or the step is
     set to plot only; the plot section runs unless the mode is
-    data-only (``pipelineRunner.ftRunStepCommands``).
+    data-only (``pipelineRunner.ftRunStepCommands``). The attestation
+    rerun executes none of the PROJECT's scripts: it runs a shadow copy.
     """
+    from .pipelineRunner import S_RUN_MODE_RERUN
+    if sRunMode == S_RUN_MODE_RERUN:
+        return []
     listCommands = []
     if sRunMode != "plotsOnly" and not dictStep.get("bPlotOnly", False):
         listCommands.extend(dictStep.get("saDataCommands", []) or [])
@@ -244,12 +270,8 @@ async def fdictHashScriptsOfRun(
     """Return ``{path: sha256}`` of the scripts a run is about to execute.
 
     Taken before the first command, so an edit made while the step runs
-    reads as a change. The attestation rerun records nothing: its
-    statistics describe a shadow copy, never the project.
+    reads as a change.
     """
-    from .pipelineRunner import S_RUN_MODE_RERUN
-    if sRunMode == S_RUN_MODE_RERUN:
-        return {}
     sRepoRoot = (dictVariables or {}).get("sRepoRoot", "")
     return await _fdictHashInProject(
         connectionDocker, sContainerId, sRepoRoot,
@@ -257,25 +279,45 @@ async def fdictHashScriptsOfRun(
 
 
 async def fdictSettleRunScriptRecord(
-    connectionDocker, sContainerId, dictVariables, dictAtStart, iExitCode,
+    connectionDocker, sContainerId, dictStep, dictVariables, sRunMode,
+    dictAtStart, iExitCode,
 ):
-    """Return the run-statistics keys a finished run records, or ``{}``.
+    """Return the step's script record as this run leaves it.
 
-    Only a run that exited 0 records its scripts. A script whose bytes
-    at the end differ from the bytes the run started from was edited
-    while the step ran, so the outputs came from the earlier version.
+    The record is kept PER SCRIPT. A script this run did not execute
+    keeps the entry an earlier run gave it, so a plots-only run never
+    erases what a full run recorded for the data script. A script this
+    run executed gets the bytes the run started from when the run
+    exited 0, and is listed as changed during the run when its bytes at
+    the end differ: the outputs then came from the earlier version.
+
+    A run that FAILED drops the entries of the scripts it was to
+    execute. It may have rewritten some of their outputs before it
+    failed, so an earlier run no longer vouches that the outputs on
+    disk came from a completed run of the recorded bytes; and it cannot
+    say which of its sections ran, so every script it was to execute
+    is treated alike. Losing an entry can only ask for a run.
     """
-    if iExitCode != 0 or not dictAtStart:
-        return {}
-    dictAtEnd = await _fdictHashInProject(
-        connectionDocker, sContainerId,
-        (dictVariables or {}).get("sRepoRoot", ""), sorted(dictAtStart))
-    listChanged = sorted(
-        sPath for sPath, sSha256 in dictAtStart.items()
-        if dictAtEnd.get(sPath) and dictAtEnd[sPath] != sSha256)
-    dictRecord = {S_RUN_SCRIPT_HASHES_KEY: dict(dictAtStart)}
-    if listChanged:
-        dictRecord[S_RUN_SCRIPTS_CHANGED_KEY] = listChanged
+    sRepoRoot = (dictVariables or {}).get("sRepoRoot", "")
+    listExecuted = _flistScriptsRunExecutes(dictStep, sRepoRoot, sRunMode)
+    dictPrior = dictStep.get("dictRunStats") or {}
+    dictHashes = {
+        sPath: sSha256 for sPath, sSha256 in (
+            dictPrior.get(S_RUN_SCRIPT_HASHES_KEY) or {}).items()
+        if sPath not in listExecuted}
+    setChanged = {
+        sPath for sPath in dictPrior.get(S_RUN_SCRIPTS_CHANGED_KEY) or []
+        if sPath not in listExecuted}
+    if iExitCode == 0 and dictAtStart:
+        dictAtEnd = await _fdictHashInProject(
+            connectionDocker, sContainerId, sRepoRoot, sorted(dictAtStart))
+        dictHashes.update(dictAtStart)
+        setChanged.update(
+            sPath for sPath, sSha256 in dictAtStart.items()
+            if dictAtEnd.get(sPath) and dictAtEnd[sPath] != sSha256)
+    dictRecord = {S_RUN_SCRIPT_HASHES_KEY: dictHashes} if dictHashes else {}
+    if setChanged:
+        dictRecord[S_RUN_SCRIPTS_CHANGED_KEY] = sorted(setChanged)
     return dictRecord
 
 
@@ -295,18 +337,13 @@ def _fiModifiedNanoseconds(dictHashEntry):
 def _flistOutputsScriptProduces(dictWorkflow, dictStep, sOutputField):
     """Return the repo-relative outputs one kind of script produces.
 
-    Data files for a data script, plot files for a plot script; when
-    the step declares none of that kind, every output it declares.
+    Data files for a data script, plot files for a plot script, and
+    never the other kind: a run of one section rewrites its own
+    outputs without running the other section's scripts.
     """
     from .fileStatusManager import fsStepFileRepoRelative
-    listFiles = [sFile for sFile in dictStep.get(sOutputField, []) or []
-                 if sFile]
-    if not listFiles:
-        listFiles = [
-            sFile for sFile in (dictStep.get("saOutputDataFiles", []) or [])
-            + (dictStep.get("saPlotFiles", []) or []) if sFile]
     return [fsStepFileRepoRelative(dictWorkflow, dictStep, sFile)
-            for sFile in listFiles]
+            for sFile in dictStep.get(sOutputField, []) or [] if sFile]
 
 
 def _fbAnOutputPredatesScript(sScript, listOutputs, dictHashEntries):
@@ -325,14 +362,20 @@ def _fbAnOutputPredatesScript(sScript, listOutputs, dictHashEntries):
 def _fsWhyScriptAwaitsRerun(
     sScript, sCurrentSha256, dictRunStats, listOutputs, dictHashEntries,
 ):
-    """Return why the outputs were not made by these bytes, or ""."""
-    bRunSucceeded = dictRunStats.get("iExitCode") == 0
+    """Return why the outputs were not made by these bytes, or "".
+
+    The record holds, per script, the bytes its last successful run
+    started from, whatever a later run of another section did. With no
+    declared output of the script's kind, that record is the only
+    evidence the script ran, and its absence is the verdict.
+    """
     dictRunScripts = dictRunStats.get(S_RUN_SCRIPT_HASHES_KEY) or {}
-    if bRunSucceeded and dictRunScripts.get(sScript) == sCurrentSha256:
+    if dictRunScripts.get(sScript) == sCurrentSha256:
         return ""
-    if bRunSucceeded and sScript in (
-            dictRunStats.get(S_RUN_SCRIPTS_CHANGED_KEY) or []):
+    if sScript in (dictRunStats.get(S_RUN_SCRIPTS_CHANGED_KEY) or []):
         return S_EVIDENCE_CHANGED_DURING_RUN
+    if not listOutputs:
+        return S_EVIDENCE_NO_RUN_RECORD
     if _fbAnOutputPredatesScript(sScript, listOutputs, dictHashEntries):
         return S_EVIDENCE_OUTPUT_OLDER
     return ""
@@ -345,11 +388,16 @@ def _fdictJudgeOneStep(dictWorkflow, dictStep, dictHashEntries):
             dictVerification.get("sUser") not in ("passed", "stale")):
         return None
     dictRecorded = dictVerification[S_SIGN_OFF_SCRIPT_HASHES_KEY]
-    dictByKind = fdictStepScriptsByKind(dictWorkflow, dictStep)
-    listChanged, listAwaiting = [], []
+    sRepoRoot = (dictWorkflow or {}).get("sProjectRepoPath", "")
+    dictByKind = _fdictStepScriptPathsByKind(dictStep)
+    listChanged, listAwaiting, listJudged = [], [], []
     for sKind, sCategory, sOutputField in _T_KINDS:
-        for sScript in dictByKind[sKind]:
+        for sScriptPath in dictByKind[sKind]:
+            sScript = _fsScriptRepoRelative(sScriptPath, sRepoRoot)
             sCurrent = (dictHashEntries.get(sScript) or {}).get("sSha256")
+            if not sScript or not (sScript in dictRecorded or sCurrent):
+                continue
+            listJudged.append(sScriptPath)
             if not sCurrent or dictRecorded.get(sScript) == sCurrent:
                 continue
             if sScript in dictRecorded:
@@ -363,7 +411,19 @@ def _fdictJudgeOneStep(dictWorkflow, dictStep, dictHashEntries):
                     "sPath": sScript, "sCategory": sCategory,
                     "sEvidence": sEvidence})
     return {S_CHANGED_SINCE_SIGN_OFF_KEY: sorted(set(listChanged)),
-            S_AWAITING_RERUN_KEY: listAwaiting}
+            S_AWAITING_RERUN_KEY: listAwaiting,
+            _S_JUDGED_SCRIPTS_KEY: listJudged}
+
+
+def fsetScriptsJudgedByContent(dictVerdict):
+    """Return the scripts the content rule judged, as the rows name them.
+
+    The timestamp rule skips exactly these. A script the record does not
+    hold and this poll did not hash is judged by nothing here, so it
+    keeps the timestamp rule: a script outside the repository must not
+    stop being watched because the step was signed off again.
+    """
+    return set((dictVerdict or {}).get(_S_JUDGED_SCRIPTS_KEY) or [])
 
 
 def fdictJudgeScriptsByStep(dictWorkflow, filesPoll):

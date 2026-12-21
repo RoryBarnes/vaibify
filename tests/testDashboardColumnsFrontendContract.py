@@ -214,7 +214,7 @@ def test_warning_cell_composes_every_reason():
     )
     for sSignal in (
         "dictStepLevelWarnings", "dictBlockersByStep",
-        "dictScriptModified", "listModifiedFiles",
+        "dictScriptStaleHints", "listModifiedFiles",
         "fbAnyDepTimingStale", "bUnseededRandomnessWarning",
     ):
         assert sSignal in sReasons, (

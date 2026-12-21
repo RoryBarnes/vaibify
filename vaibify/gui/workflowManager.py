@@ -11,6 +11,7 @@ from collections import OrderedDict
 from vaibify.config.registryManager import fbIsHostProject
 from vaibify.docker.execLane import S_HUB_PYTHON_COMMAND
 from . import stateManager, workflowMigrations
+from .pipelineUtils import fdictCarryRunScriptRecord
 from .workflowFieldTypes import fsDescribeUntypedField
 from .workflowMigrations import (
     fbMigrateModifiedFilesToRepoRelative,
@@ -1492,6 +1493,10 @@ def fnUpdateStep(dictWorkflow, iStepIndex, dictUpdates):
     if iStepIndex < 0 or iStepIndex >= len(dictWorkflow["listSteps"]):
         raise IndexError(f"Step index {iStepIndex} out of range")
     dictStep = dictWorkflow["listSteps"][iStepIndex]
+    if isinstance(dictUpdates.get("dictRunStats"), dict):
+        # Only a run says which script bytes a step ran.
+        dictUpdates = dict(dictUpdates, dictRunStats=fdictCarryRunScriptRecord(
+            dictStep.get("dictRunStats"), dictUpdates["dictRunStats"]))
     for sKey, value in dictUpdates.items():
         dictStep[sKey] = value
     if "dictVerification" in dictUpdates:

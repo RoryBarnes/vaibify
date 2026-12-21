@@ -42855,30 +42855,6 @@ LIST_FALSIFICATIONS = [
     Falsification(
         nodeid=(
             'tests/testScriptChangeAgainstSignOff.py::'
-            'testASignOffWithNoScriptRecordKeepsTheTimestampRule'
-        ),
-        source='vaibify/gui/fileStatusManager.py',
-        old=(
-            '            '
-            'scriptChangeEvidence.fbSignOffRecordsScripts(dictVerify))\n'
-        ),
-        new='            True)\n',
-    ),
-    Falsification(
-        nodeid=(
-            'tests/testScriptChangeAgainstSignOff.py::'
-            'testARecordedScriptWithANewerTimestampAndTheSameBytesSaysNothing'
-        ),
-        source='vaibify/gui/fileStatusManager.py',
-        old=(
-            '            '
-            'scriptChangeEvidence.fbSignOffRecordsScripts(dictVerify))\n'
-        ),
-        new='            False)\n',
-    ),
-    Falsification(
-        nodeid=(
-            'tests/testScriptChangeAgainstSignOff.py::'
             'testAChangedScriptWithAnOlderOutputAwaitsARerun'
         ),
         source='vaibify/gui/scriptChangeEvidence.py',
@@ -42902,33 +42878,6 @@ LIST_FALSIFICATIONS = [
         new=(
             '            if dictVerification.get("sUser") == "passed":\n'
         ),
-    ),
-    Falsification(
-        nodeid=(
-            'tests/testScriptChangeAgainstSignOff.py::'
-            'testARunThatStartedFromTheseBytesNeedsNoFurtherRun'
-        ),
-        source='vaibify/gui/scriptChangeEvidence.py',
-        old=(
-            '    if bRunSucceeded and dictRunScripts.get(sScript) '
-            '== sCurrentSha256:\n'
-            '        return ""\n'
-        ),
-        new='',
-    ),
-    Falsification(
-        nodeid=(
-            'tests/testScriptChangeAgainstSignOff.py::'
-            'testAScriptChangedDuringARunAwaitsARerunThoughItsOutputsAreNewer'
-        ),
-        source='vaibify/gui/scriptChangeEvidence.py',
-        old=(
-            '    if bRunSucceeded and sScript in (\n'
-            '            '
-            'dictRunStats.get(S_RUN_SCRIPTS_CHANGED_KEY) or []):\n'
-            '        return S_EVIDENCE_CHANGED_DURING_RUN\n'
-        ),
-        new='',
     ),
     Falsification(
         nodeid=(
@@ -43023,44 +42972,6 @@ LIST_FALSIFICATIONS = [
             'red, dictUpdate)\n'
         ),
         new='',
-    ),
-    Falsification(
-        nodeid=(
-            'tests/testRunRecordsItsScripts.py::'
-            'test_a_successful_run_records_the_bytes_its_scripts_started_from'
-        ),
-        source='vaibify/gui/pipelineRunner.py',
-        old=(
-            '        dictScriptRecord=await '
-            'scriptChangeEvidence.fdictSettleRunScriptRecord(\n'
-            '            connectionDocker, sContainerId, dictVariables,\n'
-            '            dictScriptsAtStart, iExitCode),\n'
-        ),
-        new='',
-    ),
-    Falsification(
-        nodeid=(
-            'tests/testRunRecordsItsScripts.py::'
-            'test_the_record_holds_the_bytes_at_the_start_never_those_at_the_end'
-        ),
-        source='vaibify/gui/scriptChangeEvidence.py',
-        old=(
-            '    dictRecord = {S_RUN_SCRIPT_HASHES_KEY: '
-            'dict(dictAtStart)}\n'
-        ),
-        new=(
-            '    dictRecord = {S_RUN_SCRIPT_HASHES_KEY: '
-            'dict(dictAtEnd)}\n'
-        ),
-    ),
-    Falsification(
-        nodeid=(
-            'tests/testRunRecordsItsScripts.py::'
-            'test_a_run_that_failed_records_no_scripts'
-        ),
-        source='vaibify/gui/scriptChangeEvidence.py',
-        old='    if iExitCode != 0 or not dictAtStart:\n',
-        new='    if not dictAtStart:\n',
     ),
     Falsification(
         nodeid=(
@@ -43598,6 +43509,233 @@ LIST_FALSIFICATIONS = [
              '\' +\n'
              '                sReasonHtml + \'</div>\';\n'
              '        }\n'),
+        new='',
+    ),
+    # --- The script rule after review: own-kind outputs, a per-script run record, a server-owned record ---
+    Falsification(
+        nodeid=(
+            'tests/testScriptChangeAgainstSignOff.py::'
+            'testASignOffWithNoScriptRecordKeepsTheTimestampRule'
+        ),
+        source='vaibify/gui/fileStatusManager.py',
+        old='            if sPath not in setJudgedByContent]\n',
+        new='            if sPath in setJudgedByContent]\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testScriptChangeAgainstSignOff.py::'
+            'testARecordedScriptWithANewerTimestampAndTheSameBytesSaysNothing'
+        ),
+        source='vaibify/gui/fileStatusManager.py',
+        old=(
+            '            listStale, listBuckets, iLastUser, '
+            'dictModTimes,\n'
+            '            setScriptsJudgedByContent)\n'
+        ),
+        new=(
+            '            listStale, listBuckets, iLastUser, '
+            'dictModTimes)\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testScriptChangeAgainstSignOff.py::'
+            'testARunThatStartedFromTheseBytesNeedsNoFurtherRun'
+        ),
+        source='vaibify/gui/scriptChangeEvidence.py',
+        old=(
+            '    if dictRunScripts.get(sScript) == sCurrentSha256:\n'
+            '        return ""\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testScriptChangeAgainstSignOff.py::'
+            'testAScriptChangedDuringARunAwaitsARerunThoughItsOutputsAreNewer'
+        ),
+        source='vaibify/gui/scriptChangeEvidence.py',
+        old=(
+            '    if sScript in '
+            '(dictRunStats.get(S_RUN_SCRIPTS_CHANGED_KEY) or []):\n'
+            '        return S_EVIDENCE_CHANGED_DURING_RUN\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testRunRecordsItsScripts.py::'
+            'test_a_successful_run_records_the_bytes_its_scripts_started_from'
+        ),
+        source='vaibify/gui/pipelineRunner.py',
+        old=(
+            '        dictScriptRecord=await '
+            'scriptChangeEvidence.fdictSettleRunScriptRecord(\n'
+            '            connectionDocker, sContainerId, dictStep, '
+            'dictVariables,\n'
+            '            sRunMode, dictScriptsAtStart, iExitCode),\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testRunRecordsItsScripts.py::'
+            'test_the_record_holds_the_bytes_at_the_start_never_those_at_the_end'
+        ),
+        source='vaibify/gui/scriptChangeEvidence.py',
+        old='        dictHashes.update(dictAtStart)\n',
+        new='        dictHashes.update(dictAtEnd)\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testRunRecordsItsScripts.py::'
+            'test_a_run_that_failed_records_no_scripts'
+        ),
+        source='vaibify/gui/scriptChangeEvidence.py',
+        old='    if iExitCode == 0 and dictAtStart:\n',
+        new='    if dictAtStart:\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testScriptChangeAgainstSignOff.py::'
+            'testAPlotsOnlyRunNeverVouchesForADataScriptItDidNotRun'
+        ),
+        source='vaibify/gui/scriptChangeEvidence.py',
+        old=(
+            '    if not listOutputs:\n'
+            '        return S_EVIDENCE_NO_RUN_RECORD\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testScriptChangeAgainstSignOff.py::'
+            'testAScriptTheContentRuleCannotJudgeKeepsTheTimestampRule'
+        ),
+        source='vaibify/gui/scriptChangeEvidence.py',
+        old=(
+            '            if not sScript or not (sScript in '
+            'dictRecorded or sCurrent):\n'
+            '                continue\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testScriptChangeAgainstSignOff.py::'
+            'testTheHubShipsItsScriptStaleSentenceWithTheScriptStatus'
+        ),
+        source='vaibify/gui/routes/pipelineRoutes.py',
+        old=(
+            '        "dictScriptStatus": '
+            'levelGatesModule.fdictScriptStatusWithHints(\n'
+            '            dictWorkflow, dictScriptStatus, filesPoll),\n'
+        ),
+        new='        "dictScriptStatus": dictScriptStatus,\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testScriptChangeAgainstSignOff.py::'
+            'testAStaleDataFileIsNeverCalledAnEditedScript'
+        ),
+        source='vaibify/reproducibility/levelGates.py',
+        old=(
+            '    sSentence = "; ".join(listClauses) + " — re-run '
+            'the step"\n'
+            '    return sSentence[0].upper() + sSentence[1:]\n'
+        ),
+        new='    return _S_SCRIPT_NEWER_HINT\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testRunRecordsItsScripts.py::'
+            'test_a_later_run_keeps_the_entry_of_a_script_it_did_not_execute'
+        ),
+        source='vaibify/gui/scriptChangeEvidence.py',
+        old='    dictPrior = dictStep.get("dictRunStats") or {}\n',
+        new='    dictPrior = {}\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testRunRecordsItsScripts.py::'
+            'test_a_failed_run_drops_its_own_scripts_entries_and_keeps_the_others'
+        ),
+        source='vaibify/gui/scriptChangeEvidence.py',
+        old=(
+            '            dictPrior.get(S_RUN_SCRIPT_HASHES_KEY) or '
+            '{}).items()\n'
+            '        if sPath not in listExecuted}\n'
+        ),
+        new=(
+            '            dictPrior.get(S_RUN_SCRIPT_HASHES_KEY) or '
+            '{}).items()}\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testRunRecordsItsScripts.py::'
+            'test_statistics_written_with_no_record_keep_the_stored_one'
+        ),
+        source='vaibify/gui/pipelineUtils.py',
+        old=(
+            '        dictStep.get("dictRunStats") if '
+            'dictScriptRecord is None\n'
+            '        else dictScriptRecord, dictRunStats)\n'
+        ),
+        new='        dictScriptRecord, dictRunStats)\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testRunRecordsItsScripts.py::'
+            'test_a_forced_run_of_every_step_clears_the_statistics_and_keeps_the_record'
+        ),
+        source='vaibify/gui/pipelineRunner.py',
+        old=(
+            '            dictStep["dictRunStats"] = '
+            'fdictCarryRunScriptRecord(\n'
+            '                dictStep.get("dictRunStats"), {})\n'
+        ),
+        new='            dictStep["dictRunStats"] = {}\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testRunScriptRecordIsNeverTakenFromAClient.py::'
+            'test_a_client_cannot_plant_the_bytes_a_run_started_from'
+        ),
+        source='vaibify/gui/pipelineUtils.py',
+        old=(
+            '        sKey: dictOfferedRunStats[sKey] for sKey in '
+            'dictOfferedRunStats or {}\n'
+            '        if sKey not in T_RUN_SCRIPT_RECORD_KEYS}\n'
+        ),
+        new=(
+            '        sKey: dictOfferedRunStats[sKey] for sKey in '
+            'dictOfferedRunStats or {}}\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testRunScriptRecordIsNeverTakenFromAClient.py::'
+            'test_a_clients_copy_cannot_clobber_the_record_a_run_wrote'
+        ),
+        source='vaibify/gui/workflowManager.py',
+        old=(
+            '    if isinstance(dictUpdates.get("dictRunStats"), dict):\n'
+            '        # Only a run says which script bytes a step ran.\n'
+            '        dictUpdates = dict(dictUpdates, '
+            'dictRunStats=fdictCarryRunScriptRecord(\n'
+            '            dictStep.get("dictRunStats"), '
+            'dictUpdates["dictRunStats"]))\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testADominatedScriptStaleStepSaysTheHubsSentence.py::'
+            'test_a_dominated_script_stale_step_shows_the_hubs_sentence'
+        ),
+        source='vaibify/gui/static/scriptApplication.js',
+        old='            listReasons.push(sScriptStaleHint);\n',
         new='',
     ),
 ]
