@@ -1,4 +1,4 @@
-//! Pure captured-byte classification; no IO, admission or Python recursion policy.
+//! Pure classification of byte-bounded journal captures.
 #![forbid(unsafe_code)]
 
 use crate::journalJsonNumber::{JournalIntegerDigitPolicy, JournalNumberProblem};
@@ -240,7 +240,8 @@ fn frecordClassifyDecodedValue(jsonPayload: &DecodedJournalValue) -> JournalCapt
     }
 }
 
-/// Syntax/domain result only. CPython runtime recursion compatibility remains unresolved.
+/// Validate syntax and schema at any depth that fits the capture.
+/// Diagnostic profiles select error wording without imposing a Python stack limit.
 pub fn frecordClassifyCapturedJournal(
     recordBytes: CapturedJournalBytes, recordPolicy: JournalIntegerDigitPolicy,
     recordProfile: JournalJsonDiagnosticProfile,

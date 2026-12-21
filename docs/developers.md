@@ -27,6 +27,20 @@ three crates keep pure journal semantics separate from protocol handling
 and the executable entry point. Python retains journal I/O, its nonreentrant
 lock, holder checks and the only persistence operation.
 
+The native candidate accepts journals up to 262,144 bytes and parses
+JSON iteratively. Nesting has no separate depth limit. The reader still
+checks the schema, and an oversized or invalid journal blocks a write.
+In schema 1, the resource lease supplies the container name on the next
+write. A nested value in the input's `sContainerName` cannot select a
+different resource.
+
+This deliberately differs from Python 3.11, whose JSON decoder can raise
+`RecursionError` depending on the caller's stack. In the regression case,
+995 arrays surround a zero in `sContainerName` and `dictOperations` is
+empty. Python 3.11.2 raised that error, while Python 3.14.10 and Rust
+accepted the same 2,049 bytes. An actual Python runtime error still
+produces no snapshot state or digest.
+
 Keep the selected `Cargo.lock`, complete `vendor/` tree and
 `.cargo/config.toml` with the source. Final builds use locked offline
 resolution. A dependency change needs a separately reviewed resolution and

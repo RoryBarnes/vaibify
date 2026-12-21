@@ -1,4 +1,4 @@
-//! JSON syntax and decoded values only; CPython runtime recursion policy is unresolved.
+//! Iterative JSON decoding for journal values, independent of the Python call stack.
 #![forbid(unsafe_code)]
 
 use std::error::Error;
@@ -101,7 +101,7 @@ fn ftReadJournalJsonObjectKey(
     Ok((recordString.sValue, fiSkipJournalJsonWhitespace(sInput.as_bytes(), iColon + 1)))
 }
 
-/// Assemble one value iteratively; no CPython runtime-depth compatibility claim.
+/// Assemble one value using explicit frames. The journal reader bounds the input bytes.
 pub fn fjsonDecodeJournalJsonValue(
     baInput: &[u8], recordIntegerPolicy: JournalIntegerDigitPolicy,
 ) -> Result<DecodedJournalValue, JournalJsonDecodeError> {

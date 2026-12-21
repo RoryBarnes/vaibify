@@ -296,7 +296,7 @@ mod tests {
     use std::fs;
     use std::os::unix::fs::{symlink, PermissionsExt};
     use std::path::PathBuf;
-    use vaibify_domain::operationJournal::HolderField;
+    use vaibify_domain::operationJournal::{HolderField, JournalReadError};
     use crate::journalResourceLease::{fixtures::JournalMutationFixture, JournalResourceRefusal};
     use crate::journalSnapshotClassification::JournalJsonDiagnosticProfile;
 
@@ -477,6 +477,72 @@ mod tests {
         assert_eq!(fs::read(fpathResolveJournal(&recordFixture)).unwrap(), b"not-json");
         recordSession.frecordIntoLease().fnRelease().unwrap();
         recordFixture.fnRemove();
+    }
+
+    #[test]
+    fn fnPrepareFromNestedJournalsThroughTheInclusiveReadLimit() {
+        let listCases = [
+            (fsCreateNestedJournal(995), 2_049,
+                "f329f31574f8808aef799c478083ff8af6b6f4bf7d79f6df4edcda000e4e6551"),
+            (fsCreateNestedJournal(131_042) + " ", 262_144,
+                "804ede9c45a003bbfebb54370a5f756afb2f982ca311375b86a142965629ddb1"),
+        ];
+        for (sInput, iExpectedBytes, sExpectedDigest) in listCases {
+            assert_eq!(sInput.len(), iExpectedBytes);
+            let recordFixture = JournalMutationFixture::frecordCreate();
+            let pathJournal = fpathResolveJournal(&recordFixture);
+            fs::write(&pathJournal, &sInput).unwrap();
+            let mut recordSession = JournalSession::frecordCreate(recordFixture.frecordAcquire().unwrap(),
+                frecordCreatePolicy(), JournalJsonDiagnosticProfile::Cpython311To312);
+            let JournalDiskSnapshot::Classified { recordCapture, .. } = recordSession.frecordInspect().unwrap() else {
+                panic!("expected a bounded journal capture");
+            };
+            assert_eq!(recordCapture.foptionalsReadState(), Some("valid"));
+            assert_eq!(recordCapture.foptionalsReadSnapshotSha256(), Some(sExpectedDigest));
+            assert_eq!(fs::read(&pathJournal).unwrap(), sInput.as_bytes());
+            fnPrepare(&mut recordSession, S_OPERATION);
+            assert_eq!(fs::read(&pathJournal).unwrap(), BA_PREPARED);
+            recordSession.frecordIntoLease().fnRelease().unwrap();
+            recordFixture.fnRemove();
+        }
+    }
+
+    fn fsCreateNestedJournal(iDepth: usize) -> String {
+        format!(r#"{{"iSchemaVersion":1,"dictOperations":{{}},"sContainerName":{}0{}}}"#,
+            "[".repeat(iDepth), "]".repeat(iDepth))
+    }
+
+    #[test]
+    fn fnRefuseNestedJournalsWithInvalidOperationsOrExcessBytes() {
+        let sInvalid = fsCreateNestedJournal(995).replace("{}", "[]");
+        let sOversized = fsCreateNestedJournal(131_042) + "  ";
+        assert_eq!(sOversized.len(), 262_145);
+        for (sInput, bOversized) in [(sInvalid, false), (sOversized, true)] {
+            let recordFixture = JournalMutationFixture::frecordCreate();
+            let pathJournal = fpathResolveJournal(&recordFixture);
+            let mut recordSession = frecordCreateSession(&recordFixture);
+            fs::write(&pathJournal, &sInput).unwrap();
+            let resultPrepare = recordSession.ftPrepareOperation(PythonString::fsCreateFromUnicode(S_OPERATION),
+                KnownOperationKind::Exec, PythonString::fsCreateFromUnicode("target"),
+                PythonString::fsCreateFromUnicode(S_PREPARED));
+            let Err(JournalSessionError::Unwritable(recordSnapshot)) = resultPrepare else {
+                panic!("expected preparation to refuse the journal");
+            };
+            match recordSnapshot {
+                JournalDiskSnapshot::Unclassified(JournalDiskCapture::Oversized { .. }) => assert!(bOversized),
+                JournalDiskSnapshot::Classified { recordCapture, .. } if !bOversized => {
+                    assert!(matches!(recordCapture.frecordBorrowOutcome(), JournalCaptureOutcome::DomainRefusal(
+                        JournalReadRefusal::Malformed(JournalReadError::NoOperationsObject))));
+                }
+                _ => panic!("unexpected journal refusal"),
+            }
+            assert_eq!(fs::read(&pathJournal).unwrap(), sInput.as_bytes());
+            recordSession.frecordIntoLease().fnRelease().unwrap();
+            let errorRead = recordFixture.frecordAcquire().err().expect("initial admission must refuse");
+            assert_eq!(errorRead.optionalerrorRefusal, Some(JournalResourceRefusal::PriorJournalUnsettled));
+            assert_eq!(fs::read(&pathJournal).unwrap(), sInput.as_bytes());
+            recordFixture.fnRemove();
+        }
     }
 
     #[test]
