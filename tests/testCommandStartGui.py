@@ -7,6 +7,8 @@ import types
 import pytest
 from unittest.mock import MagicMock, patch
 
+from tests.dockerRuntimeStub import ffnStubInteractiveStartProbe
+
 
 def _fConfigStub():
     """Build a minimal resolved project config."""
@@ -298,6 +300,7 @@ def test_fnLaunchGui_exits_when_session_limit_reached():
     _fmockRunOf(mockUvicorn).assert_not_called()
 
 
+@ffnStubInteractiveStartProbe
 def test_start_command_without_gui_starts_container_only():
     """`vaibify start` without --gui starts the container, skips the GUI."""
     from click.testing import CliRunner
@@ -327,6 +330,7 @@ def test_start_command_without_gui_starts_container_only():
     mockLaunch.assert_not_called()
 
 
+@ffnStubInteractiveStartProbe
 def test_start_command_with_gui_and_port_launches_gui():
     """`vaibify start --gui --port 8062` forwards the explicit port + config path."""
     from click.testing import CliRunner

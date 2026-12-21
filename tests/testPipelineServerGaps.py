@@ -833,7 +833,7 @@ class TestHandlePipelineWs:
     @pytest.mark.asyncio
     async def test_with_workflow_runs_loop(self):
         from fastapi import WebSocketDisconnect
-        mockWebsocket = AsyncMock()
+        mockWebsocket = AsyncMock(query_params={})
         dictCtx = {
             "workflows": {"ctr1": {"listSteps": []}},
             "paths": {"ctr1": "/workspace/.vaibify/w.yml"},
@@ -844,9 +844,11 @@ class TestHandlePipelineWs:
             "vaibify.gui.pipelineServer.fnPipelineMessageLoop",
             new_callable=AsyncMock,
             side_effect=WebSocketDisconnect(),
-        ):
+        ) as mockLoop:
             await fnHandlePipelineWs(mockWebsocket, dictCtx, "ctr1")
         mockWebsocket.accept.assert_called_once()
+        mockWebsocket.accept.assert_awaited_once()
+        mockLoop.assert_awaited_once()
 
 
 # ---------------------------------------------------------------

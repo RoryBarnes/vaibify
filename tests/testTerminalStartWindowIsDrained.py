@@ -90,8 +90,7 @@ async def test_a_failure_between_start_and_hand_off_drains_the_started_session(
         "docker": object(), "containerUsers": {}, "terminals": {},
         "dictContainerOwners": {},
     }
-    websocketFake = AsyncMock()
-    websocketFake.headers = {}
+    websocketFake = AsyncMock(headers={}, query_params={})
     with pytest.raises(RuntimeError, match="banner lookup broke"):
         await terminalRoutes._fnStartAndRunTerminal(
             MagicMock(), websocketFake, dictCtx, "c" * 64, "project")
@@ -120,6 +119,6 @@ async def test_a_start_that_fails_is_refused_and_never_drained(
     dictCtx = {"docker": object(), "containerUsers": {}, "terminals": {},
                "dictContainerOwners": {}}
     await terminalRoutes._fnStartAndRunTerminal(
-        MagicMock(), AsyncMock(), dictCtx, "c" * 64, "project")
+        MagicMock(), AsyncMock(query_params={}), dictCtx, "c" * 64, "project")
     assert listRefused == ["exec create refused"]
     assert listDrained == []
