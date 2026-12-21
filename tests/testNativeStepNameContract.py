@@ -246,7 +246,7 @@ def _ftBuildStepNameCandidate(pathFixture):
     iCode, baOutput, baError = _ftCaptureStepNameProcess(
         [dictTools["cargo"]["sPath"], "build", "--manifest-path", PATH_TREE / "Cargo.toml",
          "--package", "vaibify-app", "--bin", "vaibify-native-candidate", "--locked", "--offline",
-         "--target", sHost, "--message-format=json-render-diagnostics"],
+         "--target", sHost, "--message-format=json-render-diagnostics,json-diagnostic-short"],
         dictEnvironment, PATH_TREE, pathFixture / "build", 300, (4 * 1024 * 1024, 1024 * 1024))
     if iCode != 0:
         raise RuntimeError("candidate build failed in SETUP: " + baError[-2000:].decode("utf-8", "replace"))
