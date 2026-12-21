@@ -1730,7 +1730,8 @@ LIST_FALSIFICATIONS = [
         source='vaibify/gui/routes/pipelineRoutes.py',
         old=(
             '    dictOutputStatus["dictSignOffByStep"] = '
-            '_fdictSignOffByStep(dictWorkflow)\n'
+            '_fdictSignOffByStep(\n'
+            '        dictWorkflow, dictOutputStatus.get("dictScriptStatus"))\n'
         ),
         new='    dictOutputStatus["dictSignOffByStep"] = {}\n',
     ),
@@ -26558,14 +26559,14 @@ LIST_FALSIFICATIONS = [
         old=(
             '        fnKeepTaskReferenced(loopRunning.create_task(\n'
             '            _fnScanDependenciesBackground(\n'
-            '                dictCtx, sContainerId, dictWorkflow,\n'
+            '                dictCtx, sContainerId, dictWorkflow, iToken,\n'
             '            )\n'
             '        ))\n'
         ),
         new=(
             '        loopRunning.create_task(\n'
             '            _fnScanDependenciesBackground(\n'
-            '                dictCtx, sContainerId, dictWorkflow,\n'
+            '                dictCtx, sContainerId, dictWorkflow, iToken,\n'
             '            )\n'
             '        )\n'
         ),
@@ -32476,8 +32477,8 @@ LIST_FALSIFICATIONS = [
             'testAScriptEditedSinceTheScanReadsNotCurrentUntilRescanned'
         ),
         source='vaibify/reproducibility/dependencyFindings.py',
-        old='        if dictContext["dictHashes"].get(sScript) != sSha256:\n',
-        new='        if False:\n',
+        old='        elif sCurrent != sSha256:\n',
+        new='        elif False:\n',
     ),
     Falsification(
         nodeid=(
@@ -40849,11 +40850,12 @@ LIST_FALSIFICATIONS = [
     Falsification(
         nodeid='tests/testATestFileTheStepRunsIsNeverNew.py::testATestFileTheStepRunsIsNeverNew',
         # The test commands read under a key no step carries.
-        source='vaibify/gui/routes/pipelineRoutes.py',
-        old='    for sCmd in flistResolveTestCommands(dictStep):\n',
+        source='vaibify/gui/testCommandCoverage.py',
+        old=('        for sCommand in workflowManager.flistResolveTestCommands('
+             'dictStep)]\n'),
         new=(
-            '    for sCmd in dictStep.get("dictTests", {}).get(\n'
-            '            "integrity", {}).get("saCommands", []):\n'
+            '        for sCommand in dictStep.get("dictTests", {}).get(\n'
+            '            "integrity", {}).get("saCommands", [])]\n'
         ),
     ),
     Falsification(
@@ -42699,5 +42701,1360 @@ LIST_FALSIFICATIONS = [
             'COPY credentialRedactor.py /usr/share/vaibify/credentialRedactor.py\n'
             'USER ${CONTAINER_USER}\n'
         ),
+    ),
+    # --- 2026-12-18: the dependency scan says why it is not current,
+    # rescans a changed script by itself, and is drawn where the
+    # researcher works ---
+    Falsification(
+        nodeid=(
+            'tests/testDependencyScanSaysWhyItIsNotCurrent.py::'
+            'testAnUnreadableScriptIsNeverCalledChanged'
+        ),
+        source='vaibify/reproducibility/dependencyFindings.py',
+        old=('        if sCurrent is None:\n'
+             '            listUnreadable.append(sScript)\n'
+             '        elif sCurrent != sSha256:\n'),
+        new='        if sCurrent != sSha256:\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testDependencyScanRescansItself.py::'
+            'testAChangedScriptStartsExactlyOneScanAcrossManyPolls'
+        ),
+        source='vaibify/gui/stepDependencyScan.py',
+        old=('    if fbScanIsRunning(dictCtx, sContainerId, dictWorkflow):\n'
+             '        return False\n'
+             '    fLastSeconds = _fdictFlightOf(\n'),
+        new='    fLastSeconds = _fdictFlightOf(\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testDependencyScanRescansItself.py::'
+            'testThePollHandsItsOwnBlockersToTheRescan'
+        ),
+        source='vaibify/gui/routes/pipelineRoutes.py',
+        old=('    dictOutputStatus.update('
+             'stepDependencyScan.fdictRescanChangedSteps(\n'
+             '        dictCtx, sContainerId, dictWorkflow,\n'
+             '        dictOutputStatus.get("listBlockers")))\n'),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testDependencyScanRescansItself.py::'
+            'testAFailedOrUnreadableScanStartsNone'
+        ),
+        source='vaibify/gui/stepDependencyScan.py',
+        old=('        if dictBlocker.get("sDependencyCause") != '
+             'S_CAUSE_CHANGED:\n'
+             '            continue\n'),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testDependencyScanRescansItself.py::'
+            'testAStepStillChangedAfterAScanIsNotRescannedInsideTheSpacing'
+        ),
+        source='vaibify/gui/stepDependencyScan.py',
+        old=('    return fLastSeconds is None or (\n'
+             '        _ffReadMonotonicSeconds() - fLastSeconds\n'
+             '        >= I_SECONDS_BETWEEN_AUTOMATIC_SCANS)\n'),
+        new='    return True\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testDependencyScanRescansItself.py::'
+            'testAnAbandonedScanThatReturnsLateChangesNothing'
+        ),
+        source='vaibify/gui/stepDependencyScan.py',
+        old=('    return _fdictFlightOf(\n'
+             '        dictCtx, sContainerId, dictWorkflow)["iToken"] == '
+             'iToken\n'),
+        new='    return True\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testDependencyScanRescansItself.py::'
+            'testTheResultLandsOnTheWorkflowReloadedDuringTheScan'
+        ),
+        source='vaibify/gui/stepDependencyScan.py',
+        old='        fnApplyScanToWorkflow(dictCurrent, dictMerged)\n',
+        new='        pass\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testDependencyScanRescansItself.py::'
+            'testAScanOfOneProjectFileLeavesAnothersAlone'
+        ),
+        source='vaibify/gui/stepDependencyScan.py',
+        old=('    if (isinstance(dictCurrent, dict) and dictCurrent is not '
+             'dictWorkflow\n'
+             '            and _fsWorkflowCacheKey(dictCurrent)\n'
+             '            == _fsWorkflowCacheKey(dictWorkflow)):\n'),
+        new=('    if isinstance(dictCurrent, dict) and dictCurrent is not '
+             'dictWorkflow:\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testDependencyScanRescansItself.py::'
+            'testAConnectScanIsInFlightBeforeItsTaskFirstRuns'
+        ),
+        source='vaibify/gui/pipelineServer.py',
+        old=('        iToken = stepDependencyScan.fiOpenScanFlight(\n'
+             '            dictCtx, sContainerId, dictWorkflow)\n'),
+        new='        iToken = None\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testDependencyRescanAnswersWithVerdicts.py::'
+            'testADeclaredReadIsNotCountedAsWorkLeftToDo'
+        ),
+        source='vaibify/gui/routes/scriptRoutes.py',
+        old=('            "iUnreconciledFindings": '
+             'len(dictState["listFindings"]),\n'),
+        new=('            "iUnreconciledFindings": len(\n'
+             '                (listSteps[iStepIndex].get('
+             'S_SCAN_ANNOTATION_KEY) or {}).get(\n'
+             '                    "listFindings", [])),\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testUndeclaredDependenciesRowOnScreen.py::'
+            'test_an_undeclared_dependency_is_listed_with_its_dismiss'
+        ),
+        source='vaibify/gui/static/scriptStepRenderer.js',
+        old=('        sHtml += _fsRenderUndeclaredDependenciesRow('
+             'iIndex, dictContext);\n'),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testUndeclaredDependenciesRowOnScreen.py::'
+            'test_checking_is_said_only_while_a_scan_is_in_flight'
+        ),
+        source='vaibify/gui/static/scriptStepRenderer.js',
+        old=('        if (dictEntry.sDependencyCause === "changed" &&\n'
+             '                dictContext.bDependencyScanRunning === true) '
+             '{\n'),
+        new='        if (dictEntry.sDependencyCause === "changed") {\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testUndeclaredDependenciesRowOnScreen.py::'
+            'test_the_unknown_mark_says_what_is_unknown'
+        ),
+        source='vaibify/gui/static/scriptStepRenderer.js',
+        old=('        if (sName === _S_DEPENDENCIES_REQUIREMENT) {\n'
+             '            return "(hollow circle = not checked against '
+             'the current " +\n'
+             '                "scripts yet)";\n'
+             '        }\n'),
+        new='',
+    ),
+    # --- A sign-off and a run record their scripts; a script is judged by its bytes ---
+    Falsification(
+        nodeid=(
+            'tests/testScriptChangeAgainstSignOff.py::'
+            'testAChangedScriptWithAnOlderOutputAwaitsARerun'
+        ),
+        source='vaibify/gui/scriptChangeEvidence.py',
+        old=(
+            '    if _fbAnOutputPredatesScript(sScript, listOutputs, '
+            'dictHashEntries):\n'
+            '        return S_EVIDENCE_OUTPUT_OLDER\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testScriptChangeAgainstSignOff.py::'
+            'testAChangedScriptWhoseOutputsWereRedrawnIdenticalLeavesNothingStale'
+        ),
+        source='vaibify/gui/scriptChangeEvidence.py',
+        old=(
+            '            if sEvidence and '
+            'dictVerification.get("sUser") == "passed":\n'
+        ),
+        new=(
+            '            if dictVerification.get("sUser") == "passed":\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testScriptChangeAgainstSignOff.py::'
+            'testTheManifestNeverClearsAChangedScriptInTheStatusEntry'
+        ),
+        source='vaibify/gui/fileStatusManager.py',
+        old=(
+            '    if listStale and not listAwaitingRerun and '
+            '_fbStepHashesMatchManifest(\n'
+        ),
+        new='    if listStale and _fbStepHashesMatchManifest(\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testScriptChangeAgainstSignOff.py::'
+            'testTheManifestNeverClearsAChangedScriptAtTheGate'
+        ),
+        source='vaibify/reproducibility/levelGates.py',
+        old=(
+            '    if dictEntry.get(S_AWAITING_RERUN_KEY):\n'
+            '        return True\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testScriptChangeAgainstSignOff.py::'
+            'testAManifestThatPinsAChangedScriptSuppressesNothing'
+        ),
+        source='vaibify/gui/hashStaleness.py',
+        old=(
+            '        filesRepo, listRelPaths + '
+            'flistStepScriptRepoPaths(dictStep),\n'
+        ),
+        new='        filesRepo, listRelPaths,\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testScriptChangeAgainstSignOff.py::'
+            'testAStaleSignOffNamesTheScriptThatChanged'
+        ),
+        source='vaibify/reproducibility/levelGates.py',
+        old=(
+            '    listChanged = (dictScriptEntry or '
+            '{}).get(S_CHANGED_SINCE_SIGN_OFF_KEY)\n'
+        ),
+        new='    listChanged = []\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testScriptChangeAgainstSignOff.py::'
+            'testTheLevelOneAnswerMovesWhenOnlyAScriptsBytesChange'
+        ),
+        source='vaibify/reproducibility/levelGates.py',
+        old='        _fsScriptStatusFingerprint(dictScriptStatus),\n',
+        new='        "none",\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testSignOffRecordsItsScripts.py::'
+            'test_a_sign_off_records_the_bytes_of_every_script_its_commands_name'
+        ),
+        source='vaibify/gui/routes/stepRoutes.py',
+        old=(
+            '    '
+            'dictUpdate[scriptChangeEvidence.S_SIGN_OFF_SCRIPT_HASHE'
+            'S_KEY] = (\n'
+            '        scriptChangeEvidence.fdictCaptureSignOffScripts(\n'
+            '            filesRepo, dictWorkflow, dictStep))\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testSignOffRecordsItsScripts.py::'
+            'test_a_client_supplied_script_record_is_discarded'
+        ),
+        source='vaibify/gui/scriptChangeEvidence.py',
+        old='    dictUpdate.pop(S_SIGN_OFF_SCRIPT_HASHES_KEY, None)\n',
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testSignOffRecordsItsScripts.py::'
+            'test_an_update_that_omits_the_script_record_keeps_it'
+        ),
+        source='vaibify/gui/routes/stepRoutes.py',
+        old=(
+            '    '
+            'scriptChangeEvidence.fnCarrySignOffScriptRecord(dictSto'
+            'red, dictUpdate)\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testRunRecordsItsScripts.py::'
+            'test_a_run_records_only_the_scripts_of_the_sections_it_ran'
+        ),
+        source='vaibify/gui/scriptChangeEvidence.py',
+        old=(
+            '    if sRunMode != "plotsOnly" and not '
+            'dictStep.get("bPlotOnly", False):\n'
+        ),
+        new='    if True:\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testStepRenameCascadeReachesEverything.py::'
+            'testTheSignOffsScriptRecordFollowsTheRenamedDirectory'
+        ),
+        source='vaibify/gui/stepRename.py',
+        old='    "dictUserVerifiedScriptHashes",\n',
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testStepRenameCascadeReachesEverything.py::'
+            'testTheRunsScriptRecordFollowsTheRenamedDirectory'
+        ),
+        source='vaibify/gui/stepRename.py',
+        old=(
+            '        _fnMoveRunScriptRecord(dictStep, '
+            'sOldDirectory, sNewDirectory)\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testStaleSignOffSaysWhyOnScreen.py::'
+            'test_a_stale_sign_off_shows_the_servers_sentence_under_its_row'
+        ),
+        source='vaibify/gui/static/scriptStepRenderer.js',
+        old=(
+            '        sHtml += _fsRenderSignOffStaleReason(\n'
+            '            iIndex, dictVerify, dictContext);\n'
+        ),
+        new='',
+    ),
+    # --- A test file no command runs is named; a regeneration retires
+    # what it replaces; a run answers for its own runs ---
+    Falsification(
+        nodeid=(
+            'tests/testTestCommandCoverage.py::'
+            'testADirectoryCoversEveryFileUnderIt'
+        ),
+        source='vaibify/gui/testCommandCoverage.py',
+        old='            or sTarget.startswith(sNormalPath + "/")\n',
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testTestCommandCoverage.py::'
+            'testACommandThatNamesNoPathCoversEveryFile'
+        ),
+        source='vaibify/gui/testCommandCoverage.py',
+        old=(
+            '        if not listPaths:\n'
+            '            return S_COVERAGE_DECLARED\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testTestCommandCoverage.py::'
+            'testAQuotedAbsolutePathIsOneArgument'
+        ),
+        source='vaibify/gui/testCommandCoverage.py',
+        old='        listWords = shlex.split(sCommand or "")\n',
+        new='        listWords = (sCommand or "").split()\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testTestCommandCoverage.py::'
+            'testASelectorCountsAsItsFile'
+        ),
+        source='vaibify/gui/testCommandCoverage.py',
+        old='            listPaths.append(sWord.split("::", 1)[0])\n',
+        new='            listPaths.append(sWord)\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testTestCommandCoverage.py::'
+            'testACommandVaibifyCannotReadIsUnknownNeverNotDeclared'
+        ),
+        source='vaibify/gui/testCommandCoverage.py',
+        old=(
+            '        if not bUnderstood:\n'
+            '            bUncertain = True\n'
+            '            continue\n'
+        ),
+        new=(
+            '        if not bUnderstood:\n'
+            '            continue\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testTestCommandCoverage.py::'
+            'testAnOptionThatSelectsTestsMakesTheCommandUnknown'
+        ),
+        source='vaibify/gui/testCommandCoverage.py',
+        old=(
+            '        elif not _fbOptionIsHarmless(sWord):\n'
+            '            return (False, [])\n'
+        ),
+        new='',
+    ),
+    # --- A command is understood only when its words are the arguments
+    # pytest receives: the shell is not emulated, and nothing that can
+    # add arguments is read past ---
+    Falsification(
+        nodeid=(
+            'tests/testTestCommandCoverage.py::'
+            'testAShellExpansionIsNeverReadAsALiteralPath'
+        ),
+        source='vaibify/gui/testCommandCoverage.py',
+        old=(
+            '    ";", "|", "&", "`", "$", ">", "<", "*", "?", "[", "{", '
+            '"~", "#")\n'
+        ),
+        new='    ";", "|", "&", "`", "$(", ">", "<")\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testTestCommandCoverage.py::'
+            'testARelativePathIsPlacedFromTheStepDirectory'
+        ),
+        source='vaibify/gui/testCommandCoverage.py',
+        old=(
+            '    if posixpath.isabs(sNormalPath) or _fbClimbsOutOfStep('
+            'sNormalPath):\n'
+        ),
+        new='    if posixpath.isabs(sNormalPath):\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testTestCommandCoverage.py::'
+            'testAnEnvironmentPrefixThatAddsArgumentsIsNotReadPast'
+        ),
+        source='vaibify/gui/testCommandCoverage.py',
+        old=(
+            '        if listWords[0].startswith(_S_PYTEST_VARIABLE_PREFIX):\n'
+            '            return []\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testTestCommandCoverage.py::'
+            'testAnOptionThatAddsArgumentsMakesTheCommandUnknown'
+        ),
+        source='vaibify/gui/testCommandCoverage.py',
+        old=(
+            '    "--tb", "--color", "--durations", "--maxfail", '
+            '"--capture", "-W",\n'
+        ),
+        new=(
+            '    "--tb", "--color", "--durations", "--maxfail", '
+            '"--capture", "-W",\n'
+            '    "-o", "-c", "--rootdir",\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testTestCommandCoverage.py::'
+            'testOnlyAPluginSwitchedOffIsReadPast'
+        ),
+        source='vaibify/gui/testCommandCoverage.py',
+        old=(
+            '    return sWord == _S_PLUGIN_OPTION and "".join(listValue)'
+            '.startswith(\n'
+            '        _S_PLUGIN_SWITCHED_OFF)\n'
+        ),
+        new='    return sWord == _S_PLUGIN_OPTION\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testTestCommandCoverage.py::'
+            'testAnArgumentsFileMakesTheCommandUnknown'
+        ),
+        source='vaibify/gui/testCommandCoverage.py',
+        old=(
+            '        if sWord.startswith("@"):\n'
+            '            return (False, [])\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testTestCommandCoverage.py::'
+            'testASecondLineIsAnotherCommandAndACommentIsNoArgument'
+        ),
+        source='vaibify/gui/testCommandCoverage.py',
+        old=(
+            '    if any(sBreak in (sCommand or "") for sBreak in '
+            '_S_LINE_BREAKS):\n'
+            '        return []\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testATestFileNoCommandRunsIsNamed.py::'
+            'testTheBlockerNamesTheFileAndNeverSaysNeverRun'
+        ),
+        source='vaibify/reproducibility/levelGates.py',
+        old=(
+            '        return _fsUnrunTestFilesHint(\n'
+            '            dictStep, listNonGreenAxes, "untested") or (\n'
+        ),
+        new='        return (\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testATestFileNoCommandRunsIsNamed.py::'
+            'testAFileWhoseCoverageCannotBeReadGetsTheUncertainSentence'
+        ),
+        source='vaibify/gui/testMarkerContract.py',
+        old='            dictResult["listCoverageUnknownFiles"].append(sFile)\n',
+        new='            dictResult["listUndeclaredFiles"].append(sFile)\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testATestFileNoCommandRunsIsNamed.py::'
+            'testAPassingRunNeverPaintsACategoryThePollWouldTakeBack'
+        ),
+        source='vaibify/gui/testCategoryVerdict.py',
+        old=(
+            '    _fbApplyCategoryStates(\n'
+            '        dictVerification, dictSpoken, sStepLabel=sStepLabel)\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testATestFileNoCommandRunsIsNamed.py::'
+            'testARunVouchesOnlyForTheRunsItMade'
+        ),
+        source='vaibify/gui/testMarkerContract.py',
+        old=(
+            '    if setJudgedHere is not None and sRunId not in setJudgedHere:\n'
+            '        return False\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testARegenerationRetiresWhatItReplaces.py::'
+            'testAnUneditedUnsuffixedPairGoesWithItsStandards'
+        ),
+        source='vaibify/gui/supersededTests.py',
+        old='        if dictVerdict.get("listFiles"):\n',
+        new='        if False:\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testARegenerationRetiresWhatItReplaces.py::'
+            'testARenamedStepsEarlierPairIsRetiredByItsDeclaration'
+        ),
+        source='vaibify/gui/supersededTests.py',
+        old='        _fdictDeclaredPair(dictDeclared, sCategory, sProjectRepoPath),\n',
+        new='        {},\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testARegenerationRetiresWhatItReplaces.py::'
+            'testAnEditedOrHandWrittenTestIsKeptAndNamed'
+        ),
+        source='vaibify/gui/supersededTests.py',
+        old=(
+            '    if templateManager.fbStampedFileIsUnmodified(\n'
+            '            _fsDecodeOrEmpty(baContent),\n'
+            '            _fdictCurrentTemplateHashes()[sCategory]):\n'
+            '        return ""\n'
+            '    return S_REASON_EDITED\n'
+        ),
+        new='    return ""\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testARegenerationRetiresWhatItReplaces.py::'
+            'testADeclaredFileOutsideTheTestsFolderIsNeverConsidered'
+        ),
+        source='vaibify/gui/supersededTests.py',
+        old=(
+            '                and posixpath.dirname(dictPair["sTestPath"])\n'
+            '                == sTestsDirectory\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testRetiredTestsGoUnderTheirOwnAdmission.py::'
+            'testTheReplacedPairIsDeletedUnderTheSynchronousAdmission'
+        ),
+        source='vaibify/gui/routes/testRoutes.py',
+        old=(
+            '            supersededTests.fnPlanSupersededRemovals(\n'
+            '                dictCtx["docker"], sContainerId, dictWorkflow,\n'
+            '                iStepIndex, dictGenerated)\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testATestRunAnswersForItsOwnRuns.py::'
+            'testAWholeStepRunAnswersForItsOwnRuns'
+        ),
+        source='vaibify/gui/routes/testRoutes.py',
+        old=(
+            '        dictVerdict = testCategoryVerdict.fdictApplyVerdictOfRun(\n'
+            '            dictWorkflow, iStepIndex, dictCategoryStates,\n'
+            '            testCategoryVerdict.flistCategoriesARunSpeaksFor(dictStep))\n'
+        ),
+        new='        dictVerdict = {}\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testATestRunAnswersForItsOwnRuns.py::'
+            'testACategoryRunAnswersForItsOwnRuns'
+        ),
+        source='vaibify/gui/routes/testRoutes.py',
+        old=(
+            '            dictVerdict = testCategoryVerdict.fdictApplyVerdictOfRun(\n'
+            '                dictWorkflow, iStepIndex, dictCategoryStates, [sCategory])\n'
+        ),
+        new='            dictVerdict = {}\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testATestRunNeverPaintsWhatThePollTakesBack.py::'
+            'test_the_tier_shows_the_hubs_sentence_about_a_file_nothing_runs'
+        ),
+        source='vaibify/gui/static/scriptStepRenderer.js',
+        old=('            _fsRenderUnrunFilesNote(sState, sCategory, iIndex, dictContext) +\n'),
+        new='',
+    ),
+    # --- A pipeline run's testResult event carries the marker's verdict ---
+    Falsification(
+        nodeid=(
+            'tests/testAPipelineTestEventCarriesTheMarkersVerdict.py::'
+            'testTheEventCarriesTheMarkersVerdictNotTheExitStatus'
+        ),
+        source='vaibify/gui/pipelineTestRunner.py',
+        old=('    dictEvent.update(dictVerdict or {})\n'),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testAPipelineTestEventCarriesTheMarkersVerdict.py::'
+            'testOnlyTheRunsTheStepJustMadeAreJudged'
+        ),
+        source='vaibify/gui/pipelineTestRunner.py',
+        old=('    setRunIdsBefore = await _fsetRunIdsBeforeTheTests(tMarkerReader)\n'),
+        new=('    setRunIdsBefore = set()\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testAPipelineTestEventCarriesTheMarkersVerdict.py::'
+            'testTheRunsVariablesCarryTheWorkflowsOwnFile'
+        ),
+        source='vaibify/gui/determinismEnvironment.py',
+        old=('    dictVariables[S_WORKFLOW_PATH_KEY] = fsWorkflowLoadedFromPath(dictWorkflow)\n'),
+        new='',
+    ),
+    # --- The Dependencies badge draws the hub's verdict on each edge ---
+    Falsification(
+        nodeid=(
+            'tests/testDependencyEdgesAreJudgedOnce.py::'
+            'testAnEdgeIsStaleExactlyWhenTheFlagIsSet'
+        ),
+        source='vaibify/gui/fileStatusManager.py',
+        old='            _fbStepConsumedTheseBytes(dictVerify or {}, dictEdge)\n',
+        new='            False\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testDependencyEdgesAreJudgedOnce.py::'
+            'testOneStaleEdgeAmongSeveralSetsTheFlag'
+        ),
+        source='vaibify/gui/fileStatusManager.py',
+        old=('    return int(any(\n'
+             '        _fsJudgeUpstreamEdge(\n'),
+        new=('    return int(all(\n'
+             '        _fsJudgeUpstreamEdge(\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testDependencyEdgesAreJudgedOnce.py::'
+            'testTheUpstreamStandingIsItsLevelOneCell'
+        ),
+        source='vaibify/gui/dependencyEdges.py',
+        old=('    if sState == "attained":\n'
+             '        return S_STANDING_PASSED\n'),
+        new=('    if sState in ("attained", "unknown", "not-applicable"):\n'
+             '        return S_STANDING_PASSED\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testDependencyEdgesAreJudgedOnce.py::'
+            'testEveryPollShipsEachEdgeAsTheFlagJudgedIt'
+        ),
+        source='vaibify/gui/routes/pipelineRoutes.py',
+        old=('    dictRest[dependencyEdges.S_EDGES_WIRE_KEY] = (\n'
+             '        dependencyEdges.fdictDescribeEdgesByStep(\n'
+             '            dictWorkflow, dictRest.get("dictMaxMtimeByStep"),\n'
+             '            dictUpstreamEvidence, '
+             'dictRest.get("dictStepLevels")))\n'),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testDependenciesBadgeDrawsTheHubsVerdict.py::'
+            'test_an_edge_the_hub_calls_current_reads_passed'
+        ),
+        source='vaibify/gui/static/scriptApplication.js',
+        old=('        if (dictEdges) return dictEdges[String(iStep)] || [];\n'),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testDependenciesBadgeDrawsTheHubsVerdict.py::'
+            'test_an_edge_the_hub_calls_stale_fails_the_badge'
+        ),
+        source='vaibify/gui/static/scriptApplication.js',
+        old=('                : dictEdge.sUpToDate === "stale" ? "failed" '
+             ': "unknown",\n'),
+        new='                : "unknown",\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testDependenciesBadgeDrawsTheHubsVerdict.py::'
+            'test_a_stale_edge_carries_the_hubs_sentence'
+        ),
+        source='vaibify/gui/static/scriptStepRenderer.js',
+        old=('                "Up to date", tStates.sUpToDate, '
+             'tStates.sReason,\n'),
+        new='                "Up to date", tStates.sUpToDate, "",\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testDependenciesBadgeDrawsTheHubsVerdict.py::'
+            'test_the_warning_column_says_the_hubs_sentence'
+        ),
+        source='vaibify/gui/static/scriptApplication.js',
+        old=('            flistStaleDependencyReasons(iStepIndex).forEach(\n'
+             '                function (sReason) { listReasons.push(sReason); '
+             '});\n'),
+        new=('            listReasons.push("An earlier step\'s outputs changed '
+             '— " +\n'
+             '                "re-run to stay consistent");\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testDependenciesBadgeDrawsTheHubsVerdict.py::'
+            'test_an_upstream_step_below_level_one_fails_the_badge'
+        ),
+        source='vaibify/gui/static/scriptApplication.js',
+        old=('            if (dictStates.sStepStatus === "failed" ||\n'
+             '                    dictStates.sUpToDate === "failed") {\n'),
+        new='            if (dictStates.sUpToDate === "failed") {\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testDependenciesBadgeDrawsTheHubsVerdict.py::'
+            'test_before_the_hub_answers_nothing_reads_passed_or_failed'
+        ),
+        source='vaibify/gui/static/scriptApplication.js',
+        old=('            return {iUpstreamStep: iDep, sUpToDate: "unknown",\n'
+             '                sUpstreamStatus: "unknown", sReason: ""};\n'),
+        new=('            return {iUpstreamStep: iDep, sUpToDate: "current",\n'
+             '                sUpstreamStatus: "passed", sReason: ""};\n'),
+    ),
+    # --- 2026-12-20: the dependency scan covers a step added later, keys a
+    # script by its path in the project repository, and numbers its
+    # flights from a counter no cache sweep resets ---
+    Falsification(
+        nodeid=(
+            'tests/testDependencyScanRescansItself.py::'
+            'testAStepAddedAfterTheFirstScanIsScanned'
+        ),
+        source='vaibify/gui/stepDependencyScan.py',
+        old=('    setStepIds |= _fsetStepIdsNeverScanned('
+             'dictCtx, sContainerId, dictWorkflow)\n'),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testDependencyScanRescansItself.py::'
+            'testASweptFlightRecordNeverLendsItsTokenToALaterScan'
+        ),
+        source='vaibify/gui/stepDependencyScan.py',
+        old='    dictFlight["iToken"] = next(_ITER_FLIGHT_TOKENS)\n',
+        new='    dictFlight["iToken"] += 1\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testDependencyScanKeysScriptsByRepoPath.py::'
+            'testAScriptNamedByAbsolutePathIsKeyedByItsRepoPath'
+        ),
+        source='vaibify/gui/stepDependencyScan.py',
+        old=('    sRepoRoot = dictWorkflow.get("sProjectRepoPath", "") or '
+             '""\n'
+             '    if not sRepoRoot or not posixpath.isabs(sScriptLocation):\n'),
+        new=('    sRepoRoot = ""\n'
+             '    if not sRepoRoot or not posixpath.isabs(sScriptLocation):\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testDependencyScanKeysScriptsByRepoPath.py::'
+            'testThePollHashesEveryScriptTheScanRecorded'
+        ),
+        source='vaibify/gui/routes/pipelineRoutes.py',
+        old=('    listPaths.extend('
+             'stepDependencyScan.flistScannedScriptPaths(dictWorkflow))\n'),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testDependencyScanKeysScriptsByRepoPath.py::'
+            'testAScriptOutsideTheRepositoryIsNotScannedAndSaysSo'
+        ),
+        source='vaibify/gui/stepDependencyScan.py',
+        old=('    if not sScriptRepoPath:\n'
+             '        dictSeen[S_OUTSIDE_SCRIPTS_KEY].append(sScript)\n'
+             '        return []\n'),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testUndeclaredDependenciesRowOnScreen.py::'
+            'test_a_script_outside_the_repository_is_offered_no_scan'
+        ),
+        source='vaibify/gui/static/scriptStepRenderer.js',
+        old=('        if (dictEntry.sDependencyCause === '
+             '"outside-repository") {\n'
+             '            return \'<div class="step-level-requirement-hint">'
+             '\' +\n'
+             '                sReasonHtml + \'</div>\';\n'
+             '        }\n'),
+        new='',
+    ),
+    # --- The script rule after review: own-kind outputs, a per-script run record, a server-owned record ---
+    Falsification(
+        nodeid=(
+            'tests/testScriptChangeAgainstSignOff.py::'
+            'testASignOffWithNoScriptRecordKeepsTheTimestampRule'
+        ),
+        source='vaibify/gui/fileStatusManager.py',
+        old='            if sPath not in setJudgedByContent]\n',
+        new='            if sPath in setJudgedByContent]\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testScriptChangeAgainstSignOff.py::'
+            'testARecordedScriptWithANewerTimestampAndTheSameBytesSaysNothing'
+        ),
+        source='vaibify/gui/fileStatusManager.py',
+        old=(
+            '            listStale, listBuckets, iLastUser, '
+            'dictModTimes,\n'
+            '            setScriptsJudgedByContent)\n'
+        ),
+        new=(
+            '            listStale, listBuckets, iLastUser, '
+            'dictModTimes)\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testScriptChangeAgainstSignOff.py::'
+            'testARunThatStartedFromTheseBytesNeedsNoFurtherRun'
+        ),
+        source='vaibify/gui/scriptChangeEvidence.py',
+        old=(
+            '    if dictRunScripts.get(sScript) == sCurrentSha256:\n'
+            '        return ""\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testScriptChangeAgainstSignOff.py::'
+            'testAScriptChangedDuringARunAwaitsARerunThoughItsOutputsAreNewer'
+        ),
+        source='vaibify/gui/scriptChangeEvidence.py',
+        old=(
+            '    if sScript in '
+            '(dictRunStats.get(S_RUN_SCRIPTS_CHANGED_KEY) or []):\n'
+            '        return S_EVIDENCE_CHANGED_DURING_RUN\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testRunRecordsItsScripts.py::'
+            'test_a_successful_run_records_the_bytes_its_scripts_started_from'
+        ),
+        source='vaibify/gui/pipelineRunner.py',
+        old=(
+            '        dictScriptRecord=await '
+            'scriptChangeEvidence.fdictSettleRunScriptRecord(\n'
+            '            connectionDocker, sContainerId, dictStep, '
+            'dictVariables,\n'
+            '            sRunMode, dictScriptsAtStart, iExitCode),\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testRunRecordsItsScripts.py::'
+            'test_the_record_holds_the_bytes_at_the_start_never_those_at_the_end'
+        ),
+        source='vaibify/gui/scriptChangeEvidence.py',
+        old='        dictHashes.update(dictAtStart)\n',
+        new='        dictHashes.update(dictAtEnd)\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testRunRecordsItsScripts.py::'
+            'test_a_run_that_failed_records_no_scripts'
+        ),
+        source='vaibify/gui/scriptChangeEvidence.py',
+        old='    if iExitCode == 0 and dictAtStart:\n',
+        new='    if dictAtStart:\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testScriptChangeAgainstSignOff.py::'
+            'testAPlotsOnlyRunNeverVouchesForADataScriptItDidNotRun'
+        ),
+        source='vaibify/gui/scriptChangeEvidence.py',
+        old=(
+            '    if not listOutputs:\n'
+            '        return S_EVIDENCE_NO_RUN_RECORD\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testScriptChangeAgainstSignOff.py::'
+            'testAScriptTheContentRuleCannotJudgeKeepsTheTimestampRule'
+        ),
+        source='vaibify/gui/scriptChangeEvidence.py',
+        old=(
+            '            if not sScript or not (sScript in '
+            'dictRecorded or sCurrent):\n'
+            '                continue\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testScriptChangeAgainstSignOff.py::'
+            'testTheHubShipsItsScriptStaleSentenceWithTheScriptStatus'
+        ),
+        source='vaibify/gui/routes/pipelineRoutes.py',
+        old=(
+            '        "dictScriptStatus": '
+            'levelGatesModule.fdictScriptStatusWithHints(\n'
+            '            dictWorkflow, dictScriptStatus, filesPoll),\n'
+        ),
+        new='        "dictScriptStatus": dictScriptStatus,\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testScriptChangeAgainstSignOff.py::'
+            'testAStaleDataFileIsNeverCalledAnEditedScript'
+        ),
+        source='vaibify/reproducibility/levelGates.py',
+        old=(
+            '    sSentence = "; ".join(listClauses) + " — re-run '
+            'the step"\n'
+            '    return sSentence[0].upper() + sSentence[1:]\n'
+        ),
+        new='    return _S_SCRIPT_NEWER_HINT\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testRunRecordsItsScripts.py::'
+            'test_a_later_run_keeps_the_entry_of_a_script_it_did_not_execute'
+        ),
+        source='vaibify/gui/scriptChangeEvidence.py',
+        old='    dictPrior = dictStep.get("dictRunStats") or {}\n',
+        new='    dictPrior = {}\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testRunRecordsItsScripts.py::'
+            'test_a_failed_run_drops_its_own_scripts_entries_and_keeps_the_others'
+        ),
+        source='vaibify/gui/scriptChangeEvidence.py',
+        old=(
+            '            dictPrior.get(S_RUN_SCRIPT_HASHES_KEY) or '
+            '{}).items()\n'
+            '        if sPath not in listExecuted}\n'
+        ),
+        new=(
+            '            dictPrior.get(S_RUN_SCRIPT_HASHES_KEY) or '
+            '{}).items()}\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testRunRecordsItsScripts.py::'
+            'test_statistics_written_with_no_record_keep_the_stored_one'
+        ),
+        source='vaibify/gui/pipelineUtils.py',
+        old=(
+            '        dictStep.get("dictRunStats") if '
+            'dictScriptRecord is None\n'
+            '        else dictScriptRecord, dictRunStats)\n'
+        ),
+        new='        dictScriptRecord, dictRunStats)\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testRunRecordsItsScripts.py::'
+            'test_a_forced_run_of_every_step_clears_the_statistics_and_keeps_the_record'
+        ),
+        source='vaibify/gui/pipelineRunner.py',
+        old=(
+            '            dictStep["dictRunStats"] = '
+            'fdictCarryRunScriptRecord(\n'
+            '                dictStep.get("dictRunStats"), {})\n'
+        ),
+        new='            dictStep["dictRunStats"] = {}\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testRunScriptRecordIsNeverTakenFromAClient.py::'
+            'test_a_client_cannot_plant_the_bytes_a_run_started_from'
+        ),
+        source='vaibify/gui/pipelineUtils.py',
+        old=(
+            '        sKey: dictOfferedRunStats[sKey] for sKey in '
+            'dictOfferedRunStats or {}\n'
+            '        if sKey not in T_RUN_SCRIPT_RECORD_KEYS}\n'
+        ),
+        new=(
+            '        sKey: dictOfferedRunStats[sKey] for sKey in '
+            'dictOfferedRunStats or {}}\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testRunScriptRecordIsNeverTakenFromAClient.py::'
+            'test_a_clients_copy_cannot_clobber_the_record_a_run_wrote'
+        ),
+        source='vaibify/gui/workflowManager.py',
+        old=(
+            '    if isinstance(dictUpdates.get("dictRunStats"), dict):\n'
+            '        # Only a run says which script bytes a step ran.\n'
+            '        dictUpdates = dict(dictUpdates, '
+            'dictRunStats=fdictCarryRunScriptRecord(\n'
+            '            dictStep.get("dictRunStats"), '
+            'dictUpdates["dictRunStats"]))\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testADominatedScriptStaleStepSaysTheHubsSentence.py::'
+            'test_a_dominated_script_stale_step_shows_the_hubs_sentence'
+        ),
+        source='vaibify/gui/static/scriptApplication.js',
+        old='            listReasons.push(sScriptStaleHint);\n',
+        new='',
+    ),
+    # --- The confined delete, identity over spelling, present is not
+    # absent, the hub's test axes stored as given, and no pass from an
+    # exit status alone ---
+    Falsification(
+        nodeid=(
+            'tests/testARegenerationRetiresWhatItReplaces.py::'
+            'testEditedStandardsKeepTheWholePair'
+        ),
+        source='vaibify/gui/supersededTests.py',
+        old=(
+            '    if standardsFiles.fbStandardsTextIsUnmodified(sStandards):\n'
+            '        return ""\n'
+            '    return S_REASON_STANDARDS_EDITED\n'
+        ),
+        new=('    return ""\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testARegenerationRetiresWhatItReplaces.py::'
+            'testAPlannedPathOutsideItsFolderIsRefusedAtTheDelete'
+        ),
+        source='vaibify/gui/supersededTests.py',
+        old=(
+            '    if not all(_fbPathIsInsideDirectory(dictFile["sPath"], sDirectory)\n'
+            '               and dictFile.get("sSha256") for dictFile in listFiles):\n'
+            '        return {}\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testARegenerationRetiresWhatItReplaces.py::'
+            'testAFileEditedAfterItWasJudgedIsKept'
+        ),
+        source='vaibify/docker/confinedRemove.py',
+        old=('    return ("ready" if sDigest == dictFile["sSha256"] else "changed", tIdentity)\n'),
+        new=('    return ("ready", tIdentity)\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testARegenerationRetiresWhatItReplaces.py::'
+            'testASymbolicLinkIsNeverDeletedThrough'
+        ),
+        source='vaibify/docker/confinedRemove.py',
+        old=(
+            '        if not stat.S_ISREG(tIdentity[2]):\n'
+            '            return ("not-a-file", tIdentity)\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testATestRunAnswersForItsOwnRuns.py::'
+            'testASaveAndRunAnswersForItsOwnRuns'
+        ),
+        source='vaibify/gui/routes/testRoutes.py',
+        old=(
+            '        dictVerdict = testCategoryVerdict.fdictApplyVerdictOfSavedTest(\n'
+            '            dictWorkflow, iStepIndex, sFilePath, sUnitTestBefore,\n'
+            '            dictCategoryStates)\n'
+        ),
+        new=('        dictVerdict = {}\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testATestRunNeverPaintsWhatThePollTakesBack.py::'
+            'test_a_run_that_exits_zero_never_paints_a_held_back_category_passed'
+        ),
+        source='vaibify/gui/static/scriptTestManager.js',
+        old=(
+            '        return !(dictSpoken || {})[sName] &&\n'
+            '            dictVerify[sVerifyKey] !== "error";\n'
+        ),
+        new=('        return dictVerify[sVerifyKey] !== "error";\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testATestRunNeverPaintsWhatThePollTakesBack.py::'
+            'test_a_pipeline_runs_event_never_paints_a_held_back_category_passed'
+        ),
+        source='vaibify/gui/static/scriptTestManager.js',
+        old=(
+            '        return !(dictSpoken || {})[sName] &&\n'
+            '            dictVerify[sVerifyKey] !== "error";\n'
+        ),
+        new=('        return dictVerify[sVerifyKey] !== "error";\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testARegenerationRetiresWhatItReplaces.py::'
+            'testAStepFolderSwappedForALinkCarriesNoDeleteElsewhere'
+        ),
+        source='vaibify/docker/confinedRemove.py',
+        old=('            iNext = fiOpenDirectoryWithoutFollowing(iDirectory, sName)\n'),
+        new=(
+            '            iNext = os.open(\n'
+            '                sName, os.O_RDONLY | os.O_DIRECTORY, dir_fd=iDirectory)\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testConfinedRemove.py::'
+            'testAFolderBelowALinkedAncestorIsRefusedEvenWithoutADigest'
+        ),
+        source='vaibify/docker/confinedRemove.py',
+        old=(
+            '    iDirectory = os.open(sRoot, os.O_RDONLY | os.O_DIRECTORY)\n'
+            '    for sName in listParts[len(listRoot):]:\n'
+            '        try:\n'
+            '            iNext = fiOpenDirectoryWithoutFollowing(iDirectory, sName)\n'
+            '        finally:\n'
+            '            os.close(iDirectory)\n'
+            '        iDirectory = iNext\n'
+            '    return iDirectory\n'
+        ),
+        new=('    return os.open(sDirectory, os.O_RDONLY | os.O_DIRECTORY)\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testConfinedRemove.py::'
+            'testAFolderOutsideItsRootIsRefused'
+        ),
+        source='vaibify/docker/confinedRemove.py',
+        old=(
+            '    if (not sRoot.startswith("/") or listParts[:len(listRoot)] != listRoot\n'
+            '            or len(listParts) <= len(listRoot)\n'
+            '            or any(sName in (".", "..") for sName in listParts)):\n'
+            '        fnRefuse("refused: the folder is not below its root")\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testConfinedRemove.py::'
+            'testAGroupGoesWholeOrNotAtAll'
+        ),
+        source='vaibify/docker/confinedRemove.py',
+        old=(
+            '    if not bGroupReady:\n'
+            '        return "kept-with-group"\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testConfinedRemove.py::'
+            'testAnAnswerThatDoesNotAccountForAFileSaysNotReported'
+        ),
+        source='vaibify/docker/confinedRemove.py',
+        old=('            listStatuses = [S_STATUS_NOT_REPORTED] * iFiles\n'),
+        new=('            listStatuses = [S_STATUS_REMOVED] * iFiles\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testRetiredTestsGoUnderTheirOwnAdmission.py::'
+            'testAProgramThatReportsNothingRemovesNothingOnPaper'
+        ),
+        source='vaibify/gui/supersededTests.py',
+        old=(
+            '    confinedRemove.S_STATUS_KEPT_WITH_ITS_GROUP,\n'
+            ')\n'
+        ),
+        new=(
+            '    confinedRemove.S_STATUS_KEPT_WITH_ITS_GROUP,\n'
+            '    confinedRemove.S_STATUS_NOT_REPORTED,\n'
+            ')\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testARegenerationRetiresWhatItReplaces.py::'
+            'testANameThatIsTheReplacementItselfIsNeverDeleted'
+        ),
+        source='vaibify/docker/confinedRemove.py',
+        old=(
+            '        if tIdentity[:2] in setProtected:\n'
+            '            return ("same-file", tIdentity)\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testARegenerationRetiresWhatItReplaces.py::'
+            'testAnEmptyStandardsFileKeepsThePair'
+        ),
+        source='vaibify/gui/supersededTests.py',
+        old=(
+            '    if baStandards is None:\n'
+            '        return ""\n'
+            '    sStandards = _fsDecodeOrEmpty(baStandards)\n'
+        ),
+        new=(
+            '    if not baStandards:\n'
+            '        return ""\n'
+            '    sStandards = _fsDecodeOrEmpty(baStandards)\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testARegenerationRetiresWhatItReplaces.py::'
+            'testAnEmptyTestFileIsKeptAndNamed'
+        ),
+        source='vaibify/gui/supersededTests.py',
+        old=(
+            '    if baTest is None and not sProblem:\n'
+            '        return {}\n'
+        ),
+        new=(
+            '    if not baTest and not sProblem:\n'
+            '        return {}\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testATestRunAnswersForItsOwnRuns.py::'
+            'testACategoryItsStandardsRefuseIsAnsweredAsErrorNeverFailed'
+        ),
+        source='vaibify/gui/testCategoryVerdict.py',
+        old=(
+            '            "sUnitTest": dictVerification.get("sUnitTest", "untested"),\n'
+            '            "dictTestAxes": fdictTestAxesOfStep(dictStep)}\n'
+        ),
+        new=('            "sUnitTest": dictVerification.get("sUnitTest", "untested")}\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testATestRunAnswersForItsOwnRuns.py::'
+            'testASavedTestInNoCategoryNeverWritesAPassFromItsExitStatus'
+        ),
+        source='vaibify/gui/testCategoryVerdict.py',
+        old=('    _fnWithdrawAPassNoMarkerGave(dictStep, sUnitTestBefore)\n'),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testAPipelineTestEventCarriesTheMarkersVerdict.py::'
+            'testAnAxisTheHubLeftAtErrorIsNeverReplacedByAnExitStatus'
+        ),
+        source='vaibify/gui/testCategoryVerdict.py',
+        old=(
+            '    for sCategory in flistCategoriesARunSpeaksFor(dictStep):\n'
+            '        if sCategory in dictExitCodeByCategory:\n'
+        ),
+        new=(
+            '    for sCategory in T_MARKER_CATEGORIES:\n'
+            '        if sCategory in dictExitCodeByCategory:\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testATestRunNeverPaintsWhatThePollTakesBack.py::'
+            'test_a_category_the_hub_calls_error_is_stored_drawn_and_saved_as_error'
+        ),
+        source='vaibify/gui/static/scriptTestManager.js',
+        old=('        if (dictAxes && typeof dictAxes === "object") {\n'),
+        new=('        if (false) {\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testATestRunNeverPaintsWhatThePollTakesBack.py::'
+            'test_a_pipeline_event_never_replaces_the_hubs_error_with_an_exit_status'
+        ),
+        source='vaibify/gui/static/scriptTestManager.js',
+        old=('        if (dictAxes && typeof dictAxes === "object") {\n'),
+        new=('        if (false) {\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testATestRunNeverPaintsWhatThePollTakesBack.py::'
+            'test_an_event_with_no_hub_axes_still_leaves_an_error_alone'
+        ),
+        source='vaibify/gui/static/scriptTestManager.js',
+        old=(
+            '        return !(dictSpoken || {})[sName] &&\n'
+            '            dictVerify[sVerifyKey] !== "error";\n'
+        ),
+        new=('        return !(dictSpoken || {})[sName];\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testATestRunNeverPaintsWhatThePollTakesBack.py::'
+            'test_a_saved_test_with_no_marker_verdict_says_so_under_its_result'
+        ),
+        source='vaibify/gui/static/scriptFigureViewer.js',
+        old=('        _fnAppendNoMarkerVerdict(elProgress, dictResult);\n'),
+        new='',
+    ),
+    # --- An edge of a step with no output says so, and says the flag stands ---
+    Falsification(
+        nodeid=(
+            'tests/testDependencyEdgesAreJudgedOnce.py::'
+            'testAStepWithNoOutputKeepsItsFlagAndItsEdgeSaysSo'
+        ),
+        source='vaibify/gui/dependencyEdges.py',
+        old=('            sUpstreamLabel, dictVerify.get("bUpstreamModified") '
+             'is True)\n'),
+        new='            sUpstreamLabel, False)\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testDependenciesBadgeDrawsTheHubsVerdict.py::'
+            'test_an_edge_the_hub_could_not_judge_carries_its_sentence'
+        ),
+        source='vaibify/gui/static/scriptApplication.js',
+        old='            sReason: dictEdge.sReason || "",\n',
+        new=('            sReason: dictEdge.sUpToDate === "stale"\n'
+             '                ? (dictEdge.sReason || "") : "",\n'),
     ),
 ]

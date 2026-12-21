@@ -290,6 +290,12 @@ def fbStepHashesMatchManifest(
     a fresh-clone shortcut that ignored it would mark a step clean on
     the strength of outputs that no longer follow from its inputs.
 
+    Pinned SCRIPTS count. A script the manifest pins whose bytes have
+    since changed means the pinned outputs were made by another script,
+    and outputs that still match are exactly what an un-run change
+    leaves behind. A script the manifest does not list changes nothing,
+    so a manifest written before scripts were pinned reads as it did.
+
     Conservative on every uncertain path -- no repo root, no manifest,
     nothing declared, any declared path absent from the manifest, any
     hash that differs or cannot be read -- because True here SUPPRESSES
@@ -298,6 +304,7 @@ def fbStepHashesMatchManifest(
     if not sRepoRoot:
         return False
     from .fileStatusManager import _flistStepOutputsRepoRelative
+    from vaibify.reproducibility.manifestPaths import flistStepScriptRepoPaths
     filesRepo = ffilesEnsureRepoFiles(filesRepo)
     if not fbManifestExists(filesRepo):
         return False
@@ -310,7 +317,7 @@ def fbStepHashesMatchManifest(
     ):
         return False
     setStale = fsetStaleOutputsAgainstManifest(
-        filesRepo, listRelPaths,
+        filesRepo, listRelPaths + flistStepScriptRepoPaths(dictStep),
         {} if dictManifestCache is None else dictManifestCache,
     )
     return len(setStale) == 0

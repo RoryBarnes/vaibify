@@ -134,6 +134,8 @@ __all__ = [
     "fiLowestNonAttainedLevel",
     "fiStepProofLevel",
     "flistLevel1Blockers",
+    "fdictScriptStatusWithHints",
+    "fsDescribeStaleSignOff",
     "flistLevel2Blockers",
     "S_L3_HOST_MODE_CRITERION",
     "flistLevel3Blockers",
@@ -320,7 +322,7 @@ def _fdictBlockerRelevantStep(dictStep):
         "saDataCommands", "saPlotCommands", "saTestCommands",
         "saSetupCommands", "saCommands", "saDependencies",
         "dictVerification", "dictTests", "sLastUserUpdate",
-        "bInteractive",
+        "bInteractive", "dictUnrunTestFiles",
     )}
     dictRelevant["bUnseededRandomnessWarning"] = (
         fbStepHasUnseededRandomnessWarning(dictStep))
@@ -676,7 +678,8 @@ def _flistComputeLevel1Blockers(
     A step whose scan-found dependencies are unreconciled or not current
     carries ``sDependencyState`` on whichever blocker dominates it, so
     the step's cell sees that state even when another criterion wins
-    the glyph.
+    the glyph. ``sDependencyCause`` rides beside it and says why a scan
+    is not current (``dependencyFindings``).
     """
     if not fbWorkflowHasProjectRepo(filesRepo):
         return []
@@ -703,6 +706,8 @@ def _flistComputeLevel1Blockers(
                     dictState.get("listFindings") or [])
                 dictBlocker["sDependencyReason"] = dictState.get(
                     "sReason", "")
+                dictBlocker["sDependencyCause"] = dictState.get(
+                    "sCause", "")
             listBlockers.append(dictBlocker)
     return sorted(listBlockers, key=lambda dictEntry: dictEntry["iStepIndex"])
 
@@ -752,6 +757,7 @@ def _fdictBuildStepBlocker(
     ):
         return _fdictScriptStaleBlocker(
             dictWorkflow, iStepIndex, dictStep,
+            (dictScriptStatus or {}).get(iStepIndex),
         )
     if not fbStepTestsPassing(dictStep):
         return _fdictAxisNotGreenBlocker(
@@ -767,6 +773,7 @@ def _fdictBuildStepBlocker(
             dictWorkflow, iStepIndex, dictDependencyState)
     return _fdictUserDispositionBlocker(
         dictWorkflow, iStepIndex, dictStep,
+        (dictScriptStatus or {}).get(iStepIndex),
     )
 
 
@@ -816,9 +823,8 @@ def _fdictDependencyUnreconciledBlocker(
             if dictFinding.get("sUpstreamStepId") in dictIndexById}),
         "listDependencyFindings": listFindings,
         "sRemediationHint":
-            "The dependency scan found an undeclared cross-step read: "
-            + sFound + ". Declare it with a {step:<id>.<stem>} token or "
-            "saDependencies, or dismiss the finding.",
+            "Undeclared dependency: " + sFound + ". Declare it with a "
+            "{step:<id>.<stem>} token or saDependencies, or dismiss it.",
     }
 
 
@@ -829,7 +835,8 @@ def _fdictDependencyNotCurrentBlocker(
 
     Not a failure: the scan's findings no longer describe the files, or
     the scan failed, so nothing is known about this step's hidden
-    reads until it is scanned again.
+    reads until it is scanned again. The remedy follows the cause, and
+    never says a scan is running: this gate cannot know.
     """
     return {
         "iLevel": 1,
@@ -842,8 +849,26 @@ def _fdictDependencyNotCurrentBlocker(
         "sRemediationHint":
             "Dependency scan not current: "
             + (dictDependencyState.get("sReason") or "unknown reason")
-            + ". Rescan dependencies.",
+            + ". " + _fsRescanRemedy(dictDependencyState.get("sCause")),
     }
+
+
+S_RESCAN_COMMAND_REMEDY = "run `vaibify do rescan-dependencies`."
+
+
+def _fsRescanRemedy(sCause):
+    """Return what clears a scan that is not current, for its cause."""
+    from .dependencyFindings import (
+        S_CAUSE_CHANGED, S_CAUSE_OUTSIDE_REPOSITORY,
+    )
+    if sCause == S_CAUSE_CHANGED:
+        return ("The dashboard rescans a changed script by itself; to "
+                "scan now, " + S_RESCAN_COMMAND_REMEDY)
+    if sCause == S_CAUSE_OUTSIDE_REPOSITORY:
+        return ("Move the script into the project repository, or name "
+                "one inside it in the step's command.")
+    return ("Scan again from the step's Undeclared dependencies row, or "
+            + S_RESCAN_COMMAND_REMEDY)
 
 
 def _fdictFreshnessUncheckedBlocker(dictWorkflow, iStepIndex, listPaths):
@@ -870,13 +895,17 @@ def _fdictFreshnessUncheckedBlocker(dictWorkflow, iStepIndex, listPaths):
     }
 
 
-def _fdictUserDispositionBlocker(dictWorkflow, iStepIndex, dictStep):
+def _fdictUserDispositionBlocker(
+    dictWorkflow, iStepIndex, dictStep, dictScriptEntry=None,
+):
     """Return the user-axis blocker for a step, or None when approved.
 
     Discriminates between ``attestation-stale`` (researcher attested,
     outputs changed since) and ``user-not-approved`` (never attested)
     by inspecting ``sUser`` and ``sLastUserUpdate``. Returns None when
     ``fbStepUserApproved`` is True so the L1 boolean gate is preserved.
+    ``dictScriptEntry`` is the step's script-status entry, which names
+    the scripts changed since the sign-off.
     """
     if fbStepUserApproved(dictStep):
         return None
@@ -887,7 +916,7 @@ def _fdictUserDispositionBlocker(dictWorkflow, iStepIndex, dictStep):
     )
     if bStale:
         return _fdictAttestationStaleBlocker(
-            dictWorkflow, iStepIndex, dictStep,
+            dictWorkflow, iStepIndex, dictStep, dictScriptEntry,
         )
     return _fdictUserNotApprovedBlocker(dictWorkflow, iStepIndex)
 
@@ -1074,27 +1103,54 @@ def _fsAxisNotGreenSubState(dictStep):
     return "untested"
 
 
+def _fsUnrunTestFilesHint(dictStep, listNonGreenAxes, sTargetValue):
+    """Return the sentences naming test files no command is known to run.
+
+    Read from the step's transient ``dictUnrunTestFiles`` annotation,
+    written with the category states by whoever last read the test
+    marker (the poll, or a test-run route). A file no declared command
+    runs holds its category back whatever the step's tests do, so "run
+    tests" alone is a remedy that cannot clear it; the definite
+    sentence is said only of a file proven undeclared
+    (``testCommandCoverage``).
+    """
+    from vaibify.gui import testCommandCoverage
+    dictUnrunFiles = (dictStep or {}).get(
+        testCommandCoverage.S_UNRUN_FILES_KEY) or {}
+    return " ".join(
+        sSentence for sSentence in (
+            testCommandCoverage.fsDescribeUnrunFiles(
+                sName, dictUnrunFiles.get(sName))
+            for sName, sValue in listNonGreenAxes if sValue == sTargetValue)
+        if sSentence)
+
+
 def _fsAxisNotGreenHint(dictStep):
     """Return the state-aware remediation hint for ``axis-not-green``.
 
     A lookup over :func:`_fsAxisNotGreenSubState` so the hint and the
     blocker's ``sSubState`` field can never disagree about the cause.
+    A category held back by a test file no command is known to run
+    names that file: running the tests cannot clear it.
     """
     sSubState = _fsAxisNotGreenSubState(dictStep)
     listNonGreenAxes = _flistNonGreenAxes(dictStep)
     if sSubState == "failed":
         sFailedNames = _fsJoinAxisNames(listNonGreenAxes, "failed")
-        return f"Re-run failing tests ({sFailedNames}), then verify"
+        return " ".join(sPart for sPart in (
+            f"Re-run failing tests ({sFailedNames}), then verify",
+            _fsUnrunTestFilesHint(dictStep, listNonGreenAxes, "failed"),
+        ) if sPart)
     if sSubState == "outputs-missing":
         return "Declared output missing — re-run step, then verify"
     if sSubState == "outputs-changed":
         return _S_MARKER_DRIFT_HINT
     sUntestedNames = _fsJoinAxisNames(listNonGreenAxes, "untested")
     if sUntestedNames:
-        return (
-            f"Test category never run ({sUntestedNames}) — "
-            "run tests, then verify"
-        )
+        return _fsUnrunTestFilesHint(
+            dictStep, listNonGreenAxes, "untested") or (
+            f"Tests not current ({sUntestedNames}) — "
+            "run tests, then verify")
     return "Re-run failing tests, then verify"
 
 
@@ -1247,7 +1303,9 @@ def _fdictUserNotApprovedBlocker(dictWorkflow, iStepIndex):
     }
 
 
-def _fdictAttestationStaleBlocker(dictWorkflow, iStepIndex, dictStep):
+def _fdictAttestationStaleBlocker(
+    dictWorkflow, iStepIndex, dictStep, dictScriptEntry=None,
+):
     """Build the ``attestation-stale`` blocker entry for one step.
 
     Fires when the researcher previously attested (``sLastUserUpdate``
@@ -1262,7 +1320,7 @@ def _fdictAttestationStaleBlocker(dictWorkflow, iStepIndex, dictStep):
     listOffendingFiles = _flistStepOutputFiles(
         dictStep, fdictWorkflowTemplateValues(dictWorkflow),
     )
-    sHint, sFileHint = _ftAttestationStaleHints(dictStep)
+    sHint, sFileHint = _ftAttestationStaleHints(dictStep, dictScriptEntry)
     dictBlocker = {
         "iLevel": 1,
         "iStepIndex": iStepIndex,
@@ -1286,22 +1344,46 @@ S_SIGN_OFF_PREDATES_DATA_HINT = (
 )
 
 
-def _ftAttestationStaleHints(dictStep):
+def _ftAttestationStaleHints(dictStep, dictScriptEntry=None):
     """Return ``(sStepHint, sFileHint)`` for a step whose sign-off went stale.
 
     A plot-less step's sign-off holds its data files (ruled 2026-12-14).
     One given before then recorded an empty baseline, or none at all,
     and it is stale because it never covered those files, not because
-    they changed: a sentence saying they changed would be false.
+    they changed: a sentence saying they changed would be false. When
+    the sign-off recorded a script whose bytes have since changed, the
+    step's sentence names it: the researcher asked what changed.
     """
+    from vaibify.gui.scriptChangeEvidence import S_CHANGED_SINCE_SIGN_OFF_KEY
     dictVerification = dictStep.get("dictVerification") or {}
     if fbSignOffCoversDataFiles(dictStep) and not dictVerification.get(
             "dictUserVerifiedHashes"):
         return S_SIGN_OFF_PREDATES_DATA_HINT, S_SIGN_OFF_PREDATES_DATA_HINT
-    return (
-        "Outputs changed since you verified — re-verify or re-run",
-        "This output changed after you verified — re-verify or re-run",
-    )
+    sFileHint = (
+        "This output changed after you verified — re-verify or re-run")
+    listChanged = (dictScriptEntry or {}).get(S_CHANGED_SINCE_SIGN_OFF_KEY)
+    if listChanged:
+        return (
+            ", ".join(listChanged) + " changed since you signed off, and "
+            "the step's outputs now differ from what you signed — review "
+            "them and sign off again", sFileHint)
+    return ("Outputs changed since you verified — re-verify or re-run",
+            sFileHint)
+
+
+def fsDescribeStaleSignOff(dictStep, dictScriptEntry=None):
+    """Return why a step's sign-off is stale, or "" when it is not stale.
+
+    The sentence the ``attestation-stale`` blocker carries, for the
+    surfaces that show it beside the sign-off itself: the blocker is
+    hidden whenever another criterion ranks above it. The AI
+    Declaration answers "" here: its staleness is about other steps'
+    files and has its own verdict and sentence.
+    """
+    if fbStepIsAiDeclaration(dictStep) or not _fbAttestationStaleOnStep(
+            dictStep):
+        return ""
+    return _ftAttestationStaleHints(dictStep, dictScriptEntry)[0]
 
 
 def _fbStepScriptStale(
@@ -1313,15 +1395,22 @@ def _fbStepScriptStale(
     for this step and the outputs' content does not still match
     ``MANIFEST.sha256``. The manifest short-circuit prevents a fresh
     git clone — where every mtime is "now" — from tripping the
-    criterion before the workflow has been re-run. When the caller
-    does not supply ``dictScriptStatus`` (legacy paths) the criterion
-    is silently skipped so the historical truth-table is preserved.
+    criterion before the workflow has been re-run. It never applies to
+    a script whose BYTES differ from the ones the sign-off recorded and
+    that the step has not run since: outputs that still match the
+    manifest are exactly what an un-run change leaves behind. When the
+    caller does not supply ``dictScriptStatus`` (legacy paths) the
+    criterion is silently skipped so the historical truth-table is
+    preserved.
     """
+    from vaibify.gui.scriptChangeEvidence import S_AWAITING_RERUN_KEY
     if not dictScriptStatus:
         return False
     dictEntry = dictScriptStatus.get(iStepIndex)
     if not dictEntry or dictEntry.get("sStatus") != "modified":
         return False
+    if dictEntry.get(S_AWAITING_RERUN_KEY):
+        return True
     return not _fbStepHashesMatchManifest(
         dictStep, filesRepo,
     )
@@ -1340,7 +1429,133 @@ def _fbStepHashesMatchManifest(dictStep, filesRepo):
     )
 
 
-def _fdictScriptStaleBlocker(dictWorkflow, iStepIndex, dictStep):
+_S_SCRIPT_NEWER_HINT = "Script edited after output — re-run step to clear blocker"
+
+
+def _fsDescribeNewerFiles(listStaleRows):
+    """Return the sentence for timestamp rows, saying what is newer than what.
+
+    A row is a file newer than the step's last test run or than the
+    sign-off. When a script is among them the long-standing sentence
+    stands; when none is, calling the cause an edited script would be
+    false, so the files are named instead.
+    """
+    if not listStaleRows or any(
+            dictRow.get("sCategory", "").endswith("Script")
+            for dictRow in listStaleRows):
+        return _S_SCRIPT_NEWER_HINT
+    listClauses = []
+    for sValidator, sNewerThan in (
+            ("test", "this step's last test run"), ("user", "your sign-off")):
+        listNames = sorted({
+            posixpath.basename(dictRow.get("sPath", ""))
+            for dictRow in listStaleRows
+            if dictRow.get("sValidator") == sValidator})
+        if listNames:
+            listClauses.append(
+                "newer than " + sNewerThan + ": " + ", ".join(listNames))
+    sSentence = "; ".join(listClauses) + " — re-run the step"
+    return sSentence[0].upper() + sSentence[1:]
+
+
+def _flistScriptsWithEvidence(listAwaiting, sEvidence, setAmong=None):
+    """Return the awaiting scripts with one evidence, optionally filtered."""
+    return [
+        dictScript["sPath"] for dictScript in listAwaiting
+        if dictScript.get("sEvidence") == sEvidence and (
+            setAmong is None or dictScript["sPath"] in setAmong)]
+
+
+def _flistClausesForScriptsNeverRun(dictScriptEntry, listAwaiting):
+    """Return the clauses for scripts only a run's own record could vouch for.
+
+    A script the sign-off recorded has changed since; one it did not
+    record cannot be said to have changed, only not to be among them.
+    """
+    from vaibify.gui import scriptChangeEvidence
+    listNeverRun = _flistScriptsWithEvidence(
+        listAwaiting, scriptChangeEvidence.S_EVIDENCE_NO_RUN_RECORD)
+    setRecorded = set((dictScriptEntry or {}).get(
+        scriptChangeEvidence.S_CHANGED_SINCE_SIGN_OFF_KEY) or [])
+    listClauses = []
+    for listNames, sSaidOfOne, sSaidOfMany in (
+            ([sPath for sPath in listNeverRun if sPath in setRecorded],
+             " changed since you signed off", " changed since you signed off"),
+            ([sPath for sPath in listNeverRun if sPath not in setRecorded],
+             " is not among the scripts your sign-off recorded",
+             " are not among the scripts your sign-off recorded")):
+        if listNames:
+            bMany = len(listNames) > 1
+            listClauses.append(
+                ", ".join(listNames) + (sSaidOfMany if bMany else sSaidOfOne)
+                + ", and vaibify has no record of the step running "
+                + ("them" if bMany else "it"))
+    return listClauses
+
+
+def _fsScriptStaleHint(dictScriptEntry):
+    """Return the ``script-stale`` sentence, naming the script when known.
+
+    The content rule says which script changed and on what evidence;
+    the timestamp rule knows only that something is newer. THE one
+    wording of this criterion: the blocker carries it, and so does the
+    script status the page reads (``fdictScriptStatusWithHints``).
+    """
+    from vaibify.gui import scriptChangeEvidence
+    listAwaiting = (dictScriptEntry or {}).get(
+        scriptChangeEvidence.S_AWAITING_RERUN_KEY) or []
+    if not listAwaiting:
+        return _fsDescribeNewerFiles(
+            (dictScriptEntry or {}).get("listStaleArtifacts"))
+    listClauses = []
+    listAfterOutputs = _flistScriptsWithEvidence(
+        listAwaiting, scriptChangeEvidence.S_EVIDENCE_OUTPUT_OLDER)
+    listDuringRun = _flistScriptsWithEvidence(
+        listAwaiting, scriptChangeEvidence.S_EVIDENCE_CHANGED_DURING_RUN)
+    if listAfterOutputs:
+        listClauses.append(", ".join(listAfterOutputs) + " changed after "
+                           "this step's outputs were made")
+    if listDuringRun:
+        listClauses.append(
+            ", ".join(listDuringRun) + " changed while the step was "
+            "running, so its outputs came from the earlier version")
+    listNeverRun = _flistClausesForScriptsNeverRun(
+        dictScriptEntry, listAwaiting)
+    if listNeverRun:
+        return "; ".join(listClauses + listNeverRun) + (
+            " — run the step from vaibify, or sign off again to accept it")
+    return "; ".join(listClauses) + " — re-run the step"
+
+
+def fdictScriptStatusWithHints(dictWorkflow, dictScriptStatus, filesRepo):
+    """Return the script status, each ``script-stale`` step with its sentence.
+
+    ``sScriptStaleHint`` is the sentence that step's ``script-stale``
+    blocker carries, from the function that words the blocker, on every
+    step the criterion holds for -- whether or not another criterion
+    ranks above it. The page shows it when one does and composes none
+    of its own: a sentence written in the page said "you edited this
+    step's script" of a stale data file.
+    """
+    filesRepo = ffilesEnsureRepoFiles(filesRepo)
+    listSteps = (dictWorkflow or {}).get("listSteps", []) or []
+    dictResult = {}
+    for iStepIndex, dictEntry in (dictScriptStatus or {}).items():
+        bInRange = isinstance(iStepIndex, int) and (
+            0 <= iStepIndex < len(listSteps))
+        dictStep = listSteps[iStepIndex] if bInRange else None
+        if isinstance(dictStep, dict) and not fbStepIsAiDeclaration(
+                dictStep) and _fbStepScriptStale(
+                    iStepIndex, dictStep, dictScriptStatus, filesRepo):
+            dictEntry = dict(
+                dictEntry, sScriptStaleHint=_fsScriptStaleHint(dictEntry))
+        dictResult[iStepIndex] = dictEntry
+    return dictResult
+
+
+def _fdictScriptStaleBlocker(
+    dictWorkflow, iStepIndex, dictStep, dictScriptEntry=None,
+):
     """Build the ``script-stale`` blocker entry for one step.
 
     Fires when the step's script mtime is newer than its outputs,
@@ -1362,8 +1577,7 @@ def _fdictScriptStaleBlocker(dictWorkflow, iStepIndex, dictStep):
             dictStep, fdictWorkflowTemplateValues(dictWorkflow),
         ),
         "listOffendingUpstreamSteps": [],
-        "sRemediationHint":
-            "Script edited after output — re-run step to clear blocker",
+        "sRemediationHint": _fsScriptStaleHint(dictScriptEntry),
     }
     _fnAttachOffendingFileMarks(dictBlocker, "stale")
     return dictBlocker

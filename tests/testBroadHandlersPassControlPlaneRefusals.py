@@ -213,7 +213,6 @@ LIST_SEEDED_OFFENDERS = [
     "vaibify/gui/pipelineServer.py::_fnRegisterStaticFiles.fresponseRedeemTransferCapability::1",
     "vaibify/gui/pipelineServer.py::_fnSafeDispatch::1",
     "vaibify/gui/pipelineServer.py::_fnSafeDispatch::2",
-    "vaibify/gui/pipelineServer.py::_fnScanDependenciesBackground::1",
     "vaibify/gui/pipelineServer.py::_fsResolveContainerUser::1",
     "vaibify/gui/pipelineServer.py::fbaFetchFigureWithFallback::1",
     "vaibify/gui/pipelineServer.py::fdictHandleConnect::1",

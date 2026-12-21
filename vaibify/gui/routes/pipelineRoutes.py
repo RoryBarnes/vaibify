@@ -28,9 +28,14 @@ from ...reproducibility.reproductionLabel import (
 
 from .. import archiveProgress
 from .. import containerOwnership
+from .. import dependencyEdges
 from .. import outputProvenance
 from .. import researcherNotices
 from .. import runOutputBaseline
+from .. import scriptChangeEvidence
+from .. import stepDependencyScan
+from .. import testCategoryVerdict
+from .. import testCommandCoverage
 from .. import verificationProgress
 from ..actionCatalog import ffnAgentAction
 from ..agentClientFreshness import fsStaleClientWarningForSocket
@@ -68,7 +73,6 @@ from ..fileStatusManager import (
     _fdictComputeMaxInputMtimeByStep,
     _fdictComputeMaxMtimeByStep,
     _fdictComputeMaxPlotMtimeByStep,
-    _fdictComputeMaxTestSourceMtimeByStep,
     _fdictComputeTestCategoryMtimes,
     _fdictGetModTimes,
     ftGetModTimesAndFingerprint,
@@ -1098,13 +1102,17 @@ async def fdictComputeFileStatus(
         dictMatchedPathsByStep=dictMatchedPathsByStep,
     )
     dictOutputStatus.update(dictTestStatus)
-    dictOutputStatus["dictSignOffByStep"] = _fdictSignOffByStep(dictWorkflow)
+    dictOutputStatus["dictSignOffByStep"] = _fdictSignOffByStep(
+        dictWorkflow, dictOutputStatus.get("dictScriptStatus"))
     dictOutputStatus["dictModifiedFilesByStep"] = (
         _fdictModifiedFilesByStep(dictWorkflow))
+    dictOutputStatus.update(stepDependencyScan.fdictRescanChangedSteps(
+        dictCtx, sContainerId, dictWorkflow,
+        dictOutputStatus.get("listBlockers")))
     return dictOutputStatus
 
 
-def _fdictSignOffByStep(dictWorkflow):
+def _fdictSignOffByStep(dictWorkflow, dictScriptStatus=None):
     """Return every step's stored sign-off, as this poll leaves it.
 
     The server alone decides whether a sign-off survives (the mtime
@@ -1114,13 +1122,18 @@ def _fdictSignOffByStep(dictWorkflow):
     at-least-once: a client that missed the poll on which a sign-off
     went stale still learns it on the next, and nothing depends on the
     one-shot invalidation list or on the workflow epoch moving.
+    ``sStaleReason`` is the gate's own sentence for a stale sign-off,
+    shipped here because its blocker is hidden behind any other.
     """
+    from vaibify.reproducibility.levelGates import fsDescribeStaleSignOff
     dictResult = {}
     for iIndex, dictStep in enumerate(dictWorkflow.get("listSteps", [])):
         dictVerification = dictStep.get("dictVerification") or {}
         dictResult[str(iIndex)] = {
             "sUser": dictVerification.get("sUser", "untested"),
             "sLastUserUpdate": dictVerification.get("sLastUserUpdate"),
+            "sStaleReason": fsDescribeStaleSignOff(
+                dictStep, (dictScriptStatus or {}).get(iIndex)),
         }
     return dictResult
 
@@ -1500,6 +1513,8 @@ async def _fdictFetchOutputStatus(
     dictContentVouchedByStep = fdictContentVouchedPathsByStep(
         dictMarkersByStep, dictMatchedPathsByStep,
     )
+    dictUpstreamEvidence = fdictUpstreamEvidenceByEdge(
+        dictWorkflow, dictModTimes, dictVars, filesPoll)
     listInvalidated = _flistRunPollSideEffects(
         dictCtx, sContainerId, dictWorkflow, dictModTimes, dictVars,
         fdictHashDriftToInvalidate(
@@ -1507,9 +1522,7 @@ async def _fdictFetchOutputStatus(
         ),
         bPipelineRunning=bPipelineRunning,
         dictContentVouchedByStep=dictContentVouchedByStep,
-        dictUpstreamEvidenceByEdge=fdictUpstreamEvidenceByEdge(
-            dictWorkflow, dictModTimes, dictVars, filesPoll,
-        ),
+        dictUpstreamEvidenceByEdge=dictUpstreamEvidence,
     )
     if _fbReconcileUserVerificationByHash(
         dictCtx, sContainerId, dictWorkflow, filesPoll, sRepoRoot,
@@ -1578,6 +1591,10 @@ async def _fdictFetchOutputStatus(
         outputProvenance.fdictBuildOutputContextNotes(
             dictWorkflow, filesPoll,
             outputProvenance.fdictCurrentContext(sContainerId)))
+    dictRest[dependencyEdges.S_EDGES_WIRE_KEY] = (
+        dependencyEdges.fdictDescribeEdgesByStep(
+            dictWorkflow, dictRest.get("dictMaxMtimeByStep"),
+            dictUpstreamEvidence, dictRest.get("dictStepLevels")))
     _fnSaveIfLevelHighWaterChanged(
         dictCtx, sContainerId, dictWorkflow, dictRest,
     )
@@ -2254,10 +2271,6 @@ def _fdictComputeAllPerStepMtimes(
         "dictMarkerMtimeByStep": _fdictComputeMarkerMtimeByStep(
             dictMarkerPathsByStep, dictModTimes,
         ),
-        "dictTestSourceMtimeByStep":
-            _fdictComputeMaxTestSourceMtimeByStep(
-                dictWorkflow, dictModTimes, dictVars,
-            ),
         "dictTestCategoryMtimes": _fdictComputeTestCategoryMtimes(
             dictWorkflow, dictModTimes, dictVars,
         ),
@@ -2466,6 +2479,8 @@ def _flistPollHashRelPaths(
     if sWorkflowRelative:
         listPaths.append(sWorkflowRelative)
     listPaths.extend(hashStaleness.flistMarkerHashedPaths(dictMarkersByStep))
+    listPaths.extend(scriptChangeEvidence.flistScriptPathsToHash(dictWorkflow))
+    listPaths.extend(stepDependencyScan.flistScannedScriptPaths(dictWorkflow))
     return listPaths
 
 
@@ -2682,7 +2697,8 @@ def _fdictAssemblePollResponse(
                 dictWorkflow, filesPoll)
         ),
         "dictInvalidatedSteps": listInvalidated,
-        "dictScriptStatus": dictScriptStatus,
+        "dictScriptStatus": levelGatesModule.fdictScriptStatusWithHints(
+            dictWorkflow, dictScriptStatus, filesPoll),
         "sWorkflowFingerprint": (
             workflowManager.fsComputeWorkflowFingerprint(dictWorkflow)
         ),
@@ -3741,6 +3757,7 @@ async def _fdictFetchTestStatus(
     bChanged = _fbApplyExternalTestResults(
         dictWorkflow, dictTestMarkers,
     )
+    testCategoryVerdict.fnAnnotateUnrunTestFiles(dictWorkflow, dictTestMarkers)
     bChanged = fbRefreshAggregateTestStates(dictWorkflow) or bChanged
     if bChanged:
         dictCtx["save"](sContainerId, dictWorkflow)
@@ -3954,11 +3971,11 @@ def _fdictBuildTestMarkerStatus(
         dictResult[str(iIndex)] = {
             "dictMarker": _fdictLatestRunSummary(dictMarker),
             "dictCategoryStates":
-                testMarkerContract.fdictCategoryStatesFromMarker(
-                    dictMarker, dictFileInfo.get("listFiles", []),
-                    dictFileInfo.get("dictMtimes", {}),
-                    dictVerdicts.get(iIndex, {}), dictOutputMtimes,
-                    dictMatchedPathsByRun),
+                testCategoryVerdict.fdictDeriveCategoryStates(
+                    dictWorkflow, dictStep, dictMarker, dictFileInfo,
+                    dictRunVerdicts=dictVerdicts.get(iIndex, {}),
+                    dictOutputMtimes=dictOutputMtimes,
+                    dictMatchedPathsByRun=dictMatchedPathsByRun),
             "bStale": _fbMarkerStale(
                 dictMarker, dictFileInfo, dictOutputMtimes=dictOutputMtimes,
                 dictMatchedPathsByRun=dictMatchedPathsByRun,
@@ -4098,18 +4115,8 @@ def _fbApplyExternalTestResults(dictWorkflow, dictTestMarkers):
 
 
 def _fsetExtractRegisteredTestFiles(dictStep):
-    """Return the test file names in the commands the step's tests run."""
-    from ..workflowManager import flistResolveTestCommands
-    setRegistered = set()
-    for sCmd in flistResolveTestCommands(dictStep):
-        for sPart in sCmd.split():
-            if (sPart.startswith("test_")
-                    and sPart.endswith(".py")):
-                setRegistered.add(sPart)
-            elif sPart.startswith("tests/test_"):
-                setRegistered.add(
-                    sPart.replace("tests/", ""))
-    return setRegistered
+    """Return the test file names the step's pytest commands name outright."""
+    return testCommandCoverage.fsetTestFilesCommandsName(dictStep)
 
 
 def _fdictExpectedTemplateHashes():
@@ -4127,13 +4134,19 @@ def _fdictExpectedTemplateHashes():
 
 
 def _fdictBuildStepTestChangeEntry(
-    dictStep, dictDirInfo, dictExpectedHashes,
+    dictStep, dictDirInfo, dictExpectedHashes, sProjectRepoPath="",
 ):
-    """Return the per-step change entry, or ``{}`` if nothing differs."""
+    """Return the per-step change entry, or ``{}`` if nothing differs.
+
+    New means PROVABLY named by no test command (``testCommandCoverage``).
+    """
     listDiscovered = dictDirInfo.get("listFiles", [])
-    setRegistered = _fsetExtractRegisteredTestFiles(dictStep)
-    listNew = [f for f in listDiscovered if f not in setRegistered]
-    listMissing = [f for f in setRegistered if f not in listDiscovered]
+    dictCoverage = testCommandCoverage.fdictCoverageOfTestFiles(
+        dictStep, listDiscovered, sProjectRepoPath)
+    listNew = [f for f in listDiscovered if dictCoverage[f]
+               == testCommandCoverage.S_COVERAGE_NOT_DECLARED]
+    listMissing = sorted(
+        _fsetExtractRegisteredTestFiles(dictStep) - set(listDiscovered))
     listCustom = _flistFindCustomTestFiles(
         dictDirInfo.get("dictHashes", {}), dictExpectedHashes,
     )
@@ -4159,6 +4172,7 @@ def _fdictBuildTestFileChanges(dictWorkflow, dictTestInfo):
             continue
         dictEntry = _fdictBuildStepTestChangeEntry(
             dictStep, dictTestFiles[sDir], dictExpectedHashes,
+            dictWorkflow.get("sProjectRepoPath", ""),
         )
         if dictEntry:
             dictResult[str(iIndex)] = dictEntry

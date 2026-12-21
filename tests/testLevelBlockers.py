@@ -569,8 +569,10 @@ def testScriptStaleBlocksStepLevelGate():
 
 
 def testAxisNotGreenNeverRunHintNamesUntestedCategory():
-    """Quantitative never run (others passed) yields the never-run
-    language naming the category, not the failing-tests language."""
+    """Quantitative untested (others passed) yields the not-current
+    language naming the category, not the failing-tests language. The
+    sentence makes no claim that the category never ran: an untested
+    axis also follows results that went out of date."""
     dictStep = _fdictAllGreenStep()
     dictStep["dictVerification"]["sQuantitative"] = "untested"
     listBlockers = flistLevel1Blockers(
@@ -578,7 +580,7 @@ def testAxisNotGreenNeverRunHintNamesUntestedCategory():
     )
     assert listBlockers[0]["sCriterion"] == "axis-not-green"
     assert listBlockers[0]["sRemediationHint"] == (
-        "Test category never run (quantitative) — "
+        "Tests not current (quantitative) — "
         "run tests, then verify"
     )
 
@@ -786,7 +788,7 @@ def testAxisSubStateMatchesHintForEveryState():
             "its verification marker) — re-run tests, then verify"
         ),
         "untested": (
-            "Test category never run (integrity) — "
+            "Tests not current (integrity) — "
             "run tests, then verify"
         ),
     }

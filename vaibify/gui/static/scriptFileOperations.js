@@ -583,18 +583,25 @@ var VaibifyFileOps = (function () {
         if (!dictNewScriptStatus) return;
         var dictModified = {};
         var dictStaleArtifacts = {};
+        var dictStaleHints = {};
         Object.keys(dictNewScriptStatus).forEach(function (sKey) {
             var dictEntry = dictNewScriptStatus[sKey];
             dictModified[sKey] = dictEntry.sStatus;
             dictStaleArtifacts[sKey] =
                 dictEntry.listStaleArtifacts || [];
+            // The hub's sentence for a script-stale step, mirrored.
+            if (dictEntry.sScriptStaleHint) {
+                dictStaleHints[sKey] = dictEntry.sScriptStaleHint;
+            }
         });
-        var sPrev = JSON.stringify(dictState.dictScriptModified);
+        var sPrev = JSON.stringify([dictState.dictScriptModified,
+            dictState.dictScriptStaleHints || {}]);
         var sPrevStale = JSON.stringify(
             dictState.dictStaleArtifacts);
         dictState.dictScriptModified = dictModified;
+        dictState.dictScriptStaleHints = dictStaleHints;
         dictState.dictStaleArtifacts = dictStaleArtifacts;
-        if (JSON.stringify(dictState.dictScriptModified) !== sPrev ||
+        if (JSON.stringify([dictModified, dictStaleHints]) !== sPrev ||
                 JSON.stringify(dictState.dictStaleArtifacts) !==
                 sPrevStale) {
             VaibifyApp.fnRenderStepList();

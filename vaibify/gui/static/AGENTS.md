@@ -173,7 +173,8 @@ pattern wholesale.
   (populated from each poll's `listBlockers`). Collapsed
   rows render NO inline blocker glyphs: every warning a step carries
   (the backend level warning, the dominant L1 blocker's remediation
-  hint, script/output/upstream staleness, unseeded randomness) is
+  hint, the hub's own script-stale sentence when another blocker
+  outranks it, output/upstream staleness, unseeded randomness) is
   consolidated by `fdictRegressionWarning` →
   `_flistStepWarningReasons` into the single ⚠ column of the level
   strip, one plain-English tooltip line per reason, deduplicated
@@ -186,7 +187,39 @@ pattern wholesale.
   severity source and feed the legend catalog. Do not introduce an
   acknowledge affordance in any blocker context — the only path to
   clear a blocker is `run-step` (or `verify-step` for
-  `user-not-approved`).
+  `user-not-approved`). The two dependency-scan blockers are the
+  exception by design: an undeclared dependency clears when the
+  researcher declares it or presses **Dismiss** (a recorded,
+  researcher-only decision bound to the script's bytes), and a scan
+  that is not current clears when a scan answers.
+- The **Undeclared dependencies** row is drawn in the Level 1
+  workbench (`_fsRenderUndeclaredDependenciesRow`), only while the
+  Level 1 cell's `listRequirements` carries `dependencies-reconciled`,
+  so the row and the cell fail on the same set. It was once built on
+  the requirement-row path, which Level 1 never takes, and appeared on
+  no screen. State, cause, reason and the running flag
+  (`bDependencyScanRunning`) all come from the poll; "Scanning" is
+  drawn only while that flag is true, and the cause
+  `outside-repository` gets its reason with no **Scan again**, because
+  no scan can read a script the project repository does not hold.
+- The **Dependencies** badge draws the hub's verdict on each edge
+  (`flistDependencyEdgesOfStep`, from the poll's
+  `dictDependencyEdgesByStep`): its **Step Status** and **Up to date**
+  rows, the hub's sentence for the edge, and the ⚠ line. A stale edge's
+  sentence is drawn as a warning; an edge the hub could not judge draws
+  the dash with its sentence beneath as a plain note, which says the
+  step has no output to compare and whether it is flagged all the same.
+  The page judges no edge. Until a poll delivers the verdicts every row
+  is unknown, never passed or failed. Do not reintroduce a comparison
+  of timestamps here.
+- A stale sign-off's reason and a test tier's note about a file no
+  command runs are the server's sentences (`dictSignOffStaleReasons`,
+  `fsUnrunTestFilesNote`); the page composes neither. A test-run
+  answer and a pipeline `testResult` event carry the hub's value for
+  each test axis (`dictTestAxes`); the page stores those as given
+  (`fdictApplyRunVerdict`) and derives none. Only an event that carries
+  no axes falls back to the category states and the exit status, and an
+  exit status never replaces an axis the hub left at `error`.
 
 ## L2 and L3 blocker surfacing
 

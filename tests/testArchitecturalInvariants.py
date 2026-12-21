@@ -2101,54 +2101,65 @@ def testStepPayloadsCarrySLabel():
     )
 
 
-def testDepsExpandedShowsStepStatusAndTimingAxes():
-    """Per-dep expansion must show Step Status + Timing axes.
+def testDepsExpandedShowsStepStatusAndUpToDateAxes():
+    """Per-dep expansion shows two axes, and the page judges neither.
 
-    Every dependency shown in the expanded Dependencies row must
-    render two sub-axes: Step Status (is the dep itself fully
-    passing) and Timing (was the dep's output produced before or
-    after *this step's own output*). Timing compares dep output
-    mtime to THIS step's output mtime — not the verification time —
-    so the researcher can tell whether my output was built from the
-    dep's current state or from an earlier version.
+    Every dependency in the expanded Dependencies row renders two
+    sub-axes: Step Status (does the upstream step hold Level 1) and
+    Up to date (did this step use the upstream files as they are now).
+    Both are the hub's verdicts, shipped on the poll as
+    ``dictDependencyEdgesByStep``: the page once computed "Timing"
+    itself from file times, the upstream step's test files included, a
+    rule the Level 1 gate never had, so the badge and the gate could
+    disagree.
 
-    ``ftComputeDepAxisStates`` in ``scriptApplication.js`` owns the
-    computation; ``fsRenderDepAxisRow`` in ``scriptStepRenderer.js``
+    ``ftComputeDepAxisStates`` in ``scriptApplication.js`` reads one
+    edge's verdict; ``fsRenderDepAxisRow`` in ``scriptStepRenderer.js``
     owns the rendering. The per-dep breakdown replaces the earlier
     floating ``"Dependencies failing"`` / ``"Upstream step outputs
-    changed"`` lines inside the verification block — those must not
+    changed"`` lines inside the verification block -- those must not
     reappear.
     """
     sAppSource = fsReadSource(STATIC_DIR / "scriptApplication.js")
     assert "function ftComputeDepAxisStates" in sAppSource, (
         "scriptApplication.js must define ftComputeDepAxisStates "
-        "with step-status + timing sub-axes for per-dep breakdown"
+        "with the step-status and up-to-date sub-axes of one edge"
     )
     assert "function fbAnyDepTimingStale" in sAppSource, (
         "scriptApplication.js must derive the staleness signal for "
-        "the ⚠ warning badge from per-dep Timing (fresh mtime "
-        "comparison), not from the sticky bUpstreamModified flag — "
-        "the flag lags user attestation and gives false warnings"
+        "the ⚠ warning badge from the per-dep verdicts, not from the "
+        "sticky bUpstreamModified flag on the page's copy of the step"
     )
-    assert "iMyOutputMtime" in sAppSource, (
-        "Timing comparison must reference the step's OWN output "
-        "mtime, not its verification time — so 'my output was "
-        "built before dep was regenerated' is caught"
+    assert "dictDependencyEdgesByStep" in sAppSource, (
+        "The dependency axes must be read from the hub's edge "
+        "verdicts on the poll"
     )
+    for sPageSideComparison in (
+        "_fsComputeDepLineageTiming", "dictTestSourceMtimeByStep",
+        "iMyOutputMtime",
+    ):
+        assert sPageSideComparison not in sAppSource, (
+            "The page must not compare file times to judge a "
+            "dependency; found " + sPageSideComparison
+        )
     sRendererSource = fsReadSource(
         STATIC_DIR / "scriptStepRenderer.js",
     )
     assert "fsRenderDepAxisRow" in sRendererSource, (
         "scriptStepRenderer.js must render a sub-row per axis "
-        "(Step Status and Timing) inside each dep-item"
+        "(Step Status and Up to date) inside each dep-item"
     )
     assert "Step Status" in sRendererSource, (
         "Deps expansion must label the step-passing sub-axis "
         "as 'Step Status'"
     )
-    assert "Timing" in sRendererSource, (
-        "Deps expansion must label the output-mtime sub-axis "
-        "as 'Timing'"
+    assert '"Up to date"' in sRendererSource, (
+        "Deps expansion must label the content sub-axis "
+        "as 'Up to date'"
+    )
+    assert "after my output" not in sRendererSource, (
+        "The renderer must not compose a sentence about a stale "
+        "dependency; the hub's sentence is the one shown"
     )
     assert "Dependencies failing" not in sRendererSource, (
         "The floating 'Dependencies failing' line must not reappear "
@@ -2157,7 +2168,7 @@ def testDepsExpandedShowsStepStatusAndTimingAxes():
     )
     assert "Upstream step outputs changed" not in sRendererSource, (
         "The floating 'Upstream step outputs changed' line must not "
-        "reappear in the verification block — see per-dep Timing axis"
+        "reappear in the verification block — see the per-dep axes"
     )
 
 
@@ -5465,7 +5476,11 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 4384 -> 4386 (2026-10-31): the poll carries the Zenodo row's PROOF receipt verdict (proof-receipt plan, A11).
     # 4386 -> 4388 (2026-11-30): the reproduce row carries the server's note when a reproduction file is an accepted earlier version (levelGates holds the reading).
     # 4388 -> 4439 (2026-12-14): the poll finishes a rename that left a marker's digests behind, after the snapshot and before the verdicts (renameRepair holds the inference), drops modified-file entries the newest test run vouches for, ships each step's stored list (dictModifiedFilesByStep) beside the sign-off, and hashes the files each sign-off covers.
-    "routes/pipelineRoutes.py": 4439,
+    # 4439 -> 4443 (2026-12-18): the poll hands its Level 1 blockers to the dependency rescan and reports whether a scan is in flight (stepDependencyScan holds the launch, the flights and the spacing).
+    # 4443 -> 4451 (2026-12-18): the poll hashes the scripts recorded sign-offs need and ships the gate's sentence for a stale sign-off beside it.
+    # 4451 -> 4452 (2026-12-20): the poll hashes every script the dependency scans on record read, the list the gate asks for (dependencyFindings holds it).
+    # 4452 -> 4453 (2026-12-20): the script status goes on the wire with the gate's script-stale sentence (levelGates words it).
+    "routes/pipelineRoutes.py": 4453,
     # NEW at 820 (2026-10-28): systemRoutes.py crossed the cap with the
     # bind-mount mode drift finding beside the X11 and limit findings it
     # already renders; one more comparison of the running container
@@ -5591,7 +5606,12 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # One concern -- what the test routes may do -- so not split.
     # 1325 -> 1328 (2026-10-27): a saved test is registered against
     # the project repo, so a category's file is not run twice.
-    "routes/testRoutes.py": 1328,
+    # 1328 -> 1355 (2026-12-18): the three run handlers answer with the
+    # marker's verdict on their own runs rather than the exit status,
+    # and a generation plans and removes the pair it supersedes. Only
+    # the wiring is here: the rules live in testCategoryVerdict and
+    # supersededTests.
+    "routes/testRoutes.py": 1355,
     # +21 (2026-07-09): removing the arXiv connection also clears its
     # cached verify result (_fsClearArxivSyncCache) so the dashboard
     # cannot render a ghost divergence count — cohesive with the
@@ -5830,7 +5850,11 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # Overleaf and Zenodo targets from the host-side binding record.
     # 2692 -> 2694 (2026-11-02): it names the project-record kind and logs a coded refusal's sentence (binding-and-rotation plan, A3, A5).
     # 2694 -> 2773 (2026-12-14): a modified-file entry leaves when the step's newest test run vouches for its bytes, and the timestamp check no longer clears entries without that evidence; a plot-less step's sign-off holds its data files, and only evidence of change (different bytes, a reported deletion, a change in what is covered) voids a sign-off.
-    "fileStatusManager.py": 2773,
+    # 2773 -> 2774 (2026-12-18): the dependency-scan flights join the container-keyed sweep list.
+    # 2774 -> 2790 (2026-12-18): a script the sign-off recorded is judged by its bytes: the status entry joins the content verdict, the timestamp rule skips those scripts, and the manifest shortcut never clears them (scriptChangeEvidence holds the rule).
+    # 2790 -> 2799 (2026-12-20): one function judges a single dependency edge and the upstream flag folds it; the edge evidence carries each file's own mtime for the stale sentence (dependencyEdges holds the sentence and the poll payload). The test-source time helper, read only by the page rule this retires, is gone.
+    # 2799 -> 2806 (2026-12-20): the timestamp rule skips a script only when the content rule judged that script, so one it cannot hash keeps the rule it always had.
+    "fileStatusManager.py": 2806,
     # main +35 (2026-07-10): single serialization authority
     # (_ftSplitAndSerializeWorkflow + fsComputeWorkflowFingerprint)
     # and the loader's _sSourceFingerprint stamp for byte-exact,
@@ -5997,7 +6021,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # researcher's own program (execLane holds the rule).
     # 2994 + 2968 -> 2995 (2026-10-29): the two
     # lines of work above, merged.
-    "workflowManager.py": 2995,
+    # 2995 -> 3000 (2026-12-20): the one function every client step update passes through keeps the stored run script record, so a client can neither plant nor clobber it.
+    "workflowManager.py": 3000,
     # NEW at 802 (2026-08-13): stateManager.py crossed the default cap
     # adding the schema-v3 workflow namespace. state.json is
     # repo-scoped and a repo may hold several projects, but v2 kept one
@@ -6427,7 +6452,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # lines of work above, merged.
     # 3820 -> 3821 (2026-11-07): mounts the saved dashboard layout routes.
     # 3821 -> 3822 (2026-12-14): re-exports fbDropContentVouchedModifications, as it does every fileStatusManager public name.
-    "pipelineServer.py": 3822,
+    # 3822 -> 3820 (2026-12-18): a scan's own failure handling moved to stepDependencyScan with the rest of its lifecycle; the scan-flight map is registered here.
+    "pipelineServer.py": 3820,
     # NEW at 975 (2026-07-31): the commit-guard carrier (design §8) is
     # one normative unit — three commit modes, the shielded supervisor
     # + registry, the out-of-band cancellation plane, the parent-gated
@@ -7103,7 +7129,9 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # researcher's own program (execLane holds the rule).
     # 1958 -> 1960 (2026-10-28): the integrity-read lane import for the
     # remote-data hasher.
-    "pipelineRunner.py": 1960,
+    # 1960 -> 1966 (2026-12-18): a run hashes its scripts before the first command and settles the record after the last (scriptChangeEvidence holds both).
+    # 1966 -> 1969 (2026-12-20): a forced run of every step keeps each step's script record while it clears the rest of the statistics; the record's key names are re-exported with the rest of pipelineUtils.
+    "pipelineRunner.py": 1969,
     # NEW at 876 (2026-08-13, slice 1): pipelineState.py crossed the
     # default cap gaining the acknowledged-write path
     # (fbWriteStateAcknowledged) and the StateWriter's terminal flush
@@ -7852,7 +7880,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 1044 -> 1076 (2026-10-27): the step save logs where its time
     # goes, phase by phase, so a slow sign-off is measured.
     # 1076 -> 1077 (2026-12-14): a plot-less step's sign-off records its data files.
-    "routes/stepRoutes.py": 1077,
+    # 1077 -> 1081 (2026-12-18): a sign-off records its scripts' bytes and every other update carries the stored record forward.
+    "routes/stepRoutes.py": 1081,
     # NEW at 962 (2026-08-05): replayRoutes.py crossed the cap when its
     # five remaining routes were migrated (phase 2, under the
     # 2026-08-05 ruling above). Three of the five are probe-then-write

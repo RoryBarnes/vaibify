@@ -155,9 +155,32 @@ L1 also requires the researcher's per-step attestation (`sUser` is
 has confirmed what the step reads. Two more things hold the level at 0
 and are easy to misread: an unresolved remote-data pull marker forces
 level 0 with no step blocker (the next successful run of that step
-clears it), and a dependency scan that found an unreconciled input
-(`rescan-dependencies` is agent-safe; dismissing a finding is
-USER-ONLY). **The AI Declaration step is the one exception, in
+clears it), and the scan for undeclared dependencies. That scan reads
+each step's scripts for reads of another step's declared output. A
+read the project file does not declare blocks the step until it is
+declared with a `{step:<id>.<stem>}` token or the researcher dismisses
+it (dismissing is USER-ONLY). A scan speaks only for the script bytes
+it read, so after you edit a script its step reads "dependency scan
+not current": unknown, never a pass. The dashboard rescans a changed
+script by itself while it is open; `vaibify-do rescan-dependencies`
+(agent-safe) scans every step now and answers, per step id, with
+`sVerdict` (`reconciled`, `unreconciled` or `not-current`),
+`iUnreconciledFindings` and `sReason`. Act on `unreconciled`; a finding
+the project file already declares is not work.
+
+Three Level 1 sentences now name their cause, so read them rather than
+guessing. A test category held at untested by a test file that none of
+the step's declared test commands names says so and names that file:
+running the tests cannot clear it, and the remedy is to delete the file
+if it is obsolete or add it to the step's test commands (ask the
+researcher before deleting a file you did not write). When a command is
+a script, uses a shell pattern such as `tests/test_*.py`, or is
+otherwise not a plain pytest line, the sentence says instead that
+vaibify cannot tell whether a command runs the file; run the tests
+first. A script that changed after the step's outputs
+were made, or while the step was running, is named with "re-run the
+step". And when a re-run changes the outputs, the researcher's sign-off
+goes stale and only they can renew it. **The AI Declaration step is the one exception, in
 both directions: it is L1-NOT-APPLICABLE.** It emits no L1 blocker and
 carries no L1 requirement, because the declaration is a publication
 artifact — its sign-off is the LEVEL 2 criterion

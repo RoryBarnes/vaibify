@@ -160,9 +160,6 @@ def testMaximumMtimesAreComputedPerStepAndKind():
     assert fileStatusManager._fdictComputeTestCategoryMtimes(
         dictWorkflow, dictModTimes,
     ) == {"0": {"integrity": "5"}}
-    assert fileStatusManager._fdictComputeMaxTestSourceMtimeByStep(
-        dictWorkflow, dictModTimes,
-    ) == {"0": "5"}
     assert fileStatusManager._fdictComputeMaxInputMtimeByStep(
         dictWorkflow, dictModTimes,
     ) == {}

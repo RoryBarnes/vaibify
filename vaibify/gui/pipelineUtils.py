@@ -36,6 +36,8 @@ __all__ = [
     "fsDescribeStepIdConflict",
     "T_EXECUTED_COMMAND_KEYS",
     "T_RUN_CLEARED_VERIFICATION_FLAGS",
+    "T_RUN_SCRIPT_RECORD_KEYS",
+    "fdictCarryRunScriptRecord",
 ]
 
 
@@ -648,9 +650,30 @@ def fnAttachStepLabels(dictWorkflow):
         dictStep["sLabel"] = listLabels[iIndex]
 
 
+# The script record a run leaves in a step's statistics
+# (``scriptChangeEvidence``); every other writer carries it forward.
+T_RUN_SCRIPT_RECORD_KEYS = ("dictScriptHashes", "listScriptsChangedDuringRun")
+
+
+def fdictCarryRunScriptRecord(dictStoredRunStats, dictOfferedRunStats):
+    """Return the offered run statistics, holding the STORED script record.
+
+    Only a run says which script bytes a step ran, so an offered record
+    is dropped and the stored one kept: a client's update can neither
+    plant a record nor, by omitting it, erase the one a run wrote.
+    """
+    dictCarried = {
+        sKey: dictOfferedRunStats[sKey] for sKey in dictOfferedRunStats or {}
+        if sKey not in T_RUN_SCRIPT_RECORD_KEYS}
+    for sKey in T_RUN_SCRIPT_RECORD_KEYS:
+        if sKey in (dictStoredRunStats or {}):
+            dictCarried[sKey] = dictStoredRunStats[sKey]
+    return dictCarried
+
+
 def _fnRecordRunStats(
     dictStep, fStartTime, fCpuTime=0.0, iExitCode=None,
-    bDeterminismApplied=None,
+    bDeterminismApplied=None, dictScriptRecord=None,
 ):
     """Store timing, finish stamp, and outcome in the step's run stats.
 
@@ -664,6 +687,10 @@ def _fnRecordRunStats(
     mismatch must be able to distinguish "ran deterministically",
     "ran without the guarantee", and "nobody recorded it" — an absent
     key is *unknown*, never clean.
+
+    ``dictScriptRecord`` is the step's script record as a run leaves
+    it; a caller that ran none of the step's commands passes none, and
+    the stored record is kept rather than unsaid.
     """
     dictRunStats = {
         "fWallClock": round(time.time() - fStartTime, 1),
@@ -682,7 +709,9 @@ def _fnRecordRunStats(
         dictRunStats["iExitCode"] = int(iExitCode)
     if bDeterminismApplied is not None:
         dictRunStats["bDeterminismEnvApplied"] = bool(bDeterminismApplied)
-    dictStep["dictRunStats"] = dictRunStats
+    dictStep["dictRunStats"] = fdictCarryRunScriptRecord(
+        dictStep.get("dictRunStats") if dictScriptRecord is None
+        else dictScriptRecord, dictRunStats)
 
 
 def _fdictBuildWorkflowVars(dictWorkflow):

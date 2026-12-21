@@ -199,3 +199,57 @@ stylesheet with no rule in it.
   from the LLM fallback" from 2026-04 to 2026-10 although no LLM ran.
   Generated tests carry their generator (`deterministic`,
   `llm-fallback`, `llm`) and the step's test rows show it.
+
+**A remedy must be able to clear the state it is shown for, and a
+badge has one judge.** Five contracts from one session (2026-12), each
+a screen that contradicted the gate behind it:
+
+- A script-stale step that another blocker outranks shows the hub's
+  sentence (`sScriptStaleHint` on its script status, from the function
+  that words the blocker) and the page composes none. The page once
+  wrote "you edited this step's script" whenever the status read
+  modified, which is false of a stale data file and of a script that
+  changed while its step ran.
+  `test_a_dominated_script_stale_step_shows_the_hubs_sentence` guards
+  it.
+
+- The Dependencies badge draws the hub's verdict on each edge
+  (`dictDependencyEdgesByStep`). The page once failed an edge because
+  the upstream step's test files were newer than this step's outputs,
+  a rule the Level 1 gate never had, so regenerating one step's tests
+  turned every step below it red. One function judges an edge now,
+  `_fsJudgeUpstreamEdge`; do not add a comparison to the page. For a
+  step with a measured output the flag is "any edge is stale". A step
+  with none is not judged, so its flag is left as it stood while its
+  edges read unknown; the hub's sentence for such an edge says the step
+  has no output to compare and whether it is flagged all the same, and
+  the page draws that sentence rather than leaving a dash beside a flag
+  it does not explain. `testAnEdgeIsStaleExactlyWhenTheFlagIsSet`,
+  `testAStepWithNoOutputKeepsItsFlagAndItsEdgeSaysSo` and
+  `test_an_edge_the_hub_calls_current_reads_passed` guard it.
+- A test run never paints what the poll will take back. A category is
+  set from the marker-derived states for the runs the request made
+  (`testCategoryVerdict.py`), on every run entry point, and from the
+  exit status only where the marker does not speak. A command that
+  exits 0 says nothing about a test file it did not run.
+  `testAPassingRunNeverPaintsACategoryThePollWouldTakeBack` guards it.
+- "None of the step's test commands names it" is said only when it
+  is proved, and it says "names" because commands are all that is
+  read: a pytest configuration file can run a file no command names.
+  `testCommandCoverage.py` answers declared, not-declared or unknown
+  per test file, and the unknown case gets the uncertain sentence. Do
+  not go back to splitting commands on spaces: `pytest tests/` and a
+  quoted absolute path both read as covering nothing that way. Do not
+  read past anything that changes what pytest is given either: a glob,
+  a brace list, a variable, `@file`, a `PYTEST_` assignment, `-o`,
+  `-c`, `--rootdir` and `-p name` all make the command unknown, since
+  `tests/test_*.py` read as a literal path called collected files
+  undeclared. `testACommandVaibifyCannotReadIsUnknownNeverNotDeclared`
+  and `testAShellExpansionIsNeverReadAsALiteralPath` guard it.
+- "Scanning" is said only while a dependency scan is in flight
+  (`bDependencyScanRunning`, hub memory aged out when read), and a
+  control is drawn where its requirement is drawn: the Undeclared
+  dependencies row lives in the Level 1 workbench because Level 1
+  renders no requirement rows.
+  `test_checking_is_said_only_while_a_scan_is_in_flight` and
+  `test_an_undeclared_dependency_is_listed_with_its_dismiss` guard it.

@@ -54,6 +54,55 @@ Click the badge to run a diagnosis. The condition is recomputed on every
 poll and is never saved, so it clears by itself as soon as a poll can
 answer.
 
+A category counts every test file in the step's `tests/` directory
+that is named for it (`test_integrity…`, `test_qualitative…`,
+`test_quantitative…`), whichever command runs it. A test file that
+none of the step's test commands runs therefore holds its category at
+untested once its last results go out of date, and running the tests
+cannot clear it. The category's row names such a file and says what
+will: delete it if it is obsolete, or add it to the step's test
+commands. Vaibify says "none of the step's test commands names it"
+only when it can read every test command as a plain pytest invocation
+and none of them names the file or a folder that holds it. A pytest
+command that names no path at all runs the whole step folder, so it
+counts for every file. A path such as `../StepOne/tests` is read from
+the step's own directory, so it counts when it leads back to the
+step's tests folder. When a command
+is anything vaibify cannot read word for word, the row says instead
+that vaibify cannot tell whether a command runs the file, and asks you
+to run the tests first. That covers a script, `make`, a shell pipeline,
+a pattern the shell expands (`tests/test_*.py`, braces, `$PWD`, `~`), a
+second line or a comment, an arguments file (`@file`), a `PYTEST_`
+variable set before the command, and a pytest option that selects or
+excludes tests, adds arguments or loads a plugin (`-k`, `-m`, `-o`,
+`-c`, `--rootdir`, `-p name`). Vaibify reads the commands only: a
+pytest configuration file can run a file that no command names, and
+the row does not see that.
+
+The badge after a test run comes from the results that run recorded,
+never from the command's exit status: a command that exits 0 says
+nothing about a test file it did not run. That holds whether you run a
+step's tests, one category, a test saved and run from the test editor,
+or the tests that follow a step run. Two limits:
+
+- A run vouches only for the test files it ran. When an earlier run of
+  another file is still current, the category can read untested until
+  the next poll, which compares every recorded run with the files. It
+  never reads passed without results.
+- If the recorded results cannot be read right after a run, the exit
+  status is shown until the next poll reads them.
+
+Two things an exit status never decides. A category whose standards
+file is not valid JSON reads **Error**, which is the hub's verdict and
+is shown and saved as the hub gave it, never as a plain failure. And a
+test saved and run from the test editor can show "All tests pass!" for
+its own command while the step's unit-test badge does not change: when
+the test's file name puts it in no category (`test_integrity…`,
+`test_qualitative…`, `test_quantitative…`), or its run recorded no
+result, the editor says beneath the result that no recorded result
+counted toward the step, and the step's badge stays what its
+categories make it. A failing saved test still marks the step failed.
+
 ### Test standards
 
 A quantitative standards file holds a default relative tolerance
@@ -130,6 +179,29 @@ generated tier N/A, vaibify removes its own test and standards files if
 neither was edited; if either was, it asks first, as for any overwrite.
 Projects generated before this rule keep their old placeholder tests
 until you regenerate them.
+
+Regenerating a category also retires the pair of files it replaces,
+because a test file left behind is run by no command and would hold the
+category at untested. Two pairs count as replaced: the test and
+standards files the step declared for the category before (a step
+renamed since its tests were generated still has files carrying its old
+name), and the unsuffixed pair an older vaibify wrote
+(`test_<category>.py`, `<category>_standards.json`). A pair is removed
+only when each of its files is vaibify's own unedited output. A file
+you edited or wrote, one that cannot be read, a test or standards file
+that is empty, a standards file that is not valid standards JSON, or a
+test whose standards file cannot be identified is kept, and the
+generation says which file it kept and why; forcing an overwrite does
+not change that. Any other test file of the category is left alone,
+generated or not, since it may be a benchmark you added on purpose.
+
+The removal never leaves the step's `tests/` folder. It refuses a
+symbolic link at the file, at the folder, or at any folder above it
+inside the project repository, and it re-checks a file's contents in
+place immediately before deleting it; a file it could not remove is
+named with the reason. A file that is the regenerated test itself
+under another spelling (a name that differs only in case, on a file
+system that ignores case) is never deleted.
 
 The generator is a foundation, not a complete answer. Generating
 meaningful tests for arbitrary data structures is hard, so you, or an

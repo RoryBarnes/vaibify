@@ -467,16 +467,9 @@ def _fnRegisterDependencyReconciliation(app, dictCtx):
             dictCtx["workflows"], sContainerId)
         await _fnScanDependenciesBackground(
             dictCtx, sContainerId, dictWorkflow)
-        return {"dictSteps": {
-            dictStep.get("sStepId"): {
-                "sState": dictStep[S_SCAN_ANNOTATION_KEY]["sState"],
-                "iFindings": len(
-                    dictStep[S_SCAN_ANNOTATION_KEY]["listFindings"]),
-                "sError": dictStep[S_SCAN_ANNOTATION_KEY]["sError"],
-            }
-            for dictStep in dictWorkflow.get("listSteps", []) or []
-            if isinstance(dictStep, dict)
-            and S_SCAN_ANNOTATION_KEY in dictStep}}
+        return {"dictSteps": _fdictDependencyVerdictsByStepId(
+            dictWorkflow,
+            ffilesForWorkflow(dictCtx, sContainerId, dictWorkflow))}
 
     @ffnAgentAction("dismiss-dependency-finding")
     @app.post(
@@ -510,6 +503,26 @@ def _fnRegisterDependencyReconciliation(app, dictCtx):
             "The dependency dismissal",
         )
         return {S_DISMISSALS_KEY: listDismissals}
+
+
+def _fdictDependencyVerdictsByStepId(dictWorkflow, filesRepo):
+    """Return each scanned step's verdict, as the Level 1 gate reads it.
+
+    ``reconciled``, ``unreconciled`` or ``not-current``, with how many
+    findings still need declaring or dismissing and why a scan is not
+    current. A raw finding count would not say whether anything is
+    left to do: a finding the workflow already declares is not work.
+    """
+    from ...reproducibility.levelGates import _fdictDependencyStatesByStep
+    listSteps = dictWorkflow.get("listSteps", []) or []
+    return {
+        listSteps[iStepIndex].get("sStepId"): {
+            "sVerdict": dictState["sState"],
+            "iUnreconciledFindings": len(dictState["listFindings"]),
+            "sReason": dictState.get("sReason", ""),
+        }
+        for iStepIndex, dictState in _fdictDependencyStatesByStep(
+            dictWorkflow, filesRepo).items()}
 
 
 def _fdictRequireStep(dictWorkflow, iStepIndex):

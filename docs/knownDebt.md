@@ -196,3 +196,53 @@ without discussion:
   `cpuClassReproducibilityImplementation.md`, `externalServices.md`,
   `level3AttainmentSequence.md`, `permanentArchivePromotion.md` and
   `permanentArchivePromotionImplementation.md`.
+- A step rename moves the directory in each test declaration
+  (`stepRename._fnRewriteTestDeclarationPaths`) and leaves the test and
+  standards files named for the OLD step, while the generator derives a
+  file name from the new directory (`testGenerator.fsStepTestSuffix`).
+  Changing the rename cascade was deferred by decision. The duplicate
+  it used to produce on regeneration is prevented elsewhere: a
+  regeneration retires the pair the step declared before
+  (`supersededTests`). Code that derives a test file's path from the
+  step directory, rather than reading the declaration, has not been
+  audited against a renamed step.
+- The files of a test category that became N/A are deleted with no
+  re-check of their bytes. The deterministic writer judges them when it
+  plans (`_flistFilesAPlanWouldOverwrite`) and names them by path
+  (`listFilesToRemove`) with no digest, so the confined delete
+  (`confinedRemove`) can hold them only to its walk and its file-type
+  check: it will not follow a link to them or delete anything but a
+  regular file in the step's `tests/` folder, but a file edited between
+  the plan and the delete goes. Closing it means recording a digest in
+  the writer's plan, as the superseded pairs do.
+- The poll overwrites a test category's `error` with whatever the
+  marker says of that category (`_fbApplyCategoryState` protects only
+  `unnecessary`), so the hub's `error` for a refused standards file can
+  be replaced within one poll interval by `untested` or by an older
+  recorded result. The routes and the page now keep `error` as the hub
+  gave it; the poll's own rule was not changed.
+- A whole-step test run folds its aggregate from the category axes
+  once the marker speaks, and so does every poll
+  (`fbRefreshAggregateTestStates`), which leaves a failing test command
+  outside the three categories visible in the run's own answer and
+  toast only.
+- A sign-off made before sign-offs recorded their scripts
+  (`dictUserVerifiedScriptHashes` absent) is judged by the script's
+  timestamp, not its bytes, until the researcher signs the step again.
+  No poll backfills the record. That is the ruling as it stands, kept
+  as the more conservative behavior; recording at the first poll, for a
+  script not newer than the sign-off, remains an open option for the
+  maintainer.
+- The page still reads two things about dependencies for itself.
+  `fbAnyUpstreamModified` walks the page's own dependency list to read
+  upstream steps' modified-file lists, and feeds
+  `fbStepIsAtLeastLevel1`, the page's mirror of the server's Level 1
+  rule, which the server's own cell has not yet replaced. And before a
+  poll has delivered the hub's edge verdicts, the Dependencies rows
+  list the steps the commands name (`_flistComputeStepDependencies`, a
+  display mirror) with every row unknown. The edge verdicts themselves
+  come only from `dictDependencyEdgesByStep`.
+- A route's refusal to dismiss a dependency finding still says "Rescan
+  dependencies", the action's name, although the row's button reads
+  **Scan again**. The remedy it names, `vaibify do rescan-dependencies`,
+  is unchanged.

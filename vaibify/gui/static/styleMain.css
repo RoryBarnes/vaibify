@@ -4689,6 +4689,12 @@ pre.quarantine-remedy {
     padding: 0 0 2px 16px;
 }
 
+.dep-axis-note {
+    color: var(--text-secondary);
+    font-size: 0.75rem;
+    padding: 0 0 2px 16px;
+}
+
 .test-section-label {
     color: var(--text-muted);
     font-size: 10px;
@@ -4832,6 +4838,13 @@ pre.quarantine-remedy {
 .test-fail-glyph {
     font-size: 1.1em;
     margin-right: 4px;
+}
+
+/* The hub's sentence under a saved test's result when the run gave the
+   step no verdict. */
+.test-no-marker-verdict {
+    color: var(--text-secondary);
+    margin-top: 8px;
 }
 
 .btn-run-tests,

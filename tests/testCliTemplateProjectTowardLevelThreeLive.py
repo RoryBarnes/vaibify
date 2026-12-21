@@ -255,8 +255,9 @@ def _fnClimbLevelOne(dictHub):
         ("A01", "input-data-undeclared"), ("A02", "input-data-undeclared")}
     _fdictDo(dictHub, "declare-no-input-data")
     dictScan = _fdictDo(dictHub, "rescan-dependencies")
-    assert {dictStep["sState"] for dictStep in dictScan["dictSteps"].values()
-            } == {"scanned"}
+    assert {dictStep["sVerdict"]
+            for dictStep in dictScan["dictSteps"].values()
+            } == {"reconciled"}
     dictRun = _fdictDo(dictHub, "run-all", "--timeout", "600")
     assert (dictRun["sType"], dictRun["iExitCode"]) == ("completed", 0)
     # No poll measures the outputs during a CLI run, so the next connect

@@ -1155,7 +1155,47 @@ pass while reading the wrong one.
   When any of these has moved, a step reorder included, or the scan
   failed, the step reads "dependency scan not current" — never a pass
   and never a red verdict drawn from old data. A failed scan clears the
-  step's findings. Findings and dismissals are keyed by step id.
+  step's findings. Findings and dismissals are keyed by step id. A
+  not-current state carries WHY (`sCause` in `dependencyFindings.py`):
+  `changed`, `unreadable`, `scan-failed` or `outside-repository`. Only
+  `changed` is evidence that a rescan would answer differently, so only
+  it, and a step the scan on file has never covered, makes the hub
+  rescan by itself (`stepDependencyScan.fdictRescanChangedSteps`); a
+  script whose hash could not be read is `unreadable` and is never
+  called changed, because nothing was compared. A command that names a
+  script outside the project repository is `outside-repository`: the
+  scan does not read it, and its remedy is the command, never a rescan.
+  A script is keyed by its path inside the project repository, the root
+  the gate hashes it from, and a reader that answers only for paths it
+  sampled in advance (the poll's snapshot) must sample
+  `flistScannedScriptPaths`, or an unsampled script reads `unreadable`
+  for good. An unscanned step still makes no claim at the gate; only
+  the hub's rescan closes that gap. The gate's hint follows
+  the cause and never says a scan is running, which the gate cannot
+  know. `testAnUnreadableScriptIsNeverCalledChanged`,
+  `testAChangedScriptsHintNeverClaimsAScanIsRunning` and the tests of
+  `tests/testDependencyScanKeysScriptsByRepoPath.py` are the
+  kill-confirmed guards.
+- **A script is evidence at Level 1 only once a sign-off recorded it.**
+  `_fbStepScriptStale` fires on a script whose bytes differ from the
+  sign-off's record and that the step has not run since
+  (`scriptChangeEvidence.py`), and the manifest shortcut must not clear
+  that verdict: outputs that still match the manifest are exactly what
+  an un-run change leaves behind. `fbStepHashesMatchManifest` also
+  refuses to suppress when the manifest pins one of the step's scripts
+  and its bytes differ; a script the manifest does not list changes
+  nothing. The sentences name the script (`_fsScriptStaleHint`,
+  `fsDescribeStaleSignOff`), and what the gate reads about scripts
+  rides its cache key with the script status. Evidence that a script
+  ran is an output of its OWN kind or that script's own entry in the
+  run's record, never an output of the other kind: a plots-only run
+  redraws the figure without running the data script. The run's record
+  is per script and written only by a run; `fnUpdateStep` keeps the
+  stored one whatever a client's update carries.
+  `testTheManifestNeverClearsAChangedScriptAtTheGate`,
+  `testAManifestThatPinsAChangedScriptSuppressesNothing`,
+  `testAPlotsOnlyRunNeverVouchesForADataScriptItDidNotRun` and
+  `test_a_client_cannot_plant_the_bytes_a_run_started_from` guard it.
 - **Context is not cause.** A recorded production/rerun context
   difference makes possible causes inspectable; it never explains a
   difference. Messages say "produced under different settings or

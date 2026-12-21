@@ -173,7 +173,45 @@ Invariants:
   `sUnitTest` and every test category to `untested` (an `unnecessary`
   category stays). Only the upstream files a step names by `{step:…}`
   token count, and only when their bytes differ from the ones the step
-  recorded consuming (`dictConsumedUpstreamDigests`).
+  recorded consuming (`dictConsumedUpstreamDigests`). One function
+  judges each dependency edge, `_fsJudgeUpstreamEdge`. For a step with
+  a measured output the flag is "any edge is stale"; a step with none
+  is not judged, so its edges read `unknown` and its flag is left as it
+  stood, and there the two can differ. Every poll ships each edge's
+  verdict and sentence (`dictDependencyEdgesByStep`,
+  `dependencyEdges.py`) for the Dependencies badge, which computes none
+  of it; the sentence for an unjudged edge says the step has no output
+  to compare and whether it is flagged all the same. An upstream step's
+  test files never enter the judgment.
+  `testAnEdgeIsStaleExactlyWhenTheFlagIsSet` binds the two for a step
+  that has run, and `testAStepWithNoOutputKeepsItsFlagAndItsEdgeSaysSo`
+  holds the other case.
+- A sign-off also records the bytes of the scripts the step's commands
+  name (`dictUserVerifiedScriptHashes`) as evidence, never as something
+  attested, and no poll writes that key. A script the record holds, or
+  one the poll hashed, is judged by content
+  (`scriptChangeEvidence.py`): the recorded bytes say nothing, whatever
+  the mtime; other bytes ask for a run only on evidence (an output of
+  the script's OWN kind is older than it, its last run saw it change
+  while running, or the step declares no output of that kind and no
+  run recorded it), and never when that script's last successful run
+  started from those bytes (`dictScriptHashes` in `dictRunStats`, kept
+  per script). Only a run writes that record: a client's step update
+  never sets or drops it (`fdictCarryRunScriptRecord`). Any other
+  script, and every script of a sign-off with no record, keeps the
+  timestamp rule unchanged. The manifest shortcut never clears a
+  content verdict (`testTheManifestNeverClearsAChangedScriptAtTheGate`).
+- A test category's state is the marker's fold over every
+  category-named file present in the step's `tests/` folder, not over
+  the declared commands. A file holding a category back that no
+  declared command names is listed in the state (`listUndeclaredFiles`,
+  or `listCoverageUnknownFiles` when a command cannot be read word for
+  word as plain pytest: a script, a shell expansion, an option or
+  variable that adds arguments; `testCommandCoverage.py`). A route
+  that ran tests applies the
+  marker-derived states for the runs it made, and the exit status sets
+  a category only where the marker does not speak for it
+  (`testCategoryVerdict.py`).
 
 Any change to these transitions is an ask-first operation — consult
 the user before proceeding.

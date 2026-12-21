@@ -1926,20 +1926,37 @@ const VaibifyFigureViewer = (function () {
             '<span class="test-fail-glyph">&#9888;</span> ' +
             'Some tests failed.';
         elProgress.appendChild(elResult);
-        _fnRecordTestVerification(iStep, bPassed);
+        _fnAppendNoMarkerVerdict(elProgress, dictResult);
+        _fnRecordTestVerification(iStep, bPassed, dictResult);
         if (dictResult.sOutput) {
             _fnDisplayTestAcceptOutput(
                 dictResult.sOutput, elProgressViewport);
         }
     }
 
-    function _fnRecordTestVerification(iStep, bPassed) {
+    function _fnAppendNoMarkerVerdict(elProgress, dictResult) {
+        /* The hub's own sentence when a saved test's run gave the step
+           no verdict: the command passed, and that is all it proves. */
+        if (!dictResult.sNoMarkerVerdict) return;
+        var elNote = document.createElement("p");
+        elNote.className = "test-no-marker-verdict";
+        elNote.textContent = dictResult.sNoMarkerVerdict;
+        elProgress.appendChild(elNote);
+    }
+
+    function _fnRecordTestVerification(iStep, bPassed, dictResult) {
         var dictWorkflow = VaibifyApp.fdictGetWorkflow();
         if (!dictWorkflow || !dictWorkflow.listSteps[iStep]) return;
         var dictV = dictWorkflow.listSteps[iStep]
             .dictVerification || {};
-        dictV.sUnitTest = bPassed ? "passed" : "failed";
         dictWorkflow.listSteps[iStep].dictVerification = dictV;
+        /* The hub's verdict for the run it just made, when it sent
+           one; the exit status only where it sent none. */
+        var dictSpoken = VaibifyTestManager.fdictApplyRunVerdict(
+            iStep, dictResult);
+        if (!dictSpoken.bAggregate) {
+            dictV.sUnitTest = bPassed ? "passed" : "failed";
+        }
         if (bPassed) VaibifyApp.fnClearOutputModified(iStep);
         VaibifyApp.fnRenderStepList();
     }

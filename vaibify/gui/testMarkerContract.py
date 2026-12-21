@@ -296,10 +296,15 @@ def _fbRunIsCurrent(sRunId, dictContext):
     cannot vouch for it (``flistOutputsOutrunningRun``), or when an
     unattributed failure is newer than the run. An UNKNOWN verdict does
     not by itself make a run stale: the dashboard says so on its own
-    row.
+    row. A caller that can vouch only for certain runs names them
+    (``setRunsJudgedHere``): any other run is not current TO THAT
+    CALLER, whatever a poll with the files' hashes would say of it.
     """
     dictRun = dictContext["dictMarker"]["dictRuns"].get(sRunId)
     if not dictRun or not dictRun.get("sRunAtUtc"):
+        return False
+    setJudgedHere = dictContext.get("setRunsJudgedHere")
+    if setJudgedHere is not None and sRunId not in setJudgedHere:
         return False
     if dictContext["dictRunVerdicts"].get(sRunId) in T_NOT_CURRENT_VERDICTS:
         return False
@@ -438,6 +443,7 @@ def _fdictStateOfCategory(sCategory, listFiles, dictContext):
         "sState": "untested", "iTotalTests": 0, "iCurrentTests": 0,
         "iFailedTests": 0, "bHasMarkerInfo": False, "bLegacy": False,
         "sNotCurrentBecause": "", "listNeverRunFiles": [],
+        "listUndeclaredFiles": [], "listCoverageUnknownFiles": [],
     }
     if dictLegacy is not None:
         dictResult.update({
@@ -456,7 +462,34 @@ def _fdictStateOfCategory(sCategory, listFiles, dictContext):
         dictResult["listNeverRunFiles"] = [
             sFile for sFile, dictState in zip(listFiles, listStates)
             if not dictState["bKnown"]]
+        _fnNameFilesNoCommandIsKnownToRun(
+            dictResult, listFiles, listStates,
+            dictContext.get("dictCoverageByFile") or {})
     return dictResult
+
+
+def _fnNameFilesNoCommandIsKnownToRun(
+    dictResult, listFiles, listStates, dictCoverageByFile,
+):
+    """Name the files holding a category back that no command is known to run.
+
+    Only a file whose own results are not passing is named: a file no
+    command runs is no obstacle while its last results still stand. A
+    file proven undeclared and one whose coverage could not be read are
+    kept apart, because only the first earns a definite sentence
+    (``testCommandCoverage``).
+    """
+    from .testCommandCoverage import (
+        S_COVERAGE_NOT_DECLARED, S_COVERAGE_UNKNOWN,
+    )
+    for sFile, dictState in zip(listFiles, listStates):
+        if dictState["sState"] == "passed":
+            continue
+        sCoverage = dictCoverageByFile.get(sFile)
+        if sCoverage == S_COVERAGE_NOT_DECLARED:
+            dictResult["listUndeclaredFiles"].append(sFile)
+        elif sCoverage == S_COVERAGE_UNKNOWN:
+            dictResult["listCoverageUnknownFiles"].append(sFile)
 
 
 _T_REASON_SEVERITY = (
@@ -494,6 +527,7 @@ def _fdictFoldFileStates(dictResult, listStates):
 def fdictCategoryStatesFromMarker(
     dictMarker, listPresentFiles, dictFileMtimes, dictRunVerdicts,
     dictOutputMtimes, dictMatchedPathsByRun=None,
+    dictCoverageByFile=None, setRunsJudgedHere=None,
 ):
     """Return ``{category: {sState, iTotalTests, iCurrentTests, ...}}``.
 
@@ -518,6 +552,12 @@ def fdictCategoryStatesFromMarker(
     ``passed`` / ``failed`` / ``untested``; counts ride beside it, and
     ``listNeverRunFiles`` names the present files the marker has never
     recorded in a category it otherwise speaks for.
+    ``dictCoverageByFile`` (``testCommandCoverage``) adds
+    ``listUndeclaredFiles`` and ``listCoverageUnknownFiles``: present
+    files without passing results that no declared command names, and
+    those whose coverage could not be read. ``setRunsJudgedHere`` is
+    for a caller with no hash verdicts of its own -- a route answering
+    for the run it just made -- and limits "current" to those runs.
     """
     dictNormalized = fdictNormalizeMarker(dictMarker)
     if dictNormalized is None:
@@ -527,6 +567,8 @@ def fdictCategoryStatesFromMarker(
         "dictRunVerdicts": dictRunVerdicts or {},
         "dictOutputMtimes": dictOutputMtimes or {},
         "dictMatchedPathsByRun": dictMatchedPathsByRun or {},
+        "dictCoverageByFile": dictCoverageByFile or {},
+        "setRunsJudgedHere": setRunsJudgedHere,
     }
     dictResult = {}
     for _sPrefix, sCategory in T_CATEGORY_FILE_PREFIXES:

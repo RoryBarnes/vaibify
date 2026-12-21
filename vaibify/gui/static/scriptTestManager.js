@@ -13,6 +13,10 @@ var VaibifyTestManager = (function () {
     var _dictFalsificationByStep = {};
     /* Step index -> {category: [file names no run has recorded]}. */
     var _dictNeverRunFilesByStep = {};
+    /* Step index -> {category: {sNote, listFiles}}: the server's
+       sentence about test files no command is known to run, and the
+       files it names. */
+    var _dictUnrunFileNotesByStep = {};
     var _setFalsificationFetchInFlight = new Set();
 
     /* --- Test Generation --- */
@@ -164,6 +168,13 @@ var VaibifyTestManager = (function () {
                 ". Running\u2026" : "."),
             dictTally.listErrors.length === 0 ? "success" : "error");
         fnNotifyStochasticity(sStepLabel, dictResult);
+        if (dictResult.sSupersededNotice) {
+            /* The hub's own sentence: which earlier test file the
+               regeneration left in place, and why. */
+            VaibifyApp.fnShowToast(
+                sStepLabel + ": " + dictResult.sSupersededNotice,
+                "warning");
+        }
         if ((dictStep.saTestCommands || []).length > 0) {
             fnRunStepTests(iStep);
         }
@@ -453,10 +464,13 @@ var VaibifyTestManager = (function () {
                 iStepIndex + "/run-tests"
             );
             step.dictVerification = step.dictVerification || {};
+            var dictSpoken = fdictApplyRunVerdict(iStepIndex, dictResult);
             fnApplyCategoryResults(
-                step, dictResult.dictCategoryResults);
-            step.dictVerification.sUnitTest =
-                dictResult.bPassed ? "passed" : "failed";
+                step, dictResult.dictCategoryResults, dictSpoken);
+            if (!dictSpoken.bAggregate) {
+                step.dictVerification.sUnitTest =
+                    dictResult.bPassed ? "passed" : "failed";
+            }
             VaibifyApp.fnClearOutputModified(iStepIndex);
             var dictStepUpdate = {
                 dictVerification: step.dictVerification,
@@ -482,7 +496,75 @@ var VaibifyTestManager = (function () {
         }
     }
 
-    function fnApplyCategoryResults(step, dictCategoryResults) {
+    var LIST_TEST_AXIS_KEYS = [
+        "sUnitTest", "sIntegrity", "sQualitative", "sQuantitative"];
+
+    function _fdictStoreHubTestAxes(dictVerify, dictAxes) {
+        /* The hub's own value for each test axis, stored as given.
+           "error" (a refused standards file) and "unnecessary" are
+           the hub's words: no result on the same answer can say them,
+           so the page never infers an axis the hub has sent. Returns
+           what the hub thereby spoke for: every category, and the
+           aggregate when it sent one. */
+        for (var i = 0; i < LIST_TEST_AXIS_KEYS.length; i++) {
+            var sKey = LIST_TEST_AXIS_KEYS[i];
+            if (typeof dictAxes[sKey] === "string") {
+                dictVerify[sKey] = dictAxes[sKey];
+            }
+        }
+        return {
+            integrity: true, qualitative: true, quantitative: true,
+            bAggregate: typeof dictAxes.sUnitTest === "string",
+        };
+    }
+
+    function fdictApplyRunVerdict(iStepIndex, dictResult) {
+        /* A test run answers with the hub's verdict: its value for
+           each test axis (dictTestAxes), and the category states it
+           derived from the runs it just made. The page stores the axes
+           as given and composes none. Where an answer carries no axes,
+           the states are applied as a poll's are: a command that
+           exited 0 says nothing about a test file it did not run.
+           Returns {category: true} for the categories the hub spoke
+           for, and bAggregate when it gave the aggregate too. */
+        var dictSpoken = {};
+        var dictWorkflow = VaibifyApp.fdictGetWorkflow();
+        var dictStep = dictWorkflow && dictWorkflow.listSteps
+            ? dictWorkflow.listSteps[iStepIndex] : null;
+        var dictStates = (dictResult || {}).dictCategoryStates || {};
+        var dictAxes = (dictResult || {}).dictTestAxes;
+        if (!dictStep) return dictSpoken;
+        dictStep.dictVerification = dictStep.dictVerification || {};
+        if (dictAxes && typeof dictAxes === "object") {
+            dictSpoken = _fdictStoreHubTestAxes(
+                dictStep.dictVerification, dictAxes);
+        } else {
+            fbApplyCategoryStates(dictStep.dictVerification, dictStates);
+        }
+        for (var sCategory in dictStates) {
+            if (!(dictStates[sCategory] || {}).bHasMarkerInfo) continue;
+            dictSpoken[sCategory] = true;
+            _fnRecordCategoryFileNotes(
+                iStepIndex, sCategory, dictStates[sCategory]);
+        }
+        if (!dictSpoken.bAggregate &&
+                typeof dictResult.sUnitTest === "string") {
+            dictStep.dictVerification.sUnitTest = dictResult.sUnitTest;
+            dictSpoken.bAggregate = true;
+        }
+        return dictSpoken;
+    }
+
+    function _fbExitStatusMayPaint(dictVerify, sVerifyKey, dictSpoken, sName) {
+        /* An exit status sets a category only when the hub said
+           nothing of it, and never over the hub's "error". */
+        return !(dictSpoken || {})[sName] &&
+            dictVerify[sVerifyKey] !== "error";
+    }
+
+    function fnApplyCategoryResults(
+        step, dictCategoryResults, dictSpoken
+    ) {
         if (!dictCategoryResults) return;
         var dictTests = step.dictTests || {};
         var dictMap = {
@@ -493,8 +575,12 @@ var VaibifyTestManager = (function () {
         for (var sKey in dictMap) {
             var dictCat = dictCategoryResults[sKey];
             if (dictCat) {
-                step.dictVerification[dictMap[sKey]] =
-                    dictCat.bPassed ? "passed" : "failed";
+                if (_fbExitStatusMayPaint(
+                        step.dictVerification, dictMap[sKey], dictSpoken,
+                        sKey.slice(4).toLowerCase())) {
+                    step.dictVerification[dictMap[sKey]] =
+                        dictCat.bPassed ? "passed" : "failed";
+                }
                 if (dictTests[sKey]) {
                     dictTests[sKey].sLastOutput =
                         dictCat.sOutput || "";
@@ -528,15 +614,21 @@ var VaibifyTestManager = (function () {
         }
         var sKey = "s" + sCategory.charAt(0).toUpperCase() +
             sCategory.slice(1);
-        dictStep.dictVerification[sKey] =
-            dictResult.bPassed ? "passed" : "failed";
+        var dictSpoken = fdictApplyRunVerdict(iStepIndex, dictResult);
+        if (_fbExitStatusMayPaint(
+                dictStep.dictVerification, sKey, dictSpoken, sCategory)) {
+            dictStep.dictVerification[sKey] =
+                dictResult.bPassed ? "passed" : "failed";
+        }
         var sCatKey = "dict" + sCategory.charAt(0).toUpperCase() +
             sCategory.slice(1);
         var dictTests = dictStep.dictTests || {};
         if (dictTests[sCatKey] && dictResult.sOutput) {
             dictTests[sCatKey].sLastOutput = dictResult.sOutput;
         }
-        fnComputeAggregateTestState(iStepIndex);
+        if (!dictSpoken.bAggregate) {
+            fnComputeAggregateTestState(iStepIndex);
+        }
         VaibifyApp.fnClearOutputModified(iStepIndex);
         var dictCatUpdate = {
             dictVerification: dictStep.dictVerification,
@@ -586,9 +678,22 @@ var VaibifyTestManager = (function () {
         }
     }
 
+    function _fsCategoryExitStatus(dictCatEntry, sResult) {
+        /* What a pipeline run's exit statuses say of one category. */
+        if (dictCatEntry && typeof dictCatEntry === "object") {
+            return dictCatEntry.sStatus || sResult;
+        }
+        return typeof dictCatEntry === "string" ? dictCatEntry : sResult;
+    }
+
     function fnApplyTestResultToCategories(
-        dictStep, sResult, sOutput, dictCategoryResults
+        dictStep, sResult, sOutput, dictCategoryResults, dictSpoken
     ) {
+        /* The exit status sets a category only where the hub's event
+           did not speak for it (dictSpoken, from fdictApplyRunVerdict)
+           and never over the hub's "error": a command that exited 0
+           says nothing of a test file it did not run. Each category's
+           output is kept either way. */
         var dictVerify = dictStep.dictVerification;
         var dictTests = dictStep.dictTests || {};
         var listKeys = [
@@ -602,22 +707,16 @@ var VaibifyTestManager = (function () {
             var dictCat = dictTests[sCatKey] || {};
             if ((dictCat.saCommands || []).length === 0) continue;
             var dictCatEntry = (dictCategoryResults || {})[sCatKey];
-            if (dictCatEntry && typeof dictCatEntry === "object") {
-                dictVerify[sVerifyKey] = dictCatEntry.sStatus || sResult;
-                if (dictCatEntry.sOutput) {
-                    dictCat.sLastOutput = dictCatEntry.sOutput;
-                }
-            } else if (typeof dictCatEntry === "string") {
-                dictVerify[sVerifyKey] = dictCatEntry;
-                if (sOutput) {
-                    dictCat.sLastOutput = sOutput;
-                }
-            } else {
-                dictVerify[sVerifyKey] = sResult;
-                if (sOutput) {
-                    dictCat.sLastOutput = sOutput;
-                }
+            if (_fbExitStatusMayPaint(
+                    dictVerify, sVerifyKey, dictSpoken,
+                    sCatKey.slice(4).toLowerCase())) {
+                dictVerify[sVerifyKey] = _fsCategoryExitStatus(
+                    dictCatEntry, sResult);
             }
+            var sCatOutput = (dictCatEntry &&
+                typeof dictCatEntry === "object")
+                ? dictCatEntry.sOutput : sOutput;
+            if (sCatOutput) dictCat.sLastOutput = sCatOutput;
         }
     }
 
@@ -630,10 +729,17 @@ var VaibifyTestManager = (function () {
                 sUnitTest: "untested", sUser: "untested",
             };
         }
-        dictStep.dictVerification.sUnitTest = dictEvent.sResult;
+        /* A pipeline run's event carries the hub's verdict on the
+           runs it made, exactly as a test-run route's answer does. The
+           exit status sets the aggregate, and a category, only where
+           that verdict is silent. */
+        var dictSpoken = fdictApplyRunVerdict(iStep, dictEvent);
+        if (!dictSpoken.bAggregate) {
+            dictStep.dictVerification.sUnitTest = dictEvent.sResult;
+        }
         fnApplyTestResultToCategories(
             dictStep, dictEvent.sResult, dictEvent.sOutput || "",
-            dictEvent.dictCategoryResults || null);
+            dictEvent.dictCategoryResults || null, dictSpoken);
         VaibifyApp.fnClearOutputModified(iStep);
         var dictUpdate = {
             dictVerification: dictStep.dictVerification,
@@ -845,15 +951,70 @@ var VaibifyTestManager = (function () {
             }
         }
         var sKey = String(iStep);
-        var bChanged = JSON.stringify(dictNames) !==
-            JSON.stringify(_dictNeverRunFilesByStep[sKey] || {});
+        var dictNotes = _fdictUnrunFileNotes(dictCategoryStates);
+        var bChanged = JSON.stringify([dictNames, dictNotes]) !==
+            JSON.stringify([_dictNeverRunFilesByStep[sKey] || {},
+                _dictUnrunFileNotesByStep[sKey] || {}]);
         _dictNeverRunFilesByStep[sKey] = dictNames;
+        _dictUnrunFileNotesByStep[sKey] = dictNotes;
         return bChanged;
     }
 
+    function _fdictUnrunFileNote(dictState) {
+        /* The hub's sentence about a category's test files that no
+           command is known to run, with the files it names; null when
+           it has none. The page shows the sentence and composes none. */
+        if (!dictState || !dictState.sUnrunFilesNote) return null;
+        return {
+            sNote: dictState.sUnrunFilesNote,
+            listFiles: (dictState.listUndeclaredFiles || []).concat(
+                dictState.listCoverageUnknownFiles || []),
+        };
+    }
+
+    function _fdictUnrunFileNotes(dictCategoryStates) {
+        var dictNotes = {};
+        for (var sCategory in dictCategoryStates) {
+            var dictNote = _fdictUnrunFileNote(
+                dictCategoryStates[sCategory]);
+            if (dictNote) dictNotes[sCategory] = dictNote;
+        }
+        return dictNotes;
+    }
+
+    function _fnRecordCategoryFileNotes(iStep, sCategory, dictState) {
+        /* One category's names and note, from a test run's answer: the
+           other categories keep what the last poll said of them. */
+        var sKey = String(iStep);
+        var dictNames = _dictNeverRunFilesByStep[sKey] || {};
+        var dictNotes = _dictUnrunFileNotesByStep[sKey] || {};
+        var listNames = (dictState || {}).listNeverRunFiles || [];
+        var dictNote = _fdictUnrunFileNote(dictState);
+        if (listNames.length) dictNames[sCategory] = listNames.slice();
+        else delete dictNames[sCategory];
+        if (dictNote) dictNotes[sCategory] = dictNote;
+        else delete dictNotes[sCategory];
+        _dictNeverRunFilesByStep[sKey] = dictNames;
+        _dictUnrunFileNotesByStep[sKey] = dictNotes;
+    }
+
+    function fsUnrunTestFilesNote(iStep, sCategory) {
+        var dictNote = (_dictUnrunFileNotesByStep[String(iStep)] ||
+            {})[sCategory];
+        return dictNote ? dictNote.sNote : "";
+    }
+
     function flistNeverRunTestFiles(iStep, sCategory) {
-        return ((_dictNeverRunFilesByStep[String(iStep)] || {})[sCategory])
-            || [];
+        /* The never-run files the hub's unrun-files sentence does not
+           already name: "run it" is no remedy for a file no command
+           runs, and that sentence says what is. */
+        var sKey = String(iStep);
+        var listNamed = ((_dictUnrunFileNotesByStep[sKey] ||
+            {})[sCategory] || {}).listFiles || [];
+        return (((_dictNeverRunFilesByStep[sKey] || {})[sCategory]) || [])
+            .filter(function (sName) {
+                return listNamed.indexOf(sName) === -1;
+            });
     }
 
     function fbApplyCategoryStates(dictVerify, dictCategoryStates) {
@@ -950,6 +1111,7 @@ var VaibifyTestManager = (function () {
         _bFirstTestFilePoll = true;
         _dictFalsificationByStep = {};
         _dictNeverRunFilesByStep = {};
+        _dictUnrunFileNotesByStep = {};
         setStepsWithData.clear();
         setExpandedUnitTests.clear();
         setGeneratingInFlight.clear();
@@ -985,6 +1147,8 @@ var VaibifyTestManager = (function () {
         fnApplyTestMarkers: fnApplyTestMarkers,
         fbApplyStepMarker: fbApplyStepMarker,
         flistNeverRunTestFiles: flistNeverRunTestFiles,
+        fsUnrunTestFilesNote: fsUnrunTestFilesNote,
+        fdictApplyRunVerdict: fdictApplyRunVerdict,
         fbApplyCategoryStates: fbApplyCategoryStates,
         fnNotifyTestFileChanges: fnNotifyTestFileChanges,
         flistFilterUnseenTestFiles: flistFilterUnseenTestFiles,
