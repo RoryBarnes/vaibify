@@ -37,7 +37,9 @@ fn main() {
         };
         std::process::exit(if resultWritten.is_ok() { iExitCode } else { 74 });
     }
-    let resultOutput = if saArguments.first().and_then(|sArgument| sArgument.to_str()) == Some("workflow-dependencies") {
+    let resultOutput = if saArguments.first().and_then(|sArgument| sArgument.to_str()) == Some("docker-status") {
+        vaibify_app::dockerDaemon::fsDescribeCandidateDockerStatus(&saArguments)
+    } else if saArguments.first().and_then(|sArgument| sArgument.to_str()) == Some("workflow-dependencies") {
         fsReadWorkflowDependencies(&saArguments)
     } else {
         let resultExisting = if saArguments.first().and_then(|sArgument| sArgument.to_str()) == Some("step-name") {

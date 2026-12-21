@@ -125,3 +125,30 @@ fn fnRejectAnImplicitBootstrapIntegerPolicyThroughTheActualExecutable() {
     assert_eq!(ftRunCandidate(&["bootstrap-server", "--port", "0", "--no-browser"]),
         (Some(64), Vec::new(), b"usage: vaibify-native-candidate bootstrap-server --port <u16> --integer-digit-limit <0|640..2147483647> --no-browser\n".to_vec()));
 }
+
+#[test]
+fn fnRejectDockerStatusArgumentsBeforeOpeningAnyTransport() {
+    assert_eq!(ftRunCandidate(&["docker-status", "extra"]),
+        (Some(64), Vec::new(), b"usage: vaibify-native-candidate docker-status\n".to_vec()));
+}
+
+#[test]
+fn fnReportConfigurationFailureThroughTheActualCandidateWithoutPublishingItsEndpoint() {
+    let mut processCandidate = Command::new(env!("CARGO_BIN_EXE_vaibify-native-candidate"))
+        .arg("docker-status")
+        .env("DOCKER_HOST", "unsupported://private-user:private-value@refused.invalid/private-path")
+        .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped())
+        .spawn().expect("the real Docker-status candidate must start");
+    if !fbWaitForCandidate(&mut processCandidate, 2000) {
+        let resultKill = processCandidate.kill();
+        let bSettled = fbWaitForCandidate(&mut processCandidate, 1000);
+        assert!(resultKill.is_ok() && bSettled, "Docker-status child cleanup is uncertain");
+        panic!("invalid Docker configuration must finish without network access");
+    }
+    let resultOutput = processCandidate.wait_with_output();
+    assert_eq!(resultOutput.as_ref().expect("settled candidate status").status.code(), Some(0));
+    assert!(resultOutput.as_ref().expect("settled candidate stderr").stderr.is_empty());
+    assert_eq!(serde_json::from_slice::<serde_json::Value>(&resultOutput.as_ref().expect("settled candidate stdout").stdout).expect("closed status JSON"),
+        serde_json::json!({"bAvailable": false, "sFailureStage": "configuration"}));
+    assert!(!String::from_utf8_lossy(&resultOutput.as_ref().expect("settled candidate stdout").stdout).contains("private-"));
+}

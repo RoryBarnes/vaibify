@@ -45,7 +45,7 @@ DICT_EXPECTED_TYPE_FAMILIES = {
         "OwnedChildStopReason", "OwnedChildIoStage", "OwnedChildCapture", "OwnedChildReceipt",
         "OwnedChildLaunch", "OwnedChild", "OwnedChildPipe", "OwnedChildObservation",
         "OwnedChildPoll", "OwnedChildSignal", "OwnedChildTestGuard", "Duration",
-        "Notify", "AtomicBool"},
+        "Notify", "AtomicBool", "Docker", "DockerDaemonStatus"},
     "identity": {"OperationIdentity", "JournalHolderIdentity", "BrowserSessionIdentity", "LeaseIdentity", "ResourceId", "OwnershipIdentity",
         "OwnedChildIdentity"},
     "journal": {"JournalV1"},
@@ -60,7 +60,7 @@ DICT_EXPECTED_TYPE_FAMILIES = {
         "IntendedPathRefusal", "ConfinedReadRefusal", "ConfinedReadIssue", "ConfinedReadFailure",
         "BrowserBootstrapError", "NativeBootstrapHttpError", "NativeApplicationError", "RequestJsonDecodeError",
         "ResourceAcquisitionRefusal", "ResourceAcquisitionIssue", "ResourceAcquisitionError", "OwnedChildRefusal",
-        "OwnedChildSpawnFailure", "OwnedChildIoIssue"},
+        "OwnedChildSpawnFailure", "OwnedChildIoIssue", "DockerDaemonError"},
     "formatter": {"Formatter"}, "serializer": {"Serializer"},
     "deserializer": {"Deserializer"}, "access": {"SeqAccess", "MapAccess"},
     "path": {"Path", "PathBuf"}, "file": {"File", "Stdin", "Stdout", "Stderr",
@@ -989,4 +989,25 @@ LIST_OWNED_CHILD_NOMINAL_EXAMPLES = [
 
 def testOwnedChildNominalTypesKeepTheirExistingPrefixFamilies(moduleChecker):
     for sSource, bAccepted in LIST_OWNED_CHILD_NOMINAL_EXAMPLES:
+        assert (moduleChecker.flistCheckRustSource(sSource) == []) is bAccepted, sSource
+
+
+LIST_DOCKER_DAEMON_NOMINAL_EXAMPLES = [
+    ('fn frecordObserve() -> Docker { todo!() }', True),
+    ('fn ferrorObserve() -> Docker { todo!() }', False),
+    ('fn fnUse(recordValue: Docker) {}', True),
+    ('fn fnUse(errorValue: Docker) {}', False),
+    ('fn frecordObserve() -> DockerDaemonStatus { todo!() }', True),
+    ('fn ferrorObserve() -> DockerDaemonStatus { todo!() }', False),
+    ('fn fnUse(recordValue: DockerDaemonStatus) {}', True),
+    ('fn fnUse(errorValue: DockerDaemonStatus) {}', False),
+    ('fn ferrorObserve() -> DockerDaemonError { todo!() }', True),
+    ('fn frecordObserve() -> DockerDaemonError { todo!() }', False),
+    ('fn fnUse(errorValue: DockerDaemonError) {}', True),
+    ('fn fnUse(recordValue: DockerDaemonError) {}', False),
+]
+
+
+def testDockerDaemonNominalTypesKeepTheirExistingPrefixFamilies(moduleChecker):
+    for sSource, bAccepted in LIST_DOCKER_DAEMON_NOMINAL_EXAMPLES:
         assert (moduleChecker.flistCheckRustSource(sSource) == []) is bAccepted, sSource
