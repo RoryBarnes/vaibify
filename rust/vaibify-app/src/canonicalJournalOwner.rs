@@ -229,6 +229,34 @@ mod tests {
     }
 
     #[test]
+    fn fnKeepTheCanonicalLeaseOnAConflictingBrowserSession() {
+        let recordFixture = JournalMutationFixture::frecordCreate();
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let sOther = ResourceName::fsCreate("other-name".into());
+        let identityOther = ResourceId::fidentityCreateId("other-id".into());
+        let identityHeld = OwnershipIdentity::fidentityRecordOwnership(
+            LeaseIdentity::fidentityCreateLease(S_NO_PRIOR_OWNER.into()),
+            LeaseIdentity::fidentityCreateLease("other-lease".into()),
+            LeaseGeneration::fiCreateGeneration(JournalInteger::fiCreateFromDecimal("19").unwrap()),
+            BrowserSessionIdentity::fidentityCreateSession("literal-browser-distinct".into()),
+        );
+        dictRegistry.fnRecordAdoptedOwner(sOther.clone(), identityOther.clone(), identityHeld, None).unwrap();
+        let errorFailure = CanonicalJournalOwner::frecordAdoptCurrentSession(
+            frecordCreateSession(&recordFixture), &mut dictRegistry, fidentityCreateOwner(), None).unwrap_err();
+        assert!(matches!(errorFailure.ferrorBorrowCause(),
+            JournalOwnerError::Registry(OwnershipRegistryError::SessionAlreadyBound { sHeldName })
+            if *sHeldName == sOther));
+        assert!(!errorFailure.fbDidInsertRegistryRecord());
+        assert!(dictRegistry.frecordCaptureOwnership(&sOther, &identityOther).is_ok());
+        assert!(matches!(dictRegistry.frecordCaptureOwnership(&ResourceName::fsCreate("fixture-owner".into()),
+            &ResourceId::fidentityCreateId("fixture-resource-id".into())), Err(OwnershipRegistryError::MissingOwner)));
+        fnRequireCanonicalBusy(&recordFixture);
+        errorFailure.frecordRecoverSession().frecordIntoLease().fnRelease().unwrap();
+        recordFixture.frecordAcquire().unwrap().fnRelease().unwrap();
+        recordFixture.fnRemove();
+    }
+
+    #[test]
     fn fnRejectAnEqualValueReplacementWithoutDroppingTheRealSession() {
         let recordFixture = JournalMutationFixture::frecordCreate();
         let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();

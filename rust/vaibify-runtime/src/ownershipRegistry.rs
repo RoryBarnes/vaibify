@@ -9,12 +9,13 @@ use vaibify_domain::operationJournal::PythonString;
 use vaibify_domain::ownershipIdentity::OwnershipIdentity;
 use vaibify_domain::resourceIdentity::{BrowserSessionIdentity, LeaseIdentity, ResourceId, ResourceName};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OwnershipRegistryError {
     MissingOwner,
     WrongResource,
     StaleOwnership,
     AlreadyOwned,
+    SessionAlreadyBound { sHeldName: ResourceName },
     Poisoned,
 }
 
@@ -48,12 +49,29 @@ impl RuntimeOwnershipRegistry {
         Self { dictOwners: BTreeMap::new() }
     }
 
+    /// Check the current owners before a claim. A later adoption repeats the
+    /// check under exclusive access, including when a poisoned owner remains.
+    pub fn fnRequireSessionAvailable(
+        &self, identityBrowser: &BrowserSessionIdentity, sName: &ResourceName,
+    ) -> Result<(), OwnershipRegistryError> {
+        if identityBrowser.fbIsEmpty() {
+            return Ok(());
+        }
+        for (sHeldName, recordOwner) in &self.dictOwners {
+            if sHeldName != sName && recordOwner.identityOwnership.fidentityBorrowBrowserSession() == identityBrowser {
+                return Err(OwnershipRegistryError::SessionAlreadyBound { sHeldName: sHeldName.clone() });
+            }
+        }
+        Ok(())
+    }
+
     /// Records facts only after the app has adopted the canonical resource lease.
     /// This method acquires no resource, issues no admission and mints no identity.
     pub fn fnRecordAdoptedOwner(
         &mut self, sName: ResourceName, identityResource: ResourceId,
         identityOwnership: OwnershipIdentity, optionalsPoison: Option<PythonString>,
     ) -> Result<(), OwnershipRegistryError> {
+        self.fnRequireSessionAvailable(identityOwnership.fidentityBorrowBrowserSession(), &sName)?;
         if self.dictOwners.contains_key(&sName) {
             return Err(OwnershipRegistryError::AlreadyOwned);
         }
@@ -112,7 +130,10 @@ impl RuntimeOwnershipRegistry {
     pub fn frecordReplaceAdoptedOwnership(
         &mut self, recordSnapshot: &OwnershipSnapshot, identitySuccessor: OwnershipIdentity,
     ) -> Result<OwnershipSnapshot, OwnershipRegistryError> {
+        let resultSession = self.fnRequireSessionAvailable(
+            identitySuccessor.fidentityBorrowBrowserSession(), &recordSnapshot.sName);
         let recordOwner = self.frecordReadCurrentOwnerMut(recordSnapshot)?;
+        resultSession?;
         if recordOwner.optionalsPoison.is_some() {
             return Err(OwnershipRegistryError::Poisoned);
         }
@@ -221,6 +242,68 @@ mod tests {
             ResourceId::fidentityCreateId(String::from("opaque-other-id")),
             fidentityCreateFixture("foreign", "9", "other"), None,
         ), Err(OwnershipRegistryError::AlreadyOwned));
+    }
+
+    #[test]
+    fn fnRefuseASecondResourceForTheSameBoundBrowserBeforeChangingOwners() {
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let recordFirst = frecordAdoptFixture(&mut dictRegistry, "alpha-name", "opaque-id", "lease-A", "7", "browser-A");
+        let sSecond = ResourceName::fsCreate("opaque-id".into());
+        let identitySecond = ResourceId::fidentityCreateId("alpha-name".into());
+        let identityBrowser = BrowserSessionIdentity::fidentityCreateSession("browser-A".into());
+        let errorExpected = OwnershipRegistryError::SessionAlreadyBound {
+            sHeldName: ResourceName::fsCreate("alpha-name".into()),
+        };
+        assert_eq!(dictRegistry.fnRequireSessionAvailable(&identityBrowser, &recordFirst.sName), Ok(()));
+        assert_eq!(dictRegistry.fnRequireSessionAvailable(&identityBrowser, &sSecond), Err(errorExpected.clone()));
+        assert_eq!(dictRegistry.fnRecordAdoptedOwner(sSecond.clone(), identitySecond.clone(),
+            fidentityCreateFixture("lease-B", "19", "browser-A"), None), Err(errorExpected.clone()));
+        assert!(matches!(dictRegistry.frecordCaptureOwnership(&sSecond, &identitySecond),
+            Err(OwnershipRegistryError::MissingOwner)));
+        let recordSecond = frecordAdoptFixture(&mut dictRegistry, "opaque-id", "alpha-name", "lease-B", "19", "browser-B");
+        assert_eq!(dictRegistry.fnRecordAdoptedOwner(sSecond, identitySecond,
+            fidentityCreateFixture("lease-C", "21", "browser-A"), None), Err(errorExpected));
+        assert_eq!(dictRegistry.fbReadPoisonPresence(&recordFirst), Ok(false));
+        assert_eq!(dictRegistry.fbReadPoisonPresence(&recordSecond), Ok(false));
+    }
+
+    #[test]
+    fn fnKeepBrowserBindingsCurrentAcrossFailedAndSuccessfulSupersession() {
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let recordFirst = frecordAdoptFixture(&mut dictRegistry, "alpha", "id-A", "lease-A", "7", "browser-A");
+        let recordOther = frecordAdoptFixture(&mut dictRegistry, "beta", "id-B", "lease-B", "19", "browser-B");
+        dictRegistry.fnRecordPoison(&recordOther, PythonString::fsCreateFromUnicode("")).unwrap();
+        assert!(matches!(dictRegistry.frecordReplaceAdoptedOwnership(
+            &recordOther, fidentityCreateFixture("lease-C", "20", "browser-A")),
+            Err(OwnershipRegistryError::SessionAlreadyBound { sHeldName }) if sHeldName.fsBorrowName() == "alpha"));
+        let resultConflict = dictRegistry.frecordReplaceAdoptedOwnership(
+            &recordFirst, fidentityCreateFixture("lease-C", "8", "browser-B"));
+        assert!(matches!(resultConflict, Err(OwnershipRegistryError::SessionAlreadyBound { sHeldName })
+            if sHeldName.fsBorrowName() == "beta"));
+        let recordNext = dictRegistry.frecordReplaceAdoptedOwnership(
+            &recordFirst, fidentityCreateFixture("lease-D", "8", "browser-D")).unwrap();
+        let identityNew = BrowserSessionIdentity::fidentityCreateSession("browser-D".into());
+        assert!(matches!(dictRegistry.fnRequireSessionAvailable(&identityNew, &recordOther.sName),
+            Err(OwnershipRegistryError::SessionAlreadyBound { sHeldName }) if sHeldName.fsBorrowName() == "alpha"));
+        let recordThird = frecordAdoptFixture(&mut dictRegistry, "gamma", "id-C", "lease-E", "1", "browser-A");
+        assert!(matches!(dictRegistry.frecordReplaceAdoptedOwnership(
+            &recordFirst, fidentityCreateFixture("lease-F", "9", "browser-B")),
+            Err(OwnershipRegistryError::StaleOwnership)));
+        assert_eq!(dictRegistry.fbReadPoisonPresence(&recordNext), Ok(false));
+        assert_eq!(dictRegistry.fbReadPoisonPresence(&recordThird), Ok(false));
+        assert_eq!(dictRegistry.fbReadPoisonPresence(&recordOther), Ok(true));
+    }
+
+    #[test]
+    fn fnAllowMultipleUnboundResourcesWithoutGrantingBrowserAuthority() {
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let recordFirst = frecordAdoptFixture(&mut dictRegistry, "alpha", "id-A", "lease-A", "7", "");
+        let recordOther = frecordAdoptFixture(&mut dictRegistry, "beta", "id-B", "lease-B", "19", "");
+        let identityEmpty = BrowserSessionIdentity::fidentityCreateSession(String::new());
+        for (recordOwner, sLease) in [(recordFirst, "lease-A"), (recordOther, "lease-B")] {
+            assert_eq!(dictRegistry.fbBrowserSessionOwnsLease(&recordOwner, &identityEmpty,
+                &LeaseIdentity::fidentityCreateLease(sLease.into())), Ok(false));
+        }
     }
 
     #[test]
