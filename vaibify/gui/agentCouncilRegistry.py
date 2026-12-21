@@ -63,6 +63,7 @@ __all__ = [
     "fdictRecordApiRequest",
     "fnSettleApiRequest",
     "fbCampaignBelongsToALivePeerHub",
+    "fbShouldDeferCampaignRecovery",
     "fbCouncilRegistryReportsLiveWork",
     "fbHubHasLiveCouncilWork",
     "fdictDrainCouncilRegistry",
@@ -403,7 +404,8 @@ def fdictReconcileLabeledRunnersOnRestart(dictRegistry, dockerCouncil):
     A survivor whose project container is held by a LIVE PEER is spared
     (see :func:`_fbSurvivorBelongsToALivePeerHub`). The council label is
     daemon-wide, so without that test a second hub booting beside a
-    working one destroyed its runners mid-deliberation.
+    working one destroyed its runners mid-deliberation. A failed
+    ownership check also prevents destruction and is reported separately.
     """
     moduleGateway = _fmoduleImportCouncilGateway()
     listSurvivors = moduleGateway.flistDiscoverLabeledRunners(
@@ -411,8 +413,14 @@ def fdictReconcileLabeledRunnersOnRestart(dictRegistry, dockerCouncil):
     listDestroyed = []
     listQuarantined = []
     listSpared = []
+    listOwnershipUnknown = []
     for dictSurvivor in listSurvivors:
-        if _fbSurvivorBelongsToALivePeerHub(dictSurvivor):
+        try:
+            bPeerHeld = _fbSurvivorBelongsToALivePeerHub(dictSurvivor)
+        except containerLock.ContainerCoordinationError:
+            listOwnershipUnknown.append(dictSurvivor["sReservationId"])
+            continue
+        if bPeerHeld:
             listSpared.append(dictSurvivor["sReservationId"])
             continue
         dictDestroyed = moduleGateway.fdictDestroyRunnerAndProveAbsence(
@@ -426,6 +434,7 @@ def fdictReconcileLabeledRunnersOnRestart(dictRegistry, dockerCouncil):
         "listDestroyed": listDestroyed,
         "listQuarantined": listQuarantined,
         "listSparedToLivePeer": listSpared,
+        "listOwnershipUnknown": listOwnershipUnknown,
     }
 
 
@@ -446,9 +455,9 @@ def _fbSurvivorBelongsToALivePeerHub(dictSurvivor):
     - an unlabeled survivor, which is unattributable and therefore
       cannot be shown to belong to anyone living
 
-    Only the fourth case — a peer that is demonstrably alive and holding
-    the lease — is spared, which is the case that was destroying live
-    deliberations.
+    A peer holding the lease returns True. A coordination error
+    propagates so the caller can retain an unverified survivor without
+    attributing it to a live peer.
     """
     return _fbResourceHeldByALivePeerHub(dictSurvivor.get("sResourceName", ""))
 
@@ -472,20 +481,22 @@ def fbCampaignBelongsToALivePeerHub(dictCampaign):
             "sResourceName", ""))
 
 
-def _fbResourceHeldByALivePeerHub(sResourceName):
-    """Report whether a DIFFERENT live process holds this project's lock.
+def fbShouldDeferCampaignRecovery(dictCampaign):
+    """Keep the checkpoint and egress intact if ownership is uncertain."""
+    try:
+        return fbCampaignBelongsToALivePeerHub(dictCampaign)
+    except containerLock.ContainerCoordinationError:
+        return True
 
-    Coordinator contention or uncertainty holds recovery and is logged;
-    True in that case is a recovery veto, not an observed live holder.
-    An unattributable subject answers False, so it stays sweepable and
-    crash recovery keeps working on records that predate the resource
-    label. That comes from ``fdictReadLockHolder``'s own name
-    validation rather than a check here: an explicit empty-string guard
-    above it could not change any answer, and a guard no mutation can
-    falsify reads as defence while defending nothing.
+
+def _fbResourceHeldByALivePeerHub(sResourceName):
+    """Check a foreign lease once and propagate an unverifiable result.
+
+    Older records without a resource label remain sweepable. The lock
+    reader returns an empty holder for those names.
     """
     try:
         return bool(containerLock.fdictReadLockHolder(sResourceName))
     except containerLock.ContainerCoordinationError as error:
         logging.getLogger(__name__).warning("Peer ownership unknown; recovery held: %s", error)
-        return True
+        raise

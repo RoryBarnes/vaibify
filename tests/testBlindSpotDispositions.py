@@ -390,9 +390,9 @@ DICT_SUPPORTING_SYMBOL_FINGERPRINTS = {
     "gui/agentCouncilRunner.py::fdictComposeRunnerCreateSpecification":
         "00fae7d5d6c2e1be",
     "gui/agentCouncilRegistry.py::_fbSurvivorBelongsToALivePeerHub":
-        "9a5b8eee881fa9c5",
+        "ee64ffe65ed94222",
     "gui/agentCouncilRegistry.py::_fbResourceHeldByALivePeerHub":
-        "e2c8a4074109be9d",
+        "7b026f87b5787697",
     "gui/agentCouncilDockerGateway.py::fdictReserveAndCreateRunner":
         "4ddd12cd27278523",
     "gui/agentCouncilDockerGateway.py::fdictDestroyAndSettle":

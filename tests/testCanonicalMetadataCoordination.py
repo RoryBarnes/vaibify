@@ -101,6 +101,35 @@ def testBusyMetadataNeverReportsAnAbsentHolder(pathPrepareMetadata, sRead):
         assert error.value.iHolderPid is None and error.value.iHolderPort is None
 
 
+def testCouncilHoldsRecoveryWithoutInventingAPeer(pathPrepareMetadata, monkeypatch, caplog):
+    from vaibify.gui import agentCouncilController, agentCouncilDockerGateway, agentCouncilRegistry
+
+    dictCampaign = {"dictProjectIdentity": {"sResourceName": "resource-name",
+                                            "sProjectRepoPath": "/repos/other"}}
+    dictRegistry = agentCouncilRegistry.fdictCreateCouncilRegistry()
+    dictSurvivor = {"sResourceName": "resource-name", "sContainerId": "runner-id",
+                    "sReservationId": "reservation-id"}
+    monkeypatch.setattr(agentCouncilDockerGateway, "flistDiscoverLabeledRunners",
+                        lambda dockerCouncil: [dictSurvivor])
+    monkeypatch.setattr(agentCouncilDockerGateway, "fdictDestroyRunnerAndProveAbsence",
+                        lambda *args: pytest.fail("destroy attempted with ownership unknown"))
+    with _fcontextHoldChildLock(_fnHoldCoordinator, (registryManager._S_LOCK_PATH,)):
+        with pytest.raises(agentCouncilController.CouncilCommandError) as error:
+            agentCouncilController._fnRefuseUnsettledCampaignWork(
+                dictRegistry, dictCampaign, "campaign-id", "resume")
+        assert "cannot verify project ownership" in str(error.value)
+        assert "another live hub" not in str(error.value)
+        assert isinstance(error.value.__cause__, containerLock.ContainerCoordinationError)
+        assert agentCouncilRegistry.fbShouldDeferCampaignRecovery(dictCampaign)
+        dictReport = agentCouncilRegistry.fdictReconcileLabeledRunnersOnRestart(dictRegistry, object())
+        assert dictReport["listSparedToLivePeer"] == []
+        assert dictReport["listOwnershipUnknown"] == ["reservation-id"]
+        assert "Peer ownership unknown" in caplog.text
+    assert not agentCouncilRegistry.fbShouldDeferCampaignRecovery(dictCampaign)
+    agentCouncilController._fnRefuseUnsettledCampaignWork(
+        dictRegistry, dictCampaign, "campaign-id", "resume")
+
+
 def testContendedReapReportsHoldAndLeavesRealJournalUnchanged(pathPrepareMetadata, caplog):
     operationJournal.fsPrepareOperation("resource-name", "helper", "fixture work")
     pathJournal = Path(operationJournal.fsJournalPathFor("resource-name"))

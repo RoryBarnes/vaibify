@@ -16246,7 +16246,7 @@ LIST_FALSIFICATIONS = [
         # interrupted -- the second half of the two-hub bug d7bf19d6 only
         # half fixed.
         old=(
-            '        if agentCouncilRegistry.fbCampaignBelongsToALivePeerHub(dictCampaign):\n'
+            '        if agentCouncilRegistry.fbShouldDeferCampaignRecovery(dictCampaign):\n'
             '            continue\n'
         ),
         new='',
@@ -16261,7 +16261,7 @@ LIST_FALSIFICATIONS = [
         # network, cutting egress for runners the reconcile just spared.
         old=(
             '        if dictCampaign is not None and (\n'
-            '                agentCouncilRegistry.fbCampaignBelongsToALivePeerHub(\n'
+            '                agentCouncilRegistry.fbShouldDeferCampaignRecovery(\n'
             '                    dictCampaign)):\n'
             '            continue\n'
         ),
@@ -17302,17 +17302,8 @@ LIST_FALSIFICATIONS = [
             'testResumeRefusesAPeerHeldCampaign'
         ),
         source='vaibify/gui/agentCouncilController.py',
-        old=(
-            '    if agentCouncilRegistry.fbCampaignBelongsToALivePeerHub'
-            '(dictCampaign):\n'
-            '        raise CouncilCommandError(\n'
-            '            f"cannot {sAction}: another live hub holds this '
-            'campaign\'s "\n'
-            '            "project; resume it from that hub, or release '
-            'it there "\n'
-            '            "first.")\n'
-        ),
-        new='',
+        old='bPeerHeld = agentCouncilRegistry.fbCampaignBelongsToALivePeerHub(dictCampaign)',
+        new='bPeerHeld = False',
     ),
     Falsification(
         nodeid=(
