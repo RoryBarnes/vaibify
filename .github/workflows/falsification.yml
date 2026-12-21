@@ -78,12 +78,12 @@ on:
   workflow_dispatch:
     inputs:
       prepush_request:
-        description: 'Closed single-existing-falsification-test-v1 or reviewed-caller-source-v1 JSON request'
+        description: 'Closed single-existing-falsification-test-v1, reviewed-caller-source-v1 or reviewed-native-handover-source-v1 JSON request'
         required: false
         type: string
         default: ''
       prepush_patch:
-        description: 'Plain UTF-8 layout diff, or bounded base64/zlib caller patch for reviewed-caller-source-v1'
+        description: 'Plain UTF-8 layout diff, or bounded base64/zlib patch for either closed-source mode'
         required: false
         type: string
         default: ''
@@ -505,7 +505,8 @@ jobs:
                   str(iSeconds) + 's', *listArgv], check=False, cwd=sWorkingDirectory,
                   umask=0o022 if sStage in ('apply-caller-patch', 'remove-caller-patch',
                       'apply-patch', 'remove-test-patch', 'extract-ledger-baseline',
-                      'apply-ledger-copy-patch') else -1)
+                      'apply-ledger-copy-patch', 'apply-handover-patch',
+                      'remove-handover-patch') else -1)
               dictOperation['iExitCode'] = processCommand.returncode
               dictOperation['sFinishedUtc'] = datetime.datetime.now(datetime.timezone.utc).isoformat()
               fnWriteJson('operations.json', LIST_OPERATIONS)
@@ -814,17 +815,326 @@ jobs:
                   'bGeneratedLedgersAccepted': False, 'bMacOrPythonMatrixOrInstalledD1Claimed': False})
 
 
+          I_HANDOVER_PATCH_LIMIT = 262144
+          T_HANDOVER_FILES = (
+              'tests/conftest.py',
+              'tests/falsificationRegistry.py',
+              'tests/testArchitecturalInvariants.py',
+              'tests/testCanonicalMetadataCoordination.py',
+              'tests/testCommandReconcile.py',
+              'tests/testCouncilPeerHubIsolation.py',
+              'tests/testCouncilPeerHubIsolationLive.py',
+              'tests/testCoverageHostControlHandlers.py',
+              'tests/testCoverageRoutesBRegistry.py',
+              'tests/testEnvironmentRename.py',
+              'tests/testHostControlChannel.py',
+              'tests/testNativeHostHandover.py',
+              'tests/testReconciliation.py',
+              'tests/testReconciliationMutationCoverage.py',
+              'tests/testRemnantReapers.py',
+              'vaibify/cli/commandOpen.py',
+              'vaibify/cli/commandReconcile.py',
+              'vaibify/cli/commandRepair.py',
+              'vaibify/cli/commandSessions.py',
+              'vaibify/cli/commandStart.py',
+              'vaibify/cli/portAllocator.py',
+              'vaibify/config/containerLock.py',
+              'vaibify/config/mutationAdmission.py',
+              'vaibify/config/reconciliation.py',
+              'vaibify/config/registryManager.py',
+              'vaibify/docker/containerLifecycleRepair.py',
+              'vaibify/gui/agentCouncilCredentialTestRecovery.py',
+              'vaibify/gui/agentCouncilRegistry.py',
+              'vaibify/gui/containerOwnership.py',
+              'vaibify/gui/conversionLifecycle.py',
+              'vaibify/gui/environmentRename.py',
+              'vaibify/gui/hostControlChannel.py',
+              'vaibify/gui/nativeHostHandover.py',
+              'vaibify/gui/registryRoutes.py',
+              'vaibify/gui/remnantReapers.py',
+              'vaibify/gui/sessionLifecycle.py',
+          )
+          T_HANDOVER_NEW_FILES = (
+              'tests/testCanonicalMetadataCoordination.py',
+              'tests/testNativeHostHandover.py',
+              'vaibify/gui/nativeHostHandover.py',
+          )
+          T_HANDOVER_BASELINES = (
+              'tests/testCanonicalMetadataCoordination.py', 'tests/testNativeHostHandover.py',
+              'tests/testCouncilCredentialTestJob.py', 'tests/testCoverageRoutesBRegistry.py',
+              'tests/testRemnantReapers.py', 'tests/testHostControlChannel.py',
+              'tests/testCoverageHostControlHandlers.py', 'tests/testCommandReconcile.py',
+          )
+          S_HANDOVER_NODE = 'tests/testCouncilCredentialTestJob.py::test_restart_sweep_spares_a_job_whose_project_a_live_peer_holds'
+          T_HANDOVER_REQUIRED_NODES = (
+              S_HANDOVER_NODE,
+              'tests/testCanonicalMetadataCoordination.py::testSpawnedClaimUsesParentJournalAndLeavesImportDefaultUntouched',
+              'tests/testNativeHostHandover.py::testRealOwnerReleaseClosesCanonicalHandleAndKeepsAdmissionStopped',
+              'tests/testNativeHostHandover.py::testActualLiveChildCannotBeReconciledAwayToReleaseTheOwner',
+              'tests/testNativeHostHandover.py::testRealExitedChildReconciliationPrecedesTheCanonicalRelease',
+              'tests/testRemnantReapers.py::testCancellationWaitsForTheRealReaperThreadToFinish',
+              'tests/testRemnantReapers.py::testCancelledReaperStillFinishesItsRealFailureCleanup',
+              'tests/testHostControlChannel.py::testHeldReconcileRefusesChangedAuthorityAfterTheActualDrainWait',
+              'tests/testHostControlChannel.py::testHeldReconcileRechecksAuthorityAfterRealProofBeforeClearing',
+              'tests/testHostControlChannel.py::testSameActualOwnerAndCanonicalFileReconcileARealPreparedRecord',
+              'tests/testHostControlChannel.py::testUnverifiableCanonicalAuthorityIsReportedAsUnknownNotAbsent',
+          )
+
+
+          def fbaDecodeHandoverPatch(sEncoded, dictPin):
+              fnRequire(type(sEncoded) is str and len(sEncoded) <= 43692
+                  and type(dictPin) is dict and set(dictPin) == {'iBytes', 'sSha256', 'iCompressedBytes', 'sCompressedSha256'},
+                  'Closed bounded handover patch pin required')
+              for sSize, sHash, iLimit in [('iBytes', 'sSha256', I_HANDOVER_PATCH_LIMIT),
+                      ('iCompressedBytes', 'sCompressedSha256', 32768)]:
+                  fnRequire(type(dictPin[sSize]) is int and 0 < dictPin[sSize] <= iLimit
+                      and type(dictPin[sHash]) is str and re.fullmatch('[0-9a-f]{64}', dictPin[sHash]),
+                      'Exact handover patch size/hash required')
+              baCompressed = base64.b64decode(sEncoded, validate=True)
+              fnRequire(base64.b64encode(baCompressed).decode('ascii') == sEncoded
+                  and len(baCompressed) == dictPin['iCompressedBytes']
+                  and hashlib.sha256(baCompressed).hexdigest() == dictPin['sCompressedSha256'], 'Compressed handover patch differs')
+              fbaDecompressPatch = zlib.decompressobj().decompress
+              baPatch = fbaDecompressPatch(baCompressed, I_HANDOVER_PATCH_LIMIT + 1)
+              fnRequire(len(baPatch) <= I_HANDOVER_PATCH_LIMIT and fbaDecompressPatch.__self__.eof
+                  and not fbaDecompressPatch.__self__.unconsumed_tail and not fbaDecompressPatch.__self__.unused_data,
+                  'Truncated, trailing, concatenated or over-limit handover patch')
+              fnRequire(len(baPatch) == dictPin['iBytes']
+                  and hashlib.sha256(baPatch).hexdigest() == dictPin['sSha256'], 'Decoded handover patch differs')
+              baPatch.decode('utf-8')
+              return baPatch
+
+
+          def ftReadHandoverRequest(dictInputs, dictRequest):
+              fnRequire(type(dictRequest) is dict and set(dictRequest) == {'sSchema', 'sHead', 'dictPatch', 'listFiles'}
+                  and dictRequest['sSchema'] == 'reviewed-native-handover-source-v1', 'Closed handover request required')
+              sHead, listFiles = dictRequest['sHead'], dictRequest['listFiles']
+              fnRequire(type(sHead) is str and re.fullmatch('[0-9a-f]{40}', sHead)
+                  and sHead == os.environ['GITHUB_SHA'], 'Handover request must name exact dispatched public head')
+              fnRequire(type(listFiles) is list and len(listFiles) == len(T_HANDOVER_FILES), 'Exact handover source roster required')
+              for dictFile, sExpected in zip(listFiles, T_HANDOVER_FILES):
+                  fnRequire(type(dictFile) is dict and set(dictFile) == {'sPath', 'dictOriginal', 'dictProposed'}
+                      and dictFile['sPath'] == sExpected, 'Closed ordered handover source roster required')
+                  fnRequireCallerPin(dictFile['dictProposed'])
+                  if sExpected in T_HANDOVER_NEW_FILES:
+                      fnRequire(dictFile['dictOriginal'] is None and not os.path.lexists(sExpected)
+                          and not fbaReadGit(['ls-files', '--stage', '-z', '--', sExpected]), 'New handover source must be absent')
+                  else:
+                      fnRequireCallerPin(dictFile['dictOriginal'])
+                      fnRequire(fbaReadGit(['ls-files', '--stage', '-z', '--', sExpected])
+                          == ('100644 ' + dictFile['dictOriginal']['sGitObject'] + ' 0\t' + sExpected + '\0').encode(),
+                          'Existing tracked regular handover source required')
+              baPatch = fbaDecodeHandoverPatch(dictInputs['prepush_patch'], dictRequest['dictPatch'])
+              fnRequire(not any(baLine.startswith(baPrefix) for baLine in baPatch.splitlines()
+                  for baPrefix in (b'deleted file mode ', b'old mode ', b'new mode ', b'rename ', b'copy ',
+                      b'GIT binary patch', b'Binary files ', b'+++ /dev/null')), 'Deletion, mode, rename, copy and binary patches refused')
+              fnRequire(all(baLine == b'new file mode 100644' for baLine in baPatch.splitlines()
+                  if baLine.startswith(b'new file mode ')), 'Only regular handover source creation allowed')
+              return sHead, listFiles, baPatch
+
+
+          def fnRequireHandoverSource(sHead, listFiles, bProposed, baExpectedDiff):
+              fnRequire(fbaReadGit(['rev-parse', '--verify', 'HEAD']).strip() == sHead.encode(), 'Handover HEAD changed')
+              baIndexTags = fbaReadGit(['ls-files', '-v', '-z'])
+              fnRequire(baIndexTags.endswith(b'\0') and all(baRow.startswith(b'H ') for baRow in baIndexTags[:-1].split(b'\0')),
+                  'Ordinary handover index flags required')
+              fnRequire(not fbaReadGit(['diff', '--no-ext-diff', '--no-textconv', '--cached', '--binary', sHead, '--']),
+                  'Handover index differs from dispatched HEAD')
+              fnRequire(fbaReadGit(['diff', '--no-ext-diff', '--no-textconv', '--binary', sHead, '--']) == baExpectedDiff,
+                  'Unexpected tracked handover source delta')
+              baUntracked = fbaReadGit(['ls-files', '--others', '--exclude-standard', '-z'])
+              fnRequire(baUntracked == (''.join(sName + '\0' for sName in T_HANDOVER_NEW_FILES).encode() if bProposed else b''),
+                  'Only the exact new handover source files may be untracked')
+              for dictFile in listFiles:
+                  if not bProposed and dictFile['sPath'] in T_HANDOVER_NEW_FILES:
+                      fnRequire(not os.path.lexists(dictFile['sPath']), 'New handover source remained after restoration')
+                  else:
+                      fnRequire(fdictReadSource(dictFile['sPath'], 2097152)
+                          == dictFile['dictProposed' if bProposed else 'dictOriginal'], 'Handover source pin differs')
+
+
+          def fnRequireHandoverRegistry(baOriginal, baProposed):
+              nodeOriginal, nodeProposed = ast.parse(baOriginal), ast.parse(baProposed)
+              listTargets = []
+              for node in ast.walk(nodeOriginal):
+                  if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == 'Falsification':
+                      nodeName = next((nodeKey.value for nodeKey in node.keywords if nodeKey.arg == 'nodeid'), None)
+                      fnRequire(isinstance(nodeName, ast.Constant) and type(nodeName.value) is str, 'Literal handover registry node required')
+                      if S_HANDOVER_NODE in nodeName.value:
+                          fnRequire(nodeName.value == S_HANDOVER_NODE and not node.args, 'Unique exact credential selection required')
+                          listTargets.append(node)
+              fnRequire(len(listTargets) == 1, 'One existing credential mutation required')
+              dictFields = {nodeKey.arg: nodeKey for nodeKey in listTargets[0].keywords}
+              fnRequire(set(dictFields) == {'nodeid', 'source', 'old', 'new'}
+                  and ast.literal_eval(dictFields['source'].value) == 'vaibify/gui/agentCouncilCredentialTestRecovery.py'
+                  and ast.literal_eval(dictFields['old'].value) == '        if containerLock.fdictReadLockHolder(dictJob.get("sResourceName", "")):\n'
+                  and ast.literal_eval(dictFields['new'].value) == '        if False:\n', 'Existing credential mutation differs')
+              dictFields['old'].value = ast.Constant(value='        if bHeld:\n')
+              fnRequire(ast.dump(nodeOriginal, include_attributes=False) == ast.dump(nodeProposed, include_attributes=False),
+                  'Only the exact credential mutation anchor may change in the registry')
+
+
+          def flistReadHandoverCases(sName):
+              listXmlElements = list(ET.parse(PATH_EVIDENCE / sName).iter())
+              listCases = [listXmlElements[iIndex] for iIndex in range(len(listXmlElements))
+                  if listXmlElements[iIndex].tag == 'testcase']
+              fnRequire(listCases and not any(listXmlElements[iIndex].tag in ('failure', 'error', 'skipped')
+                  for iIndex in range(len(listXmlElements))), 'Handover baseline must execute without failure, error or skip')
+              setModules = {sModule[:-3].replace('/', '.') for sModule in T_HANDOVER_BASELINES}
+              fnRequire({listCases[iIndex].get('classname') for iIndex in range(len(listCases))} == setModules,
+                  'Every exact handover baseline module must execute')
+              for sNode in T_HANDOVER_REQUIRED_NODES:
+                  sFile, sTest = sNode.split('::')
+                  fnRequire(any(listCases[iIndex].get('classname') == sFile[:-3].replace('/', '.')
+                      and (listCases[iIndex].get('name') == sTest or listCases[iIndex].get('name', '').startswith(sTest + '['))
+                      for iIndex in range(len(listCases))), 'Required handover baseline did not execute')
+              return sorted((listCases[iIndex].get('classname'), listCases[iIndex].get('name')) for iIndex in range(len(listCases)))
+
+
+          def fnGenerateHandoverLedgers(sHead, pathPatch, listFiles, fiRunPhase):
+              pathSource = PATH_EVIDENCE.parent / 'handover-inventory-source'
+              pathArchive = PATH_EVIDENCE.parent / 'handover-inventory-source.tar'
+              fnRequire(not os.path.lexists(pathSource) and not os.path.lexists(pathArchive), 'Fresh inventory source required')
+              fiRunPhase('archive-ledger-baseline', GIT + ['archive', '--format=tar', '--output=' + str(pathArchive), sHead, '--', 'vaibify', 'tools', 'tests'], 60)
+              tArchiveStatus = pathArchive.lstat()
+              fnRequire(stat.S_ISREG(tArchiveStatus.st_mode) and tArchiveStatus.st_nlink == 1
+                  and tArchiveStatus.st_size <= 134217728, 'Bounded local source archive required')
+              pathSource.mkdir(mode=0o700)
+              # The archive is produced locally by fixed reviewed HEAD, never supplied by a request.
+              fiRunPhase('extract-ledger-baseline', ['tar', '--no-same-owner', '-xf', str(pathArchive), '-C', str(pathSource)], 60)
+              fiRunPhase('check-ledger-copy-patch', GIT + ['-C', str(pathSource), 'apply', '--check', '--whitespace=error', '--', str(pathPatch)], 60)
+              fiRunPhase('apply-ledger-copy-patch', GIT + ['-C', str(pathSource), 'apply', '--whitespace=error', '--', str(pathPatch)], 60)
+              for dictFile in listFiles:
+                  fnRequire(fdictReadSource(dictFile['sPath'], 2097152, pathSource) == dictFile['dictProposed'],
+                      'Generator input copy differs from the handover candidate')
+              dictBefore = fdictReadInventorySource(pathSource)
+              fnWriteJson('inventory-source-before.json', dictBefore)
+              listFacts = []
+              for sGenerator, sOutput in zip(('Style', 'HostCapability', 'Mutation'), T_GENERATED_LEDGERS):
+                  iExitCode = fiRunPhase('generate-' + sGenerator, [sys.executable, '-I', '-S', '-B',
+                      'tools/generate' + sGenerator + 'Inventory.py', '--write'], 600, False, sWorkingDirectory=str(pathSource))
+                  pathOutput = pathSource / 'tests' / sOutput
+                  tOutputStatus = pathOutput.lstat()
+                  fnRequire(stat.S_ISREG(tOutputStatus.st_mode) and tOutputStatus.st_nlink == 1
+                      and tOutputStatus.st_size <= 1048576, 'Bounded real generated ledger required')
+                  baOutput = pathOutput.read_bytes()
+                  fnRequire(len(baOutput) == tOutputStatus.st_size, 'Generated ledger changed during capture')
+                  json.loads(baOutput)
+                  (PATH_EVIDENCE / ('generated-' + sOutput)).write_bytes(baOutput)
+                  listFacts.append({'sName': sOutput, 'iExitCode': iExitCode,
+                      'iBytes': len(baOutput), 'sSha256': hashlib.sha256(baOutput).hexdigest()})
+              fnWriteJson('generated-ledgers.json', {'sState': 'ACTUAL_GENERATOR_ATTEMPTS_OUTPUTS_NOT_ADOPTED_OR_ACCEPTED',
+                  'sHead': sHead, 'listFiles': listFacts, 'sSource': 'Complete fixed HEAD vaibify/tools/tests roots plus exact handover patch; generator-only snapshot, not full repository/runtime proof',
+                  'saSourceRoots': ['vaibify', 'tools', 'tests']})
+              dictAfter = fdictReadInventorySource(pathSource)
+              fnWriteJson('inventory-source-after.json', dictAfter)
+              listChanged = sorted(sName for sName in set(dictBefore) | set(dictAfter) if dictBefore.get(sName) != dictAfter.get(sName))
+              fnWriteJson('inventory-source-closure.json', {'sHead': sHead, 'iFiles': len(dictBefore), 'listChanged': listChanged,
+                  'saSourceRoots': ['vaibify', 'tools', 'tests'], 'bFullRepositoryOrRuntimeSnapshotClaimed': False,
+                  'sBeforeSha256': hashlib.sha256(json.dumps(dictBefore, sort_keys=True).encode()).hexdigest(),
+                  'sAfterSha256': hashlib.sha256(json.dumps(dictAfter, sort_keys=True).encode()).hexdigest()})
+              fnRequire(set(listChanged) <= {'tests/' + sName for sName in T_GENERATED_LEDGERS}, 'Generator changed non-ledger source')
+              fnRequire(all(dictFact['iExitCode'] == 0 for dictFact in listFacts), 'A handover inventory generator failed')
+
+
+          def fnRunHandoverPrepush(dictInputs, dictRequest):
+              sHead, listFiles, baPatch = ftReadHandoverRequest(dictInputs, dictRequest)
+              fnRequireHandoverSource(sHead, listFiles, False, b'')
+              fnWriteJson('request.json', dictRequest)
+              pathPatch = PATH_EVIDENCE / 'test.patch'
+              pathPatch.write_bytes(baPatch)
+              (PATH_EVIDENCE / 'compressed-handover.patch.bin').write_bytes(base64.b64decode(dictInputs['prepush_patch'], validate=True))
+              listStat = fbaReadGit(['apply', '--numstat', '-z', '--', str(pathPatch)]).split(b'\0')
+              fnRequire(listStat[-1] == b'' and len(listStat) == len(T_HANDOVER_FILES) + 1, 'Exact handover patch file count required')
+              listNames = []
+              for baRow in listStat[:-1]:
+                  listParts = baRow.split(b'\t')
+                  fnRequire(len(listParts) == 3 and listParts[0].isdigit() and listParts[1].isdigit(), 'Text handover numstat required')
+                  listNames.append(listParts[2].decode('ascii'))
+              fnRequire(listNames == list(T_HANDOVER_FILES), 'Handover patch path roster differs')
+              baRegistryOriginal = pathlib.Path('tests/falsificationRegistry.py').read_bytes()
+              try:
+                  iCheck = fiRunCommand('check-handover-patch', GIT + ['apply', '--check', '--whitespace=error', '--', str(pathPatch)], 60, False)
+              finally:
+                  fnRequireHandoverSource(sHead, listFiles, False, b'')
+              fnRequire(iCheck == 0, 'Handover patch check failed')
+              try:
+                  iApply = fiRunCommand('apply-handover-patch', GIT + ['apply', '--whitespace=error', '--', str(pathPatch)], 60, False)
+              finally:
+                  baDelta = fbaReadGit(['diff', '--no-ext-diff', '--no-textconv', '--binary', sHead, '--'])
+                  (PATH_EVIDENCE / 'applied.diff').write_bytes(baDelta)
+                  fnRequireHandoverSource(sHead, listFiles, True, baDelta)
+              fnRequire(iApply == 0, 'Handover patch application failed')
+              fnRequireHandoverRegistry(baRegistryOriginal, pathlib.Path('tests/falsificationRegistry.py').read_bytes())
+
+              def fiRunPhase(sStage, listArgv, iSeconds, bRequired=True, sWorkingDirectory=None):
+                  fnRequireHandoverSource(sHead, listFiles, True, baDelta)
+                  fnRequire(pathPatch.read_bytes() == baPatch, 'Handover patch changed before phase')
+                  try:
+                      iExitCode = fiRunCommand(sStage, listArgv, iSeconds, False, sWorkingDirectory)
+                  finally:
+                      fnRequireHandoverSource(sHead, listFiles, True, baDelta)
+                      fnRequire(pathPatch.read_bytes() == baPatch, 'Handover patch changed during phase')
+                  fnRequire(not bRequired or iExitCode == 0, 'Handover command failed: ' + sStage)
+                  return iExitCode
+
+              fiRunPhase('install-pinned-rust', ['rustup', 'toolchain', 'install', '1.92.0', '--profile', 'minimal'], 900)
+              fiRunPhase('rust-identity', ['rustc', '+1.92.0', '--version', '--verbose'], 60)
+              fiRunPhase('cargo-identity', ['cargo', '+1.92.0', '--version', '--verbose'], 60)
+              fiRunPhase('install-development', [sys.executable, '-m', 'pip', 'install', '-e', '.[dev]'], 900)
+              fiRunPhase('install-browser', [sys.executable, '-m', 'pip', 'install', '-e', '.[browser]'], 900)
+              fiRunPhase('install-chromium', [sys.executable, '-m', 'playwright', 'install', 'chromium'], 480)
+              if fiRunPhase('probe-chromium', [sys.executable, 'tools/checkBrowserLaunches.py', 'chromium'], 60, False):
+                  fiRunPhase('install-existing-browser-libraries', [sys.executable, '-m', 'playwright', 'install-deps', 'chromium'], 480)
+                  fiRunPhase('require-chromium', [sys.executable, 'tools/checkBrowserLaunches.py', 'chromium'], 60)
+              fiRunPhase('installed-backend-origin', [sys.executable, '-c',
+                  "import json, pathlib, sys; from vaibify.config import journalRustBridge; pathlib.Path(sys.argv[1]).write_text(json.dumps(journalRustBridge.fdictDescribeInstalledBackend(), sort_keys=True) + '\\n')",
+                  str(PATH_EVIDENCE / 'installed-backend.json')], 60)
+              fnGenerateHandoverLedgers(sHead, pathPatch, listFiles, fiRunPhase)
+              fiRunPhase('handover-baseline', [sys.executable, '-m', 'pytest', *T_HANDOVER_BASELINES, '-q', '--tb=short',
+                  '--junitxml=' + str(PATH_EVIDENCE / 'baseline.xml')], 1200)
+              listBaseline = flistReadHandoverCases('baseline.xml')
+              fiRunPhase('handover-credential-negative', [sys.executable, 'tools/reconfirmFalsification.py', '--only', S_HANDOVER_NODE,
+                  '--include-local-diff', '--summary-json', str(PATH_EVIDENCE / 'reconfirm.json')], 1800)
+              dictSummary = json.loads((PATH_EVIDENCE / 'reconfirm.json').read_bytes())
+              fnRequire(all(type(dictSummary.get(sKey)) is int for sKey in ('iRan', 'iKilled', 'iDeferred'))
+                  and dictSummary['iRan'] == dictSummary['iKilled'] == 1 and dictSummary['iDeferred'] == 0
+                  and dictSummary['listSurvivors'] == [], 'One credential KILL required; intended CALL cause remains unassessed')
+              fiRunPhase('handover-completeness', [sys.executable, 'tools/reconfirmFalsification.py', '--completeness-only'], 600)
+              fiRunPhase('handover-restored-baseline', [sys.executable, '-m', 'pytest', *T_HANDOVER_BASELINES, '-q', '--tb=short',
+                  '--junitxml=' + str(PATH_EVIDENCE / 'restored.xml')], 1200)
+              fnRequire(flistReadHandoverCases('restored.xml') == listBaseline, 'Handover baseline populations differ')
+              fiRunPhase('check-handover-removal', GIT + ['apply', '--reverse', '--check', '--whitespace=error', '--', str(pathPatch)], 60)
+              try:
+                  iRemoval = fiRunCommand('remove-handover-patch', GIT + ['apply', '--reverse', '--whitespace=error', '--', str(pathPatch)], 60, False)
+              finally:
+                  (PATH_EVIDENCE / 'final-source.diff').write_bytes(fbaReadGit(['diff', '--no-ext-diff', '--no-textconv', '--binary', sHead, '--']))
+                  fnRequireHandoverSource(sHead, listFiles, False, b'')
+              fnRequire(iRemoval == 0, 'Handover patch removal failed')
+              fnWriteJson('sourceClosure.json', {'sHead': sHead, 'sStage': 'ORIGINAL_HANDOVER_SOURCE_RESTORED',
+                  'iFiles': len(T_HANDOVER_FILES), 'saNewFilesRestoredAbsent': list(T_HANDOVER_NEW_FILES),
+                  'sCredentialNode': S_HANDOVER_NODE, 'sRawScope': 'ACTIONS_JOB_LOG_REQUIRED_SEPARATE_CUSTODY',
+                  'sIntendedCallCause': 'UNASSESSED', 'bStandingOrMatrixOrInstalledD1Claimed': False,
+                  'bGeneratedLedgersAccepted': False,
+                  'sLedgerScope': 'Real generators on complete fixed vaibify/tools/tests inputs; generator-only snapshot, not full repository/runtime proof'})
+
+
           bCallerMode = False
+          bHandoverMode = False
           try:
               dictInputs = json.loads(pathlib.Path(os.environ['GITHUB_EVENT_PATH']).read_bytes()).get('inputs', {})
               fnRequire(type(dictInputs) is dict and os.environ['GITHUB_EVENT_NAME'] == 'workflow_dispatch'
                   and set(dictInputs) == {'prepush_request', 'prepush_patch'}
                   and all(type(sValue) is str for sValue in dictInputs.values())
-                  and len(dictInputs['prepush_request'].encode()) <= 8192
+                  and len(dictInputs['prepush_request'].encode()) <= 24576
                   and len(json.dumps(dictInputs, ensure_ascii=False).encode()) <= 65535, 'Closed bounded dispatch inputs required')
               dictRequest = json.loads(dictInputs['prepush_request'], object_pairs_hook=fdictReadUnique)
               bCallerMode = type(dictRequest) is dict and dictRequest.get('sSchema') == 'reviewed-caller-source-v1'
-              if bCallerMode:
+              bHandoverMode = type(dictRequest) is dict and dictRequest.get('sSchema') == 'reviewed-native-handover-source-v1'
+              if bHandoverMode:
+                  fnRunHandoverPrepush(dictInputs, dictRequest)
+              elif bCallerMode:
+                  fnRequire(len(dictInputs['prepush_request'].encode()) <= 8192, 'Caller request exceeds original bound')
                   fnRunCallerPrepush(dictInputs, dictRequest)
               else:
                   fnRequire(len(dictInputs['prepush_request'].encode()) <= 4096, 'Layout request exceeds original bound')
@@ -923,7 +1233,13 @@ jobs:
               raise
           finally:
               with pathlib.Path(os.environ['GITHUB_STEP_SUMMARY']).open('a') as fileSummary:
-                  if bCallerMode:
+                  if bHandoverMode:
+                      fileSummary.write('## Scoped native-handover source prepush validation\n'
+                          'Exact36file candidate, eight baseline modules and one changed credential negative. '
+                          'Three real ledgers use complete fixed vaibify/tools/tests generator inputs, not a full repository snapshot. '
+                          'No standing/matrix/runtime/admission acceptance. Generated outputs require review before integration. '
+                          'Raw scope: ACTIONS_JOB_LOG_REQUIRED_SEPARATE_CUSTODY. Intended CALL cause: UNASSESSED.\n')
+                  elif bCallerMode:
                       fileSummary.write('## Scoped caller-source prepush validation\n'
                           'Exact twelve-file caller candidate and five designated negatives; no standing, matrix or installed-D1 acceptance.\n'
                           'Generated ledgers require source review before integration. Raw scope: ACTIONS_JOB_LOG_REQUIRED_SEPARATE_CUSTODY. '
@@ -942,6 +1258,10 @@ jobs:
                       'inventory-source-after.json', 'inventory-source-closure.json']
                   listAllowed += ['generated-' + sName for sName in T_GENERATED_LEDGERS]
                   listAllowed += ['reconfirm-%02d.json' % iIndex for iIndex in range(1, len(T_CALLER_NODES) + 1)]
+              if bHandoverMode:
+                  listAllowed += ['final-source.diff', 'installed-backend.json', 'compressed-handover.patch.bin',
+                      'generated-ledgers.json', 'inventory-source-before.json', 'inventory-source-after.json', 'inventory-source-closure.json']
+                  listAllowed += ['generated-' + sName for sName in T_GENERATED_LEDGERS]
               for pathFile in sorted(PATH_EVIDENCE.iterdir()):
                   recordFile = pathFile.lstat()
                   fnRequire(pathFile.name in listAllowed and stat.S_ISREG(recordFile.st_mode) and recordFile.st_nlink == 1
@@ -949,9 +1269,11 @@ jobs:
                   baFile = pathFile.read_bytes()
                   dictFiles[pathFile.name] = {'iBytes': len(baFile), 'sSha256': hashlib.sha256(baFile).hexdigest()}
               fnRequire(sum(dictPin['iBytes'] for dictPin in dictFiles.values()) <= 4128768, 'Evidence exceeds artifact bound')
-              dictIndex = {'sState': 'ACTUAL_REVIEWED_CALLER_PREPUSH_RECORDS' if bCallerMode else 'ACTUAL_SINGLE_TEST_PREPUSH_RECORDS', 'sWorkflowHead': os.environ['GITHUB_SHA'],
+              dictIndex = {'sState': ('ACTUAL_NATIVE_HANDOVER_PREPUSH_RECORDS' if bHandoverMode else
+                  'ACTUAL_REVIEWED_CALLER_PREPUSH_RECORDS' if bCallerMode else 'ACTUAL_SINGLE_TEST_PREPUSH_RECORDS'), 'sWorkflowHead': os.environ['GITHUB_SHA'],
                   'sRunId': os.environ['GITHUB_RUN_ID'], 'sRunAttempt': os.environ['GITHUB_RUN_ATTEMPT'],
-                  'dictFiles': dictFiles, 'sScope': ('Twelve-file caller source and five negatives; no standing/matrix/installed-D1 acceptance' if bCallerMode
+                  'dictFiles': dictFiles, 'sScope': ('Exact36file handover source, one credential negative and generator-only inputs; no standing/matrix/runtime/admission claim' if bHandoverMode
+                      else 'Twelve-file caller source and five negatives; no standing/matrix/installed-D1 acceptance' if bCallerMode
                       else 'One unpublished test patch; no whole standing or matrix claim'),
                   'sRawScope': 'ACTIONS_JOB_LOG_REQUIRED_SEPARATE_CUSTODY', 'sIntendedCallCause': 'UNASSESSED',
                   'bJobGreenAloneSufficient': False}
