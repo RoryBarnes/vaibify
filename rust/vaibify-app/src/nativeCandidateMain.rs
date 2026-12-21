@@ -22,6 +22,21 @@ fn fsReadWorkflowDependencies(saArguments: &[OsString]) -> Result<String, (i32, 
 
 fn main() {
     let saArguments: Vec<OsString> = std::env::args_os().skip(1).collect();
+    if saArguments.first().and_then(|sArgument| sArgument.to_str()) == Some("bootstrap-server") {
+        let resultLaunch = vaibify_app::nativeApplication::fnRunHeadlessBootstrapCandidate(&saArguments);
+        let (iExitCode, resultWritten) = match resultLaunch {
+            Ok(()) => (0, Ok(())),
+            Err(errorLaunch) => {
+                let resultWritten = if matches!(errorLaunch, vaibify_app::nativeApplication::NativeApplicationError::Arguments) {
+                    writeln!(std::io::stderr(), "usage: vaibify-native-candidate bootstrap-server --port <u16> --integer-digit-limit <0|640..2147483647> --no-browser")
+                } else {
+                    writeln!(std::io::stderr(), "Native bootstrap candidate failed ({errorLaunch:?}).")
+                }.and_then(|_| std::io::stderr().flush());
+                (errorLaunch.fiReadExitCode(), resultWritten)
+            }
+        };
+        std::process::exit(if resultWritten.is_ok() { iExitCode } else { 74 });
+    }
     let resultOutput = if saArguments.first().and_then(|sArgument| sArgument.to_str()) == Some("workflow-dependencies") {
         fsReadWorkflowDependencies(&saArguments)
     } else {

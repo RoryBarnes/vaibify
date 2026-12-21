@@ -1,0 +1,383 @@
+//! Production bootstrap issuance and one synchronized browser-principal store.
+//! This grants no resource lease, container ownership or production activation.
+#![deny(unsafe_code)]
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::io;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+pub const I_BOOTSTRAP_TTL_SECONDS: u64 = 300;
+pub const I_ARMED_BOOTSTRAP_CAP: usize = 64;
+pub const I_ACTIVE_BROWSER_SESSION_CAP: usize = 64;
+const I_REVOKED_RETENTION_SECONDS: u64 = 86400;
+
+pub enum BrowserBootstrapError { Closed, PoisonedStore, Entropy(io::Error) }
+impl fmt::Debug for BrowserBootstrapError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::Closed => "Closed", Self::PoisonedStore => "PoisonedStore", Self::Entropy(_) => "Entropy",
+        })
+    }
+}
+
+/// Secret transport is the fragment/body path, never Debug, stdout or an environment.
+pub struct BootstrapLaunchCapability { sCapability: String }
+impl BootstrapLaunchCapability {
+    pub fn fsBorrowCapability(&self) -> &str { &self.sCapability }
+}
+
+#[derive(Clone, serde::Serialize)]
+pub struct BootstrapIssuedSession {
+    pub(crate) sSessionId: String,
+    pub(crate) sCredential: String,
+}
+impl BootstrapIssuedSession {
+    pub fn fsBorrowSessionId(&self) -> &str { &self.sSessionId }
+    pub fn fsBorrowCredential(&self) -> &str { &self.sCredential }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BootstrapCapabilityState { Armed, Redeemed, Expired }
+
+struct BrowserBootstrapCapability {
+    recordMinted: Instant,
+    recordState: BootstrapCapabilityState,
+    bTransfer: bool,
+    bRemoteSession: bool,
+    optionalrecordIssued: Option<BootstrapIssuedSession>,
+}
+
+struct NativeBrowserSession {
+    sSessionId: String,
+    recordCreated: Instant,
+    recordLastSeen: Instant,
+    bActive: bool,
+    bRemoteSession: bool,
+    sEndedMessage: String,
+    sEndedWallClockIso: String,
+}
+
+struct BrowserBootstrapStore {
+    dictCapabilities: BTreeMap<String, BrowserBootstrapCapability>,
+    dictSessionsByCredential: BTreeMap<String, NativeBrowserSession>,
+    bClosed: bool,
+}
+
+pub struct BrowserBootstrapEngine { lockStore: Mutex<BrowserBootstrapStore> }
+
+fn fnSweepDeadBootstrapRecords(dictStore: &mut BrowserBootstrapStore, recordNow: Instant) {
+    dictStore.dictCapabilities.retain(|_, recordCapability|
+        recordNow.saturating_duration_since(recordCapability.recordMinted) <= Duration::from_secs(I_BOOTSTRAP_TTL_SECONDS));
+    dictStore.dictSessionsByCredential.retain(|_, recordSession| recordSession.bActive
+        || recordNow.saturating_duration_since(recordSession.recordLastSeen) <= Duration::from_secs(I_REVOKED_RETENTION_SECONDS));
+}
+
+fn fsEncodeUrlSafeBytes(baBytes: &[u8]) -> String {
+    const BA_ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+    let mut sEncoded = String::new();
+    for baBlock in baBytes.chunks(3) {
+        sEncoded.push(char::from(BA_ALPHABET[usize::from(baBlock[0] >> 2)]));
+        let iSecond = (baBlock[0] & 3) << 4 | baBlock.get(1).copied().unwrap_or(0) >> 4;
+        sEncoded.push(char::from(BA_ALPHABET[usize::from(iSecond)]));
+        if let Some(&iByte) = baBlock.get(1) {
+            let iThird = (iByte & 15) << 2 | baBlock.get(2).copied().unwrap_or(0) >> 6;
+            sEncoded.push(char::from(BA_ALPHABET[usize::from(iThird)]));
+        }
+        if let Some(&iByte) = baBlock.get(2) {
+            sEncoded.push(char::from(BA_ALPHABET[usize::from(iByte & 63)]));
+        }
+    }
+    sEncoded
+}
+
+fn fsMintUrlSafeBootstrapToken(iBytes: usize) -> io::Result<String> {
+    if !matches!(iBytes, 16 | 32) {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "unsupported bootstrap token size"));
+    }
+    let mut baRandom = [0u8; 32];
+    entropySystem::fnFillBootstrapEntropy(&mut baRandom[..iBytes])?;
+    Ok(fsEncodeUrlSafeBytes(&baRandom[..iBytes]))
+}
+
+fn foptionalrecordRedeemBootstrapLocked(
+    dictStore: &mut BrowserBootstrapStore, sCapability: &str, recordNow: Instant,
+) -> Result<Option<BootstrapIssuedSession>, BrowserBootstrapError> {
+    if dictStore.bClosed { return Err(BrowserBootstrapError::Closed); }
+    let Some(recordCapability) = dictStore.dictCapabilities.get_mut(sCapability) else { return Ok(None); };
+    if recordCapability.bTransfer { return Ok(None); }
+    if recordNow.saturating_duration_since(recordCapability.recordMinted) > Duration::from_secs(I_BOOTSTRAP_TTL_SECONDS) {
+        recordCapability.recordState = BootstrapCapabilityState::Expired;
+        return Ok(None);
+    }
+    if recordCapability.recordState == BootstrapCapabilityState::Redeemed {
+        return Ok(recordCapability.optionalrecordIssued.clone());
+    }
+    if recordCapability.recordState != BootstrapCapabilityState::Armed { return Ok(None); }
+    let bRemoteSession = recordCapability.bRemoteSession;
+    fnSweepDeadBootstrapRecords(dictStore, recordNow);
+    if dictStore.dictSessionsByCredential.values().filter(|recordSession| recordSession.bActive).count() >= I_ACTIVE_BROWSER_SESSION_CAP {
+        return Ok(None);
+    }
+    let sSessionId = fsMintUrlSafeBootstrapToken(16).map_err(BrowserBootstrapError::Entropy)?;
+    let sCredential = fsMintUrlSafeBootstrapToken(32).map_err(BrowserBootstrapError::Entropy)?;
+    let recordIssued = BootstrapIssuedSession { sSessionId: sSessionId.clone(), sCredential: sCredential.clone() };
+    let _ = dictStore.dictSessionsByCredential.insert(sCredential, NativeBrowserSession {
+        sSessionId, recordCreated: recordNow, recordLastSeen: recordNow,
+        bActive: true, bRemoteSession, sEndedMessage: String::new(), sEndedWallClockIso: String::new(),
+    });
+    let recordCapability = dictStore.dictCapabilities.get_mut(sCapability).expect("unexpired bootstrap remains after dead-record sweep");
+    recordCapability.recordState = BootstrapCapabilityState::Redeemed;
+    recordCapability.optionalrecordIssued = Some(recordIssued.clone());
+    Ok(Some(recordIssued))
+}
+
+impl BrowserBootstrapEngine {
+    pub fn frecordCreate() -> Self {
+        Self { lockStore: Mutex::new(BrowserBootstrapStore {
+            dictCapabilities: BTreeMap::new(), dictSessionsByCredential: BTreeMap::new(), bClosed: false,
+        }) }
+    }
+
+    /// Same production issuer for a launcher and a future private fixed control.
+    pub fn foptionalsMintBootstrapCapability(&self, bRemoteSession: bool)
+        -> Result<Option<BootstrapLaunchCapability>, BrowserBootstrapError>
+    {
+        let mut dictStore = self.lockStore.lock().map_err(|_| BrowserBootstrapError::PoisonedStore)?;
+        if dictStore.bClosed { return Err(BrowserBootstrapError::Closed); }
+        let recordNow = Instant::now();
+        fnSweepDeadBootstrapRecords(&mut dictStore, recordNow);
+        if dictStore.dictCapabilities.values().filter(|recordCapability|
+            recordCapability.recordState == BootstrapCapabilityState::Armed).count() >= I_ARMED_BOOTSTRAP_CAP
+        { return Ok(None); }
+        let sCapability = fsMintUrlSafeBootstrapToken(32).map_err(BrowserBootstrapError::Entropy)?;
+        let _ = dictStore.dictCapabilities.insert(sCapability.clone(), BrowserBootstrapCapability {
+            recordMinted: Instant::now(), recordState: BootstrapCapabilityState::Armed,
+            bTransfer: false, bRemoteSession, optionalrecordIssued: None,
+        });
+        Ok(Some(BootstrapLaunchCapability { sCapability }))
+    }
+
+    pub fn foptionalrecordRedeemCapability(&self, sCapability: &str)
+        -> Result<Option<BootstrapIssuedSession>, BrowserBootstrapError>
+    {
+        let mut dictStore = self.lockStore.lock().map_err(|_| BrowserBootstrapError::PoisonedStore)?;
+        foptionalrecordRedeemBootstrapLocked(&mut dictStore, sCapability, Instant::now())
+    }
+
+    pub fn foptionalsAuthenticateCredential(&self, sCredential: &str) -> Result<Option<String>, BrowserBootstrapError> {
+        let mut dictStore = self.lockStore.lock().map_err(|_| BrowserBootstrapError::PoisonedStore)?;
+        if dictStore.bClosed || sCredential.is_empty() { return Ok(None); }
+        let Some(recordSession) = dictStore.dictSessionsByCredential.get_mut(sCredential) else { return Ok(None); };
+        if !recordSession.bActive { return Ok(None); }
+        recordSession.recordLastSeen = Instant::now();
+        Ok(Some(recordSession.sSessionId.clone()))
+    }
+
+    pub fn fbValidateCredential(&self, sCredential: &str) -> Result<bool, BrowserBootstrapError> {
+        Ok(self.foptionalsAuthenticateCredential(sCredential)?.is_some())
+    }
+
+    /// The lifecycle caller supplies its actual ending notice/clock; no clock policy here.
+    pub fn fbRevokeSessionWithNotice(&self, sSessionId: &str, sMessage: &str, sWallClockIso: &str)
+        -> Result<bool, BrowserBootstrapError>
+    {
+        if sSessionId.is_empty() { return Ok(false); }
+        let mut dictStore = self.lockStore.lock().map_err(|_| BrowserBootstrapError::PoisonedStore)?;
+        if dictStore.bClosed { return Ok(false); }
+        let mut bRevoked = false;
+        for recordSession in dictStore.dictSessionsByCredential.values_mut() {
+            if recordSession.sSessionId == sSessionId && recordSession.bActive {
+                recordSession.bActive = false;
+                recordSession.sEndedMessage = sMessage.into();
+                recordSession.sEndedWallClockIso = sWallClockIso.into();
+                bRevoked = true;
+            }
+        }
+        Ok(bRevoked)
+    }
+
+    pub fn fnExpireCapabilitiesForSession(&self, sSessionId: &str) -> Result<(), BrowserBootstrapError> {
+        let mut dictStore = self.lockStore.lock().map_err(|_| BrowserBootstrapError::PoisonedStore)?;
+        if dictStore.bClosed || sSessionId.is_empty() { return Ok(()); }
+        for recordCapability in dictStore.dictCapabilities.values_mut() {
+            if recordCapability.optionalrecordIssued.as_ref().is_some_and(|recordIssued| recordIssued.sSessionId == sSessionId) {
+                recordCapability.recordState = BootstrapCapabilityState::Expired;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn fbSessionIsRemote(&self, sSessionId: &str) -> Result<bool, BrowserBootstrapError> {
+        let dictStore = self.lockStore.lock().map_err(|_| BrowserBootstrapError::PoisonedStore)?;
+        if dictStore.bClosed { return Ok(false); }
+        Ok(dictStore.dictSessionsByCredential.values().any(|recordSession|
+            recordSession.sSessionId == sSessionId && recordSession.bRemoteSession))
+    }
+
+    pub fn fnClose(&self) -> Result<(), BrowserBootstrapError> {
+        let mut dictStore = self.lockStore.lock().map_err(|_| BrowserBootstrapError::PoisonedStore)?;
+        dictStore.bClosed = true;
+        dictStore.dictCapabilities.clear();
+        dictStore.dictSessionsByCredential.clear();
+        Ok(())
+    }
+}
+
+mod entropySystem {
+    use std::io;
+    #[allow(unsafe_code)]
+    pub(super) fn fnFillBootstrapEntropy(baTarget: &mut [u8]) -> io::Result<()> {
+        if !matches!(baTarget.len(), 16 | 32) {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "unsupported bootstrap entropy size"));
+        }
+        // Exclusive initialized memory; OS owns no descriptor and returns no partial success.
+        let iStatus = unsafe { libc::getentropy(baTarget.as_mut_ptr().cast(), baTarget.len()) };
+        if iStatus == 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fnKeepPublicEncodingVectorsWithoutAssumingRandomnessFromThem() {
+        for (iLength, sExpected) in [
+            (1, "AA"), (2, "AAE"), (3, "AAEC"),
+            (16, "AAECAwQFBgcICQoLDA0ODw"),
+            (32, "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"),
+        ] {
+            let baPublic: Vec<u8> = (0..iLength).map(|iIndex| iIndex as u8).collect();
+            assert_eq!(fsEncodeUrlSafeBytes(&baPublic), sExpected);
+        }
+    }
+
+    #[test]
+    fn fnIssueAndRedeemThroughTheProductionIssuerWithoutPresetCredentials() {
+        let recordEngine = BrowserBootstrapEngine::frecordCreate();
+        let sCapability = recordEngine.foptionalsMintBootstrapCapability(true).unwrap().unwrap();
+        assert_eq!(sCapability.fsBorrowCapability().len(), 43);
+        let recordIssued = recordEngine.foptionalrecordRedeemCapability(sCapability.fsBorrowCapability()).unwrap().unwrap();
+        assert_eq!(recordIssued.fsBorrowSessionId().len(), 22);
+        assert_eq!(recordIssued.fsBorrowCredential().len(), 43);
+        assert!(recordIssued.fsBorrowCredential() != sCapability.fsBorrowCapability(), "capability and credential must be distinct observations");
+        assert!(recordIssued.fsBorrowSessionId() != recordIssued.fsBorrowCredential(), "identity is not a credential");
+        assert!(recordEngine.fbValidateCredential(recordIssued.fsBorrowCredential()).unwrap());
+        assert!(recordEngine.foptionalsAuthenticateCredential(recordIssued.fsBorrowCredential()).unwrap().as_deref() == Some(recordIssued.fsBorrowSessionId()));
+        assert!(!recordEngine.fbValidateCredential(recordIssued.fsBorrowSessionId()).unwrap());
+        assert!(recordEngine.fbSessionIsRemote(recordIssued.fsBorrowSessionId()).unwrap());
+        let recordReplay = recordEngine.foptionalrecordRedeemCapability(sCapability.fsBorrowCapability()).unwrap().unwrap();
+        assert!(recordReplay.fsBorrowSessionId() == recordIssued.fsBorrowSessionId());
+        assert!(recordReplay.fsBorrowCredential() == recordIssued.fsBorrowCredential());
+        assert_eq!(recordEngine.lockStore.lock().unwrap().dictSessionsByCredential.len(), 1);
+        recordEngine.fnClose().unwrap();
+    }
+
+    #[test]
+    fn fnRetainTheStrictGreaterThanTtlAndSameTupleReplayBoundary() {
+        let recordEngine = BrowserBootstrapEngine::frecordCreate();
+        let sCapability = recordEngine.foptionalsMintBootstrapCapability(false).unwrap().unwrap();
+        let mut dictStore = recordEngine.lockStore.lock().unwrap();
+        let recordMinted = dictStore.dictCapabilities[sCapability.fsBorrowCapability()].recordMinted;
+        let recordAtBoundary = recordMinted + Duration::from_secs(300);
+        let recordFirst = foptionalrecordRedeemBootstrapLocked(&mut dictStore, sCapability.fsBorrowCapability(), recordAtBoundary).unwrap().unwrap();
+        let recordReplay = foptionalrecordRedeemBootstrapLocked(&mut dictStore, sCapability.fsBorrowCapability(), recordAtBoundary).unwrap().unwrap();
+        assert!(recordFirst.fsBorrowCredential() == recordReplay.fsBorrowCredential());
+        assert!(foptionalrecordRedeemBootstrapLocked(&mut dictStore, sCapability.fsBorrowCapability(), recordAtBoundary + Duration::from_nanos(1)).unwrap().is_none());
+        assert!(dictStore.dictCapabilities[sCapability.fsBorrowCapability()].recordState == BootstrapCapabilityState::Expired);
+        assert_eq!(dictStore.dictSessionsByCredential.len(), 1);
+        drop(dictStore);
+        recordEngine.fnClose().unwrap();
+    }
+
+    #[test]
+    fn fnRefuseCapacityWithoutEvictingAnActivePrincipalOrConsumingTheArmedCapability() {
+        let recordEngine = BrowserBootstrapEngine::frecordCreate();
+        let mut listCapabilities = Vec::new();
+        for _ in 0..64 {
+            listCapabilities.push(recordEngine.foptionalsMintBootstrapCapability(false).unwrap().unwrap());
+        }
+        assert!(recordEngine.foptionalsMintBootstrapCapability(false).unwrap().is_none());
+        let mut listIssued = Vec::new();
+        for sCapability in &listCapabilities {
+            listIssued.push(recordEngine.foptionalrecordRedeemCapability(sCapability.fsBorrowCapability()).unwrap().unwrap());
+        }
+        let sWaiting = recordEngine.foptionalsMintBootstrapCapability(false).unwrap().unwrap();
+        assert!(recordEngine.foptionalrecordRedeemCapability(sWaiting.fsBorrowCapability()).unwrap().is_none());
+        assert_eq!(recordEngine.lockStore.lock().unwrap().dictSessionsByCredential.len(), 64);
+        assert!(recordEngine.lockStore.lock().unwrap().dictCapabilities[sWaiting.fsBorrowCapability()].recordState == BootstrapCapabilityState::Armed);
+        assert!(recordEngine.fbValidateCredential(listIssued[0].fsBorrowCredential()).unwrap());
+        recordEngine.fbRevokeSessionWithNotice(listIssued[0].fsBorrowSessionId(), "caller ended session", "caller-clock").unwrap();
+        assert!(recordEngine.foptionalrecordRedeemCapability(sWaiting.fsBorrowCapability()).unwrap().is_some());
+        assert!(!recordEngine.fbValidateCredential(listIssued[0].fsBorrowCredential()).unwrap());
+        recordEngine.fnClose().unwrap();
+    }
+
+    #[test]
+    fn fnKeepRevocationAndCapabilityExpirationSeparateWithoutRefreshingARevokedSession() {
+        let recordEngine = BrowserBootstrapEngine::frecordCreate();
+        let sCapability = recordEngine.foptionalsMintBootstrapCapability(false).unwrap().unwrap();
+        let recordIssued = recordEngine.foptionalrecordRedeemCapability(sCapability.fsBorrowCapability()).unwrap().unwrap();
+        let recordLastSeen = recordEngine.lockStore.lock().unwrap().dictSessionsByCredential[recordIssued.fsBorrowCredential()].recordLastSeen;
+        assert!(recordEngine.fbRevokeSessionWithNotice(recordIssued.fsBorrowSessionId(), "caller supplied reason", "caller supplied wall clock").unwrap());
+        assert!(!recordEngine.fbValidateCredential(recordIssued.fsBorrowCredential()).unwrap());
+        {
+            let dictStore = recordEngine.lockStore.lock().unwrap();
+            let recordSession = &dictStore.dictSessionsByCredential[recordIssued.fsBorrowCredential()];
+            assert_eq!(recordSession.recordLastSeen, recordLastSeen);
+            assert_eq!(recordSession.sEndedMessage, "caller supplied reason");
+        }
+        let recordReplay = recordEngine.foptionalrecordRedeemCapability(sCapability.fsBorrowCapability()).unwrap().unwrap();
+        assert!(recordReplay.fsBorrowCredential() == recordIssued.fsBorrowCredential());
+        recordEngine.fnExpireCapabilitiesForSession(recordIssued.fsBorrowSessionId()).unwrap();
+        assert!(recordEngine.foptionalrecordRedeemCapability(sCapability.fsBorrowCapability()).unwrap().is_none());
+        recordEngine.fnClose().unwrap();
+    }
+
+    #[test]
+    fn fnSweepOnlyAlreadyDeadRecordsAndKeepRemoteAndLocalFactsDistinct() {
+        let recordEngine = BrowserBootstrapEngine::frecordCreate();
+        let sCapability = recordEngine.foptionalsMintBootstrapCapability(false).unwrap().unwrap();
+        let recordIssued = recordEngine.foptionalrecordRedeemCapability(sCapability.fsBorrowCapability()).unwrap().unwrap();
+        assert!(!recordEngine.fbSessionIsRemote(recordIssued.fsBorrowSessionId()).unwrap());
+        let recordStart = Instant::now();
+        let recordNow = recordStart + Duration::from_secs(86402);
+        {
+            let mut dictStore = recordEngine.lockStore.lock().unwrap();
+            dictStore.dictCapabilities.get_mut(sCapability.fsBorrowCapability()).unwrap().recordMinted = recordStart;
+            let recordSession = dictStore.dictSessionsByCredential.get_mut(recordIssued.fsBorrowCredential()).unwrap();
+            recordSession.recordLastSeen = recordStart;
+            fnSweepDeadBootstrapRecords(&mut dictStore, recordNow);
+            assert!(dictStore.dictCapabilities.is_empty());
+            assert_eq!(dictStore.dictSessionsByCredential.len(), 1);
+        }
+        assert!(recordEngine.fbRevokeSessionWithNotice(recordIssued.fsBorrowSessionId(), "ended", "caller clock").unwrap());
+        {
+            let mut dictStore = recordEngine.lockStore.lock().unwrap();
+            fnSweepDeadBootstrapRecords(&mut dictStore, recordNow);
+            assert!(dictStore.dictSessionsByCredential.is_empty());
+        }
+        recordEngine.fnClose().unwrap();
+    }
+
+    #[test]
+    fn fnRefuseTransferKindUnsupportedEntropySizesAndAnExplicitlyClosedEngine() {
+        let recordEngine = BrowserBootstrapEngine::frecordCreate();
+        let sCapability = recordEngine.foptionalsMintBootstrapCapability(false).unwrap().unwrap();
+        recordEngine.lockStore.lock().unwrap().dictCapabilities.get_mut(sCapability.fsBorrowCapability()).unwrap().bTransfer = true;
+        assert!(recordEngine.foptionalrecordRedeemCapability(sCapability.fsBorrowCapability()).unwrap().is_none());
+        assert_eq!(entropySystem::fnFillBootstrapEntropy(&mut [0u8; 15]).unwrap_err().kind(), io::ErrorKind::InvalidInput);
+        recordEngine.fnClose().unwrap();
+        assert!(matches!(recordEngine.foptionalsMintBootstrapCapability(false), Err(BrowserBootstrapError::Closed)));
+        assert!(!recordEngine.fbValidateCredential("unknown").unwrap());
+        assert!(matches!(recordEngine.foptionalrecordRedeemCapability(sCapability.fsBorrowCapability()), Err(BrowserBootstrapError::Closed)));
+    }
+
+    #[test]
+    fn fnRedactEntropyDiagnosticsRatherThanPrintASecretBearingInnerError() {
+        let errorObserved = BrowserBootstrapError::Entropy(io::Error::other("private diagnostic content"));
+        assert_eq!(format!("{errorObserved:?}"), "Entropy");
+    }
+}

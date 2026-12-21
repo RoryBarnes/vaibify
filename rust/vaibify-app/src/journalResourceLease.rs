@@ -379,12 +379,12 @@ impl JournalResourceLease {
 }
 
 #[allow(unsafe_code)]
-mod operatingSystem {
+pub(crate) mod operatingSystem {
     use std::fs::File;
     use std::io;
     use std::os::fd::AsRawFd;
 
-    pub(super) fn fnAcquireCanonicalLock(fileLock: &File) -> io::Result<()> {
+    pub(crate) fn fnAcquireCanonicalLock(fileLock: &File) -> io::Result<()> {
         // The live File owns this descriptor; flock never takes its ownership.
         if unsafe { libc::flock(fileLock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
             Ok(())

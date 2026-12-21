@@ -69,6 +69,42 @@ fn foptionaliReadHexQuad(baDigits: &[u8]) -> Option<u32> {
     Some(iValue)
 }
 
+/// Validated Python text projected to Rust UTF8, with raw surrogate positions retained.
+/// Escaped surrogate pairs still belong to the shared JSON lexer, not this projection.
+pub(crate) struct JournalJsonText {
+    sUtf8: String,
+    listRawSurrogates: Vec<(usize, u32)>,
+}
+
+impl JournalJsonText {
+    pub(crate) fn frecordCreateFromCodepoints(sInput: &PythonString) -> Self {
+        let mut sUtf8 = String::new();
+        let mut listRawSurrogates = Vec::new();
+        for &iCodepoint in sInput.flistBorrowCodepoints() {
+            if (0xd800..=0xdfff).contains(&iCodepoint) {
+                listRawSurrogates.push((sUtf8.len(), iCodepoint));
+                sUtf8.push('\u{fffd}');
+            } else {
+                sUtf8.push(char::from_u32(iCodepoint).expect("validated PythonString codepoint"));
+            }
+        }
+        Self { sUtf8, listRawSurrogates }
+    }
+
+    pub(crate) fn fsBorrowUtf8(&self) -> &str { &self.sUtf8 }
+
+    fn foptionaliReadRawSurrogate(&self, iByteOffset: usize) -> Option<u32> {
+        self.listRawSurrogates.binary_search_by_key(&iByteOffset, |&(iOffset, _)| iOffset)
+            .ok().map(|iIndex| self.listRawSurrogates[iIndex].1)
+    }
+}
+
+pub(crate) fn frecordScanPythonJsonStringText(
+    recordText: &JournalJsonText, iStartByteOffset: usize,
+) -> Result<JournalStringToken, JournalStringDecodeError> {
+    frecordScanJournalJsonStringSource(recordText.fsBorrowUtf8(), iStartByteOffset, Some(recordText))
+}
+
 /// Scan one quoted token at a UTF8 byte boundary, leaving its suffix unread.
 pub fn frecordScanJournalJsonString(
     baInput: &[u8], iStartByteOffset: usize,
@@ -82,6 +118,12 @@ pub fn frecordScanJournalJsonString(
 /// Reuse the same lexer after a whole document has already passed strict UTF8.
 pub fn frecordScanJournalJsonStringText(
     sInput: &str, iStartByteOffset: usize,
+) -> Result<JournalStringToken, JournalStringDecodeError> {
+    frecordScanJournalJsonStringSource(sInput, iStartByteOffset, None)
+}
+
+fn frecordScanJournalJsonStringSource(
+    sInput: &str, iStartByteOffset: usize, optionalrecordText: Option<&JournalJsonText>,
 ) -> Result<JournalStringToken, JournalStringDecodeError> {
     let sText = sInput.get(iStartByteOffset..).ok_or(JournalStringDecodeError {
         recordProblem: JournalStringProblem::InvalidStartOffset, iByteOffset: iStartByteOffset,
@@ -111,7 +153,10 @@ pub fn frecordScanJournalJsonStringText(
         if iByte != b'\\' {
             let sCharacter = sText[iIndex..].chars().next()
                 .ok_or_else(|| ferrorAt(JournalStringProblem::Unterminated, iIndex))?;
-            listCodepoints.push(u32::from(sCharacter));
+            let iCodepoint = optionalrecordText.and_then(|recordText| {
+                recordText.foptionaliReadRawSurrogate(iStartByteOffset + iIndex)
+            }).unwrap_or_else(|| u32::from(sCharacter));
+            listCodepoints.push(iCodepoint);
             iIndex += sCharacter.len_utf8();
             continue;
         }

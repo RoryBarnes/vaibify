@@ -15,3 +15,10 @@ pub(crate) mod journalResourceLease;
 pub(crate) mod journalDiskStore;
 pub(crate) mod journalSession;
 pub mod intendedRootRead;
+
+pub mod browserBootstrap;
+pub mod nativeBootstrapHttp;
+pub mod nativeApplication;
+pub(crate) mod requestJsonEncoding;
+pub(crate) mod resourceAcquisition;
+pub(crate) mod ownedChild;

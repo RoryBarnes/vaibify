@@ -8,7 +8,8 @@ use crate::journalJsonNumber::{
     JournalNumberDecodeError, JournalNumberProblem,
 };
 use crate::journalJsonString::{
-    frecordScanJournalJsonStringText, JournalStringDecodeError, JournalStringProblem,
+    frecordScanJournalJsonStringText, frecordScanPythonJsonStringText, JournalJsonText,
+    JournalStringDecodeError, JournalStringProblem, JournalStringToken,
 };
 use vaibify_domain::operationJournal::{DecodedJournalObject, DecodedJournalValue, PythonString};
 
@@ -83,14 +84,14 @@ fn fiSkipJournalJsonWhitespace(baInput: &[u8], mut iIndex: usize) -> usize {
 }
 
 fn ftReadJournalJsonObjectKey(
-    sInput: &str, iIndex: usize,
+    sInput: &str, iIndex: usize, optionalrecordText: Option<&JournalJsonText>,
 ) -> Result<(PythonString, usize), JournalJsonDecodeError> {
     if sInput.as_bytes().get(iIndex) != Some(&b'"') {
         return Err(JournalJsonDecodeError {
             recordProblem: JournalJsonProblem::ExpectedObjectKey, iByteOffset: iIndex,
         });
     }
-    let recordString = frecordScanJournalJsonStringText(sInput, iIndex)?;
+    let recordString = frecordScanJournalJsonValueString(sInput, iIndex, optionalrecordText)?;
     let iColon = fiSkipJournalJsonWhitespace(sInput.as_bytes(), recordString.iNextByteOffset);
     if sInput.as_bytes().get(iColon) != Some(&b':') {
         return Err(JournalJsonDecodeError {
@@ -107,6 +108,30 @@ pub fn fjsonDecodeJournalJsonValue(
     let sInput = std::str::from_utf8(baInput).map_err(|errorUtf8| JournalJsonDecodeError {
         recordProblem: JournalJsonProblem::InvalidUtf8, iByteOffset: errorUtf8.valid_up_to(),
     })?;
+    fjsonDecodeJournalJsonText(sInput, recordIntegerPolicy, None)
+}
+
+pub(crate) fn fjsonDecodePythonJsonValue(
+    sInput: &PythonString, recordIntegerPolicy: JournalIntegerDigitPolicy,
+) -> Result<DecodedJournalValue, JournalJsonDecodeError> {
+    let recordText = JournalJsonText::frecordCreateFromCodepoints(sInput);
+    fjsonDecodeJournalJsonText(recordText.fsBorrowUtf8(), recordIntegerPolicy, Some(&recordText))
+}
+
+fn frecordScanJournalJsonValueString(
+    sInput: &str, iIndex: usize, optionalrecordText: Option<&JournalJsonText>,
+) -> Result<JournalStringToken, JournalStringDecodeError> {
+    match optionalrecordText {
+        Some(recordText) => frecordScanPythonJsonStringText(recordText, iIndex),
+        None => frecordScanJournalJsonStringText(sInput, iIndex),
+    }
+}
+
+fn fjsonDecodeJournalJsonText(
+    sInput: &str, recordIntegerPolicy: JournalIntegerDigitPolicy,
+    optionalrecordText: Option<&JournalJsonText>,
+) -> Result<DecodedJournalValue, JournalJsonDecodeError> {
+    let baInput = sInput.as_bytes();
     let mut iIndex = 0;
     let mut listFrames = Vec::new();
     let mut optionaljsonValue = None;
@@ -131,14 +156,14 @@ pub fn fjsonDecodeJournalJsonValue(
                         iIndex += 1;
                         DecodedJournalValue::Object(dictValues)
                     } else {
-                        let (sKey, iNext) = ftReadJournalJsonObjectKey(sInput, iIndex)?;
+                        let (sKey, iNext) = ftReadJournalJsonObjectKey(sInput, iIndex, optionalrecordText)?;
                         iIndex = iNext;
                         listFrames.push(JournalJsonFrame::Object(dictValues, sKey));
                         continue;
                     }
                 }
                 Some(b'"') => {
-                    let recordString = frecordScanJournalJsonStringText(sInput, iIndex)?;
+                    let recordString = frecordScanJournalJsonValueString(sInput, iIndex, optionalrecordText)?;
                     iIndex = recordString.iNextByteOffset;
                     DecodedJournalValue::String(recordString.sValue)
                 }
@@ -201,7 +226,7 @@ pub fn fjsonDecodeJournalJsonValue(
                     }
                     Some(b',') => {
                         let iKeyStart = fiSkipJournalJsonWhitespace(baInput, iIndex + 1);
-                        let (sKey, iNext) = ftReadJournalJsonObjectKey(sInput, iKeyStart)?;
+                        let (sKey, iNext) = ftReadJournalJsonObjectKey(sInput, iKeyStart, optionalrecordText)?;
                         iIndex = iNext;
                         listFrames.push(JournalJsonFrame::Object(dictValues, sKey));
                     }

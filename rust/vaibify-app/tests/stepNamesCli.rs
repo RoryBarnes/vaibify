@@ -55,3 +55,73 @@ fn fnPreserveTheExistingLabelsAndUnknownRoute() {
     assert_eq!(ftRunCandidate(&["unknown"]),
         (Some(64), Vec::new(), b"usage: vaibify-native-candidate step-labels [A|I ...]\n".to_vec()));
 }
+
+fn fbaProbeHeadlessBootstrap(iPort: u16) -> std::io::Result<Vec<u8>> {
+    use std::io::{Read, Write};
+    let mut recordSocket = std::net::TcpStream::connect_timeout(
+        &std::net::SocketAddr::from(([127, 0, 0, 1], iPort)), Duration::from_secs(10))?;
+    recordSocket.set_read_timeout(Some(Duration::from_secs(10)))?;
+    recordSocket.set_write_timeout(Some(Duration::from_secs(10)))?;
+    let baBody = b"{\"sCapability\":\"not-issued-by-this-process\"}";
+    let sHeaders = format!("POST /api/bootstrap HTTP/1.1\r\nHost: 127.0.0.1:{iPort}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", baBody.len());
+    recordSocket.write_all(sHeaders.as_bytes())?;
+    recordSocket.write_all(baBody)?;
+    let mut baReply = Vec::new();
+    recordSocket.take(65537).read_to_end(&mut baReply)?;
+    if baReply.len() > 65536 { return Err(std::io::Error::other("headless reply exceeded test capture")); }
+    Ok(baReply)
+}
+
+#[test]
+fn fnRunTheActualHeadlessCandidateAndSettleItsOwnedChildBeforeAssertions() {
+    use std::io::Read;
+    let mut processCandidate = Command::new(env!("CARGO_BIN_EXE_vaibify-native-candidate"))
+        .args(["bootstrap-server", "--port", "0", "--integer-digit-limit", "0", "--no-browser"])
+        .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped())
+        .spawn().expect("the real headless candidate must start");
+    let mut fileOutput = processCandidate.stdout.take().expect("owned stdout pipe");
+    let (recordSend, recordRead) = std::sync::mpsc::channel();
+    let taskOutput = thread::spawn(move || {
+        let resultLine = (|| -> std::io::Result<Vec<u8>> {
+            let mut baLine = Vec::new();
+            while baLine.len() < 4097 {
+                let mut baByte = [0u8; 1];
+                if fileOutput.read(&mut baByte)? == 0 { break; }
+                baLine.push(baByte[0]);
+                if baByte[0] == b'\n' { break; }
+            }
+            Ok(baLine)
+        })();
+        let _ = recordSend.send(resultLine);
+        fileOutput
+    });
+    let resultLine = recordRead.recv_timeout(Duration::from_secs(10));
+    let resultProbe = resultLine.as_ref().ok().and_then(|resultLine| resultLine.as_ref().ok())
+        .and_then(|baLine| std::str::from_utf8(baLine).ok())
+        .and_then(|sLine| sLine.strip_prefix("Starting native bootstrap candidate at http://127.0.0.1:"))
+        .and_then(|sPort| sPort.strip_suffix('\n'))
+        .and_then(|sPort| sPort.parse::<u16>().ok()).filter(|&iPort| iPort != 0)
+        .map(fbaProbeHeadlessBootstrap);
+    // This is deliberately a forced-kill child cleanup observation, not graceful shutdown/G5.
+    let resultKill = processCandidate.kill();
+    let bSettled = fbWaitForCandidate(&mut processCandidate, 1000);
+    let resultWait = if bSettled { Some(processCandidate.wait()) } else { None };
+    assert!(resultKill.is_ok() && matches!(resultWait, Some(Ok(_))), "headless child cleanup is uncertain");
+    let mut fileOutput = taskOutput.join().expect("stdout reader must finish after child settlement");
+    let mut baTail = Vec::new();
+    fileOutput.take(65537).read_to_end(&mut baTail).expect("settled stdout must reach EOF");
+    let mut baError = Vec::new();
+    processCandidate.stderr.take().expect("owned stderr pipe").take(65537)
+        .read_to_end(&mut baError).expect("settled stderr must reach EOF");
+    let baLine = resultLine.expect("headless address timed out").expect("headless address read");
+    assert!(baLine.len() < 4097 && baTail.is_empty() && baError.is_empty());
+    assert!(!baLine.contains(&b'#') && !baLine.windows(10).any(|baPart| baPart == b"bootstrap="));
+    assert!(resultProbe.expect("only the bare actual address may be announced")
+        .expect("real loopback bootstrap request").starts_with(b"HTTP/1.1 401 "));
+}
+
+#[test]
+fn fnRejectAnImplicitBootstrapIntegerPolicyThroughTheActualExecutable() {
+    assert_eq!(ftRunCandidate(&["bootstrap-server", "--port", "0", "--no-browser"]),
+        (Some(64), Vec::new(), b"usage: vaibify-native-candidate bootstrap-server --port <u16> --integer-digit-limit <0|640..2147483647> --no-browser\n".to_vec()));
+}
