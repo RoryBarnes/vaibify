@@ -1,4 +1,4 @@
-//! Raw JSON string literals only; whole-journal parsing and IO remain separate.
+//! Raw JSON string tokens and complete literals; no whole-journal parser or IO.
 #![forbid(unsafe_code)]
 
 use std::error::Error;
@@ -8,6 +8,7 @@ use vaibify_domain::operationJournal::PythonString;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum JournalStringProblem {
     InvalidUtf8,
+    InvalidStartOffset,
     NotQuotedString,
     Unterminated,
     InvalidEscape,
@@ -21,6 +22,7 @@ impl JournalStringProblem {
     pub fn fsReadName(self) -> &'static str {
         match self {
             Self::InvalidUtf8 => "InvalidUtf8",
+            Self::InvalidStartOffset => "InvalidStartOffset",
             Self::NotQuotedString => "NotQuotedString",
             Self::Unterminated => "Unterminated",
             Self::InvalidEscape => "InvalidEscape",
@@ -47,6 +49,11 @@ impl fmt::Display for JournalStringDecodeError {
 
 impl Error for JournalStringDecodeError {}
 
+pub struct JournalStringToken {
+    pub sValue: PythonString,
+    pub iNextByteOffset: usize,
+}
+
 fn foptionaliReadHexQuad(baDigits: &[u8]) -> Option<u32> {
     if baDigits.len() != 4 { return None; }
     let mut iValue = 0;
@@ -62,15 +69,18 @@ fn foptionaliReadHexQuad(baDigits: &[u8]) -> Option<u32> {
     Some(iValue)
 }
 
-/// Decode one complete quoted literal, accepting only JSON whitespace outside it.
-pub fn fsDecodeJournalJsonString(baInput: &[u8]) -> Result<PythonString, JournalStringDecodeError> {
+/// Scan one quoted token at a UTF8 byte boundary, leaving its suffix unread.
+pub fn frecordScanJournalJsonString(
+    baInput: &[u8], iStartByteOffset: usize,
+) -> Result<JournalStringToken, JournalStringDecodeError> {
     let sInput = std::str::from_utf8(baInput).map_err(|errorUtf8| JournalStringDecodeError {
         recordProblem: JournalStringProblem::InvalidUtf8, iByteOffset: errorUtf8.valid_up_to(),
     })?;
-    let sText = sInput.trim_start_matches(|sCharacter| matches!(sCharacter, ' ' | '\t' | '\r' | '\n'));
-    let iLeadingBytes = sInput.len() - sText.len();
+    let sText = sInput.get(iStartByteOffset..).ok_or(JournalStringDecodeError {
+        recordProblem: JournalStringProblem::InvalidStartOffset, iByteOffset: iStartByteOffset,
+    })?;
     let ferrorAt = |recordProblem, iOffset| JournalStringDecodeError {
-        recordProblem, iByteOffset: iLeadingBytes + iOffset,
+        recordProblem, iByteOffset: iStartByteOffset + iOffset,
     };
     if !sText.starts_with('"') {
         return Err(ferrorAt(JournalStringProblem::NotQuotedString, 0));
@@ -81,14 +91,12 @@ pub fn fsDecodeJournalJsonString(baInput: &[u8]) -> Result<PythonString, Journal
     while iIndex < baText.len() {
         let iByte = baText[iIndex];
         if iByte == b'"' {
-            if let Some(iTrailing) = baText[iIndex + 1..].iter().position(
-                |&iByte| !matches!(iByte, b' ' | b'\t' | b'\r' | b'\n'),
-            ) {
-                return Err(ferrorAt(JournalStringProblem::TrailingData, iIndex + 1 + iTrailing));
-            }
-            return PythonString::fsCreateFromCodepoints(listCodepoints).map_err(
+            let sValue = PythonString::fsCreateFromCodepoints(listCodepoints).map_err(
                 |_| ferrorAt(JournalStringProblem::InvalidDecodedCodepoint, iIndex),
-            );
+            )?;
+            return Ok(JournalStringToken {
+                sValue, iNextByteOffset: iStartByteOffset + iIndex + 1,
+            });
         }
         if iByte < 32 {
             return Err(ferrorAt(JournalStringProblem::UnescapedControl, iIndex));
@@ -131,6 +139,23 @@ pub fn fsDecodeJournalJsonString(baInput: &[u8]) -> Result<PythonString, Journal
         iIndex += 2;
     }
     Err(ferrorAt(JournalStringProblem::Unterminated, iIndex))
+}
+
+/// Decode one complete quoted literal, accepting only JSON whitespace outside it.
+pub fn fsDecodeJournalJsonString(baInput: &[u8]) -> Result<PythonString, JournalStringDecodeError> {
+    let iStartByteOffset = baInput.iter().position(
+        |&iByte| !matches!(iByte, b' ' | b'\t' | b'\r' | b'\n'),
+    ).unwrap_or(baInput.len());
+    let recordString = frecordScanJournalJsonString(baInput, iStartByteOffset)?;
+    if let Some(iTrailing) = baInput[recordString.iNextByteOffset..].iter().position(
+        |&iByte| !matches!(iByte, b' ' | b'\t' | b'\r' | b'\n'),
+    ) {
+        return Err(JournalStringDecodeError {
+            recordProblem: JournalStringProblem::TrailingData,
+            iByteOffset: recordString.iNextByteOffset + iTrailing,
+        });
+    }
+    Ok(recordString.sValue)
 }
 
 /// Python ensure_ascii string bytes; no whole-payload formatting or sorting.
@@ -247,4 +272,35 @@ mod tests {
             _ => panic!("the existing ordered object must keep the last duplicate value"),
         }
     }
+    #[test]
+    fn fnScanIndependentStringTokensWithConsumedByteOffsets() {
+        let jsonCases = fjsonReadLiteralCases();
+        for jsonCase in jsonCases["listPrefixes"].as_array().unwrap() {
+            let baInput = fbaDecodeHex(jsonCase["sSourceHex"].as_str().unwrap());
+            let iStart = usize::try_from(jsonCase["iStartByteOffset"].as_u64().unwrap()).unwrap();
+            let recordString = frecordScanJournalJsonString(&baInput, iStart).unwrap();
+            assert_eq!(recordString.iNextByteOffset,
+                usize::try_from(jsonCase["iExpectedNextByteOffset"].as_u64().unwrap()).unwrap());
+            let listExpected = flistReadCodepoints(&jsonCase["listExpectedCodepoints"]);
+            assert_eq!(recordString.sValue.flistBorrowCodepoints(), listExpected.as_slice());
+        }
+    }
+
+    #[test]
+    fn fnRefuseInvalidUtf8BeforeOffsetsAndRequireAnExplicitQuotedStart() {
+        let jsonCases = fjsonReadLiteralCases();
+        for jsonCase in jsonCases["listPrefixRefused"].as_array().unwrap() {
+            let baInput = fbaDecodeHex(jsonCase["sSourceHex"].as_str().unwrap());
+            let iStart = usize::try_from(jsonCase["iStartByteOffset"].as_u64().unwrap()).unwrap();
+            let errorDecode = match frecordScanJournalJsonString(&baInput, iStart) {
+                Err(errorDecode) => errorDecode,
+                Ok(_) => panic!("a refused independent prefix case was accepted"),
+            };
+            assert_eq!(errorDecode.recordProblem.fsReadName(), jsonCase["sExpectedProblem"].as_str().unwrap());
+            if let Some(iExpected) = jsonCase.get("iExpectedErrorByteOffset").and_then(|jsonValue| jsonValue.as_u64()) {
+                assert_eq!(errorDecode.iByteOffset, usize::try_from(iExpected).unwrap());
+            }
+        }
+    }
+
 }

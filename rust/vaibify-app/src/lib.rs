@@ -5,3 +5,4 @@
 pub mod nativeBootstrap;
 pub mod journalReadBoundary;
 pub mod journalJsonString;
+pub mod journalJsonNumber;
