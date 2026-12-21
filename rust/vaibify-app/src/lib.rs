@@ -13,3 +13,4 @@ pub mod hostHeaderBoundary;
 pub mod journalDiskCapture;
 pub(crate) mod journalResourceLease;
 pub(crate) mod journalDiskStore;
+pub(crate) mod journalSession;

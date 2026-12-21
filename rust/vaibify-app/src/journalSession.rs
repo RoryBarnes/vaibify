@@ -1,0 +1,634 @@
+//! Read-modify-write under an already admitted canonical resource lease.
+#![deny(unsafe_code)]
+
+use std::fmt;
+use vaibify_domain::operationJournal::{
+    fjournalValidateDecodedJournal, frecordDecideJournalMutation,
+    DecodedJournalObject, DecodedJournalValue, HolderUpdate, JournalDecision,
+    JournalDecisionRefusal, JournalInteger, JournalMutationRefusal, JournalReadRefusal,
+    JournalV1, KnownOperationKind, OperationIdentity, PureJournalTransition, PythonString,
+};
+use crate::journalDiskCapture::{frecordReadJournalSnapshot, JournalDiskCapture, JournalDiskSnapshot};
+use crate::journalDiskStore::{frecordStoreJournalSnapshot, JournalStoreError, JournalStoreReceipt};
+use crate::journalJsonNumber::JournalIntegerDigitPolicy;
+use crate::journalResourceLease::{JournalResourceError, JournalResourceLease};
+use crate::journalSnapshotClassification::{JournalCaptureOutcome, JournalJsonDiagnosticProfile};
+
+/// An observed byte identity, not holder-death evidence or a resource capability.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum JournalSessionVersion {
+    Absent,
+    Captured(String),
+}
+
+pub(crate) enum JournalSessionError {
+    Admission(JournalResourceError),
+    SnapshotAuthority { errorResource: JournalResourceError, recordSnapshot: JournalDiskSnapshot },
+    CapturedRootChanged {
+        tExpected: (u64, u64), tObserved: (u64, u64), recordSnapshot: JournalDiskSnapshot,
+    },
+    Unwritable(JournalDiskSnapshot),
+    Domain(JournalReadRefusal),
+    Transition(JournalMutationRefusal),
+    Decision(JournalDecisionRefusal),
+    Store(JournalStoreError),
+    StaleSnapshot,
+    DuplicateReconcileId(PythonString),
+    MissingReconcileId(PythonString),
+    InvalidProjection,
+}
+
+impl fmt::Debug for JournalSessionError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let sKind = match self {
+            Self::Admission(_) => "Admission", Self::SnapshotAuthority { .. } => "SnapshotAuthority",
+            Self::CapturedRootChanged { .. } => "CapturedRootChanged", Self::Unwritable(_) => "Unwritable",
+            Self::Domain(_) => "Domain", Self::Transition(_) => "Transition", Self::Decision(_) => "Decision",
+            Self::Store(_) => "Store", Self::StaleSnapshot => "StaleSnapshot",
+            Self::DuplicateReconcileId(_) => "DuplicateReconcileId",
+            Self::MissingReconcileId(_) => "MissingReconcileId", Self::InvalidProjection => "InvalidProjection",
+        };
+        formatter.write_str(sKind)
+    }
+}
+
+struct LoadedSessionJournal {
+    recordVersion: JournalSessionVersion,
+    jsonPayload: DecodedJournalValue,
+}
+
+/// No issuer, path constructor, release policy, launch or liveness probe lives here.
+#[must_use]
+pub(crate) struct JournalSession {
+    recordLease: JournalResourceLease,
+    recordPolicy: JournalIntegerDigitPolicy,
+    recordProfile: JournalJsonDiagnosticProfile,
+}
+
+impl JournalSession {
+    pub(crate) fn frecordCreate(
+        recordLease: JournalResourceLease, recordPolicy: JournalIntegerDigitPolicy,
+        recordProfile: JournalJsonDiagnosticProfile,
+    ) -> Self {
+        Self { recordLease, recordPolicy, recordProfile }
+    }
+
+    /// Return the same lease; the actual owner retains its cleanup/release duties.
+    pub(crate) fn frecordIntoLease(self) -> JournalResourceLease {
+        self.recordLease
+    }
+
+    /// Observation never clears write/descriptor/durability/owned-child uncertainty.
+    pub(crate) fn frecordInspect(&self) -> Result<JournalDiskSnapshot, JournalSessionError> {
+        self.recordLease.fnRevalidateForRead().map_err(JournalSessionError::Admission)?;
+        let recordSnapshot = frecordReadJournalSnapshot(self.recordLease.frecordBorrowRoot(),
+            self.recordLease.frecordBorrowLeaf(), self.recordPolicy, self.recordProfile);
+        let optionaltObserved = match &recordSnapshot {
+            JournalDiskSnapshot::Classified { recordSource, .. }
+            | JournalDiskSnapshot::Unclassified(JournalDiskCapture::Captured { recordSource, .. })
+            | JournalDiskSnapshot::Unclassified(JournalDiskCapture::Oversized { recordSource, .. })
+            | JournalDiskSnapshot::Unclassified(JournalDiskCapture::UnsupportedKind(recordSource)) => {
+                Some((recordSource.iRootDevice, recordSource.iRootInode))
+            }
+            _ => None,
+        };
+        if let Some(tObserved) = optionaltObserved {
+            let tExpected = self.recordLease.ftBorrowRootIdentity();
+            if tObserved != tExpected {
+                return Err(JournalSessionError::CapturedRootChanged { tExpected, tObserved, recordSnapshot });
+            }
+        }
+        if let Err(errorResource) = self.recordLease.fnRevalidateForRead() {
+            return Err(JournalSessionError::SnapshotAuthority { errorResource, recordSnapshot });
+        }
+        Ok(recordSnapshot)
+    }
+
+    fn frecordLoadForWrite(&self) -> Result<LoadedSessionJournal, JournalSessionError> {
+        self.recordLease.fnRevalidate().map_err(JournalSessionError::Admission)?;
+        let recordSnapshot = self.frecordInspect()?;
+        match &recordSnapshot {
+            JournalDiskSnapshot::Unclassified(JournalDiskCapture::Absent) => Ok(LoadedSessionJournal {
+                recordVersion: JournalSessionVersion::Absent,
+                jsonPayload: self.fjsonNormalize(DecodedJournalObject::fdictCreateEmpty()),
+            }),
+            JournalDiskSnapshot::Classified { recordCapture, .. } => {
+                if let JournalCaptureOutcome::Valid(dictOperations) = recordCapture.frecordBorrowOutcome() {
+                    return Ok(LoadedSessionJournal {
+                        recordVersion: JournalSessionVersion::Captured(recordCapture.fsBorrowRawSha256().into()),
+                        jsonPayload: self.fjsonNormalize(dictOperations.clone()),
+                    });
+                }
+                Err(JournalSessionError::Unwritable(recordSnapshot))
+            }
+            _ => Err(JournalSessionError::Unwritable(recordSnapshot)),
+        }
+    }
+
+    fn fjsonNormalize(&self, dictOperations: DecodedJournalObject) -> DecodedJournalValue {
+        let mut dictPayload = DecodedJournalObject::fdictCreateEmpty();
+        dictPayload.fnInsertDecoded(PythonString::fsCreateFromUnicode("iSchemaVersion"),
+            DecodedJournalValue::Integer(JournalInteger::fiCreateFromDecimal("1")
+                .expect("fixed schema-one integer")));
+        dictPayload.fnInsertDecoded(PythonString::fsCreateFromUnicode("sContainerName"),
+            DecodedJournalValue::String(PythonString::fsCreateFromUnicode(
+                self.recordLease.fsBorrowResourceName().fsBorrowName())));
+        dictPayload.fnInsertDecoded(PythonString::fsCreateFromUnicode("dictOperations"),
+            DecodedJournalValue::Object(dictOperations));
+        DecodedJournalValue::Object(dictPayload)
+    }
+
+    /// IDs and timestamps are normalized caller data, never native entropy/clock issuance.
+    pub(crate) fn ftPrepareOperation(
+        &mut self, sOperationId: PythonString, recordKind: KnownOperationKind,
+        sTarget: PythonString, sPreparedIso: PythonString,
+    ) -> Result<(OperationIdentity, JournalStoreReceipt), JournalSessionError> {
+        if sTarget.fiReadLength() == 0 || sTarget.fiReadLength() > 512 {
+            return Err(JournalSessionError::Transition(JournalMutationRefusal::InvalidTarget));
+        }
+        let mut recordLoaded = self.frecordLoadForWrite()?;
+        let mut journalNext = fjournalValidateDecodedJournal(&recordLoaded.jsonPayload)
+            .map_err(JournalSessionError::Domain)?;
+        let identityOperation = journalNext.fidentityPrepareOperation(
+            sOperationId, recordKind, sTarget, sPreparedIso).map_err(JournalSessionError::Transition)?;
+        fnInstallOperation(&mut recordLoaded.jsonPayload, &journalNext, &identityOperation)?;
+        let recordStored = frecordStoreJournalSnapshot(&mut self.recordLease,
+            &recordLoaded.jsonPayload, self.recordPolicy).map_err(JournalSessionError::Store)?;
+        Ok((identityOperation, recordStored))
+    }
+
+    pub(crate) fn frecordPromoteOperation(
+        &mut self, sOperationId: &PythonString, recordUpdate: &HolderUpdate, sInFlightIso: PythonString,
+    ) -> Result<JournalStoreReceipt, JournalSessionError> {
+        fnRequireHolder(recordUpdate)?;
+        let mut recordLoaded = self.frecordLoadForWrite()?;
+        let mut journalNext = fjournalValidateDecodedJournal(&recordLoaded.jsonPayload)
+            .map_err(JournalSessionError::Domain)?;
+        let identityOperation = fidentityRequireOperation(&journalNext, sOperationId)?;
+        journalNext.fnPromoteOperation(&identityOperation, recordUpdate, sInFlightIso)
+            .map_err(JournalSessionError::Transition)?;
+        fnInstallOperation(&mut recordLoaded.jsonPayload, &journalNext, &identityOperation)?;
+        frecordStoreJournalSnapshot(&mut self.recordLease, &recordLoaded.jsonPayload, self.recordPolicy)
+            .map_err(JournalSessionError::Store)
+    }
+
+    pub(crate) fn frecordAmendHolder(
+        &mut self, sOperationId: &PythonString, recordUpdate: &HolderUpdate,
+    ) -> Result<JournalStoreReceipt, JournalSessionError> {
+        fnRequireHolder(recordUpdate)?;
+        self.frecordCommitTransition(sOperationId, PureJournalTransition::AmendHolder(recordUpdate))
+    }
+
+    pub(crate) fn frecordRequestCancel(
+        &mut self, sOperationId: &PythonString,
+    ) -> Result<JournalStoreReceipt, JournalSessionError> {
+        self.frecordCommitTransition(sOperationId, PureJournalTransition::RequestCancel)
+    }
+
+    pub(crate) fn frecordMarkNeedsReconciliation(
+        &mut self, sOperationId: &PythonString, optionalsNote: Option<&PythonString>,
+    ) -> Result<JournalStoreReceipt, JournalSessionError> {
+        self.frecordCommitTransition(sOperationId, PureJournalTransition::MarkNeedsReconciliation(optionalsNote))
+    }
+
+    /// A state decision only; the owning engine must first establish effect settlement.
+    pub(crate) fn frecordSettleOperation(
+        &mut self, sOperationId: &PythonString,
+    ) -> Result<JournalStoreReceipt, JournalSessionError> {
+        self.frecordCommitTransition(sOperationId, PureJournalTransition::Settle)
+    }
+
+    fn frecordCommitTransition(
+        &mut self, sOperationId: &PythonString, recordTransition: PureJournalTransition<'_>,
+    ) -> Result<JournalStoreReceipt, JournalSessionError> {
+        let recordLoaded = self.frecordLoadForWrite()?;
+        let jsonNext = match frecordDecideJournalMutation(&recordLoaded.jsonPayload,
+            sOperationId, recordTransition).map_err(JournalSessionError::Decision)?
+        {
+            JournalDecision::Write(jsonNext) => jsonNext,
+            JournalDecision::Remove => self.fjsonNormalize(DecodedJournalObject::fdictCreateEmpty()),
+        };
+        frecordStoreJournalSnapshot(&mut self.recordLease, &jsonNext, self.recordPolicy)
+            .map_err(JournalSessionError::Store)
+    }
+
+    pub(crate) fn frecordReadVersion(&self) -> Result<JournalSessionVersion, JournalSessionError> {
+        Ok(self.frecordLoadForWrite()?.recordVersion)
+    }
+
+    /// The caller separately proves every named holder/effect settled under this lease.
+    pub(crate) fn frecordClearReconciled(
+        &mut self, recordExpected: &JournalSessionVersion, listOperationIds: &[PythonString],
+    ) -> Result<JournalStoreReceipt, JournalSessionError> {
+        let mut recordLoaded = self.frecordLoadForWrite()?;
+        if recordLoaded.recordVersion != *recordExpected {
+            return Err(JournalSessionError::StaleSnapshot);
+        }
+        let DecodedJournalValue::Object(dictPayload) = &mut recordLoaded.jsonPayload else {
+            return Err(JournalSessionError::InvalidProjection);
+        };
+        let Some(DecodedJournalValue::Object(dictOperations)) = dictPayload.foptionaljsonFindMutable(
+            &PythonString::fsCreateFromUnicode("dictOperations"))
+        else { return Err(JournalSessionError::InvalidProjection); };
+        for sOperationId in listOperationIds {
+            if dictOperations.foptionaljsonFindPythonString(sOperationId).is_none() {
+                return Err(JournalSessionError::MissingReconcileId(sOperationId.clone()));
+            }
+        }
+        for (iIndex, sOperationId) in listOperationIds.iter().enumerate() {
+            if listOperationIds[..iIndex].contains(sOperationId) {
+                return Err(JournalSessionError::DuplicateReconcileId(sOperationId.clone()));
+            }
+        }
+        for sOperationId in listOperationIds {
+            let _ = dictOperations.fbRemoveDecoded(sOperationId);
+        }
+        frecordStoreJournalSnapshot(&mut self.recordLease, &recordLoaded.jsonPayload, self.recordPolicy)
+            .map_err(JournalSessionError::Store)
+    }
+}
+
+fn fnRequireHolder(recordUpdate: &HolderUpdate) -> Result<(), JournalSessionError> {
+    if recordUpdate.flistBorrowFields().is_empty() {
+        Err(JournalSessionError::Decision(JournalDecisionRefusal::EmptyHolderIdentity))
+    } else { Ok(()) }
+}
+
+fn fidentityRequireOperation(
+    journalNext: &JournalV1, sOperationId: &PythonString,
+) -> Result<OperationIdentity, JournalSessionError> {
+    journalNext.flistBorrowOperations().iter().find(|recordOperation|
+        recordOperation.fidentityBorrowOperation().fsBorrowOperationId() == sOperationId)
+        .map(|recordOperation| recordOperation.fidentityBorrowOperation().clone())
+        .ok_or_else(|| JournalSessionError::Decision(JournalDecisionRefusal::OperationMissing {
+            sOperationId: sOperationId.clone(),
+        }))
+}
+
+fn fnInstallOperation(
+    jsonPayload: &mut DecodedJournalValue, journalNext: &JournalV1, identityOperation: &OperationIdentity,
+) -> Result<(), JournalSessionError> {
+    let recordNext = journalNext.foptionalrecordFind(identityOperation)
+        .ok_or(JournalSessionError::InvalidProjection)?;
+    let DecodedJournalValue::Object(dictPayload) = jsonPayload else {
+        return Err(JournalSessionError::InvalidProjection);
+    };
+    let Some(DecodedJournalValue::Object(dictOperations)) = dictPayload.foptionaljsonFindMutable(
+        &PythonString::fsCreateFromUnicode("dictOperations"))
+    else { return Err(JournalSessionError::InvalidProjection); };
+    dictOperations.fnInsertDecoded(identityOperation.fsBorrowOperationId().clone(),
+        DecodedJournalValue::Object(recordNext.fdictProjectDecoded()));
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    use std::path::PathBuf;
+    use vaibify_domain::operationJournal::HolderField;
+    use crate::journalResourceLease::{fixtures::JournalMutationFixture, JournalResourceRefusal};
+    use crate::journalSnapshotClassification::JournalJsonDiagnosticProfile;
+
+    const S_OPERATION: &str = "caller-operation-a";
+    const S_PREPARED: &str = "2001-02-03T04:05:06+00:00";
+    const S_IN_FLIGHT: &str = "2001-02-03T04:05:07+00:00";
+    const BA_PREPARED: &[u8] = br#"{
+  "dictOperations": {
+    "caller-operation-a": {
+      "sKind": "exec",
+      "sPreparedIso": "2001-02-03T04:05:06+00:00",
+      "sState": "PREPARED",
+      "sTarget": "artifact-\u03bb"
+    }
+  },
+  "iSchemaVersion": 1,
+  "sContainerName": "fixture-owner"
+}"#;
+    const BA_PROMOTED: &[u8] = br#"{
+  "dictOperations": {
+    "caller-operation-a": {
+      "iHolderPid": 101,
+      "sDockerContainerId": "container-id-distinct",
+      "sInFlightIso": "2001-02-03T04:05:07+00:00",
+      "sKind": "exec",
+      "sPreparedIso": "2001-02-03T04:05:06+00:00",
+      "sState": "IN_FLIGHT",
+      "sTarget": "artifact-\u03bb"
+    }
+  },
+  "iSchemaVersion": 1,
+  "sContainerName": "fixture-owner"
+}"#;
+
+    fn frecordCreatePolicy() -> JournalIntegerDigitPolicy {
+        JournalIntegerDigitPolicy::frecordCreate(4300).unwrap()
+    }
+
+    fn fpathResolveJournal(recordFixture: &JournalMutationFixture) -> PathBuf {
+        recordFixture.pathControl.join("journal/fixture-owner.operationJournal")
+    }
+
+    fn frecordCreateSession(recordFixture: &JournalMutationFixture) -> JournalSession {
+        JournalSession::frecordCreate(recordFixture.frecordAcquire().unwrap(), frecordCreatePolicy(),
+            JournalJsonDiagnosticProfile::Cpython313Plus)
+    }
+
+    fn fnPrepare(recordSession: &mut JournalSession, sOperationId: &str) {
+        let (_, recordStored) = recordSession.ftPrepareOperation(PythonString::fsCreateFromUnicode(sOperationId),
+            KnownOperationKind::Exec, PythonString::fsCreateFromUnicode("artifact-λ"),
+            PythonString::fsCreateFromUnicode(S_PREPARED)).unwrap();
+        assert!(recordStored.bPublished);
+    }
+
+    fn fnAssertState(recordSession: &JournalSession, sOperationId: &str, sExpected: &str) {
+        let recordSnapshot = recordSession.frecordInspect().unwrap();
+        let JournalDiskSnapshot::Classified { recordCapture, .. } = recordSnapshot else {
+            panic!("expected a captured real journal");
+        };
+        let JournalCaptureOutcome::Valid(dictOperations) = recordCapture.frecordBorrowOutcome() else {
+            panic!("expected a domain-valid real journal");
+        };
+        let Some(DecodedJournalValue::Object(dictOperation)) = dictOperations.foptionaljsonFind(sOperationId) else {
+            panic!("expected the distinct named operation");
+        };
+        let Some(DecodedJournalValue::String(sState)) = dictOperation.foptionaljsonFind("sState") else {
+            panic!("expected a typed state");
+        };
+        assert!(sState.fbEqualsUnicode(sExpected));
+    }
+
+    #[test]
+    fn fnPersistIndependentLiteralPrepareAndPromoteBytesUnderOneLease() {
+        let recordFixture = JournalMutationFixture::frecordCreate();
+        let mut recordSession = frecordCreateSession(&recordFixture);
+        fnPrepare(&mut recordSession, S_OPERATION);
+        assert_eq!(fs::read(fpathResolveJournal(&recordFixture)).unwrap(), BA_PREPARED);
+        assert_eq!(fs::metadata(fpathResolveJournal(&recordFixture)).unwrap().permissions().mode() & 0o777, 0o600);
+        let mut recordHolder = HolderUpdate::frecordCreateEmpty();
+        recordHolder.fnInsert(HolderField::HolderPid(JournalInteger::fiCreateFromDecimal("101").unwrap())).unwrap();
+        recordHolder.fnInsert(HolderField::DockerContainerId(
+            PythonString::fsCreateFromUnicode("container-id-distinct"))).unwrap();
+        let recordStored = recordSession.frecordPromoteOperation(&PythonString::fsCreateFromUnicode(S_OPERATION),
+            &recordHolder, PythonString::fsCreateFromUnicode(S_IN_FLIGHT)).unwrap();
+        assert!(recordStored.bPublished);
+        assert_eq!(fs::read(fpathResolveJournal(&recordFixture)).unwrap(), BA_PROMOTED);
+        assert_ne!(BA_PROMOTED.last(), Some(&b'\n'));
+        recordSession.frecordIntoLease().fnRelease().unwrap();
+        recordFixture.fnRemove();
+    }
+
+    #[test]
+    fn fnComposeAmendCancelPoisonAndReconcileWithoutPretendingToLaunchAnEffect() {
+        let recordFixture = JournalMutationFixture::frecordCreate();
+        let mut recordSession = frecordCreateSession(&recordFixture);
+        fnPrepare(&mut recordSession, S_OPERATION);
+        let sOperationId = PythonString::fsCreateFromUnicode(S_OPERATION);
+        let mut recordHolder = HolderUpdate::frecordCreateEmpty();
+        recordHolder.fnInsert(HolderField::HolderPid(JournalInteger::fiCreateFromDecimal("101").unwrap())).unwrap();
+        recordSession.frecordPromoteOperation(&sOperationId, &recordHolder,
+            PythonString::fsCreateFromUnicode(S_IN_FLIGHT)).unwrap();
+        recordHolder.fnInsert(HolderField::DockerExecId(PythonString::fsCreateFromUnicode("exec-id-distinct"))).unwrap();
+        recordSession.frecordAmendHolder(&sOperationId, &recordHolder).unwrap();
+        let baBeforeConflict = fs::read(fpathResolveJournal(&recordFixture)).unwrap();
+        recordHolder.fnInsert(HolderField::HolderPid(JournalInteger::fiCreateFromDecimal("202").unwrap())).unwrap();
+        assert!(matches!(recordSession.frecordAmendHolder(&sOperationId, &recordHolder),
+            Err(JournalSessionError::Decision(JournalDecisionRefusal::HolderIdentityChanged { .. }))));
+        assert_eq!(fs::read(fpathResolveJournal(&recordFixture)).unwrap(), baBeforeConflict);
+        recordSession.frecordRequestCancel(&sOperationId).unwrap();
+        fnAssertState(&recordSession, S_OPERATION, "CANCEL_REQUESTED");
+        let baCancelled = fs::read(fpathResolveJournal(&recordFixture)).unwrap();
+        assert!(matches!(recordSession.frecordRequestCancel(&sOperationId),
+            Err(JournalSessionError::Decision(JournalDecisionRefusal::NotInFlight { .. }))));
+        assert_eq!(fs::read(fpathResolveJournal(&recordFixture)).unwrap(), baCancelled);
+        recordSession.frecordMarkNeedsReconciliation(&sOperationId,
+            Some(&PythonString::fsCreateFromUnicode(&"n".repeat(513)))).unwrap();
+        fnAssertState(&recordSession, S_OPERATION, "NEEDS_RECONCILIATION");
+        let baPoisoned = fs::read(fpathResolveJournal(&recordFixture)).unwrap();
+        let jsonPoisoned: serde_json::Value = serde_json::from_slice(&baPoisoned).unwrap();
+        assert_eq!(jsonPoisoned["dictOperations"][S_OPERATION]["sNote"].as_str().unwrap().chars().count(), 512);
+        recordSession.frecordMarkNeedsReconciliation(&sOperationId, None).unwrap();
+        assert_eq!(fs::read(fpathResolveJournal(&recordFixture)).unwrap(), baPoisoned);
+        assert!(matches!(recordSession.frecordSettleOperation(&sOperationId),
+            Err(JournalSessionError::Decision(JournalDecisionRefusal::NeedsReconciliation { .. }))));
+        assert_eq!(fs::read(fpathResolveJournal(&recordFixture)).unwrap(), baPoisoned);
+        let recordVersion = recordSession.frecordReadVersion().unwrap();
+        let recordDeleted = recordSession.frecordClearReconciled(&recordVersion, &[sOperationId]).unwrap();
+        assert!(recordDeleted.bDeletionAttempted);
+        assert_eq!(recordDeleted.optionalbTargetAbsentAtUnlink, Some(true));
+        assert!(!fpathResolveJournal(&recordFixture).exists());
+        recordSession.frecordIntoLease().fnRelease().unwrap();
+        recordFixture.fnRemove();
+    }
+
+    #[test]
+    fn fnRefuseStaleMissingAndDuplicateReconcileBeforeAnyPartialWrite() {
+        let recordFixture = JournalMutationFixture::frecordCreate();
+        let mut recordSession = frecordCreateSession(&recordFixture);
+        fnPrepare(&mut recordSession, "operation-a");
+        let recordStale = recordSession.frecordReadVersion().unwrap();
+        fnPrepare(&mut recordSession, "operation-b");
+        let baBefore = fs::read(fpathResolveJournal(&recordFixture)).unwrap();
+        let sFirst = PythonString::fsCreateFromUnicode("operation-a");
+        assert!(matches!(recordSession.frecordClearReconciled(&recordStale, &[sFirst.clone()]),
+            Err(JournalSessionError::StaleSnapshot)));
+        let recordVersion = recordSession.frecordReadVersion().unwrap();
+        assert!(matches!(recordSession.frecordClearReconciled(&recordVersion,
+            &[sFirst.clone(), PythonString::fsCreateFromUnicode("missing-id")]),
+            Err(JournalSessionError::MissingReconcileId(_))));
+        assert!(matches!(recordSession.frecordClearReconciled(&recordVersion, &[sFirst.clone(), sFirst.clone()]),
+            Err(JournalSessionError::DuplicateReconcileId(_))));
+        assert_eq!(fs::read(fpathResolveJournal(&recordFixture)).unwrap(), baBefore);
+        recordSession.frecordClearReconciled(&recordVersion, &[sFirst]).unwrap();
+        fnAssertState(&recordSession, "operation-b", "PREPARED");
+        recordSession.frecordSettleOperation(&PythonString::fsCreateFromUnicode("operation-b")).unwrap();
+        assert!(!fpathResolveJournal(&recordFixture).exists());
+        recordSession.frecordIntoLease().fnRelease().unwrap();
+        recordFixture.fnRemove();
+    }
+
+    #[test]
+    fn fnPreserveEmptyHolderAndInvalidTargetPriorityOverMalformedDiskBytes() {
+        let recordFixture = JournalMutationFixture::frecordCreate();
+        let mut recordSession = frecordCreateSession(&recordFixture);
+        fs::write(fpathResolveJournal(&recordFixture), b"not-json").unwrap();
+        let recordEmpty = HolderUpdate::frecordCreateEmpty();
+        let sMissing = PythonString::fsCreateFromUnicode("missing-id");
+        for errorObserved in [recordSession.frecordAmendHolder(&sMissing, &recordEmpty).unwrap_err(),
+            recordSession.frecordPromoteOperation(&sMissing, &recordEmpty,
+                PythonString::fsCreateFromUnicode(S_IN_FLIGHT)).unwrap_err()]
+        {
+            assert!(matches!(errorObserved, JournalSessionError::Decision(JournalDecisionRefusal::EmptyHolderIdentity)));
+        }
+        assert!(matches!(recordSession.ftPrepareOperation(sMissing.clone(), KnownOperationKind::Exec,
+            PythonString::fsCreateFromUnicode(""), PythonString::fsCreateFromUnicode(S_PREPARED)),
+            Err(JournalSessionError::Transition(JournalMutationRefusal::InvalidTarget))));
+        assert!(matches!(recordSession.frecordSettleOperation(&sMissing), Err(JournalSessionError::Unwritable(_))));
+        assert_eq!(fs::read(fpathResolveJournal(&recordFixture)).unwrap(), b"not-json");
+        recordSession.frecordIntoLease().fnRelease().unwrap();
+        recordFixture.fnRemove();
+    }
+
+    #[test]
+    fn fnRetainQuarantinedNewerOversizedAndLexicallyInvalidCapturesWithoutRewriting() {
+        let recordFixture = JournalMutationFixture::frecordCreate();
+        let mut recordSession = frecordCreateSession(&recordFixture);
+        let listInputs = vec![b"{\"iSchemaVersion\":2,\"dictOperations\":{}}".to_vec(),
+            b"{\"iSchemaVersion\":1,\"dictOperations\":false}".to_vec(),
+            vec![b' '; 262145], vec![0xff], b"{".to_vec()];
+        for baInput in listInputs {
+            fs::write(fpathResolveJournal(&recordFixture), &baInput).unwrap();
+            assert!(matches!(recordSession.ftPrepareOperation(PythonString::fsCreateFromUnicode(S_OPERATION),
+                KnownOperationKind::Exec, PythonString::fsCreateFromUnicode("target"),
+                PythonString::fsCreateFromUnicode(S_PREPARED)), Err(JournalSessionError::Unwritable(_))));
+            assert_eq!(fs::read(fpathResolveJournal(&recordFixture)).unwrap(), baInput);
+        }
+        recordSession.frecordIntoLease().fnRelease().unwrap();
+        recordFixture.fnRemove();
+    }
+
+    #[test]
+    fn fnObserveButNeverReadHealARealFailedTemporaryCreation() {
+        let recordFixture = JournalMutationFixture::frecordCreate();
+        let mut recordSession = frecordCreateSession(&recordFixture);
+        let pathTemporary = recordFixture.pathControl.join(format!(
+            "journal/fixture-owner.operationJournal.partialWrite.{}", std::process::id()));
+        fs::create_dir(&pathTemporary).unwrap();
+        let errorObserved = recordSession.ftPrepareOperation(PythonString::fsCreateFromUnicode(S_OPERATION),
+            KnownOperationKind::Exec, PythonString::fsCreateFromUnicode("target"),
+            PythonString::fsCreateFromUnicode(S_PREPARED)).unwrap_err();
+        match errorObserved {
+            JournalSessionError::Store(JournalStoreError::Io(errorFailure)) => {
+                assert!(!errorFailure.recordObserved.bPublished);
+                assert!(errorFailure.listIoIssues.iter().any(|errorIssue| errorIssue.errorIo.raw_os_error().is_some()));
+            }
+            _ => panic!("expected real temporary creation errno"),
+        }
+        fs::remove_dir(&pathTemporary).unwrap();
+        assert!(matches!(recordSession.frecordInspect().unwrap(),
+            JournalDiskSnapshot::Unclassified(JournalDiskCapture::Absent)));
+        assert!(matches!(recordSession.ftPrepareOperation(PythonString::fsCreateFromUnicode(S_OPERATION),
+            KnownOperationKind::Exec, PythonString::fsCreateFromUnicode("target"),
+            PythonString::fsCreateFromUnicode(S_PREPARED)),
+            Err(JournalSessionError::Admission(JournalResourceError {
+                optionalerrorRefusal: Some(JournalResourceRefusal::WriteUncertain), .. }))));
+        let mut recordLease = recordSession.frecordIntoLease();
+        assert_eq!(recordLease.fnRelease().unwrap_err().optionalerrorRefusal,
+            Some(JournalResourceRefusal::WriteUncertain));
+        recordFixture.fnDisposeUncertainLease(recordLease);
+        recordFixture.fnRemove();
+    }
+
+    #[test]
+    fn fnReturnTheSameLeaseWithoutInventingAnEmptyJournalReleasePrerequisite() {
+        let recordFixture = JournalMutationFixture::frecordCreate();
+        let mut recordSession = frecordCreateSession(&recordFixture);
+        fnPrepare(&mut recordSession, S_OPERATION);
+        assert!(recordFixture.frecordAcquire().is_err());
+        recordSession.frecordIntoLease().fnRelease().unwrap();
+        let errorAcquire = match recordFixture.frecordAcquire() {
+            Ok(recordLease) => {
+                recordFixture.fnDisposeUncertainLease(recordLease);
+                panic!("reacquisition must refuse a prior unsettled journal");
+            }
+            Err(errorAcquire) => errorAcquire,
+        };
+        assert_eq!(errorAcquire.optionalerrorRefusal, Some(JournalResourceRefusal::PriorJournalUnsettled));
+        assert_eq!(fs::read(fpathResolveJournal(&recordFixture)).unwrap(), BA_PREPARED);
+        recordFixture.fnRemove();
+    }
+
+    #[test]
+    fn fnRefuseRevokedAndPythonRegisteredOwnersBeforeNativeJournalEffects() {
+        for bRegisterPython in [false, true] {
+            let mut recordFixture = JournalMutationFixture::frecordCreate();
+            let mut recordSession = frecordCreateSession(&recordFixture);
+            if bRegisterPython { recordFixture.fnRegisterPython(); } else { recordFixture.fnRevoke(); }
+            assert!(matches!(recordSession.ftPrepareOperation(PythonString::fsCreateFromUnicode(S_OPERATION),
+                KnownOperationKind::Exec, PythonString::fsCreateFromUnicode("target"),
+                PythonString::fsCreateFromUnicode(S_PREPARED)), Err(JournalSessionError::Admission(_))));
+            assert!(!fpathResolveJournal(&recordFixture).exists());
+            recordFixture.fnDisposeUncertainLease(recordSession.frecordIntoLease());
+            recordFixture.fnRemove();
+        }
+    }
+
+    #[test]
+    fn fnKeepSymlinkOutsideBytesAndFreshRootRebindingRefusalsReal() {
+        let recordFixture = JournalMutationFixture::frecordCreate();
+        let mut recordSession = frecordCreateSession(&recordFixture);
+        let pathOutside = recordFixture.pathControl.join("outside");
+        fs::write(&pathOutside, b"outside exact bytes").unwrap();
+        symlink(&pathOutside, fpathResolveJournal(&recordFixture)).unwrap();
+        assert!(matches!(recordSession.frecordRequestCancel(&PythonString::fsCreateFromUnicode(S_OPERATION)),
+            Err(JournalSessionError::Unwritable(_))));
+        assert_eq!(fs::read(&pathOutside).unwrap(), b"outside exact bytes");
+        fs::remove_file(fpathResolveJournal(&recordFixture)).unwrap();
+        let pathJournalRoot = recordFixture.pathControl.join("journal");
+        fs::rename(&pathJournalRoot, recordFixture.pathControl.join("journal-original")).unwrap();
+        fs::create_dir(&pathJournalRoot).unwrap();
+        assert!(matches!(recordSession.frecordInspect(), Err(JournalSessionError::Admission(_))));
+        assert!(!fpathResolveJournal(&recordFixture).exists());
+        recordFixture.fnDisposeUncertainLease(recordSession.frecordIntoLease());
+        recordFixture.fnRemove();
+    }
+
+    #[test]
+    fn fnNormalizeTheBoundNameAndKeepLegacyRecordValuesRatherThanForeignHeaderAuthority() {
+        let recordFixture = JournalMutationFixture::frecordCreate();
+        let mut recordSession = frecordCreateSession(&recordFixture);
+        fs::write(fpathResolveJournal(&recordFixture), br#"{"iSchemaVersion":1,"sContainerName":"foreign-name","dictOperations":{"legacy-id":{"sState":"PREPARED","sKind":"exec","sTarget":"legacy-target","sPreparedIso":"legacy-clock"}}}"#).unwrap();
+        fnPrepare(&mut recordSession, S_OPERATION);
+        fnAssertState(&recordSession, "legacy-id", "PREPARED");
+        let baObserved = fs::read(fpathResolveJournal(&recordFixture)).unwrap();
+        let jsonObserved: serde_json::Value = serde_json::from_slice(&baObserved).unwrap();
+        assert_eq!(jsonObserved["sContainerName"], "fixture-owner");
+        assert_eq!(jsonObserved["dictOperations"]["legacy-id"]["sTarget"], "legacy-target");
+        assert_eq!(jsonObserved["dictOperations"]["legacy-id"]["sPreparedIso"], "legacy-clock");
+        assert_eq!(jsonObserved["dictOperations"].as_object().unwrap().len(), 2);
+        recordSession.frecordIntoLease().fnRelease().unwrap();
+        recordFixture.fnRemove();
+    }
+
+    #[test]
+    fn fnRefuseFullAndDuplicateExplicitIdsAndRespectCodepointTargetBounds() {
+        let recordFixture = JournalMutationFixture::frecordCreate();
+        let mut recordSession = frecordCreateSession(&recordFixture);
+        let (_, recordStored) = recordSession.ftPrepareOperation(PythonString::fsCreateFromUnicode(S_OPERATION),
+            KnownOperationKind::Exec, PythonString::fsCreateFromUnicode(&"λ".repeat(512)),
+            PythonString::fsCreateFromUnicode(S_PREPARED)).unwrap();
+        assert!(recordStored.bPublished);
+        let baBefore = fs::read(fpathResolveJournal(&recordFixture)).unwrap();
+        assert!(matches!(recordSession.ftPrepareOperation(PythonString::fsCreateFromUnicode(S_OPERATION),
+            KnownOperationKind::Exec, PythonString::fsCreateFromUnicode("another-target"),
+            PythonString::fsCreateFromUnicode(S_PREPARED)),
+            Err(JournalSessionError::Transition(JournalMutationRefusal::OperationAlreadyExists))));
+        assert!(matches!(recordSession.ftPrepareOperation(PythonString::fsCreateFromUnicode("new-id"),
+            KnownOperationKind::Exec, PythonString::fsCreateFromUnicode(&"λ".repeat(513)),
+            PythonString::fsCreateFromUnicode(S_PREPARED)),
+            Err(JournalSessionError::Transition(JournalMutationRefusal::InvalidTarget))));
+        assert_eq!(fs::read(fpathResolveJournal(&recordFixture)).unwrap(), baBefore);
+        let mut dictOperations = serde_json::Map::new();
+        for iIndex in 0..128 {
+            dictOperations.insert(format!("id-{iIndex}"), serde_json::json!({
+                "sState":"PREPARED","sKind":"exec","sTarget":"target","sPreparedIso":"clock"}));
+        }
+        let baFull = serde_json::to_vec(&serde_json::json!({"iSchemaVersion":1,"dictOperations":dictOperations})).unwrap();
+        fs::write(fpathResolveJournal(&recordFixture), &baFull).unwrap();
+        assert!(matches!(recordSession.ftPrepareOperation(PythonString::fsCreateFromUnicode("id-0"),
+            KnownOperationKind::Exec, PythonString::fsCreateFromUnicode("target"),
+            PythonString::fsCreateFromUnicode(S_PREPARED)),
+            Err(JournalSessionError::Transition(JournalMutationRefusal::JournalFull))));
+        assert_eq!(fs::read(fpathResolveJournal(&recordFixture)).unwrap(), baFull);
+        recordSession.frecordIntoLease().fnRelease().unwrap();
+        recordFixture.fnRemove();
+    }
+
+    #[test]
+    fn fnKeepDiagnosticDebugFromPrintingJournalPayloadsOrOperationIdentities() {
+        let errorObserved = JournalSessionError::DuplicateReconcileId(
+            PythonString::fsCreateFromUnicode("private-operation-identity"));
+        assert_eq!(format!("{errorObserved:?}"), "DuplicateReconcileId");
+    }
+}

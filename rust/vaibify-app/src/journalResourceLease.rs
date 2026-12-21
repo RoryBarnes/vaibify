@@ -316,6 +316,11 @@ impl JournalResourceLease {
         if self.bWriteUncertain {
             return Err(JournalResourceError::ferrorRefuse(JournalResourceRefusal::WriteUncertain));
         }
+        self.fnRevalidateForRead()
+    }
+
+    /// Identity observation only; this never clears write/close uncertainty.
+    pub(crate) fn fnRevalidateForRead(&self) -> Result<(), JournalResourceError> {
         self.recordAdmission.fnRevalidate()?;
         let fileLock = self.optionalfileLock.as_ref().ok_or_else(||
             JournalResourceError::ferrorRefuse(JournalResourceRefusal::Closed))?;
@@ -337,6 +342,10 @@ impl JournalResourceLease {
             return Err(JournalResourceError::ferrorRefuse(JournalResourceRefusal::HolderChanged));
         }
         Ok(())
+    }
+
+    pub(crate) fn fsBorrowResourceName(&self) -> &ResourceName {
+        &self.recordAdmission.recordBinding.sResourceName
     }
 
     pub(crate) fn frecordBorrowRoot(&self) -> &ConfiguredJournalRoot {
