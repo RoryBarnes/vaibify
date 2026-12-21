@@ -20,10 +20,19 @@ DICT_EXPECTED_TYPE_FAMILIES = {
     "json": {"DecodedJournalValue", "Value", "TruthValue"},
     "dict": {"DecodedJournalObject", "HashMap", "BTreeMap", "Map", "TruthObject"},
     "list": {"Vec", "VecDeque"}, "set": {"HashSet", "BTreeSet"},
-    "record": {"RecordState", "JournalCommitIntent", "HolderUpdate", "HolderField", "JournalRecord", "JournalRecordField", "JournalDecision", "DecodedCloneFrame", "WireBudget", "PendingValue", "PureJournalTransition", "PureJournalTransitionResult", "CanonicalFrame", "KnownOperationKind", "LiteralValue", "TestAxes", "QuietViewRequest", "QuietViewReply"},
+    "record": {"RecordState", "JournalCommitIntent", "HolderUpdate", "HolderField", "JournalRecord", "JournalRecordField", "JournalDecision", "DecodedCloneFrame", "WireBudget", "PendingValue", "PureJournalTransition", "PureJournalTransitionResult", "CanonicalFrame", "KnownOperationKind", "LiteralValue", "TestAxes", "QuietViewRequest", "QuietViewReply",
+        "CapturedJournalBytes", "JournalReadPhase", "JournalReadObservation",
+        "JournalStringProblem", "JournalStringToken", "JournalIntegerDigitPolicy",
+        "JournalNumberProblem", "JournalNumberToken", "JournalJsonProblem",
+        "JournalJsonFrame", "JournalJsonEncodeFrame"
+    },
     "identity": {"OperationIdentity", "JournalHolderIdentity", "BrowserSessionIdentity", "LeaseIdentity", "ResourceId"},
     "journal": {"JournalV1"},
-    "error": {"JournalReadError", "JournalReadRefusal", "JournalDecisionRefusal", "JournalMutationRefusal", "JournalBridgeError", "Error"},
+    "error": {"JournalReadError", "JournalReadRefusal", "JournalDecisionRefusal", "JournalMutationRefusal", "JournalBridgeError", "Error",
+        "JournalReadLimitError", "JournalReadFailure", "JournalStringDecodeError",
+        "JournalIntegerDigitPolicyError", "JournalNumberDecodeError", "JournalJsonDecodeError",
+        "JournalJsonEncodeError"
+    },
     "formatter": {"Formatter"}, "serializer": {"Serializer"},
     "deserializer": {"Deserializer"}, "access": {"SeqAccess", "MapAccess"},
     "path": {"Path", "PathBuf"}, "file": {"File", "Stdin", "Stdout", "Stderr"},
@@ -290,3 +299,117 @@ def testConcreteDomainRegistrationsPreserveSpecificTypeAgreement(sSource, bAccep
 def testCallableTraitPrefixesFollowExistingFunctionFamilies(sSource, bAccepted, moduleChecker):
     """Literal syntax/type expectations; no compiler or behavioral proof claim."""
     assert (moduleChecker.flistCheckRustSource(sSource) == []) is bAccepted
+
+
+LIST_JOURNAL_NOMINAL_EXAMPLES = [
+    ('fn frecordRead() -> CapturedJournalBytes { todo!() }', True),
+    ('fn ferrorRead() -> CapturedJournalBytes { todo!() }', False),
+    ('fn fnUse(recordValue: CapturedJournalBytes) {}', True),
+    ('fn fnUse(errorValue: CapturedJournalBytes) {}', False),
+    ('fn frecordRead() -> JournalReadPhase { todo!() }', True),
+    ('fn ferrorRead() -> JournalReadPhase { todo!() }', False),
+    ('fn fnUse(recordValue: JournalReadPhase) {}', True),
+    ('fn fnUse(errorValue: JournalReadPhase) {}', False),
+    ('fn frecordRead() -> JournalReadObservation { todo!() }', True),
+    ('fn ferrorRead() -> JournalReadObservation { todo!() }', False),
+    ('fn fnUse(recordValue: JournalReadObservation) {}', True),
+    ('fn fnUse(errorValue: JournalReadObservation) {}', False),
+    ('fn frecordRead() -> JournalStringProblem { todo!() }', True),
+    ('fn ferrorRead() -> JournalStringProblem { todo!() }', False),
+    ('fn fnUse(recordValue: JournalStringProblem) {}', True),
+    ('fn fnUse(errorValue: JournalStringProblem) {}', False),
+    ('fn frecordRead() -> JournalStringToken { todo!() }', True),
+    ('fn ferrorRead() -> JournalStringToken { todo!() }', False),
+    ('fn fnUse(recordValue: JournalStringToken) {}', True),
+    ('fn fnUse(errorValue: JournalStringToken) {}', False),
+    ('fn frecordRead() -> JournalIntegerDigitPolicy { todo!() }', True),
+    ('fn ferrorRead() -> JournalIntegerDigitPolicy { todo!() }', False),
+    ('fn fnUse(recordValue: JournalIntegerDigitPolicy) {}', True),
+    ('fn fnUse(errorValue: JournalIntegerDigitPolicy) {}', False),
+    ('fn frecordRead() -> JournalNumberProblem { todo!() }', True),
+    ('fn ferrorRead() -> JournalNumberProblem { todo!() }', False),
+    ('fn fnUse(recordValue: JournalNumberProblem) {}', True),
+    ('fn fnUse(errorValue: JournalNumberProblem) {}', False),
+    ('fn frecordRead() -> JournalNumberToken { todo!() }', True),
+    ('fn ferrorRead() -> JournalNumberToken { todo!() }', False),
+    ('fn fnUse(recordValue: JournalNumberToken) {}', True),
+    ('fn fnUse(errorValue: JournalNumberToken) {}', False),
+    ('fn frecordRead() -> JournalJsonProblem { todo!() }', True),
+    ('fn ferrorRead() -> JournalJsonProblem { todo!() }', False),
+    ('fn fnUse(recordValue: JournalJsonProblem) {}', True),
+    ('fn fnUse(errorValue: JournalJsonProblem) {}', False),
+    ('fn frecordRead() -> JournalJsonFrame { todo!() }', True),
+    ('fn ferrorRead() -> JournalJsonFrame { todo!() }', False),
+    ('fn fnUse(recordValue: JournalJsonFrame) {}', True),
+    ('fn fnUse(errorValue: JournalJsonFrame) {}', False),
+    ('fn ferrorRead() -> JournalReadLimitError { todo!() }', True),
+    ('fn frecordRead() -> JournalReadLimitError { todo!() }', False),
+    ('fn fnUse(errorValue: JournalReadLimitError) {}', True),
+    ('fn fnUse(recordValue: JournalReadLimitError) {}', False),
+    ('fn ferrorRead() -> JournalReadFailure { todo!() }', True),
+    ('fn frecordRead() -> JournalReadFailure { todo!() }', False),
+    ('fn fnUse(errorValue: JournalReadFailure) {}', True),
+    ('fn fnUse(recordValue: JournalReadFailure) {}', False),
+    ('fn ferrorRead() -> JournalStringDecodeError { todo!() }', True),
+    ('fn frecordRead() -> JournalStringDecodeError { todo!() }', False),
+    ('fn fnUse(errorValue: JournalStringDecodeError) {}', True),
+    ('fn fnUse(recordValue: JournalStringDecodeError) {}', False),
+    ('fn ferrorRead() -> JournalIntegerDigitPolicyError { todo!() }', True),
+    ('fn frecordRead() -> JournalIntegerDigitPolicyError { todo!() }', False),
+    ('fn fnUse(errorValue: JournalIntegerDigitPolicyError) {}', True),
+    ('fn fnUse(recordValue: JournalIntegerDigitPolicyError) {}', False),
+    ('fn ferrorRead() -> JournalNumberDecodeError { todo!() }', True),
+    ('fn frecordRead() -> JournalNumberDecodeError { todo!() }', False),
+    ('fn fnUse(errorValue: JournalNumberDecodeError) {}', True),
+    ('fn fnUse(recordValue: JournalNumberDecodeError) {}', False),
+    ('fn ferrorRead() -> JournalJsonDecodeError { todo!() }', True),
+    ('fn frecordRead() -> JournalJsonDecodeError { todo!() }', False),
+    ('fn fnUse(errorValue: JournalJsonDecodeError) {}', True),
+    ('fn fnUse(recordValue: JournalJsonDecodeError) {}', False),
+    ('fn frecordRead() -> JournalJsonEncodeFrame { todo!() }', True),
+    ('fn ferrorRead() -> JournalJsonEncodeFrame { todo!() }', False),
+    ('fn fnUse(recordValue: JournalJsonEncodeFrame) {}', True),
+    ('fn fnUse(errorValue: JournalJsonEncodeFrame) {}', False),
+    ('fn ferrorRead() -> JournalJsonEncodeError { todo!() }', True),
+    ('fn frecordRead() -> JournalJsonEncodeError { todo!() }', False),
+    ('fn fnUse(errorValue: JournalJsonEncodeError) {}', True),
+    ('fn fnUse(recordValue: JournalJsonEncodeError) {}', False),
+]
+LIST_STANDARD_ERROR_SOURCE_EXAMPLES = [
+    ("impl ::std::error::Error for JournalReadFailure { fn source(&self) -> Option<&(dyn ::std::error::Error + 'static)> { None } }", True),
+    ("use std::error::Error; impl ::std::error::Error for JournalReadFailure { fn source(&self) -> Option<&(dyn Error + 'static)> { None } }", True),
+    ("trait Error {} impl ::std::error::Error for JournalReadFailure { fn source(&self) -> Option<&(dyn ::std::error::Error + 'static)> { None } }", True),
+    ("mod std { pub mod error { pub trait Error {} } } impl ::std::error::Error for JournalReadFailure { fn source(&self) -> Option<&(dyn ::std::error::Error + 'static)> { None } }", True),
+    ('impl JournalReadFailure { fn source(&self) -> Option<&Error> { None } }', False),
+    ('trait Error {} impl Error for JournalReadFailure { fn source(&self) -> Option<&Error> { None } }', False),
+    ('use crate::owned::Error; impl Error for JournalReadFailure { fn source(&self) -> Option<&Error> { None } }', False),
+    ('use std::error::Error; impl Error for JournalReadFailure { fn source(&self) -> Option<&Error> { None } }', False),
+    ('mod std { pub mod error { pub trait Error {} } } impl std::error::Error for JournalReadFailure { fn source(&self) -> Option<&Error> { None } }', False),
+    ('impl crate::owned::Error for JournalReadFailure { fn source(&self) -> Option<&Error> { None } }', False),
+    ('extern crate owned as std; impl ::std::error::Error for JournalReadFailure { fn source(&self) -> Option<&Error> { None } }', False),
+    ('impl ::std::error::Error for JournalReadFailure { fn source(&self, recordWrong: bool) -> Option<&Error> { None } }', False),
+    ('impl ::std::error::Error for JournalReadFailure { fn other(&self) -> Option<&Error> { None } }', False),
+    ('fn fnUse() { let sText = "impl ::std::error::Error { fn source() {} }"; } fn source() {}', False),
+    ('extern crate owned as r#std; impl ::std::error::Error for JournalReadFailure { fn source(&self) -> Option<&Error> { None } }', False),
+]
+LIST_JOURNAL_STYLE_COUNTEREXAMPLES = [
+    ("fn fnUse(formatter: &mut std::fmt::Formatter<'_>) {}", True),
+    ("fn fnUse(recordFormatter: &mut std::fmt::Formatter<'_>) {}", False),
+    ('fn fnUse(errorValue: UnknownJournalError) {}', False),
+    ('fn fnUse(recordValue: UnknownJournalRecord) {}', False),
+]
+
+
+def testJournalNominalTypesUseTheExactExistingConcreteFamilies(moduleChecker):
+    for sSource, bAccepted in LIST_JOURNAL_NOMINAL_EXAMPLES:
+        assert (moduleChecker.flistCheckRustSource(sSource) == []) is bAccepted, sSource
+
+
+def testOnlyAbsoluteStandardErrorSourceIsAnEstablishedForeignOverride(moduleChecker):
+    for sSource, bAccepted in LIST_STANDARD_ERROR_SOURCE_EXAMPLES:
+        assert (moduleChecker.flistCheckRustSource(sSource) == []) is bAccepted, sSource
+
+
+def testFormatterAndUnknownNominalTypesKeepTheirExistingBoundaries(moduleChecker):
+    for sSource, bAccepted in LIST_JOURNAL_STYLE_COUNTEREXAMPLES:
+        assert (moduleChecker.flistCheckRustSource(sSource) == []) is bAccepted, sSource

@@ -22,10 +22,19 @@ DICT_RUST_TYPE_FAMILIES = {
     "json": {"DecodedJournalValue", "Value", "TruthValue"},
     "dict": {"DecodedJournalObject", "HashMap", "BTreeMap", "Map", "TruthObject"},
     "list": {"Vec", "VecDeque"}, "set": {"HashSet", "BTreeSet"},
-    "record": {"RecordState", "JournalCommitIntent", "HolderUpdate", "HolderField", "JournalRecord", "JournalRecordField", "JournalDecision", "DecodedCloneFrame", "WireBudget", "PendingValue", "PureJournalTransition", "PureJournalTransitionResult", "CanonicalFrame", "KnownOperationKind", "TestAxes", "LiteralValue", "QuietViewRequest", "QuietViewReply"},
+    "record": {"RecordState", "JournalCommitIntent", "HolderUpdate", "HolderField", "JournalRecord", "JournalRecordField", "JournalDecision", "DecodedCloneFrame", "WireBudget", "PendingValue", "PureJournalTransition", "PureJournalTransitionResult", "CanonicalFrame", "KnownOperationKind", "TestAxes", "LiteralValue", "QuietViewRequest", "QuietViewReply",
+        "CapturedJournalBytes", "JournalReadPhase", "JournalReadObservation",
+        "JournalStringProblem", "JournalStringToken", "JournalIntegerDigitPolicy",
+        "JournalNumberProblem", "JournalNumberToken", "JournalJsonProblem",
+        "JournalJsonFrame", "JournalJsonEncodeFrame"
+    },
     "identity": {"OperationIdentity", "JournalHolderIdentity", "ResourceId", "LeaseIdentity", "BrowserSessionIdentity"},
     "journal": {"JournalV1"},
-    "error": {"JournalReadError", "JournalReadRefusal", "JournalDecisionRefusal", "JournalMutationRefusal", "JournalBridgeError", "Error"},
+    "error": {"JournalReadError", "JournalReadRefusal", "JournalDecisionRefusal", "JournalMutationRefusal", "JournalBridgeError", "Error",
+        "JournalReadLimitError", "JournalReadFailure", "JournalStringDecodeError",
+        "JournalIntegerDigitPolicyError", "JournalNumberDecodeError", "JournalJsonDecodeError",
+        "JournalJsonEncodeError"
+    },
     "formatter": {"Formatter"}, "serializer": {"Serializer"},
     "deserializer": {"Deserializer"}, "access": {"SeqAccess", "MapAccess"},
     "path": {"Path", "PathBuf"}, "file": {"File", "Stdin", "Stdout", "Stderr"},
@@ -389,8 +398,24 @@ def _flistImplementationScopes(listTokens):
         else:
             sTrait = ""
             sType = next((sValue for sValue in listHeader if _RE_IDENTIFIER.fullmatch(sValue)), "")
-        listScopes.append((iBrace, _fiFindMatching(listTokens, iBrace), sTrait, sType))
+        listScopes.append((iBrace, _fiFindMatching(listTokens, iBrace), sTrait, sType,
+                           tuple(listTrait[:iGeneric]) if "for" in listHeader else ()))
     return listScopes
+
+
+def _fbShadowsStandardErrorCrate(listTokens):
+    for iIndex, (sToken, _) in enumerate(listTokens[:-1]):
+        if sToken != "extern" or listTokens[iIndex + 1][0] != "crate":
+            continue
+        iEnd = next((iCursor for iCursor in range(iIndex + 2, len(listTokens))
+                     if listTokens[iCursor][0] == ";"), len(listTokens))
+        if iEnd == len(listTokens):
+            return True
+        saDeclaration = [sValue for sValue, _ in listTokens[iIndex + 2:iEnd]]
+        if (saDeclaration[-2:] == ["as", "std"]
+                or saDeclaration[-4:] == ["as", "r", "#", "std"]):
+            return True
+    return False
 
 
 def _fnCheckFunction(listProblems, listTokens, iPosition, listScopes, setLocalTraits):
@@ -401,9 +426,11 @@ def _fnCheckFunction(listProblems, listTokens, iPosition, listScopes, setLocalTr
     if listTokens[iOpen][0] != "(":
         raise ValueError(f"unparsed Rust function signature at line {iLine}")
     iClose = _fiFindMatching(listTokens, iOpen)
-    tScope = next((tScopeFound for tScopeFound in reversed(listScopes) if tScopeFound[0] < iPosition < tScopeFound[1]), (0, 0, "", ""))
-    sTrait, sSelfType = tScope[2:]
+    tScope = next((tScopeFound for tScopeFound in reversed(listScopes) if tScopeFound[0] < iPosition < tScopeFound[1]), (0, 0, "", "", ()))
+    sTrait, sSelfType = tScope[2:4]
     bForeign = sTrait not in setLocalTraits and sName in DICT_FOREIGN_METHODS.get(sTrait, set())
+    if sName == "source" and tScope[4] == ("::", "std", "::", "error", "::", "Error"):
+        bForeign = not _fbShadowsStandardErrorCrate(listTokens)
     sPrefix = _fsReadPrefix(sName, True)
     iBody = next((iIndex for iIndex in range(iClose + 1, len(listTokens)) if listTokens[iIndex][0] in {"{", ";"}), iClose + 1)
     dictGenericTypes = _fdictReadGenericBounds(listTokens[iPosition:iBody])

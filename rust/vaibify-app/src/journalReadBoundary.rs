@@ -35,8 +35,8 @@ impl CapturedJournalBytes {
 }
 
 impl fmt::Display for JournalReadLimitError {
-    fn fmt(&self, recordFormatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(recordFormatter, "journal capture exceeds the bounded read size ({} > {})",
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "journal capture exceeds the bounded read size ({} > {})",
             self.iObservedBytes, I_MAXIMUM_JOURNAL_READ_BYTES)
     }
 }
@@ -67,17 +67,17 @@ impl JournalReadFailure {
 }
 
 impl fmt::Display for JournalReadFailure {
-    fn fmt(&self, recordFormatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let sPhase = match self.recordPhase {
             JournalReadPhase::Open => "open",
             JournalReadPhase::InspectSize => "size inspection",
             JournalReadPhase::Read => "read",
         };
-        write!(recordFormatter, "journal {sPhase} failed: {}", self.errorRead)
+        write!(formatter, "journal {sPhase} failed: {}", self.errorRead)
     }
 }
 
-impl Error for JournalReadFailure {
+impl ::std::error::Error for JournalReadFailure {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
         Some(&self.errorRead)
     }

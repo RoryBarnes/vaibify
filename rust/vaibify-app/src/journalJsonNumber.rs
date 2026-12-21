@@ -16,8 +16,8 @@ pub struct JournalIntegerDigitPolicyError {
 }
 
 impl fmt::Display for JournalIntegerDigitPolicyError {
-    fn fmt(&self, recordFormatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(recordFormatter, "integer digit limit {} must be zero or 640..=2147483647",
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "integer digit limit {} must be zero or 640..=2147483647",
             self.iMaximumDigits)
     }
 }
@@ -70,8 +70,8 @@ pub struct JournalNumberDecodeError {
 }
 
 impl fmt::Display for JournalNumberDecodeError {
-    fn fmt(&self, recordFormatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(recordFormatter, "journal JSON number {} at byte {}",
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "journal JSON number {} at byte {}",
             self.recordProblem.fsReadName(), self.iByteOffset)
     }
 }

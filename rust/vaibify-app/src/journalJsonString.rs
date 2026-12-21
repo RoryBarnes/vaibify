@@ -41,8 +41,8 @@ pub struct JournalStringDecodeError {
 }
 
 impl fmt::Display for JournalStringDecodeError {
-    fn fmt(&self, recordFormatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(recordFormatter, "journal JSON string {} at byte {}",
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "journal JSON string {} at byte {}",
             self.recordProblem.fsReadName(), self.iByteOffset)
     }
 }
