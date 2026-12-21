@@ -278,6 +278,27 @@ def test_a_failed_scan_names_its_reason_and_offers_the_scan_again(
 
 
 @pytest.mark.falsification
+def test_a_script_outside_the_repository_is_offered_no_scan(
+    pageDashboard, serverHub,
+):
+    """The reason is named, and the row offers no scan that cannot work.
+
+    Kills: offering "Scan again" for a script no scan can ever read.
+    """
+    sReason = ("../../outsideTools/plot.py is outside the project "
+               "repository, so vaibify cannot scan it")
+    _fnOpenTheStepUnder(
+        pageDashboard, serverHub,
+        _fdictNotCurrent("outside-repository", sReason, False))
+    elRow = pageDashboard.locator(S_ROW)
+    sText = elRow.inner_text()
+    assert "Dependency scan not current: " + sReason + "." in sText, sText
+    assert elRow.locator(".wf-rescan-dependencies").count() == 0
+    assert "Scan again" not in sText, sText
+    assert pageDashboard.listPageErrors == []
+
+
+@pytest.mark.falsification
 def test_the_unknown_mark_says_what_is_unknown(pageDashboard, serverHub):
     """The requirement list names the scan, never a stale remote verify.
 

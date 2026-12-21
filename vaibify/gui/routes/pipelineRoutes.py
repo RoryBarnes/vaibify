@@ -2480,6 +2480,7 @@ def _flistPollHashRelPaths(
         listPaths.append(sWorkflowRelative)
     listPaths.extend(hashStaleness.flistMarkerHashedPaths(dictMarkersByStep))
     listPaths.extend(scriptChangeEvidence.flistScriptPathsToHash(dictWorkflow))
+    listPaths.extend(stepDependencyScan.flistScannedScriptPaths(dictWorkflow))
     return listPaths
 
 

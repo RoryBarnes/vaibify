@@ -43531,4 +43531,73 @@ LIST_FALSIFICATIONS = [
         new=('            return {iUpstreamStep: iDep, sUpToDate: "current",\n'
              '                sUpstreamStatus: "passed", sReason: ""};\n'),
     ),
+    # --- 2026-12-20: the dependency scan covers a step added later, keys a
+    # script by its path in the project repository, and numbers its
+    # flights from a counter no cache sweep resets ---
+    Falsification(
+        nodeid=(
+            'tests/testDependencyScanRescansItself.py::'
+            'testAStepAddedAfterTheFirstScanIsScanned'
+        ),
+        source='vaibify/gui/stepDependencyScan.py',
+        old=('    setStepIds |= _fsetStepIdsNeverScanned('
+             'dictCtx, sContainerId, dictWorkflow)\n'),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testDependencyScanRescansItself.py::'
+            'testASweptFlightRecordNeverLendsItsTokenToALaterScan'
+        ),
+        source='vaibify/gui/stepDependencyScan.py',
+        old='    dictFlight["iToken"] = next(_ITER_FLIGHT_TOKENS)\n',
+        new='    dictFlight["iToken"] += 1\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testDependencyScanKeysScriptsByRepoPath.py::'
+            'testAScriptNamedByAbsolutePathIsKeyedByItsRepoPath'
+        ),
+        source='vaibify/gui/stepDependencyScan.py',
+        old=('    sRepoRoot = dictWorkflow.get("sProjectRepoPath", "") or '
+             '""\n'
+             '    if not sRepoRoot or not posixpath.isabs(sScriptLocation):\n'),
+        new=('    sRepoRoot = ""\n'
+             '    if not sRepoRoot or not posixpath.isabs(sScriptLocation):\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testDependencyScanKeysScriptsByRepoPath.py::'
+            'testThePollHashesEveryScriptTheScanRecorded'
+        ),
+        source='vaibify/gui/routes/pipelineRoutes.py',
+        old=('    listPaths.extend('
+             'stepDependencyScan.flistScannedScriptPaths(dictWorkflow))\n'),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testDependencyScanKeysScriptsByRepoPath.py::'
+            'testAScriptOutsideTheRepositoryIsNotScannedAndSaysSo'
+        ),
+        source='vaibify/gui/stepDependencyScan.py',
+        old=('    if not sScriptRepoPath:\n'
+             '        dictSeen[S_OUTSIDE_SCRIPTS_KEY].append(sScript)\n'
+             '        return []\n'),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testUndeclaredDependenciesRowOnScreen.py::'
+            'test_a_script_outside_the_repository_is_offered_no_scan'
+        ),
+        source='vaibify/gui/static/scriptStepRenderer.js',
+        old=('        if (dictEntry.sDependencyCause === '
+             '"outside-repository") {\n'
+             '            return \'<div class="step-level-requirement-hint">'
+             '\' +\n'
+             '                sReasonHtml + \'</div>\';\n'
+             '        }\n'),
+        new='',
+    ),
 ]

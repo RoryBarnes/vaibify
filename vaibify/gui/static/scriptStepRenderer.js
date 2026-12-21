@@ -497,17 +497,23 @@ var VaibifyStepRenderer = (function () {
            so only while the poll reports that scan in flight. The
            sentence names the project, not the step: a scan in flight
            covers the steps that had changed when it started. Every
-           other case names the server's reason and offers the scan. */
+           other case names the server's reason, and offers the scan
+           unless the script lies outside the project repository,
+           where no scan can read it. */
         if (dictEntry.sDependencyCause === "changed" &&
                 dictContext.bDependencyScanRunning === true) {
             return '<div class="step-level-requirement-hint ' +
                 'dependency-scan-running">Scanning this project\'s ' +
                 'scripts for undeclared dependencies…</div>';
         }
+        var sReasonHtml = fnEscapeHtml("Dependency scan not current: " +
+            (dictEntry.sDependencyReason || "unknown reason") + ".");
+        if (dictEntry.sDependencyCause === "outside-repository") {
+            return '<div class="step-level-requirement-hint">' +
+                sReasonHtml + '</div>';
+        }
         return '<div class="step-level-requirement-hint">' +
-            fnEscapeHtml("Dependency scan not current: " +
-                (dictEntry.sDependencyReason || "unknown reason") +
-                ".") + ' <button class="btn btn-small ' +
+            sReasonHtml + ' <button class="btn btn-small ' +
             'wf-rescan-dependencies">Scan again</button></div>';
     }
 

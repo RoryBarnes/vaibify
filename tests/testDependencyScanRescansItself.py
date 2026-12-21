@@ -37,7 +37,9 @@ from tests.testDependencyReconciliationGatesLevelOne import (
     _fdictWorkflow,
     _fsSha256,
 )
-from vaibify.gui import pipelineServer, stepDependencyScan, workflowManager
+from vaibify.gui import (
+    fileStatusManager, pipelineServer, stepDependencyScan, workflowManager,
+)
 from vaibify.gui.routes import pipelineRoutes
 from vaibify.reproducibility import dependencyFindings, levelGates
 from vaibify.reproducibility.repoFiles import HostRepoFiles
@@ -555,3 +557,183 @@ def testAScanInFlightRegistersNothingARunDispatchReads(
 
     assert asyncio.run(fnDrive()) is False
     assert dictCtx["pipelineTasks"] == {}
+
+
+# ------------------------------------ a step the first scan never saw
+
+
+def _fdictWorkflowWithoutItsLastStep(dictFull):
+    return dict(dictFull, listSteps=copy.deepcopy(dictFull["listSteps"][:2]))
+
+
+S_EVERY_STEP = {"fit-model", "make-data", "plot-results"}
+
+
+def _fdictReloadWithEveryStep(dictCtx, dictFull):
+    """Reload the Project file with its new step, as the reload path does.
+
+    The fresh object is annotated from the scan on file, which holds no
+    entry for a step it never saw. The steps it did see now read
+    "changed", because the list of declared outputs a read is matched
+    against has grown; the new step reads nothing at all.
+    """
+    dictReloaded = copy.deepcopy(dictFull)
+    stepDependencyScan.fnReapplyCachedScan(dictCtx, S_CONTAINER, dictReloaded)
+    dictCtx["workflows"][S_CONTAINER] = dictReloaded
+    return dictReloaded
+
+
+@pytest.mark.falsification
+def testAStepAddedAfterTheFirstScanIsScanned(sRepo, tHarness, monkeypatch):
+    """A step the scan has never seen joins the automatic rescan, once.
+
+    An unscanned step makes no dependency claim, so no blocker names
+    it: left to the blockers alone, a step added to an open project
+    whose script reads another step's output is never scanned.
+
+    Kills: rescanning only the steps a blocker reports as changed.
+    """
+    clock, listTasks = tHarness
+    dictFull = _fdictWorkflow(sRepo)
+    dictWorkflow = _fdictWorkflowWithoutItsLastStep(dictFull)
+    dictCtx = _fdictContext(dictWorkflow)
+    iSpacing = stepDependencyScan.I_SECONDS_BETWEEN_AUTOMATIC_SCANS
+
+    async def fnDrive():
+        await _fnScanEverything(dictCtx, dictWorkflow)
+        dictReloaded = _fdictReloadWithEveryStep(dictCtx, dictFull)
+        assert "dictDependencyScan" not in dictReloaded["listSteps"][2]
+        assert _fdictPlotEntry(_flistBlockers(dictReloaded)) is None
+        heldScan = _fheldInstallHeldScan(monkeypatch)
+        assert _fdictPoll(dictCtx, dictReloaded) == {
+            "bDependencyScanRunning": True}
+        await asyncio.sleep(0)
+        assert heldScan.listScopes == [S_EVERY_STEP]
+        heldScan.listGates[0].set()
+        await asyncio.gather(*listTasks)
+        # Every step is annotated now, so nothing is left to start.
+        for _ in range(3):
+            clock.fSeconds += iSpacing + 10
+            assert _fdictPoll(dictCtx, dictReloaded) == {
+                "bDependencyScanRunning": False}
+        return dictReloaded
+
+    dictReloaded = asyncio.run(fnDrive())
+    assert len(listTasks) == 1
+    assert dictReloaded["listSteps"][2]["dictDependencyScan"][
+        "sState"] == "scanned"
+    assert _fdictPlotEntry(_flistBlockers(dictReloaded))[
+        "sCriterion"] == "dependency-unreconciled"
+    assert set(_fdictCachedScan(dictCtx, dictReloaded)) == S_EVERY_STEP
+
+
+def testAnUnscannedStepWaitsForAFirstScanToLand(sRepo, tHarness):
+    """With no scan of the Project file on record, a poll starts none."""
+    clock, listTasks = tHarness
+    dictWorkflow = _fdictWorkflow(sRepo)
+    dictCtx = _fdictContext(dictWorkflow)
+
+    async def fnDrive():
+        for _ in range(3):
+            assert _fdictPoll(dictCtx, dictWorkflow) == {
+                "bDependencyScanRunning": False}
+            clock.fSeconds += (
+                stepDependencyScan.I_SECONDS_BETWEEN_AUTOMATIC_SCANS + 10)
+
+    asyncio.run(fnDrive())
+    assert listTasks == []
+
+
+def testANewStepWhoseScanDiesIsRecordedFailedAndNotRetried(
+    sRepo, tHarness, monkeypatch,
+):
+    """A scan that dies still annotates the step, so the poll cannot loop."""
+    clock, listTasks = tHarness
+    dictFull = _fdictWorkflow(sRepo)
+    dictWorkflow = _fdictWorkflowWithoutItsLastStep(dictFull)
+    dictCtx = _fdictContext(dictWorkflow)
+    listScopes = []
+
+    async def fdictScanThatDies(
+        dictCtxGiven, sContainerId, dictWorkflowGiven, setStepIds=None,
+    ):
+        listScopes.append(setStepIds)
+        raise RuntimeError("the read was cut off")
+
+    async def fnDrive():
+        await _fnScanEverything(dictCtx, dictWorkflow)
+        dictReloaded = _fdictReloadWithEveryStep(dictCtx, dictFull)
+        monkeypatch.setattr(
+            stepDependencyScan, "fdictScanWorkflowDependencies",
+            fdictScanThatDies)
+        for _ in range(4):
+            _fdictPoll(dictCtx, dictReloaded)
+            await asyncio.gather(*listTasks)
+            clock.fSeconds += (
+                stepDependencyScan.I_SECONDS_BETWEEN_AUTOMATIC_SCANS + 10)
+        return dictReloaded
+
+    dictReloaded = asyncio.run(fnDrive())
+    assert listScopes == [S_EVERY_STEP]
+    assert dictReloaded["listSteps"][2]["dictDependencyScan"] == {
+        "sState": "failed", "listFindings": [],
+        "sError": "the read was cut off"}
+    assert _fsPlotCause(dictReloaded) == "scan-failed"
+
+
+# ------------------------------------- a token no eviction can reissue
+
+
+@pytest.mark.falsification
+def testASweptFlightRecordNeverLendsItsTokenToALaterScan(
+    sRepo, tHarness, monkeypatch,
+):
+    """A scan that outlives a cache sweep cannot pass for the next one.
+
+    The flight records are swept with every other per-container cache.
+    Numbered per record, the first flight after a sweep carries the
+    token of the scan the sweep outlived, and that scan's late result
+    then lands and clears the new scan's running flag.
+
+    Kills: numbering flights from a counter the cache sweep resets.
+    """
+    clock, listTasks = tHarness
+    dictOld = _fdictWorkflow(sRepo)
+    dictCtx = _fdictContext(dictOld)
+    dictOutlived = {"plot-results": {
+        "sState": "failed", "listFindings": [],
+        "sError": "from the scan the sweep outlived"}}
+
+    async def fnDrive():
+        heldScan = _fheldInstallHeldScan(monkeypatch)
+        heldScan.dictCannedByCall[0] = dictOutlived
+        taskOld = asyncio.ensure_future(
+            _fnScanEverything(dictCtx, dictOld))
+        await asyncio.sleep(0)
+        # One listing without this container evicts every cache keyed
+        # by it, the flight record among them, mid-scan.
+        fileStatusManager._fsetSweepPlainDicts(dictCtx, set())
+        assert S_CONTAINER not in dictCtx[
+            stepDependencyScan.S_SCAN_FLIGHTS_KEY]
+        # The reconnect: a fresh workflow object and a fresh scan.
+        dictNew = _fdictWorkflow(sRepo)
+        dictCtx["workflows"][S_CONTAINER] = dictNew
+        taskNew = asyncio.ensure_future(
+            _fnScanEverything(dictCtx, dictNew))
+        await asyncio.sleep(0)
+        heldScan.listGates[0].set()
+        await taskOld
+        assert stepDependencyScan.fbScanIsRunning(
+            dictCtx, S_CONTAINER, dictNew) is True
+        assert "dictDependencyScan" not in dictNew["listSteps"][2]
+        assert _fdictCachedScan(dictCtx, dictNew) is None
+        heldScan.listGates[1].set()
+        await taskNew
+        return dictNew
+
+    dictNew = asyncio.run(fnDrive())
+    assert dictNew["listSteps"][2]["dictDependencyScan"][
+        "sState"] == "scanned"
+    assert stepDependencyScan.fbScanIsRunning(
+        dictCtx, S_CONTAINER, dictNew) is False
+

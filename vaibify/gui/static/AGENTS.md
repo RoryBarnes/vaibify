@@ -198,7 +198,9 @@ pattern wholesale.
   the requirement-row path, which Level 1 never takes, and appeared on
   no screen. State, cause, reason and the running flag
   (`bDependencyScanRunning`) all come from the poll; "Scanning" is
-  drawn only while that flag is true.
+  drawn only while that flag is true, and the cause
+  `outside-repository` gets its reason with no **Scan again**, because
+  no scan can read a script the project repository does not hold.
 - The **Dependencies** badge draws the hub's verdict on each edge
   (`flistDependencyEdgesOfStep`, from the poll's
   `dictDependencyEdgesByStep`): its **Step Status** and **Up to date**

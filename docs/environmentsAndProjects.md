@@ -578,7 +578,8 @@ not run yet.
 A script can also read another step's output through a path written
 into the script itself, which no token declares. Vaibify then has no
 way to tell this step when that output changes, so it scans every
-step's scripts for such reads when you open the Project. When it finds
+step's scripts for such reads when you open the Project, and scans a
+step you add while the Project is open. When it finds
 one, the step's Level 1 section shows an **Undeclared dependencies**
 row naming the script and the file it reads. Declare the dependency
 with a token, or press **Dismiss** if the read is not a dependency; a
@@ -588,8 +589,10 @@ A scan speaks only for the scripts it read. When a script changes, the
 dashboard scans it again without being asked, and the row reads
 "Scanning this project's scripts for undeclared dependencies…" while
 it does. If a scan fails, or a script cannot be read to compare with
-the scan, the row gives the reason and a **Scan again** button. Two
-limits:
+the scan, the row gives the reason and a **Scan again** button. A
+script outside the Project's repository is not scanned: the row names
+it and offers no button, and it clears once the script is moved into
+the repository or the step's command names one inside it. Two limits:
 
 - Automatic scans of a Project are spaced 30 seconds apart. A second
   edit made right after one shows the reason and **Scan again** until

@@ -857,10 +857,15 @@ S_RESCAN_COMMAND_REMEDY = "run `vaibify do rescan-dependencies`."
 
 def _fsRescanRemedy(sCause):
     """Return what clears a scan that is not current, for its cause."""
-    from .dependencyFindings import S_CAUSE_CHANGED
+    from .dependencyFindings import (
+        S_CAUSE_CHANGED, S_CAUSE_OUTSIDE_REPOSITORY,
+    )
     if sCause == S_CAUSE_CHANGED:
         return ("The dashboard rescans a changed script by itself; to "
                 "scan now, " + S_RESCAN_COMMAND_REMEDY)
+    if sCause == S_CAUSE_OUTSIDE_REPOSITORY:
+        return ("Move the script into the project repository, or name "
+                "one inside it in the step's command.")
     return ("Scan again from the step's Undeclared dependencies row, or "
             + S_RESCAN_COMMAND_REMEDY)
 

@@ -1157,14 +1157,24 @@ pass while reading the wrong one.
   and never a red verdict drawn from old data. A failed scan clears the
   step's findings. Findings and dismissals are keyed by step id. A
   not-current state carries WHY (`sCause` in `dependencyFindings.py`):
-  `changed`, `unreadable` or `scan-failed`. Only `changed` is evidence
-  that a rescan would answer differently, so only it makes the hub
+  `changed`, `unreadable`, `scan-failed` or `outside-repository`. Only
+  `changed` is evidence that a rescan would answer differently, so only
+  it, and a step the scan on file has never covered, makes the hub
   rescan by itself (`stepDependencyScan.fdictRescanChangedSteps`); a
   script whose hash could not be read is `unreadable` and is never
-  called changed, because nothing was compared. The gate's hint follows
+  called changed, because nothing was compared. A command that names a
+  script outside the project repository is `outside-repository`: the
+  scan does not read it, and its remedy is the command, never a rescan.
+  A script is keyed by its path inside the project repository, the root
+  the gate hashes it from, and a reader that answers only for paths it
+  sampled in advance (the poll's snapshot) must sample
+  `flistScannedScriptPaths`, or an unsampled script reads `unreadable`
+  for good. An unscanned step still makes no claim at the gate; only
+  the hub's rescan closes that gap. The gate's hint follows
   the cause and never says a scan is running, which the gate cannot
-  know. `testAnUnreadableScriptIsNeverCalledChanged` and
-  `testAChangedScriptsHintNeverClaimsAScanIsRunning` are the
+  know. `testAnUnreadableScriptIsNeverCalledChanged`,
+  `testAChangedScriptsHintNeverClaimsAScanIsRunning` and the tests of
+  `tests/testDependencyScanKeysScriptsByRepoPath.py` are the
   kill-confirmed guards.
 - **A script is evidence at Level 1 only once a sign-off recorded it.**
   `_fbStepScriptStale` fires on a script whose bytes differ from the

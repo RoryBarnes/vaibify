@@ -16,18 +16,28 @@ that no longer does. A step whose scan raised is recorded FAILED with the
 reason, which clears its findings: a failed scan says nothing about the
 step, and keeping the old findings would let old data pass or fail it.
 
+A script is filed under its path inside the PROJECT REPOSITORY, the
+root the gate hashes it from, so the two always name one file. A command
+that names a script outside the repository is recorded as such and the
+script is not read: nothing rooted on the repository could check it.
+
 A scan runs at connect, on request, and by itself when a poll sees that
-a scanned script changed (``fdictRescanChangedSteps``): rescanning
-involves no judgment, so it is not left to the researcher. Each scan of
+a scanned script changed, or meets a step the scan on file has never
+covered (``fdictRescanChangedSteps``): rescanning involves no judgment,
+so it is not left to the researcher. Each scan of
 one Project file is a FLIGHT with its own token. A result is stored only
 while its token is still the newest for that file, so a scan abandoned
 as too old, or overtaken by a later one, returns to find nothing left to
-write. Whether a scan is running is hub memory read back to the poll,
+write. Tokens come from one counter for the life of the process: the
+flight records are swept with their container's other caches, and a
+record created again must never reissue a token still in the air.
+Whether a scan is running is hub memory read back to the poll,
 aged out when read: a scan that never returns cannot clear its own flag.
 """
 
 import asyncio
 import hashlib
+import itertools
 import logging
 import posixpath
 import time
@@ -35,15 +45,18 @@ import time
 from vaibify.reproducibility.dependencyFindings import (
     S_CAUSE_CHANGED,
     S_INPUTS_FINGERPRINT_KEY,
+    S_OUTSIDE_SCRIPTS_KEY,
     S_SCAN_ANNOTATION_KEY,
     S_SCRIPT_HASHES_KEY,
     S_STATE_FAILED,
     S_STATE_SCANNED,
+    flistScannedScriptPaths,
     fsScanInputsFingerprint,
 )
 from vaibify.reproducibility.manifestPaths import fsResolveStepPathToRepoPath
 
 from .backgroundTasks import fnKeepTaskReferenced
+from .pathContract import fsAbsToRepoRelative
 
 
 __all__ = [
@@ -54,6 +67,7 @@ __all__ = [
     "fdictScanWorkflowDependencies",
     "fdictRescanChangedSteps",
     "fiOpenScanFlight",
+    "flistScannedScriptPaths",
     "fnApplyScanToWorkflow",
     "fnScanAndStoreUnlessSuperseded",
     "fnScanAndLogRefusal",
@@ -117,9 +131,36 @@ def _fsMatchedOutputDeclaration(dictUpstreamStep, sScannedPath):
     return ""
 
 
+def _fsScriptPathInRepository(sScript, sScriptLocation, dictStep,
+                              dictWorkflow):
+    """Return the key a script is filed under, or "" outside the repository.
+
+    The key is the script's path inside the project repository, taken
+    from where the scan reads it, because the gate hashes it from that
+    root. Relative to the directory the repository sits in, a script a
+    command names by absolute path is one the gate can never find. A
+    location that is not absolute (a workflow that names no repository,
+    or a step with no directory of its own) cannot be placed against
+    the repository, and keeps the step-relative key.
+    """
+    sRepoRoot = dictWorkflow.get("sProjectRepoPath", "") or ""
+    if not sRepoRoot or not posixpath.isabs(sScriptLocation):
+        return fsResolveStepPathToRepoPath(
+            sScript, dictStep.get("sDirectory", "") or "")
+    if not posixpath.normpath(sScriptLocation).startswith(
+            posixpath.normpath(sRepoRoot).rstrip("/") + "/"):
+        return ""
+    return fsAbsToRepoRelative(sScriptLocation, sRepoRoot)
+
+
 async def _flistScanOneCommand(dictCtx, sContainerId, dictWorkflow, iStep,
-                               sCommand, dictScriptSha256):
-    """Return the findings one command's script yields; record its hash."""
+                               sCommand, dictSeen):
+    """Return the findings one command's script yields; record what it saw.
+
+    ``dictSeen`` gains the script's hash under its repository path, or
+    the script's name when it lies outside the repository and so is
+    not read.
+    """
     from .commandUtilities import ftExtractScriptPathForLanguage
     from .dependencyScanner import flistScanForLoadCalls
     from .routes.scriptRoutes import (
@@ -130,11 +171,16 @@ async def _flistScanOneCommand(dictCtx, sContainerId, dictWorkflow, iStep,
     sScript, sLanguage = ftExtractScriptPathForLanguage(sCommand)
     if not sScript:
         return []
-    sScriptRepoPath = fsResolveStepPathToRepoPath(
-        sScript, dictStep.get("sDirectory", "") or "")
-    sText, sSha256 = await _ftReadScript(dictCtx, sContainerId, _fsJoinStepPath(
-        _fsAbsoluteStepDirectory(dictStep, dictWorkflow), sScript))
-    dictScriptSha256[sScriptRepoPath] = sSha256
+    sScriptLocation = _fsJoinStepPath(
+        _fsAbsoluteStepDirectory(dictStep, dictWorkflow), sScript)
+    sScriptRepoPath = _fsScriptPathInRepository(
+        sScript, sScriptLocation, dictStep, dictWorkflow)
+    if not sScriptRepoPath:
+        dictSeen[S_OUTSIDE_SCRIPTS_KEY].append(sScript)
+        return []
+    sText, sSha256 = await _ftReadScript(
+        dictCtx, sContainerId, sScriptLocation)
+    dictSeen[S_SCRIPT_HASHES_KEY][sScriptRepoPath] = sSha256
     if sText is None:
         return []
     sLanguage = _fsResolveLanguage(sLanguage, sScript, sCommand, sText)
@@ -168,23 +214,38 @@ async def _fdictScanOneStep(dictCtx, sContainerId, dictWorkflow, iStep):
     from vaibify.config.mutationAdmission import fnReRaiseControlPlaneRefusal
     dictStep = dictWorkflow["listSteps"][iStep]
     sInputsFingerprint = fsScanInputsFingerprint(dictWorkflow, dictStep)
-    dictScriptSha256 = {}
+    dictSeen = {S_SCRIPT_HASHES_KEY: {}, S_OUTSIDE_SCRIPTS_KEY: []}
     try:
         listFindings = []
         for sCommand in _flistCollectAllCommands(dictStep):
             listFindings.extend(await _flistScanOneCommand(
                 dictCtx, sContainerId, dictWorkflow, iStep, sCommand,
-                dictScriptSha256))
+                dictSeen))
     except Exception as error:
         fnReRaiseControlPlaneRefusal(error)
         return {"sState": S_STATE_FAILED, "listFindings": [],
                 "sError": str(error)[:I_ERROR_TEXT_MAX_CHARACTERS]}
+    return _fdictScannedEntry(listFindings, dictSeen, sInputsFingerprint)
+
+
+def _fdictScannedEntry(listFindings, dictSeen, sInputsFingerprint):
+    """Return a completed scan's entry for one step.
+
+    A step that names a script outside the repository keeps no finding:
+    part of what it runs was never read, so what was found in the rest
+    says nothing about the step.
+    """
     listUsable = [dictFinding for dictFinding in listFindings
                   if dictFinding["sUpstreamStepId"]
                   and dictFinding["sMatchedOutput"]]
-    return {"sState": S_STATE_SCANNED, "listFindings": listUsable,
-            "sError": "", S_SCRIPT_HASHES_KEY: dictScriptSha256,
-            S_INPUTS_FINGERPRINT_KEY: sInputsFingerprint}
+    dictEntry = {"sState": S_STATE_SCANNED, "listFindings": listUsable,
+                 "sError": "",
+                 S_SCRIPT_HASHES_KEY: dictSeen[S_SCRIPT_HASHES_KEY],
+                 S_INPUTS_FINGERPRINT_KEY: sInputsFingerprint}
+    if dictSeen[S_OUTSIDE_SCRIPTS_KEY]:
+        dictEntry["listFindings"] = []
+        dictEntry[S_OUTSIDE_SCRIPTS_KEY] = dictSeen[S_OUTSIDE_SCRIPTS_KEY]
+    return dictEntry
 
 
 def _fbStepIsInScope(dictStep, setStepIds):
@@ -286,6 +347,12 @@ def fdictDeriveIndexDependencies(dictWorkflow, dictScanByStepId):
 # ---------------------------------------------------------------------------
 
 
+# One counter for the life of the process, never one per flight record:
+# a record evicted with its container's caches and created again would
+# otherwise hand the next scan the token of one still in the air.
+_ITER_FLIGHT_TOKENS = itertools.count(1)
+
+
 def _ffReadMonotonicSeconds():
     """Return the monotonic clock's reading."""
     return time.monotonic()
@@ -307,7 +374,7 @@ def fiOpenScanFlight(dictCtx, sContainerId, dictWorkflow):
     running, and finds on landing that its token is no longer current.
     """
     dictFlight = _fdictFlightOf(dictCtx, sContainerId, dictWorkflow)
-    dictFlight["iToken"] += 1
+    dictFlight["iToken"] = next(_ITER_FLIGHT_TOKENS)
     dictFlight["bRunning"] = True
     dictFlight["fStartedSeconds"] = _ffReadMonotonicSeconds()
     return dictFlight["iToken"]
@@ -443,6 +510,23 @@ def _fsetStepIdsWhoseScriptsChanged(dictWorkflow, listBlockers):
     return setStepIds
 
 
+def _fsetStepIdsNeverScanned(dictCtx, sContainerId, dictWorkflow):
+    """Return the ids of steps the scan on file has never covered.
+
+    A step added to an open project carries no annotation, so it makes
+    no dependency claim and no blocker will ever name it. Asked only
+    once a scan of this Project file has landed: until then the first
+    scan is still to come and covers every step. Each step a scan
+    covers is annotated, scanned or failed, so none is asked for twice.
+    """
+    if fdictCachedScanByStepId(dictCtx, sContainerId, dictWorkflow) is None:
+        return set()
+    return {dictStep["sStepId"]
+            for dictStep in dictWorkflow.get("listSteps", []) or []
+            if isinstance(dictStep, dict) and dictStep.get("sStepId")
+            and not isinstance(dictStep.get(S_SCAN_ANNOTATION_KEY), dict)}
+
+
 def _fbAutomaticScanMayStart(dictCtx, sContainerId, dictWorkflow):
     """True when no scan is in flight and the spacing since the last has passed."""
     if fbScanIsRunning(dictCtx, sContainerId, dictWorkflow):
@@ -472,11 +556,13 @@ def fdictRescanChangedSteps(dictCtx, sContainerId, dictWorkflow, listBlockers):
     """Rescan steps whose scripts changed; report whether a scan is running.
 
     Called once per poll with the Level 1 blockers that poll computed.
+    A step the scan on file has never covered is rescanned with them.
     The poll awaits no container read here: the scan is a background
     task, and the answer is ``{"bDependencyScanRunning": bool}``, true
     only while a scan of this Project file is in flight.
     """
     setStepIds = _fsetStepIdsWhoseScriptsChanged(dictWorkflow, listBlockers)
+    setStepIds |= _fsetStepIdsNeverScanned(dictCtx, sContainerId, dictWorkflow)
     if setStepIds and _fbAutomaticScanMayStart(
             dictCtx, sContainerId, dictWorkflow):
         _fnLaunchAutomaticScan(dictCtx, sContainerId, dictWorkflow, setStepIds)

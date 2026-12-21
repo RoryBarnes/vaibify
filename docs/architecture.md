@@ -2477,6 +2477,33 @@ not-current state carries a cause, and only one of them starts a scan:
   next time the project is opened, and the row says why. An unreadable
   script was once reported as changed; nothing had been compared, so it
   is now reported as unread.
+* `outside-repository` — a command names a script the project
+  repository does not hold. The scan does not read it, nothing rooted
+  on the repository could hash it, and no rescan changes that, so the
+  row names the script and offers no **Scan again**: the remedy is to
+  move the script into the repository or name one inside it. The
+  command is part of what a scan read, so changing it reads `changed`
+  and clears the state without a request.
+
+A step the scan on file has never covered joins the same rescan. A step
+added to an open project carries no scan and so makes no dependency
+claim, which means no blocker will ever name it; once a scan of the
+Project file has landed, `fdictRescanChangedSteps` asks for every step
+that has an id and no scan. Each step a scan covers is recorded, scanned
+or failed, so none is asked for twice.
+
+A script is filed under its path inside the project repository, taken
+from where the scan read it, because that is the root the gate hashes
+it from. Keyed relative to the directory the repository sits in, a
+script that a command named by absolute path was hashed at a path that
+does not exist, read `changed` for good, and was rescanned every time
+the spacing allowed. The poll's snapshot answers only for paths it
+sampled in advance, so it hashes exactly the scripts the scans on record
+read (`dependencyFindings.flistScannedScriptPaths`, the list the gate
+itself asks for). A script the snapshot left out read `unreadable` for
+good, and its own list named little beyond the Python scripts of data
+and plot commands, so a shell script or a setup command's script was
+one.
 
 This is the one place a poll starts container reads, and four things
 keep it honest:
@@ -2490,7 +2517,11 @@ keep it honest:
   follows a connect runs before that task has run a line.
 * **A late result does not land.** Each flight takes a token, and a
   finished scan stores its result and clears the running flag only if
-  its token is still the newest for that file. A scan that reads as
+  its token is still the newest for that file. Tokens come from one
+  counter for the life of the process: the flight records are swept
+  with their container's other caches, and a counter kept in the record
+  restarted with it, handing the next scan the token of one still in
+  the air. A scan that reads as
   abandoned (`F_SCAN_ABANDONED_AFTER_SECONDS`, evaluated when the flag
   is read, since a scan that never returns cannot clear it) stops
   holding the place of the next one, and returns later to find nothing
@@ -2506,8 +2537,9 @@ keep it honest:
 names the project rather than the step, because a flight covers the
 steps that had changed when it started. The gate's own hint never
 claims a scan is running: the gate cannot know.
-`tests/testDependencyScanRescansItself.py` and
-`tests/testDependencyScanSaysWhyItIsNotCurrent.py` are the guards, and
+`tests/testDependencyScanRescansItself.py`,
+`tests/testDependencyScanSaysWhyItIsNotCurrent.py` and
+`tests/testDependencyScanKeysScriptsByRepoPath.py` are the guards, and
 `tests/browser/testUndeclaredDependenciesRowOnScreen.py` reads the row
 where a researcher would.
 

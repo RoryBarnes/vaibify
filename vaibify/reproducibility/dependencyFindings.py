@@ -42,6 +42,9 @@ __all__ = [
     "S_CAUSE_CHANGED",
     "S_CAUSE_UNREADABLE",
     "S_CAUSE_SCAN_FAILED",
+    "S_CAUSE_OUTSIDE_REPOSITORY",
+    "S_OUTSIDE_SCRIPTS_KEY",
+    "flistScannedScriptPaths",
     "fdictDependencyStatesByStep",
     "S_SCRIPT_HASHES_KEY",
     "S_INPUTS_FINGERPRINT_KEY",
@@ -63,6 +66,11 @@ S_DEPENDENCY_RECONCILED = "reconciled"
 S_CAUSE_CHANGED = "changed"
 S_CAUSE_UNREADABLE = "unreadable"
 S_CAUSE_SCAN_FAILED = "scan-failed"
+# A command names a script the project repository does not hold. The scan
+# reads no such script and nothing rooted on the repository can hash
+# one, so no rescan changes the answer; the command has to.
+S_CAUSE_OUTSIDE_REPOSITORY = "outside-repository"
+S_OUTSIDE_SCRIPTS_KEY = "listScriptsOutsideRepository"
 S_SCRIPT_HASHES_KEY = "dictScriptSha256"
 S_INPUTS_FINGERPRINT_KEY = "sScanInputsFingerprint"
 T_SCANNED_COMMAND_KEYS = (
@@ -107,11 +115,13 @@ def fsScanInputsFingerprint(dictWorkflow, dictStep):
         dictInputs, sort_keys=True).encode("utf-8")).hexdigest()
 
 
-def _fdictScriptHashesNow(dictWorkflow, filesRepo):
-    """Hash every script a scan read, in one adapter call.
+def flistScannedScriptPaths(dictWorkflow):
+    """Return, repo-relative and sorted, every script the scans on record read.
 
-    A script the adapter saw missing hashes to "", which is how the scan
-    records a script that was absent when it ran.
+    The set the gate hashes to decide whether each scan is current. A
+    reader that answers only for paths it sampled in advance (the
+    poll's snapshot) must sample exactly these, or an unsampled script
+    reads as one that could not be read.
     """
     setPaths = set()
     for dictStep in (dictWorkflow or {}).get("listSteps", []) or []:
@@ -121,6 +131,16 @@ def _fdictScriptHashesNow(dictWorkflow, filesRepo):
         for dictFinding in (dictScan or {}).get("listFindings", []) or []:
             if dictFinding.get("sScriptPath"):
                 setPaths.add(dictFinding["sScriptPath"])
+    return sorted(setPaths)
+
+
+def _fdictScriptHashesNow(dictWorkflow, filesRepo):
+    """Hash every script a scan read, in one adapter call.
+
+    A script the adapter saw missing hashes to "", which is how the scan
+    records a script that was absent when it ran.
+    """
+    setPaths = set(flistScannedScriptPaths(dictWorkflow))
     if not setPaths:
         return {}
     try:
@@ -218,6 +238,11 @@ def _fdictStateForStep(iStepIndex, dictStep, dictContext):
     sWhy, sCause = _ftWhyScanNotCurrent(dictStep, dictScan, dictContext)
     if sWhy:
         return _fdictNotCurrentState(sWhy, sCause)
+    listOutside = dictScan.get(S_OUTSIDE_SCRIPTS_KEY) or []
+    if listOutside:
+        return _fdictNotCurrentState(
+            f"{listOutside[0]} is outside the project repository, so "
+            "vaibify cannot scan it", S_CAUSE_OUTSIDE_REPOSITORY)
     setDeclared = set(dictContext["dictUpstreamByStep"].get(iStepIndex, []))
     listDismissals = dictStep.get(S_DISMISSALS_KEY, []) or []
     listUnreconciled = [
@@ -242,7 +267,8 @@ def fdictDependencyStatesByStep(dictWorkflow, filesRepo, dictUpstreamByStep):
     ``dictUpstreamByStep`` is the DECLARED graph, ``{iConsumer: [iUpstream]}``
     from tokens and ``saDependencies``. A step without a scan annotation
     is absent from the answer. A not-current state also carries
-    ``sCause``: ``changed``, ``unreadable`` or ``scan-failed``.
+    ``sCause``: ``changed``, ``unreadable``, ``scan-failed`` or
+    ``outside-repository``.
     """
     listSteps = (dictWorkflow or {}).get("listSteps", []) or []
     if not any(isinstance(dictStep, dict)
