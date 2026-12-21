@@ -24,14 +24,16 @@ DICT_EXPECTED_TYPE_FAMILIES = {
         "CapturedJournalBytes", "JournalReadPhase", "JournalReadObservation",
         "JournalStringProblem", "JournalStringToken", "JournalIntegerDigitPolicy",
         "JournalNumberProblem", "JournalNumberToken", "JournalJsonProblem",
-        "JournalJsonFrame", "JournalJsonEncodeFrame"
+        "JournalJsonFrame", "JournalJsonEncodeFrame",
+        "JournalJsonDiagnosticProfile", "JournalCaptureOutcome", "ClassifiedJournalCapture"
     },
     "identity": {"OperationIdentity", "JournalHolderIdentity", "BrowserSessionIdentity", "LeaseIdentity", "ResourceId"},
     "journal": {"JournalV1"},
     "error": {"JournalReadError", "JournalReadRefusal", "JournalDecisionRefusal", "JournalMutationRefusal", "JournalBridgeError", "Error",
         "JournalReadLimitError", "JournalReadFailure", "JournalStringDecodeError",
         "JournalIntegerDigitPolicyError", "JournalNumberDecodeError", "JournalJsonDecodeError",
-        "JournalJsonEncodeError"
+        "JournalJsonEncodeError",
+        "JournalSnapshotRuntimeFailure", "Utf8Error"
     },
     "formatter": {"Formatter"}, "serializer": {"Serializer"},
     "deserializer": {"Deserializer"}, "access": {"SeqAccess", "MapAccess"},
@@ -412,4 +414,31 @@ def testOnlyAbsoluteStandardErrorSourceIsAnEstablishedForeignOverride(moduleChec
 
 def testFormatterAndUnknownNominalTypesKeepTheirExistingBoundaries(moduleChecker):
     for sSource, bAccepted in LIST_JOURNAL_STYLE_COUNTEREXAMPLES:
+        assert (moduleChecker.flistCheckRustSource(sSource) == []) is bAccepted, sSource
+
+
+def testJournalSnapshotNominalsUseOnlyTheExistingConcreteFamilies(moduleChecker):
+    listExamples = [
+        ('fn frecordRead() -> JournalJsonDiagnosticProfile { todo!() }', True),
+        ('fn ferrorRead() -> JournalJsonDiagnosticProfile { todo!() }', False),
+        ('fn fnRead(recordValue: JournalJsonDiagnosticProfile) {}', True),
+        ('fn fnRead(errorValue: JournalJsonDiagnosticProfile) {}', False),
+        ('fn frecordRead() -> JournalCaptureOutcome { todo!() }', True),
+        ('fn ferrorRead() -> JournalCaptureOutcome { todo!() }', False),
+        ('fn fnRead(recordValue: JournalCaptureOutcome) {}', True),
+        ('fn fnRead(errorValue: JournalCaptureOutcome) {}', False),
+        ('fn frecordRead() -> ClassifiedJournalCapture { todo!() }', True),
+        ('fn ferrorRead() -> ClassifiedJournalCapture { todo!() }', False),
+        ('fn fnRead(recordValue: ClassifiedJournalCapture) {}', True),
+        ('fn fnRead(errorValue: ClassifiedJournalCapture) {}', False),
+        ('fn ferrorRead() -> JournalSnapshotRuntimeFailure { todo!() }', True),
+        ('fn frecordRead() -> JournalSnapshotRuntimeFailure { todo!() }', False),
+        ('fn fnRead(errorValue: JournalSnapshotRuntimeFailure) {}', True),
+        ('fn fnRead(recordValue: JournalSnapshotRuntimeFailure) {}', False),
+        ('fn ferrorRead() -> Utf8Error { todo!() }', True),
+        ('fn frecordRead() -> Utf8Error { todo!() }', False),
+        ('fn fnRead(errorValue: Utf8Error) {}', True),
+        ('fn fnRead(recordValue: Utf8Error) {}', False),
+    ]
+    for sSource, bAccepted in listExamples:
         assert (moduleChecker.flistCheckRustSource(sSource) == []) is bAccepted, sSource

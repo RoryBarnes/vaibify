@@ -26,14 +26,16 @@ DICT_RUST_TYPE_FAMILIES = {
         "CapturedJournalBytes", "JournalReadPhase", "JournalReadObservation",
         "JournalStringProblem", "JournalStringToken", "JournalIntegerDigitPolicy",
         "JournalNumberProblem", "JournalNumberToken", "JournalJsonProblem",
-        "JournalJsonFrame", "JournalJsonEncodeFrame"
+        "JournalJsonFrame", "JournalJsonEncodeFrame",
+        "JournalJsonDiagnosticProfile", "JournalCaptureOutcome", "ClassifiedJournalCapture"
     },
     "identity": {"OperationIdentity", "JournalHolderIdentity", "ResourceId", "LeaseIdentity", "BrowserSessionIdentity"},
     "journal": {"JournalV1"},
     "error": {"JournalReadError", "JournalReadRefusal", "JournalDecisionRefusal", "JournalMutationRefusal", "JournalBridgeError", "Error",
         "JournalReadLimitError", "JournalReadFailure", "JournalStringDecodeError",
         "JournalIntegerDigitPolicyError", "JournalNumberDecodeError", "JournalJsonDecodeError",
-        "JournalJsonEncodeError"
+        "JournalJsonEncodeError",
+        "JournalSnapshotRuntimeFailure", "Utf8Error"
     },
     "formatter": {"Formatter"}, "serializer": {"Serializer"},
     "deserializer": {"Deserializer"}, "access": {"SeqAccess", "MapAccess"},

@@ -8,3 +8,4 @@ pub mod journalJsonString;
 pub mod journalJsonNumber;
 pub mod journalJsonValue;
 pub mod journalJsonEncoding;
+pub mod journalSnapshotClassification;

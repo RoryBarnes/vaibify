@@ -9,6 +9,11 @@ use vaibify_domain::operationJournal::{
     fjournalValidateDecodedJournal,
 };
 
+/// Exact raw-byte association shared by journal capture and the existing wire.
+pub fn fsComputeJournalBytesSha256(baContent: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(baContent))
+}
+
 const I_MAXIMUM_BYTES: usize = 16777216;
 const I_MAXIMUM_TOKENS: usize = 524288;
 const I_MAXIMUM_CODEPOINTS: usize = 1048576;
@@ -252,7 +257,7 @@ fn ftParseRequest(baFrame: &[u8]) -> Result<(String, String, Vec<DecodedJournalV
     let mut dictBody = dictFrame.clone();
     let _ = dictBody.remove("sRequestSha256");
     let baBody = fbaCanonicalFrame(&Value::Object(dictBody), I_MAXIMUM_BYTES)?;
-    let sActualDigest = format!("{:x}", Sha256::digest(&baBody));
+    let sActualDigest = fsComputeJournalBytesSha256(&baBody);
     if sActualDigest != sDigest { return Err(JournalBridgeError); }
     let mut recordBudget = WireBudget::default();
     let mut listValues = Vec::with_capacity(iArity);
@@ -357,4 +362,20 @@ pub fn fnRunJournal() -> Result<(), JournalBridgeError> {
     let baResponse = fbaCanonicalFrame(&Value::Object(dictResponse), I_MAXIMUM_BYTES - BA_PROFILE.len())?;
     if baResponse.len() + BA_PROFILE.len() > I_MAXIMUM_BYTES { return Err(JournalBridgeError); }
     fileOutput.write_all(&baResponse).and_then(|_| fileOutput.flush()).map_err(|_| JournalBridgeError)
+}
+
+#[cfg(test)]
+mod capturedDigestTests {
+    use super::fsComputeJournalBytesSha256;
+
+    #[test]
+    fn fnHashTheExactRawBytesRatherThanTheirDecodedValue() {
+        for (baInput, sExpected) in [
+            (b"".as_slice(), "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"),
+            (b"{}".as_slice(), "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"),
+            (b"{ }".as_slice(), "257c1be96ae69f4b01c2c69bdb6d78605f59175819fb007d0bf245bf48444c4a"),
+        ] {
+            assert_eq!(fsComputeJournalBytesSha256(baInput), sExpected);
+        }
+    }
 }

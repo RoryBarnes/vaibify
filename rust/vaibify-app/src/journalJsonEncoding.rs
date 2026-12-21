@@ -37,14 +37,14 @@ fn fsFormatJournalPythonFloat(dValue: f64) -> Result<String, JournalJsonEncodeEr
     let sFormatted = serde_json::to_string(&dValue)
         .map_err(|_| JournalJsonEncodeError::FloatFormatterRejected)?;
     let sUnsigned = sFormatted.strip_prefix('-').unwrap_or(&sFormatted);
-    let saParts: Vec<_> = sUnsigned.split(['e', 'E']).collect();
-    if saParts.is_empty() || saParts.len() > 2 {
+    let listParts: Vec<_> = sUnsigned.split(['e', 'E']).collect();
+    if listParts.is_empty() || listParts.len() > 2 {
         return Err(JournalJsonEncodeError::FloatFormatterRejected);
     }
-    let iExponent = if saParts.len() == 2 {
-        saParts[1].parse::<i32>().map_err(|_| JournalJsonEncodeError::FloatFormatterRejected)?
+    let iExponent = if listParts.len() == 2 {
+        listParts[1].parse::<i32>().map_err(|_| JournalJsonEncodeError::FloatFormatterRejected)?
     } else { 0 };
-    let sCoefficient = saParts[0];
+    let sCoefficient = listParts[0];
     let iPoint = i32::try_from(sCoefficient.find('.').unwrap_or(sCoefficient.len()))
         .map_err(|_| JournalJsonEncodeError::FloatFormatterRejected)?;
     let sDigits: String = sCoefficient.chars().filter(|&sCharacter| sCharacter != '.').collect();
@@ -224,8 +224,8 @@ mod tests {
         assert_eq!(fbaEncodeJournalJsonValue(&jsonValue, recordPolicy).unwrap(), b"{\n  \"a\": null,\n  \"middle\": null,\n  \"z\": null\n}");
         match &jsonValue {
             DecodedJournalValue::Object(dictValues) => {
-                let saNames: Vec<_> = dictValues.flistBorrowEntries().iter().map(|tEntry| tEntry.0.clone()).collect();
-                assert_eq!(saNames, ["z", "a", "middle"].map(PythonString::fsCreateFromUnicode));
+                let listNames: Vec<_> = dictValues.flistBorrowEntries().iter().map(|tEntry| tEntry.0.clone()).collect();
+                assert_eq!(listNames, ["z", "a", "middle"].map(PythonString::fsCreateFromUnicode));
             }
             _ => panic!("the borrowed encoder must preserve its input value"),
         }
