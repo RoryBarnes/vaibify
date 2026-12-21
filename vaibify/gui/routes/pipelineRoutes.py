@@ -4138,7 +4138,7 @@ def _fdictBuildStepTestChangeEntry(
 ):
     """Return the per-step change entry, or ``{}`` if nothing differs.
 
-    New means PROVABLY run by no test command (``testCommandCoverage``).
+    New means PROVABLY named by no test command (``testCommandCoverage``).
     """
     listDiscovered = dictDirInfo.get("listFiles", [])
     dictCoverage = testCommandCoverage.fdictCoverageOfTestFiles(

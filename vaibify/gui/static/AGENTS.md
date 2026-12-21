@@ -214,10 +214,12 @@ pattern wholesale.
   of timestamps here.
 - A stale sign-off's reason and a test tier's note about a file no
   command runs are the server's sentences (`dictSignOffStaleReasons`,
-  `fsUnrunTestFilesNote`); the page composes neither. After a test run
-  the page applies the category states the answer carries
-  (`fdictApplyRunVerdict`), and paints from the exit status only a
-  category the hub did not speak for.
+  `fsUnrunTestFilesNote`); the page composes neither. A test-run
+  answer and a pipeline `testResult` event carry the hub's value for
+  each test axis (`dictTestAxes`); the page stores those as given
+  (`fdictApplyRunVerdict`) and derives none. Only an event that carries
+  no axes falls back to the category states and the exit status, and an
+  exit status never replaces an axis the hub left at `error`.
 
 ## L2 and L3 blocker surfacing
 
