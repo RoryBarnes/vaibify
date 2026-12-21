@@ -169,11 +169,15 @@ script by itself while it is open; `vaibify-do rescan-dependencies`
 the project file already declares is not work.
 
 Three Level 1 sentences now name their cause, so read them rather than
-guessing. A test category held at untested by a test file that no
-declared test command runs names that file: running the tests cannot
-clear it, and the remedy is to delete the file if it is obsolete or add
-it to the step's test commands (ask the researcher before deleting a
-file you did not write). A script that changed after the step's outputs
+guessing. A test category held at untested by a test file that none of
+the step's declared test commands names says so and names that file:
+running the tests cannot clear it, and the remedy is to delete the file
+if it is obsolete or add it to the step's test commands (ask the
+researcher before deleting a file you did not write). When a command is
+a script, uses a shell pattern such as `tests/test_*.py`, or is
+otherwise not a plain pytest line, the sentence says instead that
+vaibify cannot tell whether a command runs the file; run the tests
+first. A script that changed after the step's outputs
 were made, or while the step was running, is named with "re-run the
 step". And when a re-run changes the outputs, the researcher's sign-off
 goes stale and only they can renew it. **The AI Declaration step is the one exception, in

@@ -40,9 +40,10 @@ from vaibify.gui.routes import testRoutes
 S_LEFTOVER = "test_quantitative.py"
 S_REPLACEMENT = "test_quantitative_x.py"
 S_DEFINITE = (
-    "test_quantitative.py is in this step's tests folder but no test "
-    "command runs it, so the quantitative tests cannot pass. Delete it "
-    "if it is obsolete, or add it to the step's test commands.")
+    "test_quantitative.py is in this step's tests folder but none of "
+    "the step's test commands names it, so the quantitative tests "
+    "cannot pass. Delete it if it is obsolete, or add it to the step's "
+    "test commands.")
 S_UNCERTAIN = (
     "test_quantitative.py has no current result, and vaibify cannot tell "
     "whether a test command runs it. Run the step's tests; if the "
@@ -152,7 +153,7 @@ def testAFileWhoseCoverageCannotBeReadGetsTheUncertainSentence(tmp_path):
 
     The step's quantitative command is a shell script, so nothing here
     can tell which files it runs. The leftover is named, in the words
-    that admit that, and never as "no test command runs it".
+    that admit that, and never in the definite sentence.
 
     Kills: filing a coverage-unknown file with the proven-undeclared.
     """

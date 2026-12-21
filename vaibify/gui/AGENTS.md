@@ -204,9 +204,11 @@ Invariants:
 - A test category's state is the marker's fold over every
   category-named file present in the step's `tests/` folder, not over
   the declared commands. A file holding a category back that no
-  declared command runs is named in the state (`listUndeclaredFiles`,
-  or `listCoverageUnknownFiles` when a command cannot be read as plain
-  pytest; `testCommandCoverage.py`). A route that ran tests applies the
+  declared command names is listed in the state (`listUndeclaredFiles`,
+  or `listCoverageUnknownFiles` when a command cannot be read word for
+  word as plain pytest: a script, a shell expansion, an option or
+  variable that adds arguments; `testCommandCoverage.py`). A route
+  that ran tests applies the
   marker-derived states for the runs it made, and the exit status sets
   a category only where the marker does not speak for it
   (`testCategoryVerdict.py`).

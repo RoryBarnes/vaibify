@@ -554,7 +554,7 @@ def fdictCategoryStatesFromMarker(
     recorded in a category it otherwise speaks for.
     ``dictCoverageByFile`` (``testCommandCoverage``) adds
     ``listUndeclaredFiles`` and ``listCoverageUnknownFiles``: present
-    files without passing results that no declared command runs, and
+    files without passing results that no declared command names, and
     those whose coverage could not be read. ``setRunsJudgedHere`` is
     for a caller with no hash verdicts of its own -- a route answering
     for the run it just made -- and limits "current" to those runs.

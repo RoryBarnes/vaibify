@@ -233,12 +233,19 @@ a screen that contradicted the gate behind it:
   exit status only where the marker does not speak. A command that
   exits 0 says nothing about a test file it did not run.
   `testAPassingRunNeverPaintsACategoryThePollWouldTakeBack` guards it.
-- "No test command runs it" is said only when it is proved.
+- "None of the step's test commands names it" is said only when it
+  is proved, and it says "names" because commands are all that is
+  read: a pytest configuration file can run a file no command names.
   `testCommandCoverage.py` answers declared, not-declared or unknown
   per test file, and the unknown case gets the uncertain sentence. Do
   not go back to splitting commands on spaces: `pytest tests/` and a
-  quoted absolute path both read as covering nothing that way.
-  `testACommandVaibifyCannotReadIsUnknownNeverNotDeclared` guards it.
+  quoted absolute path both read as covering nothing that way. Do not
+  read past anything that changes what pytest is given either: a glob,
+  a brace list, a variable, `@file`, a `PYTEST_` assignment, `-o`,
+  `-c`, `--rootdir` and `-p name` all make the command unknown, since
+  `tests/test_*.py` read as a literal path called collected files
+  undeclared. `testACommandVaibifyCannotReadIsUnknownNeverNotDeclared`
+  and `testAShellExpansionIsNeverReadAsALiteralPath` guard it.
 - "Scanning" is said only while a dependency scan is in flight
   (`bDependencyScanRunning`, hub memory aged out when read), and a
   control is drawn where its requirement is drawn: the Undeclared

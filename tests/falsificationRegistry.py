@@ -43087,6 +43087,99 @@ LIST_FALSIFICATIONS = [
         ),
         new='',
     ),
+    # --- A command is understood only when its words are the arguments
+    # pytest receives: the shell is not emulated, and nothing that can
+    # add arguments is read past ---
+    Falsification(
+        nodeid=(
+            'tests/testTestCommandCoverage.py::'
+            'testAShellExpansionIsNeverReadAsALiteralPath'
+        ),
+        source='vaibify/gui/testCommandCoverage.py',
+        old=(
+            '    ";", "|", "&", "`", "$", ">", "<", "*", "?", "[", "{", '
+            '"~", "#")\n'
+        ),
+        new='    ";", "|", "&", "`", "$(", ">", "<")\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testTestCommandCoverage.py::'
+            'testARelativePathIsPlacedFromTheStepDirectory'
+        ),
+        source='vaibify/gui/testCommandCoverage.py',
+        old=(
+            '    if posixpath.isabs(sNormalPath) or _fbClimbsOutOfStep('
+            'sNormalPath):\n'
+        ),
+        new='    if posixpath.isabs(sNormalPath):\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testTestCommandCoverage.py::'
+            'testAnEnvironmentPrefixThatAddsArgumentsIsNotReadPast'
+        ),
+        source='vaibify/gui/testCommandCoverage.py',
+        old=(
+            '        if listWords[0].startswith(_S_PYTEST_VARIABLE_PREFIX):\n'
+            '            return []\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testTestCommandCoverage.py::'
+            'testAnOptionThatAddsArgumentsMakesTheCommandUnknown'
+        ),
+        source='vaibify/gui/testCommandCoverage.py',
+        old=(
+            '    "--tb", "--color", "--durations", "--maxfail", '
+            '"--capture", "-W",\n'
+        ),
+        new=(
+            '    "--tb", "--color", "--durations", "--maxfail", '
+            '"--capture", "-W",\n'
+            '    "-o", "-c", "--rootdir",\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testTestCommandCoverage.py::'
+            'testOnlyAPluginSwitchedOffIsReadPast'
+        ),
+        source='vaibify/gui/testCommandCoverage.py',
+        old=(
+            '    return sWord == _S_PLUGIN_OPTION and "".join(listValue)'
+            '.startswith(\n'
+            '        _S_PLUGIN_SWITCHED_OFF)\n'
+        ),
+        new='    return sWord == _S_PLUGIN_OPTION\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testTestCommandCoverage.py::'
+            'testAnArgumentsFileMakesTheCommandUnknown'
+        ),
+        source='vaibify/gui/testCommandCoverage.py',
+        old=(
+            '        if sWord.startswith("@"):\n'
+            '            return (False, [])\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testTestCommandCoverage.py::'
+            'testASecondLineIsAnotherCommandAndACommentIsNoArgument'
+        ),
+        source='vaibify/gui/testCommandCoverage.py',
+        old=(
+            '    if any(sBreak in (sCommand or "") for sBreak in '
+            '_S_LINE_BREAKS):\n'
+            '        return []\n'
+        ),
+        new='',
+    ),
     Falsification(
         nodeid=(
             'tests/testATestFileNoCommandRunsIsNamed.py::'

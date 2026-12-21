@@ -2614,10 +2614,24 @@ Three repairs, and the category rule itself did not change:
   names the file, a selector of it, a directory that contains it, or no
   path at all; `not-declared` when every command is a pytest invocation
   the module fully understands and none covers the file; `unknown`
-  otherwise. Only `not-declared` earns the sentence "no test command
-  runs it". The parser this replaced split on spaces, so `pytest
-  tests/` covered nothing and a quoted absolute path was missed, and
-  either would have made that sentence a lie.
+  otherwise. Only `not-declared` earns the definite sentence, which
+  says what was checked: "none of the step's test commands names it".
+  The parser this replaced split on spaces, so `pytest tests/` covered
+  nothing and a quoted absolute path was missed, and either would have
+  made that sentence a lie. A command is understood only when its
+  words are the arguments pytest receives, and the shell is not
+  emulated. A glob, a brace list, a variable, a tilde, a second line, a
+  comment, `@file`, a `PYTEST_` assignment before the command, and
+  `-o`, `-c`, `--rootdir` or `-p name` each make the command not
+  understood, so its files read `unknown`. The first version read
+  `tests/test_*.py` and `$PWD/tests` as literal paths that matched no
+  file and called files undeclared that pytest collected. A relative
+  path is placed from the step directory by spelling, so
+  `../StepOne/tests` is the step's own tests folder. The module reads
+  commands and nothing else: a pytest configuration file, a plugin or
+  a `PYTEST_ADDOPTS` already in the environment can run a file no
+  command names, which is why the sentence says "names" and not
+  "runs".
 * **The state names the file.** `fdictCategoryStatesFromMarker` adds
   `listUndeclaredFiles` and `listCoverageUnknownFiles`, listing only
   files whose own results are not passing, and the server writes the

@@ -33,9 +33,10 @@ from tests.browser.conftest import (
 pytestmark = pytest.mark.browser
 
 S_SERVER_SENTENCE = (
-    "test_quantitative.py is in this step's tests folder but no test "
-    "command runs it, so the quantitative tests cannot pass. Delete it "
-    "if it is obsolete, or add it to the step's test commands.")
+    "test_quantitative.py is in this step's tests folder but none of "
+    "the step's test commands names it, so the quantitative tests "
+    "cannot pass. Delete it if it is obsolete, or add it to the step's "
+    "test commands.")
 S_QUANTITATIVE_ROW = '.sub-test-row[data-approver="quantitative"]'
 DICT_HELD_VERIFICATION = {
     "sUnitTest": "untested", "sIntegrity": "passed",

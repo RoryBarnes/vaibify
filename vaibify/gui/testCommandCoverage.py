@@ -16,10 +16,24 @@ Coverage is therefore three-valued, per present test file:
   ``make``, a shell pipeline, a pytest option that selects or excludes
   tests), or names a path this module cannot place.
 
-Only ``not-declared`` earns the definite sentence "no test command runs
-it". ``unknown`` earns the uncertain one. Commands are split with
-``shlex``, so a quoted absolute path is one argument, and a path is
-placed relative to the step directory, where every test command runs.
+A command is understood only when the words in it are the arguments
+pytest receives. The shell is not emulated: a word it would rewrite (a
+glob, a brace list, a variable, a tilde), a second line, a comment, an
+arguments file (``@file``), a ``PYTEST_`` assignment before the
+command, and an option that can add arguments or load code (``-o``,
+``-c``, ``--rootdir``, ``-p name``) each make the command one this
+module does not understand, so its files read ``unknown``.
+
+Only ``not-declared`` earns the definite sentence, and that sentence
+says what was checked: none of the step's test commands NAMES the
+file. Commands are all this module reads. A pytest configuration file,
+a plugin, or a ``PYTEST_ADDOPTS`` already in the environment can run a
+file no command names, and nothing here sees them. ``unknown`` earns
+the uncertain sentence. Commands are split with ``shlex``, so a quoted
+absolute path is one argument, and a path is placed from the step
+directory, where every test command runs. Placing is by spelling:
+``../StepOne/tests`` is the step's own tests folder when the step
+directory is ``StepOne``, and a symbolic link is not followed.
 """
 
 import posixpath
@@ -53,11 +67,21 @@ S_UNDECLARED_FILES_KEY = "listUndeclaredFiles"
 S_COVERAGE_UNKNOWN_FILES_KEY = "listCoverageUnknownFiles"
 
 # A word holding any of these means the shell does more than run one
-# program, which is past what this module reads.
-_T_SHELL_MARKS = (";", "|", "&", "`", "$(", ">", "<")
+# program, or hands pytest other words than the command spells, which
+# is past what this module reads.
+_T_SHELL_MARKS = (
+    ";", "|", "&", "`", "$", ">", "<", "*", "?", "[", "{", "~", "#")
+# ``shlex`` reads these as spaces; the shell ends the command at one.
+_S_LINE_BREAKS = "\n\r"
 
-# Options that neither select nor exclude tests. Anything outside these
-# two sets makes a command one this module does not fully understand.
+# An assignment before the command is read past, unless pytest itself
+# reads the variable: ``PYTEST_ADDOPTS`` is more arguments.
+_S_ASSIGNMENT_PATTERN = r"[A-Za-z_][A-Za-z0-9_]*=.*"
+_S_PYTEST_VARIABLE_PREFIX = "PYTEST_"
+
+# Options that neither select nor exclude tests, and cannot add a path
+# or load code that does. Anything outside these two sets makes a
+# command one this module does not fully understand.
 _SET_OPTIONS_WITHOUT_VALUE = frozenset({
     "-v", "-vv", "-vvv", "-q", "-qq", "-x", "-s", "-l", "--verbose",
     "--quiet", "--exitfirst", "--showlocals", "--no-header",
@@ -65,10 +89,13 @@ _SET_OPTIONS_WITHOUT_VALUE = frozenset({
     "--disable-warnings",
 })
 _SET_OPTIONS_WITH_VALUE = frozenset({
-    "--tb", "--color", "--durations", "--maxfail", "--capture", "-p",
-    "-W", "-o", "-c", "--rootdir", "--junitxml", "--basetemp",
-    "--import-mode", "--log-level", "--log-cli-level",
+    "--tb", "--color", "--durations", "--maxfail", "--capture", "-W",
+    "--junitxml", "--basetemp", "--import-mode", "--log-level",
+    "--log-cli-level",
 })
+# ``-p no:name`` switches a plugin off; ``-p name`` loads one.
+_S_PLUGIN_OPTION = "-p"
+_S_PLUGIN_SWITCHED_OFF = "no:"
 
 _S_COVERS = "covers"
 _S_MAYBE = "maybe"
@@ -85,11 +112,14 @@ def _flistSplitCommand(sCommand):
         listWords = shlex.split(sCommand or "")
     except ValueError:
         return []
+    if any(sBreak in (sCommand or "") for sBreak in _S_LINE_BREAKS):
+        return []
     if any(sMark in sWord for sWord in listWords
            for sMark in _T_SHELL_MARKS):
         return []
-    while listWords and re.fullmatch(
-            r"[A-Za-z_][A-Za-z0-9_]*=.*", listWords[0]):
+    while listWords and re.fullmatch(_S_ASSIGNMENT_PATTERN, listWords[0]):
+        if listWords[0].startswith(_S_PYTEST_VARIABLE_PREFIX):
+            return []
         listWords = listWords[1:]
     return listWords
 
@@ -115,20 +145,30 @@ def _fbOptionIsHarmless(sWord):
                 and sWord.split("=", 1)[0] in _SET_OPTIONS_WITH_VALUE))
 
 
+def _fbSwitchesPluginOff(sWord, listValue):
+    """True for ``-p no:name``; ``-p name`` loads code that may collect."""
+    return sWord == _S_PLUGIN_OPTION and "".join(listValue).startswith(
+        _S_PLUGIN_SWITCHED_OFF)
+
+
 def _ftSeparatePathsFromOptions(listArguments):
     """Return ``(bUnderstood, listPaths)`` for pytest's own arguments.
 
     A ``file::test`` selector counts as its file. One option outside
-    the harmless vocabulary and the command is not understood.
+    the harmless vocabulary, or one ``@file`` of further arguments, and
+    the command is not understood.
     """
     listPaths = []
     iWord = 0
     while iWord < len(listArguments):
         sWord = listArguments[iWord]
         iWord += 1
+        if sWord.startswith("@"):
+            return (False, [])
         if not sWord.startswith("-"):
             listPaths.append(sWord.split("::", 1)[0])
-        elif sWord in _SET_OPTIONS_WITH_VALUE:
+        elif sWord in _SET_OPTIONS_WITH_VALUE or _fbSwitchesPluginOff(
+                sWord, listArguments[iWord:iWord + 1]):
             iWord += 1
         elif not _fbOptionIsHarmless(sWord):
             return (False, [])
@@ -169,8 +209,14 @@ def _fsAbsoluteStepDirectory(dictStep, sProjectRepoPath):
     return ""
 
 
+def _fbClimbsOutOfStep(sNormalPath):
+    """True for a relative path that leaves the step and names something."""
+    return sNormalPath.startswith("../") and not re.fullmatch(
+        r"\.\.(/\.\.)*", sNormalPath)
+
+
 def _fsRelationOfUnplacedPath(sNormalPath, sFileName):
-    """Return the relation of an absolute path no step directory can place."""
+    """Return the relation of a path no step directory can place."""
     sBaseName = posixpath.basename(sNormalPath)
     if sBaseName.endswith(".py") and sBaseName != sFileName:
         return ""
@@ -182,13 +228,16 @@ def _fsRelationOfPathToFile(sPath, sFileName, sStepDirectory):
 
     The path is read from the step directory, where the command runs.
     A directory covers what lies under it; a bare file name that
-    matches, or a path that cannot be placed, is only a maybe.
+    matches, or a path that cannot be placed, is only a maybe. An
+    absolute path, and one that climbs out of the step, need the step
+    directory to be placed at all.
     """
     sNormalPath = posixpath.normpath(sPath)
-    if posixpath.isabs(sNormalPath):
+    if posixpath.isabs(sNormalPath) or _fbClimbsOutOfStep(sNormalPath):
         if not sStepDirectory:
             return _fsRelationOfUnplacedPath(sNormalPath, sFileName)
-        sNormalPath = posixpath.relpath(sNormalPath, sStepDirectory)
+        sNormalPath = posixpath.relpath(
+            posixpath.join(sStepDirectory, sNormalPath), sStepDirectory)
     sTarget = posixpath.join("tests", sFileName)
     if (sNormalPath in (".", sTarget)
             or sTarget.startswith(sNormalPath + "/")
@@ -271,12 +320,16 @@ def _fsJoinNames(listNames):
 
 
 def _fsDescribeUndeclared(sCategory, listFiles):
-    """Return the definite sentence: no test command runs these files."""
+    """Return the definite sentence: no test command names these files.
+
+    It says "names", not "runs": commands are all that was read.
+    """
     bOne = len(listFiles) == 1
     return (
         _fsJoinNames(listFiles) + (" is" if bOne else " are")
-        + " in this step's tests folder but no test command runs "
-        + ("it" if bOne else "them") + ", so the " + sCategory
+        + " in this step's tests folder but none of the step's test "
+        "commands names " + ("it" if bOne else "them")
+        + ", so the " + sCategory
         + " tests cannot pass. Delete " + ("it if it is" if bOne
                                            else "them if they are")
         + " obsolete, or add " + ("it" if bOne else "them")

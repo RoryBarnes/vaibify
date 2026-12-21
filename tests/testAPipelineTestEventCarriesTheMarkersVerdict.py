@@ -43,9 +43,10 @@ from vaibify.gui.rerunEvidence import S_RERUN_EVIDENCE_KEY
 
 S_LEFTOVER = "test_quantitative.py"
 S_DEFINITE = (
-    "test_quantitative.py is in this step's tests folder but no test "
-    "command runs it, so the quantitative tests cannot pass. Delete it "
-    "if it is obsolete, or add it to the step's test commands.")
+    "test_quantitative.py is in this step's tests folder but none of "
+    "the step's test commands names it, so the quantitative tests "
+    "cannot pass. Delete it if it is obsolete, or add it to the step's "
+    "test commands.")
 
 
 class _ConnectionThatCountsItsCommands(LocalProjectConnection):

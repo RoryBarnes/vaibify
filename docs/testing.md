@@ -61,12 +61,23 @@ none of the step's test commands runs therefore holds its category at
 untested once its last results go out of date, and running the tests
 cannot clear it. The category's row names such a file and says what
 will: delete it if it is obsolete, or add it to the step's test
-commands. Vaibify says "no test command runs it" only when it can read
-every test command as a plain pytest invocation and none of them covers
-the file. When a command is something else (a script, `make`, a shell
-pipeline, or a pytest option that selects or excludes tests), the row
-says instead that vaibify cannot tell whether a command runs the file,
-and asks you to run the tests first.
+commands. Vaibify says "none of the step's test commands names it"
+only when it can read every test command as a plain pytest invocation
+and none of them names the file or a folder that holds it. A pytest
+command that names no path at all runs the whole step folder, so it
+counts for every file. A path such as `../StepOne/tests` is read from
+the step's own directory, so it counts when it leads back to the
+step's tests folder. When a command
+is anything vaibify cannot read word for word, the row says instead
+that vaibify cannot tell whether a command runs the file, and asks you
+to run the tests first. That covers a script, `make`, a shell pipeline,
+a pattern the shell expands (`tests/test_*.py`, braces, `$PWD`, `~`), a
+second line or a comment, an arguments file (`@file`), a `PYTEST_`
+variable set before the command, and a pytest option that selects or
+excludes tests, adds arguments or loads a plugin (`-k`, `-m`, `-o`,
+`-c`, `--rootdir`, `-p name`). Vaibify reads the commands only: a
+pytest configuration file can run a file that no command names, and
+the row does not see that.
 
 The badge after a test run comes from the results that run recorded,
 never from the command's exit status: a command that exits 0 says
