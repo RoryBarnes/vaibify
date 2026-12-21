@@ -219,12 +219,23 @@ def testAnEnvironmentPrefixThatAddsArgumentsIsNotReadPast(tmp_path):
 def testAnOptionThatAddsArgumentsMakesTheCommandUnknown(tmp_path):
     """``-o``, ``-c`` and ``--rootdir`` can change what pytest is told to run.
 
+    Whether one does depends on the pytest that reads it: an
+    ``addopts`` given by ``-o`` is applied from pytest 9.0 on and
+    ignored before, and vaibify cannot know which pytest a container
+    holds. The command is unknown either way; real pytest is asked
+    only where it applies the option.
+
     Kills: listing an option that can add paths among the harmless ones.
     """
     sStep = _fsBuildStepOnDisk(tmp_path)
-    for sOption in ("-o addopts=tests", "-c extra.ini"):
+    bOverrideAddsArguments = getattr(
+        pytest, "version_tuple", (0, 0))[:2] >= (9, 0)
+    for sOption, bPytestAddsThePath in (
+            ("-o addopts=tests", bOverrideAddsArguments),
+            ("-c extra.ini", True)):
         sCommand = "pytest " + sOption + " tests/" + S_INTEGRITY
-        assert _fbPytestCollects(sStep, sCommand), sCommand
+        if bPytestAddsThePath:
+            assert _fbPytestCollects(sStep, sCommand), sCommand
         assert _fsCoverage(sCommand) == S_COVERAGE_UNKNOWN, sCommand
     for sOption in ("--rootdir .", "--rootdir=.", "--pyargs",
                     "--override-ini addopts=tests"):
