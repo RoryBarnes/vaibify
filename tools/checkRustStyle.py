@@ -36,6 +36,7 @@ DICT_RUST_TYPE_FAMILIES = {
         "ParentJournalAdmission", "JournalResourceLease", "JournalPythonControl",
         "JournalMutationFixture", "JournalStoreStage", "JournalStoreReceipt",
         "PreparedJournalSnapshot", "OwnershipRegistryRecord", "OwnershipSnapshot", "JournalSessionVersion", "LoadedSessionJournal", "JournalSession",
+        "BrowserLane", "BrowserActivity", "BrowserConnection",
         "ConfinedReadStage", "ConfinedReadCompletion", "ConfinedReadSource", "IntendedReadRoot", "ConfinedReadStream", "ConfinedLeafRead", "IntendedReadFixture",
         "BootstrapCapabilityState", "BootstrapIssuedSession", "BrowserBootstrapCapability", "BrowserBootstrapEngine",
         "Instant", "NativeBrowserSession", "Receiver", "Response",
