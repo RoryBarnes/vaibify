@@ -26,3 +26,5 @@ pub(crate) mod ownedChild;
 pub mod dockerDaemon;
 
 pub mod dockerContainerRead;
+
+pub mod dockerExecRead;

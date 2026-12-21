@@ -2,9 +2,7 @@
 #![forbid(unsafe_code)]
 
 use std::ffi::OsString;
-use std::time::Duration;
 use bollard::Docker;
-use crate::dockerDaemon::I_DOCKER_CLIENT_TIMEOUT_SECONDS;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DockerContainerReadError {
@@ -45,7 +43,7 @@ async fn frecordInspectSelectedDockerContainer(
     recordDocker: Docker,
     sContainerIdentifier: &str,
 ) -> Result<DockerContainerObservation, DockerContainerReadError> {
-    let recordDocker = recordDocker.negotiate_version().await
+    let recordDocker = crate::dockerDaemon::frecordPrepareDockerReadClient(recordDocker).await
         .map_err(|_| DockerContainerReadError::VersionNegotiation)?;
     match recordDocker.inspect_container(sContainerIdentifier, None).await {
         Err(bollard::errors::Error::DockerResponseServerError { status_code: 404, .. }) => {
@@ -72,8 +70,7 @@ pub async fn frecordReadDockerContainerState(
     sContainerIdentifier: &str,
 ) -> Result<DockerContainerObservation, DockerContainerReadError> {
     let recordDocker = Docker::connect_with_defaults()
-        .map_err(|_| DockerContainerReadError::Configuration)?
-        .with_timeout(Duration::from_secs(I_DOCKER_CLIENT_TIMEOUT_SECONDS));
+        .map_err(|_| DockerContainerReadError::Configuration)?;
     frecordInspectSelectedDockerContainer(recordDocker, sContainerIdentifier).await
 }
 
@@ -120,6 +117,8 @@ pub fn fsDescribeCandidateDockerContainerState(saArguments: &[OsString]) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
+    use crate::dockerDaemon::I_DOCKER_CLIENT_TIMEOUT_SECONDS;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     async fn ftStartContainerProtocolFixture(
@@ -127,7 +126,7 @@ mod tests {
     ) -> (Docker, tokio::task::JoinHandle<Vec<String>>) {
         let recordListener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.expect("inspection protocol listener");
         let sAddress = format!("http://{}", recordListener.local_addr().expect("actual inspection protocol address"));
-        let recordDocker = Docker::connect_with_http(&sAddress, 2, bollard::API_DEFAULT_VERSION)
+        let recordDocker = Docker::connect_with_http(&sAddress, I_DOCKER_CLIENT_TIMEOUT_SECONDS, bollard::API_DEFAULT_VERSION)
             .expect("lazy inspection protocol client");
         let mut listReplies = vec![(jsonCase["iVersionStatus"].as_u64().expect("version status"),
             jsonCase["sVersionBody"].as_str().expect("version body").to_string())];

@@ -30,9 +30,13 @@ pub struct DockerDaemonStatus {
     pub iApiMinor: usize,
 }
 
+pub(crate) async fn frecordPrepareDockerReadClient(recordDocker: Docker) -> Result<Docker, DockerDaemonError> {
+    recordDocker.with_timeout(Duration::from_secs(I_DOCKER_CLIENT_TIMEOUT_SECONDS))
+        .negotiate_version().await.map_err(|_| DockerDaemonError::VersionNegotiation)
+}
+
 async fn frecordReadSelectedDockerDaemon(recordDocker: Docker) -> Result<DockerDaemonStatus, DockerDaemonError> {
-    let recordDocker = recordDocker.negotiate_version().await
-        .map_err(|_| DockerDaemonError::VersionNegotiation)?;
+    let recordDocker = frecordPrepareDockerReadClient(recordDocker).await?;
     let _ = recordDocker.ping().await.map_err(|_| DockerDaemonError::Ping)?;
     Ok(DockerDaemonStatus {
         iApiMajor: recordDocker.client_version().major_version,
@@ -42,8 +46,7 @@ async fn frecordReadSelectedDockerDaemon(recordDocker: Docker) -> Result<DockerD
 
 pub async fn frecordReadDockerDaemonStatus() -> Result<DockerDaemonStatus, DockerDaemonError> {
     let recordDocker = Docker::connect_with_defaults()
-        .map_err(|_| DockerDaemonError::Configuration)?
-        .with_timeout(Duration::from_secs(I_DOCKER_CLIENT_TIMEOUT_SECONDS));
+        .map_err(|_| DockerDaemonError::Configuration)?;
     frecordReadSelectedDockerDaemon(recordDocker).await
 }
 
@@ -80,7 +83,7 @@ mod tests {
     ) -> (Docker, tokio::task::JoinHandle<Vec<String>>) {
         let recordListener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.expect("protocol listener");
         let sAddress = format!("http://{}", recordListener.local_addr().expect("actual protocol address"));
-        let recordDocker = Docker::connect_with_http(&sAddress, 2, bollard::API_DEFAULT_VERSION)
+        let recordDocker = Docker::connect_with_http(&sAddress, I_DOCKER_CLIENT_TIMEOUT_SECONDS, bollard::API_DEFAULT_VERSION)
             .expect("the HTTP constructor is intentionally lazy");
         let taskProtocol = tokio::spawn(async move {
             let mut listReplies = vec![(sVersionStatus, sVersionBody)];

@@ -160,3 +160,11 @@ fn fnRejectContainerStateArgumentsBeforeSelectingADaemon() {
     assert_eq!(ftRunCandidate(&["docker-container-state", "id", "extra"]),
         (Some(64), Vec::new(), b"usage: vaibify-native-candidate docker-container-state <identifier>\n".to_vec()));
 }
+
+#[test]
+fn fnRejectExecStateArgumentsBeforeSelectingADaemon() {
+    assert_eq!(ftRunCandidate(&["docker-exec-state"]),
+        (Some(64), Vec::new(), b"usage: vaibify-native-candidate docker-exec-state <identifier>\n".to_vec()));
+    assert_eq!(ftRunCandidate(&["docker-exec-state", "id", "extra"]),
+        (Some(64), Vec::new(), b"usage: vaibify-native-candidate docker-exec-state <identifier>\n".to_vec()));
+}

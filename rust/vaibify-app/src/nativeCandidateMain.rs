@@ -37,7 +37,9 @@ fn main() {
         };
         std::process::exit(if resultWritten.is_ok() { iExitCode } else { 74 });
     }
-    let resultOutput = if saArguments.first().and_then(|sArgument| sArgument.to_str()) == Some("docker-container-state") {
+    let resultOutput = if saArguments.first().and_then(|sArgument| sArgument.to_str()) == Some("docker-exec-state") {
+        vaibify_app::dockerExecRead::fsDescribeCandidateDockerExecState(&saArguments)
+    } else if saArguments.first().and_then(|sArgument| sArgument.to_str()) == Some("docker-container-state") {
         vaibify_app::dockerContainerRead::fsDescribeCandidateDockerContainerState(&saArguments)
     } else if saArguments.first().and_then(|sArgument| sArgument.to_str()) == Some("docker-status") {
         vaibify_app::dockerDaemon::fsDescribeCandidateDockerStatus(&saArguments)
