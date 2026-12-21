@@ -1,0 +1,400 @@
+{
+  "sState": "FIXED_LITERAL_STRING_LEAF_CASES_NOT_WHOLE_JOURNAL_CODEC",
+  "listAccepted": [
+    {
+      "sId": "empty",
+      "sRawHex": "2222",
+      "listExpectedCodepoints": [],
+      "sCanonicalJsonHex": "2222"
+    },
+    {
+      "sId": "plain",
+      "sRawHex": "22706c61696e22",
+      "listExpectedCodepoints": [
+        112,
+        108,
+        97,
+        105,
+        110
+      ],
+      "sCanonicalJsonHex": "22706c61696e22"
+    },
+    {
+      "sId": "surrounding-json-whitespace",
+      "sRawHex": "20092278220d0a",
+      "listExpectedCodepoints": [
+        120
+      ],
+      "sCanonicalJsonHex": "227822"
+    },
+    {
+      "sId": "escaped-punctuation",
+      "sRawHex": "225c225c5c5c2f22",
+      "listExpectedCodepoints": [
+        34,
+        92,
+        47
+      ],
+      "sCanonicalJsonHex": "225c225c5c2f22"
+    },
+    {
+      "sId": "short-escapes",
+      "sRawHex": "225c625c665c6e5c725c7422",
+      "listExpectedCodepoints": [
+        8,
+        12,
+        10,
+        13,
+        9
+      ],
+      "sCanonicalJsonHex": "225c625c665c6e5c725c7422"
+    },
+    {
+      "sId": "hex-controls",
+      "sRawHex": "225c75303030305c75303031665c753030376622",
+      "listExpectedCodepoints": [
+        0,
+        31,
+        127
+      ],
+      "sCanonicalJsonHex": "225c75303030305c75303031665c753030376622"
+    },
+    {
+      "sId": "hex-case",
+      "sRawHex": "225c753030453922",
+      "listExpectedCodepoints": [
+        233
+      ],
+      "sCanonicalJsonHex": "225c753030653922"
+    },
+    {
+      "sId": "raw-utf8",
+      "sRawHex": "22c3a922",
+      "listExpectedCodepoints": [
+        233
+      ],
+      "sCanonicalJsonHex": "225c753030653922"
+    },
+    {
+      "sId": "lone-high",
+      "sRawHex": "225c756438303022",
+      "listExpectedCodepoints": [
+        55296
+      ],
+      "sCanonicalJsonHex": "225c756438303022"
+    },
+    {
+      "sId": "lone-low",
+      "sRawHex": "225c756466666622",
+      "listExpectedCodepoints": [
+        57343
+      ],
+      "sCanonicalJsonHex": "225c756466666622"
+    },
+    {
+      "sId": "paired",
+      "sRawHex": "225c75643833345c756464316522",
+      "listExpectedCodepoints": [
+        119070
+      ],
+      "sCanonicalJsonHex": "225c75643833345c756464316522"
+    },
+    {
+      "sId": "paired-uppercase",
+      "sRawHex": "225c75443833345c754444314522",
+      "listExpectedCodepoints": [
+        119070
+      ],
+      "sCanonicalJsonHex": "225c75643833345c756464316522"
+    },
+    {
+      "sId": "high-then-ascii-escape",
+      "sRawHex": "225c75643830305c753030343122",
+      "listExpectedCodepoints": [
+        55296,
+        65
+      ],
+      "sCanonicalJsonHex": "225c75643830304122"
+    },
+    {
+      "sId": "high-then-literal",
+      "sRawHex": "225c75643830307822",
+      "listExpectedCodepoints": [
+        55296,
+        120
+      ],
+      "sCanonicalJsonHex": "225c75643830307822"
+    },
+    {
+      "sId": "high-high-low",
+      "sRawHex": "225c75643830305c75643830305c756463303022",
+      "listExpectedCodepoints": [
+        55296,
+        65536
+      ],
+      "sCanonicalJsonHex": "225c75643830305c75643830305c756463303022"
+    },
+    {
+      "sId": "low-high",
+      "sRawHex": "225c75646330305c756438303022",
+      "listExpectedCodepoints": [
+        56320,
+        55296
+      ],
+      "sCanonicalJsonHex": "225c75646330305c756438303022"
+    },
+    {
+      "sId": "raw-astral",
+      "sRawHex": "22f09f988022",
+      "listExpectedCodepoints": [
+        128512
+      ],
+      "sCanonicalJsonHex": "225c75643833645c756465303022"
+    },
+    {
+      "sId": "syntax-as-data",
+      "sRawHex": "225b5d7b7d3a2c7472756522",
+      "listExpectedCodepoints": [
+        91,
+        93,
+        123,
+        125,
+        58,
+        44,
+        116,
+        114,
+        117,
+        101
+      ],
+      "sCanonicalJsonHex": "225b5d7b7d3a2c7472756522"
+    },
+    {
+      "sId": "raw-slash",
+      "sRawHex": "222f22",
+      "listExpectedCodepoints": [
+        47
+      ],
+      "sCanonicalJsonHex": "222f22"
+    },
+    {
+      "sId": "inside-bom",
+      "sRawHex": "22efbbbf22",
+      "listExpectedCodepoints": [
+        65279
+      ],
+      "sCanonicalJsonHex": "225c756665666622"
+    },
+    {
+      "sId": "raw-line-separator",
+      "sRawHex": "22e280a822",
+      "listExpectedCodepoints": [
+        8232
+      ],
+      "sCanonicalJsonHex": "225c753230323822"
+    },
+    {
+      "sId": "codepoint-order",
+      "sRawHex": "225c75646266665c75646666665c75643830305c75646330305c756466666622",
+      "listExpectedCodepoints": [
+        1114111,
+        65536,
+        57343
+      ],
+      "sCanonicalJsonHex": "225c75646266665c75646666665c75643830305c75646330305c756466666622"
+    },
+    {
+      "sId": "escaped-lf",
+      "sRawHex": "225c753030306122",
+      "listExpectedCodepoints": [
+        10
+      ],
+      "sCanonicalJsonHex": "225c6e22"
+    },
+    {
+      "sId": "escaped-backslash",
+      "sRawHex": "225c753030356322",
+      "listExpectedCodepoints": [
+        92
+      ],
+      "sCanonicalJsonHex": "225c5c22"
+    }
+  ],
+  "listEncoding": [
+    {
+      "sId": "all-escape-kinds",
+      "listInputCodepoints": [
+        0,
+        1,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        31,
+        32,
+        34,
+        47,
+        92,
+        126,
+        127,
+        233,
+        8232,
+        65535,
+        65536,
+        1114111
+      ],
+      "sExpectedJsonHex": "225c75303030305c75303030315c625c745c6e5c75303030625c665c725c7530303166205c222f5c5c7e5c75303037665c75303065395c75323032385c75666666665c75643830305c75646330305c75646266665c756466666622",
+      "listExpectedDecodedCodepoints": [
+        0,
+        1,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        31,
+        32,
+        34,
+        47,
+        92,
+        126,
+        127,
+        233,
+        8232,
+        65535,
+        65536,
+        1114111
+      ]
+    },
+    {
+      "sId": "lone-surrogates",
+      "listInputCodepoints": [
+        55296,
+        57343
+      ],
+      "sExpectedJsonHex": "225c75643830305c756466666622",
+      "listExpectedDecodedCodepoints": [
+        66559
+      ]
+    },
+    {
+      "sId": "adjacent-pair-input",
+      "listInputCodepoints": [
+        55296,
+        56320
+      ],
+      "sExpectedJsonHex": "225c75643830305c756463303022",
+      "listExpectedDecodedCodepoints": [
+        65536
+      ]
+    },
+    {
+      "sId": "unsorted-codepoints",
+      "listInputCodepoints": [
+        57343,
+        65536,
+        233
+      ],
+      "sExpectedJsonHex": "225c75646666665c75643830305c75646330305c753030653922",
+      "listExpectedDecodedCodepoints": [
+        57343,
+        65536,
+        233
+      ]
+    }
+  ],
+  "listRefused": [
+    {
+      "sId": "utf8-first",
+      "sRawHex": "6e6f742d6a736f6eff",
+      "sExpectedLeafProblem": "InvalidUtf8"
+    },
+    {
+      "sId": "utf8-in-string",
+      "sRawHex": "22ff22",
+      "sExpectedLeafProblem": "InvalidUtf8"
+    },
+    {
+      "sId": "utf8-before-invalid-escape",
+      "sRawHex": "225c7122ff",
+      "sExpectedLeafProblem": "InvalidUtf8"
+    },
+    {
+      "sId": "raw-surrogate-utf8",
+      "sRawHex": "22eda08022",
+      "sExpectedLeafProblem": "InvalidUtf8"
+    },
+    {
+      "sId": "unterminated-utf8",
+      "sRawHex": "22e28222",
+      "sExpectedLeafProblem": "InvalidUtf8"
+    },
+    {
+      "sId": "not-string",
+      "sRawHex": "74727565",
+      "sExpectedLeafProblem": "NotQuotedString"
+    },
+    {
+      "sId": "leading-bom",
+      "sRawHex": "efbbbf227822",
+      "sExpectedLeafProblem": "NotQuotedString"
+    },
+    {
+      "sId": "non-json-space",
+      "sRawHex": "c2a0227822",
+      "sExpectedLeafProblem": "NotQuotedString"
+    },
+    {
+      "sId": "unterminated",
+      "sRawHex": "2278",
+      "sExpectedLeafProblem": "Unterminated"
+    },
+    {
+      "sId": "bad-escape",
+      "sRawHex": "225c7122",
+      "sExpectedLeafProblem": "InvalidEscape"
+    },
+    {
+      "sId": "bad-unicode-escape",
+      "sRawHex": "225c753030787a22",
+      "sExpectedLeafProblem": "InvalidUnicodeEscape"
+    },
+    {
+      "sId": "short-unicode-escape",
+      "sRawHex": "225c75313222",
+      "sExpectedLeafProblem": "InvalidUnicodeEscape"
+    },
+    {
+      "sId": "literal-control",
+      "sRawHex": "22610a22",
+      "sExpectedLeafProblem": "UnescapedControl"
+    },
+    {
+      "sId": "literal-tab",
+      "sRawHex": "220922",
+      "sExpectedLeafProblem": "UnescapedControl"
+    },
+    {
+      "sId": "trailing-data",
+      "sRawHex": "22222078",
+      "sExpectedLeafProblem": "TrailingData"
+    },
+    {
+      "sId": "trailing-non-json-space",
+      "sRawHex": "2222c2a0",
+      "sExpectedLeafProblem": "TrailingData"
+    },
+    {
+      "sId": "unicode-then-trailing",
+      "sRawHex": "22c3a92278",
+      "sExpectedLeafProblem": "TrailingData"
+    },
+    {
+      "sId": "unclosed-escape",
+      "sRawHex": "225c",
+      "sExpectedLeafProblem": "Unterminated"
+    }
+  ]
+}
