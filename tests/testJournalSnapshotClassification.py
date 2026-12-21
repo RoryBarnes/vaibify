@@ -21,7 +21,12 @@ def fdictReadSnapshotClassificationCases():
 def testSharedCapturedBytesMatchTheOriginalJournalClassifier():
     ffnSetPolicy = getattr(sys, "set_int_max_str_digits", None)
     iPriorPolicy = sys.get_int_max_str_digits() if ffnSetPolicy is not None else 0
-    sDetailKey = "listDetail313Plus" if sys.version_info[:2] >= (3, 13) else "listDetail39To312"
+    if sys.version_info[:2] < (3, 11):
+        sDetailKey = "listDetail39To310"
+    elif sys.version_info[:2] < (3, 13):
+        sDetailKey = "listDetail311To312"
+    else:
+        sDetailKey = "listDetail313Plus"
     try:
         for dictCase in fdictReadSnapshotClassificationCases()["listCases"]:
             iPolicy = dictCase["iIntegerDigitPolicy"]

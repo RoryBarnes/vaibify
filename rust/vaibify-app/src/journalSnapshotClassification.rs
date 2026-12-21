@@ -13,10 +13,11 @@ use vaibify_domain::operationJournal::{
 };
 use vaibify_runtime::journalBridge::fsComputeJournalBytesSha256;
 
-/// Caller records its diagnostic reference. Neither variant is a runtime default.
+/// Caller records its diagnostic reference. No profile is a runtime default.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum JournalJsonDiagnosticProfile {
-    Cpython39To312,
+    Cpython39To310,
+    Cpython311To312,
     Cpython313Plus,
 }
 
@@ -214,7 +215,12 @@ fn fsDescribeLexicalFailure(
     if errorDecode.recordProblem == JournalJsonProblem::Number(JournalNumberProblem::IntegerDigitLimitExceeded) {
         let sDigits = sInput[errorDecode.iByteOffset..].trim_start_matches('-');
         let iDigits = sDigits.bytes().take_while(u8::is_ascii_digit).count();
-        return Ok(format!("journal is not valid JSON: Exceeds the limit ({} digits) for integer string conversion: value has {iDigits} digits; use sys.set_int_max_str_digits() to increase the limit", recordPolicy.fiReadMaximumDigits()));
+        let sLimitUnit = if recordProfile == JournalJsonDiagnosticProfile::Cpython39To310 {
+            ""
+        } else {
+            " digits"
+        };
+        return Ok(format!("journal is not valid JSON: Exceeds the limit ({}{sLimitUnit}) for integer string conversion: value has {iDigits} digits; use sys.set_int_max_str_digits() to increase the limit", recordPolicy.fiReadMaximumDigits()));
     }
     let (sMessage, iOffset) = ftReadLexicalDiagnostic(sInput, errorDecode, recordProfile)?;
     Ok(format!("journal is not valid JSON: {}", fsDescribeJsonPosition(sInput, sMessage, iOffset)))
@@ -277,7 +283,8 @@ mod tests {
                 jsonCase["iIntegerDigitPolicy"].as_u64().unwrap() as usize,
             ).unwrap();
             for (sKey, recordProfile) in [("listDetail313Plus", JournalJsonDiagnosticProfile::Cpython313Plus),
-                ("listDetail39To312", JournalJsonDiagnosticProfile::Cpython39To312)]
+                ("listDetail311To312", JournalJsonDiagnosticProfile::Cpython311To312),
+                ("listDetail39To310", JournalJsonDiagnosticProfile::Cpython39To310)]
             {
                 let recordSnapshot = frecordClassifyCapturedJournal(
                     CapturedJournalBytes::frecordCapture(baRaw.clone()).unwrap(), recordPolicy, recordProfile,
