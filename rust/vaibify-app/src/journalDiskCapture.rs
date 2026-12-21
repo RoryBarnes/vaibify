@@ -222,7 +222,7 @@ fn fnCloseOwnedFile(
     }
 }
 
-fn frecordKeepReadFailure(listIssues: Vec<JournalDiskIoIssue>) -> JournalDiskReadFailure {
+fn ferrorKeepReadFailure(listIssues: Vec<JournalDiskIoIssue>) -> JournalDiskReadFailure {
     JournalDiskReadFailure { listIssues, baObservedReadPrefix: Vec::new() }
 }
 
@@ -235,7 +235,7 @@ pub(crate) fn ftOpenFreshRoot(
         libc::AT_FDCWD, &recordRoot.listRootNames[0], iFlags,
     ).map_err(|errorIo| {
         fnRecordIoIssue(&mut listIssues, JournalDiskReadStage::OpenRoot, pathOperand, errorIo, None);
-        frecordKeepReadFailure(std::mem::take(&mut listIssues))
+        ferrorKeepReadFailure(std::mem::take(&mut listIssues))
     })?;
     for sName in recordRoot.listRootNames.iter().skip(1) {
         match operatingSystem::ffileOpenAt(fileRoot.as_raw_fd(), sName, iFlags) {
@@ -243,14 +243,14 @@ pub(crate) fn ftOpenFreshRoot(
                 fnCloseOwnedFile(fileRoot, JournalDiskReadStage::CloseRoot, pathOperand, &mut listIssues);
                 if !listIssues.is_empty() {
                     fnCloseOwnedFile(fileNext, JournalDiskReadStage::CloseRoot, pathOperand, &mut listIssues);
-                    return Err(frecordKeepReadFailure(listIssues));
+                    return Err(ferrorKeepReadFailure(listIssues));
                 }
                 fileRoot = fileNext;
             }
             Err(errorIo) => {
                 fnRecordIoIssue(&mut listIssues, JournalDiskReadStage::OpenRoot, pathOperand, errorIo, None);
                 fnCloseOwnedFile(fileRoot, JournalDiskReadStage::CloseRoot, pathOperand, &mut listIssues);
-                return Err(frecordKeepReadFailure(listIssues));
+                return Err(ferrorKeepReadFailure(listIssues));
             }
         }
     }
@@ -259,7 +259,7 @@ pub(crate) fn ftOpenFreshRoot(
         Err(errorIo) => {
             fnRecordIoIssue(&mut listIssues, JournalDiskReadStage::InspectRoot, pathOperand, errorIo, None);
             fnCloseOwnedFile(fileRoot, JournalDiskReadStage::CloseRoot, pathOperand, &mut listIssues);
-            Err(frecordKeepReadFailure(listIssues))
+            Err(ferrorKeepReadFailure(listIssues))
         }
     }
 }
@@ -326,10 +326,10 @@ fn ftOpenJournalLeaf(
         Some(fileLeaf) if listIssues.is_empty() => fileLeaf,
         Some(fileLeaf) => {
             fnCloseOwnedFile(fileLeaf, JournalDiskReadStage::CloseLeaf, &pathOperand, &mut listIssues);
-            return Err(frecordKeepReadFailure(listIssues));
+            return Err(ferrorKeepReadFailure(listIssues));
         }
         None => {
-            return Err(frecordKeepReadFailure(listIssues));
+            return Err(ferrorKeepReadFailure(listIssues));
         }
     };
     let recordMetadata = match fileLeaf.metadata() {
@@ -337,7 +337,7 @@ fn ftOpenJournalLeaf(
         Err(errorIo) => {
             fnRecordIoIssue(&mut listIssues, JournalDiskReadStage::InspectLeaf, &pathOperand, errorIo, None);
             fnCloseOwnedFile(fileLeaf, JournalDiskReadStage::CloseLeaf, &pathOperand, &mut listIssues);
-            return Err(frecordKeepReadFailure(listIssues));
+            return Err(ferrorKeepReadFailure(listIssues));
         }
     };
     let recordSource = JournalDiskSourceIdentity {
