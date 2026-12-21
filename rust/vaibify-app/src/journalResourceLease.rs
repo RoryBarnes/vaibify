@@ -348,6 +348,10 @@ impl JournalResourceLease {
         &self.recordAdmission.recordBinding.sResourceName
     }
 
+    pub(crate) fn fidentityBorrowResourceId(&self) -> &ResourceId {
+        &self.recordAdmission.recordBinding.identityResource
+    }
+
     pub(crate) fn frecordBorrowRoot(&self) -> &ConfiguredJournalRoot {
         &self.recordAdmission.recordBinding.recordJournal
     }

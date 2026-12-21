@@ -248,4 +248,139 @@ mod tests {
         assert!(matches!(recordEngine.foptionalsMintBootstrapCapability(false), Err(BrowserBootstrapError::Closed)));
         assert!(!recordEngine.fbValidateCredential(jsonFirst["sCredential"].as_str().unwrap()).unwrap());
     }
+    fn frecordPrepareStartupFixture(recordApplication: NativeBootstrapApplication, pathControl: &std::path::Path)
+        -> Result<NativeFreshStartupApplication, NativeFreshStartupFailure>
+    {
+        use crate::journalDiskCapture::ConfiguredJournalRoot;
+        use vaibify_domain::resourceIdentity::{ResourceName, ResourceId};
+        recordApplication.frecordPrepareFreshHostResource(ResourceName::fsCreate("Fresh Name".into()),
+            ResourceId::fidentityCreateId("different-resource-id".into()),
+            ConfiguredJournalRoot::frecordCreate("different-resource-id".into(), pathControl.into()).unwrap(),
+            ConfiguredJournalRoot::frecordCreate("different-resource-id".into(), pathControl.join("project")).unwrap(),
+            ConfiguredJournalRoot::frecordCreate("different-resource-id".into(), pathControl.join("journal")).unwrap(),
+            ConfiguredJournalRoot::frecordCreate("different-resource-id".into(), pathControl.join("locks")).unwrap())
+    }
+
+    #[tokio::test]
+    async fn fnKeepPhysicalCustodyAcrossTheSameRealBootstrapListenerAndCheckedShutdown() {
+        let pathControl = crate::resourceAcquisition::fpathCreateFreshStartupFixture();
+        let recordApplication = NativeBootstrapApplication::frecordBind(0,
+            JournalIntegerDigitPolicy::frecordCreate(0).unwrap()).await.unwrap();
+        let iPort = recordApplication.iPort;
+        let recordEngine = Arc::clone(&recordApplication.recordEngine);
+        let sCapability = recordApplication.foptionalsIssueBrowserCapability(false).unwrap().unwrap();
+        let recordPrepared = frecordPrepareStartupFixture(recordApplication, &pathControl).unwrap();
+        let (recordStop, recordShutdown) = oneshot::channel();
+        let taskServer = tokio::spawn(recordPrepared.fnServe(recordShutdown));
+        let baReply = tokio::time::timeout(Duration::from_secs(10), fbaPostCapability(iPort,
+            &format!("127.0.0.1:{iPort}"), sCapability.fsBorrowCapability())).await.unwrap().unwrap();
+        recordStop.send(()).unwrap();
+        let resultServer = tokio::time::timeout(Duration::from_secs(10), taskServer).await;
+        assert!(matches!(resultServer, Ok(Ok(Ok(())))), "same router and directory closure must settle");
+        assert!(baReply.starts_with(b"HTTP/1.1 200 "));
+        assert!(matches!(recordEngine.foptionalsMintBootstrapCapability(false), Err(BrowserBootstrapError::Closed)));
+        assert!(!pathControl.join("locks/Fresh Name.lock").exists(), "bootstrap success must not create ownership");
+        assert_eq!(std::fs::read(pathControl.join("registry.json")).unwrap(), b"{\"listProjects\":[]}");
+        std::fs::remove_dir_all(pathControl).unwrap();
+    }
+
+    #[tokio::test]
+    async fn fnReturnTheUnservedApplicationAndPhysicalCustodyWhenCanonicalStateChanges() {
+        use std::os::unix::fs::PermissionsExt;
+        let pathControl = crate::resourceAcquisition::fpathCreateFreshStartupFixture();
+        let recordApplication = NativeBootstrapApplication::frecordBind(0,
+            JournalIntegerDigitPolicy::frecordCreate(0).unwrap()).await.unwrap();
+        let iPort = recordApplication.iPort;
+        let recordPrepared = frecordPrepareStartupFixture(recordApplication, &pathControl).unwrap();
+        std::fs::write(pathControl.join("locks/Fresh Name.lock"), b"another holder").unwrap();
+        std::fs::set_permissions(pathControl.join("locks/Fresh Name.lock"),
+            std::fs::Permissions::from_mode(0o600)).unwrap();
+        let (recordStop, recordShutdown) = oneshot::channel();
+        let errorPreparation = recordPrepared.fnServe(recordShutdown).await.unwrap_err();
+        let (optionalrecordApplication, optionalrecordCustody, optionalerrorPreparation, optionalerrorServe)
+            = errorPreparation.ftRecover();
+        assert!(optionalerrorPreparation.is_some() && optionalerrorServe.is_none());
+        let recordApplication = optionalrecordApplication.unwrap();
+        assert_eq!(recordApplication.iPort, iPort);
+        let mut recordCustody = optionalrecordCustody.unwrap();
+        recordCustody.fnClose().unwrap();
+        recordApplication.recordEngine.fnClose().unwrap();
+        drop(recordStop);
+        drop(recordApplication);
+        std::fs::remove_dir_all(pathControl).unwrap();
+    }
+
+}
+
+/// Owns actual startup directory custody across the same listener/router lifetime.
+/// This has no journal lease, canonical holder or resource-admission constructor.
+pub(crate) struct NativeFreshStartupApplication {
+    recordApplication: NativeBootstrapApplication,
+    recordCustody: crate::resourceAcquisition::FreshStartupRootCustody,
+}
+
+pub(crate) struct NativeFreshStartupFailure {
+    optionalrecordApplication: Option<NativeBootstrapApplication>,
+    optionalrecordCustody: Option<crate::resourceAcquisition::FreshStartupRootCustody>,
+    optionalerrorPreparation: Option<crate::resourceAcquisition::ResourceAcquisitionError>,
+    optionalerrorServe: Option<NativeBootstrapHttpError>,
+}
+
+impl fmt::Debug for NativeFreshStartupFailure {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.debug_struct("NativeFreshStartupFailure")
+            .field("bUnservedApplicationRetained", &self.optionalrecordApplication.is_some())
+            .field("bDirectoryCustodyRetained", &self.optionalrecordCustody.is_some())
+            .field("optionalerrorPreparation", &self.optionalerrorPreparation)
+            .field("optionalerrorServe", &self.optionalerrorServe).finish()
+    }
+}
+
+impl NativeFreshStartupFailure {
+    pub(crate) fn ftRecover(self) -> (Option<NativeBootstrapApplication>,
+        Option<crate::resourceAcquisition::FreshStartupRootCustody>,
+        Option<crate::resourceAcquisition::ResourceAcquisitionError>, Option<NativeBootstrapHttpError>)
+    {
+        (self.optionalrecordApplication, self.optionalrecordCustody,
+            self.optionalerrorPreparation, self.optionalerrorServe)
+    }
+}
+
+impl NativeBootstrapApplication {
+    /// Inputs must come from the application's future trusted root resolver, never an HTTP setter.
+    pub(crate) fn frecordPrepareFreshHostResource(self,
+        sResourceName: vaibify_domain::resourceIdentity::ResourceName,
+        identityResource: vaibify_domain::resourceIdentity::ResourceId,
+        recordControl: crate::journalDiskCapture::ConfiguredJournalRoot,
+        recordProject: crate::journalDiskCapture::ConfiguredJournalRoot,
+        recordJournal: crate::journalDiskCapture::ConfiguredJournalRoot,
+        recordLocks: crate::journalDiskCapture::ConfiguredJournalRoot,
+    ) -> Result<NativeFreshStartupApplication, NativeFreshStartupFailure> {
+        match crate::resourceAcquisition::FreshStartupRootCustody::frecordCapture(
+            sResourceName, identityResource, recordControl, recordProject, recordJournal, recordLocks)
+        {
+            Ok(recordCustody) => Ok(NativeFreshStartupApplication { recordApplication: self, recordCustody }),
+            Err(errorPreparation) => Err(NativeFreshStartupFailure {
+                optionalrecordApplication: Some(self), optionalrecordCustody: None,
+                optionalerrorPreparation: Some(errorPreparation), optionalerrorServe: None }),
+        }
+    }
+}
+
+impl NativeFreshStartupApplication {
+    pub(crate) async fn fnServe(mut self, recordShutdown: Receiver<()>) -> Result<(), NativeFreshStartupFailure> {
+        if let Err(errorPreparation) = self.recordCustody.fnRevalidate() {
+            return Err(NativeFreshStartupFailure { optionalrecordApplication: Some(self.recordApplication),
+                optionalrecordCustody: Some(self.recordCustody),
+                optionalerrorPreparation: Some(errorPreparation), optionalerrorServe: None });
+        }
+        let resultServe = self.recordApplication.fnServe(recordShutdown).await;
+        let resultClose = self.recordCustody.fnClose();
+        if resultServe.is_err() || resultClose.is_err() {
+            return Err(NativeFreshStartupFailure { optionalrecordApplication: None,
+                optionalrecordCustody: Some(self.recordCustody),
+                optionalerrorPreparation: resultClose.err(), optionalerrorServe: resultServe.err() });
+        }
+        Ok(())
+    }
 }

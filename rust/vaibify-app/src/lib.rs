@@ -28,3 +28,4 @@ pub mod dockerDaemon;
 pub mod dockerContainerRead;
 
 pub mod dockerExecRead;
+pub(crate) mod canonicalJournalOwner;

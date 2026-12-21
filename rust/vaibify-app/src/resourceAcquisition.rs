@@ -18,6 +18,7 @@ use crate::journalResourceLease::operatingSystem::fnAcquireCanonicalLock;
 pub(crate) enum ResourceAcquisitionRefusal {
     InvalidResource, PythonRegistered, AmbiguousRegistry, InvalidHolder,
     RootChanged, NamedFileChanged, ContentsChanged, Closed, CloseUncertain,
+    CanonicalPresent, WrongProcess,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -636,5 +637,350 @@ mod tests {
         assert!(frecordAcquireObservedFixture(&recordFixture).is_err());
         fs::set_permissions(&pathLock, fs::Permissions::from_mode(0o600)).unwrap();
         recordFixture.fnRemove();
+    }
+}
+
+/// Physical startup custody only. No canonical file is created and no admission is issued.
+#[must_use]
+pub(crate) struct FreshStartupRootCustody {
+    sResourceName: ResourceName,
+    identityResource: ResourceId,
+    listRoots: Vec<(ConfiguredJournalRoot, AcquisitionRootIdentity, Option<File>)>,
+    optionaltRegistry: Option<(u64, u64)>,
+    optionaltCoordinator: Option<(u64, u64)>,
+    baRegistry: Vec<u8>,
+    iProcessPid: u32,
+}
+
+impl FreshStartupRootCustody {
+    pub(crate) fn frecordCapture(
+        sResourceName: ResourceName, identityResource: ResourceId,
+        recordControl: ConfiguredJournalRoot, recordProject: ConfiguredJournalRoot,
+        recordJournal: ConfiguredJournalRoot, recordLocks: ConfiguredJournalRoot,
+    ) -> Result<Self, ResourceAcquisitionError> {
+        let baName = sResourceName.fsBorrowName().as_bytes();
+        if baName.is_empty() || baName.len() > 64 || !baName[0].is_ascii_alphanumeric()
+            || !baName.iter().all(|&iByte| iByte.is_ascii_alphanumeric() || b" ._-".contains(&iByte))
+            || identityResource.fsBorrowId().is_empty()
+        { return Err(ResourceAcquisitionError::ferrorRefuse(ResourceAcquisitionRefusal::InvalidResource)); }
+        let mut recordCustody = Self { sResourceName, identityResource, listRoots: Vec::new(),
+            optionaltRegistry: None, optionaltCoordinator: None, baRegistry: Vec::new(), iProcessPid: std::process::id() };
+        for recordRoot in [recordControl, recordProject, recordJournal, recordLocks] {
+            match ftOpenSelectedDirectory(&recordRoot) {
+                Ok((fileRoot, recordIdentity)) => recordCustody.listRoots.push(
+                    (recordRoot, recordIdentity, Some(fileRoot))),
+                Err(mut errorOpen) => {
+                    recordCustody.fnCloseOwnedRoots(&mut errorOpen);
+                    return Err(errorOpen);
+                }
+            }
+        }
+        match recordCustody.ftCaptureTransaction() {
+            Ok((baRegistry, tRegistry, tCoordinator)) => {
+                recordCustody.baRegistry = baRegistry;
+                recordCustody.optionaltRegistry = Some(tRegistry);
+                recordCustody.optionaltCoordinator = Some(tCoordinator);
+                Ok(recordCustody)
+            }
+            Err(mut errorCapture) => {
+                recordCustody.fnCloseOwnedRoots(&mut errorCapture);
+                Err(errorCapture)
+            }
+        }
+    }
+
+    fn fnCheckRoots(&self) -> Result<(), ResourceAcquisitionError> {
+        if self.iProcessPid != std::process::id() {
+            return Err(ResourceAcquisitionError::ferrorRefuse(ResourceAcquisitionRefusal::WrongProcess));
+        }
+        if self.listRoots.len() != 4 || self.listRoots.iter().any(|(_, _, optionalfile)| optionalfile.is_none()) {
+            return Err(ResourceAcquisitionError::ferrorRefuse(ResourceAcquisitionRefusal::Closed));
+        }
+        for (recordRoot, recordExpected, optionalfile) in &self.listRoots {
+            let recordHeld = optionalfile.as_ref().unwrap().metadata().map_err(|errorIo|
+                ResourceAcquisitionError::ferrorKeepIo(ResourceAcquisitionStage::InspectFile,
+                    recordRoot.fpathBorrowRoot(), errorIo))?;
+            let (fileFresh, recordFresh) = ftOpenSelectedDirectory(recordRoot)?;
+            let mut errorCheck = ResourceAcquisitionError::ferrorCreate();
+            if frecordReadRootIdentity(&recordHeld) != *recordExpected || recordFresh != *recordExpected {
+                errorCheck.optionalerrorRefusal = Some(ResourceAcquisitionRefusal::RootChanged);
+            }
+            errorCheck.fnCloseFile(fileFresh, ResourceAcquisitionStage::CloseDirectory,
+                recordRoot.fpathBorrowRoot());
+            if errorCheck.optionalerrorRefusal.is_some() || !errorCheck.listIssues.is_empty() {
+                return Err(errorCheck);
+            }
+        }
+        Ok(())
+    }
+
+    fn ftCaptureTransaction(&self) -> Result<(Vec<u8>, (u64, u64), (u64, u64)), ResourceAcquisitionError> {
+        self.fnCheckRoots()?;
+        let (recordControl, recordIdentity, _) = &self.listRoots[0];
+        let pathLock = recordControl.fpathBorrowRoot().join("registry.lock");
+        let fileLock = ffileOpenSelectedLeaf(recordControl, "registry.lock", libc::O_RDWR,
+            *recordIdentity, ResourceAcquisitionStage::OpenRegistryLock,
+            ResourceAcquisitionStage::CloseRegistryLock)?;
+        let resultCapture = fnAcquireCanonicalLock(&fileLock).map_err(|errorIo|
+            ResourceAcquisitionError::ferrorKeepIo(ResourceAcquisitionStage::AcquireRegistryLock,
+                &pathLock, errorIo)).and_then(|_| self.ftReadFreshSource(&fileLock));
+        let mut errorClose = ResourceAcquisitionError::ferrorCreate();
+        errorClose.fnCloseFile(fileLock, ResourceAcquisitionStage::CloseRegistryLock, &pathLock);
+        if !errorClose.listIssues.is_empty() {
+            return match resultCapture {
+                Err(mut errorCapture) => {
+                    errorCapture.listIssues.append(&mut errorClose.listIssues);
+                    Err(errorCapture)
+                }
+                Ok(_) => Err(errorClose),
+            };
+        }
+        resultCapture
+    }
+
+    fn ftReadFreshSource(&self, fileLock: &File)
+        -> Result<(Vec<u8>, (u64, u64), (u64, u64)), ResourceAcquisitionError>
+    {
+        let (recordControl, recordIdentity, _) = &self.listRoots[0];
+        let pathRegistry = recordControl.fpathBorrowRoot().join("registry.json");
+        let mut fileRegistry = ffileOpenSelectedLeaf(recordControl, "registry.json", libc::O_RDONLY,
+            *recordIdentity, ResourceAcquisitionStage::OpenRegistry, ResourceAcquisitionStage::CloseRegistry)?;
+        let resultRead = fileRegistry.metadata().map_err(|errorIo|
+            ResourceAcquisitionError::ferrorKeepIo(ResourceAcquisitionStage::InspectFile, &pathRegistry, errorIo))
+            .and_then(|recordMetadata| fbaCaptureStableFile(&mut fileRegistry, &pathRegistry,
+                ResourceAcquisitionStage::ReadRegistry).map(|baBytes|
+                    (baBytes, (recordMetadata.dev(), recordMetadata.ino()))));
+        let mut errorClose = ResourceAcquisitionError::ferrorCreate();
+        errorClose.fnCloseFile(fileRegistry, ResourceAcquisitionStage::CloseRegistry, &pathRegistry);
+        let (baRegistry, tRegistry) = match resultRead {
+            Err(mut errorRead) => {
+                errorRead.listIssues.append(&mut errorClose.listIssues);
+                return Err(errorRead);
+            }
+            Ok(_) if !errorClose.listIssues.is_empty() => return Err(errorClose),
+            Ok(tRead) => tRead,
+        };
+        fnRefuseRegisteredRoot(&baRegistry, self.sResourceName.fsBorrowName(), self.listRoots[1].1)?;
+        if self.optionaltRegistry.is_some_and(|tExpected| tExpected != tRegistry)
+            || (self.optionaltRegistry.is_some() && baRegistry != self.baRegistry)
+        { return Err(ResourceAcquisitionError::ferrorRefuse(ResourceAcquisitionRefusal::ContentsChanged)); }
+        self.fnRequireCanonicalAbsent()?;
+        let tCoordinator = self.ftCheckNamedCoordinator(fileLock)?;
+        self.fnCheckRoots()?;
+        Ok((baRegistry, tRegistry, tCoordinator))
+    }
+
+    fn fnRequireCanonicalAbsent(&self) -> Result<(), ResourceAcquisitionError> {
+        let (recordLocks, recordIdentity, _) = &self.listRoots[3];
+        let sLeaf = format!("{}.lock", self.sResourceName.fsBorrowName());
+        match ffileOpenSelectedLeaf(recordLocks, &sLeaf, libc::O_RDONLY, *recordIdentity,
+            ResourceAcquisitionStage::OpenResourceLock, ResourceAcquisitionStage::CloseResourceLock)
+        {
+            Err(errorOpen) if errorOpen.optionalerrorRead.is_none()
+                && errorOpen.optionalerrorRefusal.is_none() && errorOpen.listIssues.len() == 1
+                && errorOpen.listIssues[0].recordStage == ResourceAcquisitionStage::OpenResourceLock
+                && errorOpen.listIssues[0].errorIo.kind() == io::ErrorKind::NotFound
+                && errorOpen.listIssues[0].optionaliUncertainDescriptor.is_none() => Ok(()),
+            Err(errorOpen) => Err(errorOpen),
+            Ok(fileExisting) => {
+                let mut errorPresent = ResourceAcquisitionError::ferrorRefuse(
+                    ResourceAcquisitionRefusal::CanonicalPresent);
+                errorPresent.fnCloseFile(fileExisting, ResourceAcquisitionStage::CloseResourceLock,
+                    &recordLocks.fpathBorrowRoot().join(&sLeaf));
+                Err(errorPresent)
+            }
+        }
+    }
+
+    fn ftCheckNamedCoordinator(&self, fileLock: &File) -> Result<(u64, u64), ResourceAcquisitionError> {
+        let (recordControl, recordIdentity, _) = &self.listRoots[0];
+        let pathLock = recordControl.fpathBorrowRoot().join("registry.lock");
+        let recordHeld = fileLock.metadata().map_err(|errorIo|
+            ResourceAcquisitionError::ferrorKeepIo(ResourceAcquisitionStage::InspectFile, &pathLock, errorIo))?;
+        let tHeld = (recordHeld.dev(), recordHeld.ino());
+        let fileNamed = ffileOpenSelectedLeaf(recordControl, "registry.lock", libc::O_RDONLY,
+            *recordIdentity, ResourceAcquisitionStage::InspectFile, ResourceAcquisitionStage::CloseRegistryLock)?;
+        let resultNamed = fileNamed.metadata();
+        let mut errorCheck = ResourceAcquisitionError::ferrorCreate();
+        errorCheck.fnCloseFile(fileNamed, ResourceAcquisitionStage::CloseRegistryLock, &pathLock);
+        match resultNamed {
+            Err(errorIo) => errorCheck.listIssues.insert(0, ResourceAcquisitionIssue {
+                recordStage: ResourceAcquisitionStage::InspectFile, pathOperand: pathLock,
+                errorIo, optionaliUncertainDescriptor: None }),
+            Ok(recordNamed) if (recordNamed.dev(), recordNamed.ino()) != tHeld
+                || self.optionaltCoordinator.is_some_and(|tExpected| tExpected != tHeld) => {
+                errorCheck.optionalerrorRefusal = Some(ResourceAcquisitionRefusal::NamedFileChanged);
+            }
+            Ok(_) => {}
+        }
+        if errorCheck.optionalerrorRefusal.is_some() || !errorCheck.listIssues.is_empty() {
+            Err(errorCheck)
+        } else { Ok(tHeld) }
+    }
+
+    pub(crate) fn fnRevalidate(&self) -> Result<(), ResourceAcquisitionError> {
+        self.ftCaptureTransaction().map(|_| ())
+    }
+
+    fn fnCloseOwnedRoots(&mut self, errorClose: &mut ResourceAcquisitionError) {
+        for (recordRoot, _, optionalfile) in self.listRoots.iter_mut().rev() {
+            if let Some(fileRoot) = optionalfile.take() {
+                errorClose.fnCloseFile(fileRoot, ResourceAcquisitionStage::CloseDirectory,
+                    recordRoot.fpathBorrowRoot());
+            }
+        }
+    }
+
+    pub(crate) fn fnClose(&mut self) -> Result<(), ResourceAcquisitionError> {
+        let mut errorClose = ResourceAcquisitionError::ferrorCreate();
+        self.fnCloseOwnedRoots(&mut errorClose);
+        if errorClose.listIssues.is_empty() { Ok(()) } else { Err(errorClose) }
+    }
+
+    pub(crate) fn ftBorrowResource(&self) -> (&ResourceName, &ResourceId) {
+        (&self.sResourceName, &self.identityResource)
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn fpathCreateFreshStartupFixture() -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static I_NEXT_STARTUP_FIXTURE: AtomicUsize = AtomicUsize::new(0);
+    let pathControl = std::env::temp_dir().canonicalize().unwrap().join(format!(
+        "vaibify-fresh-startup-{}-{}", std::process::id(),
+        I_NEXT_STARTUP_FIXTURE.fetch_add(1, Ordering::Relaxed)));
+    fs::create_dir(&pathControl).unwrap();
+    fs::set_permissions(&pathControl, fs::Permissions::from_mode(0o700)).unwrap();
+    for sLeaf in ["project", "journal", "locks"] { fs::create_dir(pathControl.join(sLeaf)).unwrap(); }
+    for (sLeaf, baBytes) in [("registry.json", b"{\"listProjects\":[]}".as_slice()), ("registry.lock", b"".as_slice())] {
+        fs::write(pathControl.join(sLeaf), baBytes).unwrap();
+        fs::set_permissions(pathControl.join(sLeaf), fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    pathControl
+}
+
+#[cfg(test)]
+mod freshStartupTests {
+    use super::*;
+    use std::fs::OpenOptions;
+    use std::os::unix::fs::{symlink, PermissionsExt};
+
+    fn frecordCaptureFixture(pathControl: &Path) -> Result<FreshStartupRootCustody, ResourceAcquisitionError> {
+        FreshStartupRootCustody::frecordCapture(ResourceName::fsCreate("Fresh Name".into()),
+            ResourceId::fidentityCreateId("different-resource-id".into()),
+            ConfiguredJournalRoot::frecordCreate("different-resource-id".into(), pathControl.into()).unwrap(),
+            ConfiguredJournalRoot::frecordCreate("different-resource-id".into(), pathControl.join("project")).unwrap(),
+            ConfiguredJournalRoot::frecordCreate("different-resource-id".into(), pathControl.join("journal")).unwrap(),
+            ConfiguredJournalRoot::frecordCreate("different-resource-id".into(), pathControl.join("locks")).unwrap())
+    }
+
+    #[test]
+    fn fnRetainFourRealDirectoriesWithoutHoldingTheRegistryCoordinator() {
+        let pathControl = fpathCreateFreshStartupFixture();
+        let baBefore = fs::read(pathControl.join("registry.json")).unwrap();
+        let mut recordCustody = frecordCaptureFixture(&pathControl).unwrap();
+        assert_eq!(recordCustody.ftBorrowResource().0.fsBorrowName(), "Fresh Name");
+        assert_eq!(recordCustody.ftBorrowResource().1.fsBorrowId(), "different-resource-id");
+        let fileOther = OpenOptions::new().read(true).write(true).open(pathControl.join("registry.lock")).unwrap();
+        fnAcquireCanonicalLock(&fileOther).unwrap();
+        assert!(recordCustody.fnRevalidate().is_err(), "real coordinator contention must refuse");
+        diskSystem::fnCloseFile(fileOther).unwrap();
+        recordCustody.fnRevalidate().unwrap();
+        assert_eq!(recordCustody.listRoots.iter().filter(|(_, _, optionalfile)| optionalfile.is_some()).count(), 4);
+        assert!(!pathControl.join("locks/Fresh Name.lock").exists());
+        assert_eq!(fs::read(pathControl.join("registry.json")).unwrap(), baBefore);
+        recordCustody.fnClose().unwrap();
+        assert!(matches!(recordCustody.fnRevalidate(), Err(errorClosed)
+            if errorClosed.optionalerrorRefusal == Some(ResourceAcquisitionRefusal::Closed)));
+        fs::remove_dir_all(pathControl).unwrap();
+    }
+
+    #[test]
+    fn fnRefuseEveryLegacyNameOrPhysicalRootRegardlessOfBackendLabel() {
+        for bSameName in [false, true] {
+            let pathControl = fpathCreateFreshStartupFixture();
+            let pathAlias = pathControl.join("alias");
+            symlink(pathControl.join("project"), &pathAlias).unwrap();
+            let jsonRegistry = serde_json::json!({"listProjects":[{
+                "sName":if bSameName { "Fresh Name" } else { "different legacy name" },
+                "sDirectory":if bSameName { pathControl.join("journal") } else { pathAlias },
+                "sMode":"native", "bNative":true}]});
+            let baRegistry = serde_json::to_vec(&jsonRegistry).unwrap();
+            fs::write(pathControl.join("registry.json"), &baRegistry).unwrap();
+            assert!(matches!(frecordCaptureFixture(&pathControl), Err(errorRegistered)
+                if errorRegistered.optionalerrorRefusal == Some(ResourceAcquisitionRefusal::PythonRegistered)));
+            assert_eq!(fs::read(pathControl.join("registry.json")).unwrap(), baRegistry);
+            fs::remove_dir_all(pathControl).unwrap();
+        }
+    }
+
+    #[test]
+    fn fnRefuseExistingCanonicalBytesDirectoryAndSymlinkWithoutReaping() {
+        for iCase in 0..3 {
+            let pathControl = fpathCreateFreshStartupFixture();
+            let pathCanonical = pathControl.join("locks/Fresh Name.lock");
+            match iCase {
+                0 => { fs::write(&pathCanonical, b"old or incomplete holder").unwrap();
+                    fs::set_permissions(&pathCanonical, fs::Permissions::from_mode(0o600)).unwrap(); }
+                1 => fs::create_dir(&pathCanonical).unwrap(),
+                _ => symlink(pathControl.join("registry.lock"), &pathCanonical).unwrap(),
+            }
+            let recordBefore = fs::symlink_metadata(&pathCanonical).unwrap();
+            assert!(frecordCaptureFixture(&pathControl).is_err());
+            let recordAfter = fs::symlink_metadata(&pathCanonical).unwrap();
+            assert_eq!((recordBefore.dev(), recordBefore.ino()), (recordAfter.dev(), recordAfter.ino()));
+            fs::remove_dir_all(pathControl).unwrap();
+        }
+    }
+
+    #[test]
+    fn fnRefuseMalformedRegistryRatherThanTreatItAsFresh() {
+        for baRegistry in [b"not JSON".as_slice(), b"[]", b"{\"listProjects\":false}",
+            b"{\"listProjects\":[{\"sName\":\"another\",\"sDirectory\":\"relative\"}]}"] {
+            let pathControl = fpathCreateFreshStartupFixture();
+            fs::write(pathControl.join("registry.json"), baRegistry).unwrap();
+            assert!(frecordCaptureFixture(&pathControl).is_err());
+            assert_eq!(fs::read(pathControl.join("registry.json")).unwrap(), baRegistry);
+            fs::remove_dir_all(pathControl).unwrap();
+        }
+    }
+
+    #[test]
+    fn fnRefuseRootOrRegistryReplacementAndNewCanonicalAppearance() {
+        for iCase in 0..3 {
+            let pathControl = fpathCreateFreshStartupFixture();
+            let mut recordCustody = frecordCaptureFixture(&pathControl).unwrap();
+            match iCase {
+                0 => { fs::rename(pathControl.join("project"), pathControl.join("old-project")).unwrap();
+                    fs::create_dir(pathControl.join("project")).unwrap(); }
+                1 => { fs::rename(pathControl.join("registry.json"), pathControl.join("old-registry")).unwrap();
+                    fs::write(pathControl.join("registry.json"), b"{\"listProjects\":[]}").unwrap();
+                    fs::set_permissions(pathControl.join("registry.json"), fs::Permissions::from_mode(0o600)).unwrap(); }
+                _ => { fs::write(pathControl.join("locks/Fresh Name.lock"), b"new holder").unwrap();
+                    fs::set_permissions(pathControl.join("locks/Fresh Name.lock"), fs::Permissions::from_mode(0o600)).unwrap(); }
+            }
+            assert!(recordCustody.fnRevalidate().is_err());
+            recordCustody.fnClose().unwrap();
+            fs::remove_dir_all(pathControl).unwrap();
+        }
+    }
+
+    #[test]
+    fn fnRefuseCoordinatorReplacementAndChangedRegistryBytes() {
+        for bReplaceCoordinator in [false, true] {
+            let pathControl = fpathCreateFreshStartupFixture();
+            let mut recordCustody = frecordCaptureFixture(&pathControl).unwrap();
+            if bReplaceCoordinator {
+                fs::rename(pathControl.join("registry.lock"), pathControl.join("old-coordinator")).unwrap();
+                fs::write(pathControl.join("registry.lock"), b"").unwrap();
+                fs::set_permissions(pathControl.join("registry.lock"), fs::Permissions::from_mode(0o600)).unwrap();
+            } else {
+                fs::write(pathControl.join("registry.json"), b"{\"listProjects\":[],\"another\":1}").unwrap();
+            }
+            assert!(recordCustody.fnRevalidate().is_err());
+            recordCustody.fnClose().unwrap();
+            fs::remove_dir_all(pathControl).unwrap();
+        }
     }
 }

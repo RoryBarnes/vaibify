@@ -2,6 +2,7 @@
 #![deny(unsafe_code)]
 
 use std::fmt;
+use vaibify_domain::resourceIdentity::{ResourceId, ResourceName};
 use vaibify_domain::operationJournal::{
     fjournalValidateDecodedJournal, frecordDecideJournalMutation,
     DecodedJournalObject, DecodedJournalValue, HolderUpdate, JournalDecision,
@@ -76,6 +77,15 @@ impl JournalSession {
     /// Return the same lease; the actual owner retains its cleanup/release duties.
     pub(crate) fn frecordIntoLease(self) -> JournalResourceLease {
         self.recordLease
+    }
+
+    pub(crate) fn ftBorrowResourceIdentity(&self) -> (&ResourceName, &ResourceId) {
+        (self.recordLease.fsBorrowResourceName(), self.recordLease.fidentityBorrowResourceId())
+    }
+
+    /// Identity only; existing write, descriptor and durability uncertainty stays set.
+    pub(crate) fn fnRevalidateCurrentResource(&self) -> Result<(), JournalResourceError> {
+        self.recordLease.fnRevalidateForRead()
     }
 
     /// Observation never clears write/descriptor/durability/owned-child uncertainty.

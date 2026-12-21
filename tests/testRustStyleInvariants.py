@@ -47,7 +47,8 @@ DICT_EXPECTED_TYPE_FAMILIES = {
         "OwnedChildPoll", "OwnedChildSignal", "OwnedChildTestGuard", "Duration",
         "Notify", "AtomicBool", "Docker", "DockerDaemonStatus",
         "ContainerInspectResponse", "ContainerState", "DockerContainerSnapshot", "DockerContainerObservation",
-        "ExecInspectResponse", "DockerExecSnapshot", "DockerExecObservation"},
+        "ExecInspectResponse", "DockerExecSnapshot", "DockerExecObservation",
+        "CanonicalJournalOwner", "FreshStartupRootCustody", "NativeFreshStartupApplication"},
     "identity": {"OperationIdentity", "JournalHolderIdentity", "BrowserSessionIdentity", "LeaseIdentity", "ResourceId", "OwnershipIdentity",
         "OwnedChildIdentity"},
     "journal": {"JournalV1"},
@@ -62,7 +63,8 @@ DICT_EXPECTED_TYPE_FAMILIES = {
         "IntendedPathRefusal", "ConfinedReadRefusal", "ConfinedReadIssue", "ConfinedReadFailure",
         "BrowserBootstrapError", "NativeBootstrapHttpError", "NativeApplicationError", "RequestJsonDecodeError",
         "ResourceAcquisitionRefusal", "ResourceAcquisitionIssue", "ResourceAcquisitionError", "OwnedChildRefusal",
-        "OwnedChildSpawnFailure", "OwnedChildIoIssue", "DockerDaemonError", "DockerContainerReadError", "DockerExecReadError"},
+        "OwnedChildSpawnFailure", "OwnedChildIoIssue", "DockerDaemonError", "DockerContainerReadError", "DockerExecReadError",
+        "JournalOwnerError", "JournalOwnerFailure", "NativeFreshStartupFailure"},
     "formatter": {"Formatter"}, "serializer": {"Serializer"},
     "deserializer": {"Deserializer"}, "access": {"SeqAccess", "MapAccess"},
     "path": {"Path", "PathBuf"}, "file": {"File", "Stdin", "Stdout", "Stderr",
@@ -1297,3 +1299,38 @@ def testConstGenericBodiesKeepTheirInnerAndFollowingBindingsVisible(sSource, saE
     listProblems = moduleChecker.flistCheckRustSource(sSource)
     assert sorted(dictProblem["sName"] for dictProblem in listProblems) == saExpectedBindings
     assert all(dictProblem["sProblem"] == "unregistered binding prefix" for dictProblem in listProblems)
+
+LIST_CANONICAL_JOURNAL_OWNER_NOMINAL_EXAMPLES = [('fn frecordCreate() -> CanonicalJournalOwner { todo!() }', True),
+ ('fn ferrorCreate() -> CanonicalJournalOwner { todo!() }', False),
+ ('fn fnUse(recordValue: CanonicalJournalOwner) {}', True),
+ ('fn fnUse(errorValue: CanonicalJournalOwner) {}', False),
+ ('fn ferrorCreate() -> JournalOwnerError { todo!() }', True),
+ ('fn frecordCreate() -> JournalOwnerError { todo!() }', False),
+ ('fn fnUse(errorValue: JournalOwnerError) {}', True),
+ ('fn fnUse(recordValue: JournalOwnerError) {}', False),
+ ('fn ferrorCreate() -> JournalOwnerFailure { todo!() }', True),
+ ('fn frecordCreate() -> JournalOwnerFailure { todo!() }', False),
+ ('fn fnUse(errorValue: JournalOwnerFailure) {}', True),
+ ('fn fnUse(recordValue: JournalOwnerFailure) {}', False)]
+
+
+def testCanonicalJournalOwnerTypesKeepExistingNominalPrefixes(moduleChecker):
+    for sSource, bAccepted in LIST_CANONICAL_JOURNAL_OWNER_NOMINAL_EXAMPLES:
+        assert (moduleChecker.flistCheckRustSource(sSource) == []) is bAccepted, sSource
+
+@pytest.mark.parametrize("sSource,bExpected", [
+    ('fn frecordRead() -> FreshStartupRootCustody { todo!() }', True),
+    ('fn ferrorRead() -> FreshStartupRootCustody { todo!() }', False),
+    ('fn fnUse(recordValue: FreshStartupRootCustody) {}', True),
+    ('fn fnUse(errorValue: FreshStartupRootCustody) {}', False),
+    ('fn frecordRead() -> NativeFreshStartupApplication { todo!() }', True),
+    ('fn ferrorRead() -> NativeFreshStartupApplication { todo!() }', False),
+    ('fn fnUse(recordValue: NativeFreshStartupApplication) {}', True),
+    ('fn fnUse(errorValue: NativeFreshStartupApplication) {}', False),
+    ('fn ferrorRead() -> NativeFreshStartupFailure { todo!() }', True),
+    ('fn frecordRead() -> NativeFreshStartupFailure { todo!() }', False),
+    ('fn fnUse(errorValue: NativeFreshStartupFailure) {}', True),
+    ('fn fnUse(recordValue: NativeFreshStartupFailure) {}', False),
+])
+def testFreshStartupPhysicalCustodyTypesKeepTheirExistingPrefixFamilies(moduleChecker, sSource, bExpected):
+    assert (moduleChecker.flistCheckRustSource(sSource) == []) is bExpected, sSource
