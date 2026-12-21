@@ -2611,6 +2611,17 @@ LIST_FALSIFICATIONS = [
         old="""    return connectionDocker.fsetListMountSourcesOfAllContainers()""",
         new="""    return {dictMount.get("Source") for container in connectionDocker.containers.list(all=True) for dictMount in container.attrs.get("Mounts", [])}""",
     ),
+    Falsification(
+        nodeid="tests/testCanonicalMetadataCoordination.py::testAutomaticProbeExcludesClaimsEvenWithoutAPriorLockFile",
+        source="vaibify/config/containerLock.py",
+        old="""    try:
+        fileHandle = ffileAcquireReconciliationLock(sProjectName, 0)""",
+        new="""    if not os.path.exists(fsLockPathFor(sProjectName)):
+        _fnTerminateOrphansThenResolve(sProjectName, connectionDocker, fnTerminateOrphanedTerminals)
+        return
+    try:
+        fileHandle = ffileAcquireReconciliationLock(sProjectName, 0)""",
+    ),
     # A terminal whose hub died must be ended by the free-flock pass, with
     # proof; a pass that only resolves the journal meets its running exec
     # and leaves the container busy forever.

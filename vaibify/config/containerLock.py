@@ -516,43 +516,27 @@ def _fnAutoProbeJournaledContainers(
 def _fnAutoProbeOneJournaledContainer(
     sProjectName, connectionDocker, fnTerminateOrphanedTerminals=None,
 ):
-    """Resolve one container's journal, under its flock when one exists.
+    """Hold the reconciliation flock through orphan cleanup and resolution.
 
-    A held flock means a live vaibify process owns the container and
-    manages its own journal, so the probe skips it; a free flock is
-    taken for the duration of the resolution so the probe can never
-    race an acquisition examining the same records. When no lock file
-    exists at all there is no holder to race beyond the atomicity the
-    journal's own writes provide, so the resolution runs directly
-    rather than creating a lock file as a side effect.
-
-    The orphan terminator runs BETWEEN taking the flock and the
-    resolve, never inside it: the resolve holds the journal's
-    non-reentrant write lock, and settling a record takes it again.
+    A missing lock file can be created by a competing claim at any time.
+    Publish the probe's own holder under the short registry coordinator,
+    then release the coordinator before any terminal or journal work.
     """
-    sPath = fsLockPathFor(sProjectName)
-    if not os.path.exists(sPath):
+    try:
+        fileHandle = ffileAcquireReconciliationLock(sProjectName, 0)
+    except (ContainerCoordinationError, OSError) as error:
+        logging.getLogger(__name__).warning(
+            "Automatic journal probe deferred for %s: %s", sProjectName, error,
+        )
+        return
+    except ContainerLockedError:
+        return
+    try:
         _fnTerminateOrphansThenResolve(
             sProjectName, connectionDocker, fnTerminateOrphanedTerminals,
         )
-        return
-    try:
-        fileHandle = _ffileOpenLockFileNoFollow(sPath)
-    except OSError:
-        return
-    try:
-        try:
-            fcntl.flock(fileHandle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            return
-        try:
-            _fnTerminateOrphansThenResolve(
-                sProjectName, connectionDocker, fnTerminateOrphanedTerminals,
-            )
-        finally:
-            fcntl.flock(fileHandle, fcntl.LOCK_UN)
     finally:
-        fileHandle.close()
+        fnReleaseContainerLock(fileHandle)
 
 
 def _fnTerminateOrphansThenResolve(

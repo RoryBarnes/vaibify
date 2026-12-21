@@ -140,6 +140,78 @@ def testContendedReapReportsHoldAndLeavesRealJournalUnchanged(pathPrepareMetadat
     assert "Canonical metadata reap and journal probe held" in caplog.text
 
 
+def _fnPauseAutomaticProbe(pathLocks, sJournalDirectory, eventReady, eventRelease):
+    containerLock._S_LOCK_DIRECTORY = str(pathLocks)
+    registryManager._S_LOCK_PATH = str(pathLocks.parent / "registry.lock")
+    operationJournal._S_JOURNAL_DIRECTORY = sJournalDirectory
+
+    def fnPauseBeforeResolution(sName, connectionDocker):
+        assert sName == "resource-name"
+        eventReady.set()
+        if not eventRelease.wait(20):
+            raise TimeoutError("Parent did not release the automatic probe")
+
+    containerLock.fnReapStaleContainerLocks(fnTerminateOrphanedTerminals=fnPauseBeforeResolution)
+
+
+@pytest.mark.falsification
+def testAutomaticProbeExcludesClaimsEvenWithoutAPriorLockFile(pathPrepareMetadata):
+    """Kills: resolving a journal without taking the flock when its file is missing."""
+    operationJournal.fsPrepareOperation("resource-name", "exec", "old-work")
+    pathJournal = Path(operationJournal.fsJournalPathFor("resource-name"))
+    baBefore = pathJournal.read_bytes()
+    assert not (pathPrepareMetadata / "resource-name.lock").exists()
+    with _fcontextHoldChildLock(_fnPauseAutomaticProbe, (
+        pathPrepareMetadata, operationJournal._S_JOURNAL_DIRECTORY,
+    )) as processChild:
+        with registryManager.fcontextHoldRegistryCoordinator():
+            assert pathJournal.read_bytes() == baBefore
+        try:
+            fileClaim = containerLock.ffileAcquireContainerLock("resource-name", 8137)
+        except containerLock.ContainerLockedError as error:
+            assert error.iHolderPid == processChild.pid
+            assert error.iHolderPort == 0
+        else:
+            containerLock.fnReleaseContainerLock(fileClaim)
+            pytest.fail("A competing claim entered during automatic resolution")
+        assert pathJournal.read_bytes() == baBefore
+    assert not pathJournal.exists()
+    fileClaim = containerLock.ffileAcquireContainerLock("resource-name", 8137)
+    try:
+        sNew = operationJournal.fsPrepareOperation("resource-name", "exec", "new-work")
+        containerLock.fnReapStaleContainerLocks()
+        assert list(json.loads(pathJournal.read_bytes())["dictOperations"]) == [sNew]
+    finally:
+        containerLock.fnReleaseContainerLock(fileClaim)
+
+
+def testAutomaticProbeDefersIfCoordinatorBecameBusy(pathPrepareMetadata, caplog):
+    operationJournal.fsPrepareOperation("resource-name", "exec", "old-work")
+    pathJournal = Path(operationJournal.fsJournalPathFor("resource-name"))
+    baBefore = pathJournal.read_bytes()
+    with _fcontextHoldChildLock(_fnHoldCoordinator, (registryManager._S_LOCK_PATH,)):
+        containerLock._fnAutoProbeOneJournaledContainer(
+            "resource-name", None, lambda *_: pytest.fail("probe ran without coordination"),
+        )
+    assert "Automatic journal probe deferred" in caplog.text
+    assert pathJournal.read_bytes() == baBefore
+    assert not (pathPrepareMetadata / "resource-name.lock").exists()
+
+
+def testAutomaticProbeReleasesItsLockAfterTerminationFails(pathPrepareMetadata):
+    def fnFailTermination(sName, connectionDocker):
+        raise OSError("orphan cleanup failed")
+
+    operationJournal.fsPrepareOperation("resource-name", "exec", "old-work")
+    pathJournal = Path(operationJournal.fsJournalPathFor("resource-name"))
+    baBefore = pathJournal.read_bytes()
+    with pytest.raises(OSError, match="orphan cleanup failed"):
+        containerLock.fnReapStaleContainerLocks(fnTerminateOrphanedTerminals=fnFailTermination)
+    assert pathJournal.read_bytes() == baBefore
+    fileClaim = containerLock.ffileAcquireReconciliationLock("resource-name", 8137)
+    containerLock.fnReleaseContainerLock(fileClaim)
+
+
 def _fnExitImmediately():
     return
 
