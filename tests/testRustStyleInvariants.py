@@ -1137,3 +1137,163 @@ LIST_DOCKER_EXEC_READ_NOMINAL_EXAMPLES = [
 def testDockerExecReadTypesKeepTheirExistingPrefixFamilies(moduleChecker):
     for sSource, bAccepted in LIST_DOCKER_EXEC_READ_NOMINAL_EXAMPLES:
         assert (moduleChecker.flistCheckRustSource(sSource) == []) is bAccepted, sSource
+
+
+@pytest.mark.parametrize("saTokens,iExpectedClosingIndex", [(['<',
+   '[',
+   'u8',
+   ';',
+   '{',
+   'if',
+   '1',
+   '<',
+   '2',
+   '{',
+   '1',
+   '}',
+   'else',
+   '{',
+   '2',
+   '}',
+   '}',
+   ']',
+   ',',
+   '(',
+   ')',
+   '>',
+   ','],
+  21),
+ (['<',
+   '[',
+   'u8',
+   ';',
+   '{',
+   'if',
+   '3',
+   '>',
+   '2',
+   '{',
+   '1',
+   '}',
+   'else',
+   '{',
+   '2',
+   '}',
+   '}',
+   ']',
+   ',',
+   '(',
+   ')',
+   '>',
+   ','],
+  21),
+ (['<',
+   'Option',
+   '<',
+   '(',
+   'i32',
+   ',',
+   '[',
+   'u8',
+   ';',
+   '{',
+   'if',
+   '1',
+   '<',
+   '2',
+   '{',
+   '1',
+   '}',
+   'else',
+   '{',
+   '2',
+   '}',
+   '}',
+   ']',
+   ')',
+   '>',
+   ',',
+   '(',
+   ')',
+   '>',
+   ','],
+  28),
+ (['<', '{', 'if', '1', '<', '2', '{', '1', '}', 'else', '{', '2', '}', '}', ',', 'i32', '>', ','],
+  16)])
+def testAngleMatchingKeepsConstGroupComparisonsOutOfGenericDepth(saTokens, iExpectedClosingIndex, moduleChecker):
+    listTokens = [(sToken, 1) for sToken in saTokens]
+    assert moduleChecker._fiFindMatching(listTokens, 0) == iExpectedClosingIndex
+
+
+@pytest.mark.parametrize("saTokens", [['<',
+  '[',
+  'u8',
+  ';',
+  '{',
+  'if',
+  '1',
+  '<',
+  '2',
+  '{',
+  '1',
+  '}',
+  'else',
+  '{',
+  '2',
+  '}',
+  '}',
+  ']',
+  ',',
+  '(',
+  ')'],
+ ['<',
+  '[',
+  'u8',
+  ';',
+  '{',
+  'if',
+  '3',
+  '>',
+  '2',
+  '{',
+  '1',
+  '}',
+  'else',
+  '{',
+  '2',
+  '}',
+  '}',
+  ']',
+  ',',
+  '(',
+  ')']])
+def testUnclosedOuterGenericRefusesAfterABalancedConstGroup(saTokens, moduleChecker):
+    listTokens = [(sToken, 1) for sToken in saTokens]
+    with pytest.raises(ValueError, match="unclosed Rust delimiter"):
+        moduleChecker._fiFindMatching(listTokens, 0)
+
+
+@pytest.mark.parametrize("sSource,saExpectedBindings", [('async fn fnObserve() { let _: fn() -> Result<[u8; 1], ()> = tokio::select! { _ = '
+  'std::future::pending::<()>() => || -> Result<[u8; { let iCount = 1; if iCount < 2 { 1 } else { '
+  '2 } }], ()> { Ok([0u8; 1]) }, iValue = std::future::pending::<()>() => || -> Result<[u8; 1], '
+  '()> { Ok([0u8; 1]) }, }; }',
+  []),
+ ('async fn fnObserve() { let _: fn() -> Result<[u8; 1], ()> = tokio::select! { _ = '
+  'std::future::pending::<()>() => || -> Result<[u8; { let value = 1; if value < 2 { 1 } else { 2 '
+  '} }], ()> { Ok([0u8; 1]) }, iValue = std::future::pending::<()>() => || -> Result<[u8; 1], ()> '
+  '{ Ok([0u8; 1]) }, }; }',
+  ['value']),
+ ('async fn fnObserve() { let _: fn() -> Result<[u8; 1], ()> = tokio::select! { _ = '
+  'std::future::pending::<()>() => || -> Result<[u8; { let iCount = 1; if iCount < 2 { 1 } else { '
+  '2 } }], ()> { Ok([0u8; 1]) }, other = std::future::pending::<()>() => || -> Result<[u8; 1], ()> '
+  '{ Ok([0u8; 1]) }, }; }',
+  ['other']),
+ ('async fn fnObserve() { let _: fn() -> Result<[u8; 1], ()> = tokio::select! { _ = '
+  'std::future::pending::<()>() => || -> Result<[u8; { let value = 1; if value < 2 { 1 } else { 2 '
+  '} }], ()> { Ok([0u8; 1]) }, other = std::future::pending::<()>() => || -> Result<[u8; 1], ()> { '
+  'Ok([0u8; 1]) }, }; }',
+  ['other', 'value'])])
+def testConstGenericBodiesKeepTheirInnerAndFollowingBindingsVisible(sSource, saExpectedBindings, moduleChecker):
+    listProblems = moduleChecker.flistCheckRustSource(sSource)
+    assert sorted(dictProblem["sName"] for dictProblem in listProblems) == saExpectedBindings
+    assert all(dictProblem["sProblem"] == "unregistered binding prefix" for dictProblem in listProblems)

@@ -172,15 +172,22 @@ def flistTokenizeRust(sSource):
 
 def _fiFindMatching(listTokens, iStart):
     dictEnds = {"(": ")", "[": "]", "{": "}", "<": ">"}
-    sEnd = dictEnds[listTokens[iStart][0]]
+    sOpening = listTokens[iStart][0]
+    sEnd = dictEnds[sOpening]
     iDepth = 1
-    for iPosition in range(iStart + 1, len(listTokens)):
-        if listTokens[iPosition][0] == listTokens[iStart][0]:
+    iPosition = iStart + 1
+    while iPosition < len(listTokens):
+        sToken = listTokens[iPosition][0]
+        if sOpening == "<" and sToken in {"(", "[", "{"}:
+            iPosition = _fiFindMatching(listTokens, iPosition) + 1
+            continue
+        if sToken == sOpening:
             iDepth += 1
-        elif listTokens[iPosition][0] == sEnd:
+        elif sToken == sEnd:
             iDepth -= 1
             if not iDepth:
                 return iPosition
+        iPosition += 1
     raise ValueError(f"unclosed Rust delimiter at line {listTokens[iStart][1]}")
 
 
