@@ -45,7 +45,8 @@ DICT_EXPECTED_TYPE_FAMILIES = {
         "OwnedChildStopReason", "OwnedChildIoStage", "OwnedChildCapture", "OwnedChildReceipt",
         "OwnedChildLaunch", "OwnedChild", "OwnedChildPipe", "OwnedChildObservation",
         "OwnedChildPoll", "OwnedChildSignal", "OwnedChildTestGuard", "Duration",
-        "Notify", "AtomicBool", "Docker", "DockerDaemonStatus"},
+        "Notify", "AtomicBool", "Docker", "DockerDaemonStatus",
+        "ContainerInspectResponse", "ContainerState", "DockerContainerSnapshot", "DockerContainerObservation"},
     "identity": {"OperationIdentity", "JournalHolderIdentity", "BrowserSessionIdentity", "LeaseIdentity", "ResourceId", "OwnershipIdentity",
         "OwnedChildIdentity"},
     "journal": {"JournalV1"},
@@ -60,7 +61,7 @@ DICT_EXPECTED_TYPE_FAMILIES = {
         "IntendedPathRefusal", "ConfinedReadRefusal", "ConfinedReadIssue", "ConfinedReadFailure",
         "BrowserBootstrapError", "NativeBootstrapHttpError", "NativeApplicationError", "RequestJsonDecodeError",
         "ResourceAcquisitionRefusal", "ResourceAcquisitionIssue", "ResourceAcquisitionError", "OwnedChildRefusal",
-        "OwnedChildSpawnFailure", "OwnedChildIoIssue", "DockerDaemonError"},
+        "OwnedChildSpawnFailure", "OwnedChildIoIssue", "DockerDaemonError", "DockerContainerReadError"},
     "formatter": {"Formatter"}, "serializer": {"Serializer"},
     "deserializer": {"Deserializer"}, "access": {"SeqAccess", "MapAccess"},
     "path": {"Path", "PathBuf"}, "file": {"File", "Stdin", "Stdout", "Stderr",
@@ -1010,4 +1011,33 @@ LIST_DOCKER_DAEMON_NOMINAL_EXAMPLES = [
 
 def testDockerDaemonNominalTypesKeepTheirExistingPrefixFamilies(moduleChecker):
     for sSource, bAccepted in LIST_DOCKER_DAEMON_NOMINAL_EXAMPLES:
+        assert (moduleChecker.flistCheckRustSource(sSource) == []) is bAccepted, sSource
+
+
+LIST_DOCKER_CONTAINER_READ_NOMINAL_EXAMPLES = [
+    ('fn frecordObserve() -> ContainerInspectResponse { todo!() }', True),
+    ('fn ferrorObserve() -> ContainerInspectResponse { todo!() }', False),
+    ('fn fnUse(recordValue: ContainerInspectResponse) {}', True),
+    ('fn fnUse(errorValue: ContainerInspectResponse) {}', False),
+    ('fn frecordObserve() -> ContainerState { todo!() }', True),
+    ('fn ferrorObserve() -> ContainerState { todo!() }', False),
+    ('fn fnUse(recordValue: ContainerState) {}', True),
+    ('fn fnUse(errorValue: ContainerState) {}', False),
+    ('fn frecordObserve() -> DockerContainerSnapshot { todo!() }', True),
+    ('fn ferrorObserve() -> DockerContainerSnapshot { todo!() }', False),
+    ('fn fnUse(recordValue: DockerContainerSnapshot) {}', True),
+    ('fn fnUse(errorValue: DockerContainerSnapshot) {}', False),
+    ('fn frecordObserve() -> DockerContainerObservation { todo!() }', True),
+    ('fn ferrorObserve() -> DockerContainerObservation { todo!() }', False),
+    ('fn fnUse(recordValue: DockerContainerObservation) {}', True),
+    ('fn fnUse(errorValue: DockerContainerObservation) {}', False),
+    ('fn ferrorObserve() -> DockerContainerReadError { todo!() }', True),
+    ('fn frecordObserve() -> DockerContainerReadError { todo!() }', False),
+    ('fn fnUse(errorValue: DockerContainerReadError) {}', True),
+    ('fn fnUse(recordValue: DockerContainerReadError) {}', False),
+]
+
+
+def testDockerContainerReadTypesKeepTheirExistingPrefixFamilies(moduleChecker):
+    for sSource, bAccepted in LIST_DOCKER_CONTAINER_READ_NOMINAL_EXAMPLES:
         assert (moduleChecker.flistCheckRustSource(sSource) == []) is bAccepted, sSource

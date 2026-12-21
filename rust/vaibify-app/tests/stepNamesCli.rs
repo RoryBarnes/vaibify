@@ -152,3 +152,11 @@ fn fnReportConfigurationFailureThroughTheActualCandidateWithoutPublishingItsEndp
         serde_json::json!({"bAvailable": false, "sFailureStage": "configuration"}));
     assert!(!String::from_utf8_lossy(&resultOutput.as_ref().expect("settled candidate stdout").stdout).contains("private-"));
 }
+
+#[test]
+fn fnRejectContainerStateArgumentsBeforeSelectingADaemon() {
+    assert_eq!(ftRunCandidate(&["docker-container-state"]),
+        (Some(64), Vec::new(), b"usage: vaibify-native-candidate docker-container-state <identifier>\n".to_vec()));
+    assert_eq!(ftRunCandidate(&["docker-container-state", "id", "extra"]),
+        (Some(64), Vec::new(), b"usage: vaibify-native-candidate docker-container-state <identifier>\n".to_vec()));
+}

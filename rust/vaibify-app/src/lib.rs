@@ -24,3 +24,5 @@ pub(crate) mod resourceAcquisition;
 pub(crate) mod ownedChild;
 
 pub mod dockerDaemon;
+
+pub mod dockerContainerRead;
