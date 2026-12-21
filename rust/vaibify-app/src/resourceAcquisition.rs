@@ -26,7 +26,7 @@ pub(crate) enum ResourceAcquisitionStage {
     OpenDirectory, CloseDirectory, OpenRegistryLock, AcquireRegistryLock,
     OpenRegistry, ReadRegistry, CloseRegistry, OpenResourceLock,
     AcquireResourceLock, ReadHolder, InspectRegisteredDirectory,
-    InspectFile, CloseResourceLock, CloseRegistryLock,
+    InspectFile, CloseResourceLock, UnlockRegistry, CloseRegistryLock,
 }
 
 pub(crate) struct ResourceAcquisitionIssue {
@@ -721,11 +721,25 @@ impl FreshStartupRootCustody {
         let fileLock = ffileOpenSelectedLeaf(recordControl, "registry.lock", libc::O_RDWR,
             *recordIdentity, ResourceAcquisitionStage::OpenRegistryLock,
             ResourceAcquisitionStage::CloseRegistryLock)?;
+        self.ftCaptureWithCoordinator(fileLock, &pathLock)
+    }
+
+    fn ftCaptureWithCoordinator(&self, fileLock: File, pathLock: &Path)
+        -> Result<(Vec<u8>, (u64, u64), (u64, u64)), ResourceAcquisitionError>
+    {
+        let mut errorClose = ResourceAcquisitionError::ferrorCreate();
         let resultCapture = fnAcquireCanonicalLock(&fileLock).map_err(|errorIo|
             ResourceAcquisitionError::ferrorKeepIo(ResourceAcquisitionStage::AcquireRegistryLock,
-                &pathLock, errorIo)).and_then(|_| self.ftReadFreshSource(&fileLock));
-        let mut errorClose = ResourceAcquisitionError::ferrorCreate();
-        errorClose.fnCloseFile(fileLock, ResourceAcquisitionStage::CloseRegistryLock, &pathLock);
+                pathLock, errorIo)).and_then(|_| {
+            let resultRead = self.ftReadFreshSource(&fileLock);
+            // A concurrent spawn can retain the same open file description until exec.
+            if let Err(errorIo) = fileLock.unlock() {
+                errorClose = ResourceAcquisitionError::ferrorKeepIo(
+                    ResourceAcquisitionStage::UnlockRegistry, pathLock, errorIo);
+            }
+            resultRead
+        });
+        errorClose.fnCloseFile(fileLock, ResourceAcquisitionStage::CloseRegistryLock, pathLock);
         if !errorClose.listIssues.is_empty() {
             return match resultCapture {
                 Err(mut errorCapture) => {
@@ -885,6 +899,7 @@ mod freshStartupTests {
         let fileOther = OpenOptions::new().read(true).write(true).open(pathControl.join("registry.lock")).unwrap();
         fnAcquireCanonicalLock(&fileOther).unwrap();
         assert!(recordCustody.fnRevalidate().is_err(), "real coordinator contention must refuse");
+        fileOther.unlock().unwrap();
         diskSystem::fnCloseFile(fileOther).unwrap();
         recordCustody.fnRevalidate().unwrap();
         assert_eq!(recordCustody.listRoots.iter().filter(|(_, _, optionalfile)| optionalfile.is_some()).count(), 4);
@@ -893,6 +908,32 @@ mod freshStartupTests {
         recordCustody.fnClose().unwrap();
         assert!(matches!(recordCustody.fnRevalidate(), Err(errorClosed)
             if errorClosed.optionalerrorRefusal == Some(ResourceAcquisitionRefusal::Closed)));
+        fs::remove_dir_all(pathControl).unwrap();
+    }
+
+    #[test]
+    fn fnReleaseRegistryDespiteADuplicateDescriptorOnSuccessAndRefusal() {
+        let pathControl = fpathCreateFreshStartupFixture();
+        let pathLock = pathControl.join("registry.lock");
+        let mut recordCustody = frecordCaptureFixture(&pathControl).unwrap();
+        let fileOther = OpenOptions::new().read(true).write(true).open(&pathLock).unwrap();
+        for bMalformed in [false, true] {
+            if bMalformed { fs::write(pathControl.join("registry.json"), b"not JSON").unwrap(); }
+            let fileLock = OpenOptions::new().read(true).write(true).open(&pathLock).unwrap();
+            let fileDuplicate = fileLock.try_clone().unwrap();
+            let resultRead = recordCustody.ftCaptureWithCoordinator(fileLock, &pathLock);
+            if bMalformed {
+                assert_eq!(resultRead.unwrap_err().optionalerrorRefusal,
+                    Some(ResourceAcquisitionRefusal::AmbiguousRegistry));
+            } else {
+                resultRead.unwrap();
+            }
+            fnAcquireCanonicalLock(&fileOther).unwrap();
+            fileOther.unlock().unwrap();
+            diskSystem::fnCloseFile(fileDuplicate).unwrap();
+        }
+        diskSystem::fnCloseFile(fileOther).unwrap();
+        recordCustody.fnClose().unwrap();
         fs::remove_dir_all(pathControl).unwrap();
     }
 
