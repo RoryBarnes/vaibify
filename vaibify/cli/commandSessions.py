@@ -14,7 +14,7 @@ import sys
 
 import click
 
-from vaibify.config.containerLock import flistReadAllLockHolders
+from vaibify.config.containerLock import ContainerCoordinationError, flistReadAllLockHolders
 from vaibify.config.sessionRegistry import flistReadAllSlots
 
 
@@ -32,7 +32,10 @@ def fnListSessions():
     if not listSlots:
         click.echo("No live Vaibify sessions.")
         return
-    listHolders = flistReadAllLockHolders()
+    try:
+        listHolders = flistReadAllLockHolders()
+    except ContainerCoordinationError as error:
+        raise click.ClickException(str(error)) from error
     for dictSlot in listSlots:
         fnPrintSessionLine(dictSlot, listHolders)
 

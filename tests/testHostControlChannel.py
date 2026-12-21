@@ -16,12 +16,15 @@ import os
 import socket
 import stat
 import struct
+import sys
 import tempfile
+import threading
+import multiprocessing
 from types import SimpleNamespace
 
 import pytest
 
-from vaibify.config import containerLock, operationJournal
+from vaibify.config import containerLock, operationJournal, registryManager
 from vaibify.gui import containerOwnership, hostControlChannel
 from vaibify.gui.hostControlChannel import (
     HostControlError,
@@ -34,6 +37,7 @@ from vaibify.gui.hostControlChannel import (
 
 S_PROJECT = "demo"
 I_HUB_PORT = 8123
+_LIST_TEST_FLOCKS = []
 
 
 # This file binds a real port or unix socket, so two of its tests
@@ -51,7 +55,14 @@ def fixtureIsolateJournalAndLockDirs(tmp_path, monkeypatch):
     monkeypatch.setattr(
         containerLock, "_S_LOCK_DIRECTORY", str(tmp_path / "locks"),
     )
-    return tmp_path
+    monkeypatch.setattr(registryManager, "_S_LOCK_PATH", str(tmp_path / "registry.lock"))
+    try:
+        yield tmp_path
+    finally:
+        for fileHandle in _LIST_TEST_FLOCKS:
+            if not fileHandle.closed:
+                containerLock.fnReleaseContainerLock(fileHandle)
+        _LIST_TEST_FLOCKS.clear()
 
 
 @pytest.fixture
@@ -88,9 +99,11 @@ def _fappBuildFakeHubApplication(iHubPort=I_HUB_PORT):
 
 
 def _frecordOwnerHoldingFlock():
-    """Return an OwnerRecord that presents as holding the host flock."""
+    """Return an OwnerRecord holding a real canonical flock for this fixture."""
+    fileHandle = containerLock.ffileAcquireReconciliationLock(S_PROJECT, I_HUB_PORT)
+    _LIST_TEST_FLOCKS.append(fileHandle)
     return containerOwnership.OwnerRecord(
-        sLeaseId="LEASE-A", fileHandleLock=object(), sContainerId="cid-1",
+        sLeaseId="LEASE-A", fileHandleLock=fileHandle, sContainerId="cid-1",
     )
 
 
@@ -833,3 +846,325 @@ def test_force_abandon_lifecycle_poisons_refuses_and_reconciles(
     )
     assert sOutcome == sessionLifecycle.S_TRANSFER_TRANSFERRED
     assert recordOwner.iOwnerGeneration == 2
+
+
+@pytest.mark.parametrize("sChange", [
+    "remove", "reclaim", "record-same-fields", "lease", "session", "generation",
+    "boolean-generation", "closed-file", "different-file", "named-inode", "root-identity",
+])
+def testHeldReconcileRefusesChangedAuthorityAfterTheActualDrainWait(sChange):
+    from vaibify.gui import sessionLifecycle
+    app = _fappBuildFakeHubApplication()
+    recordOwner = _frecordOwnerHoldingFlock()
+    app.state.dictContainerOwners[S_PROJECT] = recordOwner
+    sOperationId = operationJournal.fsPrepareOperation(S_PROJECT, "helper", "prepared wait case")
+    pathJournal = operationJournal.fsJournalPathFor(S_PROJECT)
+    with open(pathJournal, "rb") as fileInput:
+        baJournal = fileInput.read()
+    recordOwner.poison = containerOwnership.PoisonRecord(sGuardedOperationId=sOperationId)
+    recordPoison = recordOwner.poison
+    async def fnRun():
+        lockMutation = sessionLifecycle.flockContainerMutationForAppState(app.state, S_PROJECT)
+        await lockMutation.acquire()
+        taskReconcile = asyncio.create_task(hostControlChannel.fdictReconcileHeldContainer(
+            app, {}, S_PROJECT, [sOperationId],
+        ))
+        try:
+            await asyncio.sleep(0)
+            assert not taskReconcile.done()
+            if sChange == "remove":
+                app.state.dictContainerOwners.pop(S_PROJECT)
+                containerLock.fnReleaseContainerLock(recordOwner.fileHandleLock)
+            elif sChange == "reclaim":
+                app.state.dictContainerOwners.pop(S_PROJECT)
+                containerLock.fnReleaseContainerLock(recordOwner.fileHandleLock)
+                app.state.dictContainerOwners[S_PROJECT] = _frecordOwnerHoldingFlock()
+            elif sChange == "record-same-fields":
+                app.state.dictContainerOwners[S_PROJECT] = containerOwnership.OwnerRecord(
+                    sLeaseId=recordOwner.sLeaseId, fileHandleLock=recordOwner.fileHandleLock,
+                    sContainerId=recordOwner.sContainerId,
+                    sBrowserSessionId=recordOwner.sBrowserSessionId,
+                    iOwnerGeneration=recordOwner.iOwnerGeneration,
+                )
+            elif sChange == "lease":
+                recordOwner.sLeaseId = "successor-lease-distinct"
+            elif sChange == "session":
+                recordOwner.sBrowserSessionId = "successor-browser-distinct"
+            elif sChange == "generation":
+                recordOwner.iOwnerGeneration += 1
+            elif sChange == "boolean-generation":
+                recordOwner.iOwnerGeneration = True
+            elif sChange == "closed-file":
+                containerLock.fnReleaseContainerLock(recordOwner.fileHandleLock)
+            elif sChange == "different-file":
+                fileDifferent = open(containerLock.fsLockPathFor(S_PROJECT), "r+")
+                _LIST_TEST_FLOCKS.append(fileDifferent)
+                recordOwner.fileHandleLock = fileDifferent
+            elif sChange == "named-inode":
+                sPath = containerLock.fsLockPathFor(S_PROJECT)
+                os.rename(sPath, sPath + ".old")
+                with open(sPath, "w", encoding="utf-8") as fileNew:
+                    fileNew.write("replacement inode")
+            else:
+                sRoot = containerLock.fsGetLockDirectory()
+                sPath = containerLock.fsLockPathFor(S_PROJECT)
+                os.rename(sRoot, sRoot + ".old")
+                os.mkdir(sRoot)
+                os.rename(os.path.join(sRoot + ".old", os.path.basename(sPath)), sPath)
+        finally:
+            lockMutation.release()
+        dictReply = await taskReconcile
+        assert dictReply["bAccepted"] is False
+        assert "changed while reconciliation waited" in dictReply["sError"]
+    asyncio.run(fnRun())
+    with open(pathJournal, "rb") as fileInput:
+        assert fileInput.read() == baJournal
+    assert recordOwner.poison is recordPoison
+
+
+def testHeldReconcileRechecksAuthorityAfterRealProofBeforeClearing(monkeypatch):
+    from vaibify.config import reconciliation
+    app = _fappBuildFakeHubApplication()
+    recordOwner = _frecordOwnerHoldingFlock()
+    app.state.dictContainerOwners[S_PROJECT] = recordOwner
+    sOperationId = operationJournal.fsPrepareOperation(S_PROJECT, "helper", "prepared proof case")
+    pathJournal = operationJournal.fsJournalPathFor(S_PROJECT)
+    with open(pathJournal, "rb") as fileInput:
+        baJournal = fileInput.read()
+    recordOwner.poison = containerOwnership.PoisonRecord(sGuardedOperationId=sOperationId)
+    recordPoison = recordOwner.poison
+    eventEntered = threading.Event()
+    eventRelease = threading.Event()
+    fdictOriginalProof = reconciliation.fdictProveJournalRecordsSettled
+    def fdictProveAfterBarrier(*args, **kwargs):
+        eventEntered.set()
+        if not eventRelease.wait(10):
+            raise TimeoutError("test did not release actual journal proof")
+        return fdictOriginalProof(*args, **kwargs)
+    monkeypatch.setattr(reconciliation, "fdictProveJournalRecordsSettled", fdictProveAfterBarrier)
+    async def fnRun():
+        taskReconcile = asyncio.create_task(hostControlChannel.fdictReconcileHeldContainer(
+            app, {}, S_PROJECT, [sOperationId],
+        ))
+        try:
+            assert await asyncio.to_thread(eventEntered.wait, 5)
+            assert not taskReconcile.done()
+            recordOwner.sLeaseId = "lease-changed-during-real-proof"
+        finally:
+            eventRelease.set()
+        dictReply = await taskReconcile
+        assert dictReply["bAccepted"] is False
+        assert "changed during reconciliation" in dictReply["sError"]
+    asyncio.run(fnRun())
+    with open(pathJournal, "rb") as fileInput:
+        assert fileInput.read() == baJournal
+    assert recordOwner.poison is recordPoison
+
+
+def testSameActualOwnerAndCanonicalFileReconcileARealPreparedRecord():
+    app = _fappBuildFakeHubApplication()
+    recordOwner = _frecordOwnerHoldingFlock()
+    app.state.dictContainerOwners[S_PROJECT] = recordOwner
+    sOperationId = operationJournal.fsPrepareOperation(S_PROJECT, "helper", "positive real proof")
+    recordOwner.poison = containerOwnership.PoisonRecord(sGuardedOperationId=sOperationId)
+    dictReply = asyncio.run(hostControlChannel.fdictReconcileHeldContainer(
+        app, {}, S_PROJECT, [sOperationId],
+    ))
+    assert dictReply["bAccepted"] is True
+    assert recordOwner.poison is None
+    assert not os.path.exists(operationJournal.fsJournalPathFor(S_PROJECT))
+    assert not recordOwner.fileHandleLock.closed
+
+
+
+def testUnverifiableCanonicalAuthorityIsReportedAsUnknownNotAbsent():
+    app = _fappBuildFakeHubApplication()
+    recordOwner = _frecordOwnerHoldingFlock()
+    app.state.dictContainerOwners[S_PROJECT] = recordOwner
+    os.unlink(containerLock.fsLockPathFor(S_PROJECT))
+    assert not recordOwner.fileHandleLock.closed
+    dictReply = asyncio.run(hostControlChannel.fdictReconcileHeldContainer(
+        app, {}, S_PROJECT, ["expected-operation-distinct"],
+    ))
+    assert dictReply["bAccepted"] is False
+    assert "could not be verified" in dictReply["sError"]
+    assert "does not hold" not in dictReply["sError"]
+
+
+def testAcceptedHandlerIsTrackedUntilItsActualResponse(fixtureShortControlDirectory, monkeypatch):
+    async def fnDrive():
+        app = _fappBuildFakeHubApplication()
+        dictBarriers = {"entered": asyncio.Event(), "continue": asyncio.Event()}
+        async def fdictAnswerAfterBarrier(app, dictCtx, dictRequest):
+            dictBarriers["entered"].set()
+            await dictBarriers["continue"].wait()
+            return {"bAccepted": True, "sObservation": "actual handler finished"}
+        monkeypatch.setitem(hostControlChannel._DICT_SOCKET_OPERATION_HANDLERS,
+                            "describe-busy", fdictAnswerAfterBarrier)
+        fnRegisterHostControlChannel(app, {})
+        await app.state.listLifespanStartup[0](app)
+        tConnection = await asyncio.open_unix_connection(fsControlSocketPathForPort(I_HUB_PORT))
+        try:
+            tConnection[1].write(b'{"sOperation":"describe-busy"}\n')
+            await tConnection[1].drain()
+            await asyncio.wait_for(dictBarriers["entered"].wait(), 10)
+            dictLifetime = hostControlChannel.fdictCaptureHostControlLifetimeForHandover(app)
+            assert len(dictLifetime["dictHandlers"]) == 1
+            taskDrain = asyncio.create_task(hostControlChannel.fnStopAndDrainHostControlForHandover(
+                app, dictLifetime))
+            await asyncio.sleep(0)
+            assert not dictLifetime["bAccepting"]
+            assert not taskDrain.done()
+            dictBarriers["continue"].set()
+            dictResponse = json.loads(await asyncio.wait_for(tConnection[0].readline(), 10))
+            assert dictResponse == {"bAccepted": True, "sObservation": "actual handler finished"}
+            await asyncio.wait_for(taskDrain, 10)
+            assert not dictLifetime["dictHandlers"]
+            assert not dictLifetime["listFailures"]
+            with pytest.raises((OSError, asyncio.IncompleteReadError)):
+                tRefusedConnection = await asyncio.open_unix_connection(fsControlSocketPathForPort(I_HUB_PORT))
+                try:
+                    assert await asyncio.wait_for(tRefusedConnection[0].readexactly(1), 10)
+                finally:
+                    tRefusedConnection[1].close()
+                    await tRefusedConnection[1].wait_closed()
+        finally:
+            dictBarriers["continue"].set()
+            tConnection[1].close()
+            await tConnection[1].wait_closed()
+            await app.state.listLifespanShutdown[0](app)
+    asyncio.run(fnDrive())
+
+
+@pytest.mark.parametrize("sFailure", ["os-error", "runtime-error", "cancelled"])
+def testAbnormalAcceptedHandlerNeverBecomesAnEmptySetProof(
+    fixtureShortControlDirectory, monkeypatch, sFailure,
+):
+    async def fnDrive():
+        app = _fappBuildFakeHubApplication()
+        async def fdictFailAfterActualAccept(app, dictCtx, dictRequest):
+            if sFailure == "os-error":
+                raise OSError("independent handler failure")
+            if sFailure == "runtime-error":
+                raise RuntimeError("independent handler failure")
+            raise asyncio.CancelledError("independent handler failure")
+        monkeypatch.setitem(hostControlChannel._DICT_SOCKET_OPERATION_HANDLERS,
+                            "describe-busy", fdictFailAfterActualAccept)
+        fnRegisterHostControlChannel(app, {})
+        await app.state.listLifespanStartup[0](app)
+        tConnection = await asyncio.open_unix_connection(fsControlSocketPathForPort(I_HUB_PORT))
+        try:
+            tConnection[1].write(b'{"sOperation":"describe-busy"}\n')
+            await tConnection[1].drain()
+            assert await asyncio.wait_for(tConnection[0].read(), 10) == b""
+            await asyncio.sleep(0)
+            assert not app.state.dictHostControlLifetime["dictHandlers"]
+            assert app.state.dictHostControlLifetime["listFailures"]
+            with pytest.raises(HostControlError, match="unresolved completion"):
+                hostControlChannel.fdictCaptureHostControlLifetimeForHandover(app)
+        finally:
+            tConnection[1].close()
+            await tConnection[1].wait_closed()
+            await app.state.listLifespanShutdown[0](app)
+    asyncio.run(fnDrive())
+
+
+def testHandlerCreationFailureClosesTheConnectionAndCoroutine():
+    import inspect
+
+    async def fnDrive():
+        loopRunning = asyncio.get_running_loop()
+        dictLifetime = {"bAccepting": True, "dictHandlers": {}, "listFailures": []}
+        listCoroutines = []
+        def ftaskRefuseCreation(loop, *args, **kwargs):
+            listCoroutines.append(args[0])
+            raise RuntimeError("cannot schedule handler")
+
+        tSockets = socket.socketpair()
+        with tSockets[0] as connectionLocal, tSockets[1] as connectionPeer:
+            connectionPeer.settimeout(2)
+            loopRunning.set_task_factory(ftaskRefuseCreation)
+            try:
+                with pytest.raises(RuntimeError, match="cannot schedule handler") as errorCaught:
+                    hostControlChannel._fnAcceptHostControlConnection(
+                        None, {}, dictLifetime, None, connectionLocal)
+            finally:
+                loopRunning.set_task_factory(None)
+            assert connectionLocal.fileno() == -1
+            assert connectionPeer.recv(1) == b""
+        assert inspect.getcoroutinestate(listCoroutines[0]) == inspect.CORO_CLOSED
+        assert dictLifetime["listFailures"] == [errorCaught.value]
+        assert not dictLifetime["dictHandlers"]
+
+    asyncio.run(fnDrive())
+
+
+def testHandlerRegistrationPrecedesIoWithEverySupportedTaskFactory(
+    fixtureShortControlDirectory, monkeypatch,
+):
+    listFactories = [None]
+    if sys.version_info >= (3, 12):
+        listFactories.append(asyncio.eager_task_factory)
+    async def fnDrive(ftaskFactory):
+        loopRunning = asyncio.get_running_loop()
+        loopRunning.set_task_factory(ftaskFactory)
+        app = _fappBuildFakeHubApplication()
+        listObserved = []
+        async def fdictObserveRegisteredTask(app, dictCtx, dictRequest):
+            taskCurrent = asyncio.current_task()
+            assert taskCurrent in app.state.dictHostControlHandlers
+            listObserved.append(taskCurrent)
+            return {"bAccepted": True}
+        monkeypatch.setitem(hostControlChannel._DICT_SOCKET_OPERATION_HANDLERS,
+                            "describe-busy", fdictObserveRegisteredTask)
+        fnRegisterHostControlChannel(app, {})
+        await app.state.listLifespanStartup[0](app)
+        tConnection = await asyncio.open_unix_connection(fsControlSocketPathForPort(I_HUB_PORT))
+        try:
+            tConnection[1].write(b'{"sOperation":"describe-busy"}\n')
+            await tConnection[1].drain()
+            assert json.loads(await asyncio.wait_for(tConnection[0].readline(), 10)) == {
+                "bAccepted": True}
+            assert len(listObserved) == 1
+        finally:
+            tConnection[1].close()
+            await tConnection[1].wait_closed()
+            await app.state.listLifespanShutdown[0](app)
+            loopRunning.set_task_factory(None)
+    for ftaskFactory in listFactories:
+        asyncio.run(fnDrive(ftaskFactory))
+
+
+def testOrdinaryShutdownKeepsTheAcceptedHandlerOwnedWithoutCancellingIt(
+    fixtureShortControlDirectory, monkeypatch,
+):
+    async def fnDrive():
+        app = _fappBuildFakeHubApplication()
+        dictBarriers = {"entered": asyncio.Event(), "continue": asyncio.Event()}
+        async def fdictAnswerAfterShutdown(app, dictCtx, dictRequest):
+            dictBarriers["entered"].set()
+            await dictBarriers["continue"].wait()
+            return {"bAccepted": True}
+        monkeypatch.setitem(hostControlChannel._DICT_SOCKET_OPERATION_HANDLERS,
+                            "describe-busy", fdictAnswerAfterShutdown)
+        fnRegisterHostControlChannel(app, {})
+        await app.state.listLifespanStartup[0](app)
+        tConnection = await asyncio.open_unix_connection(fsControlSocketPathForPort(I_HUB_PORT))
+        try:
+            tConnection[1].write(b'{"sOperation":"describe-busy"}\n')
+            await tConnection[1].drain()
+            await asyncio.wait_for(dictBarriers["entered"].wait(), 10)
+            taskShutdown = asyncio.create_task(app.state.listLifespanShutdown[0](app))
+            await asyncio.sleep(0)
+            assert not app.state.serverHostControl.is_serving()
+            assert len(app.state.dictHostControlHandlers) == 1
+            assert not next(iter(app.state.dictHostControlHandlers)).done()
+            dictBarriers["continue"].set()
+            assert json.loads(await asyncio.wait_for(tConnection[0].readline(), 10)) == {
+                "bAccepted": True}
+            await asyncio.wait_for(taskShutdown, 10)
+        finally:
+            dictBarriers["continue"].set()
+            tConnection[1].close()
+            await tConnection[1].wait_closed()
+    asyncio.run(fnDrive())

@@ -361,6 +361,7 @@ class StateStoreRedirect(NamedTuple):
 # exempted there with a reason, and tests/testStateStoresStayInTheTestHome.py
 # drives these stores with HOME moved to a surrogate.
 T_REDIRECTED_STATE_STORES = (
+    StateStoreRedirect("vaibify.config.registryManager", "_S_LOCK_PATH", "registry.lock"),
     StateStoreRedirect("vaibify.config.containerLock", "_S_LOCK_DIRECTORY", "locks"),
     StateStoreRedirect(
         "vaibify.config.containerLock", "_S_LIFECYCLE_LOCK_DIRECTORY",

@@ -59,12 +59,16 @@ __all__ = [
     "fsControlSocketPathForPort",
     "fnUnlinkStaleControlSockets",
     "fnRegisterHostControlChannel",
+    "fdictCaptureHostControlLifetimeForHandover",
+    "fnStopAndDrainHostControlForHandover",
+    "fnAssertHostControlHandoverSettled",
     "fdictSendHostControlRequest",
     "fdictReconcileHeldContainer",
     "fbHubHoldsContainerFlockForName",
 ]
 
 import asyncio
+import contextvars
 
 from vaibify.config.journalRustBridge import fgenericAwaitJournalIo
 import functools
@@ -109,6 +113,8 @@ _S_SOCKET_PREFIX = "hub-"
 _S_SOCKET_SUFFIX = ".controlSocket"
 _I_MAXIMUM_MESSAGE_BYTES = 65536
 _F_CONNECTION_READ_TIMEOUT_SECONDS = 10.0
+_CONTEXT_ACCEPTED_HOST_CONTROL = contextvars.ContextVar(
+    "accepted-host-control-lifetime", default=None)
 
 # Linux struct ucred: {pid_t, uid_t, gid_t}, three native ints.
 _S_LINUX_UCRED_FORMAT = "3i"
@@ -280,6 +286,11 @@ def fnRegisterHostControlChannel(app, dictCtx):
     must not bind sockets in the user's real ``~/.vaibify/control``.
     """
 
+    if not hasattr(app.state, "dictHostControlHandlers"):
+        app.state.dictHostControlHandlers = {}
+        app.state.listHostControlHandlerFailures = []
+        app.state.listHostControlLifetimes = []
+
     async def fnStartHostControlServer(app):
         iPort = getattr(app.state, "iHubPort", 0)
         if not iPort:
@@ -288,17 +299,30 @@ def fnRegisterHostControlChannel(app, dictCtx):
         fnUnlinkStaleControlSockets()
         sPath = fsControlSocketPathForPort(iPort)
         _fnAssertBindTargetSafe(sPath)
+        dictLifetime = {"app": app, "loop": asyncio.get_running_loop(),
+                        "server": None, "bAccepting": True,
+                        "dictHandlers": app.state.dictHostControlHandlers,
+                        "listFailures": app.state.listHostControlHandlerFailures,
+                        "listLifetimes": app.state.listHostControlLifetimes}
+        app.state.listHostControlLifetimes.append(dictLifetime)
+        app.state.dictHostControlLifetime = dictLifetime
+        dictLifetime["fnAccept"] = functools.partial(
+            _fnAcceptHostControlConnection, app, dictCtx, dictLifetime)
         serverControl = await asyncio.start_unix_server(
-            functools.partial(_fnServeHostControlConnection, app, dictCtx),
+            dictLifetime["fnAccept"],
             path=sPath, limit=_I_MAXIMUM_MESSAGE_BYTES,
         )
         os.chmod(sPath, 0o600)
         app.state.serverHostControl = serverControl
+        dictLifetime["server"] = serverControl
 
     async def fnStopHostControlServer(app):
         serverControl = getattr(app.state, "serverHostControl", None)
         if serverControl is None:
             return
+        dictLifetime = getattr(app.state, "dictHostControlLifetime", None)
+        if dictLifetime is not None:
+            dictLifetime["bAccepting"] = False
         serverControl.close()
         await serverControl.wait_closed()
         iPort = getattr(app.state, "iHubPort", 0)
@@ -307,6 +331,119 @@ def fnRegisterHostControlChannel(app, dictCtx):
 
     app.state.listLifespanStartup.append(fnStartHostControlServer)
     app.state.listLifespanShutdown.append(fnStopHostControlServer)
+
+
+def _fnAcceptHostControlConnection(app, dictCtx, dictLifetime, *args):
+    """Register the accepted task before it can process a request."""
+    if not dictLifetime["bAccepting"]:
+        args[1].close()
+        return
+    dictStartup = {"futureReady": asyncio.get_running_loop().create_future()}
+    dictPending = {"writer": args[1], "coroutine": _fnServeTrackedHostControlConnection(
+        app, dictCtx, dictLifetime, dictStartup, *args)}
+    try:
+        taskHandler = asyncio.create_task(dictPending["coroutine"])
+    except BaseException as errorFailure:
+        dictLifetime["listFailures"].append(errorFailure)
+        dictPending["coroutine"].close()
+        dictPending["writer"].close()
+        raise
+    dictLifetime["dictHandlers"][taskHandler] = dictPending["writer"]
+
+    def fnObserveCompletion(taskCompleted):
+        dictLifetime["dictHandlers"].pop(taskCompleted, None)
+        try:
+            taskCompleted.result()
+        except BaseException as errorFailure:
+            dictLifetime["listFailures"].append(errorFailure)
+            logger.error("A host-control handler did not complete normally")
+
+    taskHandler.add_done_callback(fnObserveCompletion)
+    dictStartup["futureReady"].set_result(None)
+
+
+async def _fnServeTrackedHostControlConnection(app, dictCtx, dictLifetime, dictStartup, *args):
+    tokenHandler = None
+    try:
+        await dictStartup["futureReady"]
+        tokenHandler = _CONTEXT_ACCEPTED_HOST_CONTROL.set(dictLifetime)
+        await _fnServeHostControlConnection(app, dictCtx, *args)
+    finally:
+        if tokenHandler is not None:
+            _CONTEXT_ACCEPTED_HOST_CONTROL.reset(tokenHandler)
+        args[1].close()
+
+
+def fdictCaptureHostControlLifetimeForHandover(app):
+    """Require the actual live listener and reject its own request lineage."""
+    dictLifetime = getattr(app.state, "dictHostControlLifetime", None)
+    if (not isinstance(dictLifetime, dict) or dictLifetime.get("app") is not app
+            or dictLifetime.get("loop") is not asyncio.get_running_loop()
+            or dictLifetime.get("server") is not getattr(app.state, "serverHostControl", None)
+            or dictLifetime.get("server") is None
+            or not dictLifetime["server"].is_serving()
+            or not dictLifetime.get("bAccepting")
+            or dictLifetime.get("dictHandlers") is not app.state.dictHostControlHandlers
+            or dictLifetime.get("listFailures") is not app.state.listHostControlHandlerFailures
+            or dictLifetime.get("listLifetimes") is not app.state.listHostControlLifetimes
+            or any(dictEarlier is not dictLifetime and (
+                dictEarlier["bAccepting"] or dictEarlier["server"] is None
+                or dictEarlier["server"].is_serving())
+                for dictEarlier in app.state.listHostControlLifetimes)
+            or not isinstance(dictLifetime.get("fnAccept"), functools.partial)
+            or dictLifetime["fnAccept"].func is not _fnAcceptHostControlConnection
+            or len(dictLifetime["fnAccept"].args) != 3
+            or dictLifetime["fnAccept"].args[2] is not dictLifetime
+            or any(taskHandler.get_loop() is not dictLifetime["loop"]
+                   for taskHandler in dictLifetime["dictHandlers"])):
+        raise HostControlError("The live host-control handler lifetime is unknown.")
+    if (_CONTEXT_ACCEPTED_HOST_CONTROL.get() is not None
+            or asyncio.current_task() in dictLifetime["dictHandlers"]):
+        raise HostControlError("A host-control request cannot drain its own handler lineage.")
+    if dictLifetime["listFailures"]:
+        raise HostControlError("A prior host-control handler has unresolved completion.")
+    return dictLifetime
+
+
+async def fnStopAndDrainHostControlForHandover(app, dictLifetime):
+    """Stop dispatch, then await every accepted handler without cancelling it."""
+    if (getattr(app.state, "dictHostControlLifetime", None) is not dictLifetime
+            or dictLifetime["server"] is not getattr(app.state, "serverHostControl", None)
+            or dictLifetime["loop"] is not asyncio.get_running_loop()
+            or _CONTEXT_ACCEPTED_HOST_CONTROL.get() is not None
+            or asyncio.current_task() in dictLifetime["dictHandlers"]):
+        raise HostControlError("The captured host-control lifetime is no longer current.")
+    dictLifetime["bAccepting"] = False
+    dictLifetime["server"].close()
+    while dictLifetime["dictHandlers"]:
+        listHandlers = list(dictLifetime["dictHandlers"])
+        listOutcomes = await asyncio.gather(
+            *(asyncio.shield(taskHandler) for taskHandler in listHandlers),
+            return_exceptions=True)
+        if any(isinstance(errorOutcome, BaseException) for errorOutcome in listOutcomes):
+            raise HostControlError("An accepted host-control handler did not settle normally.")
+    if dictLifetime["listFailures"]:
+        raise HostControlError("An accepted host-control handler has unresolved completion.")
+    await dictLifetime["server"].wait_closed()
+    fnAssertHostControlHandoverSettled(app, dictLifetime)
+
+
+def fnAssertHostControlHandoverSettled(app, dictLifetime):
+    """Assert this listener's observed drain, never global process quiescence."""
+    if (getattr(app.state, "dictHostControlLifetime", None) is not dictLifetime
+            or dictLifetime["server"] is not getattr(app.state, "serverHostControl", None)
+            or dictLifetime["loop"] is not asyncio.get_running_loop()
+            or dictLifetime["dictHandlers"] is not app.state.dictHostControlHandlers
+            or dictLifetime["listFailures"] is not app.state.listHostControlHandlerFailures
+            or dictLifetime["listLifetimes"] is not app.state.listHostControlLifetimes
+            or any(dictEarlier is not dictLifetime and (
+                dictEarlier["bAccepting"] or dictEarlier["server"] is None
+                or dictEarlier["server"].is_serving())
+                for dictEarlier in app.state.listHostControlLifetimes)
+            or dictLifetime["fnAccept"].args[2] is not dictLifetime
+            or dictLifetime["bAccepting"] or dictLifetime["server"].is_serving()
+            or dictLifetime["dictHandlers"] or dictLifetime["listFailures"]):
+        raise HostControlError("The stopped host-control handler lifetime is not settled.")
 
 
 async def _fnServeHostControlConnection(app, dictCtx, reader, writer):
@@ -324,8 +461,10 @@ async def _fnServeHostControlConnection(app, dictCtx, reader, writer):
             json.dumps(dictResponse).encode("utf-8") + b"\n",
         )
         await writer.drain()
-    except (OSError, asyncio.TimeoutError):
-        pass
+    except (OSError, asyncio.TimeoutError) as errorFailure:
+        dictLifetime = _CONTEXT_ACCEPTED_HOST_CONTROL.get()
+        if dictLifetime is not None:
+            dictLifetime["listFailures"].append(errorFailure)
     finally:
         writer.close()
 
@@ -433,6 +572,52 @@ async def _fdictHandleReconcile(app, dictCtx, dictRequest):
     )
 
 
+def _ftCaptureHeldReconciliationAuthority(appState, sName):
+    """Capture the actual owner, immutable lease identity and canonical file."""
+    recordOwner = appState.dictContainerOwners.get(sName)
+    if not isinstance(recordOwner, containerOwnership.OwnerRecord):
+        return None
+    if type(getattr(recordOwner, "iOwnerGeneration", None)) is not int or (
+        type(getattr(recordOwner, "sLeaseId", None)) is not str
+        or type(getattr(recordOwner, "sBrowserSessionId", None)) is not str
+    ):
+        return None
+    fileHandle = getattr(recordOwner, "fileHandleLock", None)
+    if fileHandle is None:
+        return None
+    try:
+        identityOwnership = containerOwnership.fidentityRecordOwnership(
+            recordOwner, recordOwner.sLeaseId,
+        )
+        sPath = containerLock.fsLockPathFor(sName)
+        tRoot = os.stat(os.path.dirname(sPath))
+        tOpened = os.fstat(fileHandle.fileno())
+        tNamed = os.stat(sPath, follow_symlinks=False)
+    except (AttributeError, OSError, TypeError, ValueError):
+        return None
+    if not stat.S_ISDIR(tRoot.st_mode) or not stat.S_ISREG(tOpened.st_mode) or (
+        not stat.S_ISREG(tNamed.st_mode) or tOpened.st_nlink != 1
+        or (tOpened.st_dev, tOpened.st_ino) != (tNamed.st_dev, tNamed.st_ino)
+    ):
+        return None
+    return (recordOwner, identityOwnership, fileHandle,
+            (tRoot.st_dev, tRoot.st_ino, tOpened.st_dev, tOpened.st_ino))
+
+
+def _fbReconciliationAuthorityStillHolds(appState, sName, tExpectedAuthority):
+    """Require the same current owner and canonical authority after an await."""
+    tCurrentAuthority = _ftCaptureHeldReconciliationAuthority(appState, sName)
+    return (
+        tCurrentAuthority is not None
+        and tCurrentAuthority[0] is tExpectedAuthority[0]
+        and containerOwnership.fbOwnershipIdentityStillHolds(
+            tCurrentAuthority[0], tExpectedAuthority[1],
+        )
+        and tCurrentAuthority[2] is tExpectedAuthority[2]
+        and tCurrentAuthority[3] == tExpectedAuthority[3]
+    )
+
+
 async def fdictReconcileHeldContainer(app, dictCtx, sName, listExpectedIds):
     """Reconcile a container whose flock this live hub holds.
 
@@ -451,6 +636,12 @@ async def fdictReconcileHeldContainer(app, dictCtx, sName, listExpectedIds):
     """
     if not _fbHubHoldsContainerFlock(app.state, sName):
         return _fdictRefusal(_fsNotHeldHereRefusal(sName))
+    tExpectedAuthority = _ftCaptureHeldReconciliationAuthority(app.state, sName)
+    if tExpectedAuthority is None:
+        return _fdictRefusal(
+            "this hub's current canonical ownership could not be verified; "
+            "retry from current ownership evidence"
+        )
     lockMutation = sessionLifecycle.flockContainerMutationForAppState(
         app.state, sName,
     )
@@ -465,8 +656,13 @@ async def fdictReconcileHeldContainer(app, dictCtx, sName, listExpectedIds):
             "reconcile once its worker has exited"
         )
     try:
+        if not _fbReconciliationAuthorityStillHolds(app.state, sName, tExpectedAuthority):
+            return _fdictRefusal(
+                "ownership or its canonical lock changed while reconciliation waited; "
+                "retry from current ownership evidence"
+            )
         return await _fdictProveAndClearOnHub(
-            app, dictCtx, sName, listExpectedIds,
+            app, dictCtx, sName, listExpectedIds, tExpectedAuthority,
         )
     finally:
         lockMutation.release()
@@ -482,7 +678,7 @@ def fbHubHoldsContainerFlockForName(appState, sName):
     return _fbHubHoldsContainerFlock(appState, sName)
 
 
-async def _fdictProveAndClearOnHub(app, dictCtx, sName, listExpectedIds):
+async def _fdictProveAndClearOnHub(app, dictCtx, sName, listExpectedIds, tExpectedAuthority):
     """Prove under the held drain, then clear poison, then marker last."""
     dictProven = await fgenericAwaitJournalIo(
         reconciliation.fdictProveJournalRecordsSettled,
@@ -493,7 +689,12 @@ async def _fdictProveAndClearOnHub(app, dictCtx, sName, listExpectedIds):
     )
     if not dictProven["bProven"]:
         return _fdictRefusal(dictProven["sRefusalReason"])
-    recordOwner = app.state.dictContainerOwners.get(sName)
+    if not _fbReconciliationAuthorityStillHolds(app.state, sName, tExpectedAuthority):
+        return _fdictRefusal(
+            "ownership or its canonical lock changed during reconciliation; "
+            "the poison and journal were not cleared"
+        )
+    recordOwner = tExpectedAuthority[0]
     containerOwnership.fnClearPoison(recordOwner)
     try:
         await fgenericAwaitJournalIo(

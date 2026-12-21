@@ -24904,7 +24904,7 @@ LIST_FALSIFICATIONS = [
             'test_restart_sweep_spares_a_job_whose_project_a_live_peer_holds'
         ),
         source='vaibify/gui/agentCouncilCredentialTestRecovery.py',
-        old='        if containerLock.fdictReadLockHolder(dictJob.get("sResourceName", "")):\n',
+        old='        if bHeld:\n',
         new='        if False:\n',
     ),
     Falsification(

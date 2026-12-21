@@ -331,13 +331,16 @@ def _fnReapStaleContainerClaims(dictCtx):
 
 def _fnAnnotateLockState(listContainers, dictCtx):
     """Populate bLocked / iLockedBy* / journal fields on each container."""
-    from vaibify.config.containerLock import fdictReadLockHolder
+    from vaibify.config.containerLock import ContainerCoordinationError, fdictReadLockHolder
     for dictContainer in listContainers:
         sName = dictContainer.get("sName")
         if not sName:
             dictContainer["bLocked"] = False
             continue
-        dictHolder = fdictReadLockHolder(sName)
+        try:
+            dictHolder = fdictReadLockHolder(sName)
+        except ContainerCoordinationError as error:
+            raise HTTPException(409, detail={"sMessage": str(error), "bCoordinationUnknown": True}) from error
         if dictHolder:
             dictContainer["bLocked"] = True
             dictContainer["iLockedByPid"] = dictHolder.get("iPid")
@@ -2277,33 +2280,25 @@ F_JOURNAL_SETTLE_POLL_SECONDS = 0.05
 
 
 async def _fnRefuseBusyProject(app, sName, dictCtx, sVerb="convert"):
-    """409 when the project is open, locked, or has unsettled operations.
+    """Refuse the requested action while the current project key is in use.
 
-    Conversion renames the lock/lease/journal key and deletion destroys
-    what the key names, so both must run only when nobody holds the
-    project. For conversion the caller's own open session has already
-    been released by
-    :func:`_fnReleaseCallerOwnedSession`, so an owner
-    record surviving to this check belongs to some OTHER session -- the
-    refusal tells the researcher to close it there. All three axes are
-    checked: the in-process owner map (this hub's live session), the
-    host flock (another vaibify process), and the operation journal (an
-    unsettled or quarantined operation on the current name).
-
-    ``sVerb`` names the action being refused. It is a parameter rather
-    than a hard-coded "convert" because the third caller made the
-    single wording wrong for two of them: a researcher told to close a
-    tab "then convert it" when they asked to delete has been answered
-    about a different action than the one they took.
+    Conversion renames the key and deletion destroys its target. After
+    :func:`_fnReleaseCallerOwnedSession`, a remaining owner belongs to
+    another session. Check that owner, the cross-process lock and the
+    journal before proceeding. Use sVerb in each recovery instruction.
     """
     from vaibify.config import operationJournal
-    from vaibify.config.containerLock import fdictReadLockHolder
+    from vaibify.config.containerLock import ContainerCoordinationError, fdictReadLockHolder
     if app.state.dictContainerOwners.get(sName):
         raise HTTPException(409, detail={"sMessage": (
             f"'{sName}' is open in a browser session right now. Close "
             f"it, then {sVerb} it."
         )})
-    if fdictReadLockHolder(sName):
+    try:
+        dictHolder = fdictReadLockHolder(sName)
+    except ContainerCoordinationError as error:
+        raise HTTPException(409, detail={"sMessage": str(error), "bCoordinationUnknown": True}) from error
+    if dictHolder:
         raise HTTPException(409, detail={"sMessage": (
             f"'{sName}' is in use by another vaibify session. Close it "
             f"there, then {sVerb} it."

@@ -13,6 +13,9 @@ REAL daemon. The pair is the point: spared while the peer lives,
 destroyed once it does not.
 """
 
+from vaibify.config import registryManager as moduleRegistryCoordinator
+from vaibify.config import operationJournal as moduleParentJournal
+
 import multiprocessing
 import os
 import secrets
@@ -46,10 +49,16 @@ def _fdictSmallLimits():
 
 
 def fnHoldContainerFlockInChild(sLockDirectory, sProjectName, iPort,
-                                eventRelease):
+                                eventRelease, sCoordinatorPath, sJournalDirectory, sRegistryDirectory, sRegistryPath):
     """Child: hold the container flock as a genuinely foreign process."""
     import vaibify.config.containerLock as childLockModule
     childLockModule._S_LOCK_DIRECTORY = sLockDirectory
+    from vaibify.config import registryManager as moduleRegistryCoordinator
+    moduleRegistryCoordinator._S_LOCK_PATH = sCoordinatorPath
+    moduleRegistryCoordinator._S_REGISTRY_DIRECTORY = sRegistryDirectory
+    moduleRegistryCoordinator._S_REGISTRY_PATH = sRegistryPath
+    from vaibify.config import operationJournal as moduleChildJournal
+    moduleChildJournal._S_JOURNAL_DIRECTORY = sJournalDirectory
     fileHandleLock = childLockModule.ffileAcquireContainerLock(
         sProjectName, iPort)
     eventRelease.wait(timeout=60)
@@ -63,7 +72,9 @@ def _tStartLivePeerHolding(sProjectName):
     processHolder = contextSpawn.Process(
         target=fnHoldContainerFlockInChild,
         args=(containerLock._S_LOCK_DIRECTORY, sProjectName, I_PEER_PORT,
-              eventRelease))
+              eventRelease, moduleRegistryCoordinator._S_LOCK_PATH,
+              moduleParentJournal._S_JOURNAL_DIRECTORY,
+              moduleRegistryCoordinator._S_REGISTRY_DIRECTORY, moduleRegistryCoordinator._S_REGISTRY_PATH))
     processHolder.start()
     for _ in range(300):
         if containerLock.fdictReadLockHolder(sProjectName):

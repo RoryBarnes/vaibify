@@ -21,6 +21,8 @@ import asyncio
 import logging
 from datetime import datetime, timezone
 
+from vaibify.config.journalRustBridge import fgenericAwaitJournalIo
+
 logger = logging.getLogger("vaibify")
 
 __all__ = [
@@ -144,8 +146,8 @@ def _fdictRunOneReaper(sReaperName, fnReaper, dictCtx):
 
 
 async def fnRunReaperOnce(app, sReaperName, fnReaper, dictCtx):
-    """Run one reaper in a worker thread and record its outcome."""
-    dictOutcome = await asyncio.to_thread(
+    """Retain actual threaded work through cancellation, then record its outcome."""
+    dictOutcome = await fgenericAwaitJournalIo(
         _fdictRunOneReaper, sReaperName, fnReaper, dictCtx,
     )
     fnRecordReaperOutcome(app, sReaperName, dictOutcome)

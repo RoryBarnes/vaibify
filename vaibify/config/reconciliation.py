@@ -306,6 +306,8 @@ def fdictReconcileCrashTimeJournal(
         fileHandleLock = containerLock.ffileAcquireReconciliationLock(
             sContainerName, iPort,
         )
+    except containerLock.ContainerCoordinationError as error:
+        raise ReconciliationRefusedError(str(error)) from error
     except containerLock.ContainerLockedError as error:
         raise ReconciliationRefusedError(
             f"A live vaibify process (pid={error.iHolderPid}, "
@@ -398,6 +400,8 @@ def fdictExecuteBreakGlass(
             fileHandleLock = containerLock.ffileAcquireReconciliationLock(
                 sContainerName, iPort,
             )
+        except containerLock.ContainerCoordinationError as error:
+            raise ReconciliationRefusedError(str(error)) from error
         except containerLock.ContainerLockedError:
             raise ReconciliationRefusedError(
                 f"A live vaibify process holds container "
@@ -510,6 +514,8 @@ def _ffileAcquireReconciliationLockOrRefuse(sContainerName, iPort, sSubject):
         return containerLock.ffileAcquireReconciliationLock(
             sContainerName, iPort,
         )
+    except containerLock.ContainerCoordinationError as error:
+        raise ReconciliationRefusedError(str(error)) from error
     except containerLock.ContainerLockedError:
         raise ReconciliationRefusedError(
             f"A live vaibify process holds '{sContainerName}'; route the "

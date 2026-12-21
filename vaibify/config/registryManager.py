@@ -1,6 +1,8 @@
 """Global project registry at ~/.vaibify/registry.json."""
 
+import contextlib
 import fcntl
+import stat
 import json
 import os
 import shutil
@@ -10,6 +12,80 @@ import uuid
 _S_REGISTRY_DIRECTORY = os.path.expanduser("~/.vaibify")
 _S_REGISTRY_PATH = os.path.join(_S_REGISTRY_DIRECTORY, "registry.json")
 _S_LOCK_PATH = os.path.join(_S_REGISTRY_DIRECTORY, "registry.lock")
+
+
+class RegistryCoordinationError(RuntimeError):
+    """Canonical metadata cannot be observed or changed under its coordinator."""
+
+    def __init__(self, sReason, bBusy=False):
+        self.bBusy = bBusy
+        super().__init__(sReason)
+
+
+@contextlib.contextmanager
+def fcontextHoldRegistryCoordinator():
+    """Take the existing registry coordinator without waiting or truncating it."""
+    sDirectory = os.path.dirname(_S_LOCK_PATH)
+    os.makedirs(sDirectory, exist_ok=True)
+    iDirectory = os.open(sDirectory, os.O_RDONLY | os.O_DIRECTORY)
+    fileHandle = None
+    try:
+        iDescriptor = os.open(
+            os.path.basename(_S_LOCK_PATH),
+            os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK,
+            0o600, dir_fd=iDirectory,
+        )
+        try:
+            fileHandle = os.fdopen(iDescriptor, "r+", encoding="utf-8")
+        except BaseException:
+            os.close(iDescriptor)
+            raise
+        _fnAssertCoordinatorCurrent(fileHandle, iDirectory, sDirectory)
+        try:
+            fcntl.flock(fileHandle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise RegistryCoordinationError(
+                "Canonical lock metadata is busy; retry after the current "
+                "registry or handover operation finishes.", bBusy=True,
+            ) from error
+        _fnAssertCoordinatorCurrent(fileHandle, iDirectory, sDirectory)
+        yield
+        _fnAssertCoordinatorCurrent(fileHandle, iDirectory, sDirectory)
+    except OSError as error:
+        raise RegistryCoordinationError(
+            "Canonical lock metadata could not be verified; no ownership "
+            "or absence was established. Retry after resolving the filesystem error."
+        ) from error
+    finally:
+        try:
+            try:
+                if fileHandle is not None:
+                    fileHandle.close()
+            finally:
+                os.close(iDirectory)
+        except OSError as error:
+            raise RegistryCoordinationError(
+                "Canonical coordinator close failed; metadata ownership remains unknown."
+            ) from error
+
+
+def _fnAssertCoordinatorCurrent(fileHandle, iDirectory, sDirectory):
+    """Refuse a replaced directory, symlink or unlinked coordinator inode."""
+    tDirectory = os.fstat(iDirectory)
+    tCurrentDirectory = os.stat(sDirectory)
+    tHandle = os.fstat(fileHandle.fileno())
+    tNamed = os.stat(
+        os.path.basename(_S_LOCK_PATH), dir_fd=iDirectory,
+        follow_symlinks=False,
+    )
+    if (tDirectory.st_dev, tDirectory.st_ino) != (
+        tCurrentDirectory.st_dev, tCurrentDirectory.st_ino,
+    ) or not stat.S_ISREG(tHandle.st_mode) or tHandle.st_nlink != 1 or (
+        tHandle.st_dev, tHandle.st_ino,
+    ) != (tNamed.st_dev, tNamed.st_ino):
+        raise RegistryCoordinationError(
+            "Canonical lock coordinator identity changed; ownership remains unverified."
+        )
 
 
 class RegistryUnreadableError(RuntimeError):

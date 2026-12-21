@@ -15,6 +15,8 @@ next hub would run it, and must leave the environment complete under
 exactly one name; a second recovery must change nothing.
 """
 
+from vaibify.config import registryManager as moduleRegistryCoordinator
+
 import copy
 import os
 import subprocess
@@ -533,6 +535,8 @@ sys.path.insert(0, sys.argv[1])
 from vaibify.config import containerLock
 containerLock._S_LIFECYCLE_LOCK_DIRECTORY = sys.argv[2]
 containerLock._S_LOCK_DIRECTORY = sys.argv[3]
+from vaibify.config import registryManager
+registryManager._S_LOCK_PATH = sys.argv[5]
 listRefused = []
 try:
     containerLock.ffileTakeLifecycleLock(sys.argv[4], "started")
@@ -550,7 +554,7 @@ def _fsProbeFromAnotherProcess(sName):
     processProbe = subprocess.run(
         [sys.executable, "-c", S_PROBE_PROGRAM, fsRepositoryRoot(),
          containerLock.fsGetLifecycleLockDirectory(),
-         containerLock.fsGetLockDirectory(), sName],
+         containerLock.fsGetLockDirectory(), sName, moduleRegistryCoordinator._S_LOCK_PATH],
         capture_output=True, text=True, check=True)
     return processProbe.stdout.strip()
 

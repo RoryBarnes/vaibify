@@ -38,6 +38,8 @@ class-instance identity has to be threaded through the protocol records
 (section 9.8 forbids Docker ids and SDK objects in those).
 """
 
+import logging
+
 from vaibify.config import containerLock, mutationAdmission
 
 from . import agentCouncilRunner
@@ -473,6 +475,8 @@ def fbCampaignBelongsToALivePeerHub(dictCampaign):
 def _fbResourceHeldByALivePeerHub(sResourceName):
     """Report whether a DIFFERENT live process holds this project's lock.
 
+    Coordinator contention or uncertainty holds recovery and is logged;
+    True in that case is a recovery veto, not an observed live holder.
     An unattributable subject answers False, so it stays sweepable and
     crash recovery keeps working on records that predate the resource
     label. That comes from ``fdictReadLockHolder``'s own name
@@ -480,4 +484,8 @@ def _fbResourceHeldByALivePeerHub(sResourceName):
     above it could not change any answer, and a guard no mutation can
     falsify reads as defence while defending nothing.
     """
-    return bool(containerLock.fdictReadLockHolder(sResourceName))
+    try:
+        return bool(containerLock.fdictReadLockHolder(sResourceName))
+    except containerLock.ContainerCoordinationError as error:
+        logging.getLogger(__name__).warning("Peer ownership unknown; recovery held: %s", error)
+        return True

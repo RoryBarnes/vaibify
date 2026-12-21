@@ -208,13 +208,15 @@ def _fbWaitForSelfZombieRelease(sProjectName, iPort):
 
 
 def _fdictReadContainerLockHolder(sProjectName):
-    """Return the lock-holder dict for sProjectName, or {} on any error."""
+    """Return the holder; propagate coordinator uncertainty instead of guessing absence."""
     try:
-        from vaibify.config.containerLock import fdictReadLockHolder
+        from vaibify.config.containerLock import ContainerCoordinationError, fdictReadLockHolder
     except ImportError:
         return {}
     try:
         return fdictReadLockHolder(sProjectName) or {}
+    except ContainerCoordinationError:
+        raise
     except Exception:
         return {}
 

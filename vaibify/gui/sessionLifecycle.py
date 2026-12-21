@@ -80,6 +80,7 @@ __all__ = [
     "S_START_REFUSED",
     "fbReleaseExplicit",
     "ftReleaseExplicit",
+    "fdictReleaseHostOwnerForNativeHandover",
     "S_RELEASE_RELEASED",
     "S_RELEASE_NOT_OWNER",
     "S_RELEASE_BUSY",
@@ -2022,3 +2023,127 @@ def fnScheduleConnectionFencing(listConnections):
         return
     fnKeepTaskReferenced(
         loopRunning.create_task(_fnCloseDetachedConnections(listConnections)))
+
+
+async def fdictReleaseHostOwnerForNativeHandover(app, dictCtx, dictTransition):
+    """Keep the real drain owned when its requesting task is cancelled."""
+    from . import hostControlChannel
+    sName = dictTransition["sName"]
+    lockMutation = flockContainerMutationForAppState(app.state, sName)
+    dictTransition["futurePhysicalReady"] = asyncio.get_running_loop().create_future()
+    taskRelease = asyncio.create_task(_fdictReleaseStoppedHostOwner(
+        app, dictCtx, dictTransition, lockMutation))
+    dictTransition["taskRelease"] = taskRelease
+    dictTransition["lockMutation"] = lockMutation
+
+    def fnRecordCompletion(taskCompleted):
+        try:
+            dictTransition["dictReleaseResult"] = taskCompleted.result()
+        except BaseException as errorPhysicalFailure:
+            dictTransition["errorPhysicalFailure"] = errorPhysicalFailure
+
+    taskRelease.add_done_callback(fnRecordCompletion)
+    dictTransition["futurePhysicalReady"].set_result(None)
+    try:
+        return await asyncio.shield(taskRelease)
+    except asyncio.CancelledError:
+        dictTransition["bCallerCancelled"] = True
+        raise
+
+
+async def _fdictReleaseStoppedHostOwner(app, dictCtx, dictTransition, lockMutation):
+    """Drain, reconcile and commit while the same real mutation lock is held.
+
+    Only the app-owned handover transition may enter. Ordinary browser
+    release is unchanged. An interrupted physical transition retains the
+    lock and uncertainty; no callback or return value admits native IO.
+    """
+    from vaibify.config import operationJournal
+    from . import hostControlChannel, nativeHostHandover
+    sName = dictTransition["sName"]
+    await dictTransition["futurePhysicalReady"]
+    try:
+        if dictTransition["bCallerCancelled"]:
+            raise asyncio.CancelledError()
+        nativeHostHandover.fnAssertHandoverOwnerCurrent(app, dictTransition)
+        dictTransition["sPhysicalStage"] = "DRAINING_ACCEPTED_HOST_CONTROL_HANDLERS"
+        try:
+            await hostControlChannel.fnStopAndDrainHostControlForHandover(
+                app, dictTransition["dictHostControlLifetime"])
+        except hostControlChannel.HostControlError as errorControl:
+            raise nativeHostHandover.HostHandoverRefusedError(str(errorControl)) from errorControl
+        dictTransition["bHostControlHandlersSettled"] = True
+        dictTransition["sPhysicalStage"] = "WAITING_FOR_CONTAINER_MUTATION"
+        await asyncio.wait_for(
+            lockMutation.acquire(), hostControlChannel.F_RECONCILE_DRAIN_WAIT_SECONDS)
+        dictTransition["bMutationLockAcquired"] = True
+        if dictTransition["bCallerCancelled"]:
+            raise asyncio.CancelledError()
+        nativeHostHandover.fnAssertHandoverOwnerCurrent(app, dictTransition)
+        sRefusal = _fsReleaseBusyReason(app.state, sName, False)
+        if sRefusal:
+            raise nativeHostHandover.HostHandoverRefusedError(sRefusal)
+        sRefusal = _fsCloseCouncilAdmissionBeforeRelease(app.state, sName)
+        if sRefusal:
+            raise nativeHostHandover.HostHandoverRefusedError(sRefusal)
+        sRefusal = await _fsSettleCouncilStateBeforeRelease(app.state, sName)
+        if sRefusal:
+            raise nativeHostHandover.HostHandoverRefusedError(sRefusal)
+        dictTransition["bPhysicalTransitionStarted"] = True
+        await _fnDrainAndCloseBeforeRelease(app.state, sName)
+        nativeHostHandover.fnAssertHandoverOwnerCurrent(app, dictTransition)
+        dictRead = await fgenericAwaitJournalIo(
+            operationJournal.fdictReadJournalOutcome, sName)
+        if dictRead["sReadState"] not in ("absent", "valid"):
+            raise nativeHostHandover.HostHandoverRefusedError(
+                "The journal cannot be reconciled automatically: " + dictRead["sDetail"])
+        recordPoison = getattr(dictTransition["recordOwner"], "poison", None)
+        if recordPoison is not None and getattr(
+                recordPoison, "sGuardedOperationId", None) not in dictRead["dictOperations"]:
+            raise nativeHostHandover.HostHandoverRefusedError(
+                "Poison has no matching journal record to prove settled; ownership is retained.")
+        listExpectedIds = list(dictRead["dictOperations"])
+        dictTransition["listObservedOperationIds"] = listExpectedIds
+        nativeHostHandover.fnAssertHandoverOwnerCurrent(app, dictTransition)
+        tExpectedAuthority = hostControlChannel._ftCaptureHeldReconciliationAuthority(
+            app.state, sName)
+        if tExpectedAuthority is None:
+            raise nativeHostHandover.HostHandoverRefusedError(
+                "The current canonical reconciliation authority could not be captured.")
+        dictReconciled = await hostControlChannel._fdictProveAndClearOnHub(
+            app, dictCtx, sName, listExpectedIds, tExpectedAuthority)
+        dictTransition["dictReconciliation"] = dictReconciled
+        if not dictReconciled["bAccepted"]:
+            raise nativeHostHandover.HostHandoverRefusedError(dictReconciled["sError"])
+        nativeHostHandover.fnAssertHandoverOwnerCurrent(app, dictTransition)
+        dictRead = await fgenericAwaitJournalIo(
+            operationJournal.fdictReadJournalOutcome, sName)
+        if (dictRead["sReadState"] not in ("absent", "valid")
+                or dictRead["dictOperations"]):
+            raise nativeHostHandover.HostHandoverRefusedError(
+                "The reconciled journal is not observed clear; Python ownership is retained.")
+        sRefusal = _fsReleaseBusyReason(app.state, sName, False)
+        if sRefusal:
+            raise nativeHostHandover.HostHandoverRefusedError(sRefusal)
+        async with _flockObtainSessionCardinality(_fdictLockStoreForAppState(app.state)):
+            nativeHostHandover.fnAssertHandoverOwnerCurrent(app, dictTransition)
+            recordOwner = dictTransition["recordOwner"]
+            dictTransition["sPhysicalStage"] = "RELEASING_PYTHON_CANONICAL_FLOCK"
+            bReleased = containerOwnership.fbReleaseOwnership(
+                app.state.dictContainerOwners, sName, recordOwner.sLeaseId,
+                sBrowserSessionId=recordOwner.sBrowserSessionId,
+                dictSessionOwner=getattr(app.state, "dictSessionOwner", None))
+        if not bReleased:
+            raise nativeHostHandover.HostHandoverRefusedError(
+                "The Python ownership release was refused; no native admission was granted.")
+        return {"bPythonOwnerReleased": True, "bNativeAdmissionGranted": False,
+                "sRefusal": ""}
+    except BaseException as errorPhysicalFailure:
+        dictTransition["errorPhysicalFailure"] = errorPhysicalFailure
+        if dictTransition["bPhysicalTransitionStarted"] and dictTransition["bMutationLockAcquired"]:
+            dictTransition["bMutationLockRetained"] = True
+        raise
+    finally:
+        dictTransition["bPhysicalTaskSettled"] = not dictTransition["bMutationLockRetained"]
+        if dictTransition["bMutationLockAcquired"] and not dictTransition["bMutationLockRetained"]:
+            lockMutation.release()

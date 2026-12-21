@@ -6554,7 +6554,9 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # reopen-admissions, a parent's Quit reaching the hubs it spawned.
     # The same host-control operations consume exact journal/owner
     # snapshots locally; fallback/mirror IO stays outside the event loop.
-    "hostControlChannel.py": 1164,
+    # Await-boundary owner/lease/canonical identity revalidation remains in the
+    # same private control transaction that proves and clears the journal.
+    "hostControlChannel.py": 1365,
     # NEW at 823 (2026-08-01): sessionLifecycle.py is the single
     # state-transition authority (design §3) — claim, release,
     # transfer, and now the slice-6 orphan transition commit in one
@@ -6706,7 +6708,9 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 2003 -> 2006 (2026-12-01): a granted claim points a sealed container's proxy at the claiming hub, beside the keep-alive it already starts (projectEgressLifecycle holds the pin).
     # Awaited journal preparation/read precedes the same locked owner
     # commit, with post-await identity checks before mint or release.
-    "sessionLifecycle.py": 2024,
+    # Legacy host handover belongs to this same locked transition authority:
+    # terminal drain, journal reconciliation, cancellation custody and owner release.
+    "sessionLifecycle.py": 2149,
     # NEW at 963 (2026-08-20, review fixes): the controller crossed the
     # default cap when the enabled launch path became real — the
     # once-per-campaign runner-access provisioner (egress boundary +
