@@ -14,3 +14,4 @@ pub mod journalDiskCapture;
 pub(crate) mod journalResourceLease;
 pub(crate) mod journalDiskStore;
 pub(crate) mod journalSession;
+pub mod intendedRootRead;

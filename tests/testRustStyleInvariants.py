@@ -31,7 +31,8 @@ DICT_EXPECTED_TYPE_FAMILIES = {
         "JournalResourceStage", "JournalFixtureState", "JournalResourceBinding",
         "ParentJournalAdmission", "JournalResourceLease", "JournalPythonControl",
         "JournalMutationFixture", "JournalStoreStage", "JournalStoreReceipt",
-        "PreparedJournalSnapshot", "OwnershipRegistryRecord", "OwnershipSnapshot", "JournalSessionVersion", "LoadedSessionJournal", "JournalSession"},
+        "PreparedJournalSnapshot", "OwnershipRegistryRecord", "OwnershipSnapshot", "JournalSessionVersion", "LoadedSessionJournal", "JournalSession",
+        "ConfinedReadStage", "ConfinedReadCompletion", "ConfinedReadSource", "IntendedReadRoot", "ConfinedReadStream", "ConfinedLeafRead", "IntendedReadFixture"},
     "identity": {"OperationIdentity", "JournalHolderIdentity", "BrowserSessionIdentity", "LeaseIdentity", "ResourceId", "OwnershipIdentity"},
     "journal": {"JournalV1"},
     "error": {"JournalReadError", "JournalReadRefusal", "JournalDecisionRefusal", "JournalMutationRefusal", "JournalBridgeError", "Error",
@@ -41,7 +42,8 @@ DICT_EXPECTED_TYPE_FAMILIES = {
         "JournalSnapshotRuntimeFailure", "Utf8Error",
         "JournalDiskPathInputError", "JournalDiskIoIssue", "JournalDiskReadFailure",
         "JournalResourceRefusal", "JournalResourceIoIssue", "JournalResourceError",
-        "JournalStoreIoIssue", "JournalStoreFailure", "JournalStoreError", "OwnershipRegistryError", "OwnershipMaintenanceFailure", "JournalSessionError"},
+        "JournalStoreIoIssue", "JournalStoreFailure", "JournalStoreError", "OwnershipRegistryError", "OwnershipMaintenanceFailure", "JournalSessionError",
+        "IntendedPathRefusal", "ConfinedReadRefusal", "ConfinedReadIssue", "ConfinedReadFailure"},
     "formatter": {"Formatter"}, "serializer": {"Serializer"},
     "deserializer": {"Deserializer"}, "access": {"SeqAccess", "MapAccess"},
     "path": {"Path", "PathBuf"}, "file": {"File", "Stdin", "Stdout", "Stderr"},
@@ -627,4 +629,57 @@ LIST_RUNTIME_OWNERSHIP_NOMINAL_EXAMPLES = [
 
 def testRuntimeOwnershipNominalTypesKeepTheirExistingPrefixFamilies(moduleChecker):
     for sSource, bAccepted in LIST_RUNTIME_OWNERSHIP_NOMINAL_EXAMPLES:
+        assert (moduleChecker.flistCheckRustSource(sSource) == []) is bAccepted, sSource
+
+
+LIST_CONFINED_READ_NOMINAL_EXAMPLES = [
+    ('fn frecordRead() -> ConfinedReadStage { todo!() }', True),
+    ('fn ferrorRead() -> ConfinedReadStage { todo!() }', False),
+    ('fn fnUse(recordValue: ConfinedReadStage) {}', True),
+    ('fn fnUse(errorValue: ConfinedReadStage) {}', False),
+    ('fn frecordRead() -> ConfinedReadCompletion { todo!() }', True),
+    ('fn ferrorRead() -> ConfinedReadCompletion { todo!() }', False),
+    ('fn fnUse(recordValue: ConfinedReadCompletion) {}', True),
+    ('fn fnUse(errorValue: ConfinedReadCompletion) {}', False),
+    ('fn frecordRead() -> ConfinedReadSource { todo!() }', True),
+    ('fn ferrorRead() -> ConfinedReadSource { todo!() }', False),
+    ('fn fnUse(recordValue: ConfinedReadSource) {}', True),
+    ('fn fnUse(errorValue: ConfinedReadSource) {}', False),
+    ('fn frecordRead() -> IntendedReadRoot { todo!() }', True),
+    ('fn ferrorRead() -> IntendedReadRoot { todo!() }', False),
+    ('fn fnUse(recordValue: IntendedReadRoot) {}', True),
+    ('fn fnUse(errorValue: IntendedReadRoot) {}', False),
+    ('fn frecordRead() -> ConfinedReadStream { todo!() }', True),
+    ('fn ferrorRead() -> ConfinedReadStream { todo!() }', False),
+    ('fn fnUse(recordValue: ConfinedReadStream) {}', True),
+    ('fn fnUse(errorValue: ConfinedReadStream) {}', False),
+    ('fn frecordRead() -> ConfinedLeafRead { todo!() }', True),
+    ('fn ferrorRead() -> ConfinedLeafRead { todo!() }', False),
+    ('fn fnUse(recordValue: ConfinedLeafRead) {}', True),
+    ('fn fnUse(errorValue: ConfinedLeafRead) {}', False),
+    ('fn frecordRead() -> IntendedReadFixture { todo!() }', True),
+    ('fn ferrorRead() -> IntendedReadFixture { todo!() }', False),
+    ('fn fnUse(recordValue: IntendedReadFixture) {}', True),
+    ('fn fnUse(errorValue: IntendedReadFixture) {}', False),
+    ('fn ferrorRead() -> IntendedPathRefusal { todo!() }', True),
+    ('fn frecordRead() -> IntendedPathRefusal { todo!() }', False),
+    ('fn fnUse(errorValue: IntendedPathRefusal) {}', True),
+    ('fn fnUse(recordValue: IntendedPathRefusal) {}', False),
+    ('fn ferrorRead() -> ConfinedReadRefusal { todo!() }', True),
+    ('fn frecordRead() -> ConfinedReadRefusal { todo!() }', False),
+    ('fn fnUse(errorValue: ConfinedReadRefusal) {}', True),
+    ('fn fnUse(recordValue: ConfinedReadRefusal) {}', False),
+    ('fn ferrorRead() -> ConfinedReadIssue { todo!() }', True),
+    ('fn frecordRead() -> ConfinedReadIssue { todo!() }', False),
+    ('fn fnUse(errorValue: ConfinedReadIssue) {}', True),
+    ('fn fnUse(recordValue: ConfinedReadIssue) {}', False),
+    ('fn ferrorRead() -> ConfinedReadFailure { todo!() }', True),
+    ('fn frecordRead() -> ConfinedReadFailure { todo!() }', False),
+    ('fn fnUse(errorValue: ConfinedReadFailure) {}', True),
+    ('fn fnUse(recordValue: ConfinedReadFailure) {}', False),
+]
+
+
+def testConfinedReadNominalTypesKeepTheirExistingPrefixFamilies(moduleChecker):
+    for sSource, bAccepted in LIST_CONFINED_READ_NOMINAL_EXAMPLES:
         assert (moduleChecker.flistCheckRustSource(sSource) == []) is bAccepted, sSource
