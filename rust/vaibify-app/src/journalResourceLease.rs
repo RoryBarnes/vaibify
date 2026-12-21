@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use vaibify_domain::resourceIdentity::{ResourceId, ResourceName};
 use crate::journalDiskCapture::{
+    frecordCaptureFromOpenedRoot, frecordClassifyJournalSnapshot,
     ftOpenFreshRoot, operatingSystem as diskSystem, ConfiguredJournalRoot,
     JournalDiskCapture, JournalDiskLeaf, JournalDiskReadFailure, JournalDiskSnapshot,
 };
@@ -104,6 +105,7 @@ struct JournalResourceBinding {
     tProject: (u64, u64),
     tJournal: (u64, u64),
     tLocks: (u64, u64),
+    tRegistry: (u64, u64),
     tLock: (u64, u64),
     baRegistry: Vec<u8>,
     baHolder: Vec<u8>,
@@ -134,10 +136,9 @@ fn fnCloseChecked(
     if errorClose.listIoIssues.is_empty() { Ok(()) } else { Err(errorClose) }
 }
 
-fn fnCheckDirectory(
-    recordRoot: &ConfiguredJournalRoot, tExpected: (u64, u64),
-) -> Result<(), JournalResourceError> {
-    let pathOperand = recordRoot.fpathBorrowRoot();
+fn ftOpenBoundDirectory(
+    recordRoot: &ConfiguredJournalRoot, tExpected: (u64, u64), pathOperand: &Path,
+) -> Result<(File, u64, u64), JournalResourceError> {
     let (fileRoot, iDevice, iInode) = ftOpenFreshRoot(recordRoot, pathOperand)
         .map_err(JournalResourceError::ferrorKeepRead)?;
     if (iDevice, iInode) != tExpected {
@@ -146,24 +147,17 @@ fn fnCheckDirectory(
         errorChanged.fnCloseFile(fileRoot, JournalResourceStage::CloseDirectory, pathOperand);
         return Err(errorChanged);
     }
-    fnCloseChecked(fileRoot, JournalResourceStage::CloseDirectory, pathOperand)
+    Ok((fileRoot, iDevice, iInode))
 }
 
 fn fbaReadBoundLeaf(
     recordRoot: &ConfiguredJournalRoot, recordLeaf: &JournalDiskLeaf,
     baExpected: &[u8], recordOpenStage: JournalResourceStage, recordReadStage: JournalResourceStage,
     recordCloseStage: JournalResourceStage, tExpectedRoot: (u64, u64),
-    optionaltExpectedIdentity: Option<(u64, u64)>,
+    tExpectedIdentity: (u64, u64),
 ) -> Result<Vec<u8>, JournalResourceError> {
     let pathOperand = recordRoot.fpathBorrowRoot().join(recordLeaf.fsBorrowName());
-    let (fileRoot, iDevice, iInode) = ftOpenFreshRoot(recordRoot, &pathOperand)
-        .map_err(JournalResourceError::ferrorKeepRead)?;
-    if (iDevice, iInode) != tExpectedRoot {
-        let mut errorChanged = JournalResourceError::ferrorRefuse(JournalResourceRefusal::RootChanged);
-        errorChanged.optionaltIdentityMismatch = Some((tExpectedRoot, (iDevice, iInode)));
-        errorChanged.fnCloseFile(fileRoot, JournalResourceStage::CloseDirectory, &pathOperand);
-        return Err(errorChanged);
-    }
+    let (fileRoot, _, _) = ftOpenBoundDirectory(recordRoot, tExpectedRoot, &pathOperand)?;
     let resultFile = diskSystem::ffileOpenAt(fileRoot.as_raw_fd(), recordLeaf.fsBorrowNativeName(),
         libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC);
     let mut fileInput = match resultFile {
@@ -179,20 +173,23 @@ fn fbaReadBoundLeaf(
         return Err(errorClose);
     }
     {
+        let bLock = recordOpenStage == JournalResourceStage::OpenLock;
         match fileInput.metadata() {
-            Ok(recordMetadata) if recordMetadata.is_file() && optionaltExpectedIdentity
-                .is_none_or(|tExpected| (recordMetadata.dev(), recordMetadata.ino()) == tExpected) => {}
+            Ok(recordMetadata) if recordMetadata.is_file() && recordMetadata.nlink() == 1
+                && (recordMetadata.dev(), recordMetadata.ino()) == tExpectedIdentity => {}
             Ok(recordMetadata) => {
-                let mut errorChanged = JournalResourceError::ferrorRefuse(if optionaltExpectedIdentity.is_some() {
+                let mut errorChanged = JournalResourceError::ferrorRefuse(if bLock {
                     JournalResourceRefusal::LockChanged
                 } else { JournalResourceRefusal::StaleAdmission });
-                errorChanged.optionaltIdentityMismatch = optionaltExpectedIdentity.map(|tExpected|
-                    (tExpected, (recordMetadata.dev(), recordMetadata.ino())));
+                let tObserved = (recordMetadata.dev(), recordMetadata.ino());
+                if tObserved != tExpectedIdentity {
+                    errorChanged.optionaltIdentityMismatch = Some((tExpectedIdentity, tObserved));
+                }
                 errorChanged.fnCloseFile(fileInput, recordCloseStage, &pathOperand);
                 return Err(errorChanged);
             }
             Err(errorIo) => {
-                let recordInspectStage = if optionaltExpectedIdentity.is_some() {
+                let recordInspectStage = if bLock {
                     JournalResourceStage::InspectLock
                 } else { JournalResourceStage::InspectRegistry };
                 let mut errorInspect = JournalResourceError::ferrorKeepIo(recordInspectStage, &pathOperand, errorIo);
@@ -234,12 +231,14 @@ impl ParentJournalAdmission {
             (&recordBinding.recordJournal, recordBinding.tJournal),
             (&recordBinding.recordLocks, recordBinding.tLocks),
         ] {
-            fnCheckDirectory(recordRoot, tExpected)?;
+            let pathRoot = recordRoot.fpathBorrowRoot();
+            let (fileRoot, _, _) = ftOpenBoundDirectory(recordRoot, tExpected, pathRoot)?;
+            fnCloseChecked(fileRoot, JournalResourceStage::CloseDirectory, pathRoot)?;
         }
         let baActual = fbaReadBoundLeaf(&recordBinding.recordControl, &recordBinding.recordRegistryLeaf,
             &recordBinding.baRegistry, JournalResourceStage::OpenRegistry,
             JournalResourceStage::ReadRegistry, JournalResourceStage::CloseRegistry,
-            recordBinding.tControl, None)?;
+            recordBinding.tControl, recordBinding.tRegistry)?;
         if baActual != recordBinding.baRegistry {
             return Err(JournalResourceError::ferrorRefuse(JournalResourceRefusal::StaleAdmission));
         }
@@ -263,14 +262,7 @@ impl JournalResourceLease {
         recordAdmission.fnRevalidate()?;
         let recordBinding = &recordAdmission.recordBinding;
         let pathLock = recordBinding.recordLocks.fpathBorrowRoot().join(recordBinding.recordLockLeaf.fsBorrowName());
-        let (fileRoot, iDevice, iInode) = ftOpenFreshRoot(&recordBinding.recordLocks, &pathLock)
-            .map_err(JournalResourceError::ferrorKeepRead)?;
-        if (iDevice, iInode) != recordBinding.tLocks {
-            let mut errorChanged = JournalResourceError::ferrorRefuse(JournalResourceRefusal::RootChanged);
-            errorChanged.optionaltIdentityMismatch = Some((recordBinding.tLocks, (iDevice, iInode)));
-            errorChanged.fnCloseFile(fileRoot, JournalResourceStage::CloseDirectory, &pathLock);
-            return Err(errorChanged);
-        }
+        let (fileRoot, _, _) = ftOpenBoundDirectory(&recordBinding.recordLocks, recordBinding.tLocks, &pathLock)?;
         let resultLock = diskSystem::ffileOpenAt(fileRoot.as_raw_fd(),
             recordBinding.recordLockLeaf.fsBorrowNativeName(),
             libc::O_RDWR | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC);
@@ -292,7 +284,8 @@ impl JournalResourceLease {
             return Err(errorBusy);
         }
         let mut recordLease = Self { recordAdmission, optionalfileLock: Some(fileLock), bWriteUncertain: false };
-        let resultValidate = recordLease.fnRevalidate().and_then(|_| recordLease.fnRequireInitialJournalClear(recordPolicy, recordProfile));
+        let resultValidate = recordLease.fnRequireInitialJournalClear(recordPolicy, recordProfile)
+            .and_then(|_| recordLease.fnRevalidate());
         if let Err(mut errorRefusal) = resultValidate {
             if let Some(fileLock) = recordLease.optionalfileLock.take() {
                 errorRefusal.fnReleaseCanonicalLock(fileLock, &pathLock);
@@ -302,13 +295,24 @@ impl JournalResourceLease {
         Ok(recordLease)
     }
 
+    /// Only a missing leaf under the admitted directory can establish absence.
+    pub(crate) fn frecordReadBoundSnapshot(
+        &self, recordPolicy: JournalIntegerDigitPolicy, recordProfile: JournalJsonDiagnosticProfile,
+    ) -> Result<JournalDiskSnapshot, JournalResourceError> {
+        self.fnRevalidateForRead()?;
+        let recordBinding = &self.recordAdmission.recordBinding;
+        let recordRoot = &recordBinding.recordJournal;
+        let recordLeaf = &recordBinding.recordJournalLeaf;
+        let pathOperand = recordRoot.fpathBorrowRoot().join(recordLeaf.fsBorrowName());
+        let tOpened = ftOpenBoundDirectory(recordRoot, recordBinding.tJournal, &pathOperand)?;
+        let recordCapture = frecordCaptureFromOpenedRoot(tOpened, recordRoot, recordLeaf);
+        Ok(frecordClassifyJournalSnapshot(recordCapture, recordPolicy, recordProfile))
+    }
+
     fn fnRequireInitialJournalClear(
         &self, recordPolicy: JournalIntegerDigitPolicy, recordProfile: JournalJsonDiagnosticProfile,
     ) -> Result<(), JournalResourceError> {
-        let recordBinding = &self.recordAdmission.recordBinding;
-        match crate::journalDiskCapture::frecordReadJournalSnapshot(
-            &recordBinding.recordJournal, &recordBinding.recordJournalLeaf, recordPolicy, recordProfile,
-        ) {
+        match self.frecordReadBoundSnapshot(recordPolicy, recordProfile)? {
             JournalDiskSnapshot::Unclassified(JournalDiskCapture::Absent) => Ok(()),
             JournalDiskSnapshot::Unclassified(JournalDiskCapture::Unreadable(errorRead)) => {
                 Err(JournalResourceError::ferrorKeepRead(errorRead))
@@ -348,7 +352,7 @@ impl JournalResourceLease {
         let baHolder = fbaReadBoundLeaf(&recordBinding.recordLocks, &recordBinding.recordLockLeaf,
             &recordBinding.baHolder, JournalResourceStage::OpenLock,
             JournalResourceStage::ReadHolder, JournalResourceStage::CloseLock,
-            recordBinding.tLocks, Some(recordBinding.tLock))?;
+            recordBinding.tLocks, recordBinding.tLock)?;
         if baHolder != recordBinding.baHolder {
             return Err(JournalResourceError::ferrorRefuse(JournalResourceRefusal::HolderChanged));
         }
@@ -639,7 +643,12 @@ if sAction == 'hold':
 
         fn fnBindParentState(&mut self) {
             let pathControl = &self.pathControl;
-            let baRegistry = fs::read(pathControl.join("registry.json")).unwrap();
+            let mut fileRegistry = File::open(pathControl.join("registry.json")).unwrap();
+            let recordRegistry = fileRegistry.metadata().unwrap();
+            assert!(recordRegistry.is_file());
+            assert_eq!(recordRegistry.nlink(), 1);
+            let mut baRegistry = Vec::new();
+            fileRegistry.read_to_end(&mut baRegistry).unwrap();
             let jsonRegistry: Value = serde_json::from_slice(&baRegistry).expect("strict parent registry parse");
             let listProjects = jsonRegistry.as_object().unwrap().get("listProjects").unwrap().as_array().unwrap();
             let tProject = ftInspectPrivateDirectory(&pathControl.join("project"));
@@ -673,6 +682,7 @@ if sAction == 'hold':
                 tControl: ftInspectPrivateDirectory(pathControl), tProject,
                 tJournal: ftInspectPrivateDirectory(&pathControl.join("journal")),
                 tLocks: ftInspectPrivateDirectory(&pathControl.join("locks")),
+                tRegistry: (recordRegistry.dev(), recordRegistry.ino()),
                 tLock: (recordMetadata.dev(), recordMetadata.ino()), baRegistry, baHolder,
                 iOwnerPid: std::process::id(),
             }));
@@ -682,7 +692,8 @@ if sAction == 'hold':
                 "iNativePid": std::process::id(), "sResourceName": recordBinding.sResourceName.fsBorrowName(),
                 "sResourceId": recordBinding.identityResource.fsBorrowId(),
                 "tControl": recordBinding.tControl, "tProject": recordBinding.tProject,
-                "tJournal": recordBinding.tJournal, "tLocks": recordBinding.tLocks, "tLock": recordBinding.tLock,
+                "tJournal": recordBinding.tJournal, "tLocks": recordBinding.tLocks,
+                "tRegistry": recordBinding.tRegistry, "tLock": recordBinding.tLock,
                 "iGeneration": self.lockState.lock().unwrap().iGeneration,
                 "bPythonRegistered": bPythonRegistered,
                 "sRegistrySha256": fsComputeJournalBytesSha256(&recordBinding.baRegistry),
@@ -839,6 +850,51 @@ mod tests {
     }
 
     #[test]
+    fn fnRefuseAMissingJournalRootAtTheInitialRead() {
+        let recordFixture = JournalMutationFixture::frecordCreate();
+        let mut recordLease = recordFixture.frecordAcquire().unwrap();
+        let pathJournal = recordFixture.pathControl.join("journal");
+        let pathPrior = recordFixture.pathControl.join("prior");
+        fs::rename(&pathJournal, &pathPrior).unwrap();
+        let resultRead = recordLease.fnRequireInitialJournalClear(
+            JournalIntegerDigitPolicy::frecordCreate(0).unwrap(), JournalJsonDiagnosticProfile::Cpython313Plus);
+        fs::rename(&pathPrior, &pathJournal).unwrap();
+        recordLease.fnRelease().unwrap();
+        recordFixture.fnRemove();
+        let errorRead = resultRead.unwrap_err().optionalerrorRead.unwrap();
+        let errorIssue = errorRead.foptionalerrorBorrowPrimary().unwrap();
+        assert_eq!(errorIssue.recordStage, crate::journalDiskCapture::JournalDiskReadStage::OpenRoot);
+        assert_eq!(errorIssue.errorIo.kind(), io::ErrorKind::NotFound);
+    }
+
+    #[test]
+    fn fnRefuseAReplacementJournalRootBeforeAcceptingAnEmptyJournal() {
+        let recordFixture = JournalMutationFixture::frecordCreate();
+        let mut recordLease = recordFixture.frecordAcquire().unwrap();
+        let pathJournal = recordFixture.pathControl.join("journal");
+        let pathPrior = recordFixture.pathControl.join("prior");
+        let tExpected = recordLease.ftBorrowRootIdentity();
+        fs::rename(&pathJournal, &pathPrior).unwrap();
+        fs::create_dir(&pathJournal).unwrap();
+        let recordReplacement = fs::metadata(&pathJournal).unwrap();
+        let tObserved = (recordReplacement.dev(), recordReplacement.ino());
+        assert_ne!(tExpected, tObserved);
+        let pathLeaf = pathJournal.join("fixture-owner.operationJournal");
+        let baEmpty = br#"{"iSchemaVersion":1,"dictOperations":{}}"#;
+        fs::write(&pathLeaf, baEmpty).unwrap();
+        let resultRead = recordLease.fnRequireInitialJournalClear(
+            JournalIntegerDigitPolicy::frecordCreate(0).unwrap(), JournalJsonDiagnosticProfile::Cpython313Plus);
+        assert_eq!(fs::read(&pathLeaf).unwrap(), baEmpty);
+        fs::rename(&pathJournal, recordFixture.pathControl.join("replacement")).unwrap();
+        fs::rename(&pathPrior, &pathJournal).unwrap();
+        recordLease.fnRelease().unwrap();
+        recordFixture.fnRemove();
+        let errorChanged = resultRead.unwrap_err();
+        assert_eq!(errorChanged.optionalerrorRefusal, Some(JournalResourceRefusal::RootChanged));
+        assert_eq!(errorChanged.optionaltIdentityMismatch, Some((tExpected, tObserved)));
+    }
+
+    #[test]
     fn fnRefuseReboundRootsAndSymlinksWithoutAdoptingThem() {
         for bSymlink in [false, true] {
             let recordFixture = JournalMutationFixture::frecordCreate();
@@ -852,6 +908,31 @@ mod tests {
                 || errorChanged.optionalerrorRead.is_some());
             assert!(fs::read_dir(&pathOriginal).unwrap().next().is_none());
             recordFixture.fnRemove();
+        }
+    }
+
+    #[test]
+    fn fnKeepTheCanonicalLockWhenAnAdmissionFileGainsAnAlias() {
+        for (sLeaf, errorExpected) in [
+            ("locks/fixture-owner.lock", JournalResourceRefusal::LockChanged),
+            ("registry.json", JournalResourceRefusal::StaleAdmission),
+        ] {
+            let recordFixture = JournalMutationFixture::frecordCreate();
+            let mut recordLease = recordFixture.frecordAcquire().unwrap();
+            let pathAlias = recordFixture.pathControl.join("alias");
+            let pathLock = recordFixture.pathControl.join("locks/fixture-owner.lock");
+            fs::hard_link(recordFixture.pathControl.join(sLeaf), &pathAlias).unwrap();
+            let resultRelease = recordLease.fnRelease();
+            let fileContender = File::open(&pathLock).unwrap();
+            let resultContender = operatingSystem::fnAcquireCanonicalLock(&fileContender);
+            drop(fileContender);
+            fs::remove_file(&pathAlias).unwrap();
+            if resultRelease.is_err() { recordLease.fnRelease().unwrap(); }
+            recordFixture.fnRemove();
+            let errorChanged = resultRelease.unwrap_err();
+            assert_eq!(errorChanged.optionalerrorRefusal, Some(errorExpected));
+            assert_eq!(errorChanged.optionaltIdentityMismatch, None);
+            assert_eq!(resultContender.unwrap_err().kind(), io::ErrorKind::WouldBlock);
         }
     }
 

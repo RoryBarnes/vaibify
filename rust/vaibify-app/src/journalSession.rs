@@ -9,7 +9,7 @@ use vaibify_domain::operationJournal::{
     JournalDecisionRefusal, JournalInteger, JournalMutationRefusal, JournalReadRefusal,
     JournalV1, KnownOperationKind, OperationIdentity, PureJournalTransition, PythonString,
 };
-use crate::journalDiskCapture::{frecordReadJournalSnapshot, JournalDiskCapture, JournalDiskSnapshot};
+use crate::journalDiskCapture::{JournalDiskCapture, JournalDiskSnapshot};
 use crate::journalDiskStore::{frecordStoreJournalSnapshot, JournalStoreError, JournalStoreReceipt};
 use crate::journalJsonNumber::JournalIntegerDigitPolicy;
 use crate::journalResourceLease::{JournalResourceError, JournalResourceLease};
@@ -90,9 +90,8 @@ impl JournalSession {
 
     /// Observation never clears write/descriptor/durability/owned-child uncertainty.
     pub(crate) fn frecordInspect(&self) -> Result<JournalDiskSnapshot, JournalSessionError> {
-        self.recordLease.fnRevalidateForRead().map_err(JournalSessionError::Admission)?;
-        let recordSnapshot = frecordReadJournalSnapshot(self.recordLease.frecordBorrowRoot(),
-            self.recordLease.frecordBorrowLeaf(), self.recordPolicy, self.recordProfile);
+        let recordSnapshot = self.recordLease.frecordReadBoundSnapshot(self.recordPolicy, self.recordProfile)
+            .map_err(JournalSessionError::Admission)?;
         let optionaltObserved = match &recordSnapshot {
             JournalDiskSnapshot::Classified { recordSource, .. }
             | JournalDiskSnapshot::Unclassified(JournalDiskCapture::Captured { recordSource, .. })
@@ -547,6 +546,37 @@ mod tests {
         assert_eq!(errorAcquire.optionalerrorRefusal, Some(JournalResourceRefusal::PriorJournalUnsettled));
         assert_eq!(fs::read(fpathResolveJournal(&recordFixture)).unwrap(), BA_PREPARED);
         recordFixture.fnRemove();
+    }
+
+    #[test]
+    fn fnRefuseByteIdenticalRegistryReplacementBeforePreparingAnOperation() {
+        use std::os::unix::fs::MetadataExt;
+
+        let recordFixture = JournalMutationFixture::frecordCreate();
+        let mut recordSession = frecordCreateSession(&recordFixture);
+        let pathRegistry = recordFixture.pathControl.join("registry.json");
+        let pathSaved = recordFixture.pathControl.join("registry.saved");
+        fs::rename(&pathRegistry, &pathSaved).unwrap();
+        fs::copy(&pathSaved, &pathRegistry).unwrap();
+        let recordPrior = fs::metadata(&pathSaved).unwrap();
+        let recordReplacement = fs::metadata(&pathRegistry).unwrap();
+        let tExpected = (recordPrior.dev(), recordPrior.ino());
+        let tObserved = (recordReplacement.dev(), recordReplacement.ino());
+        assert_ne!(tExpected, tObserved);
+        assert_eq!(fs::read(&pathSaved).unwrap(), fs::read(&pathRegistry).unwrap());
+        let resultPrepare = recordSession.ftPrepareOperation(PythonString::fsCreateFromUnicode(S_OPERATION),
+            KnownOperationKind::Exec, PythonString::fsCreateFromUnicode("target"),
+            PythonString::fsCreateFromUnicode(S_PREPARED));
+        let resultMetadata = fs::symlink_metadata(fpathResolveJournal(&recordFixture));
+        fs::rename(&pathSaved, &pathRegistry).unwrap();
+        recordSession.frecordIntoLease().fnRelease().unwrap();
+        recordFixture.fnRemove();
+        assert_eq!(resultMetadata.unwrap_err().kind(), std::io::ErrorKind::NotFound);
+        let Err(JournalSessionError::Admission(errorChanged)) = resultPrepare else {
+            panic!("registry replacement must refuse journal preparation");
+        };
+        assert_eq!(errorChanged.optionalerrorRefusal, Some(JournalResourceRefusal::StaleAdmission));
+        assert_eq!(errorChanged.optionaltIdentityMismatch, Some((tExpected, tObserved)));
     }
 
     #[test]

@@ -363,19 +363,25 @@ fn ftOpenJournalLeaf(
     Ok((fileLeaf, recordSource))
 }
 
+pub(crate) fn frecordCaptureFromOpenedRoot(
+    tOpened: (File, u64, u64), recordRoot: &ConfiguredJournalRoot, recordLeaf: &JournalDiskLeaf,
+) -> JournalDiskCapture {
+    let (fileRoot, iRootDevice, iRootInode) = tOpened;
+    match ftOpenJournalLeaf(fileRoot, iRootDevice, iRootInode, recordRoot, recordLeaf) {
+        Ok((fileLeaf, recordSource)) => frecordCaptureOpenedLeaf(
+            fileLeaf, recordSource, &recordRoot.pathRoot.join(&recordLeaf.sName)),
+        Err(errorFailure) if errorFailure.fbIsOnlyOpenNotFound() => JournalDiskCapture::Absent,
+        Err(errorFailure) => JournalDiskCapture::Unreadable(errorFailure),
+    }
+}
+
 /// Fresh nofollow root walk each call; no root descriptor survives this operation.
 pub fn frecordCaptureJournalOnDisk(
     recordRoot: &ConfiguredJournalRoot, recordLeaf: &JournalDiskLeaf,
 ) -> JournalDiskCapture {
     let pathOperand = recordRoot.pathRoot.join(&recordLeaf.sName);
     match ftOpenFreshRoot(recordRoot, &pathOperand) {
-        Ok((fileRoot, iRootDevice, iRootInode)) => {
-            match ftOpenJournalLeaf(fileRoot, iRootDevice, iRootInode, recordRoot, recordLeaf) {
-                Ok((fileLeaf, recordSource)) => frecordCaptureOpenedLeaf(fileLeaf, recordSource, &pathOperand),
-                Err(errorFailure) if errorFailure.fbIsOnlyOpenNotFound() => JournalDiskCapture::Absent,
-                Err(errorFailure) => JournalDiskCapture::Unreadable(errorFailure),
-            }
-        }
+        Ok(tOpened) => frecordCaptureFromOpenedRoot(tOpened, recordRoot, recordLeaf),
         Err(errorFailure) if errorFailure.fbIsOnlyOpenNotFound() => JournalDiskCapture::Absent,
         Err(errorFailure) => JournalDiskCapture::Unreadable(errorFailure),
     }
@@ -386,7 +392,14 @@ pub fn frecordReadJournalSnapshot(
     recordRoot: &ConfiguredJournalRoot, recordLeaf: &JournalDiskLeaf,
     recordPolicy: JournalIntegerDigitPolicy, recordProfile: JournalJsonDiagnosticProfile,
 ) -> JournalDiskSnapshot {
-    match frecordCaptureJournalOnDisk(recordRoot, recordLeaf) {
+    frecordClassifyJournalSnapshot(frecordCaptureJournalOnDisk(recordRoot, recordLeaf), recordPolicy, recordProfile)
+}
+
+pub(crate) fn frecordClassifyJournalSnapshot(
+    recordCapture: JournalDiskCapture, recordPolicy: JournalIntegerDigitPolicy,
+    recordProfile: JournalJsonDiagnosticProfile,
+) -> JournalDiskSnapshot {
+    match recordCapture {
         JournalDiskCapture::Captured { recordSource, recordBytes } => {
             JournalDiskSnapshot::Classified {
                 recordSource,
@@ -635,9 +648,8 @@ mod tests {
         fs::rename(&recordRoot.pathRoot, recordFixture.pathFixture.join("old-root")).unwrap();
         fs::create_dir(&recordRoot.pathRoot).unwrap();
         recordFixture.fnWrite(b"new root bytes");
-        let (fileLeaf, recordSource) = ftOpenJournalLeaf(fileRoot, iOldDevice, iOldInode, &recordRoot, &recordLeaf).unwrap();
-        let (baOld, recordOldSource) = ftConsumeCapture(
-            frecordCaptureOpenedLeaf(fileLeaf, recordSource, &recordFixture.fpathLeaf()));
+        let (baOld, recordOldSource) = ftConsumeCapture(frecordCaptureFromOpenedRoot(
+            (fileRoot, iOldDevice, iOldInode), &recordRoot, &recordLeaf));
         assert_eq!(baOld, b"old root bytes");
         assert_eq!((recordOldSource.iRootDevice, recordOldSource.iRootInode), (iOldDevice, iOldInode));
         let (baNew, recordNewSource) = ftConsumeCapture(frecordCaptureJournalOnDisk(&recordRoot, &recordLeaf));
