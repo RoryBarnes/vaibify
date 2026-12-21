@@ -71,6 +71,8 @@ impl ConfiguredJournalRoot {
         }
         Ok(Self { sResourceId, pathRoot, listRootNames })
     }
+
+    pub(crate) fn fpathBorrowRoot(&self) -> &Path { &self.pathRoot }
 }
 
 /// One filesystem-byte leaf, already derived by the caller's journal-name resolver.
@@ -95,6 +97,10 @@ impl JournalDiskLeaf {
             .map_err(|_| JournalDiskPathInputError::LeafContainsNul)?;
         Ok(Self { sName, sNativeName })
     }
+
+    pub(crate) fn fsBorrowName(&self) -> &std::ffi::OsStr { &self.sName }
+
+    pub(crate) fn fsBorrowNativeName(&self) -> &CString { &self.sNativeName }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -220,7 +226,7 @@ fn frecordKeepReadFailure(listIssues: Vec<JournalDiskIoIssue>) -> JournalDiskRea
     JournalDiskReadFailure { listIssues, baObservedReadPrefix: Vec::new() }
 }
 
-fn ftOpenFreshRoot(
+pub(crate) fn ftOpenFreshRoot(
     recordRoot: &ConfiguredJournalRoot, pathOperand: &Path,
 ) -> Result<(File, u64, u64), JournalDiskReadFailure> {
     let iFlags = libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC;
@@ -380,13 +386,13 @@ pub fn frecordReadJournalSnapshot(
 
 // The app's reviewed POSIX seam owns only openat adoption and one-shot close.
 #[allow(unsafe_code)]
-mod operatingSystem {
+pub(crate) mod operatingSystem {
     use std::ffi::CString;
     use std::fs::File;
     use std::io;
     use std::os::fd::{FromRawFd, IntoRawFd};
 
-    pub(super) fn ffileOpenAt(iParent: i32, sName: &CString, iFlags: i32) -> io::Result<File> {
+    pub(crate) fn ffileOpenAt(iParent: i32, sName: &CString, iFlags: i32) -> io::Result<File> {
         // CString is NUL-terminated; openat borrows it only for this call.
         let iDescriptor = unsafe { libc::openat(iParent, sName.as_ptr(), iFlags) };
         if iDescriptor < 0 {
@@ -397,7 +403,7 @@ mod operatingSystem {
         }
     }
 
-    pub(super) fn fnCloseFile(fileOwned: File) -> Result<(), (io::Error, i32)> {
+    pub(crate) fn fnCloseFile(fileOwned: File) -> Result<(), (io::Error, i32)> {
         let iDescriptor = fileOwned.into_raw_fd();
         // Ownership is consumed. EINTR/other failures never retry or re-adopt this number.
         if unsafe { libc::close(iDescriptor) } == 0 {

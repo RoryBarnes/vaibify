@@ -11,3 +11,5 @@ pub mod journalJsonEncoding;
 pub mod journalSnapshotClassification;
 pub mod hostHeaderBoundary;
 pub mod journalDiskCapture;
+pub(crate) mod journalResourceLease;
+pub(crate) mod journalDiskStore;

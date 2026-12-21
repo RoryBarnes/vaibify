@@ -29,7 +29,11 @@ DICT_RUST_TYPE_FAMILIES = {
         "JournalJsonFrame", "JournalJsonEncodeFrame",
         "JournalJsonDiagnosticProfile", "JournalCaptureOutcome", "ClassifiedJournalCapture", "Request",
         "ConfiguredJournalRoot", "JournalDiskLeaf", "JournalDiskSourceIdentity",
-        "JournalDiskReadStage", "JournalDiskCapture", "JournalDiskSnapshot", "JournalDiskFixture"
+        "JournalDiskReadStage", "JournalDiskCapture", "JournalDiskSnapshot", "JournalDiskFixture",
+        "JournalResourceStage", "JournalFixtureState", "JournalResourceBinding",
+        "ParentJournalAdmission", "JournalResourceLease", "JournalPythonControl",
+        "JournalMutationFixture", "JournalStoreStage", "JournalStoreReceipt",
+        "PreparedJournalSnapshot"
     },
     "identity": {"OperationIdentity", "JournalHolderIdentity", "ResourceId", "LeaseIdentity", "BrowserSessionIdentity"},
     "journal": {"JournalV1"},
@@ -38,7 +42,9 @@ DICT_RUST_TYPE_FAMILIES = {
         "JournalIntegerDigitPolicyError", "JournalNumberDecodeError", "JournalJsonDecodeError",
         "JournalJsonEncodeError",
         "JournalSnapshotRuntimeFailure", "Utf8Error",
-        "JournalDiskPathInputError", "JournalDiskIoIssue", "JournalDiskReadFailure"
+        "JournalDiskPathInputError", "JournalDiskIoIssue", "JournalDiskReadFailure",
+        "JournalResourceRefusal", "JournalResourceIoIssue", "JournalResourceError",
+        "JournalStoreIoIssue", "JournalStoreFailure", "JournalStoreError"
     },
     "formatter": {"Formatter"}, "serializer": {"Serializer"},
     "deserializer": {"Deserializer"}, "access": {"SeqAccess", "MapAccess"},
