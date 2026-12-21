@@ -12,6 +12,8 @@ pub mod truthDerivation;
 
 pub mod resourceIdentity;
 
+pub mod ownershipIdentity;
+
 pub mod stepLabels;
 
 pub mod stepNames;

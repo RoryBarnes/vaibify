@@ -35,7 +35,7 @@ DICT_RUST_TYPE_FAMILIES = {
         "JournalMutationFixture", "JournalStoreStage", "JournalStoreReceipt",
         "PreparedJournalSnapshot"
     },
-    "identity": {"OperationIdentity", "JournalHolderIdentity", "ResourceId", "LeaseIdentity", "BrowserSessionIdentity"},
+    "identity": {"OperationIdentity", "JournalHolderIdentity", "ResourceId", "LeaseIdentity", "BrowserSessionIdentity", "OwnershipIdentity"},
     "journal": {"JournalV1"},
     "error": {"JournalReadError", "JournalReadRefusal", "JournalDecisionRefusal", "JournalMutationRefusal", "JournalBridgeError", "Error",
         "JournalReadLimitError", "JournalReadFailure", "JournalStringDecodeError",

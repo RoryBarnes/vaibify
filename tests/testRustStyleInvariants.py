@@ -33,7 +33,7 @@ DICT_EXPECTED_TYPE_FAMILIES = {
         "JournalMutationFixture", "JournalStoreStage", "JournalStoreReceipt",
         "PreparedJournalSnapshot"
     },
-    "identity": {"OperationIdentity", "JournalHolderIdentity", "BrowserSessionIdentity", "LeaseIdentity", "ResourceId"},
+    "identity": {"OperationIdentity", "JournalHolderIdentity", "BrowserSessionIdentity", "LeaseIdentity", "ResourceId", "OwnershipIdentity"},
     "journal": {"JournalV1"},
     "error": {"JournalReadError", "JournalReadRefusal", "JournalDecisionRefusal", "JournalMutationRefusal", "JournalBridgeError", "Error",
         "JournalReadLimitError", "JournalReadFailure", "JournalStringDecodeError",
@@ -575,3 +575,13 @@ LIST_JOURNAL_STORE_NOMINAL_EXAMPLES = [
 def testJournalStoreAndLeaseNominalFamiliesKeepTheirExactTypeAgreement(moduleChecker):
     for sSource, bAccepted in LIST_JOURNAL_STORE_NOMINAL_EXAMPLES:
         assert (moduleChecker.flistCheckRustSource(sSource) == []) is bAccepted, sSource
+
+
+def testOwnershipIdentityNominalPreservesItsExistingPrefixFamily(moduleChecker):
+    for sSource, bExpected in [
+        ('fn fidentityRecord() -> OwnershipIdentity { todo!() }', True),
+        ('fn frecordRecord() -> OwnershipIdentity { todo!() }', False),
+        ('fn fnUse(identityOwner: OwnershipIdentity) {}', True),
+        ('fn fnUse(recordOwner: OwnershipIdentity) {}', False),
+    ]:
+        assert (moduleChecker.flistCheckRustSource(sSource) == []) is bExpected
