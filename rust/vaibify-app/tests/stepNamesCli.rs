@@ -74,11 +74,16 @@ fn fbaProbeHeadlessBootstrap(iPort: u16) -> std::io::Result<Vec<u8>> {
 
 #[test]
 fn fnRunTheActualHeadlessCandidateAndSettleItsOwnedChildBeforeAssertions() {
-    use std::io::Read;
-    let mut processCandidate = Command::new(env!("CARGO_BIN_EXE_vaibify-native-candidate"))
+    let processCandidate = Command::new(env!("CARGO_BIN_EXE_vaibify-native-candidate"))
         .args(["bootstrap-server", "--port", "0", "--integer-digit-limit", "0", "--no-browser"])
         .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped())
         .spawn().expect("the real headless candidate must start");
+    fnCheckBootstrapAndShutdown(processCandidate, None);
+}
+
+fn fnCheckBootstrapAndShutdown(mut processCandidate: Child, optionalsSignal: Option<&str>) {
+    use std::io::Read;
+    use std::os::unix::process::ExitStatusExt;
     let mut fileOutput = processCandidate.stdout.take().expect("owned stdout pipe");
     let (recordSend, recordRead) = std::sync::mpsc::channel();
     let taskOutput = thread::spawn(move || {
@@ -102,17 +107,31 @@ fn fnRunTheActualHeadlessCandidateAndSettleItsOwnedChildBeforeAssertions() {
         .and_then(|sPort| sPort.strip_suffix('\n'))
         .and_then(|sPort| sPort.parse::<u16>().ok()).filter(|&iPort| iPort != 0)
         .map(fbaProbeHeadlessBootstrap);
-    // This is deliberately a forced-kill child cleanup observation, not graceful shutdown/G5.
-    let resultKill = processCandidate.kill();
-    let bSettled = fbWaitForCandidate(&mut processCandidate, 1000);
-    let resultWait = if bSettled { Some(processCandidate.wait()) } else { None };
-    assert!(resultKill.is_ok() && matches!(resultWait, Some(Ok(_))), "headless child cleanup is uncertain");
-    let mut fileOutput = taskOutput.join().expect("stdout reader must finish after child settlement");
+    // Retain the unreaped child until the signal has been sent.
+    assert!(processCandidate.try_wait().expect("headless status before shutdown").is_none(),
+        "the headless candidate exited before shutdown");
+    let bSignaled = optionalsSignal.is_some_and(|sSignal| {
+        Command::new("/bin/kill").arg(sSignal).arg(processCandidate.id().to_string())
+            .stdin(Stdio::null()).status().is_ok_and(|processStatus| processStatus.success())
+    });
+    let bExited = bSignaled && fbWaitForCandidate(&mut processCandidate, 2000);
+    if !bExited {
+        let resultKill = processCandidate.kill();
+        let bSettled = fbWaitForCandidate(&mut processCandidate, 1000);
+        assert!(resultKill.is_ok() && bSettled, "headless child cleanup is uncertain");
+    }
+    let processStatus = processCandidate.wait().expect("settled headless child status");
+    let fileOutput = taskOutput.join().expect("stdout reader must finish after child settlement");
     let mut baTail = Vec::new();
     fileOutput.take(65537).read_to_end(&mut baTail).expect("settled stdout must reach EOF");
     let mut baError = Vec::new();
     processCandidate.stderr.take().expect("owned stderr pipe").take(65537)
         .read_to_end(&mut baError).expect("settled stderr must reach EOF");
+    if let Some(sSignal) = optionalsSignal {
+        assert!(bExited && processStatus.success(), "shutdown after {sSignal} failed: {processStatus}");
+    } else {
+        assert_eq!(processStatus.signal(), Some(libc::SIGKILL));
+    }
     let baLine = resultLine.expect("headless address timed out").expect("headless address read");
     assert!(baLine.len() < 4097 && baTail.is_empty() && baError.is_empty());
     assert!(!baLine.contains(&b'#') && !baLine.windows(10).any(|baPart| baPart == b"bootstrap="));
@@ -171,64 +190,43 @@ fn fnRejectExecStateArgumentsBeforeSelectingADaemon() {
 
 #[test]
 fn fnRunTheExplicitFreshHostThroughTheActualCandidateAndSettleItsOwnedChild() {
-    use std::io::{Read, Write};
+    fnExerciseFreshHost(None);
+}
+
+#[test]
+fn fnShutDownTheExplicitFreshHostOnEachHandledSignal() {
+    for sSignal in ["-TERM", "-HUP", "-INT"] {
+        fnExerciseFreshHost(Some(sSignal));
+    }
+}
+
+fn fnExerciseFreshHost(optionalsSignal: Option<&str>) {
+    use std::io::Write;
     use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
     let iObservedTime = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let sSignal = optionalsSignal.unwrap_or("-KILL");
     let pathControl = std::env::temp_dir().canonicalize().unwrap()
-        .join(format!("vaibify-explicit-host-{}-{iObservedTime}", std::process::id()));
+        .join(format!("vaibify-explicit-host-{}-{iObservedTime}{sSignal}", std::process::id()));
     std::fs::DirBuilder::new().mode(0o700).create(&pathControl).unwrap();
-    for sLeaf in ["project","journal","locks"] {
+    for sLeaf in ["project", "journal", "locks"] {
         std::fs::DirBuilder::new().mode(0o700).create(pathControl.join(sLeaf)).unwrap();
     }
-    for (sLeaf,baBytes) in [("registry.json",b"{\"listProjects\":[]}".as_slice()),("registry.lock",b"".as_slice())] {
-        let mut fileOutput = std::fs::OpenOptions::new().create_new(true).write(true).mode(0o600).open(pathControl.join(sLeaf)).unwrap();
+    for (sLeaf, baBytes) in [("registry.json", br#"{"listProjects":[]}"#.as_slice()), ("registry.lock", b"".as_slice())] {
+        let mut fileOutput = std::fs::OpenOptions::new().create_new(true).write(true)
+            .mode(0o600).open(pathControl.join(sLeaf)).unwrap();
         fileOutput.write_all(baBytes).unwrap();
     }
-    let mut processCandidate = Command::new(env!("CARGO_BIN_EXE_vaibify-native-candidate"))
-        .args(["bootstrap-server","--port","0","--integer-digit-limit","0","--no-browser","--fresh-host","Fresh Name","--control-directory"])
+    let processCandidate = Command::new(env!("CARGO_BIN_EXE_vaibify-native-candidate"))
+        .args(["bootstrap-server", "--port", "0", "--integer-digit-limit", "0", "--no-browser",
+            "--fresh-host", "Fresh Name", "--control-directory"])
         .arg(&pathControl).arg("--project-directory").arg(pathControl.join("project"))
         .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().expect("actual fresh-host candidate");
-    let mut fileOutput = processCandidate.stdout.take().unwrap();
-    let (recordSend,recordRead) = std::sync::mpsc::channel();
-    let taskOutput = thread::spawn(move || {
-        let resultLine = (|| -> std::io::Result<Vec<u8>> {
-            let mut baLine = Vec::new();
-            while baLine.len() < 4097 {
-                let mut baByte = [0u8;1];
-                if fileOutput.read(&mut baByte)? == 0 { break; }
-                baLine.push(baByte[0]);
-                if baByte[0] == b'\n' { break; }
-            }
-            Ok(baLine)
-        })();
-        let _ = recordSend.send(resultLine);
-        fileOutput
-    });
-    let resultLine = recordRead.recv_timeout(Duration::from_secs(10));
-    let resultProbe = resultLine.as_ref().ok().and_then(|resultLine| resultLine.as_ref().ok())
-        .and_then(|baLine| std::str::from_utf8(baLine).ok())
-        .and_then(|sLine| sLine.strip_prefix("Starting native bootstrap candidate at http://127.0.0.1:"))
-        .and_then(|sPort| sPort.strip_suffix('\n')).and_then(|sPort| sPort.parse::<u16>().ok())
-        .filter(|&iPort| iPort != 0).map(fbaProbeHeadlessBootstrap);
-    let resultKill = processCandidate.kill();
-    let bSettled = fbWaitForCandidate(&mut processCandidate,1000);
-    let resultWait = if bSettled { Some(processCandidate.wait()) } else { None };
-    assert!(resultKill.is_ok() && matches!(resultWait,Some(Ok(_))),"fresh-host child cleanup is uncertain");
-    let mut fileOutput = taskOutput.join().expect("reader settles after owned child");
-    let mut baTail = Vec::new();
-    fileOutput.take(65537).read_to_end(&mut baTail).unwrap();
-    let mut baError = Vec::new();
-    processCandidate.stderr.take().unwrap().take(65537).read_to_end(&mut baError).unwrap();
-    let baLine = resultLine.unwrap().unwrap();
-    let bCanonicalAbsent = !pathControl.join("locks/Fresh Name.lock").exists();
+    fnCheckBootstrapAndShutdown(processCandidate, optionalsSignal);
+    let resultLock = std::fs::symlink_metadata(pathControl.join("locks/Fresh Name.lock"));
     let baRegistry = std::fs::read(pathControl.join("registry.json")).unwrap();
     std::fs::remove_dir_all(pathControl).unwrap();
-    assert!(baLine.len()<4097 && baTail.is_empty() && baError.is_empty());
-    assert!(!baLine.contains(&b'#') && !baLine.windows(10).any(|baPart| baPart==b"bootstrap="));
-    assert!(resultProbe.unwrap().unwrap().starts_with(b"HTTP/1.1 401 "));
-    assert!(bCanonicalAbsent);
-    assert_eq!(baRegistry,b"{\"listProjects\":[]}");
-    // Forced-kill child settlement is not graceful-signal or production admission evidence.
+    assert_eq!(resultLock.unwrap_err().kind(), std::io::ErrorKind::NotFound);
+    assert_eq!(baRegistry, br#"{"listProjects":[]}"#);
 }
 
 #[test]
