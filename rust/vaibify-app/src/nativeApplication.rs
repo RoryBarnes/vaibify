@@ -5,6 +5,9 @@
 use std::ffi::OsString;
 use std::fmt;
 use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::MetadataExt;
 use std::sync::Arc;
 use tokio::net::TcpListener;
 use tokio::signal::unix::{signal, SignalKind};
@@ -22,6 +25,9 @@ pub enum NativeApplicationError {
     Bootstrap(BrowserBootstrapError),
     Output(io::Error),
     Serve(NativeBootstrapHttpError),
+    FreshHostRoot { pathOriginal: PathBuf, optionalpathPhysical: Option<PathBuf>, errorIo: io::Error },
+    FreshHost(NativeFreshStartupFailure),
+    FreshHostSignalStreamEnded { optionalerrorServe: Option<NativeFreshStartupFailure> },
     SignalStreamEnded { optionalerrorServe: Option<NativeBootstrapHttpError> },
 }
 impl fmt::Debug for NativeApplicationError {
@@ -31,6 +37,8 @@ impl fmt::Debug for NativeApplicationError {
             Self::Signal(_) => "Signal", Self::Listener(_) => "Listener",
             Self::UnexpectedListener => "UnexpectedListener", Self::Bootstrap(_) => "Bootstrap",
             Self::Output(_) => "Output", Self::Serve(_) => "Serve",
+            Self::FreshHostRoot { .. } => "FreshHostRoot", Self::FreshHost(_) => "FreshHost",
+            Self::FreshHostSignalStreamEnded { .. } => "FreshHostSignalStreamEnded",
             Self::SignalStreamEnded { .. } => "SignalStreamEnded",
         })
     }
@@ -99,21 +107,35 @@ fn ftReadHeadlessArguments(saArguments: &[OsString])
     Ok((iPort, recordPolicy))
 }
 
-async fn fnRunHeadlessBootstrap(iPort: u16, recordPolicy: JournalIntegerDigitPolicy)
-    -> Result<(), NativeApplicationError>
+async fn fnRunHeadlessBootstrap(iPort: u16, recordPolicy: JournalIntegerDigitPolicy,
+    optionalrecordSelection: Option<FreshHostRootSelection>) -> Result<(), NativeApplicationError>
 {
     let mut recordInterrupt = signal(SignalKind::interrupt()).map_err(NativeApplicationError::Signal)?;
     let mut recordTerminate = signal(SignalKind::terminate()).map_err(NativeApplicationError::Signal)?;
     let mut recordHangup = signal(SignalKind::hangup()).map_err(NativeApplicationError::Signal)?;
     let recordApplication = NativeBootstrapApplication::frecordBind(iPort, recordPolicy).await?;
     let _ = recordApplication.foptionalsIssueBrowserCapability(true)?;
-    writeln!(io::stdout(), "Starting native bootstrap candidate at {}", recordApplication.fsDescribeBaseUrl())
-        .and_then(|_| io::stdout().flush()).map_err(NativeApplicationError::Output)?;
+    let recordService = match optionalrecordSelection {
+        Some(recordSelection) => NativeCandidateService::FreshHost(recordSelection.frecordPrepare(recordApplication)?),
+        None => NativeCandidateService::Bootstrap(recordApplication),
+    };
+    let bFreshHost = matches!(&recordService, NativeCandidateService::FreshHost(_));
+    if let Err(errorOutput) = writeln!(io::stdout(), "Starting native bootstrap candidate at {}", recordService.fsDescribeBaseUrl())
+        .and_then(|_| io::stdout().flush())
+    {
+        return Err(match recordService {
+            NativeCandidateService::Bootstrap(_) => NativeApplicationError::Output(errorOutput),
+            NativeCandidateService::FreshHost(recordPrepared) => NativeApplicationError::FreshHost(NativeFreshStartupFailure {
+                optionalrecordApplication: Some(recordPrepared.recordApplication), optionalrecordCustody: Some(recordPrepared.recordCustody),
+                optionalrecordSelection: recordPrepared.optionalrecordSelection, optionalerrorPreparation: None,
+                optionalerrorOutput: Some(errorOutput), optionalerrorServe: None }),
+        });
+    }
     let (recordStop, recordShutdown) = oneshot::channel();
-    let futureServe = recordApplication.fnServe(recordShutdown);
+    let futureServe = recordService.fnServe(recordShutdown);
     tokio::pin!(futureServe);
     let optionaltSignal = tokio::select! {
-        resultServe = &mut futureServe => return resultServe.map_err(NativeApplicationError::Serve),
+        resultServe = &mut futureServe => return resultServe,
         optionaltSignal = recordInterrupt.recv() => optionaltSignal,
         optionaltSignal = recordTerminate.recv() => optionaltSignal,
         optionaltSignal = recordHangup.recv() => optionaltSignal,
@@ -121,17 +143,27 @@ async fn fnRunHeadlessBootstrap(iPort: u16, recordPolicy: JournalIntegerDigitPol
     let _ = recordStop.send(());
     let resultServe = futureServe.await;
     if optionaltSignal.is_none() {
-        return Err(NativeApplicationError::SignalStreamEnded { optionalerrorServe: resultServe.err() });
+        return Err(match resultServe {
+            Err(NativeApplicationError::Serve(errorServe)) => NativeApplicationError::SignalStreamEnded {
+                optionalerrorServe: Some(errorServe) },
+            Err(NativeApplicationError::FreshHost(errorServe)) => NativeApplicationError::FreshHostSignalStreamEnded {
+                optionalerrorServe: Some(errorServe) },
+            Err(errorServe) => errorServe,
+            Ok(()) if bFreshHost => NativeApplicationError::FreshHostSignalStreamEnded { optionalerrorServe: None },
+            Ok(()) => NativeApplicationError::SignalStreamEnded { optionalerrorServe: None },
+        });
     }
-    resultServe.map_err(NativeApplicationError::Serve)
+    resultServe
 }
 
 /// Opt-in subset only; public aliases and production launch policy are unchanged.
 pub fn fnRunHeadlessBootstrapCandidate(saArguments: &[OsString]) -> Result<(), NativeApplicationError> {
-    let (iPort, recordPolicy) = ftReadHeadlessArguments(saArguments)?;
+    let (iPort, recordPolicy, optionaltSelected) = ftReadCandidateArguments(saArguments)?;
+    let optionalrecordSelection = optionaltSelected.map(|(sName, pathControl, pathProject)|
+        FreshHostRootSelection::frecordCapture(sName, pathControl, pathProject)).transpose()?;
     let recordRuntime = tokio::runtime::Builder::new_current_thread().enable_all().build()
         .map_err(NativeApplicationError::Runtime)?;
-    recordRuntime.block_on(fnRunHeadlessBootstrap(iPort, recordPolicy))
+    recordRuntime.block_on(fnRunHeadlessBootstrap(iPort, recordPolicy, optionalrecordSelection))
 }
 
 #[cfg(test)]
@@ -317,13 +349,16 @@ mod tests {
 pub(crate) struct NativeFreshStartupApplication {
     recordApplication: NativeBootstrapApplication,
     recordCustody: crate::resourceAcquisition::FreshStartupRootCustody,
+    optionalrecordSelection: Option<FreshHostRootSelection>,
 }
 
-pub(crate) struct NativeFreshStartupFailure {
+pub struct NativeFreshStartupFailure {
     optionalrecordApplication: Option<NativeBootstrapApplication>,
     optionalrecordCustody: Option<crate::resourceAcquisition::FreshStartupRootCustody>,
     optionalerrorPreparation: Option<crate::resourceAcquisition::ResourceAcquisitionError>,
+    optionalrecordSelection: Option<FreshHostRootSelection>,
     optionalerrorServe: Option<NativeBootstrapHttpError>,
+    optionalerrorOutput: Option<io::Error>,
 }
 
 impl fmt::Debug for NativeFreshStartupFailure {
@@ -331,7 +366,9 @@ impl fmt::Debug for NativeFreshStartupFailure {
         formatter.debug_struct("NativeFreshStartupFailure")
             .field("bUnservedApplicationRetained", &self.optionalrecordApplication.is_some())
             .field("bDirectoryCustodyRetained", &self.optionalrecordCustody.is_some())
+            .field("bSelectedRootSpellingsRetained", &self.optionalrecordSelection.is_some())
             .field("optionalerrorPreparation", &self.optionalerrorPreparation)
+            .field("optionalerrorOutput", &self.optionalerrorOutput)
             .field("optionalerrorServe", &self.optionalerrorServe).finish()
     }
 }
@@ -347,7 +384,7 @@ impl NativeFreshStartupFailure {
 }
 
 impl NativeBootstrapApplication {
-    /// Inputs must come from the application's future trusted root resolver, never an HTTP setter.
+    /// Inputs come from the app's explicit process selector or its admitted fixtures, never an HTTP setter.
     pub(crate) fn frecordPrepareFreshHostResource(self,
         sResourceName: vaibify_domain::resourceIdentity::ResourceName,
         identityResource: vaibify_domain::resourceIdentity::ResourceId,
@@ -359,28 +396,314 @@ impl NativeBootstrapApplication {
         match crate::resourceAcquisition::FreshStartupRootCustody::frecordCapture(
             sResourceName, identityResource, recordControl, recordProject, recordJournal, recordLocks)
         {
-            Ok(recordCustody) => Ok(NativeFreshStartupApplication { recordApplication: self, recordCustody }),
+            Ok(recordCustody) => Ok(NativeFreshStartupApplication { recordApplication: self, recordCustody,
+                optionalrecordSelection: None }),
             Err(errorPreparation) => Err(NativeFreshStartupFailure {
                 optionalrecordApplication: Some(self), optionalrecordCustody: None,
-                optionalerrorPreparation: Some(errorPreparation), optionalerrorServe: None }),
+                optionalerrorPreparation: Some(errorPreparation), optionalrecordSelection: None, optionalerrorOutput: None, optionalerrorServe: None }),
         }
     }
 }
 
 impl NativeFreshStartupApplication {
     pub(crate) async fn fnServe(mut self, recordShutdown: Receiver<()>) -> Result<(), NativeFreshStartupFailure> {
+        if let Some(recordSelection) = &self.optionalrecordSelection {
+            if let Err(errorPreparation) = self.recordCustody.fnRequireSelectedRootAssociations(&recordSelection.listRoots) {
+                return Err(NativeFreshStartupFailure { optionalrecordApplication: Some(self.recordApplication),
+                    optionalrecordCustody: Some(self.recordCustody), optionalrecordSelection: self.optionalrecordSelection,
+                    optionalerrorPreparation: Some(errorPreparation), optionalerrorOutput: None, optionalerrorServe: None });
+            }
+        }
         if let Err(errorPreparation) = self.recordCustody.fnRevalidate() {
             return Err(NativeFreshStartupFailure { optionalrecordApplication: Some(self.recordApplication),
                 optionalrecordCustody: Some(self.recordCustody),
-                optionalerrorPreparation: Some(errorPreparation), optionalerrorServe: None });
+                optionalerrorPreparation: Some(errorPreparation), optionalrecordSelection: self.optionalrecordSelection, optionalerrorOutput: None, optionalerrorServe: None });
         }
         let resultServe = self.recordApplication.fnServe(recordShutdown).await;
         let resultClose = self.recordCustody.fnClose();
         if resultServe.is_err() || resultClose.is_err() {
             return Err(NativeFreshStartupFailure { optionalrecordApplication: None,
                 optionalrecordCustody: Some(self.recordCustody),
-                optionalerrorPreparation: resultClose.err(), optionalerrorServe: resultServe.err() });
+                optionalerrorPreparation: resultClose.err(), optionalrecordSelection: self.optionalrecordSelection, optionalerrorOutput: None, optionalerrorServe: resultServe.err() });
         }
         Ok(())
+    }
+}
+
+/// Two concrete lifetimes share the single candidate listener/signal/shutdown path.
+enum NativeCandidateService {
+    Bootstrap(NativeBootstrapApplication),
+    FreshHost(NativeFreshStartupApplication),
+}
+impl NativeCandidateService {
+    fn fsDescribeBaseUrl(&self) -> String {
+        match self {
+            Self::Bootstrap(recordApplication) => recordApplication.fsDescribeBaseUrl(),
+            Self::FreshHost(recordApplication) => recordApplication.recordApplication.fsDescribeBaseUrl(),
+        }
+    }
+    async fn fnServe(self, recordShutdown: Receiver<()>) -> Result<(), NativeApplicationError> {
+        match self {
+            Self::Bootstrap(recordApplication) => recordApplication.fnServe(recordShutdown).await.map_err(NativeApplicationError::Serve),
+            Self::FreshHost(recordApplication) => recordApplication.fnServe(recordShutdown).await.map_err(NativeApplicationError::FreshHost),
+        }
+    }
+}
+
+fn ftReadCandidateArguments(saArguments: &[OsString])
+    -> Result<(u16, JournalIntegerDigitPolicy, Option<(String, PathBuf, PathBuf)>), NativeApplicationError>
+{
+    if saArguments.len() != 6 && saArguments.len() != 12 { return Err(NativeApplicationError::Arguments); }
+    let (iPort, recordPolicy) = ftReadHeadlessArguments(&saArguments[..6])?;
+    if saArguments.len() == 6 { return Ok((iPort, recordPolicy, None)); }
+    if saArguments[6] != "--fresh-host" || saArguments[8] != "--control-directory"
+        || saArguments[10] != "--project-directory"
+    { return Err(NativeApplicationError::Arguments); }
+    let sName = saArguments[7].to_str().ok_or(NativeApplicationError::Arguments)?;
+    if !crate::resourceAcquisition::fbIsValidResourceName(sName) { return Err(NativeApplicationError::Arguments); }
+    for sArgument in [&saArguments[9], &saArguments[11]] {
+        if !Path::new(sArgument).is_absolute() || sArgument.as_os_str().as_bytes().contains(&0) {
+            return Err(NativeApplicationError::Arguments);
+        }
+    }
+    Ok((iPort, recordPolicy, Some((sName.to_owned(), PathBuf::from(&saArguments[9]), PathBuf::from(&saArguments[11])))))
+}
+
+/// Point-in-time selection only; the existing startup object owns the actual four directory files.
+struct FreshHostRootSelection {
+    sName: String,
+    listRoots: [(PathBuf, PathBuf, (u64, u64)); 4],
+}
+fn ftResolveSelectedDirectory(pathOriginal: PathBuf) -> Result<(PathBuf, PathBuf, (u64, u64)), NativeApplicationError> {
+    let pathPhysical = pathOriginal.canonicalize().map_err(|errorIo| NativeApplicationError::FreshHostRoot {
+        pathOriginal: pathOriginal.clone(), optionalpathPhysical: None, errorIo })?;
+    let recordMetadata = std::fs::metadata(&pathPhysical).map_err(|errorIo| NativeApplicationError::FreshHostRoot {
+        pathOriginal: pathOriginal.clone(), optionalpathPhysical: Some(pathPhysical.clone()), errorIo })?;
+    if !recordMetadata.is_dir() {
+        return Err(NativeApplicationError::FreshHostRoot { pathOriginal, optionalpathPhysical: Some(pathPhysical),
+            errorIo: io::Error::new(io::ErrorKind::InvalidInput, "fresh-host root is not a directory") });
+    }
+    Ok((pathOriginal, pathPhysical, (recordMetadata.dev(), recordMetadata.ino())))
+}
+impl FreshHostRootSelection {
+    fn frecordCapture(sName: String, pathControl: PathBuf, pathProject: PathBuf) -> Result<Self, NativeApplicationError> {
+        if !crate::resourceAcquisition::fbIsValidResourceName(&sName) { return Err(NativeApplicationError::Arguments); }
+        let pathJournal = pathControl.join("journal");
+        let pathLocks = pathControl.join("locks");
+        for pathRoot in [&pathControl, &pathProject] {
+            if !pathRoot.is_absolute() || pathRoot.as_os_str().as_bytes().contains(&0) {
+                return Err(NativeApplicationError::Arguments);
+            }
+        }
+        Ok(Self { sName, listRoots: [ftResolveSelectedDirectory(pathControl)?, ftResolveSelectedDirectory(pathProject)?,
+            ftResolveSelectedDirectory(pathJournal)?, ftResolveSelectedDirectory(pathLocks)?] })
+    }
+    fn frecordConfiguredRoot(&self, iIndex: usize) -> Result<crate::journalDiskCapture::ConfiguredJournalRoot, NativeApplicationError> {
+        crate::journalDiskCapture::ConfiguredJournalRoot::frecordCreate(self.sName.clone(), self.listRoots[iIndex].1.clone())
+            .map_err(|errorPath| NativeApplicationError::FreshHostRoot {
+                pathOriginal: self.listRoots[iIndex].0.clone(), optionalpathPhysical: Some(self.listRoots[iIndex].1.clone()),
+                errorIo: io::Error::new(io::ErrorKind::InvalidInput, errorPath) })
+    }
+    fn frecordPrepare(self, recordApplication: NativeBootstrapApplication) -> Result<NativeFreshStartupApplication, NativeApplicationError> {
+        let resultPrepared = recordApplication.frecordPrepareFreshHostResource(
+            vaibify_domain::resourceIdentity::ResourceName::fsCreate(self.sName.clone()),
+            vaibify_domain::resourceIdentity::ResourceId::fidentityCreateId(self.sName.clone()),
+            self.frecordConfiguredRoot(0)?, self.frecordConfiguredRoot(1)?,
+            self.frecordConfiguredRoot(2)?, self.frecordConfiguredRoot(3)?);
+        let mut recordPrepared = match resultPrepared {
+            Ok(recordPrepared) => recordPrepared,
+            Err(mut errorPreparation) => {
+                errorPreparation.optionalrecordSelection = Some(self);
+                return Err(NativeApplicationError::FreshHost(errorPreparation));
+            }
+        };
+        if let Err(errorPreparation) = recordPrepared.recordCustody.fnRequireSelectedRootAssociations(&self.listRoots) {
+            return Err(NativeApplicationError::FreshHost(NativeFreshStartupFailure {
+                optionalrecordApplication: Some(recordPrepared.recordApplication), optionalrecordCustody: Some(recordPrepared.recordCustody),
+                optionalrecordSelection: Some(self), optionalerrorPreparation: Some(errorPreparation), optionalerrorOutput: None, optionalerrorServe: None }));
+        }
+        recordPrepared.optionalrecordSelection = Some(self);
+        Ok(recordPrepared)
+    }
+}
+
+#[cfg(test)]
+mod freshHostEntryTests {
+    use super::*;
+    use std::os::unix::ffi::OsStringExt;
+    use std::os::unix::fs::symlink;
+    use std::time::Duration;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpStream;
+
+    fn flistArguments(sName: &str, pathControl: &Path, pathProject: &Path) -> Vec<OsString> {
+        let mut saArguments: Vec<OsString> = ["bootstrap-server", "--port", "0", "--integer-digit-limit", "0", "--no-browser",
+            "--fresh-host", sName, "--control-directory"].iter().map(OsString::from).collect();
+        saArguments.push(pathControl.as_os_str().to_owned());
+        saArguments.push(OsString::from("--project-directory"));
+        saArguments.push(pathProject.as_os_str().to_owned());
+        saArguments
+    }
+
+    #[test]
+    fn fnPreserveSixArgumentsAndRequireExactlyTheOrderedFreshSuffix() {
+        let saArguments = flistArguments("Fresh Name", Path::new("/control"), Path::new("/project"));
+        let (iPort, recordPolicy, optionaltSelected) = ftReadCandidateArguments(&saArguments[..6]).unwrap();
+        assert_eq!((iPort, recordPolicy.fiReadMaximumDigits()), (0, 0));
+        assert!(optionaltSelected.is_none());
+        let (_, _, optionaltSelected) = ftReadCandidateArguments(&saArguments).unwrap();
+        let (sName, pathControl, pathProject) = optionaltSelected.unwrap();
+        assert_eq!((sName.as_str(), pathControl.as_path(), pathProject.as_path()),
+            ("Fresh Name", Path::new("/control"), Path::new("/project")));
+        for iLength in 7..12 {
+            assert!(matches!(ftReadCandidateArguments(&saArguments[..iLength]), Err(NativeApplicationError::Arguments)));
+        }
+        for (iIndex, sInvalid) in [(6,"--project-directory"),(8,"--fresh-host"),(10,"--control-directory"),
+            (7,""),(7,".hidden"),(7,"bad/name"),(7,"bad\nname"),(7,"naïve"),(9,"relative"),(11,"relative")] {
+            let mut saInvalid = saArguments.clone();
+            saInvalid[iIndex] = OsString::from(sInvalid);
+            assert!(matches!(ftReadCandidateArguments(&saInvalid), Err(NativeApplicationError::Arguments)));
+        }
+        let mut saInvalid = saArguments.clone();
+        saInvalid.push(OsString::from("extra"));
+        assert!(matches!(ftReadCandidateArguments(&saInvalid), Err(NativeApplicationError::Arguments)));
+        saInvalid = saArguments.clone();
+        saInvalid[7] = OsString::from("a".repeat(65));
+        assert!(matches!(ftReadCandidateArguments(&saInvalid), Err(NativeApplicationError::Arguments)));
+        for iIndex in [7,9,11] {
+            saInvalid = saArguments.clone();
+            saInvalid[iIndex] = OsString::from_vec(if iIndex == 7 { vec![255] } else { b"/root\0tail".to_vec() });
+            assert!(matches!(ftReadCandidateArguments(&saInvalid), Err(NativeApplicationError::Arguments)));
+        }
+        let mut saRaw = saArguments;
+        saRaw[9] = OsString::from_vec(b"/raw-\xff".to_vec());
+        assert!(ftReadCandidateArguments(&saRaw).is_ok(), "filesystem path bytes must not be forced through UTF8");
+    }
+
+    #[test]
+    fn fnBindInitialAliasesAndRawFilesystemNamesToTheActualFourRoots() {
+        let pathControl = crate::resourceAcquisition::fpathCreateFreshStartupFixture();
+        let pathProject = pathControl.join("project");
+        let pathRaw = pathControl.join(OsString::from_vec(b"raw-\xff".to_vec()));
+        std::fs::rename(&pathProject, &pathRaw).unwrap();
+        symlink(&pathRaw, &pathProject).unwrap();
+        let recordSelection = FreshHostRootSelection::frecordCapture("Fresh Name".into(), pathControl.clone(), pathProject.clone()).unwrap();
+        assert_eq!(recordSelection.listRoots[1].0, pathProject);
+        assert_eq!(recordSelection.listRoots[1].1, pathRaw);
+        assert_eq!(recordSelection.listRoots[2].1, pathControl.join("journal"));
+        assert_eq!(recordSelection.listRoots[3].1, pathControl.join("locks"));
+        assert!(!pathControl.join("locks/Fresh Name.lock").exists());
+        std::fs::remove_dir_all(pathControl).unwrap();
+    }
+
+    #[tokio::test]
+    async fn fnPrepareTheDerivedHostIdentityAndServeTheExistingRealRouter() {
+        let pathControl = crate::resourceAcquisition::fpathCreateFreshStartupFixture();
+        let saArguments = flistArguments("Fresh Name", &pathControl, &pathControl.join("project"));
+        let (_, recordPolicy, optionaltSelected) = ftReadCandidateArguments(&saArguments).unwrap();
+        let (sName, pathSelectedControl, pathSelectedProject) = optionaltSelected.unwrap();
+        let recordSelection = FreshHostRootSelection::frecordCapture(sName, pathSelectedControl, pathSelectedProject).unwrap();
+        let recordApplication = NativeBootstrapApplication::frecordBind(0, recordPolicy).await.unwrap();
+        let iPort = recordApplication.iPort;
+        let recordEngine = Arc::clone(&recordApplication.recordEngine);
+        let recordPrepared = recordSelection.frecordPrepare(recordApplication).unwrap();
+        let (sResourceName, identityResource) = recordPrepared.recordCustody.ftBorrowResource();
+        assert_eq!(sResourceName.fsBorrowName(), "Fresh Name");
+        assert_eq!(identityResource.fsBorrowId(), "Fresh Name");
+        let (recordStop, recordShutdown) = oneshot::channel();
+        let taskServer = tokio::spawn(NativeCandidateService::FreshHost(recordPrepared).fnServe(recordShutdown));
+        let resultReply = tokio::time::timeout(Duration::from_secs(10), async {
+            let mut recordSocket = TcpStream::connect(("127.0.0.1", iPort)).await?;
+            let baBody = b"{\"sCapability\":\"not-issued\"}";
+            let sHeaders = format!("POST /api/bootstrap HTTP/1.1\r\nHost: 127.0.0.1:{iPort}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",baBody.len());
+            recordSocket.write_all(sHeaders.as_bytes()).await?;
+            recordSocket.write_all(baBody).await?;
+            let mut baReply = Vec::new();
+            recordSocket.take(65537).read_to_end(&mut baReply).await?;
+            Ok::<_,io::Error>(baReply)
+        }).await;
+        let bSent = recordStop.send(()).is_ok();
+        let resultSettled = tokio::time::timeout(Duration::from_secs(10), taskServer).await;
+        assert!(bSent && matches!(resultSettled, Ok(Ok(Ok(())))), "actual prepared router did not settle");
+        let baReply = resultReply.unwrap().unwrap();
+        assert!(baReply.len() <= 65536 && baReply.starts_with(b"HTTP/1.1 401 "));
+        assert!(!pathControl.join("locks/Fresh Name.lock").exists());
+        assert_eq!(std::fs::read(pathControl.join("registry.json")).unwrap(), b"{\"listProjects\":[]}");
+        assert!(matches!(recordEngine.foptionalsMintBootstrapCapability(false), Err(BrowserBootstrapError::Closed)));
+        std::fs::remove_dir_all(pathControl).unwrap();
+    }
+
+    #[tokio::test]
+    async fn fnRefuseRetargetedSelectionBeforeServingAndRetainActualCustody() {
+        let pathControl = crate::resourceAcquisition::fpathCreateFreshStartupFixture();
+        let pathAlias = pathControl.join("project-alias");
+        symlink(pathControl.join("project"), &pathAlias).unwrap();
+        let recordSelection = FreshHostRootSelection::frecordCapture("Fresh Name".into(), pathControl.clone(), pathAlias.clone()).unwrap();
+        let recordApplication = NativeBootstrapApplication::frecordBind(0, JournalIntegerDigitPolicy::frecordCreate(0).unwrap()).await.unwrap();
+        let iPort = recordApplication.iPort;
+        let recordPrepared = recordSelection.frecordPrepare(recordApplication).unwrap();
+        std::fs::remove_file(&pathAlias).unwrap();
+        symlink(pathControl.join("journal"), &pathAlias).unwrap();
+        let (recordStop, recordShutdown) = oneshot::channel();
+        let errorPreparation = recordPrepared.fnServe(recordShutdown).await.unwrap_err();
+        assert!(errorPreparation.optionalrecordSelection.is_some());
+        assert!(matches!(errorPreparation.optionalerrorPreparation.as_ref().unwrap().optionalerrorRefusal,
+            Some(crate::resourceAcquisition::ResourceAcquisitionRefusal::RootChanged)));
+        let (optionalrecordApplication, optionalrecordCustody, _, optionalerrorServe) = errorPreparation.ftRecover();
+        assert!(optionalerrorServe.is_none());
+        let recordApplication = optionalrecordApplication.unwrap();
+        assert_eq!(recordApplication.iPort, iPort);
+        optionalrecordCustody.unwrap().fnClose().unwrap();
+        recordApplication.recordEngine.fnClose().unwrap();
+        drop(recordStop);
+        drop(recordApplication);
+        std::fs::remove_dir_all(pathControl).unwrap();
+    }
+
+    #[tokio::test]
+    async fn fnKeepRegisteredNamePhysicalAliasAndCanonicalPresenceRefusals() {
+        for iCase in 0..3 {
+            let pathControl = crate::resourceAcquisition::fpathCreateFreshStartupFixture();
+            if iCase < 2 {
+                let sRegisteredName = if iCase == 0 { "Fresh Name" } else { "different-name" };
+                let pathRegistered = if iCase == 0 { pathControl.join("journal") } else { pathControl.join("project") };
+                std::fs::write(pathControl.join("registry.json"), serde_json::to_vec(&serde_json::json!({
+                    "listProjects":[{"sName":sRegisteredName,"sDirectory":pathRegistered,"sMode":"native"}]})).unwrap()).unwrap();
+            } else {
+                std::fs::write(pathControl.join("locks/Fresh Name.lock"), b"existing").unwrap();
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(pathControl.join("locks/Fresh Name.lock"), std::fs::Permissions::from_mode(0o600)).unwrap();
+            }
+            let recordSelection = FreshHostRootSelection::frecordCapture("Fresh Name".into(), pathControl.clone(), pathControl.join("project")).unwrap();
+            let recordApplication = NativeBootstrapApplication::frecordBind(0, JournalIntegerDigitPolicy::frecordCreate(0).unwrap()).await.unwrap();
+            let errorPreparation = match recordSelection.frecordPrepare(recordApplication) {
+                Err(NativeApplicationError::FreshHost(errorPreparation)) => errorPreparation,
+                _ => panic!("existing G2 refusal was bypassed"),
+            };
+            let errorExpected = if iCase < 2 { crate::resourceAcquisition::ResourceAcquisitionRefusal::PythonRegistered }
+                else { crate::resourceAcquisition::ResourceAcquisitionRefusal::CanonicalPresent };
+            assert_eq!(errorPreparation.optionalerrorPreparation.as_ref().unwrap().optionalerrorRefusal, Some(errorExpected));
+            let (optionalrecordApplication, _, _, _) = errorPreparation.ftRecover();
+            optionalrecordApplication.unwrap().recordEngine.fnClose().unwrap();
+            std::fs::remove_dir_all(pathControl).unwrap();
+        }
+    }
+}
+
+#[cfg(test)]
+mod freshHostRootRefusalTests {
+    use super::*;
+    #[test]
+    fn fnRefuseMissingAndNonDirectoryRootsWithoutCreatingThem() {
+        let pathControl = crate::resourceAcquisition::fpathCreateFreshStartupFixture();
+        let pathJournal = pathControl.join("journal");
+        std::fs::remove_dir(&pathJournal).unwrap();
+        let resultMissing = FreshHostRootSelection::frecordCapture("Fresh Name".into(),pathControl.clone(),pathControl.join("project"));
+        assert!(matches!(resultMissing, Err(NativeApplicationError::FreshHostRoot { ref errorIo, .. }) if errorIo.kind()==io::ErrorKind::NotFound));
+        assert!(!pathJournal.exists());
+        std::fs::write(&pathJournal,b"not a directory").unwrap();
+        let resultFile = FreshHostRootSelection::frecordCapture("Fresh Name".into(),pathControl.clone(),pathControl.join("project"));
+        assert!(matches!(resultFile, Err(NativeApplicationError::FreshHostRoot { ref errorIo, .. }) if errorIo.kind()==io::ErrorKind::InvalidInput));
+        std::fs::remove_dir_all(pathControl).unwrap();
     }
 }

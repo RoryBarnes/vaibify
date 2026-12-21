@@ -256,10 +256,7 @@ impl AcquiredResourceSnapshot {
         recordControl: ConfiguredJournalRoot, recordProject: ConfiguredJournalRoot,
         recordLocks: ConfiguredJournalRoot,
     ) -> Result<Self, ResourceAcquisitionError> {
-        let baName = sResourceName.fsBorrowName().as_bytes();
-        if baName.is_empty() || baName.len() > 64 || !baName[0].is_ascii_alphanumeric()
-            || !baName.iter().all(|&iByte| iByte.is_ascii_alphanumeric() || b" ._-".contains(&iByte))
-            || identityResource.fsBorrowId().is_empty()
+        if !fbIsValidResourceName(sResourceName.fsBorrowName()) || identityResource.fsBorrowId().is_empty()
         { return Err(ResourceAcquisitionError::ferrorRefuse(ResourceAcquisitionRefusal::InvalidResource)); }
         let recordEmpty = AcquisitionRootIdentity { iDevice: 0, iInode: 0, iUser: 0 };
         let mut recordSnapshot = Self { sResourceName, identityResource, recordControl, recordProject, recordLocks,
@@ -658,10 +655,7 @@ impl FreshStartupRootCustody {
         recordControl: ConfiguredJournalRoot, recordProject: ConfiguredJournalRoot,
         recordJournal: ConfiguredJournalRoot, recordLocks: ConfiguredJournalRoot,
     ) -> Result<Self, ResourceAcquisitionError> {
-        let baName = sResourceName.fsBorrowName().as_bytes();
-        if baName.is_empty() || baName.len() > 64 || !baName[0].is_ascii_alphanumeric()
-            || !baName.iter().all(|&iByte| iByte.is_ascii_alphanumeric() || b" ._-".contains(&iByte))
-            || identityResource.fsBorrowId().is_empty()
+        if !fbIsValidResourceName(sResourceName.fsBorrowName()) || identityResource.fsBorrowId().is_empty()
         { return Err(ResourceAcquisitionError::ferrorRefuse(ResourceAcquisitionRefusal::InvalidResource)); }
         let mut recordCustody = Self { sResourceName, identityResource, listRoots: Vec::new(),
             optionaltRegistry: None, optionaltCoordinator: None, baRegistry: Vec::new(), iProcessPid: std::process::id() };
@@ -1023,5 +1017,34 @@ mod freshStartupTests {
             recordCustody.fnClose().unwrap();
             fs::remove_dir_all(pathControl).unwrap();
         }
+    }
+}
+
+/// Shared grammar for acquisition, physical startup and its explicit CLI selector.
+pub(crate) fn fbIsValidResourceName(sName: &str) -> bool {
+    let baName = sName.as_bytes();
+    !baName.is_empty() && baName.len() <= 64 && baName[0].is_ascii_alphanumeric()
+        && baName.iter().all(|&iByte| iByte.is_ascii_alphanumeric() || b" ._-".contains(&iByte))
+}
+
+impl FreshStartupRootCustody {
+    /// Join original CLI spellings to the captured physical directories, without claiming lifetime alias immutability.
+    pub(crate) fn fnRequireSelectedRootAssociations(&self, listSelected: &[(PathBuf, PathBuf, (u64, u64))])
+        -> Result<(), ResourceAcquisitionError>
+    {
+        if listSelected.len() != 4 || self.listRoots.len() != 4 {
+            return Err(ResourceAcquisitionError::ferrorRefuse(ResourceAcquisitionRefusal::RootChanged));
+        }
+        for ((pathOriginal, pathPhysical, tExpected), (recordRoot, recordHeld, _)) in listSelected.iter().zip(&self.listRoots) {
+            let pathObserved = pathOriginal.canonicalize().map_err(|errorIo|
+                ResourceAcquisitionError::ferrorKeepIo(ResourceAcquisitionStage::InspectFile, pathOriginal, errorIo))?;
+            let recordObserved = fs::metadata(pathOriginal).map_err(|errorIo|
+                ResourceAcquisitionError::ferrorKeepIo(ResourceAcquisitionStage::InspectFile, pathOriginal, errorIo))?;
+            if &pathObserved != pathPhysical || recordRoot.fpathBorrowRoot() != pathPhysical
+                || !recordObserved.is_dir() || (recordObserved.dev(), recordObserved.ino()) != *tExpected
+                || (recordHeld.iDevice, recordHeld.iInode) != *tExpected
+            { return Err(ResourceAcquisitionError::ferrorRefuse(ResourceAcquisitionRefusal::RootChanged)); }
+        }
+        self.fnCheckRoots()
     }
 }

@@ -28,7 +28,10 @@ fn main() {
             Ok(()) => (0, Ok(())),
             Err(errorLaunch) => {
                 let resultWritten = if matches!(errorLaunch, vaibify_app::nativeApplication::NativeApplicationError::Arguments) {
-                    writeln!(std::io::stderr(), "usage: vaibify-native-candidate bootstrap-server --port <u16> --integer-digit-limit <0|640..2147483647> --no-browser")
+                    let resultUsage = writeln!(std::io::stderr(), "usage: vaibify-native-candidate bootstrap-server --port <u16> --integer-digit-limit <0|640..2147483647> --no-browser");
+                    if saArguments.len() > 6 {
+                        resultUsage.and_then(|_| writeln!(std::io::stderr(), "fresh-host suffix: --fresh-host <name> --control-directory <absolute-existing-root> --project-directory <absolute-existing-root>"))
+                    } else { resultUsage }
                 } else {
                     writeln!(std::io::stderr(), "Native bootstrap candidate failed ({errorLaunch:?}).")
                 }.and_then(|_| std::io::stderr().flush());

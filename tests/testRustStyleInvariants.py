@@ -48,7 +48,8 @@ DICT_EXPECTED_TYPE_FAMILIES = {
         "Notify", "AtomicBool", "Docker", "DockerDaemonStatus",
         "ContainerInspectResponse", "ContainerState", "DockerContainerSnapshot", "DockerContainerObservation",
         "ExecInspectResponse", "DockerExecSnapshot", "DockerExecObservation",
-        "CanonicalJournalOwner", "FreshStartupRootCustody", "NativeFreshStartupApplication"},
+        "CanonicalJournalOwner", "FreshStartupRootCustody", "NativeFreshStartupApplication",
+        "FreshHostRootSelection", "NativeCandidateService"},
     "identity": {"OperationIdentity", "JournalHolderIdentity", "BrowserSessionIdentity", "LeaseIdentity", "ResourceId", "OwnershipIdentity",
         "OwnedChildIdentity"},
     "journal": {"JournalV1"},
@@ -1333,4 +1334,18 @@ def testCanonicalJournalOwnerTypesKeepExistingNominalPrefixes(moduleChecker):
     ('fn fnUse(recordValue: NativeFreshStartupFailure) {}', False),
 ])
 def testFreshStartupPhysicalCustodyTypesKeepTheirExistingPrefixFamilies(moduleChecker, sSource, bExpected):
+    assert (moduleChecker.flistCheckRustSource(sSource) == []) is bExpected, sSource
+
+
+@pytest.mark.parametrize("sSource,bExpected", [
+    ("fn frecordRead() -> FreshHostRootSelection { todo!() }", True),
+    ("fn ferrorRead() -> FreshHostRootSelection { todo!() }", False),
+    ("fn fnUse(recordValue: FreshHostRootSelection) {}", True),
+    ("fn fnUse(errorValue: FreshHostRootSelection) {}", False),
+    ("fn frecordRead() -> NativeCandidateService { todo!() }", True),
+    ("fn ferrorRead() -> NativeCandidateService { todo!() }", False),
+    ("fn fnUse(recordValue: NativeCandidateService) {}", True),
+    ("fn fnUse(errorValue: NativeCandidateService) {}", False),
+])
+def testExplicitFreshHostTypesUseExistingRecordFamily(moduleChecker, sSource, bExpected):
     assert (moduleChecker.flistCheckRustSource(sSource) == []) is bExpected, sSource

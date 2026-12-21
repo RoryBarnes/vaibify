@@ -168,3 +168,74 @@ fn fnRejectExecStateArgumentsBeforeSelectingADaemon() {
     assert_eq!(ftRunCandidate(&["docker-exec-state", "id", "extra"]),
         (Some(64), Vec::new(), b"usage: vaibify-native-candidate docker-exec-state <identifier>\n".to_vec()));
 }
+
+#[test]
+fn fnRunTheExplicitFreshHostThroughTheActualCandidateAndSettleItsOwnedChild() {
+    use std::io::{Read, Write};
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+    let iObservedTime = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let pathControl = std::env::temp_dir().canonicalize().unwrap()
+        .join(format!("vaibify-explicit-host-{}-{iObservedTime}", std::process::id()));
+    std::fs::DirBuilder::new().mode(0o700).create(&pathControl).unwrap();
+    for sLeaf in ["project","journal","locks"] {
+        std::fs::DirBuilder::new().mode(0o700).create(pathControl.join(sLeaf)).unwrap();
+    }
+    for (sLeaf,baBytes) in [("registry.json",b"{\"listProjects\":[]}".as_slice()),("registry.lock",b"".as_slice())] {
+        let mut fileOutput = std::fs::OpenOptions::new().create_new(true).write(true).mode(0o600).open(pathControl.join(sLeaf)).unwrap();
+        fileOutput.write_all(baBytes).unwrap();
+    }
+    let mut processCandidate = Command::new(env!("CARGO_BIN_EXE_vaibify-native-candidate"))
+        .args(["bootstrap-server","--port","0","--integer-digit-limit","0","--no-browser","--fresh-host","Fresh Name","--control-directory"])
+        .arg(&pathControl).arg("--project-directory").arg(pathControl.join("project"))
+        .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().expect("actual fresh-host candidate");
+    let mut fileOutput = processCandidate.stdout.take().unwrap();
+    let (recordSend,recordRead) = std::sync::mpsc::channel();
+    let taskOutput = thread::spawn(move || {
+        let resultLine = (|| -> std::io::Result<Vec<u8>> {
+            let mut baLine = Vec::new();
+            while baLine.len() < 4097 {
+                let mut baByte = [0u8;1];
+                if fileOutput.read(&mut baByte)? == 0 { break; }
+                baLine.push(baByte[0]);
+                if baByte[0] == b'\n' { break; }
+            }
+            Ok(baLine)
+        })();
+        let _ = recordSend.send(resultLine);
+        fileOutput
+    });
+    let resultLine = recordRead.recv_timeout(Duration::from_secs(10));
+    let resultProbe = resultLine.as_ref().ok().and_then(|resultLine| resultLine.as_ref().ok())
+        .and_then(|baLine| std::str::from_utf8(baLine).ok())
+        .and_then(|sLine| sLine.strip_prefix("Starting native bootstrap candidate at http://127.0.0.1:"))
+        .and_then(|sPort| sPort.strip_suffix('\n')).and_then(|sPort| sPort.parse::<u16>().ok())
+        .filter(|&iPort| iPort != 0).map(fbaProbeHeadlessBootstrap);
+    let resultKill = processCandidate.kill();
+    let bSettled = fbWaitForCandidate(&mut processCandidate,1000);
+    let resultWait = if bSettled { Some(processCandidate.wait()) } else { None };
+    assert!(resultKill.is_ok() && matches!(resultWait,Some(Ok(_))),"fresh-host child cleanup is uncertain");
+    let mut fileOutput = taskOutput.join().expect("reader settles after owned child");
+    let mut baTail = Vec::new();
+    fileOutput.take(65537).read_to_end(&mut baTail).unwrap();
+    let mut baError = Vec::new();
+    processCandidate.stderr.take().unwrap().take(65537).read_to_end(&mut baError).unwrap();
+    let baLine = resultLine.unwrap().unwrap();
+    let bCanonicalAbsent = !pathControl.join("locks/Fresh Name.lock").exists();
+    let baRegistry = std::fs::read(pathControl.join("registry.json")).unwrap();
+    std::fs::remove_dir_all(pathControl).unwrap();
+    assert!(baLine.len()<4097 && baTail.is_empty() && baError.is_empty());
+    assert!(!baLine.contains(&b'#') && !baLine.windows(10).any(|baPart| baPart==b"bootstrap="));
+    assert!(resultProbe.unwrap().unwrap().starts_with(b"HTTP/1.1 401 "));
+    assert!(bCanonicalAbsent);
+    assert_eq!(baRegistry,b"{\"listProjects\":[]}");
+    // Forced-kill child settlement is not graceful-signal or production admission evidence.
+}
+
+#[test]
+fn fnRefusePartialAndReorderedFreshHostSuffixThroughTheActualExecutable() {
+    let baUsage = b"usage: vaibify-native-candidate bootstrap-server --port <u16> --integer-digit-limit <0|640..2147483647> --no-browser\nfresh-host suffix: --fresh-host <name> --control-directory <absolute-existing-root> --project-directory <absolute-existing-root>\n".to_vec();
+    assert_eq!(ftRunCandidate(&["bootstrap-server","--port","0","--integer-digit-limit","0","--no-browser","--fresh-host","Fresh Name"]),
+        (Some(64),Vec::new(),baUsage.clone()));
+    assert_eq!(ftRunCandidate(&["bootstrap-server","--port","0","--integer-digit-limit","0","--no-browser","--fresh-host","Fresh Name","--project-directory","/unused","--control-directory","/unused"]),
+        (Some(64),Vec::new(),baUsage));
+}
