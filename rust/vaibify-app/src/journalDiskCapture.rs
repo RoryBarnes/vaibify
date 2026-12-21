@@ -226,6 +226,19 @@ fn ferrorKeepReadFailure(listIssues: Vec<JournalDiskIoIssue>) -> JournalDiskRead
     JournalDiskReadFailure { listIssues, baObservedReadPrefix: Vec::new() }
 }
 
+#[cfg(test)]
+pub(crate) fn ferrorSimulateRootFailure(bCloseFailed: bool) -> JournalDiskReadFailure {
+    let pathRoot = Path::new("fixture-root");
+    let mut listIssues = Vec::new();
+    fnRecordIoIssue(&mut listIssues, JournalDiskReadStage::OpenRoot, pathRoot,
+        io::Error::from_raw_os_error(libc::ENOENT), None);
+    if bCloseFailed {
+        fnRecordIoIssue(&mut listIssues, JournalDiskReadStage::CloseRoot, pathRoot,
+            io::Error::from_raw_os_error(libc::EIO), Some(77));
+    }
+    ferrorKeepReadFailure(listIssues)
+}
+
 pub(crate) fn ftOpenFreshRoot(
     recordRoot: &ConfiguredJournalRoot, pathOperand: &Path,
 ) -> Result<(File, u64, u64), JournalDiskReadFailure> {

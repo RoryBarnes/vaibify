@@ -26,7 +26,7 @@ pub(crate) enum ResourceAcquisitionStage {
     OpenDirectory, CloseDirectory, OpenRegistryLock, AcquireRegistryLock,
     OpenRegistry, ReadRegistry, CloseRegistry, OpenResourceLock,
     AcquireResourceLock, ReadHolder, InspectRegisteredDirectory,
-    InspectFile, CloseResourceLock, UnlockRegistry, CloseRegistryLock,
+    InspectFile, UnlockResource, CloseResourceLock, UnlockRegistry, CloseRegistryLock,
 }
 
 pub(crate) struct ResourceAcquisitionIssue {
@@ -83,9 +83,33 @@ impl ResourceAcquisitionError {
         }
     }
 
-    fn fbHasCloseUncertainty(&self) -> bool {
-        self.listIssues.iter().any(|errorIssue| errorIssue.optionaliUncertainDescriptor.is_some())
+    fn fnReleaseLock(&mut self, fileLock: File, pathLock: &Path,
+        recordUnlock: ResourceAcquisitionStage, recordClose: ResourceAcquisitionStage) {
+        if let Err(errorIo) = fileLock.unlock() {
+            self.listIssues.push(ResourceAcquisitionIssue { recordStage: recordUnlock,
+                pathOperand: pathLock.to_owned(), errorIo, optionaliUncertainDescriptor: None });
+        }
+        self.fnCloseFile(fileLock, recordClose, pathLock);
     }
+
+    fn fbHasCloseUncertainty(&self) -> bool {
+        self.optionalerrorRead.as_ref().is_some_and(|errorRead| errorRead.flistBorrowIssues()
+            .iter().any(|errorIssue| errorIssue.optionaliUncertainDescriptor.is_some()))
+            || self.listIssues.iter().any(|errorIssue| errorIssue.optionaliUncertainDescriptor.is_some()
+            || matches!(errorIssue.recordStage, ResourceAcquisitionStage::UnlockResource
+                | ResourceAcquisitionStage::UnlockRegistry))
+    }
+}
+
+fn ffileAcquireExclusion(fileLock: File, pathLock: &Path,
+    recordAcquire: ResourceAcquisitionStage, recordClose: ResourceAcquisitionStage,
+) -> Result<File, ResourceAcquisitionError> {
+    if let Err(errorIo) = fnAcquireCanonicalLock(&fileLock) {
+        let mut errorBusy = ResourceAcquisitionError::ferrorKeepIo(recordAcquire, pathLock, errorIo);
+        errorBusy.fnCloseFile(fileLock, recordClose, pathLock);
+        return Err(errorBusy);
+    }
+    Ok(fileLock)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -287,10 +311,8 @@ impl AcquiredResourceSnapshot {
         let fileRegistryLock = ffileOpenSelectedLeaf(&self.recordControl, "registry.lock", libc::O_RDWR,
             self.recordControlIdentity, ResourceAcquisitionStage::OpenRegistryLock,
             ResourceAcquisitionStage::CloseRegistryLock)?;
-        self.optionalfileRegistryLock = Some(fileRegistryLock);
-        fnAcquireCanonicalLock(self.optionalfileRegistryLock.as_ref().unwrap()).map_err(|errorIo|
-            ResourceAcquisitionError::ferrorKeepIo(ResourceAcquisitionStage::AcquireRegistryLock,
-                &pathRegistryLock, errorIo))?;
+        self.optionalfileRegistryLock = Some(ffileAcquireExclusion(fileRegistryLock, &pathRegistryLock,
+            ResourceAcquisitionStage::AcquireRegistryLock, ResourceAcquisitionStage::CloseRegistryLock)?);
         let recordRegistryLock = self.optionalfileRegistryLock.as_ref().unwrap().metadata().map_err(|errorIo|
             ResourceAcquisitionError::ferrorKeepIo(ResourceAcquisitionStage::InspectFile, &pathRegistryLock, errorIo))?;
         self.optionaltRegistryLock = Some((recordRegistryLock.dev(), recordRegistryLock.ino()));
@@ -303,10 +325,8 @@ impl AcquiredResourceSnapshot {
         let fileResourceLock = ffileOpenSelectedLeaf(&self.recordLocks, &sLockLeaf, libc::O_RDWR,
             self.recordLocksIdentity, ResourceAcquisitionStage::OpenResourceLock,
             ResourceAcquisitionStage::CloseResourceLock)?;
-        self.optionalfileResourceLock = Some(fileResourceLock);
-        fnAcquireCanonicalLock(self.optionalfileResourceLock.as_ref().unwrap()).map_err(|errorIo|
-            ResourceAcquisitionError::ferrorKeepIo(ResourceAcquisitionStage::AcquireResourceLock,
-                &pathResourceLock, errorIo))?;
+        self.optionalfileResourceLock = Some(ffileAcquireExclusion(fileResourceLock, &pathResourceLock,
+            ResourceAcquisitionStage::AcquireResourceLock, ResourceAcquisitionStage::CloseResourceLock)?);
         let fileResourceLock = self.optionalfileResourceLock.as_mut().unwrap();
         let recordResourceLock = fileResourceLock.metadata().map_err(|errorIo|
             ResourceAcquisitionError::ferrorKeepIo(ResourceAcquisitionStage::InspectFile, &pathResourceLock, errorIo))?;
@@ -375,10 +395,18 @@ impl AcquiredResourceSnapshot {
         }
     }
 
-    pub(crate) fn fnRevalidate(&self) -> Result<(), ResourceAcquisitionError> {
+    pub(crate) fn fnRevalidate(&mut self) -> Result<(), ResourceAcquisitionError> {
         if self.bCloseUncertain {
             return Err(ResourceAcquisitionError::ferrorRefuse(ResourceAcquisitionRefusal::CloseUncertain));
         }
+        let resultCheck = self.fnCheckBindings();
+        if let Err(errorCheck) = &resultCheck {
+            self.bCloseUncertain = errorCheck.fbHasCloseUncertainty();
+        }
+        resultCheck
+    }
+
+    fn fnCheckBindings(&self) -> Result<(), ResourceAcquisitionError> {
         if self.optionalfileRegistryLock.is_none() || self.optionalfileResourceLock.is_none() {
             return Err(ResourceAcquisitionError::ferrorRefuse(ResourceAcquisitionRefusal::Closed));
         }
@@ -410,19 +438,20 @@ impl AcquiredResourceSnapshot {
     pub(crate) fn fbaBorrowHolder(&self) -> &[u8] { &self.baHolder }
 
     fn fnCloseOwnedExclusions(&mut self, errorClose: &mut ResourceAcquisitionError) {
-        if !errorClose.fbHasCloseUncertainty() {
+        if !self.bCloseUncertain && !errorClose.fbHasCloseUncertainty() {
             if let Some(fileResource) = self.optionalfileResourceLock.take() {
-                errorClose.fnCloseFile(fileResource, ResourceAcquisitionStage::CloseResourceLock,
-                    &self.recordLocks.fpathBorrowRoot().join(format!("{}.lock", self.sResourceName.fsBorrowName())));
+                errorClose.fnReleaseLock(fileResource,
+                    &self.recordLocks.fpathBorrowRoot().join(format!("{}.lock", self.sResourceName.fsBorrowName())),
+                    ResourceAcquisitionStage::UnlockResource, ResourceAcquisitionStage::CloseResourceLock);
             }
         }
-        if !errorClose.fbHasCloseUncertainty() {
+        if !self.bCloseUncertain && !errorClose.fbHasCloseUncertainty() {
             if let Some(fileRegistry) = self.optionalfileRegistryLock.take() {
-                errorClose.fnCloseFile(fileRegistry, ResourceAcquisitionStage::CloseRegistryLock,
-                    &self.recordControl.fpathBorrowRoot().join("registry.lock"));
+                errorClose.fnReleaseLock(fileRegistry, &self.recordControl.fpathBorrowRoot().join("registry.lock"),
+                    ResourceAcquisitionStage::UnlockRegistry, ResourceAcquisitionStage::CloseRegistryLock);
             }
         }
-        if errorClose.fbHasCloseUncertainty() {
+        if self.bCloseUncertain || errorClose.fbHasCloseUncertainty() {
             self.bCloseUncertain = true;
             for optionalfile in [&mut self.optionalfileResourceLock, &mut self.optionalfileRegistryLock] {
                 if let Some(fileRetained) = optionalfile.take() {
@@ -470,6 +499,15 @@ mod tests {
     }
 
     #[test]
+    fn fnDistinguishNestedRootCloseUncertaintyFromAnOpenFailure() {
+        for bCloseFailed in [false, true] {
+            let errorRead = crate::journalDiskCapture::ferrorSimulateRootFailure(bCloseFailed);
+            let errorAcquire = ResourceAcquisitionError::ferrorKeepRead(errorRead);
+            assert_eq!(errorAcquire.fbHasCloseUncertainty(), bCloseFailed);
+        }
+    }
+
+    #[test]
     fn fnAcquireRealExistingExclusionsWithoutIssuingJournalAdmissionOrChangingBytes() {
         let recordFixture = JournalMutationFixture::frecordCreate();
         let baRegistryBefore = fs::read(recordFixture.pathControl.join("registry.json")).unwrap();
@@ -486,10 +524,13 @@ mod tests {
         };
         assert_eq!(errorBusy.listIssues[0].recordStage, ResourceAcquisitionStage::AcquireRegistryLock);
         assert_eq!(errorBusy.listIssues[0].errorIo.kind(), io::ErrorKind::WouldBlock);
+        let fileRegistry = recordSnapshot.optionalfileRegistryLock.as_ref().unwrap().try_clone().unwrap();
+        let fileResource = recordSnapshot.optionalfileResourceLock.as_ref().unwrap().try_clone().unwrap();
         recordSnapshot.fnRelease().unwrap();
         assert!(matches!(recordSnapshot.fnRevalidate().unwrap_err().optionalerrorRefusal,
             Some(ResourceAcquisitionRefusal::Closed)));
         let mut recordNext = frecordAcquireObservedFixture(&recordFixture).unwrap();
+        drop((fileRegistry, fileResource));
         recordNext.fnRelease().unwrap();
         assert_eq!(fs::read(recordFixture.pathControl.join("registry.json")).unwrap(), baRegistryBefore);
         assert_eq!(fs::read(recordFixture.pathControl.join("locks/fixture-owner.lock")).unwrap(), baHolderBefore);
@@ -721,19 +762,12 @@ impl FreshStartupRootCustody {
     fn ftCaptureWithCoordinator(&self, fileLock: File, pathLock: &Path)
         -> Result<(Vec<u8>, (u64, u64), (u64, u64)), ResourceAcquisitionError>
     {
+        let fileLock = ffileAcquireExclusion(fileLock, pathLock,
+            ResourceAcquisitionStage::AcquireRegistryLock, ResourceAcquisitionStage::CloseRegistryLock)?;
+        let resultCapture = self.ftReadFreshSource(&fileLock);
         let mut errorClose = ResourceAcquisitionError::ferrorCreate();
-        let resultCapture = fnAcquireCanonicalLock(&fileLock).map_err(|errorIo|
-            ResourceAcquisitionError::ferrorKeepIo(ResourceAcquisitionStage::AcquireRegistryLock,
-                pathLock, errorIo)).and_then(|_| {
-            let resultRead = self.ftReadFreshSource(&fileLock);
-            // A concurrent spawn can retain the same open file description until exec.
-            if let Err(errorIo) = fileLock.unlock() {
-                errorClose = ResourceAcquisitionError::ferrorKeepIo(
-                    ResourceAcquisitionStage::UnlockRegistry, pathLock, errorIo);
-            }
-            resultRead
-        });
-        errorClose.fnCloseFile(fileLock, ResourceAcquisitionStage::CloseRegistryLock, pathLock);
+        errorClose.fnReleaseLock(fileLock, pathLock,
+            ResourceAcquisitionStage::UnlockRegistry, ResourceAcquisitionStage::CloseRegistryLock);
         if !errorClose.listIssues.is_empty() {
             return match resultCapture {
                 Err(mut errorCapture) => {

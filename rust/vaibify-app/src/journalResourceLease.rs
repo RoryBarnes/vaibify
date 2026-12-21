@@ -25,7 +25,7 @@ pub(crate) enum JournalResourceRefusal {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum JournalResourceStage {
     OpenRegistry, InspectRegistry, ReadRegistry, CloseRegistry, CloseDirectory,
-    OpenLock, AcquireLock, InspectLock, ReadHolder, CloseLock,
+    OpenLock, AcquireLock, InspectLock, ReadHolder, Unlock, CloseLock,
 }
 
 #[derive(Debug)]
@@ -70,6 +70,17 @@ impl JournalResourceError {
                 optionaliUncertainDescriptor: Some(iDescriptor),
             });
         }
+    }
+
+    fn fnReleaseCanonicalLock(&mut self, fileLock: File, pathLock: &Path) {
+        // A concurrent spawn may still hold a duplicate until exec.
+        if let Err(errorIo) = fileLock.unlock() {
+            self.listIoIssues.push(JournalResourceIoIssue {
+                recordStage: JournalResourceStage::Unlock, pathOperand: pathLock.to_owned(),
+                errorIo, optionaliUncertainDescriptor: None,
+            });
+        }
+        self.fnCloseFile(fileLock, JournalResourceStage::CloseLock, pathLock);
     }
 }
 
@@ -284,7 +295,7 @@ impl JournalResourceLease {
         let resultValidate = recordLease.fnRevalidate().and_then(|_| recordLease.fnRequireInitialJournalClear(recordPolicy, recordProfile));
         if let Err(mut errorRefusal) = resultValidate {
             if let Some(fileLock) = recordLease.optionalfileLock.take() {
-                errorRefusal.fnCloseFile(fileLock, JournalResourceStage::CloseLock, &pathLock);
+                errorRefusal.fnReleaseCanonicalLock(fileLock, &pathLock);
             }
             return Err(errorRefusal);
         }
@@ -378,7 +389,12 @@ impl JournalResourceLease {
             JournalResourceError::ferrorRefuse(JournalResourceRefusal::Closed))?;
         let pathLock = self.recordAdmission.recordBinding.recordLocks.fpathBorrowRoot()
             .join(self.recordAdmission.recordBinding.recordLockLeaf.fsBorrowName());
-        fnCloseChecked(fileLock, JournalResourceStage::CloseLock, &pathLock)
+        let mut errorRelease = JournalResourceError {
+            optionalerrorRefusal: None, optionalerrorRead: None, optionaltIdentityMismatch: None,
+            listIoIssues: Vec::new(),
+        };
+        errorRelease.fnReleaseCanonicalLock(fileLock, &pathLock);
+        if errorRelease.listIoIssues.is_empty() { Ok(()) } else { Err(errorRelease) }
     }
 }
 
@@ -738,6 +754,22 @@ mod tests {
             JournalIntegerDigitPolicy::frecordCreate(0).unwrap(), JournalJsonDiagnosticProfile::Cpython313Plus));
         assert_eq!(errorCrossed.optionalerrorRefusal, Some(JournalResourceRefusal::WrongResource));
         assert!(!recordFixture.pathControl.join("journal/fixture-owner.operationJournal").exists());
+        recordFixture.fnRemove();
+    }
+
+    #[test]
+    fn fnReleaseTheCanonicalLockWhileADuplicateDescriptorSurvives() {
+        let recordFixture = JournalMutationFixture::frecordCreate();
+        let mut recordLease = recordFixture.frecordAcquire().unwrap();
+        let fileDuplicate = recordLease.optionalfileLock.as_ref().unwrap().try_clone().unwrap();
+        let errorBusy = ferrorRequireRefusal(recordFixture.frecordAcquire());
+        assert_eq!(errorBusy.listIoIssues[0].recordStage, JournalResourceStage::AcquireLock);
+        recordLease.fnRelease().unwrap();
+        let mut recordSuccessor = recordFixture.frecordAcquire().unwrap();
+        drop(fileDuplicate);
+        let errorBusy = ferrorRequireRefusal(recordFixture.frecordAcquire());
+        assert_eq!(errorBusy.listIoIssues[0].recordStage, JournalResourceStage::AcquireLock);
+        recordSuccessor.fnRelease().unwrap();
         recordFixture.fnRemove();
     }
 
