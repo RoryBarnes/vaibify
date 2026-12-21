@@ -3,3 +3,4 @@
 #![deny(unused_must_use)]
 
 pub mod nativeBootstrap;
+pub mod journalReadBoundary;
