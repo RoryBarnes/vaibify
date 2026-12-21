@@ -464,10 +464,10 @@ var VaibifyTestManager = (function () {
                 iStepIndex + "/run-tests"
             );
             step.dictVerification = step.dictVerification || {};
+            var dictSpoken = fdictApplyRunVerdict(iStepIndex, dictResult);
             fnApplyCategoryResults(
-                step, dictResult.dictCategoryResults,
-                fdictApplyRunVerdict(iStepIndex, dictResult));
-            if (typeof dictResult.sUnitTest !== "string") {
+                step, dictResult.dictCategoryResults, dictSpoken);
+            if (!dictSpoken.bAggregate) {
                 step.dictVerification.sUnitTest =
                     dictResult.bPassed ? "passed" : "failed";
             }
@@ -496,31 +496,70 @@ var VaibifyTestManager = (function () {
         }
     }
 
+    var LIST_TEST_AXIS_KEYS = [
+        "sUnitTest", "sIntegrity", "sQualitative", "sQuantitative"];
+
+    function _fdictStoreHubTestAxes(dictVerify, dictAxes) {
+        /* The hub's own value for each test axis, stored as given.
+           "error" (a refused standards file) and "unnecessary" are
+           the hub's words: no result on the same answer can say them,
+           so the page never infers an axis the hub has sent. Returns
+           what the hub thereby spoke for: every category, and the
+           aggregate when it sent one. */
+        for (var i = 0; i < LIST_TEST_AXIS_KEYS.length; i++) {
+            var sKey = LIST_TEST_AXIS_KEYS[i];
+            if (typeof dictAxes[sKey] === "string") {
+                dictVerify[sKey] = dictAxes[sKey];
+            }
+        }
+        return {
+            integrity: true, qualitative: true, quantitative: true,
+            bAggregate: typeof dictAxes.sUnitTest === "string",
+        };
+    }
+
     function fdictApplyRunVerdict(iStepIndex, dictResult) {
-        /* A test run answers with the category states the hub derived
-           from the runs it just made, and its saved aggregate. The page
-           applies them as it applies a poll's: a command that exited 0
-           says nothing about a test file it did not run, so the exit
-           status never paints a category the marker speaks for.
-           Returns {category: true} for the categories so applied. */
+        /* A test run answers with the hub's verdict: its value for
+           each test axis (dictTestAxes), and the category states it
+           derived from the runs it just made. The page stores the axes
+           as given and composes none. Where an answer carries no axes,
+           the states are applied as a poll's are: a command that
+           exited 0 says nothing about a test file it did not run.
+           Returns {category: true} for the categories the hub spoke
+           for, and bAggregate when it gave the aggregate too. */
         var dictSpoken = {};
         var dictWorkflow = VaibifyApp.fdictGetWorkflow();
         var dictStep = dictWorkflow && dictWorkflow.listSteps
             ? dictWorkflow.listSteps[iStepIndex] : null;
-        var dictStates = (dictResult || {}).dictCategoryStates;
-        if (!dictStep || !dictStates) return dictSpoken;
+        var dictStates = (dictResult || {}).dictCategoryStates || {};
+        var dictAxes = (dictResult || {}).dictTestAxes;
+        if (!dictStep) return dictSpoken;
         dictStep.dictVerification = dictStep.dictVerification || {};
-        fbApplyCategoryStates(dictStep.dictVerification, dictStates);
+        if (dictAxes && typeof dictAxes === "object") {
+            dictSpoken = _fdictStoreHubTestAxes(
+                dictStep.dictVerification, dictAxes);
+        } else {
+            fbApplyCategoryStates(dictStep.dictVerification, dictStates);
+        }
         for (var sCategory in dictStates) {
             if (!(dictStates[sCategory] || {}).bHasMarkerInfo) continue;
             dictSpoken[sCategory] = true;
             _fnRecordCategoryFileNotes(
                 iStepIndex, sCategory, dictStates[sCategory]);
         }
-        if (typeof dictResult.sUnitTest === "string") {
+        if (!dictSpoken.bAggregate &&
+                typeof dictResult.sUnitTest === "string") {
             dictStep.dictVerification.sUnitTest = dictResult.sUnitTest;
+            dictSpoken.bAggregate = true;
         }
         return dictSpoken;
+    }
+
+    function _fbExitStatusMayPaint(dictVerify, sVerifyKey, dictSpoken, sName) {
+        /* An exit status sets a category only when the hub said
+           nothing of it, and never over the hub's "error". */
+        return !(dictSpoken || {})[sName] &&
+            dictVerify[sVerifyKey] !== "error";
     }
 
     function fnApplyCategoryResults(
@@ -536,7 +575,9 @@ var VaibifyTestManager = (function () {
         for (var sKey in dictMap) {
             var dictCat = dictCategoryResults[sKey];
             if (dictCat) {
-                if (!(dictSpoken || {})[sKey.slice(4).toLowerCase()]) {
+                if (_fbExitStatusMayPaint(
+                        step.dictVerification, dictMap[sKey], dictSpoken,
+                        sKey.slice(4).toLowerCase())) {
                     step.dictVerification[dictMap[sKey]] =
                         dictCat.bPassed ? "passed" : "failed";
                 }
@@ -574,7 +615,8 @@ var VaibifyTestManager = (function () {
         var sKey = "s" + sCategory.charAt(0).toUpperCase() +
             sCategory.slice(1);
         var dictSpoken = fdictApplyRunVerdict(iStepIndex, dictResult);
-        if (!dictSpoken[sCategory]) {
+        if (_fbExitStatusMayPaint(
+                dictStep.dictVerification, sKey, dictSpoken, sCategory)) {
             dictStep.dictVerification[sKey] =
                 dictResult.bPassed ? "passed" : "failed";
         }
@@ -584,7 +626,7 @@ var VaibifyTestManager = (function () {
         if (dictTests[sCatKey] && dictResult.sOutput) {
             dictTests[sCatKey].sLastOutput = dictResult.sOutput;
         }
-        if (typeof dictResult.sUnitTest !== "string") {
+        if (!dictSpoken.bAggregate) {
             fnComputeAggregateTestState(iStepIndex);
         }
         VaibifyApp.fnClearOutputModified(iStepIndex);
@@ -647,10 +689,11 @@ var VaibifyTestManager = (function () {
     function fnApplyTestResultToCategories(
         dictStep, sResult, sOutput, dictCategoryResults, dictSpoken
     ) {
-        /* The exit status sets a category only where the hub's answer
-           did not speak for it (dictSpoken, from fdictApplyRunVerdict):
-           a command that exited 0 says nothing of a test file it did
-           not run. Each category's output is kept either way. */
+        /* The exit status sets a category only where the hub's event
+           did not speak for it (dictSpoken, from fdictApplyRunVerdict)
+           and never over the hub's "error": a command that exited 0
+           says nothing of a test file it did not run. Each category's
+           output is kept either way. */
         var dictVerify = dictStep.dictVerification;
         var dictTests = dictStep.dictTests || {};
         var listKeys = [
@@ -664,7 +707,9 @@ var VaibifyTestManager = (function () {
             var dictCat = dictTests[sCatKey] || {};
             if ((dictCat.saCommands || []).length === 0) continue;
             var dictCatEntry = (dictCategoryResults || {})[sCatKey];
-            if (!(dictSpoken || {})[sCatKey.slice(4).toLowerCase()]) {
+            if (_fbExitStatusMayPaint(
+                    dictVerify, sVerifyKey, dictSpoken,
+                    sCatKey.slice(4).toLowerCase())) {
                 dictVerify[sVerifyKey] = _fsCategoryExitStatus(
                     dictCatEntry, sResult);
             }
@@ -689,7 +734,7 @@ var VaibifyTestManager = (function () {
            exit status sets the aggregate, and a category, only where
            that verdict is silent. */
         var dictSpoken = fdictApplyRunVerdict(iStep, dictEvent);
-        if (typeof dictEvent.sUnitTest !== "string") {
+        if (!dictSpoken.bAggregate) {
             dictStep.dictVerification.sUnitTest = dictEvent.sResult;
         }
         fnApplyTestResultToCategories(

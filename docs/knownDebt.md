@@ -206,6 +206,26 @@ without discussion:
   (`supersededTests`). Code that derives a test file's path from the
   step directory, rather than reading the declaration, has not been
   audited against a renamed step.
+- The files of a test category that became N/A are deleted with no
+  re-check of their bytes. The deterministic writer judges them when it
+  plans (`_flistFilesAPlanWouldOverwrite`) and names them by path
+  (`listFilesToRemove`) with no digest, so the confined delete
+  (`confinedRemove`) can hold them only to its walk and its file-type
+  check: it will not follow a link to them or delete anything but a
+  regular file in the step's `tests/` folder, but a file edited between
+  the plan and the delete goes. Closing it means recording a digest in
+  the writer's plan, as the superseded pairs do.
+- The poll overwrites a test category's `error` with whatever the
+  marker says of that category (`_fbApplyCategoryState` protects only
+  `unnecessary`), so the hub's `error` for a refused standards file can
+  be replaced within one poll interval by `untested` or by an older
+  recorded result. The routes and the page now keep `error` as the hub
+  gave it; the poll's own rule was not changed.
+- A whole-step test run folds its aggregate from the category axes
+  once the marker speaks, and so does every poll
+  (`fbRefreshAggregateTestStates`), which leaves a failing test command
+  outside the three categories visible in the run's own answer and
+  toast only.
 - A sign-off made before sign-offs recorded their scripts
   (`dictUserVerifiedScriptHashes` absent) is judged by the script's
   timestamp, not its bytes, until the researcher signs the step again.

@@ -90,15 +90,17 @@ async def _fsetRunIdsBeforeTheTests(tMarkerReader):
 async def _fdictVerdictOfTheTests(
     tMarkerReader, setRunIdsBefore, dictCategoryResults,
 ):
-    """Return the marker's verdict on the runs just made, or {}.
+    """Return the hub's verdict on the runs just made; {} for a rerun.
 
     The exit status of a test command says nothing about a test file
     the command did not run, so the event carries what the marker says
-    of the runs this step just made (``testCategoryVerdict``). Nothing
-    here writes to the step: the page applies the event and the poll
-    owns the step's saved state. ``{}`` -- no marker, a marker that
-    could not be read, or one that speaks for no category -- leaves the
-    exit status as all there is.
+    of the runs this step just made (``testCategoryVerdict``), and the
+    hub's value for each test axis (``dictTestAxes``) for the page to
+    store as given. Nothing here writes to the step: the page applies
+    the event and the poll owns the step's saved state. With no
+    marker, one that could not be read, or one that speaks for no
+    category, the axes are what the hub makes of the exit statuses,
+    and an axis it left at ``error`` stays there.
     """
     if not tMarkerReader:
         return {}

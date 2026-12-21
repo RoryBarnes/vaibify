@@ -4834,6 +4834,13 @@ pre.quarantine-remedy {
     margin-right: 4px;
 }
 
+/* The hub's sentence under a saved test's result when the run gave the
+   step no verdict. */
+.test-no-marker-verdict {
+    color: var(--text-secondary);
+    margin-top: 8px;
+}
+
 .btn-run-tests,
 .btn-run-all-tests,
 .btn-run-category,

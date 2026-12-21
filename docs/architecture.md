@@ -2009,7 +2009,9 @@ These carry the core execution logic:
   category states, whether a declared command runs each test file, and
   the derivation the poll and a test run share.
 - `supersededTests.py` — which earlier test files a regeneration
-  replaces, and which of them may be removed.
+  replaces, and which of them may be removed. The delete itself is
+  `vaibify/docker/confinedRemove.py`, the delete-side twin of the
+  confined write.
 
 ### Test generation modules
 
@@ -2638,6 +2640,26 @@ Three repairs, and the category rule itself did not change:
   without writing to the step, since the page applies the event and the
   poll owns the saved state.
 
+Two rules complete the third repair, both found by review after it
+shipped. **The hub's verdict is stored as given.** Every answer and
+every event carries `dictTestAxes`, the hub's own value for each test
+axis, and the page stores those and derives none. Before, the page
+painted a category the marker was silent on from its result, and a
+result can only say passed or failed: a category whose standards file
+the hub had refused was `error` on the hub and `failed` on the page,
+which then saved `failed` over it. An axis the hub left at `error` is
+kept by the non-mutating derivation behind the pipeline event as well,
+and by the page even for an event that carries no axes. **An exit
+status alone never writes a pass after a saved test's run.** One file
+ran; its exit status proves a failure and nothing more. Where the
+marker gives no verdict for it (its name puts it in no category, or
+the run recorded no result for that category), the aggregate is what
+the category axes fold to, a step with no category keeps the value it
+held, and the answer carries the hub's sentence saying that no marker
+verdict exists (`fdictApplyVerdictOfSavedTest`). A whole-step run of a
+step that declares no categories is still judged by its exit status,
+which is all such a step has.
+
 `tests/testTestCommandCoverage.py`,
 `tests/testATestFileNoCommandRunsIsNamed.py`,
 `tests/testATestRunAnswersForItsOwnRuns.py`,
@@ -2665,19 +2687,49 @@ and it is left for the row above to name if nothing runs it. Within the
 two pairs, a file is removed only when it is vaibify's own unedited
 output; one that was edited, cannot be read, or whose standards file
 cannot be identified is kept and named in the generation's notice.
-Force overwrite widens none of this: the code never receives the flag.
+Present is not absent: a test file or a standards file that exists and
+holds nothing is a file, and keeps its pair like any other that is not
+vaibify's output. Reading both as an empty string once scheduled a
+test for deletion beside an empty standards file. Force overwrite
+widens none of this: the code never receives the flag.
 
-The delete is checked twice and confined. The plan is made after the
-replacement is written and before the declaration is repointed, and
-records the digest of each file it judged. The removal re-reads every
-file immediately before deleting and keeps any whose bytes moved. Only
-a path directly inside the folder the replacement was just written
-into is accepted, the shell refuses a symbolic link at the folder or
-the file, and what was removed is read back rather than assumed. The
-delete runs under the route's own mode-(a) admission
-(`_fnRemoveFilesTheGenerationRetired`), with the files of a category
-that became N/A. The logic sits at the route, not in the deterministic
-writer, so the model-written path gets it too.
+The delete is checked twice, and the second check is made by the
+program that deletes (`vaibify/docker/confinedRemove.py`). The plan is
+made after the replacement is written and before the declaration is
+repointed, and records the digest of each file it judged. The first
+version of the removal re-read each file by its path and then ran
+`rm`, guarded by a test that neither the tests folder nor the file was
+a symbolic link. That guard said nothing of the folders above them:
+with the step folder swapped for a link, the delete landed in whatever
+folder the link led to. A path string names a directory and an entry
+in two separate decisions, so the check and the delete now share one
+directory instead. A fixed program opens the project repository once,
+walks every component down to the tests folder with `O_NOFOLLOW`
+against the descriptor it holds (the confined writer's own walk),
+takes a regular file only, re-hashes it through that descriptor
+against the plan's digest, and unlinks by name against the same
+descriptor, a pair whole or not at all. The request travels as JSON on
+standard input, so no path is ever program or shell text.
+
+The program also refuses to unlink a file that IS the replacement just
+written, by device and inode. Spelling cannot decide that: a declared
+name that differs from the replacement's only in case is the
+replacement on a case-insensitive file system, and the first version,
+comparing strings, deleted the file it had just written there. Such a
+name is not an earlier file, so nothing is reported for it.
+
+The program reports what it did with each file, and the kept list is
+built from that report: a file the report does not account for was not
+removed. It runs through the connection's stdin-fed program primitive
+on whichever leg serves the project (a host project with the hub's own
+interpreter), under the route's mode-(a) admission
+(`_fnRemoveFilesTheGenerationRetired`), as one exec that also carries
+the files of a category that became N/A. Those are confined by the
+same walk and file-type check but carry no digest, because the
+generator's plan records none; see `knownDebt.md`. A Python without
+directory-relative access removes nothing and says so. The logic sits
+at the route, not in the deterministic writer, so the model-written
+path gets it too. `tests/testConfinedRemove.py`,
 `tests/testARegenerationRetiresWhatItReplaces.py` and
 `tests/testRetiredTestsGoUnderTheirOwnAdmission.py` hold it.
 

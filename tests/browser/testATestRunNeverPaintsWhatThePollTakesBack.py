@@ -141,13 +141,16 @@ _S_HOLD_THE_STEP_AND_RECORD_ASSIGNMENTS = """(dictVerification) => {
 }"""
 
 
-def _fnOpenTheStepHeldBack(pageDashboard, serverHub, dictQuantitative):
+def _fnOpenTheStepHeldBack(
+    pageDashboard, serverHub, dictQuantitative, sQuantitativeHeld="untested",
+):
     dictScript = {
         "dictMarkers": _fdictPollMarkers(dictQuantitative), "iPolls": 0}
     _fnAnswerEveryPollWith(pageDashboard, dictScript)
     fnOpenTheSeededHostWorkflow(pageDashboard, serverHub)
     pageDashboard.evaluate(
-        _S_HOLD_THE_STEP_AND_RECORD_ASSIGNMENTS, DICT_HELD_VERIFICATION)
+        _S_HOLD_THE_STEP_AND_RECORD_ASSIGNMENTS,
+        dict(DICT_HELD_VERIFICATION, sQuantitative=sQuantitativeHeld))
     pageDashboard.click(f'.step-item:has-text("{S_HOST_STEP_NAME}")')
     pageDashboard.click(
         '.verification-row[data-approver="unitTest"][data-step="0"]')
@@ -383,4 +386,169 @@ def test_a_pipeline_event_with_no_verdict_is_painted_from_its_exit_status(
     dictVerification = pageDashboard.evaluate(
         "() => VaibifyApp.fdictGetWorkflow().listSteps[0].dictVerification")
     assert dictVerification["sUnitTest"] == "passed"
+    assert pageDashboard.listPageErrors == []
+
+
+# ------------------------------- the hub's verdict is stored as given
+
+
+S_NO_MARKER_VERDICT = (
+    "The test exited 0. No recorded result of this run counts toward "
+    "the step's test categories, so it did not change the step's "
+    "unit-test verdict. Run the step's tests to judge the step.")
+
+
+def _fdictAxes(sQuantitative, sUnitTest):
+    return {"sUnitTest": sUnitTest, "sIntegrity": "passed",
+            "sQualitative": "passed", "sQuantitative": sQuantitative}
+
+
+def _fdictSilentQuantitative():
+    return _fdictState("untested", bHasMarkerInfo=False)
+
+
+def _fbIsTheStepSave(requestSent):
+    return requestSent.method == "PUT" and "/api/steps/" in requestSent.url
+
+
+@pytest.mark.falsification
+def test_a_category_the_hub_calls_error_is_stored_drawn_and_saved_as_error(
+    pageDashboard, serverHub,
+):
+    """A refused standards file is the hub's ``error``, not the page's ``failed``.
+
+    The answer's category result says only that the category did not
+    pass, and the marker says nothing of it. The hub's own axes say
+    ``error``. The page stores that, draws that, and sends that back
+    when it saves the step: it never infers a verdict from the result.
+
+    Kills: painting a category from its result when the answer carries
+    the hub's test axes.
+    """
+    _fnOpenTheStepHeldBack(
+        pageDashboard, serverHub, _fdictSilentQuantitative())
+    dictAnswer = _fdictRunAnswer()
+    dictAnswer.update(
+        bPassed=False, iExitCode=1, dictCategoryStates={},
+        sUnitTest="failed", dictTestAxes=_fdictAxes("error", "failed"))
+    dictAnswer["dictCategoryResults"]["dictQuantitative"].update(
+        bPassed=False, iExitCode=1, sOutput="the standards file is not JSON")
+    _fnAnswerTheRunWith(
+        pageDashboard, "**/api/steps/*/0/run-tests", dictAnswer)
+    with pageDashboard.expect_request(_fbIsTheStepSave) as infoSave:
+        pageDashboard.evaluate("() => VaibifyTestManager.fnRunStepTests(0)")
+    assert infoSave.value.post_data_json["dictVerification"][
+        "sQuantitative"] == "error"
+    pageDashboard.wait_for_selector("text=Tests FAILED", timeout=15000)
+    assert _flistAssignments(pageDashboard) == ["error"]
+    assert "Error" in _fsQuantitativeBadge(pageDashboard)
+    assert "Failed" not in _fsQuantitativeBadge(pageDashboard)
+    assert pageDashboard.listPageErrors == []
+
+
+def test_a_category_runs_standards_refusal_is_stored_as_error_too(
+    pageDashboard, serverHub,
+):
+    """The single-category run obeys the same rule, and takes the hub's aggregate."""
+    _fnOpenTheStepHeldBack(
+        pageDashboard, serverHub, _fdictSilentQuantitative())
+    _fnAnswerTheRunWith(pageDashboard, "**/api/steps/*/0/run-test-category", {
+        "bPassed": False, "iExitCode": 1, "sStdout": "",
+        "sOutput": "the standards file is not JSON",
+        "sStderr": "the standards file is not JSON",
+        "dictTestAxes": _fdictAxes("error", "untested")})
+    pageDashboard.evaluate(
+        "() => VaibifyTestManager.fnRunCategoryTests(0, 'quantitative')")
+    pageDashboard.wait_for_selector(
+        '#toastContainer .toast:has-text(": Failed")', timeout=15000)
+    assert _flistAssignments(pageDashboard) == ["error"]
+    dictVerification = pageDashboard.evaluate(
+        "() => VaibifyApp.fdictGetWorkflow().listSteps[0].dictVerification")
+    assert dictVerification["sUnitTest"] == "untested"
+    assert "Error" in _fsQuantitativeBadge(pageDashboard)
+    assert pageDashboard.listPageErrors == []
+
+
+@pytest.mark.falsification
+def test_a_pipeline_event_never_replaces_the_hubs_error_with_an_exit_status(
+    pageDashboard, serverHub,
+):
+    """The step shows ``error``; a pipeline run's exit status does not unsay it.
+
+    The event's exit statuses say the category passed. The axes on the
+    same event are the hub's, and they still say ``error``.
+
+    Kills: ignoring the hub's test axes on an event, which leaves the
+    aggregate to the event's exit status.
+    """
+    _fnOpenTheStepHeldBack(
+        pageDashboard, serverHub, _fdictSilentQuantitative(),
+        sQuantitativeHeld="error")
+    pageDashboard.evaluate(_S_DELIVER_A_PIPELINE_TEST_RESULT, {
+        "dictTestAxes": _fdictAxes("error", "untested")})
+    pageDashboard.wait_for_selector("text=Tests passed", timeout=15000)
+    assert "passed" not in _flistAssignments(pageDashboard)
+    dictVerification = pageDashboard.evaluate(
+        "() => VaibifyApp.fdictGetWorkflow().listSteps[0].dictVerification")
+    assert dictVerification["sQuantitative"] == "error"
+    assert dictVerification["sUnitTest"] == "untested"
+    assert "Error" in _fsQuantitativeBadge(pageDashboard)
+    assert pageDashboard.listPageErrors == []
+
+
+@pytest.mark.falsification
+def test_an_event_with_no_hub_axes_still_leaves_an_error_alone(
+    pageDashboard, serverHub,
+):
+    """Even with nothing from the hub, an exit status is not a hub verdict.
+
+    Kills: letting the exit status replace an axis the hub left at
+    error when the event carries no axes.
+    """
+    _fnOpenTheStepHeldBack(
+        pageDashboard, serverHub, _fdictSilentQuantitative(),
+        sQuantitativeHeld="error")
+    pageDashboard.evaluate(_S_DELIVER_A_PIPELINE_TEST_RESULT, {})
+    pageDashboard.wait_for_selector("text=Tests passed", timeout=15000)
+    assert _flistAssignments(pageDashboard) == []
+    assert "Error" in _fsQuantitativeBadge(pageDashboard)
+    assert pageDashboard.listPageErrors == []
+
+
+@pytest.mark.falsification
+def test_a_saved_test_with_no_marker_verdict_says_so_under_its_result(
+    pageDashboard, serverHub,
+):
+    """The command passed; the hub says that is not the step's verdict.
+
+    The viewer reports the command, as it always did. Beneath it the
+    hub's own sentence says no recorded result counted, and the step's
+    unit-test verdict is the one the hub sent, not a pass.
+
+    Kills: dropping the hub's sentence from the saved test's result.
+    """
+    _fnOpenTheStepHeldBack(
+        pageDashboard, serverHub, _fdictSilentQuantitative())
+    _fnAnswerTheRunWith(
+        pageDashboard, "**/api/steps/**/save-and-run-test", {
+            "bPassed": True, "iExitCode": 0, "sOutput": "1 passed",
+            "sStdout": "1 passed", "sStderr": "",
+            "dictCategoryStates": {}, "sUnitTest": "untested",
+            "dictTestAxes": _fdictAxes("untested", "untested"),
+            "sNoMarkerVerdict": S_NO_MARKER_VERDICT})
+    pageDashboard.evaluate("""() => VaibifyFigureViewer.fnDisplayGeneratedTest(
+        'MakeNumbers/tests/testOne.py',
+        'def testOne():\\n    assert True\\n', 0)""")
+    pageDashboard.click("#viewportA .editor-toolbar .btn-primary")
+    pageDashboard.wait_for_selector(
+        "#viewportA .test-no-marker-verdict", timeout=10000)
+    assert pageDashboard.locator(
+        "#viewportA .test-no-marker-verdict").inner_text() == (
+            S_NO_MARKER_VERDICT)
+    assert "All tests pass" in pageDashboard.locator(
+        "#viewportA").inner_text()
+    dictVerification = pageDashboard.evaluate(
+        "() => VaibifyApp.fdictGetWorkflow().listSteps[0].dictVerification")
+    assert dictVerification["sUnitTest"] == "untested"
+    assert "passed" not in _flistAssignments(pageDashboard)
     assert pageDashboard.listPageErrors == []

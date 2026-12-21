@@ -81,6 +81,17 @@ or the tests that follow a step run. Two limits:
 - If the recorded results cannot be read right after a run, the exit
   status is shown until the next poll reads them.
 
+Two things an exit status never decides. A category whose standards
+file is not valid JSON reads **Error**, which is the hub's verdict and
+is shown and saved as the hub gave it, never as a plain failure. And a
+test saved and run from the test editor can show "All tests pass!" for
+its own command while the step's unit-test badge does not change: when
+the test's file name puts it in no category (`test_integrity…`,
+`test_qualitative…`, `test_quantitative…`), or its run recorded no
+result, the editor says beneath the result that no recorded result
+counted toward the step, and the step's badge stays what its
+categories make it. A failing saved test still marks the step failed.
+
 ### Test standards
 
 A quantitative standards file holds a default relative tolerance
@@ -166,11 +177,20 @@ renamed since its tests were generated still has files carrying its old
 name), and the unsuffixed pair an older vaibify wrote
 (`test_<category>.py`, `<category>_standards.json`). A pair is removed
 only when each of its files is vaibify's own unedited output. A file
-you edited or wrote, one that cannot be read, or a test whose standards
-file cannot be identified is kept, and the generation says which file
-it kept and why; forcing an overwrite does not change that. Any other
-test file of the category is left alone, generated or not, since it may
-be a benchmark you added on purpose.
+you edited or wrote, one that cannot be read, a test or standards file
+that is empty, a standards file that is not valid standards JSON, or a
+test whose standards file cannot be identified is kept, and the
+generation says which file it kept and why; forcing an overwrite does
+not change that. Any other test file of the category is left alone,
+generated or not, since it may be a benchmark you added on purpose.
+
+The removal never leaves the step's `tests/` folder. It refuses a
+symbolic link at the file, at the folder, or at any folder above it
+inside the project repository, and it re-checks a file's contents in
+place immediately before deleting it; a file it could not remove is
+named with the reason. A file that is the regenerated test itself
+under another spelling (a name that differs only in case, on a file
+system that ignores case) is never deleted.
 
 The generator is a foundation, not a complete answer. Generating
 meaningful tests for arbitrary data structures is hard, so you, or an

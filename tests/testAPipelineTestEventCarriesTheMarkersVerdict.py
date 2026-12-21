@@ -202,6 +202,7 @@ def testWithoutTheWorkflowsFileNoVerdictIsCarried(tmp_path):
         sRepo, _fdictWorkflowFor(sRepo), {"sRepoRoot": sRepo})
     assert "dictCategoryStates" not in dictEvent
     assert dictEvent["sResult"] == "passed"
+    assert dictEvent["dictTestAxes"]["sQuantitative"] == "passed"
 
 
 def testAMarkerThatCannotBeReadNeverFailsTheRun(tmp_path, caplog):
@@ -275,20 +276,64 @@ def testTheAggregateFoldsMarkerStatesWithTheOtherCategoriesExitCodes():
             "dictCategoryStates": {
                 "qualitative": dictStates["qualitative"],
                 "quantitative": dictStates["quantitative"]},
-            "sUnitTest": "passed"}
+            "sUnitTest": "passed",
+            "dictTestAxes": {
+                "sUnitTest": "passed", "sIntegrity": "passed",
+                "sQualitative": "passed", "sQuantitative": "passed"}}
     assert testCategoryVerdict.fdictVerdictARunWouldGive(
         dictStep, dictStates, dict(dictExitCodes, integrity=1))[
             "sUnitTest"] == "failed"
     assert dictStep == dictBefore
 
 
-def testAMarkerThatSpeaksForNothingGivesNoVerdict():
+def testAMarkerThatSpeaksForNothingLeavesTheHubsAxesAndNoStates():
+    """The exit statuses are all there is; the hub still says what they make.
+
+    One group ran and exited 0. Its category reads passed, the two that
+    did not run keep what they held, and the aggregate is their fold --
+    never a pass taken from one exit status.
+    """
     dictStep = _fdictStepWithThreeCategories()
+    dictExpected = {"dictTestAxes": {
+        "sUnitTest": "untested", "sIntegrity": "passed",
+        "sQualitative": "untested", "sQuantitative": "untested"}}
     assert testCategoryVerdict.fdictVerdictARunWouldGive(
-        dictStep, {}, {"integrity": 0}) == {}
+        dictStep, {}, {"integrity": 0}) == dictExpected
     assert testCategoryVerdict.fdictVerdictARunWouldGive(dictStep, {
         "integrity": _fdictState("passed", bHasMarkerInfo=False)},
-        {"integrity": 0}) == {}
+        {"integrity": 0}) == dictExpected
+
+
+def testAStepWithNoCategoriesIsJudgedByItsExitStatus():
+    """With nothing to fold, the commands' exit status is the whole verdict."""
+    dictStep = {"sName": "Step A", "sDirectory": "StepA", "dictTests": {},
+                "dictVerification": {"sUnitTest": "untested"}}
+    assert testCategoryVerdict.fdictVerdictARunWouldGive(
+        dictStep, {}, {"legacy": 0}) == {
+            "dictTestAxes": {"sUnitTest": "passed"}}
+    assert testCategoryVerdict.fdictVerdictARunWouldGive(
+        dictStep, {}, {"legacy": 2}) == {
+            "dictTestAxes": {"sUnitTest": "failed"}}
+
+
+@pytest.mark.falsification
+def testAnAxisTheHubLeftAtErrorIsNeverReplacedByAnExitStatus():
+    """``error`` is the hub's word; a command that exited 0 does not unsay it.
+
+    The category's commands ran in the pipeline and exited 0, and the
+    marker is silent. The axes the event carries keep ``error``, and
+    the aggregate folds it: not a pass.
+
+    Kills: setting a category from its exit code although the hub left
+    it at error.
+    """
+    dictStep = _fdictStepWithThreeCategories(
+        sIntegrity="passed", sQualitative="error", sQuantitative="passed")
+    assert testCategoryVerdict.fdictVerdictARunWouldGive(dictStep, {}, {
+        "integrity": 0, "qualitative": 0, "quantitative": 0}) == {
+            "dictTestAxes": {
+                "sUnitTest": "untested", "sIntegrity": "passed",
+                "sQualitative": "error", "sQuantitative": "passed"}}
 
 
 def testACategoryShowingAnErrorKeepsItAndIsLeftOffTheEvent():

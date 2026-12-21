@@ -43168,20 +43168,6 @@ LIST_FALSIFICATIONS = [
     Falsification(
         nodeid=(
             'tests/testARegenerationRetiresWhatItReplaces.py::'
-            'testEditedStandardsKeepTheWholePair'
-        ),
-        source='vaibify/gui/supersededTests.py',
-        old=(
-            '    if not sProblem and baStandards and not (\n'
-            '            standardsFiles.fbStandardsTextIsUnmodified(\n'
-            '                _fsDecodeOrEmpty(baStandards))):\n'
-            '        sProblem = S_REASON_STANDARDS_EDITED\n'
-        ),
-        new='',
-    ),
-    Falsification(
-        nodeid=(
-            'tests/testARegenerationRetiresWhatItReplaces.py::'
             'testADeclaredFileOutsideTheTestsFolderIsNeverConsidered'
         ),
         source='vaibify/gui/supersededTests.py',
@@ -43190,43 +43176,6 @@ LIST_FALSIFICATIONS = [
             '                == sTestsDirectory\n'
         ),
         new='',
-    ),
-    Falsification(
-        nodeid=(
-            'tests/testARegenerationRetiresWhatItReplaces.py::'
-            'testAPlannedPathOutsideItsFolderIsRefusedAtTheDelete'
-        ),
-        source='vaibify/gui/supersededTests.py',
-        old=(
-            '        if not _fbPathIsInsideDirectory(\n'
-            '                dictFile["sPath"], dictRemoval["sTestsDirectory"]):\n'
-            '            return S_REASON_NOT_REMOVED\n'
-        ),
-        new='',
-    ),
-    Falsification(
-        nodeid=(
-            'tests/testARegenerationRetiresWhatItReplaces.py::'
-            'testAFileEditedAfterItWasJudgedIsKept'
-        ),
-        source='vaibify/gui/supersededTests.py',
-        old=(
-            '        if hashlib.sha256(baContent).hexdigest() != dictFile["sSha256"]:\n'
-            '            return S_REASON_CHANGED_MEANWHILE\n'
-        ),
-        new='',
-    ),
-    Falsification(
-        nodeid=(
-            'tests/testARegenerationRetiresWhatItReplaces.py::'
-            'testASymbolicLinkIsNeverDeletedThrough'
-        ),
-        source='vaibify/gui/supersededTests.py',
-        old=(
-            '                f"{{ [ ! -L {sDirectory} ] && [ ! -L {sPath} ] && "\n'
-            '                f"rm -f -- {sPath}; }}")\n'
-        ),
-        new='                f"rm -f -- {sPath}")\n',
     ),
     Falsification(
         nodeid=(
@@ -43268,28 +43217,6 @@ LIST_FALSIFICATIONS = [
     ),
     Falsification(
         nodeid=(
-            'tests/testATestRunAnswersForItsOwnRuns.py::'
-            'testASaveAndRunAnswersForItsOwnRuns'
-        ),
-        source='vaibify/gui/routes/testRoutes.py',
-        old=(
-            '        dictVerdict = testCategoryVerdict.fdictApplyVerdictOfRun(\n'
-            '            dictWorkflow, iStepIndex, dictCategoryStates,\n'
-            '            [sCategory] if sCategory else [])\n'
-        ),
-        new='        dictVerdict = {}\n',
-    ),
-    Falsification(
-        nodeid=(
-            'tests/browser/testATestRunNeverPaintsWhatThePollTakesBack.py::'
-            'test_a_run_that_exits_zero_never_paints_a_held_back_category_passed'
-        ),
-        source='vaibify/gui/static/scriptTestManager.js',
-        old=('                if (!(dictSpoken || {})[sKey.slice(4).toLowerCase()]) {\n'),
-        new='                if (true) {\n',
-    ),
-    Falsification(
-        nodeid=(
             'tests/browser/testATestRunNeverPaintsWhatThePollTakesBack.py::'
             'test_the_tier_shows_the_hubs_sentence_about_a_file_nothing_runs'
         ),
@@ -43324,15 +43251,6 @@ LIST_FALSIFICATIONS = [
         source='vaibify/gui/determinismEnvironment.py',
         old=('    dictVariables[S_WORKFLOW_PATH_KEY] = fsWorkflowLoadedFromPath(dictWorkflow)\n'),
         new='',
-    ),
-    Falsification(
-        nodeid=(
-            'tests/browser/testATestRunNeverPaintsWhatThePollTakesBack.py::'
-            'test_a_pipeline_runs_event_never_paints_a_held_back_category_passed'
-        ),
-        source='vaibify/gui/static/scriptTestManager.js',
-        old=('            if (!(dictSpoken || {})[sCatKey.slice(4).toLowerCase()]) {\n'),
-        new=('            if (true) {\n'),
     ),
     # --- The Dependencies badge draws the hub's verdict on each edge ---
     Falsification(
@@ -43736,6 +43654,293 @@ LIST_FALSIFICATIONS = [
         ),
         source='vaibify/gui/static/scriptApplication.js',
         old='            listReasons.push(sScriptStaleHint);\n',
+        new='',
+    ),
+    # --- The confined delete, identity over spelling, present is not
+    # absent, the hub's test axes stored as given, and no pass from an
+    # exit status alone ---
+    Falsification(
+        nodeid=(
+            'tests/testARegenerationRetiresWhatItReplaces.py::'
+            'testEditedStandardsKeepTheWholePair'
+        ),
+        source='vaibify/gui/supersededTests.py',
+        old=(
+            '    if standardsFiles.fbStandardsTextIsUnmodified(sStandards):\n'
+            '        return ""\n'
+            '    return S_REASON_STANDARDS_EDITED\n'
+        ),
+        new=('    return ""\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testARegenerationRetiresWhatItReplaces.py::'
+            'testAPlannedPathOutsideItsFolderIsRefusedAtTheDelete'
+        ),
+        source='vaibify/gui/supersededTests.py',
+        old=(
+            '    if not all(_fbPathIsInsideDirectory(dictFile["sPath"], sDirectory)\n'
+            '               and dictFile.get("sSha256") for dictFile in listFiles):\n'
+            '        return {}\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testARegenerationRetiresWhatItReplaces.py::'
+            'testAFileEditedAfterItWasJudgedIsKept'
+        ),
+        source='vaibify/docker/confinedRemove.py',
+        old=('    return ("ready" if sDigest == dictFile["sSha256"] else "changed", tIdentity)\n'),
+        new=('    return ("ready", tIdentity)\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testARegenerationRetiresWhatItReplaces.py::'
+            'testASymbolicLinkIsNeverDeletedThrough'
+        ),
+        source='vaibify/docker/confinedRemove.py',
+        old=(
+            '        if not stat.S_ISREG(tIdentity[2]):\n'
+            '            return ("not-a-file", tIdentity)\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testATestRunAnswersForItsOwnRuns.py::'
+            'testASaveAndRunAnswersForItsOwnRuns'
+        ),
+        source='vaibify/gui/routes/testRoutes.py',
+        old=(
+            '        dictVerdict = testCategoryVerdict.fdictApplyVerdictOfSavedTest(\n'
+            '            dictWorkflow, iStepIndex, sFilePath, sUnitTestBefore,\n'
+            '            dictCategoryStates)\n'
+        ),
+        new=('        dictVerdict = {}\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testATestRunNeverPaintsWhatThePollTakesBack.py::'
+            'test_a_run_that_exits_zero_never_paints_a_held_back_category_passed'
+        ),
+        source='vaibify/gui/static/scriptTestManager.js',
+        old=(
+            '        return !(dictSpoken || {})[sName] &&\n'
+            '            dictVerify[sVerifyKey] !== "error";\n'
+        ),
+        new=('        return dictVerify[sVerifyKey] !== "error";\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testATestRunNeverPaintsWhatThePollTakesBack.py::'
+            'test_a_pipeline_runs_event_never_paints_a_held_back_category_passed'
+        ),
+        source='vaibify/gui/static/scriptTestManager.js',
+        old=(
+            '        return !(dictSpoken || {})[sName] &&\n'
+            '            dictVerify[sVerifyKey] !== "error";\n'
+        ),
+        new=('        return dictVerify[sVerifyKey] !== "error";\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testARegenerationRetiresWhatItReplaces.py::'
+            'testAStepFolderSwappedForALinkCarriesNoDeleteElsewhere'
+        ),
+        source='vaibify/docker/confinedRemove.py',
+        old=('            iNext = fiOpenDirectoryWithoutFollowing(iDirectory, sName)\n'),
+        new=(
+            '            iNext = os.open(\n'
+            '                sName, os.O_RDONLY | os.O_DIRECTORY, dir_fd=iDirectory)\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testConfinedRemove.py::'
+            'testAFolderBelowALinkedAncestorIsRefusedEvenWithoutADigest'
+        ),
+        source='vaibify/docker/confinedRemove.py',
+        old=(
+            '    iDirectory = os.open(sRoot, os.O_RDONLY | os.O_DIRECTORY)\n'
+            '    for sName in listParts[len(listRoot):]:\n'
+            '        try:\n'
+            '            iNext = fiOpenDirectoryWithoutFollowing(iDirectory, sName)\n'
+            '        finally:\n'
+            '            os.close(iDirectory)\n'
+            '        iDirectory = iNext\n'
+            '    return iDirectory\n'
+        ),
+        new=('    return os.open(sDirectory, os.O_RDONLY | os.O_DIRECTORY)\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testConfinedRemove.py::'
+            'testAFolderOutsideItsRootIsRefused'
+        ),
+        source='vaibify/docker/confinedRemove.py',
+        old=(
+            '    if (not sRoot.startswith("/") or listParts[:len(listRoot)] != listRoot\n'
+            '            or len(listParts) <= len(listRoot)\n'
+            '            or any(sName in (".", "..") for sName in listParts)):\n'
+            '        fnRefuse("refused: the folder is not below its root")\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testConfinedRemove.py::'
+            'testAGroupGoesWholeOrNotAtAll'
+        ),
+        source='vaibify/docker/confinedRemove.py',
+        old=(
+            '    if not bGroupReady:\n'
+            '        return "kept-with-group"\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testConfinedRemove.py::'
+            'testAnAnswerThatDoesNotAccountForAFileSaysNotReported'
+        ),
+        source='vaibify/docker/confinedRemove.py',
+        old=('            listStatuses = [S_STATUS_NOT_REPORTED] * iFiles\n'),
+        new=('            listStatuses = [S_STATUS_REMOVED] * iFiles\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testRetiredTestsGoUnderTheirOwnAdmission.py::'
+            'testAProgramThatReportsNothingRemovesNothingOnPaper'
+        ),
+        source='vaibify/gui/supersededTests.py',
+        old=(
+            '    confinedRemove.S_STATUS_KEPT_WITH_ITS_GROUP,\n'
+            ')\n'
+        ),
+        new=(
+            '    confinedRemove.S_STATUS_KEPT_WITH_ITS_GROUP,\n'
+            '    confinedRemove.S_STATUS_NOT_REPORTED,\n'
+            ')\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testARegenerationRetiresWhatItReplaces.py::'
+            'testANameThatIsTheReplacementItselfIsNeverDeleted'
+        ),
+        source='vaibify/docker/confinedRemove.py',
+        old=(
+            '        if tIdentity[:2] in setProtected:\n'
+            '            return ("same-file", tIdentity)\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testARegenerationRetiresWhatItReplaces.py::'
+            'testAnEmptyStandardsFileKeepsThePair'
+        ),
+        source='vaibify/gui/supersededTests.py',
+        old=(
+            '    if baStandards is None:\n'
+            '        return ""\n'
+            '    sStandards = _fsDecodeOrEmpty(baStandards)\n'
+        ),
+        new=(
+            '    if not baStandards:\n'
+            '        return ""\n'
+            '    sStandards = _fsDecodeOrEmpty(baStandards)\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testARegenerationRetiresWhatItReplaces.py::'
+            'testAnEmptyTestFileIsKeptAndNamed'
+        ),
+        source='vaibify/gui/supersededTests.py',
+        old=(
+            '    if baTest is None and not sProblem:\n'
+            '        return {}\n'
+        ),
+        new=(
+            '    if not baTest and not sProblem:\n'
+            '        return {}\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testATestRunAnswersForItsOwnRuns.py::'
+            'testACategoryItsStandardsRefuseIsAnsweredAsErrorNeverFailed'
+        ),
+        source='vaibify/gui/testCategoryVerdict.py',
+        old=(
+            '            "sUnitTest": dictVerification.get("sUnitTest", "untested"),\n'
+            '            "dictTestAxes": fdictTestAxesOfStep(dictStep)}\n'
+        ),
+        new=('            "sUnitTest": dictVerification.get("sUnitTest", "untested")}\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testATestRunAnswersForItsOwnRuns.py::'
+            'testASavedTestInNoCategoryNeverWritesAPassFromItsExitStatus'
+        ),
+        source='vaibify/gui/testCategoryVerdict.py',
+        old=('    _fnWithdrawAPassNoMarkerGave(dictStep, sUnitTestBefore)\n'),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testAPipelineTestEventCarriesTheMarkersVerdict.py::'
+            'testAnAxisTheHubLeftAtErrorIsNeverReplacedByAnExitStatus'
+        ),
+        source='vaibify/gui/testCategoryVerdict.py',
+        old=(
+            '    for sCategory in flistCategoriesARunSpeaksFor(dictStep):\n'
+            '        if sCategory in dictExitCodeByCategory:\n'
+        ),
+        new=(
+            '    for sCategory in T_MARKER_CATEGORIES:\n'
+            '        if sCategory in dictExitCodeByCategory:\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testATestRunNeverPaintsWhatThePollTakesBack.py::'
+            'test_a_category_the_hub_calls_error_is_stored_drawn_and_saved_as_error'
+        ),
+        source='vaibify/gui/static/scriptTestManager.js',
+        old=('        if (dictAxes && typeof dictAxes === "object") {\n'),
+        new=('        if (false) {\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testATestRunNeverPaintsWhatThePollTakesBack.py::'
+            'test_a_pipeline_event_never_replaces_the_hubs_error_with_an_exit_status'
+        ),
+        source='vaibify/gui/static/scriptTestManager.js',
+        old=('        if (dictAxes && typeof dictAxes === "object") {\n'),
+        new=('        if (false) {\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testATestRunNeverPaintsWhatThePollTakesBack.py::'
+            'test_an_event_with_no_hub_axes_still_leaves_an_error_alone'
+        ),
+        source='vaibify/gui/static/scriptTestManager.js',
+        old=(
+            '        return !(dictSpoken || {})[sName] &&\n'
+            '            dictVerify[sVerifyKey] !== "error";\n'
+        ),
+        new=('        return !(dictSpoken || {})[sName];\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testATestRunNeverPaintsWhatThePollTakesBack.py::'
+            'test_a_saved_test_with_no_marker_verdict_says_so_under_its_result'
+        ),
+        source='vaibify/gui/static/scriptFigureViewer.js',
+        old=('        _fnAppendNoMarkerVerdict(elProgress, dictResult);\n'),
         new='',
     ),
 ]

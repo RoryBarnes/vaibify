@@ -809,3 +809,29 @@ correct approach.
   check it there before offering it as a reason, and when a reason
   turns out false, say so and let the decision be made again on its
   merits.
+- **A delete was guarded where it was easy to look, not where it
+  could go wrong.** The removal of a superseded test file checked that
+  neither the tests folder nor the file was a symbolic link, then ran
+  `rm` on the path. Nothing looked at the folders above, so a step
+  folder swapped for a link carried the delete into another folder,
+  and the content check made a moment earlier by the same path agreed
+  with it. Two more defects sat in the same few lines. "Not the file
+  just written" was decided by comparing names, which is false on a
+  file system that ignores case, where the regeneration deleted its
+  own replacement. And a file's bytes were read into a value where
+  "no file" and "an empty file" were both the empty string, so a test
+  beside an empty standards file was deleted as if it had none. Each
+  was a question about the file system answered from a string. Ask
+  the file system: hold the directory open and act against the
+  descriptor, compare device and inode, and keep "absent" a different
+  value from "empty". The tests that found these used real links, a
+  real hard link and a folder really swapped, which a dictionary of
+  paths cannot model.
+- **A result was read as a verdict.** The page set a test category from
+  the `bPassed` on a run's answer wherever the marker was silent. A
+  result has two values and the hub's verdict has more: a category
+  whose standards file the hub refused is `error`, and the page wrote
+  `failed` over it and saved that. The same shape let one saved test's
+  exit status stand as the whole step's unit-test verdict. When the
+  server holds a verdict, ship the verdict; a caller that must infer
+  it from a narrower fact will infer the nearest thing it can say.

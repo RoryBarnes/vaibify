@@ -15,6 +15,15 @@ successful command therefore cannot paint an incomplete category green
 for the poll to take back. The exit status sets a category only where
 the marker does not speak for it at all.
 
+Every answer carries ``dictTestAxes``: the hub's own value for each of
+the step's test axes, for the page to store as given. The page derives
+none of them, so a value only the hub can decide -- ``error`` for a
+category whose standards were refused, ``unnecessary`` -- reaches the
+screen and the saved step unchanged. And an exit status alone never
+writes a passing aggregate after a saved test's run: where the marker
+gives no verdict for that test, the aggregate is what the category
+axes fold to, and the answer says that no marker verdict exists.
+
 The files a category names ride on the step as the transient
 ``dictUnrunTestFiles`` annotation, written whenever the states are
 applied, which is where the Level 1 gate reads its hint from.
@@ -28,10 +37,14 @@ from . import testMarkerContract
 
 
 __all__ = [
+    "S_NO_MARKER_VERDICT",
     "T_MARKER_CATEGORIES",
+    "T_TEST_AXIS_KEYS",
     "fdictApplyVerdictOfRun",
+    "fdictApplyVerdictOfSavedTest",
     "fdictCategoryStatesOfRuns",
     "fdictDeriveCategoryStates",
+    "fdictTestAxesOfStep",
     "fdictVerdictARunWouldGive",
     "flistCategoriesARunSpeaksFor",
     "fnAnnotateUnrunTestFiles",
@@ -43,6 +56,15 @@ __all__ = [
 logger = logging.getLogger("vaibify")
 
 T_MARKER_CATEGORIES = ("integrity", "qualitative", "quantitative")
+T_TEST_AXIS_KEYS = ("sUnitTest", "sIntegrity", "sQualitative", "sQuantitative")
+
+# Said of a saved test that exited 0 when the marker gave no verdict for
+# it: its file name puts it in no test category, or the run recorded no
+# result for the category it names.
+S_NO_MARKER_VERDICT = (
+    "The test exited 0. No recorded result of this run counts toward "
+    "the step's test categories, so it did not change the step's "
+    "unit-test verdict. Run the step's tests to judge the step.")
 
 
 def fdictDeriveCategoryStates(
@@ -255,7 +277,20 @@ def _fdictSettleVerdictOnStep(
     if dictSpoken and _flistEligibleCategoryStates(dictStep):
         _fnUpdateAggregateTestState(dictStep)
     return {"dictCategoryStates": dictSpoken,
-            "sUnitTest": dictVerification.get("sUnitTest", "untested")}
+            "sUnitTest": dictVerification.get("sUnitTest", "untested"),
+            "dictTestAxes": fdictTestAxesOfStep(dictStep)}
+
+
+def fdictTestAxesOfStep(dictStep):
+    """Return the step's test axes as the hub holds them, for a page to store.
+
+    The hub's verdict as given: the aggregate and each category the
+    step carries, in the hub's own words. A page that stores these
+    never derives a value from an exit status.
+    """
+    dictVerification = (dictStep or {}).get("dictVerification") or {}
+    return {sKey: dictVerification[sKey] for sKey in T_TEST_AXIS_KEYS
+            if sKey in dictVerification}
 
 
 def fdictApplyVerdictOfRun(
@@ -275,24 +310,43 @@ def fdictApplyVerdictOfRun(
         dictCategoryStates, listCategories)
 
 
+def _fsAggregateOfExitCodes(dictProbe, dictExitCodeByCategory):
+    """Return the aggregate a whole-step run's exit codes give.
+
+    A failure anywhere is a failure. With none, the aggregate is what
+    the category axes fold to wherever the step has categories, so an
+    axis the hub left at ``error`` is never folded into a pass; the
+    exit status itself decides only for a step that declares none.
+    """
+    from . import truthDerivation
+    from .testStatusManager import _flistEligibleCategoryStates
+    if any(iExitCode != 0 for iExitCode in dictExitCodeByCategory.values()):
+        return truthDerivation.fsResolveUnitTestFromExitCode(1)
+    listStates = _flistEligibleCategoryStates(dictProbe)
+    if not listStates:
+        return truthDerivation.fsResolveUnitTestFromExitCode(0)
+    return truthDerivation.fsAggregateUnitTestFromAxes(listStates)
+
+
 def _fdictStepAsItsExitCodesLeaveIt(dictStep, dictExitCodeByCategory):
     """Return a copy of the step with each run category set by its exit code.
 
     What a route's own recording leaves on the step before the marker's
-    verdict is applied: the aggregate from whether every group exited
-    0, and each category that ran from its own exit code.
+    verdict is applied: each category a run speaks for from its own
+    exit code, and the aggregate those leave. A category showing
+    ``error`` keeps it, as ``flistCategoriesARunSpeaksFor`` says.
     """
     from . import truthDerivation
     dictVerification = dict((dictStep or {}).get("dictVerification") or {})
-    dictVerification["sUnitTest"] = (
-        truthDerivation.fsResolveUnitTestFromExitCode(int(any(
-            iExitCode != 0 for iExitCode in dictExitCodeByCategory.values()))))
-    for sCategory in T_MARKER_CATEGORIES:
+    for sCategory in flistCategoriesARunSpeaksFor(dictStep):
         if sCategory in dictExitCodeByCategory:
             dictVerification["s" + sCategory.capitalize()] = (
                 truthDerivation.fsResolveUnitTestFromExitCode(
                     dictExitCodeByCategory[sCategory]))
-    return dict(dictStep or {}, dictVerification=dictVerification)
+    dictProbe = dict(dictStep or {}, dictVerification=dictVerification)
+    dictVerification["sUnitTest"] = _fsAggregateOfExitCodes(
+        dictProbe, dictExitCodeByCategory)
+    return dictProbe
 
 
 def fdictVerdictARunWouldGive(
@@ -304,13 +358,60 @@ def fdictVerdictARunWouldGive(
     state -- the pipeline runner, whose events the page applies and
     whose step the poll writes. ``dictExitCodeByCategory`` holds every
     test group's exit code, by marker category where the group is one.
-    The answer has the shape ``fdictApplyVerdictOfRun`` gives, and is
-    ``{}`` when the marker speaks for no category: the exit status is
-    then all there is, and the caller reports it as it always did.
+    The answer has the shape ``fdictApplyVerdictOfRun`` gives. When the
+    marker speaks for no category it carries ``dictTestAxes`` alone:
+    the exit statuses are then all there is, and the axes are what the
+    hub makes of them, so the page still derives nothing.
     """
     dictProbe = _fdictStepAsItsExitCodesLeaveIt(
         dictStep, dictExitCodeByCategory or {})
     dictVerdict = _fdictSettleVerdictOnStep(
         dictProbe, "", dictCategoryStates,
         flistCategoriesARunSpeaksFor(dictStep))
-    return dictVerdict if dictVerdict["dictCategoryStates"] else {}
+    if dictVerdict["dictCategoryStates"]:
+        return dictVerdict
+    return {"dictTestAxes": dictVerdict["dictTestAxes"]}
+
+
+def _fnWithdrawAPassNoMarkerGave(dictStep, sUnitTestBefore):
+    """Replace an aggregate the exit status alone set to passed.
+
+    The aggregate is what the category axes fold to; a step with no
+    category to fold keeps the value it held before the run.
+    """
+    from .testStatusManager import (
+        _flistEligibleCategoryStates, _fnUpdateAggregateTestState,
+    )
+    if _flistEligibleCategoryStates(dictStep):
+        _fnUpdateAggregateTestState(dictStep)
+    else:
+        dictStep["dictVerification"]["sUnitTest"] = (
+            sUnitTestBefore or "untested")
+
+
+def fdictApplyVerdictOfSavedTest(
+    dictWorkflow, iStepIndex, sFilePath, sUnitTestBefore, dictCategoryStates,
+):
+    """Apply a saved test's run to the step; return what the page needs.
+
+    One file ran. Its command's exit status proves a failure and
+    nothing more: a pass is the marker's to give, for the category the
+    file's name declares. Where the marker gives none -- the name
+    declares no category, or the run recorded no result for it -- the
+    passing aggregate the exit status wrote is withdrawn, and the
+    answer carries ``sNoMarkerVerdict`` to say so. ``sUnitTestBefore``
+    is the aggregate the step held before this run.
+    """
+    sCategory = fsCategoryOfTestFile(sFilePath)
+    dictVerdict = fdictApplyVerdictOfRun(
+        dictWorkflow, iStepIndex, dictCategoryStates,
+        [sCategory] if sCategory else [])
+    dictStep = dictWorkflow["listSteps"][iStepIndex]
+    if dictVerdict["dictCategoryStates"] or (
+            dictStep["dictVerification"].get("sUnitTest") != "passed"):
+        return dictVerdict
+    _fnWithdrawAPassNoMarkerGave(dictStep, sUnitTestBefore)
+    return dict(
+        dictVerdict, sNoMarkerVerdict=S_NO_MARKER_VERDICT,
+        sUnitTest=dictStep["dictVerification"]["sUnitTest"],
+        dictTestAxes=fdictTestAxesOfStep(dictStep))

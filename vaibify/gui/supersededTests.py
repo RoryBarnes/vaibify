@@ -21,17 +21,30 @@ removed only when BOTH its files are vaibify's own unedited output --
 the test by its stamped template hash, the standards by their digest.
 A file that cannot be read, a pairing that cannot be read off the
 names, or an edit keeps the pair, and the generation says which file
-was kept and why. Force overwrite widens none of this.
+was kept and why. A file that is there and holds nothing is there: an
+empty test file or standards file keeps its pair like any other file
+that is not vaibify's output. Force overwrite widens none of this.
 
-The check is made twice. The plan records the bytes it judged; the
-removal re-reads each file immediately before deleting and keeps any
-pair whose bytes have moved since. Every path is confined to the
-directory the replacement was just written into.
+The check is made twice, and the second time by the program that
+deletes. The plan records the digest of the bytes it judged. The
+removal (``vaibify.docker.confinedRemove``) walks from the project
+repository to the tests folder without following a link, re-hashes
+each file through the folder it holds open, and unlinks against that
+same folder, so the check and the delete act on one directory and a
+linked ancestor cannot carry the delete elsewhere. It never unlinks a
+file that IS the replacement just written, whatever the two are
+called: a declared name that differs from the replacement's only in
+case is the replacement on a case-insensitive file system, and that
+is decided by identity there, never by spelling here. The kept list is
+built from what the program reports, file by file.
 """
 
 import hashlib
+import json
 import logging
 import posixpath
+
+from vaibify.docker import confinedRemove
 
 from . import standardsFiles
 from . import templateManager
@@ -40,10 +53,10 @@ from . import templateManager
 __all__ = [
     "S_SUPERSEDED_KEPT_KEY",
     "S_SUPERSEDED_REMOVALS_KEY",
-    "flistSettleSupersededRemovals",
-    "fnNoteFilesStillPresent",
+    "fbaEncodeSendableRemovals",
+    "flistBuildRemovals",
     "fnPlanSupersededRemovals",
-    "fsBuildRemoveCommand",
+    "fnRecordRemovalReport",
     "fsDescribeKeptFiles",
 ]
 
@@ -54,10 +67,30 @@ S_SUPERSEDED_KEPT_KEY = "listSupersededKept"
 
 S_REASON_EDITED = "it is not vaibify's unedited output"
 S_REASON_STANDARDS_EDITED = "its standards file was edited"
+S_REASON_STANDARDS_UNREADABLE = (
+    "its standards file is empty or cannot be read as standards")
 S_REASON_UNREADABLE = "it could not be read"
 S_REASON_PAIRING_UNCLEAR = "its standards file could not be identified"
 S_REASON_CHANGED_MEANWHILE = "it changed while the tests were regenerated"
+S_REASON_NOT_A_FILE = "it is a symbolic link or not a regular file"
+S_REASON_FOLDER_NOT_CONFINED = (
+    "its folder could not be reached without following a symbolic link")
 S_REASON_NOT_REMOVED = "it could not be removed"
+
+# What the confined delete's word for a file means to the researcher.
+# A status in neither table reads as "it could not be removed": only a
+# status named quiet is ever taken to need no notice.
+_T_QUIET_STATUSES = (
+    confinedRemove.S_STATUS_REMOVED, confinedRemove.S_STATUS_ABSENT,
+    confinedRemove.S_STATUS_SAME_FILE,
+    confinedRemove.S_STATUS_KEPT_WITH_ITS_GROUP,
+)
+_DICT_REASON_OF_STATUS = {
+    confinedRemove.S_STATUS_CHANGED: S_REASON_CHANGED_MEANWHILE,
+    confinedRemove.S_STATUS_UNREADABLE: S_REASON_UNREADABLE,
+    confinedRemove.S_STATUS_NOT_A_FILE: S_REASON_NOT_A_FILE,
+    confinedRemove.S_STATUS_REFUSED: S_REASON_FOLDER_NOT_CONFINED,
+}
 
 _DICT_CATEGORY_OF_KEY = {
     "dictIntegrity": "integrity",
@@ -152,16 +185,21 @@ def _flistSupersededPairs(dictDeclared, sCategory, sNewTestPath,
 
 
 def _ftReadFile(connectionDocker, sContainerId, sPath):
-    """Return ``(baContent, sProblem)``; both empty when the file is absent."""
+    """Return ``(baContent, sProblem)``; ``baContent`` is None when no file is there.
+
+    Absent and empty are different answers. A file that exists and
+    holds nothing comes back as ``b""`` and is judged like any other
+    file, so it can never be mistaken for one that is not there.
+    """
     from vaibify.config.mutationAdmission import fnReRaiseControlPlaneRefusal
     try:
         return (connectionDocker.fbaFetchFile(sContainerId, sPath), "")
     except FileNotFoundError:
-        return (b"", "")
+        return (None, "")
     except Exception as error:  # noqa: BLE001 -- an unread file is kept
         fnReRaiseControlPlaneRefusal(error)
         logger.warning("superseded test file not read: %s", error)
-        return (b"", S_REASON_UNREADABLE)
+        return (None, S_REASON_UNREADABLE)
 
 
 def _fsDecodeOrEmpty(baContent):
@@ -181,15 +219,43 @@ def _fsWhyTestIsNotOurs(baContent, sCategory):
     return S_REASON_EDITED
 
 
+def _fbTextIsAJsonObject(sText):
+    """True when the text parses as JSON and holds an object."""
+    try:
+        return isinstance(json.loads(sText), dict)
+    except (ValueError, TypeError):
+        return False
+
+
+def _fsWhyStandardsAreNotOurs(baStandards):
+    """Return why a standards file is not vaibify's unedited output, or "".
+
+    None is "no standards file", which is no obstacle: the test goes
+    alone. A file that is there and cannot be read as standards --
+    empty, not UTF-8, not a JSON object -- is kept apart from one that
+    parses and was edited, because the two ask different things of the
+    researcher.
+    """
+    if baStandards is None:
+        return ""
+    sStandards = _fsDecodeOrEmpty(baStandards)
+    if not _fbTextIsAJsonObject(sStandards):
+        return S_REASON_STANDARDS_UNREADABLE
+    if standardsFiles.fbStandardsTextIsUnmodified(sStandards):
+        return ""
+    return S_REASON_STANDARDS_EDITED
+
+
 def _fdictJudgePair(connectionDocker, sContainerId, dictPair, sCategory):
     """Return what to do with one superseded pair.
 
-    ``{}`` when its test file is absent; a removal carrying the digest
-    of each file judged unedited; or ``{"sKeptBecause": reason}``.
+    ``{}`` when no test file is there; a removal carrying the digest of
+    each file judged unedited; or ``{"sKeptBecause": reason}``. A test
+    file that exists and holds nothing is a file, and is kept.
     """
     baTest, sProblem = _ftReadFile(
         connectionDocker, sContainerId, dictPair["sTestPath"])
-    if not baTest and not sProblem:
+    if baTest is None and not sProblem:
         return {}
     sProblem = sProblem or _fsWhyTestIsNotOurs(baTest, sCategory)
     if not sProblem and not dictPair["sStandardsPath"]:
@@ -198,10 +264,7 @@ def _fdictJudgePair(connectionDocker, sContainerId, dictPair, sCategory):
         return {"sKeptBecause": sProblem}
     baStandards, sProblem = _ftReadFile(
         connectionDocker, sContainerId, dictPair["sStandardsPath"])
-    if not sProblem and baStandards and not (
-            standardsFiles.fbStandardsTextIsUnmodified(
-                _fsDecodeOrEmpty(baStandards))):
-        sProblem = S_REASON_STANDARDS_EDITED
+    sProblem = sProblem or _fsWhyStandardsAreNotOurs(baStandards)
     if sProblem:
         return {"sKeptBecause": sProblem}
     return {"listFiles": _flistDigestedFiles(dictPair, baTest, baStandards)}
@@ -211,7 +274,7 @@ def _flistDigestedFiles(dictPair, baTest, baStandards):
     """Return ``[{sPath, sSha256}]`` for the files of a pair that exist."""
     listFiles = [{"sPath": dictPair["sTestPath"],
                   "sSha256": hashlib.sha256(baTest).hexdigest()}]
-    if baStandards:
+    if baStandards is not None:
         listFiles.append({
             "sPath": dictPair["sStandardsPath"],
             "sSha256": hashlib.sha256(baStandards).hexdigest()})
@@ -232,9 +295,25 @@ def _fbCategoryWasWritten(dictCategory):
             and not dictCategory.get("bNeedsOverwriteConfirm"))
 
 
+def _fsNormalRoot(sProjectRepoPath):
+    """Return the project repository in normal form, or "" when there is none."""
+    return posixpath.normpath(sProjectRepoPath) if sProjectRepoPath else ""
+
+
+def _flistNamesOfTheReplacement(dictCategory):
+    """Return the file names of the pair a generation just wrote."""
+    return [
+        posixpath.basename(dictCategory[sKey])
+        for sKey in ("sFilePath", "sStandardsPath") if dictCategory.get(sKey)]
+
+
 def _fnPlanOneCategory(connectionDocker, sContainerId, dictCategory,
                        dictDeclared, sCategory, sProjectRepoPath):
-    """Record on a written category the pairs to remove and the ones kept."""
+    """Record on a written category the pairs to remove and the ones kept.
+
+    Each removal carries the project repository it is confined to and
+    the names of the replacement, which the delete protects by identity.
+    """
     listRemovals, listKept = [], []
     for dictPair in _flistSupersededPairs(
             dictDeclared, sCategory,
@@ -243,7 +322,10 @@ def _fnPlanOneCategory(connectionDocker, sContainerId, dictCategory,
             connectionDocker, sContainerId, dictPair, sCategory)
         if dictVerdict.get("listFiles"):
             listRemovals.append({
+                "sRoot": _fsNormalRoot(sProjectRepoPath),
                 "sTestsDirectory": dictPair["sTestsDirectory"],
+                "listProtectedNames": _flistNamesOfTheReplacement(
+                    dictCategory),
                 "listFiles": dictVerdict["listFiles"]})
         elif dictVerdict.get("sKeptBecause"):
             listKept.append({
@@ -290,88 +372,104 @@ def _fbPathIsInsideDirectory(sPath, sDirectory):
             and posixpath.dirname(sPath) == sDirectory)
 
 
-def _fsWhyRemovalNoLongerHolds(connectionDocker, sContainerId, dictRemoval):
-    """Return why a planned removal must be kept after all, or ""."""
-    for dictFile in dictRemoval["listFiles"]:
-        if not _fbPathIsInsideDirectory(
-                dictFile["sPath"], dictRemoval["sTestsDirectory"]):
-            return S_REASON_NOT_REMOVED
-        baContent, sProblem = _ftReadFile(
-            connectionDocker, sContainerId, dictFile["sPath"])
-        if sProblem:
-            return sProblem
-        if hashlib.sha256(baContent).hexdigest() != dictFile["sSha256"]:
-            return S_REASON_CHANGED_MEANWHILE
-    return ""
+def _fdictRemovalOfPlan(dictPlanned):
+    """Return the confined removal for one planned pair, or {}.
 
-
-def flistSettleSupersededRemovals(connectionDocker, sContainerId, dictResult):
-    """Re-check every planned removal NOW; return the removals still due.
-
-    Takes the plan off each category, so it never reaches the workflow
-    document. A pair whose bytes moved since the plan judged them joins
-    the kept list, which ``dictResult`` then carries at its top level
-    for the response to describe. Each returned removal is
-    ``{sTestsDirectory, listFiles}``.
+    A planned path is turned into a name inside the tests folder, so a
+    path that is not directly inside that folder is refused here: its
+    name would otherwise point at some other file.
     """
-    listDue, listKept = [], []
+    sDirectory = dictPlanned.get("sTestsDirectory", "")
+    listFiles = dictPlanned.get("listFiles") or []
+    if not all(_fbPathIsInsideDirectory(dictFile["sPath"], sDirectory)
+               and dictFile.get("sSha256") for dictFile in listFiles):
+        return {}
+    return confinedRemove.fdictBuildRemoval(
+        dictPlanned.get("sRoot", ""), sDirectory,
+        [(posixpath.basename(dictFile["sPath"]), dictFile["sSha256"])
+         for dictFile in listFiles],
+        dictPlanned.get("listProtectedNames") or [])
+
+
+def _flistRemovalsOfUnjudgedPaths(listUnjudgedPaths, sProjectRepoPath):
+    """Return one confined removal per file recorded without a digest.
+
+    The files of a category that became N/A: the generator judged them
+    when it planned and recorded no digest, so the delete confines them
+    by the walk and the file type and cannot re-read their bytes.
+    """
+    listRemovals = []
+    for sPath in listUnjudgedPaths or []:
+        sNormalPath = posixpath.normpath(sPath)
+        dictRemoval = confinedRemove.fdictBuildRemoval(
+            _fsNormalRoot(sProjectRepoPath), posixpath.dirname(sNormalPath),
+            [(posixpath.basename(sNormalPath), None)])
+        listRemovals.append(dictRemoval or {"listFiles": [
+            {"sName": posixpath.basename(sNormalPath), "sSha256": None}]})
+    return listRemovals
+
+
+def flistBuildRemovals(dictResult, listUnjudgedPaths, sProjectRepoPath):
+    """Take the plan off a generation's result; return the removals to run.
+
+    The plan never reaches the workflow document. Each removal is one
+    group for ``confinedRemove``: a superseded pair, or one file of a
+    category that became N/A. A group that cannot be stated safely
+    carries no folder; it is never sent and its files are reported as
+    not removed. ``dictResult`` keeps the list of files the plan
+    already decided to keep.
+    """
+    listRemovals, listKept = [], []
     for sKey in _DICT_CATEGORY_OF_KEY:
         dictCategory = dictResult.get(sKey)
         if not isinstance(dictCategory, dict):
             continue
         listKept.extend(dictCategory.pop(S_SUPERSEDED_KEPT_KEY, []))
-        for dictRemoval in dictCategory.pop(S_SUPERSEDED_REMOVALS_KEY, []):
-            sProblem = _fsWhyRemovalNoLongerHolds(
-                connectionDocker, sContainerId, dictRemoval)
-            if sProblem:
-                listKept.append({"sFile": posixpath.basename(
-                    dictRemoval["listFiles"][0]["sPath"]),
-                    "sReason": sProblem})
-            else:
-                listDue.append(dictRemoval)
+        for dictPlanned in dictCategory.pop(S_SUPERSEDED_REMOVALS_KEY, []):
+            listRemovals.append(_fdictRemovalOfPlan(dictPlanned) or {
+                "listFiles": [
+                    {"sName": posixpath.basename(dictFile["sPath"])}
+                    for dictFile in dictPlanned.get("listFiles") or []]})
     dictResult[S_SUPERSEDED_KEPT_KEY] = listKept
-    return listDue
+    return listRemovals + _flistRemovalsOfUnjudgedPaths(
+        listUnjudgedPaths, sProjectRepoPath)
 
 
-def fnNoteFilesStillPresent(
-    connectionDocker, sContainerId, dictResult, listRemovals,
-):
-    """Add to the kept list every due file the delete left in place.
+def _flistSendableRemovals(listRemovals):
+    """Return the removals that name a folder, which are the ones sent."""
+    return [dictRemoval for dictRemoval in listRemovals
+            if dictRemoval.get("sDirectory")]
 
-    The delete refuses a symbolic link and reports nothing, so what was
-    removed is read back rather than assumed.
+
+def fbaEncodeSendableRemovals(listRemovals):
+    """Return the confined delete's request, or ``b""`` when nothing is sent."""
+    listSent = _flistSendableRemovals(listRemovals)
+    return confinedRemove.fbaEncodeRemoveRequest(listSent) if listSent else b""
+
+
+def fnRecordRemovalReport(dictResult, listRemovals, tExecResult):
+    """Add to the kept list every file the confined delete did not remove.
+
+    Built from the program's own report, never from an assumption: a
+    file the report does not account for was not removed, and
+    ``tExecResult`` is None when nothing was run. A file that was
+    removed, was already gone, or is the replacement itself needs no
+    notice; in a group, only the file that held the group back is
+    named.
     """
-    listPaths = [dictFile["sPath"] for dictRemoval in listRemovals
-                 for dictFile in dictRemoval["listFiles"]]
-    if not listPaths:
-        return
-    listExists = connectionDocker.flistContainerPathsExist(
-        sContainerId, listPaths)
-    dictResult.setdefault(S_SUPERSEDED_KEPT_KEY, []).extend(
-        {"sFile": posixpath.basename(sPath), "sReason": S_REASON_NOT_REMOVED}
-        for sPath, bExists in zip(listPaths, listExists) if bExists)
-
-
-def fsBuildRemoveCommand(listPlainPaths, listRemovals, fsQuote):
-    """Return the shell command deleting every retired file, or "".
-
-    ``listPlainPaths`` are removed as they always were. Each superseded
-    file is guarded in the shell that deletes it: neither the tests
-    folder nor the file may be a symbolic link, so a link planted after
-    the check cannot carry the delete somewhere else.
-    """
-    listParts = []
-    if listPlainPaths:
-        listParts.append("rm -f -- " + " ".join(
-            fsQuote(sPath) for sPath in listPlainPaths))
+    iterReported = iter(confinedRemove.flistParseRemoveReport(
+        tExecResult, _flistSendableRemovals(listRemovals)))
+    listKept = dictResult.setdefault(S_SUPERSEDED_KEPT_KEY, [])
     for dictRemoval in listRemovals:
-        sDirectory = fsQuote(dictRemoval["sTestsDirectory"])
-        for dictFile in dictRemoval["listFiles"]:
-            sPath = fsQuote(dictFile["sPath"])
-            listParts.append(
-                f"{{ [ ! -L {sDirectory} ] && [ ! -L {sPath} ] && "
-                f"rm -f -- {sPath}; }}")
-    return " ; ".join(listParts)
+        listStatuses = (
+            next(iterReported) if dictRemoval.get("sDirectory")
+            else [confinedRemove.S_STATUS_NOT_REPORTED]
+            * len(dictRemoval["listFiles"]))
+        listKept.extend(
+            {"sFile": dictFile["sName"], "sReason": _DICT_REASON_OF_STATUS.get(
+                sStatus, S_REASON_NOT_REMOVED)}
+            for dictFile, sStatus in zip(dictRemoval["listFiles"], listStatuses)
+            if sStatus not in _T_QUIET_STATUSES)
 
 
 def fsDescribeKeptFiles(listKept):
