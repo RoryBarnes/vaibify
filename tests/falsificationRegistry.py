@@ -2612,6 +2612,12 @@ LIST_FALSIFICATIONS = [
         new="""    return {dictMount.get("Source") for container in connectionDocker.containers.list(all=True) for dictMount in container.attrs.get("Mounts", [])}""",
     ),
     Falsification(
+        nodeid="tests/testCanonicalMetadataCoordination.py::testAnInheritedDescriptorCannotExtendTheMetadataLock",
+        source="vaibify/config/registryManager.py",
+        old="""                fcntl.flock(fileHandle, fcntl.LOCK_UN)""",
+        new="""                pass""",
+    ),
+    Falsification(
         nodeid="tests/testCanonicalMetadataCoordination.py::testAutomaticProbeExcludesClaimsEvenWithoutAPriorLockFile",
         source="vaibify/config/containerLock.py",
         old="""    try:

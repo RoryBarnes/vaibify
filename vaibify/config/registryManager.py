@@ -48,9 +48,15 @@ def fcontextHoldRegistryCoordinator():
                 "Canonical lock metadata is busy; retry after the current "
                 "registry or handover operation finishes.", bBusy=True,
             ) from error
-        _fnAssertCoordinatorCurrent(fileHandle, iDirectory, sDirectory)
-        yield
-        _fnAssertCoordinatorCurrent(fileHandle, iDirectory, sDirectory)
+        iOwnerPid = os.getpid()
+        try:
+            _fnAssertCoordinatorCurrent(fileHandle, iDirectory, sDirectory)
+            yield
+            _fnAssertCoordinatorCurrent(fileHandle, iDirectory, sDirectory)
+        finally:
+            # A fork can keep the open file description alive after close.
+            if os.getpid() == iOwnerPid:
+                fcntl.flock(fileHandle, fcntl.LOCK_UN)
     except OSError as error:
         raise RegistryCoordinationError(
             "Canonical lock metadata could not be verified; no ownership "

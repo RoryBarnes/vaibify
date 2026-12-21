@@ -330,6 +330,31 @@ def testCoordinatorIsReleasedBeforeRealJournalResolution(pathPrepareMetadata, mo
     containerLock.fnReleaseContainerLock(fileClaim)
 
 
+@pytest.mark.falsification
+def testAnInheritedDescriptorCannotExtendTheMetadataLock(pathPrepareMetadata, monkeypatch):
+    """Kills: relying on close alone to release the short coordinator flock."""
+    fnCheckIdentity = registryManager._fnAssertCoordinatorCurrent
+    listCopies = []
+
+    def fnCheckAndDuplicate(fileHandle, iDirectory, sDirectory):
+        fnCheckIdentity(fileHandle, iDirectory, sDirectory)
+        if not listCopies:
+            listCopies.append(os.dup(fileHandle.fileno()))
+
+    monkeypatch.setattr(registryManager, "_fnAssertCoordinatorCurrent", fnCheckAndDuplicate)
+    try:
+        with registryManager.fcontextHoldRegistryCoordinator():
+            assert len(listCopies) == 1
+            with pytest.raises(containerLock.ContainerCoordinationError) as error:
+                containerLock.fdictReadLockHolder("resource-name")
+            assert error.value.bBusy
+        assert os.path.samestat(os.fstat(listCopies[0]), os.stat(registryManager._S_LOCK_PATH))
+        assert containerLock.fdictReadLockHolder("resource-name") == {}
+    finally:
+        for iDescriptor in listCopies:
+            os.close(iDescriptor)
+
+
 def testCoordinatorReadDoesNotTruncateExistingWriterBytes(pathPrepareMetadata):
     pathCoordinator = Path(registryManager._S_LOCK_PATH)
     pathCoordinator.write_bytes(b"existing coordinator bytes")
