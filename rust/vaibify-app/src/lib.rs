@@ -10,3 +10,4 @@ pub mod journalJsonValue;
 pub mod journalJsonEncoding;
 pub mod journalSnapshotClassification;
 pub mod hostHeaderBoundary;
+pub mod journalDiskCapture;

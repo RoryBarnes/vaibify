@@ -18,7 +18,7 @@ DICT_RUST_TYPE_FAMILIES = {
     "b": {"bool"},
     "i": {"i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize", "JournalInteger", "TruthInteger", "LeaseGeneration"},
     "f": {"f32"}, "d": {"f64"},
-    "s": {"str", "String", "PythonString", "OsStr", "OsString", "TruthString", "ResourceName"},
+    "s": {"str", "String", "PythonString", "OsStr", "OsString", "CString", "TruthString", "ResourceName"},
     "json": {"DecodedJournalValue", "Value", "TruthValue"},
     "dict": {"DecodedJournalObject", "HashMap", "BTreeMap", "Map", "TruthObject"},
     "list": {"Vec", "VecDeque"}, "set": {"HashSet", "BTreeSet"},
@@ -27,7 +27,9 @@ DICT_RUST_TYPE_FAMILIES = {
         "JournalStringProblem", "JournalStringToken", "JournalIntegerDigitPolicy",
         "JournalNumberProblem", "JournalNumberToken", "JournalJsonProblem",
         "JournalJsonFrame", "JournalJsonEncodeFrame",
-        "JournalJsonDiagnosticProfile", "JournalCaptureOutcome", "ClassifiedJournalCapture", "Request"
+        "JournalJsonDiagnosticProfile", "JournalCaptureOutcome", "ClassifiedJournalCapture", "Request",
+        "ConfiguredJournalRoot", "JournalDiskLeaf", "JournalDiskSourceIdentity",
+        "JournalDiskReadStage", "JournalDiskCapture", "JournalDiskSnapshot", "JournalDiskFixture"
     },
     "identity": {"OperationIdentity", "JournalHolderIdentity", "ResourceId", "LeaseIdentity", "BrowserSessionIdentity"},
     "journal": {"JournalV1"},
@@ -35,7 +37,8 @@ DICT_RUST_TYPE_FAMILIES = {
         "JournalReadLimitError", "JournalReadFailure", "JournalStringDecodeError",
         "JournalIntegerDigitPolicyError", "JournalNumberDecodeError", "JournalJsonDecodeError",
         "JournalJsonEncodeError",
-        "JournalSnapshotRuntimeFailure", "Utf8Error"
+        "JournalSnapshotRuntimeFailure", "Utf8Error",
+        "JournalDiskPathInputError", "JournalDiskIoIssue", "JournalDiskReadFailure"
     },
     "formatter": {"Formatter"}, "serializer": {"Serializer"},
     "deserializer": {"Deserializer"}, "access": {"SeqAccess", "MapAccess"},

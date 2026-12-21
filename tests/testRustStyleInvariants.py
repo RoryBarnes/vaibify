@@ -16,7 +16,7 @@ DICT_EXPECTED_TYPE_FAMILIES = {
     "b": {"bool"},
     "i": {"i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize", "JournalInteger", "LeaseGeneration", "TruthInteger"},
     "f": {"f32"}, "d": {"f64"},
-    "s": {"str", "String", "PythonString", "OsStr", "OsString", "ResourceName", "TruthString"},
+    "s": {"str", "String", "PythonString", "OsStr", "OsString", "CString", "ResourceName", "TruthString"},
     "json": {"DecodedJournalValue", "Value", "TruthValue"},
     "dict": {"DecodedJournalObject", "HashMap", "BTreeMap", "Map", "TruthObject"},
     "list": {"Vec", "VecDeque"}, "set": {"HashSet", "BTreeSet"},
@@ -25,7 +25,9 @@ DICT_EXPECTED_TYPE_FAMILIES = {
         "JournalStringProblem", "JournalStringToken", "JournalIntegerDigitPolicy",
         "JournalNumberProblem", "JournalNumberToken", "JournalJsonProblem",
         "JournalJsonFrame", "JournalJsonEncodeFrame",
-        "JournalJsonDiagnosticProfile", "JournalCaptureOutcome", "ClassifiedJournalCapture", "Request"
+        "JournalJsonDiagnosticProfile", "JournalCaptureOutcome", "ClassifiedJournalCapture", "Request",
+        "ConfiguredJournalRoot", "JournalDiskLeaf", "JournalDiskSourceIdentity",
+        "JournalDiskReadStage", "JournalDiskCapture", "JournalDiskSnapshot", "JournalDiskFixture"
     },
     "identity": {"OperationIdentity", "JournalHolderIdentity", "BrowserSessionIdentity", "LeaseIdentity", "ResourceId"},
     "journal": {"JournalV1"},
@@ -33,7 +35,8 @@ DICT_EXPECTED_TYPE_FAMILIES = {
         "JournalReadLimitError", "JournalReadFailure", "JournalStringDecodeError",
         "JournalIntegerDigitPolicyError", "JournalNumberDecodeError", "JournalJsonDecodeError",
         "JournalJsonEncodeError",
-        "JournalSnapshotRuntimeFailure", "Utf8Error"
+        "JournalSnapshotRuntimeFailure", "Utf8Error",
+        "JournalDiskPathInputError", "JournalDiskIoIssue", "JournalDiskReadFailure"
     },
     "formatter": {"Formatter"}, "serializer": {"Serializer"},
     "deserializer": {"Deserializer"}, "access": {"SeqAccess", "MapAccess"},
@@ -439,6 +442,57 @@ def testJournalSnapshotNominalsUseOnlyTheExistingConcreteFamilies(moduleChecker)
         ('fn frecordRead() -> Utf8Error { todo!() }', False),
         ('fn fnRead(errorValue: Utf8Error) {}', True),
         ('fn fnRead(recordValue: Utf8Error) {}', False),
+    ]
+    for sSource, bAccepted in listExamples:
+        assert (moduleChecker.flistCheckRustSource(sSource) == []) is bAccepted, sSource
+
+
+def testJournalDiskCaptureNominalsRetainExactTypeAgreement(moduleChecker):
+    listExamples = [
+        ('fn frecordRead() -> ConfiguredJournalRoot { todo!() }', True),
+        ('fn ferrorRead() -> ConfiguredJournalRoot { todo!() }', False),
+        ('fn fnUse(recordValue: ConfiguredJournalRoot) {}', True),
+        ('fn fnUse(errorValue: ConfiguredJournalRoot) {}', False),
+        ('fn frecordRead() -> JournalDiskLeaf { todo!() }', True),
+        ('fn ferrorRead() -> JournalDiskLeaf { todo!() }', False),
+        ('fn fnUse(recordValue: JournalDiskLeaf) {}', True),
+        ('fn fnUse(errorValue: JournalDiskLeaf) {}', False),
+        ('fn frecordRead() -> JournalDiskSourceIdentity { todo!() }', True),
+        ('fn ferrorRead() -> JournalDiskSourceIdentity { todo!() }', False),
+        ('fn fnUse(recordValue: JournalDiskSourceIdentity) {}', True),
+        ('fn fnUse(errorValue: JournalDiskSourceIdentity) {}', False),
+        ('fn frecordRead() -> JournalDiskReadStage { todo!() }', True),
+        ('fn ferrorRead() -> JournalDiskReadStage { todo!() }', False),
+        ('fn fnUse(recordValue: JournalDiskReadStage) {}', True),
+        ('fn fnUse(errorValue: JournalDiskReadStage) {}', False),
+        ('fn frecordRead() -> JournalDiskCapture { todo!() }', True),
+        ('fn ferrorRead() -> JournalDiskCapture { todo!() }', False),
+        ('fn fnUse(recordValue: JournalDiskCapture) {}', True),
+        ('fn fnUse(errorValue: JournalDiskCapture) {}', False),
+        ('fn frecordRead() -> JournalDiskSnapshot { todo!() }', True),
+        ('fn ferrorRead() -> JournalDiskSnapshot { todo!() }', False),
+        ('fn fnUse(recordValue: JournalDiskSnapshot) {}', True),
+        ('fn fnUse(errorValue: JournalDiskSnapshot) {}', False),
+        ('fn frecordRead() -> JournalDiskFixture { todo!() }', True),
+        ('fn ferrorRead() -> JournalDiskFixture { todo!() }', False),
+        ('fn fnUse(recordValue: JournalDiskFixture) {}', True),
+        ('fn fnUse(errorValue: JournalDiskFixture) {}', False),
+        ('fn ferrorRead() -> JournalDiskPathInputError { todo!() }', True),
+        ('fn frecordRead() -> JournalDiskPathInputError { todo!() }', False),
+        ('fn fnUse(errorValue: JournalDiskPathInputError) {}', True),
+        ('fn fnUse(recordValue: JournalDiskPathInputError) {}', False),
+        ('fn ferrorRead() -> JournalDiskIoIssue { todo!() }', True),
+        ('fn frecordRead() -> JournalDiskIoIssue { todo!() }', False),
+        ('fn fnUse(errorValue: JournalDiskIoIssue) {}', True),
+        ('fn fnUse(recordValue: JournalDiskIoIssue) {}', False),
+        ('fn ferrorRead() -> JournalDiskReadFailure { todo!() }', True),
+        ('fn frecordRead() -> JournalDiskReadFailure { todo!() }', False),
+        ('fn fnUse(errorValue: JournalDiskReadFailure) {}', True),
+        ('fn fnUse(recordValue: JournalDiskReadFailure) {}', False),
+        ('fn fsCreate() -> CString { todo!() }', True),
+        ('fn frecordCreate() -> CString { todo!() }', False),
+        ('fn fnUse(sName: &CString) {}', True),
+        ('fn fnUse(recordName: &CString) {}', False),
     ]
     for sSource, bAccepted in listExamples:
         assert (moduleChecker.flistCheckRustSource(sSource) == []) is bAccepted, sSource
