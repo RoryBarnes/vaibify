@@ -2027,7 +2027,6 @@ def fnScheduleConnectionFencing(listConnections):
 
 async def fdictReleaseHostOwnerForNativeHandover(app, dictCtx, dictTransition):
     """Keep the real drain owned when its requesting task is cancelled."""
-    from . import hostControlChannel
     sName = dictTransition["sName"]
     lockMutation = flockContainerMutationForAppState(app.state, sName)
     dictTransition["futurePhysicalReady"] = asyncio.get_running_loop().create_future()
@@ -2038,8 +2037,12 @@ async def fdictReleaseHostOwnerForNativeHandover(app, dictCtx, dictTransition):
 
     def fnRecordCompletion(taskCompleted):
         try:
+            errorPhysicalFailure = taskCompleted.exception()
+        except asyncio.CancelledError as errorCancelled:
+            errorPhysicalFailure = errorCancelled
+        if errorPhysicalFailure is None:
             dictTransition["dictReleaseResult"] = taskCompleted.result()
-        except BaseException as errorPhysicalFailure:
+        else:
             dictTransition["errorPhysicalFailure"] = errorPhysicalFailure
 
     taskRelease.add_done_callback(fnRecordCompletion)
@@ -2052,11 +2055,8 @@ async def fdictReleaseHostOwnerForNativeHandover(app, dictCtx, dictTransition):
 
 
 async def _fdictReleaseStoppedHostOwner(app, dictCtx, dictTransition, lockMutation):
-    """Drain, reconcile and commit while the same real mutation lock is held.
-
-    Only the app-owned handover transition may enter. Ordinary browser
-    release is unchanged. An interrupted physical transition retains the
-    lock and uncertainty; no callback or return value admits native IO.
+    """Drain and reconcile under the app's mutation lock for handover only.
+    Interrupted transitions retain ownership. Nothing here admits native IO.
     """
     from vaibify.config import operationJournal
     from . import hostControlChannel, nativeHostHandover

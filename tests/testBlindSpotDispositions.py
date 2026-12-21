@@ -95,10 +95,8 @@ _S_COUNCIL_RUNNER_RATIONALE = (
     "what may be destroyed — the direction that cannot turn a "
     "council-scoped call into a project-scoped one. The failure mode "
     "worth naming is the opposite one, a survivor spared forever "
-    "against a lock nobody really holds; fdictReadLockHolder answers "
-    "only for a live foreign process and reaps a stale holder on the "
-    "spot, and an unlabeled survivor is swept rather than spared, so "
-    "both roads lead back to sweeping. "
+    "against a lock nobody really holds. An unlabeled survivor stays "
+    "sweepable. A stale holder can be reaped once coordination succeeds. "
     "Re-reviewed 2026-08-25 when the survivor fingerprint moved again: "
     "the flock read was extracted to _fbResourceHeldByALivePeerHub so "
     "the campaign-shaped twin (fbCampaignBelongsToALivePeerHub, used by "
@@ -112,7 +110,11 @@ _S_COUNCIL_RUNNER_RATIONALE = (
     "otherwise. That is a mount option on a council-created container's "
     "own tmpfs, with nosuid, nodev, the council user, dropped "
     "capabilities and the read-only rootfs unchanged; it widens neither "
-    "which containers the SDK reaches nor what it may destroy."
+    "which containers the SDK reaches nor what it may destroy. "
+    "A failed canonical lock check now logs and holds recovery. The "
+    "survivor and campaign checks share this veto. It proves no live "
+    "holder and grants no Docker authority. Continued uncertainty can "
+    "delay cleanup until coordination is restored."
 )
 _LIST_COUNCIL_RUNNER_SYMBOLS = [
     "gui/agentCouncilRunner.py::S_COUNCIL_LABEL",
@@ -390,7 +392,7 @@ DICT_SUPPORTING_SYMBOL_FINGERPRINTS = {
     "gui/agentCouncilRegistry.py::_fbSurvivorBelongsToALivePeerHub":
         "9a5b8eee881fa9c5",
     "gui/agentCouncilRegistry.py::_fbResourceHeldByALivePeerHub":
-        "c0f215615af1f24c",
+        "e2c8a4074109be9d",
     "gui/agentCouncilDockerGateway.py::fdictReserveAndCreateRunner":
         "4ddd12cd27278523",
     "gui/agentCouncilDockerGateway.py::fdictDestroyAndSettle":

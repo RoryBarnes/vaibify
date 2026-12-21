@@ -281,9 +281,7 @@ def _fnAssertBindTargetSafe(sPath):
 def fnRegisterHostControlChannel(app, dictCtx):
     """Register the host-control server on a hub's lifespan hooks.
 
-    A test-harness hub (``iHubPort == 0``, the documented sentinel) is
-    skipped: the per-hub socket is keyed by a real port, and the suite
-    must not bind sockets in the user's real ``~/.vaibify/control``.
+    Skip test hubs with iHubPort zero to keep sockets out of the user's home.
     """
 
     if not hasattr(app.state, "dictHostControlHandlers"):
@@ -353,8 +351,10 @@ def _fnAcceptHostControlConnection(app, dictCtx, dictLifetime, *args):
     def fnObserveCompletion(taskCompleted):
         dictLifetime["dictHandlers"].pop(taskCompleted, None)
         try:
-            taskCompleted.result()
-        except BaseException as errorFailure:
+            errorFailure = taskCompleted.exception()
+        except asyncio.CancelledError as errorCancelled:
+            errorFailure = errorCancelled
+        if errorFailure is not None:
             dictLifetime["listFailures"].append(errorFailure)
             logger.error("A host-control handler did not complete normally")
 
