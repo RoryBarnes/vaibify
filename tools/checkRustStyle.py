@@ -27,7 +27,7 @@ DICT_RUST_TYPE_FAMILIES = {
         "JournalStringProblem", "JournalStringToken", "JournalIntegerDigitPolicy",
         "JournalNumberProblem", "JournalNumberToken", "JournalJsonProblem",
         "JournalJsonFrame", "JournalJsonEncodeFrame",
-        "JournalJsonDiagnosticProfile", "JournalCaptureOutcome", "ClassifiedJournalCapture"
+        "JournalJsonDiagnosticProfile", "JournalCaptureOutcome", "ClassifiedJournalCapture", "Request"
     },
     "identity": {"OperationIdentity", "JournalHolderIdentity", "ResourceId", "LeaseIdentity", "BrowserSessionIdentity"},
     "journal": {"JournalV1"},

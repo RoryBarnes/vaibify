@@ -25,7 +25,7 @@ DICT_EXPECTED_TYPE_FAMILIES = {
         "JournalStringProblem", "JournalStringToken", "JournalIntegerDigitPolicy",
         "JournalNumberProblem", "JournalNumberToken", "JournalJsonProblem",
         "JournalJsonFrame", "JournalJsonEncodeFrame",
-        "JournalJsonDiagnosticProfile", "JournalCaptureOutcome", "ClassifiedJournalCapture"
+        "JournalJsonDiagnosticProfile", "JournalCaptureOutcome", "ClassifiedJournalCapture", "Request"
     },
     "identity": {"OperationIdentity", "JournalHolderIdentity", "BrowserSessionIdentity", "LeaseIdentity", "ResourceId"},
     "journal": {"JournalV1"},

@@ -41,3 +41,7 @@ path = "tests/stepNamesCli.rs"
 [[test]]
 name = "workflowDependenciesCli"
 path = "tests/workflowDependenciesCli.rs"
+
+[[test]]
+name = "hostHeaderBoundary"
+path = "tests/hostHeaderBoundary.rs"
