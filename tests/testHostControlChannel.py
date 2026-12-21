@@ -110,15 +110,17 @@ def _frecordOwnerHoldingFlock():
 async def _fdictDriveOneRequest(app, dictCtx, dictRequest):
     """Start the real server, send one real request, stop the server."""
     fnRegisterHostControlChannel(app, dictCtx)
-    for fnStartup in app.state.listLifespanStartup:
-        await fnStartup(app)
+    fnStartup = app.state.listLifespanStartup.pop()
+    fnShutdown = app.state.listLifespanShutdown.pop()
+    await fnStartup(app)
     try:
         return await asyncio.to_thread(
             fdictSendHostControlRequest, app.state.iHubPort, dictRequest,
         )
     finally:
-        for fnShutdown in app.state.listLifespanShutdown:
-            await fnShutdown(app)
+        await fnShutdown(app)
+        assert all(not dictLifetime["server"].is_serving()
+                   for dictLifetime in app.state.listHostControlLifetimes)
 
 
 def _fdictSendToFakeHub(app, dictRequest, dictCtx=None):
@@ -252,6 +254,7 @@ def test_darwin_xucred_parser_reads_a_packed_struct_and_fails_closed():
         hostControlChannel._ftParseDarwinPeerCredentials(b"\x00\x01")
 
 
+@pytest.mark.falsification
 def test_a_reset_by_the_hub_reads_as_an_unreadable_response(
     fixtureShortControlDirectory, monkeypatch,
 ):
@@ -271,12 +274,19 @@ def test_a_reset_by_the_hub_reads_as_an_unreadable_response(
     ConnectionResetError from the except clause guarding the send and
     read, so the reset escapes instead of becoming a HostControlError.
     """
-    import socket as socketModule
+    eventAccepted = threading.Event()
+
+    def _ftObserveAcceptedPeer(socketConnection):
+        tCredentials = ftPeerUidGid(socketConnection)
+        eventAccepted.set()
+        return tCredentials
 
     def _fnResetOnSend(self, *args, **kwargs):
+        assert eventAccepted.wait(timeout=10), "the hub did not accept the socket"
         raise ConnectionResetError(104, "Connection reset by peer")
 
-    monkeypatch.setattr(socketModule.socket, "sendall", _fnResetOnSend)
+    monkeypatch.setattr(hostControlChannel, "ftPeerUidGid", _ftObserveAcceptedPeer)
+    monkeypatch.setattr(socket.socket, "sendall", _fnResetOnSend)
     app = _fappBuildFakeHubApplication()
     with pytest.raises(HostControlError) as excInfo:
         _fdictSendToFakeHub(app, {"sOperation": "reconcile"})
