@@ -1420,13 +1420,14 @@ sHead = subprocess.check_output(listGit + ['rev-parse','HEAD']).decode().strip()
 os.environ['GITHUB_SHA'] = sHead
 for sName, baValue in dictProposed.items():
     (pathRoot/sName).write_bytes(baValue)
-baTracked = subprocess.check_output(listGit + ['diff','--binary','HEAD','--'])
+listDiff = listGit + ['diff','--no-ext-diff','--no-textconv']
+baTracked = subprocess.check_output(listDiff + ['--binary','HEAD','--'])
 dictChunks = {}
 for baChunk in baTracked.split(b'diff --git ')[1:]:
     sName = baChunk.splitlines()[0].split(b' b/',1)[1].decode()
     dictChunks[sName] = b'diff --git ' + baChunk
 for sName in dictNamespace['T_HANDOVER_NEW_FILES']:
-    processDiff = subprocess.run(listGit + ['diff','--no-index','--','/dev/null',sName],capture_output=True,check=False)
+    processDiff = subprocess.run(listDiff + ['--no-index','--','/dev/null',sName],capture_output=True,check=False)
     assert processDiff.returncode == 1
     dictChunks[sName] = processDiff.stdout
 baPatch = b''.join(dictChunks[sName] for sName in dictNamespace['T_HANDOVER_FILES'])
@@ -1458,7 +1459,7 @@ for sFault in ('unknown-key','reordered','new-original','wrong-head'):
 dictNamespace['fnRequireHandoverSource'](sHead,listFiles,False,b'')
 pathPatch = pathEvidence/'test.patch';pathPatch.write_bytes(baPatch)
 dictNamespace['fiRunCommand']('apply-handover-patch',listGit+['apply','--whitespace=error','--',str(pathPatch)],60)
-baDelta = subprocess.check_output(listGit+['diff','--no-ext-diff','--no-textconv','--binary',sHead,'--'])
+baDelta = subprocess.check_output(listDiff + ['--binary',sHead,'--'])
 dictNamespace['fnRequireHandoverSource'](sHead,listFiles,True,baDelta)
 assert all(stat.S_IMODE((pathRoot/sName).stat().st_mode)==0o644 for sName in dictNamespace['T_HANDOVER_NEW_FILES'])
 pathExtra = pathRoot/'unexpected.py';pathExtra.write_bytes(b'# extra\n')
