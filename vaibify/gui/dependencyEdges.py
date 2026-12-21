@@ -1,20 +1,33 @@
 """What the dashboard is told about each dependency of each step.
 
 A step depends on the steps whose outputs its commands name. Whether it
-is up to date against one of them is decided in ONE place,
-``fileStatusManager._fsJudgeUpstreamEdge``: the judgment that sets
-``bUpstreamModified`` and so blocks Level 1. The Dependencies badge once
+is up to date against one of them is judged in ONE place,
+``fileStatusManager._fsJudgeUpstreamEdge``. The Dependencies badge once
 decided the same question in the page, by a rule of its own -- the
 upstream step's test files being newer than this step's outputs -- so
 rewriting an upstream step's tests failed every step below it while the
 gate said nothing was wrong.
+
+What that judgment has to do with ``bUpstreamModified``, the flag that
+blocks Level 1, is narrower than "the same answer":
+
+* for a step WITH a measured output, the flag is set exactly when one
+  of its edges is judged ``stale``;
+* a step with NO measured output is not judged at all. Each of its
+  edges reads ``unknown``, and its flag is left as it stood, set
+  perhaps by an earlier comparison or by the invalidation that follows
+  an upstream change. There the flag and the edge can differ, so the
+  edge's sentence says the step has nothing to compare and, when the
+  flag still stands, that it does.
 
 Every poll therefore ships, for each edge of the server's own graph:
 
 * ``sUpToDate`` -- ``current``, ``stale`` or ``unknown``, the edge's
   judgment;
 * ``sReason`` -- for a stale edge, which upstream step wrote which file
-  and why that file is not proven to be what this step used;
+  and why that file is not proven to be what this step used; for an
+  unknown one, that the step has no output to compare, and whether it
+  is flagged all the same;
 * ``sUpstreamStatus`` -- whether the upstream step itself holds Level 1,
   read off the Level 1 cell this same poll computed, never derived
   again.
@@ -34,6 +47,7 @@ __all__ = [
     "S_STANDING_UNKNOWN",
     "fdictDescribeEdgesByStep",
     "fsDescribeStaleEdge",
+    "fsDescribeUnjudgedEdge",
 ]
 
 S_EDGES_WIRE_KEY = "dictDependencyEdgesByStep"
@@ -135,6 +149,35 @@ def fsDescribeStaleEdge(sUpstreamLabel, dictEdge, dictVerify, iOutputMtime):
             dictEdge, dictVerify, listNewer)) + " — re-run this step.")
 
 
+def fsDescribeUnjudgedEdge(sUpstreamLabel, bStepIsFlagged):
+    """Return the sentence for an edge of a step with no output to compare.
+
+    Nothing was compared, so the step's flag was left as it stood.
+    When it still stands the sentence says so: the row would otherwise
+    sit beside a flag, and a Level 1 blocker, that it does not explain.
+    The flag belongs to the step, not to this edge, so the sentence
+    blames no particular upstream step for it.
+    """
+    sNothingToCompare = ("This step has no output to compare with "
+                         + sUpstreamLabel + "'s files.")
+    if not bStepIsFlagged:
+        return sNothingToCompare
+    return (sNothingToCompare + " It is still flagged for a re-run, from "
+            "an earlier change in a step it depends on — run this step.")
+
+
+def _fsDescribeEdge(sUpToDate, sUpstreamLabel, dictEdge, dictVerify,
+                    iOutputMtime):
+    """Return the sentence that goes with one edge's verdict, or ""."""
+    if sUpToDate == fileStatusManager._S_EDGE_STALE:
+        return fsDescribeStaleEdge(
+            sUpstreamLabel, dictEdge, dictVerify, iOutputMtime)
+    if sUpToDate == fileStatusManager._S_EDGE_UNKNOWN:
+        return fsDescribeUnjudgedEdge(
+            sUpstreamLabel, dictVerify.get("bUpstreamModified") is True)
+    return ""
+
+
 def _fdictDescribeEdge(dictWorkflow, iStep, iUpstream, dictContext):
     """Return one edge's verdict, sentence and upstream standing."""
     dictVerify = (dictWorkflow["listSteps"][iStep] or {}).get(
@@ -142,17 +185,14 @@ def _fdictDescribeEdge(dictWorkflow, iStep, iUpstream, dictContext):
     sUpToDate = fileStatusManager._fsJudgeUpstreamEdge(
         iStep, iUpstream, dictContext["dictMaxMtimeByStep"], dictVerify,
         dictContext["dictEdges"])
-    sReason = ""
-    if sUpToDate == fileStatusManager._S_EDGE_STALE:
-        sReason = fsDescribeStaleEdge(
-            fsLabelFromStepIndex(dictWorkflow, iUpstream),
-            dictContext["dictEdges"].get((iUpstream, iStep)), dictVerify,
-            fileStatusManager._fiOutputMtimeOfStep(
-                dictContext["dictMaxMtimeByStep"], iStep))
     return {
         "iUpstreamStep": iUpstream,
         "sUpToDate": sUpToDate,
-        "sReason": sReason,
+        "sReason": _fsDescribeEdge(
+            sUpToDate, fsLabelFromStepIndex(dictWorkflow, iUpstream),
+            dictContext["dictEdges"].get((iUpstream, iStep)), dictVerify,
+            fileStatusManager._fiOutputMtimeOfStep(
+                dictContext["dictMaxMtimeByStep"], iStep)),
         "sUpstreamStatus": _fsUpstreamStanding(
             dictContext["dictStepLevels"], iUpstream),
     }
@@ -165,9 +205,11 @@ def fdictDescribeEdgesByStep(
     """Return ``{str(iStep): [edge, ...]}`` over the server's dependency graph.
 
     The edges are the ones ``fbReconcileUpstreamFlags`` judges, in
-    upstream order, so a step's ``bUpstreamModified`` is set exactly
-    when one of its edges here reads ``stale``. ``dictStepLevels`` is
-    the poll's wire map of level cells, keyed by the step index as a
+    upstream order. For a step with a measured output its
+    ``bUpstreamModified`` is set exactly when one of its edges here
+    reads ``stale``; a step with none keeps whatever flag it had, and
+    its edges read ``unknown`` and say so. ``dictStepLevels`` is the
+    poll's wire map of level cells, keyed by the step index as a
     string.
     """
     dictContext = {

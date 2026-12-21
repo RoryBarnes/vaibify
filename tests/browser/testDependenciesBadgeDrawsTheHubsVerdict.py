@@ -19,6 +19,9 @@ would fail the page's old comparison:
   Step Status row, which is kept beside "Up to date";
 * before the hub has answered, both rows draw the dash: never passed,
   never failed;
+* an edge the hub could not judge, because the step has no output to
+  compare, draws the dash with the hub's sentence beneath it as a note,
+  so a step that is flagged all the same is not left unexplained;
 * the dependencies listed are the hub's, whether or not the page's own
   reading of the commands agrees.
 """
@@ -42,6 +45,10 @@ S_WARNING_CELL = f'.step-item[data-index="{I_STEP}"] .step-regression-cell'
 S_HUB_SENTENCE = (
     "A01 wrote MakeNumbers/numbers.json after this step last ran, and it "
     "differs from what this step used — re-run this step.")
+S_HUB_SENTENCE_FOR_NO_OUTPUT = (
+    "This step has no output to compare with A01's files. It is still "
+    "flagged for a re-run, from an earlier change in a step it depends "
+    "on — run this step.")
 
 # The upstream step's outputs AND its test files are newer than this
 # step's outputs: the times the page's own comparison failed on.
@@ -147,7 +154,7 @@ def _fnOpenTheStepUnder(
 
 
 def _fdictAxisRows(pageDashboard):
-    """Return ``{label: {sBadge, sClass, sWarning}}`` for the one dependency."""
+    """Return ``{label: {sBadge, sClass, sWarning, sNote}}`` for the edge."""
     return pageDashboard.evaluate(
         """(sSelector) => {
             const elItem = document.querySelector(sSelector);
@@ -161,10 +168,13 @@ def _fdictAxisRows(pageDashboard):
                         ".verification-badge");
                     dictRows[sLast] = {
                         sBadge: elBadge.textContent.trim(),
-                        sClass: elBadge.className, sWarning: ""};
+                        sClass: elBadge.className, sWarning: "",
+                        sNote: ""};
                 } else if (elChild.classList.contains(
                         "dep-axis-warning")) {
                     dictRows[sLast].sWarning = elChild.textContent;
+                } else if (elChild.classList.contains("dep-axis-note")) {
+                    dictRows[sLast].sNote = elChild.textContent;
                 }
             }
             return dictRows;
@@ -283,8 +293,30 @@ def test_before_the_hub_answers_nothing_reads_passed_or_failed(
         assert dictRows[sLabel]["sClass"] == (
             "verification-badge state-untested")
         assert dictRows[sLabel]["sWarning"] == ""
+        assert dictRows[sLabel]["sNote"] == ""
     assert pageDashboard.locator(S_DEPS_BADGE).get_attribute("class") == (
         "verification-badge state-untested")
+    assert pageDashboard.listPageErrors == []
+
+
+@pytest.mark.falsification
+def test_an_edge_the_hub_could_not_judge_carries_its_sentence(
+    pageDashboard, serverHub,
+):
+    """The dash is explained in the hub's words, as a note and no warning.
+
+    Kills: the page keeping the hub's sentence only for an edge it
+    called stale.
+    """
+    _fnOpenTheStepUnder(
+        pageDashboard, serverHub,
+        [_fdictEdge("unknown", sReason=S_HUB_SENTENCE_FOR_NO_OUTPUT)],
+        "Untested")
+    dictRow = _fdictAxisRows(pageDashboard)["Up to date"]
+    assert dictRow["sBadge"] == "—", dictRow
+    assert dictRow["sClass"] == "verification-badge state-untested"
+    assert dictRow["sNote"] == S_HUB_SENTENCE_FOR_NO_OUTPUT
+    assert dictRow["sWarning"] == ""
     assert pageDashboard.listPageErrors == []
 
 

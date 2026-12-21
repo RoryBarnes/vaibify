@@ -5790,15 +5790,17 @@ const VaibifyApp = (function () {
 
     function _fdictAxisStatesOfEdge(dictEdge) {
         /* The badge words for the hub's: anything it did not say,
-           an unknown included, draws the dash. */
+           an unknown included, draws the dash. The sentence is the
+           hub's whatever the verdict: an edge it could not judge
+           carries one too, saying the step has no output to compare
+           and whether the step is flagged all the same. */
         var sStatus = dictEdge.sUpstreamStatus;
         return {
             sStepStatus: sStatus === "passed" || sStatus === "failed"
                 ? sStatus : "unknown",
             sUpToDate: dictEdge.sUpToDate === "current" ? "passed"
                 : dictEdge.sUpToDate === "stale" ? "failed" : "unknown",
-            sReason: dictEdge.sUpToDate === "stale"
-                ? (dictEdge.sReason || "") : "",
+            sReason: dictEdge.sReason || "",
         };
     }
 

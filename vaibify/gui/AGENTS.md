@@ -174,12 +174,18 @@ Invariants:
   category stays). Only the upstream files a step names by `{step:…}`
   token count, and only when their bytes differ from the ones the step
   recorded consuming (`dictConsumedUpstreamDigests`). One function
-  judges each dependency edge, `_fsJudgeUpstreamEdge`: the flag is "any
-  edge is stale", and every poll ships each edge's verdict and sentence
-  (`dictDependencyEdgesByStep`, `dependencyEdges.py`) for the
-  Dependencies badge, which computes none of it. An upstream step's
+  judges each dependency edge, `_fsJudgeUpstreamEdge`. For a step with
+  a measured output the flag is "any edge is stale"; a step with none
+  is not judged, so its edges read `unknown` and its flag is left as it
+  stood, and there the two can differ. Every poll ships each edge's
+  verdict and sentence (`dictDependencyEdgesByStep`,
+  `dependencyEdges.py`) for the Dependencies badge, which computes none
+  of it; the sentence for an unjudged edge says the step has no output
+  to compare and whether it is flagged all the same. An upstream step's
   test files never enter the judgment.
-  `testAnEdgeIsStaleExactlyWhenTheFlagIsSet` binds the two.
+  `testAnEdgeIsStaleExactlyWhenTheFlagIsSet` binds the two for a step
+  that has run, and `testAStepWithNoOutputKeepsItsFlagAndItsEdgeSaysSo`
+  holds the other case.
 - A sign-off also records the bytes of the scripts the step's commands
   name (`dictUserVerifiedScriptHashes`) as evidence, never as something
   attested, and no poll writes that key. A script the record holds, or

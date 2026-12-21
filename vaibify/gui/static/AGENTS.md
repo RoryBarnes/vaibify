@@ -205,9 +205,13 @@ pattern wholesale.
 - The **Dependencies** badge draws the hub's verdict on each edge
   (`flistDependencyEdgesOfStep`, from the poll's
   `dictDependencyEdgesByStep`): its **Step Status** and **Up to date**
-  rows, the stale sentence, and the ⚠ line. The page judges no edge.
-  Until a poll delivers the verdicts every row is unknown, never
-  passed or failed. Do not reintroduce a comparison of timestamps here.
+  rows, the hub's sentence for the edge, and the ⚠ line. A stale edge's
+  sentence is drawn as a warning; an edge the hub could not judge draws
+  the dash with its sentence beneath as a plain note, which says the
+  step has no output to compare and whether it is flagged all the same.
+  The page judges no edge. Until a poll delivers the verdicts every row
+  is unknown, never passed or failed. Do not reintroduce a comparison
+  of timestamps here.
 - A stale sign-off's reason and a test tier's note about a file no
   command runs are the server's sentences (`dictSignOffStaleReasons`,
   `fsUnrunTestFilesNote`); the page composes neither. After a test run

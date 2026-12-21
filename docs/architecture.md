@@ -2748,24 +2748,31 @@ second authority.
 
 The edge now has one judgment, `fileStatusManager._fsJudgeUpstreamEdge`
 (`current`, `stale`, or `unknown` when the step has no output to
-compare). `bUpstreamModified` is "any edge is stale" from that
-function, and every poll ships each edge of the server's own graph as
-`dictDependencyEdgesByStep` (`dependencyEdges.py`): the verdict, the
-server's sentence for a stale edge, and the upstream step's standing
-read off the Level 1 cell that poll computed. The page draws them and
-judges none. Before the first verdict arrives it lists the steps the
-commands name with nothing known about any of them, so no badge reads
-passed or failed on the page's own say.
+compare). For a step with a measured output, `bUpstreamModified` is
+"any edge is stale" from that function. A step with no measured output
+is not judged at all: its edges read `unknown` and its flag is left as
+it stood, set perhaps by an earlier comparison or by the invalidation
+that follows an upstream change. There the flag and the edge can
+differ, so the sentence for such an edge says the step has no output to
+compare and, when the flag still stands, that the step is flagged for a
+re-run all the same. Every poll ships each edge of the server's own
+graph as `dictDependencyEdgesByStep` (`dependencyEdges.py`): the
+verdict, the server's sentence for a stale or an unjudged edge, and the
+upstream step's standing read off the Level 1 cell that poll computed.
+The page draws them and judges none. Before the first verdict arrives
+it lists the steps the commands name with nothing known about any of
+them, so no badge reads passed or failed on the page's own say.
 
 The sentence says which of three facts holds of a file, because
 "differs" is false of two of them: its bytes differ from what the step
 used, the step has no record of having used it, or it could not be
 read. No rule changed on the server; a step with no consumed-digest
 record keeps the time comparison it had.
-`tests/testDependencyEdgesAreJudgedOnce.py` asserts an edge is stale
-exactly when the flag is set, and
-`tests/browser/testDependenciesBadgeDrawsTheHubsVerdict.py` that the
-page shows the hub's answer.
+`tests/testDependencyEdgesAreJudgedOnce.py` asserts that, for a step
+that has run, an edge is stale exactly when the flag is set, and that a
+step with no output keeps its flag while its edge says so;
+`tests/browser/testDependenciesBadgeDrawsTheHubsVerdict.py` asserts
+that the page shows the hub's answer.
 
 ## A batched container probe is split to fit one exec argument
 

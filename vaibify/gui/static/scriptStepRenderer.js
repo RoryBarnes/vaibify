@@ -1442,7 +1442,12 @@ var VaibifyStepRenderer = (function () {
             '<span class="verification-badge state-' +
             sBadgeState + '">' + sIcon + sStateLabel +
             '</span></div>';
-        if (sDetail) {
+        if (sDetail && sState === "unknown") {
+            /* A row with no verdict explains its dash in the hub's
+               words; it is a note, not a warning. */
+            sHtml += '<div class="dep-axis-note">' +
+                fnEscapeHtml(sDetail) + '</div>';
+        } else if (sDetail) {
             sHtml += '<div class="dep-axis-warning">' +
                 '&#9888; ' + fnEscapeHtml(sDetail) + '</div>';
         }

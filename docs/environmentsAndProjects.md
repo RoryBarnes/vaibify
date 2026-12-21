@@ -570,8 +570,10 @@ this step. Only changed upstream contents put a step out of date. An
 upstream file rewritten with the same contents changes nothing, and
 neither does editing or regenerating the upstream step's tests; if
 those tests then fail, the upstream step's Step Status row says so. A
-dash means vaibify has no verdict, for example because this step has
-not run yet.
+dash means vaibify has no verdict. When that is because this step has
+no output to compare, the row says so, and it also says when the step
+is still flagged for a re-run from an earlier upstream change; running
+the step clears it.
 
 #### Undeclared dependencies
 

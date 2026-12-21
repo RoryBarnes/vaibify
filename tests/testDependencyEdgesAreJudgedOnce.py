@@ -8,16 +8,23 @@ TEST files. Rewriting an upstream step's tests from unchanged data then
 failed every step below it on screen while the gate said nothing.
 
 One function now answers for one edge
-(``fileStatusManager._fsJudgeUpstreamEdge``). The flag is "any edge is
-stale", and every poll ships each edge's answer with the sentence for a
-stale one (``dependencyEdges``). What this module pins:
+(``fileStatusManager._fsJudgeUpstreamEdge``), and every poll ships each
+edge's answer with its sentence (``dependencyEdges``). For a step with a
+measured output the flag is "any edge is stale". A step with none is not
+judged: its edges read unknown and its flag is left as it stood, so
+there the two can differ, and the edge's sentence has to say so. What
+this module pins:
 
 * an upstream step's test files being newer than this step's outputs
   changes nothing: no flag, no ``upstream-modified`` blocker, a
   ``current`` edge;
-* an edge is ``stale`` exactly when the flag is set, with the expected
-  answer stated per case -- identical bytes, changed bytes, no record --
-  so a judgment that agreed with itself and was wrong would still fail;
+* for a step that has run, an edge is ``stale`` exactly when the flag
+  is set, with the expected answer stated per case -- identical bytes,
+  changed bytes, no record -- so a judgment that agreed with itself and
+  was wrong would still fail;
+* a step with no output keeps a flag it already had, and its unknown
+  edge says the step has nothing to compare and that it is flagged all
+  the same;
 * the sentence says which of three different facts holds of a file;
 * the upstream step's standing is its Level 1 cell, and a cell that
   says nothing never reads as passed;
@@ -63,6 +70,13 @@ S_NO_RECORD = (
     S_UPSTREAM_LABEL + " wrote " + S_NUMBERS + " after this step last "
     "ran, and this step has no record of having used it — re-run this "
     "step.")
+S_NO_OUTPUT = (
+    "This step has no output to compare with " + S_UPSTREAM_LABEL
+    + "'s files.")
+S_NO_OUTPUT_STILL_FLAGGED = (
+    "This step has no output to compare with " + S_UPSTREAM_LABEL
+    + "'s files. It is still flagged for a re-run, from an earlier "
+    "change in a step it depends on — run this step.")
 
 
 def _fsSha256(baContent):
@@ -228,12 +242,41 @@ def testAnEdgeIsStaleExactlyWhenTheFlagIsSet(
 
 
 def testAStepThatHasNotRunIsUnknownAndLeftUnflagged(sRepo):
+    """With no output nothing is compared, and the edge says only that."""
     os.remove(os.path.join(sRepo, S_SUMMARY))
     _fnWrite(sRepo, S_NUMBERS, BA_NUMBERS_CHANGED, I_AFTER_THE_SUMMARY)
     dictJudged = _fdictJudge(_fdictWorkflow(sRepo, None), sRepo)
     assert _fdictTheEdge(dictJudged)["sUpToDate"] == "unknown"
-    assert _fdictTheEdge(dictJudged)["sReason"] == ""
+    assert _fdictTheEdge(dictJudged)["sReason"] == S_NO_OUTPUT
     assert dictJudged["bFlagged"] is False
+    assert "upstream-modified" not in dictJudged["listCriteria"]
+
+
+@pytest.mark.falsification
+def testAStepWithNoOutputKeepsItsFlagAndItsEdgeSaysSo(sRepo):
+    """The step's output is gone, and the upstream file then changes.
+
+    The poll's own invalidation flags the step. With no output nothing
+    is compared, so every later poll leaves the flag standing and the
+    edge reads unknown: here the flag is NOT "any edge is stale". The
+    edge's sentence has to say both, or the row sits beside a flag, and
+    an ``upstream-modified`` blocker, that it does not explain.
+
+    Kills: an unjudged edge saying nothing of the flag that still stands.
+    """
+    os.remove(os.path.join(sRepo, S_SUMMARY))
+    dictWorkflow = _fdictWorkflow(sRepo, {S_NUMBERS: _fsSha256(BA_NUMBERS)})
+    _fnWrite(sRepo, S_NUMBERS, BA_NUMBERS_CHANGED, I_AFTER_THE_SUMMARY)
+    fileStatusManager._fdictInvalidateAffectedSteps(
+        dictWorkflow, {I_UPSTREAM: [os.path.join(sRepo, S_NUMBERS)]},
+        _fdictModTimes(sRepo), sRepo)
+    for _iPoll in range(2):
+        dictJudged = _fdictJudge(dictWorkflow, sRepo)
+        assert dictJudged["bFlagged"] is True
+        assert "upstream-modified" in dictJudged["listCriteria"]
+        dictEdge = _fdictTheEdge(dictJudged)
+        assert dictEdge["sUpToDate"] == "unknown"
+        assert dictEdge["sReason"] == S_NO_OUTPUT_STILL_FLAGGED
 
 
 def _fdictTwoUpstreamWorkflow():

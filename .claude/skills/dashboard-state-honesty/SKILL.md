@@ -217,9 +217,15 @@ a screen that contradicted the gate behind it:
   (`dictDependencyEdgesByStep`). The page once failed an edge because
   the upstream step's test files were newer than this step's outputs,
   a rule the Level 1 gate never had, so regenerating one step's tests
-  turned every step below it red. The flag and the badge now share one
-  judgment, `_fsJudgeUpstreamEdge`; do not add a comparison to the
-  page. `testAnEdgeIsStaleExactlyWhenTheFlagIsSet` and
+  turned every step below it red. One function judges an edge now,
+  `_fsJudgeUpstreamEdge`; do not add a comparison to the page. For a
+  step with a measured output the flag is "any edge is stale". A step
+  with none is not judged, so its flag is left as it stood while its
+  edges read unknown; the hub's sentence for such an edge says the step
+  has no output to compare and whether it is flagged all the same, and
+  the page draws that sentence rather than leaving a dash beside a flag
+  it does not explain. `testAnEdgeIsStaleExactlyWhenTheFlagIsSet`,
+  `testAStepWithNoOutputKeepsItsFlagAndItsEdgeSaysSo` and
   `test_an_edge_the_hub_calls_current_reads_passed` guard it.
 - A test run never paints what the poll will take back. A category is
   set from the marker-derived states for the runs the request made

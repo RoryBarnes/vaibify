@@ -1218,8 +1218,8 @@ def _fsJudgeUpstreamEdge(iStep, iUp, dictMaxMtimeByStep, dictVerify, dictEdges):
     """Return whether a step is up to date against ONE upstream step.
 
     ``current``, ``stale``, or ``unknown`` when the step has no output
-    to compare. THE one judgment of an edge: ``bUpstreamModified`` is
-    "any edge is stale", and the Dependencies badge draws this answer.
+    to compare. For a step WITH one, ``bUpstreamModified`` is "any edge
+    is stale"; with none the flag is left as it stood. The badge draws this.
     """
     iMyMtime = _fiOutputMtimeOfStep(dictMaxMtimeByStep, iStep)
     if not iMyMtime:

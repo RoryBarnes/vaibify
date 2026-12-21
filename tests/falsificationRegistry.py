@@ -43943,4 +43943,25 @@ LIST_FALSIFICATIONS = [
         old=('        _fnAppendNoMarkerVerdict(elProgress, dictResult);\n'),
         new='',
     ),
+    # --- An edge of a step with no output says so, and says the flag stands ---
+    Falsification(
+        nodeid=(
+            'tests/testDependencyEdgesAreJudgedOnce.py::'
+            'testAStepWithNoOutputKeepsItsFlagAndItsEdgeSaysSo'
+        ),
+        source='vaibify/gui/dependencyEdges.py',
+        old=('            sUpstreamLabel, dictVerify.get("bUpstreamModified") '
+             'is True)\n'),
+        new='            sUpstreamLabel, False)\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testDependenciesBadgeDrawsTheHubsVerdict.py::'
+            'test_an_edge_the_hub_could_not_judge_carries_its_sentence'
+        ),
+        source='vaibify/gui/static/scriptApplication.js',
+        old='            sReason: dictEdge.sReason || "",\n',
+        new=('            sReason: dictEdge.sUpToDate === "stale"\n'
+             '                ? (dictEdge.sReason || "") : "",\n'),
+    ),
 ]
