@@ -174,7 +174,8 @@ pattern wholesale.
   rows render NO inline blocker glyphs: every warning a step carries
   (the backend level warning, the dominant L1 blocker's remediation
   hint, the hub's own script-stale sentence when another blocker
-  outranks it, output/upstream staleness, unseeded randomness) is
+  outranks it, the hub's warning about a passing test file no command
+  names, output/upstream staleness, unseeded randomness) is
   consolidated by `fdictRegressionWarning` →
   `_flistStepWarningReasons` into the single ⚠ column of the level
   strip, one plain-English tooltip line per reason, deduplicated
@@ -214,7 +215,13 @@ pattern wholesale.
   of timestamps here.
 - A stale sign-off's reason and a test tier's note about a file no
   command runs are the server's sentences (`dictSignOffStaleReasons`,
-  `fsUnrunTestFilesNote`); the page composes neither. A test-run
+  `fsUnrunTestFilesNote`); the page composes neither. The hub's
+  warning about a test file no command names whose results still pass
+  (`fsUndeclaredPassingTestFilesNote`) is drawn the same way: a note
+  under the tier's row, whose badge does not change, and the same
+  sentence in the step's ⚠ column (`_flistStepWarningReasons`), orange.
+  The hub decides which tiers and files it is about; the page never
+  filters it by the tier's state. A test-run
   answer and a pipeline `testResult` event carry the hub's value for
   each test axis (`dictTestAxes`); the page stores those as given
   (`fdictApplyRunVerdict`) and derives none. Only an event that carries

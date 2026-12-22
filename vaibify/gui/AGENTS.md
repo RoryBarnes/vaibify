@@ -207,8 +207,13 @@ Invariants:
   declared command names is listed in the state (`listUndeclaredFiles`,
   or `listCoverageUnknownFiles` when a command cannot be read word for
   word as plain pytest: a script, a shell expansion, an option or
-  variable that adds arguments; `testCommandCoverage.py`). A route
-  that ran tests applies the
+  variable that adds arguments; `testCommandCoverage.py`). A file
+  proven undeclared whose last results still pass holds nothing back:
+  it is listed apart (`listUndeclaredPassingFiles`) with the hub's
+  warning (`sUndeclaredPassingNote`), feeds no blocker and never
+  enters `dictUnrunTestFiles`, and is left out, list and sentence, for
+  a category the step does not count (`_fbCategoryDemandsAResult`). A
+  route that ran tests applies the
   marker-derived states for the runs it made, and the exit status sets
   a category only where the marker does not speak for it
   (`testCategoryVerdict.py`). The same two marker readings bracket the

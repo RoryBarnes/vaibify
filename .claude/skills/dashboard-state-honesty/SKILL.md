@@ -260,6 +260,18 @@ a screen that contradicted the gate behind it:
   `tests/test_*.py` read as a literal path called collected files
   undeclared. `testACommandVaibifyCannotReadIsUnknownNeverNotDeclared`
   and `testAShellExpansionIsNeverReadAsALiteralPath` guard it.
+- A warning is not a verdict. A test file no command names whose last
+  results still pass is a problem in waiting, and the hub says so
+  (`sUndeclaredPassingNote`) on the tier's row and in the orange ⚠
+  column while the step keeps Level 1: no blocker, the cell attained,
+  every requirement met. Only a file proven undeclared earns it, and a
+  category the step declares not applicable makes no claim, because
+  the marker is ignored there. Do not turn it into a blocker, and do
+  not let the page decide where it applies.
+  `testAnUnnamedFileThatStillPassesIsWarnedAboutAndTheStepKeepsLevelOne`
+  and
+  `test_the_warning_column_is_orange_with_the_sentence_and_level_one_stands`
+  guard it.
 - "Scanning" is said only while a dependency scan is in flight
   (`bDependencyScanRunning`, hub memory aged out when read), and a
   control is drawn where its requirement is drawn: the Undeclared
