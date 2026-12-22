@@ -1591,21 +1591,12 @@ async def fnEvaluateSessionLifecycle(appState):
 
 
 async def fnExpireIdleBrowserSessions(appState):
-    """Expire every browser session past its window — owner-aware.
+    """Detect candidates once, then recheck each before committing.
 
-    The §11 session sweep. A session that bootstraps and browses the
-    picker without ever claiming has a credential and no owner record,
-    so owner-record orphaning (§5) alone would let it live forever;
-    this pass is what bounds it. It must be OWNER-AWARE, though: an
-    expired session that OWNS a container is committed through
-    :func:`fnOrphanSession`, never a bare revoke, because a bare revoke
-    would strand an ACTIVE record whose owner can no longer
-    authenticate and which the orphan-only reaper conditions cannot
-    release.
-
-    Expiry is re-evaluated under the container-mutation lock through
-    ``fbStillWarranted``, so a record that was transferred or already
-    orphaned between detection and commit is left to its new owner.
+    An ownerless session needs only revocation. An owning one must be
+    orphaned under its mutation lock so running work retains exclusion.
+    A prior lock wait or socket close can make even the next candidate's
+    clocks stale. Use one pair of host settings for the whole sweep.
     """
     dictStore = getattr(appState, "dictBrowserSessions", None)
     if not dictStore:
@@ -1626,20 +1617,9 @@ async def fnExpireIdleBrowserSessions(appState):
             fIdleSeconds,
         ):
             continue
-        logger.info(
-            "SESSION %s expired (age %.0fs, idle %.0fs%s; %s); revoking",
-            sSessionId[:8], dictLifetime["fAgeSeconds"],
-            dictLifetime["fIdleSeconds"],
-            f", owner of container {sName!r}" if sName else "",
-            _fsDescribeWarningReported(
-                dictLifetime["fReportedWarningFraction"],
-            ),
-        )
         await _fnCommitSessionExpiry(
             appState, dictStore, sName, recordOwner, sSessionId,
-            _fsExpiryEndedMessage(
-                dictLifetime, fHostGlobalCapSeconds, sName,
-            ),
+            fHostGlobalCapSeconds, fIdleSeconds,
         )
 
 
@@ -1961,22 +1941,45 @@ def fdictRenewSessionExpiry(appState, sCredential, sSource=""):
 
 
 async def _fnCommitSessionExpiry(
-    appState, dictStore, sName, recordOwner, sSessionId, sEndedMessage="",
+    appState, dictStore, sName, recordOwner, sSessionId, fCapSeconds, fIdleSeconds,
 ):
-    """Commit one expired session: orphan its owner, or revoke it bare."""
-    if not _fbOwnerRecordIsOwnedByActiveSession(recordOwner, sSessionId):
+    """Read current activity at the synchronous revoke or orphan commit."""
+    def flistCommitIfExpired(bOrphan):
+        dictLifetime = browserSession.fdictActiveSessionLifetimes(dictStore).get(sSessionId)
+        if dictLifetime is None or not _fbBrowserSessionHasExpired(
+            dictLifetime, recordOwner, fCapSeconds, fIdleSeconds,
+        ):
+            return []
+        logger.info(
+            "SESSION %s expired (age %.0fs, idle %.0fs%s; %s); revoking",
+            sSessionId[:8], dictLifetime["fAgeSeconds"],
+            dictLifetime["fIdleSeconds"],
+            f", owner of container {sName!r}" if sName else "",
+            _fsDescribeWarningReported(
+                dictLifetime["fReportedWarningFraction"],
+            ),
+        )
+        sEndedMessage = _fsExpiryEndedMessage(dictLifetime, fCapSeconds, sName)
+        if bOrphan:
+            return _flistCommitOrphanSynchronously(appState, sName, None, sEndedMessage)
         browserSession.fbRevokeSessionById(
             dictStore, sSessionId, sEndedMessage=sEndedMessage,
         )
+        return []
+
+    if not _fbOwnerRecordIsOwnedByActiveSession(recordOwner, sSessionId):
+        flistCommitIfExpired(False)
         return
-
-    def fbStillOwnedByThisSession(recordAny):
-        return _fbOwnerRecordIsOwnedByActiveSession(recordAny, sSessionId)
-
-    await fnOrphanSession(
-        appState, sName, fbStillWarranted=fbStillOwnedByThisSession,
-        sEndedMessage=sEndedMessage,
-    )
+    iGeneration, sLeaseId = recordOwner.iOwnerGeneration, recordOwner.sLeaseId
+    async with flockContainerMutationForAppState(appState, sName):
+        if (
+            appState.dictContainerOwners.get(sName) is not recordOwner
+            or not _fbOwnerRecordIsOwnedByActiveSession(recordOwner, sSessionId)
+            or recordOwner.iOwnerGeneration != iGeneration or recordOwner.sLeaseId != sLeaseId
+        ):
+            return
+        listConnections = flistCommitIfExpired(True)
+    await _fnCloseDetachedConnections(listConnections)
 
 
 def _fbOwnerRecordIsOwnedByActiveSession(recordOwner, sSessionId):

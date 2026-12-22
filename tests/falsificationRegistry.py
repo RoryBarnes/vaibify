@@ -5725,13 +5725,19 @@ LIST_FALSIFICATIONS = [
     Falsification(
         nodeid='tests/testSessionLifecycleEvaluator.py::testExpiredOwningSessionIsOrphanedNotBareRevoked',
         source='vaibify/gui/sessionLifecycle.py',
-        old='''    await fnOrphanSession(
-        appState, sName, fbStillWarranted=fbStillOwnedByThisSession,
-        sEndedMessage=sEndedMessage,
-    )''',
-        new='''    browserSession.fbRevokeSessionById(
-        dictStore, sSessionId, sEndedMessage=sEndedMessage,
-    )''',
+        old='''        if bOrphan:
+            return _flistCommitOrphanSynchronously(appState, sName, None, sEndedMessage)''',
+        new='''        if bOrphan:
+            browserSession.fbRevokeSessionById(dictStore, sSessionId, sEndedMessage=sEndedMessage)
+            return []''',
+    ),
+    Falsification(
+        nodeid='tests/testSessionLifecycleEvaluator.py::testRenewalWhileExpiryWaitsKeepsTheSessionAndItsSocket',
+        source='vaibify/gui/sessionLifecycle.py',
+        old='''        if dictLifetime is None or not _fbBrowserSessionHasExpired(
+            dictLifetime, recordOwner, fCapSeconds, fIdleSeconds,
+        ):''',
+        new='''        if dictLifetime is None:''',
     ),
     # A live WebSocket vetoes sliding idle: the socket layer never
     # refreshes the credential stamp, so without the veto a streaming
@@ -5787,14 +5793,12 @@ LIST_FALSIFICATIONS = [
     Falsification(
         nodeid='tests/testSessionLifecycleEvaluator.py::testCapDuringALiveRunOrphansAndNeverReleases',
         source='vaibify/gui/sessionLifecycle.py',
-        old='''    await fnOrphanSession(
-        appState, sName, fbStillWarranted=fbStillOwnedByThisSession,
-        sEndedMessage=sEndedMessage,
-    )''',
-        new='''    containerOwnership._fnForceReleaseOwnership(
-        appState.dictContainerOwners, sName,
-        getattr(appState, "dictSessionOwner", None),
-    )''',
+        old='''            return _flistCommitOrphanSynchronously(appState, sName, None, sEndedMessage)''',
+        new='''            containerOwnership._fnForceReleaseOwnership(
+                appState.dictContainerOwners, sName,
+                getattr(appState, "dictSessionOwner", None),
+            )
+            return []''',
     ),
     # Case 11: the agent refusal is about a LIVE agent; a stale stamp
     # must not lock a researcher out of releasing an idle container.

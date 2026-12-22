@@ -9,7 +9,9 @@ moved by rewriting a record's monotonic stamps — never by sleeping.
 """
 
 import asyncio
+import logging
 import time
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
 
 import pytest
@@ -164,12 +166,12 @@ async def testExpiredOwningSessionIsOrphanedNotBareRevoked():
     A bare revoke would strand an ACTIVE record whose owner can no
     longer authenticate: the reaper's ORPHANED conditions would never
     match it and no browser could ever release it. The commit must be
-    the real ``fnOrphanSession`` transition — credential revoked AND
+    the shared synchronous orphan transition — credential revoked AND
     the record moved to ORPHANED_SESSION with its stamp — while the
     lease, agent token, generation, and cardinality entry are retained.
 
     Kills: committing an expired owning session with a bare
-    ``fbRevokeSessionById`` instead of ``fnOrphanSession`` in
+    ``fbRevokeSessionById`` instead of ``_flistCommitOrphanSynchronously`` in
     ``sessionLifecycle._fnCommitSessionExpiry``.
     """
     stateApp = _fstateBuildAppState()
@@ -215,6 +217,77 @@ async def testExpiredSessionBoundElsewhereIsRevokedWithoutTouchingTheOwner():
         "the successor's record must not be orphaned on a stale "
         "predecessor's behalf"
     )
+
+
+@asynccontextmanager
+async def _contextHoldExpiryCommit(stateApp):
+    """Let the sweep run up to its first await, the held mutation lock."""
+    lockMutation = sessionLifecycle.flockContainerMutationForAppState(stateApp, S_PROJECT_NAME)
+    async with lockMutation:
+        taskSweep = asyncio.create_task(sessionLifecycle.fnExpireIdleBrowserSessions(stateApp))
+        await asyncio.sleep(0)
+        assert not taskSweep.done()
+        yield
+    await asyncio.wait_for(taskSweep, 3)
+
+
+@pytest.mark.falsification
+@pytest.mark.asyncio
+async def testRenewalWhileExpiryWaitsKeepsTheSessionAndItsSocket(caplog):
+    """A successful renewal before the commit grants a fresh cap.
+
+    Kills: skipping the current expiry predicate after the mutation wait.
+    """
+    stateApp = _fstateBuildAppState()
+    sSessionId, sCredential = _tMintBrowserSession(stateApp)
+    recordOwner = _recordSeedOwnedContainer(stateApp, sSessionId)
+    recordConnection = _recordOpenLiveSocket(stateApp, sSessionId)
+    _fnAgeSessionBy(stateApp, sCredential, sessionLifecycle.ffResolveSessionCapSeconds() + 1)
+    caplog.set_level(logging.INFO, logger="vaibify")
+    async with _contextHoldExpiryCommit(stateApp):
+        dictRenewed = sessionLifecycle.fdictRenewSessionExpiry(stateApp, sCredential)
+        assert dictRenewed["bRenewed"] and dictRenewed["fSecondsUntilSessionCap"] > 0
+    bActive = browserSession.fbValidateCredential(stateApp.dictBrowserSessions, sCredential)
+    assert bActive
+    assert recordOwner.sState == containerOwnership.S_OWNER_STATE_ACTIVE
+    assert not recordConnection.websocket.listCloseCodes
+    assert " expired (age " not in caplog.text
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sChange", ["request", "socket", "replacement", "transfer", "none"])
+async def testIdleExpiryRechecksTheOwnerAndActivityUnderTheLock(sChange):
+    stateApp = _fstateBuildAppState()
+    sSessionId, sCredential = _tMintBrowserSession(stateApp)
+    recordOwner = _recordSeedOwnedContainer(stateApp, sSessionId)
+    _fnAgeSessionPastSlidingIdle(stateApp, sCredential)
+    async with _contextHoldExpiryCommit(stateApp):
+        if sChange == "request":
+            assert browserSession.fbValidateCredential(stateApp.dictBrowserSessions, sCredential)
+        elif sChange == "socket":
+            _recordOpenLiveSocket(stateApp, sSessionId)
+        elif sChange == "replacement":
+            recordOwner = _recordSeedOwnedContainer(stateApp, sSessionId)
+        elif sChange == "transfer":
+            recordOwner.iOwnerGeneration += 1
+            recordOwner.sLeaseId = containerOwnership.fsMintLease()
+    bSurvives = sChange != "none"
+    bActive = browserSession.fbValidateCredential(stateApp.dictBrowserSessions, sCredential)
+    assert bActive == bSurvives
+    assert (recordOwner.sState == containerOwnership.S_OWNER_STATE_ACTIVE) == bSurvives
+
+
+@pytest.mark.asyncio
+async def testAnUnrenewedCapStillClosesASocketOpenedDuringTheWait():
+    stateApp = _fstateBuildAppState()
+    sSessionId, sCredential = _tMintBrowserSession(stateApp)
+    recordOwner = _recordSeedOwnedContainer(stateApp, sSessionId)
+    _fnAgeSessionBy(stateApp, sCredential, sessionLifecycle.ffResolveSessionCapSeconds() + 1)
+    async with _contextHoldExpiryCommit(stateApp):
+        recordConnection = _recordOpenLiveSocket(stateApp, sSessionId)
+    assert recordOwner.sState == containerOwnership.S_OWNER_STATE_ORPHANED_SESSION
+    assert recordConnection.websocket.listCloseCodes == [4401]
+    assert not browserSession.fbValidateCredential(stateApp.dictBrowserSessions, sCredential)
 
 
 # -- the live-socket veto ---------------------------------------------------

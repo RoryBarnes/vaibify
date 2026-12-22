@@ -49,6 +49,7 @@ pub struct BrowserActivity {
     pub iLiveConnectionCount: usize,
     pub bPipelineConnected: bool,
     pub optionalrecordLastChange: Option<Instant>,
+    pub optionalrecordOrphanedSince: Option<Instant>,
 }
 
 /// Only an explicit disconnect ends the accounting for this socket.
@@ -197,6 +198,20 @@ impl RuntimeOwnershipRegistry {
         Ok(self.frecordReadCurrentOwner(recordSnapshot)?.recordActivity)
     }
 
+    /// Retain the current lease, poison and live counts until their own settlement.
+    pub fn fbMarkBrowserOrphaned(
+        &mut self, recordSnapshot: &OwnershipSnapshot, identityBrowser: &BrowserSessionIdentity,
+    ) -> bool {
+        let Ok(recordOwner) = self.frecordReadCurrentOwnerMut(recordSnapshot) else { return false; };
+        if identityBrowser.fbIsEmpty() || recordOwner.identityOwnership.fidentityBorrowBrowserSession() != identityBrowser
+            || recordOwner.recordActivity.optionalrecordOrphanedSince.is_some()
+        {
+            return false;
+        }
+        recordOwner.recordActivity.optionalrecordOrphanedSince = Some(Instant::now());
+        true
+    }
+
     /// The app checks origin, browser credential and bound lease before shutdown
     /// admission. Recheck the pair here when counting the browser socket.
     pub fn frecordOpenBrowserConnection(
@@ -204,7 +219,9 @@ impl RuntimeOwnershipRegistry {
         identityLease: &LeaseIdentity, recordLane: BrowserLane,
     ) -> Result<BrowserConnection, OwnershipRegistryError> {
         let recordOwner = self.frecordReadCurrentOwnerMut(recordSnapshot)?;
-        if !recordOwner.identityOwnership.fbBrowserSessionOwnsLease(identityBrowser, identityLease) {
+        if recordOwner.recordActivity.optionalrecordOrphanedSince.is_some()
+            || !recordOwner.identityOwnership.fbBrowserSessionOwnsLease(identityBrowser, identityLease)
+        {
             return Err(OwnershipRegistryError::ForeignLease);
         }
         let recordActivity = &mut recordOwner.recordActivity;
@@ -234,7 +251,8 @@ impl RuntimeOwnershipRegistry {
         }
         recordConnection.recordLane == BrowserLane::Terminal
             || self.frecordReadCurrentOwner(recordAccepted)
-                .is_ok_and(|recordOwner| recordOwner.optionalsPoison.is_none())
+                .is_ok_and(|recordOwner| recordOwner.optionalsPoison.is_none()
+                    && recordOwner.recordActivity.optionalrecordOrphanedSince.is_none())
     }
 
     /// Consume one unique record. A detached socket cannot change its successor's clock.
