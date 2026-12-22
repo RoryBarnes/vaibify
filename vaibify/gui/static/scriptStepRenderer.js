@@ -1077,8 +1077,6 @@ var VaibifyStepRenderer = (function () {
         "llm-fallback": "Written by a language model because vaibify " +
             "could not read this step's outputs. Review it before " +
             "relying on it.",
-        "llm": "Written by a language model at your request. Review " +
-            "it before relying on it.",
     };
 
     function _fsRenderGeneratorNote(dictCategory) {

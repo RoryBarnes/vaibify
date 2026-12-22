@@ -170,7 +170,6 @@ from .templateManager import (  # noqa: F401
     fbStampedFileIsUnmodified,
     SET_PRIOR_TEMPLATE_HASHES,
     S_GENERATOR_DETERMINISTIC,
-    S_GENERATOR_LLM,
     S_GENERATOR_LLM_FALLBACK,
     _QUANTITATIVE_TEMPLATE_HEADER,
     _QUANTITATIVE_TEMPLATE_FOOTER,
@@ -940,9 +939,9 @@ def _fdictMergeWithExistingStandards(
 def fdictGenerateAllTests(
     connectionDocker, sContainerId, iStepIndex,
     dictWorkflow, dictVariables, bUseApi=False, sApiKey=None,
-    sUser=None, bDeterministic=True, bForceOverwrite=False,
+    sUser=None, bForceOverwrite=False,
 ):
-    """Generate all three test categories via LLM or deterministically.
+    """Generate all three test categories deterministically.
 
     Deterministic generation falls back to a consented language model
     only where it could not understand the outputs; ``llmTestGeneration``
@@ -952,8 +951,7 @@ def fdictGenerateAllTests(
     from .llmTestGeneration import fdictGenerateAndStampTests
     return fdictGenerateAndStampTests(
         connectionDocker, sContainerId, iStepIndex, dictWorkflow,
-        dictVariables, bUseApi, sApiKey, sUser, bDeterministic,
-        bForceOverwrite,
+        dictVariables, bUseApi, sApiKey, sUser, bForceOverwrite,
     )
 
 

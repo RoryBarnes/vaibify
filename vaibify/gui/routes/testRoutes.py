@@ -77,7 +77,7 @@ def _fnRequireStepIndexBeforeGenerating(dictWorkflow, iStepIndex):
     branches, and the only failure preceding that touch is
     ``_ftExtractStepInfo``'s ``IndexError``: LLM errors are caught per
     category and returned as ``sError``, context reads answer ``""``,
-    and "no model configured" already answered ``bNeedsFallback``. A
+    and "no model configured" names both failures as an error. A
     bad index arrives from the URL, so inside the carrier it would
     QUARANTINE an untouched container over a typo.
     """
@@ -124,8 +124,8 @@ async def _fdictRunTestGeneration(
 
     Mode (b): the generator makes a directory, writes a conftest
     marker, runs an introspection program over every declared output
-    and writes three test files -- around an LLM round-trip on the
-    non-deterministic branch. A hand-over landing part-way leaves a
+    and writes three test files -- around an LLM round-trip when a
+    consented model falls back for it. A hand-over landing part-way leaves a
     container holding half a test suite belonging to somebody else.
 
     The pre-flight above having taken the one refusal decided before a
@@ -147,7 +147,6 @@ async def _fdictRunTestGeneration(
                 dictWorkflow, dictVars,
                 request.bUseApi, sApiKey,
                 sUser=sUser,
-                bDeterministic=request.bDeterministic,
                 bForceOverwrite=request.bForceOverwrite,
             )
         except MissingStepOutputsError as error:
@@ -173,15 +172,6 @@ async def _fdictRunTestGeneration(
     return await fgenericRunWorkerUnderTheDrain(
         sContainerId, fdictGenerateTheTests, "generate-tests", requestHttp,
     )
-
-
-def _fbNeedsClaudeFallback(dictCtx, sContainerId, request):
-    """Return True if we need an LLM fallback and Claude is unavailable."""
-    if request.bDeterministic or request.bUseApi:
-        return False
-    from ..testGenerator import fbContainerHasClaude
-    return not fbContainerHasClaude(
-        dictCtx["docker"], sContainerId)
 
 
 def _fnApplyGeneratedTests(
@@ -791,7 +781,6 @@ class _DeterministicGenerateRequest:
 
     bUseApi = False
     sApiKey = None
-    bDeterministic = True
     bForceOverwrite = False
 
 
@@ -819,9 +808,9 @@ def _fnRegisterDeterministicGenerate(app, dictCtx):
 
     The agent-safe generator. ``generate-tests`` stays user-only
     because it is TWO things behind one path -- deterministic
-    introspection, and an LLM round-trip selected when neither
-    ``bDeterministic`` nor ``bUseApi`` is set -- and the researcher
-    must review AI-authored test content. That marking left an
+    introspection, and an LLM round-trip when a consented model falls
+    back for it -- and the researcher must review AI-authored test
+    content. That marking left an
     inversion: an agent hand-writing assertions through
     ``save-and-run-test`` was permitted, while vaibify DERIVING the
     same assertions mechanically from the researcher's own files was
@@ -859,10 +848,9 @@ def _fnRegisterDeterministicGenerate(app, dictCtx):
 
         def fdictGenerateTheCategories(
             connectionDocker, sCid, iStep, dictFlow, dictVars,
-            bUseApi, sApiKey, sUser=None, bDeterministic=True,
-            bForceOverwrite=False,
+            bUseApi, sApiKey, sUser=None, bForceOverwrite=False,
         ):
-            del bUseApi, sApiKey, sUser, bDeterministic, bForceOverwrite
+            del bUseApi, sApiKey, sUser, bForceOverwrite
             return fdictGenerateAllTestsDeterministic(
                 connectionDocker, sCid, iStep, dictFlow, dictVars,
                 bForceOverwrite=False, setCategories=setCategories,
@@ -903,10 +891,6 @@ def _fnRegisterTestGenerate(app, dictCtx):
     ):
         dictCtx["require"](sContainerId)
         from ..testGenerator import fdictGenerateAllTests
-        if _fbNeedsClaudeFallback(
-            dictCtx, sContainerId, request
-        ):
-            return {"bNeedsFallback": True}
         dictWorkflow = fdictRequireWorkflow(
             dictCtx["workflows"], sContainerId
         )

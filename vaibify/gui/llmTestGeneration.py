@@ -1,16 +1,13 @@
 """Language-model test generation, and the narrow fallback to it.
 
 Vaibify derives a step's tests deterministically from its own outputs.
-A language model writes them in two cases only, and every payload
-category and every file it writes says which:
-
-* ``llm`` -- the researcher asked for model-written tests
-  (``bDeterministic`` false);
-* ``llm-fallback`` -- deterministic generation could not understand
-  the outputs, and the researcher had already consented to a model: a
-  Claude CLI installed in the container, or the stored API key they
-  asked to use (``bUseApi``). Vaibify never prompts for a key here and
-  never reaches for one on its own.
+A language model writes them in one case only, and every payload
+category and every file it writes says so (``llm-fallback``):
+deterministic generation could not understand the outputs, and the
+researcher had already consented to a model: a Claude CLI installed
+in the container, or the stored API key they asked to use
+(``bUseApi``). Vaibify never prompts for a key here and never reaches
+for one on its own.
 
 "Could not understand the outputs" is an ALLOW-LIST, never a broad
 ``except``: the introspection program failed or printed nothing
@@ -51,7 +48,6 @@ from . import testGenerator as moduleGenerator
 from .pipelineUtils import OutputAnalysisError, UnreadableModelReplyError
 from .templateManager import (
     S_GENERATOR_DETERMINISTIC,
-    S_GENERATOR_LLM,
     S_GENERATOR_LLM_FALLBACK,
 )
 
@@ -73,8 +69,7 @@ T_CATEGORY_KEYS = ("dictIntegrity", "dictQualitative", "dictQuantitative")
 
 def fdictGenerateAndStampTests(
     connectionDocker, sContainerId, iStepIndex, dictWorkflow,
-    dictVariables, bUseApi, sApiKey, sUser, bDeterministic,
-    bForceOverwrite,
+    dictVariables, bUseApi, sApiKey, sUser, bForceOverwrite,
 ):
     """Generate a step's tests and record which generator wrote each category.
 
@@ -82,11 +77,6 @@ def fdictGenerateAndStampTests(
     deterministic writer asks about the declared files the model's
     quantitative fallback would release before it writes anything.
     """
-    if not bDeterministic:
-        return _fdictStampPayload(_fdictGenerateAllTestsViaLlm(
-            connectionDocker, sContainerId, iStepIndex, dictWorkflow,
-            dictVariables, bUseApi, sApiKey, sUser, bForceOverwrite,
-        ), S_GENERATOR_LLM)
     sModel = fsResolveConsentedModel(
         connectionDocker, sContainerId, bUseApi, sApiKey)
     try:
@@ -208,7 +198,7 @@ def _fnFallBackForQuantitative(
 def _fdictGenerateAllTestsViaLlm(
     connectionDocker, sContainerId, iStepIndex,
     dictWorkflow, dictVariables, bUseApi, sApiKey, sUser, bForceOverwrite,
-    sGenerator=S_GENERATOR_LLM, sPriorFailure="",
+    sGenerator=S_GENERATOR_LLM_FALLBACK, sPriorFailure="",
 ):
     """Generate all three test categories via LLM.
 
@@ -295,7 +285,7 @@ def _fsCategoryTestPath(sCategory, sDirectory):
 def _fdictGenerateSingleCategory(
     connectionDocker, sContainerId, sDirectory,
     sCategory, sDataFiles, sScriptContents, sDataPreviews,
-    bUseApi, sApiKey, sUser, sGenerator=S_GENERATOR_LLM, sPriorFailure="",
+    bUseApi, sApiKey, sUser, sGenerator=S_GENERATOR_LLM_FALLBACK, sPriorFailure="",
 ):
     """Generate one Python test category via LLM, with error isolation.
 
@@ -334,7 +324,7 @@ def _fdictGenerateQuantitativeCategory(
     connectionDocker, sContainerId, sDirectory,
     sDataFiles, sScriptContents, sDataPreviews,
     fTolerance, bUseApi, sApiKey, sUser,
-    sGenerator=S_GENERATOR_LLM, sPriorFailure="", bForceOverwrite=False,
+    sGenerator=S_GENERATOR_LLM_FALLBACK, sPriorFailure="", bForceOverwrite=False,
 ):
     """Generate quantitative standards JSON via LLM.
 

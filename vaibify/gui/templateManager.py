@@ -41,7 +41,6 @@ __all__ = [
     "fsBuildQualitativeTestCode",
     "S_GENERATOR_DETERMINISTIC",
     "S_GENERATOR_LLM_FALLBACK",
-    "S_GENERATOR_LLM",
 ]
 
 import hashlib
@@ -50,7 +49,6 @@ import re
 
 S_GENERATOR_DETERMINISTIC = "deterministic"
 S_GENERATOR_LLM_FALLBACK = "llm-fallback"
-S_GENERATOR_LLM = "llm"
 
 
 def _fsComputeTemplateHash(sTemplate):

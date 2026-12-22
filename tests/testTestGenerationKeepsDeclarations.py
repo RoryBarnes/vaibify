@@ -37,6 +37,7 @@ import pytest
 from tests.testDraftRoutes import S_CONTAINER_ID, S_PROJECT_REPO
 from tests.testTestGenerationIntegrity import (
     S_ARRAY_OUTPUT,
+    S_INTROSPECT_COMMAND_MARKER,
     S_STEP,
     S_TESTS,
     DockerDoubleForGeneration,
@@ -362,15 +363,30 @@ class DockerDoubleWithoutClaude(DockerDoubleForGeneration):
         return tExec
 
 
+class DockerDoubleWhoseIntrospectionFails(DockerDoubleForGeneration):
+    """The generation double, where the introspection program fails.
+
+    Vaibify then understands none of the outputs, so the consented model
+    writes every tier: the only way into the model lane.
+    """
+
+    def ftResultExecuteCommand(self, sContainerId, sCommand, sWorkdir=None,
+                               sLane=None):
+        tExec = super().ftResultExecuteCommand(
+            sContainerId, sCommand, sWorkdir, sLane)
+        if S_INTROSPECT_COMMAND_MARKER in sCommand:
+            return (1, "the introspection program failed")
+        return tExec
+
+
 def _fresponseGenerateByModel(client, monkeypatch, bForceOverwrite=False):
-    """The researcher asks for model-written tests, with their stored key."""
+    """Generate where every tier falls back to the stored key's model."""
     monkeypatch.setattr(
         testRoutes, "_fsRequireConfiguredProviderKey",
         lambda: "placeholder-not-a-key")
     return client.post(
         f"/api/steps/{S_CONTAINER_ID}/0/generate-test",
-        json={"bDeterministic": False, "bUseApi": True,
-              "bForceOverwrite": bForceOverwrite},
+        json={"bUseApi": True, "bForceOverwrite": bForceOverwrite},
     )
 
 
@@ -401,12 +417,12 @@ def testAModelWrittenRegenerationOverADeclaredHandWrittenTestAsksFirst(
         listModelCalls, monkeypatch):
     """Kills: the model lane guarding only its own target paths.
 
-    The researcher asks for model-written tests of a step that declares
-    a hand-written quantitative test under another name. It must stop
-    for them before any model is called: nothing written, the
-    declaration unchanged, and the file named.
+    Introspection fails, so the model would write every tier, and the
+    step declares a hand-written quantitative test under another name.
+    It must stop for the researcher before any model is called: nothing
+    written, the declaration unchanged, and the file named.
     """
-    connectionDocker = DockerDoubleForGeneration()
+    connectionDocker = DockerDoubleWhoseIntrospectionFails()
     client, dictDeclaration = _tclientDeclaringTheHandWrittenTest(
         connectionDocker)
     response = _fresponseGenerateByModel(client, monkeypatch)
@@ -473,13 +489,14 @@ def testAConfirmedFallbackNamesTheFileItReleased(monkeypatch):
 def testAConfirmedModelRegenerationReplacesWhatWasConfirmed(monkeypatch):
     """Kills: the model's quantitative writer ignoring the confirmation.
 
-    The researcher edited vaibify's quantitative test and also declares
-    a hand-written one. Asked, they confirm: the model's tier replaces
+    Introspection fails, so the model writes every tier. The researcher
+    edited vaibify's quantitative test and also declares a hand-written
+    one. Asked, they confirm: the model's tier replaces
     the edited test and the category runs it, and the hand-written file
     is named and stays on disk.
     """
     _fnAnswerEveryModelCallWithStandards(monkeypatch)
-    connectionDocker = DockerDoubleForGeneration()
+    connectionDocker = DockerDoubleWhoseIntrospectionFails()
     client, _ = _tclientDeclaringTheHandWrittenTest(connectionDocker)
     sTargetTest = testGenerator.fsQuantitativeTestPath(S_STEP)
     _fnPlaceFile(connectionDocker, sTargetTest, S_HANDWRITTEN_BODY)

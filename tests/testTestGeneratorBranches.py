@@ -262,34 +262,6 @@ def test_writeAllDeterministic_force_overwrite_no_confirm():
     assert "bNeedsOverwriteConfirm" not in dictResult
 
 
-# ---------------------------------------------------------------
-# fdictGenerateAllTests dispatcher: bDeterministic=False branch (615)
-# ---------------------------------------------------------------
-
-
-def test_fdictGenerateAllTests_dispatches_to_llm_when_not_deterministic():
-    dictWorkflow = {
-        "listSteps": [{
-            "sDirectory": "/ws/step", "saOutputDataFiles": [],
-            "saDataCommands": [], "saPlotCommands": [],
-            "sName": "Step 1",
-        }],
-        "fTolerance": 1e-6,
-    }
-    dictVars = {}
-    mockDocker = MagicMock()
-    with patch(
-        "vaibify.gui.llmTestGeneration._fdictGenerateAllTestsViaLlm",
-        return_value={"dictIntegrity": {}, "dictQualitative": {},
-                      "dictQuantitative": {}},
-    ) as mockLlm:
-        fdictGenerateAllTests(
-            mockDocker, "cid", 0, dictWorkflow, dictVars,
-            bDeterministic=False, bUseApi=True, sApiKey="k",
-        )
-    mockLlm.assert_called_once()
-
-
 def test_fdictGenerateAllTests_dispatches_to_deterministic_by_default():
     dictWorkflow = {
         "listSteps": [{

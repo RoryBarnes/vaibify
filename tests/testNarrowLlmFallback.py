@@ -307,7 +307,7 @@ def testTheAgentRouteCannotReachAModelThatTheResearcherRouteReaches(
         "sStochasticityClassification"] == "unintrospectable"
     responseResearcher = client.post(
         f"/api/steps/{S_CONTAINER_ID}/0/generate-test",
-        json={"bDeterministic": True, "bForceOverwrite": True})
+        json={"bForceOverwrite": True})
     assert responseResearcher.status_code == 200, responseResearcher.text
     assert listModelCalls == [False]
     assert responseResearcher.json()["dictQuantitative"]["sGenerator"] == (

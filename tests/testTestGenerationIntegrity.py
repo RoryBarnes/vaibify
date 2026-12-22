@@ -169,7 +169,7 @@ def _fresponseGenerate(client, bAgentRoute, bForceOverwrite=False):
         )
     return client.post(
         f"/api/steps/{S_CONTAINER_ID}/0/generate-test",
-        json={"bDeterministic": True, "bForceOverwrite": bForceOverwrite},
+        json={"bForceOverwrite": bForceOverwrite},
     )
 
 

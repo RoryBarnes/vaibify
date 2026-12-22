@@ -44,18 +44,6 @@ var VaibifyTestManager = (function () {
                 {}
             );
             setGeneratingInFlight.delete(iStep);
-            if (dictResult.bNeedsFallback) {
-                VaibifyApp.fnRenderStepList();
-                VaibifyApp.fnShowConfirmModal(
-                    "Claude Code Not Found",
-                    "Test generation requires Claude Code, " +
-                    "which is not installed in this container. " +
-                    "You can use the Anthropic API instead " +
-                    "(requires an API key, may incur charges).",
-                    function () { fnShowApiKeyDialog(iStep); }
-                );
-                return;
-            }
             if (dictResult.bNeedsOverwriteConfirm) {
                 VaibifyApp.fnRenderStepList();
                 VaibifyApp.fnShowConfirmModal(

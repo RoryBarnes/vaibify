@@ -9,7 +9,6 @@ import pytest
 from tests.carrierStandDown import fnStandCarrierDown
 from vaibify.docker.dockerConnection import ExecResult
 from vaibify.gui.routes.testRoutes import (
-    _fbNeedsClaudeFallback,
     _fdictBuildGenerateResponse,
     _fdictRunAllTestCategories,
     _fdictRunOneTestCategory,
@@ -141,7 +140,6 @@ class TestFdictRunTestGeneration:
         dictWorkflow = {"listSteps": [{"sDirectory": "/ws"}]}
         mockRequest = MagicMock()
         mockRequest.bUseApi = False
-        mockRequest.bDeterministic = True
         mockRequest.bForceOverwrite = False
 
         dictExpected = {"dictIntegrity": {"saCommands": ["x"]}}
@@ -163,7 +161,6 @@ class TestFdictRunTestGeneration:
         dictWorkflow = {"listSteps": []}
         mockRequest = MagicMock()
         mockRequest.bUseApi = True
-        mockRequest.bDeterministic = False
         mockRequest.bForceOverwrite = True
 
         mockGenerate = MagicMock(return_value={})
@@ -187,7 +184,6 @@ class TestFdictRunTestGeneration:
         dictWorkflow = {"listSteps": []}
         mockRequest = MagicMock()
         mockRequest.bUseApi = False
-        mockRequest.bDeterministic = True
         mockRequest.bForceOverwrite = False
 
         mockGenerate = MagicMock(
@@ -201,48 +197,6 @@ class TestFdictRunTestGeneration:
             )
         assert excInfo.value.status_code == 500
         assert "Generation failed" in excInfo.value.detail
-
-
-# -------------------------------------------------------------------
-# _fbNeedsClaudeFallback (lines 54-60)
-# -------------------------------------------------------------------
-
-class TestFbNeedsClaudeFallback:
-    def test_deterministic_returns_false(self):
-        mockRequest = MagicMock()
-        mockRequest.bDeterministic = True
-        mockRequest.bUseApi = False
-        assert _fbNeedsClaudeFallback({}, "c", mockRequest) is False
-
-    def test_use_api_returns_false(self):
-        mockRequest = MagicMock()
-        mockRequest.bDeterministic = False
-        mockRequest.bUseApi = True
-        assert _fbNeedsClaudeFallback({}, "c", mockRequest) is False
-
-    def test_claude_available_returns_false(self):
-        mockRequest = MagicMock()
-        mockRequest.bDeterministic = False
-        mockRequest.bUseApi = False
-        dictCtx = {"docker": MagicMock()}
-        with patch(
-            "vaibify.gui.testGenerator.fbContainerHasClaude",
-            return_value=True,
-        ):
-            assert _fbNeedsClaudeFallback(
-                dictCtx, "c", mockRequest) is False
-
-    def test_claude_missing_returns_true(self):
-        mockRequest = MagicMock()
-        mockRequest.bDeterministic = False
-        mockRequest.bUseApi = False
-        dictCtx = {"docker": MagicMock()}
-        with patch(
-            "vaibify.gui.testGenerator.fbContainerHasClaude",
-            return_value=False,
-        ):
-            assert _fbNeedsClaudeFallback(
-                dictCtx, "c", mockRequest) is True
 
 
 # -------------------------------------------------------------------
@@ -279,7 +233,6 @@ class TestGenerateTestRoute:
         fnHandler = listHandlers[sPath]
 
         mockRequest = MagicMock()
-        mockRequest.bDeterministic = True
         mockRequest.bUseApi = False
         mockRequest.bForceOverwrite = False
 
@@ -289,9 +242,6 @@ class TestGenerateTestRoute:
         }
 
         with patch.object(
-            testRoutes, "_fbNeedsClaudeFallback",
-            return_value=False,
-        ), patch.object(
             testRoutes, "fdictRequireWorkflow",
             return_value={"listSteps": [{"sDirectory": "/ws"}]},
         ), patch.object(
@@ -339,7 +289,6 @@ class TestGenerateTestRoute:
         fnHandler = listHandlers[sPath]
 
         mockRequest = MagicMock()
-        mockRequest.bDeterministic = True
         mockRequest.bUseApi = False
         mockRequest.bForceOverwrite = False
 
@@ -348,9 +297,6 @@ class TestGenerateTestRoute:
         }
 
         with patch.object(
-            testRoutes, "_fbNeedsClaudeFallback",
-            return_value=False,
-        ), patch.object(
             testRoutes, "fdictRequireWorkflow",
             return_value={"listSteps": [
                 {"sDirectory": "/ws", "dictTests": {}}
@@ -372,52 +318,6 @@ class TestGenerateTestRoute:
 
         assert dictResult["bGenerated"] is True
         mockApply.assert_called_once()
-
-    @pytest.mark.asyncio
-    async def test_needs_fallback(self):
-        """Line 152: bNeedsFallback branch."""
-        from vaibify.gui.routes import testRoutes
-
-        dictCtx = _fdictBuildContext()
-        app = MagicMock()
-        listHandlers = {}
-
-        def fnCapturePost(sPath):
-            def fnDecorator(fnHandler):
-                listHandlers[sPath] = fnHandler
-                return fnHandler
-            return fnDecorator
-
-        def fnCaptureDelete(sPath):
-            def fnDecorator(fnHandler):
-                listHandlers[sPath] = fnHandler
-                return fnHandler
-            return fnDecorator
-
-        app.post = fnCapturePost
-        app.delete = fnCaptureDelete
-        testRoutes._fnRegisterTestGenerate(app, dictCtx)
-
-        sPath = "/api/steps/{sContainerId}/{iStepIndex}/generate-test"
-        fnHandler = listHandlers[sPath]
-
-        mockRequest = MagicMock()
-        mockRequest.bDeterministic = False
-        mockRequest.bUseApi = False
-
-        with patch.object(
-            testRoutes, "_fbNeedsClaudeFallback",
-            return_value=True,
-        ), patch(
-            "vaibify.gui.routes.testRoutes.fdictGenerateAllTests",
-            create=True,
-        ):
-            dictResult = await fnHandler(
-                "cid-1", 0, mockRequest,
-                _frequestBuildStoodDownRequest(),
-            )
-
-        assert dictResult["bNeedsFallback"] is True
 
 
 # -------------------------------------------------------------------

@@ -5822,7 +5822,7 @@ def _fresponsePostGenerateTest(client, iStepIndex=0):
     """Drive the deterministic test generator for one step."""
     return client.post(
         f"/api/steps/{S_CONTAINER_ID}/{iStepIndex}/generate-test",
-        json={"bDeterministic": True, "bForceOverwrite": False},
+        json={"bForceOverwrite": False},
     )
 
 

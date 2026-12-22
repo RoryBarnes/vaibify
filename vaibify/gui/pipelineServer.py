@@ -241,7 +241,6 @@ class TestGenerateRequest(BaseModel):
     # No raw-key field: with bUseApi the route resolves the stored
     # provider key via secretManager (agent-council design 9.5).
     bUseApi: bool = False
-    bDeterministic: bool = True
     bForceOverwrite: bool = False
 
 
@@ -3470,7 +3469,6 @@ _DICT_ROUTE_RE_EXPORTS = {
     "_fsResolveLanguage": "routes.scriptRoutes",
     "_fsetCollectCurrentStepOutputs": "routes.scriptRoutes",
     # testRoutes
-    "_fbNeedsClaudeFallback": "routes.testRoutes",
     "_fdictBuildGenerateResponse": "routes.testRoutes",
     "_fdictRunAllTestCategories": "routes.testRoutes",
     "_fdictRunOneTestCategory": "routes.testRoutes",
