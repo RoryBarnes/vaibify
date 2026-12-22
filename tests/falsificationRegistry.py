@@ -44110,4 +44110,27 @@ LIST_FALSIFICATIONS = [
         new=('        return " ".join(sPart for sPart in (\n'
              '            f"Re-run failing tests ({sFailedNames}), then verify",\n'),
     ),
+    # --- An unstamped file is unverifiable, not "edited" ---
+    Falsification(
+        nodeid=(
+            'tests/testARegenerationRetiresWhatItReplaces.py::'
+            'testATestWithNoStampIsKeptWithoutAClaimThatItWasEdited'
+        ),
+        source='vaibify/gui/supersededTests.py',
+        old=('    if not templateManager.fbFileCarriesTemplateStamp(\n'
+             '            _fsDecodeOrEmpty(baContent)):\n'
+             '        return S_REASON_UNSTAMPED\n'),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testARegenerationRetiresWhatItReplaces.py::'
+            'testStandardsWithNoDigestKeepThePairWithoutAClaim'
+        ),
+        source='vaibify/gui/supersededTests.py',
+        old=('    if standardsFiles.S_STANDARDS_DIGEST_KEY not in '
+             'json.loads(sStandards):\n'
+             '        return S_REASON_STANDARDS_UNSTAMPED\n'),
+        new='',
+    ),
 ]

@@ -66,7 +66,13 @@ S_SUPERSEDED_REMOVALS_KEY = "listSupersededToRemove"
 S_SUPERSEDED_KEPT_KEY = "listSupersededKept"
 
 S_REASON_EDITED = "it is not vaibify's unedited output"
+S_REASON_UNSTAMPED = (
+    "it carries no vaibify stamp, so vaibify cannot tell whether it was "
+    "edited")
 S_REASON_STANDARDS_EDITED = "its standards file was edited"
+S_REASON_STANDARDS_UNSTAMPED = (
+    "its standards file carries no vaibify digest, so vaibify cannot tell "
+    "whether it was edited")
 S_REASON_STANDARDS_UNREADABLE = (
     "its standards file is empty or cannot be read as standards")
 S_REASON_UNREADABLE = "it could not be read"
@@ -211,7 +217,14 @@ def _fsDecodeOrEmpty(baContent):
 
 
 def _fsWhyTestIsNotOurs(baContent, sCategory):
-    """Return why a test file is not vaibify's unedited output, or ""."""
+    """Return why a test file is not shown to be vaibify's unedited output.
+
+    A file with no stamp was written before stamping or by hand.
+    Nothing in it says which, so its reason claims neither.
+    """
+    if not templateManager.fbFileCarriesTemplateStamp(
+            _fsDecodeOrEmpty(baContent)):
+        return S_REASON_UNSTAMPED
     if templateManager.fbStampedFileIsUnmodified(
             _fsDecodeOrEmpty(baContent),
             _fdictCurrentTemplateHashes()[sCategory]):
@@ -234,13 +247,16 @@ def _fsWhyStandardsAreNotOurs(baStandards):
     alone. A file that is there and cannot be read as standards --
     empty, not UTF-8, not a JSON object -- is kept apart from one that
     parses and was edited, because the two ask different things of the
-    researcher.
+    researcher. One that parses and holds no digest was written before
+    digests or by hand, and its reason claims neither.
     """
     if baStandards is None:
         return ""
     sStandards = _fsDecodeOrEmpty(baStandards)
     if not _fbTextIsAJsonObject(sStandards):
         return S_REASON_STANDARDS_UNREADABLE
+    if standardsFiles.S_STANDARDS_DIGEST_KEY not in json.loads(sStandards):
+        return S_REASON_STANDARDS_UNSTAMPED
     if standardsFiles.fbStandardsTextIsUnmodified(sStandards):
         return ""
     return S_REASON_STANDARDS_EDITED

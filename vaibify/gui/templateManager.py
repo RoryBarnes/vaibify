@@ -34,6 +34,7 @@ __all__ = [
     "fsIntegrityTemplateHash",
     "fbIsVaibifyTemplateHash",
     "fbStampedFileIsUnmodified",
+    "fbFileCarriesTemplateStamp",
     "SET_PRIOR_TEMPLATE_HASHES",
     "fsQualitativeTemplateHash",
     "fsBuildQuantitativeTestCode",
@@ -126,6 +127,17 @@ def _fbFileMatchesTemplate(
         return fbStampedFileIsUnmodified(sExisting, sExpectedHash)
     sEmbedded = _fsEmbedTemplateHash(sTemplate)
     return sExisting.strip() == sEmbedded.strip()
+
+
+def fbFileCarriesTemplateStamp(sFileText):
+    """Return True when a file's text carries a vaibify template stamp.
+
+    A file without one was written before stamping or by hand, and
+    nothing in it says which.
+    """
+    return re.search(
+        r"^# vaibify-template-hash: [0-9a-f]+", sFileText, re.MULTILINE,
+    ) is not None
 
 
 def fbStampedFileIsUnmodified(sFileText, sCurrentHash):

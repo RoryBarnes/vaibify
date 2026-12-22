@@ -168,6 +168,7 @@ from .templateManager import (  # noqa: F401
     fsQualitativeTemplateHash,
     fbIsVaibifyTemplateHash,
     fbStampedFileIsUnmodified,
+    fbFileCarriesTemplateStamp,
     SET_PRIOR_TEMPLATE_HASHES,
     S_GENERATOR_DETERMINISTIC,
     S_GENERATOR_LLM,

@@ -176,7 +176,8 @@ def testAnEditedEarlierTestDrawsNoDeleteAndIsNamed():
     assert connectionDocker.listRemoveRequests == []
     assert S_EARLIER_TEST in connectionDocker._dictFiles
     assert responseHttp.json()["sSupersededNotice"].startswith(
-        "Kept test_quantitative.py (it is not vaibify's unedited output).")
+        "Kept test_quantitative.py (it carries no vaibify stamp, so "
+        "vaibify cannot tell whether it was edited).")
 
 
 def testAnEmptyStandardsFileKeepsThePairThroughTheRoute():
