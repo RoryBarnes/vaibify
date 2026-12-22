@@ -49,7 +49,10 @@ def test_build_level_report_assembles_gate_outputs():
     assert dictReport["sWorkflowName"] == "demo"
     assert dictReport["listLevel1Blockers"] == listL1
     assert dictReport["listLevel2Blockers"] == []
-    assert dictReport["listUnevaluatedCriteria"] == ["script-stale"]
+    # This workflow reaches the report with no dependency scan on any
+    # step, so the scan criterion is unevaluated too, and is said to be.
+    assert dictReport["listUnevaluatedCriteria"] == [
+        "script-stale", "dependency-unreconciled"]
 
 
 def test_build_step_reports_carries_label_and_cells():

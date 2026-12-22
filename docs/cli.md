@@ -297,6 +297,20 @@ project's PROOF level and its blockers, the same ones the PROOF tab
 shows; `--json` emits the environment and PROOF status as one JSON
 object.
 
+The command reads the container itself and needs no running dashboard.
+A dashboard keeps each step's undeclared-dependency scan in its own
+memory, which a separate command cannot read, so `--proof` scans the
+step scripts again and reports what it finds: a tally, then every step
+whose scan found an undeclared read or could not be completed. In the
+JSON each step carries `dictDependencyScan`, with the state
+(`reconciled`, `unreconciled`, `not-current` or `not-scanned`), the
+findings and the reason. Because the scan is made at that moment, it
+can differ from a dashboard whose own scan is older.
+
+One Level 1 criterion is still not evaluated here: whether a script was
+edited after its outputs were made. The report names what it did not
+evaluate under `listUnevaluatedCriteria` and on its last line.
+
 ### vaibify stop and vaibify destroy
 
 `vaibify stop [-p NAME]` stops the container; the workspace volume

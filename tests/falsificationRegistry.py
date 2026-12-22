@@ -44057,4 +44057,45 @@ LIST_FALSIFICATIONS = [
         new=('            sReason: dictEdge.sUpToDate === "stale"\n'
              '                ? (dictEdge.sReason || "") : "",\n'),
     ),
+    # --- The host's PROOF report makes the dependency scan itself ---
+    Falsification(
+        nodeid=(
+            'tests/testTheHostReportScansForUndeclaredDependencies.py::'
+            'testTheReportFindsAnUndeclaredReadWithNoHubToAsk'
+        ),
+        source='vaibify/cli/levelReport.py',
+        old=('    fnScanDependenciesNow(connectionDocker, sContainerName, '
+             'dictWorkflow)\n'),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testTheHostReportScansForUndeclaredDependencies.py::'
+            'testAScanThatDiesIsNeverReportedClean'
+        ),
+        source='vaibify/cli/levelReport.py',
+        old=('        dictScanByStepId = stepDependencyScan.fdictFailEveryStep(\n'
+             '            dictWorkflow, error)\n'),
+        new='        dictScanByStepId = {}\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testTheHostReportScansForUndeclaredDependencies.py::'
+            'testARefusedScanStopsTheReportInTheRefusalsWords'
+        ),
+        source='vaibify/cli/levelReport.py',
+        old=('        fnReRaiseControlPlaneRefusal(error)\n'
+             '        dictScanByStepId = stepDependencyScan.fdictFailEveryStep(\n'),
+        new=('        dictScanByStepId = stepDependencyScan.fdictFailEveryStep(\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testTheHostReportScansForUndeclaredDependencies.py::'
+            'testAnUnscannedWorkflowListsTheCriterionAsUnevaluated'
+        ),
+        source='vaibify/cli/levelReport.py',
+        old=('    if not dictDependencyStates:\n'
+             '        listCriteria.append(S_UNSCANNED_CRITERION)\n'),
+        new='',
+    ),
 ]
