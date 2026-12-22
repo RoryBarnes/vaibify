@@ -2674,12 +2674,49 @@ verdict exists (`fdictApplyVerdictOfSavedTest`). A whole-step run of a
 step that declares no categories is still judged by its exit status,
 which is all such a step has.
 
+Two things a researcher saw after pressing Replace Tests came from the
+same seam, the page acting on a run before the hub had spoken, and
+both were older than the repairs above.
+
+**A test run's answer carries what the route saved, and the page sends
+nothing back.** A run moves the workflow: the route stores each
+category's output in the step and saves it. The page kept the
+fingerprint it had read before the run and sent the verdict back to the
+hub with it, and the hub refused that save as a stale edit, after every
+run. The researcher was told that the project had changed and that
+their edit should be re-applied; they had made none. Each of the three
+routes now answers with the fingerprints of the workflow as it left it
+(`_fdictFingerprintsAsSaved` in `routes/testRoutes.py`), the page
+adopts them, and it no longer re-sends a verdict the hub has recorded.
+The compare-and-swap on the step route is unchanged, so a competing
+edit is still refused and still said to be one. A pipeline run's
+`testResult` event is different and unchanged: the runner writes
+nothing to the step, so the page still saves what that event carries.
+
+**"External" is the hub's word.** The marker records every pytest
+session, whoever started it, and the page announced as external any
+run the poll named that it had not announced before. A poll can read
+the marker while the hub's own run is still going, before the hub's
+answer has reached the page, so the dashboard's own run was announced
+as someone else's. The hub now keeps which runs it started
+(`hubStartedTestRuns.py`): every entry point that runs tests reads the
+marker's run ids before and after, and between the two readings a run
+id the marker gains is the hub's, which is what lets a poll that lands
+mid-run answer correctly. The poll says it of each step's newest run
+(`bHubStarted`), and the page announces only a run the hub did not
+start. That memory is the hub's alone and ends with it. A run an agent
+asks the hub for is the hub's; one typed at a terminal is not.
+
 `tests/testTestCommandCoverage.py`,
 `tests/testATestFileNoCommandRunsIsNamed.py`,
 `tests/testATestRunAnswersForItsOwnRuns.py`,
 `tests/testAPipelineTestEventCarriesTheMarkersVerdict.py` and
 `tests/browser/testATestRunNeverPaintsWhatThePollTakesBack.py` hold
-the three.
+the three; `tests/testATestRunAnswersWithWhatItSaved.py`,
+`tests/testTheHubSaysWhichTestRunsItStarted.py`,
+`tests/browser/testATestRunIsFollowedByNoRefusedSave.py` and
+`tests/browser/testAnExternalRunIsAppliedByCategoryAndAnnouncedOnce.py`
+hold the two that follow them.
 
 ## A regeneration retires the pair it replaces, and nothing else
 

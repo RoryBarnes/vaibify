@@ -44000,7 +44000,7 @@ LIST_FALSIFICATIONS = [
     Falsification(
         nodeid=(
             'tests/browser/testATestRunNeverPaintsWhatThePollTakesBack.py::'
-            'test_a_category_the_hub_calls_error_is_stored_drawn_and_saved_as_error'
+            'test_a_category_the_hub_calls_error_is_stored_and_drawn_as_error'
         ),
         source='vaibify/gui/static/scriptTestManager.js',
         old=('        if (dictAxes && typeof dictAxes === "object") {\n'),
@@ -44195,5 +44195,180 @@ LIST_FALSIFICATIONS = [
         old=('    if sUnreadable:\n'
              '        return sUnreadable\n'),
         new='',
+    ),
+    # --- The hub says which test runs it started, and a test run's
+    # answer carries what the route saved ---
+    Falsification(
+        nodeid=(
+            'tests/testTheHubSaysWhichTestRunsItStarted.py::'
+            'testARunTheHubStartedIsSaidToBeTheHubs'
+        ),
+        source='vaibify/gui/hubStartedTestRuns.py',
+        old=('            setRunIdsNow - setBefore)\n'),
+        new=('            set())\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testTheHubSaysWhichTestRunsItStarted.py::'
+            'testARunFromATerminalIsSaidNotToBeTheHubs'
+        ),
+        source='vaibify/gui/routes/pipelineRoutes.py',
+        old=(
+            '    hubStartedTestRuns.fnMarkNewestRuns(dictTestMarkers, dictWorkflow, (\n'
+            '        sContainerId, sProjectRepoPath, sWorkflowSlug))\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testTheHubSaysWhichTestRunsItStarted.py::'
+            'testAPollDuringTheHubsRunAlreadyKnowsItIsTheHubs'
+        ),
+        source='vaibify/gui/hubStartedTestRuns.py',
+        old=('        return setBefore is not None and sRunId not in setBefore\n'),
+        new=('        return False\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testTheHubSaysWhichTestRunsItStarted.py::'
+            'testATerminalRunAfterTheHubsIsNotTheHubs'
+        ),
+        source='vaibify/gui/hubStartedTestRuns.py',
+        old=(
+            '        setBefore = _dictOpenWatches.pop(tMarker, None)\n'
+            '        if setBefore is None:\n'
+        ),
+        new=(
+            '        setBefore = _dictOpenWatches.get(tMarker)\n'
+            '        if setBefore is None:\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testTheHubSaysWhichTestRunsItStarted.py::'
+            'testAHubRunThatDiesLeavesNoWatchBehind'
+        ),
+        source='vaibify/gui/testCategoryVerdict.py',
+        old=(
+            '    except BaseException:\n'
+            '        fnStopWatchingForRuns(sContainerId, dictWorkflow, dictStep)\n'
+            '        raise\n'
+            '    return genericResult, fdictCategoryStatesOfRuns(\n'
+        ),
+        new=(
+            '    except BaseException:\n'
+            '        raise\n'
+            '    return genericResult, fdictCategoryStatesOfRuns(\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testTheHubSaysWhichTestRunsItStarted.py::'
+            'testAPipelinesTestPhaseIsTheHubsToo'
+        ),
+        source='vaibify/gui/pipelineTestRunner.py',
+        old=('    testCategoryVerdict.fnWatchForRunsOfStep(*tMarkerReader[1:], setRunIds)\n'),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testATestRunAnswersWithWhatItSaved.py::'
+            'testAWholeStepRunAnswersWithTheFingerprintItSaved'
+        ),
+        source='vaibify/gui/routes/testRoutes.py',
+        old=(
+            '            bAllPassed, dictCategoryResults), **dictVerdict,\n'
+            '            **_fdictFingerprintsAsSaved(dictWorkflow))\n'
+        ),
+        new=('            bAllPassed, dictCategoryResults), **dictVerdict)\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testATestRunAnswersWithWhatItSaved.py::'
+            'testACategoryRunAnswersWithTheFingerprintItSaved'
+        ),
+        source='vaibify/gui/routes/testRoutes.py',
+        old=(
+            '            bPassed, tExecResult), **dictVerdict,\n'
+            '            **_fdictFingerprintsAsSaved(dictWorkflow))\n'
+        ),
+        new=('            bPassed, tExecResult), **dictVerdict)\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testATestRunAnswersWithWhatItSaved.py::'
+            'testASaveAndRunAnswersWithTheFingerprintItSaved'
+        ),
+        source='vaibify/gui/routes/testRoutes.py',
+        old=(
+            '            _fdictBuildSaveRunResponse(bPassed, tExecResult), **dictVerdict,\n'
+            '            **_fdictFingerprintsAsSaved(dictWorkflow))\n'
+        ),
+        new=('            _fdictBuildSaveRunResponse(bPassed, tExecResult), **dictVerdict)\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testAnExternalRunIsAppliedByCategoryAndAnnouncedOnce.py::'
+            'test_a_run_the_hub_started_is_applied_and_never_called_external'
+        ),
+        source='vaibify/gui/static/scriptTestManager.js',
+        old=('        if (dictRun.bHubStarted) return;\n'),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testAnExternalRunIsAppliedByCategoryAndAnnouncedOnce.py::'
+            'test_a_run_the_hub_did_not_start_is_still_announced'
+        ),
+        source='vaibify/gui/static/scriptTestManager.js',
+        old=('        if (dictRun.bHubStarted) return;\n'),
+        new=('        return;\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testATestRunIsFollowedByNoRefusedSave.py::'
+            'test_a_test_run_is_followed_by_no_save_from_the_page'
+        ),
+        source='vaibify/gui/static/scriptTestManager.js',
+        old=(
+            '            _fnAdoptWhatTheHubSaved(dictResult);\n'
+            '            VaibifyApp.fnRenderStepList();\n'
+            '            VaibifyApp.fnUpdateHighlightState();\n'
+        ),
+        new=(
+            '            _fnAdoptWhatTheHubSaved(dictResult);\n'
+            '            VaibifyApp.fnSaveStepUpdate(iStepIndex, {\n'
+            '                dictVerification: step.dictVerification});\n'
+            '            VaibifyApp.fnRenderStepList();\n'
+            '            VaibifyApp.fnUpdateHighlightState();\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testATestRunIsFollowedByNoRefusedSave.py::'
+            'test_an_edit_made_right_after_a_test_run_is_accepted'
+        ),
+        source='vaibify/gui/static/scriptTestManager.js',
+        old=(
+            '            _fnAdoptWhatTheHubSaved(dictResult);\n'
+            '            VaibifyApp.fnRenderStepList();\n'
+            '            VaibifyApp.fnUpdateHighlightState();\n'
+        ),
+        new=(
+            '            VaibifyApp.fnRenderStepList();\n'
+            '            VaibifyApp.fnUpdateHighlightState();\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testATestRunIsFollowedByNoRefusedSave.py::'
+            'test_a_competing_edit_after_a_test_run_is_still_refused_and_said'
+        ),
+        source='vaibify/gui/static/scriptApplication.js',
+        old=(
+            '            {sBaseFingerprint:\n'
+            '                _dictWorkflowState.sWorkflowFingerprint || null},\n'
+        ),
+        new=('            {sBaseFingerprint: null},\n'),
     ),
 ]

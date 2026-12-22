@@ -211,7 +211,13 @@ Invariants:
   that ran tests applies the
   marker-derived states for the runs it made, and the exit status sets
   a category only where the marker does not speak for it
-  (`testCategoryVerdict.py`).
+  (`testCategoryVerdict.py`). The same two marker readings bracket the
+  hub's memory of which runs it started (`hubStartedTestRuns.py`),
+  which the poll ships as `bHubStarted` so the page never calls the
+  hub's own run external. A test-run route also answers with the
+  fingerprints of the workflow as it saved it: the run stores the
+  tests' output in the step, so the fingerprint a client read before
+  the run is stale afterwards.
 
 Any change to these transitions is an ask-first operation — consult
 the user before proceeding.

@@ -1945,6 +1945,11 @@ const VaibifyFigureViewer = (function () {
     }
 
     function _fnRecordTestVerification(iStep, bPassed, dictResult) {
+        /* The hub saved the step before it answered; the page's next
+           edit is compared with what the hub holds now. */
+        VaibifyApp.fnAdoptSavedWorkflowFingerprints(
+            dictResult.sWorkflowFingerprint,
+            dictResult.sExactSourceFingerprint);
         var dictWorkflow = VaibifyApp.fdictGetWorkflow();
         if (!dictWorkflow || !dictWorkflow.listSteps[iStep]) return;
         var dictV = dictWorkflow.listSteps[iStep]

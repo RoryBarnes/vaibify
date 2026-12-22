@@ -29,6 +29,7 @@ from ...reproducibility.reproductionLabel import (
 from .. import archiveProgress
 from .. import containerOwnership
 from .. import dependencyEdges
+from .. import hubStartedTestRuns
 from .. import outputProvenance
 from .. import researcherNotices
 from .. import runOutputBaseline
@@ -3754,6 +3755,8 @@ async def _fdictFetchTestStatus(
         dictRunVerdictsByStep=dictRunVerdictsByStep,
         dictMatchedPathsByStep=dictMatchedPathsByStep,
     )
+    hubStartedTestRuns.fnMarkNewestRuns(dictTestMarkers, dictWorkflow, (
+        sContainerId, sProjectRepoPath, sWorkflowSlug))
     bChanged = _fbApplyExternalTestResults(
         dictWorkflow, dictTestMarkers,
     )

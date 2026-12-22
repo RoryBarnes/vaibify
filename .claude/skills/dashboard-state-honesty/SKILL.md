@@ -233,6 +233,20 @@ a screen that contradicted the gate behind it:
   exit status only where the marker does not speak. A command that
   exits 0 says nothing about a test file it did not run.
   `testAPassingRunNeverPaintsACategoryThePollWouldTakeBack` guards it.
+- After a test run the page says nothing the hub did not. Two toasts
+  broke that for every researcher who pressed Replace Tests. The page
+  re-sent the verdict with the fingerprint it had read before the run,
+  the run had moved the workflow, and the refused save told the
+  researcher to re-apply an edit they never made: a test-run answer
+  now carries the fingerprints of what the route saved, and the page
+  adopts them and sends nothing back. And a poll that read the hub's
+  own run mid-flight had it announced as "external": the hub keeps
+  which runs it started (`hubStartedTestRuns.py`), the poll ships
+  `bHubStarted` with each step's newest run, and the page announces
+  only a run the hub did not start. A page that infers either from
+  timing is guessing.
+  `test_a_test_run_is_followed_by_no_save_from_the_page` and
+  `testAPollDuringTheHubsRunAlreadyKnowsItIsTheHubs` guard them.
 - "None of the step's test commands names it" is said only when it
   is proved, and it says "names" because commands are all that is
   read: a pytest configuration file can run a file no command names.

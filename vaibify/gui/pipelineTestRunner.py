@@ -43,21 +43,26 @@ async def _fiRunTestCommands(
     tMarkerReader = _ftMarkerReaderOfRun(
         connectionDocker, sContainerId, dictStep, dictVariables)
     setRunIdsBefore = await _fsetRunIdsBeforeTheTests(tMarkerReader)
-    dictCategoryResults = await _fdictRunTestsByCategory(
-        connectionDocker, sContainerId, dictStep,
-        sStepDirectory, dictVariables, fnStatusCallback,
-        sStepLabel=sStepLabel,
-    )
-    listAllLog = _flistCollectCategoryLogs(dictCategoryResults)
-    await _fnWriteTestLog(
-        connectionDocker, sContainerId, iStepNumber, listAllLog,
-        dictVariables.get("sRepoRoot", ""),
-    )
+    try:
+        dictCategoryResults = await _fdictRunTestsByCategory(
+            connectionDocker, sContainerId, dictStep,
+            sStepDirectory, dictVariables, fnStatusCallback,
+            sStepLabel=sStepLabel,
+        )
+        listAllLog = _flistCollectCategoryLogs(dictCategoryResults)
+        await _fnWriteTestLog(
+            connectionDocker, sContainerId, iStepNumber, listAllLog,
+            dictVariables.get("sRepoRoot", ""),
+        )
+        dictVerdict = await _fdictVerdictOfTheTests(
+            tMarkerReader, setRunIdsBefore, dictCategoryResults)
+    except BaseException:
+        # The marker was never read again: close the hub's watch on it.
+        if tMarkerReader:
+            testCategoryVerdict.fnStopWatchingForRuns(*tMarkerReader[1:])
+        raise
     await _fnEmitPerCategoryResults(
-        fnStatusCallback, iStepNumber, dictCategoryResults,
-        await _fdictVerdictOfTheTests(
-            tMarkerReader, setRunIdsBefore, dictCategoryResults),
-    )
+        fnStatusCallback, iStepNumber, dictCategoryResults, dictVerdict)
     return _fiAggregateTestExitCode(dictCategoryResults)
 
 
@@ -80,11 +85,19 @@ def _ftMarkerReaderOfRun(connectionDocker, sContainerId, dictStep, dictVariables
 
 
 async def _fsetRunIdsBeforeTheTests(tMarkerReader):
-    """Return the run ids the marker holds before the tests run."""
+    """Return the run ids the marker holds before the tests run.
+
+    Also opens the hub's watch on the marker, so a poll that reads it
+    while the tests run knows the new run is the hub's own.
+    """
     if not tMarkerReader:
         return set()
-    return await asyncio.to_thread(
+    setRunIds = await asyncio.to_thread(
         testCategoryVerdict.fsetRunIdsOnRecord, *tMarkerReader)
+    # Opened here, with no await before the tests start, so a cancelled
+    # read cannot leave a watch that nothing closes.
+    testCategoryVerdict.fnWatchForRunsOfStep(*tMarkerReader[1:], setRunIds)
+    return setRunIds
 
 
 async def _fdictVerdictOfTheTests(

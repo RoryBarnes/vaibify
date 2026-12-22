@@ -5480,7 +5480,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 4443 -> 4451 (2026-12-18): the poll hashes the scripts recorded sign-offs need and ships the gate's sentence for a stale sign-off beside it.
     # 4451 -> 4452 (2026-12-20): the poll hashes every script the dependency scans on record read, the list the gate asks for (dependencyFindings holds it).
     # 4452 -> 4453 (2026-12-20): the script status goes on the wire with the gate's script-stale sentence (levelGates words it).
-    "routes/pipelineRoutes.py": 4453,
+    # 4453 -> 4456 (2026-12-21): the poll says of each step's newest test run whether this hub started it (hubStartedTestRuns holds the memory).
+    "routes/pipelineRoutes.py": 4456,
     # NEW at 820 (2026-10-28): systemRoutes.py crossed the cap with the
     # bind-mount mode drift finding beside the X11 and limit findings it
     # already renders; one more comparison of the running container
@@ -5611,7 +5612,11 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # and a generation plans and removes the pair it supersedes. Only
     # the wiring is here: the rules live in testCategoryVerdict and
     # supersededTests.
-    "routes/testRoutes.py": 1355,
+    # 1355 -> 1370 (2026-12-21): every test-run answer carries the
+    # fingerprints of the workflow as the route saved it, from one
+    # helper the generate answer now shares, so the page's next edit
+    # is compared with what the hub holds and is not refused as stale.
+    "routes/testRoutes.py": 1370,
     # +21 (2026-07-09): removing the arXiv connection also clears its
     # cached verify result (_fsClearArxivSyncCache) so the dashboard
     # cannot render a ghost divergence count — cohesive with the

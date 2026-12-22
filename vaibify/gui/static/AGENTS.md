@@ -220,6 +220,20 @@ pattern wholesale.
   (`fdictApplyRunVerdict`) and derives none. Only an event that carries
   no axes falls back to the category states and the exit status, and an
   exit status never replaces an axis the hub left at `error`.
+- A test-run route saves the step before it answers, and its answer
+  carries the fingerprints of what it saved. The page adopts them
+  (`_fnAdoptWhatTheHubSaved`) and sends no save after the run: the run
+  itself moved the workflow, so a verdict re-sent with the fingerprint
+  the page read beforehand was refused as a stale edit every time. Do
+  not put a `fnSaveStepUpdate` back after `run-tests`,
+  `run-test-category` or `save-and-run-test`. A pipeline `testResult`
+  event is the exception: the runner writes nothing to the step, so
+  the page still saves what that event carries.
+- "External run detected" is the hub's claim, never the page's guess.
+  The poll's newest-run summary says whether the hub started the run
+  (`bHubStarted`), because a poll can read the hub's own run before
+  the hub's answer reaches the page. The page announces only a run the
+  hub did not start, once per run.
 
 ## L2 and L3 blocker surfacing
 

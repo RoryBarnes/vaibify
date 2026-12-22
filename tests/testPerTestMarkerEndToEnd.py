@@ -279,8 +279,8 @@ def test_the_poll_wire_carries_states_and_a_run_summary_never_the_test_lists(
     applies: each category's derived state with its counts, the names
     of any test file no run has recorded and of any that no command is
     known to run, with the sentence for the latter (file names, never
-    node ids), the newest run's identity, and whether that run still
-    stands. The per-run
+    node ids), the newest run's identity with the hub's word on whether
+    it started that run, and whether that run still stands. The per-run
     verdicts the file half computes ride a private key that is popped
     before the answer leaves.
 
@@ -293,7 +293,8 @@ def test_the_poll_wire_carries_states_and_a_run_summary_never_the_test_lists(
     dictEntry = json.loads(json.dumps(dictAnswer))["dictTestMarkers"]["0"]
     assert set(dictEntry) == {"dictMarker", "dictCategoryStates", "bStale"}
     assert set(dictEntry["dictMarker"]) == {
-        "sRunId", "fTimestamp", "sRunAtUtc", "iExitStatus"}
+        "sRunId", "fTimestamp", "sRunAtUtc", "iExitStatus", "bHubStarted"}
+    assert dictEntry["dictMarker"]["bHubStarted"] is False
     assert dictEntry["dictMarker"]["sRunId"]
     assert set(dictEntry["dictCategoryStates"]) == set(LIST_CATEGORIES)
     for dictState in dictEntry["dictCategoryStates"].values():

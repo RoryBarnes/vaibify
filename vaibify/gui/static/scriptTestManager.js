@@ -472,13 +472,7 @@ var VaibifyTestManager = (function () {
                     dictResult.bPassed ? "passed" : "failed";
             }
             VaibifyApp.fnClearOutputModified(iStepIndex);
-            var dictStepUpdate = {
-                dictVerification: step.dictVerification,
-            };
-            if (step.dictTests) {
-                dictStepUpdate.dictTests = step.dictTests;
-            }
-            VaibifyApp.fnSaveStepUpdate(iStepIndex, dictStepUpdate);
+            _fnAdoptWhatTheHubSaved(dictResult);
             VaibifyApp.fnRenderStepList();
             VaibifyApp.fnUpdateHighlightState();
             var sOutput = fsCollectTestOutput(dictResult);
@@ -494,6 +488,19 @@ var VaibifyTestManager = (function () {
                 VaibifyUtilities.fsSanitizeErrorForUser(error.message),
                 "error");
         }
+    }
+
+    function _fnAdoptWhatTheHubSaved(dictResult) {
+        /* A test-run route records the run and saves the step before
+           it answers, and its answer carries the fingerprints of what
+           it saved. The page adopts those and sends nothing back. It
+           used to re-send the verdict, and the hub refused that save
+           as a stale edit after every run: the run had stored the
+           tests' output in the step, so the page's fingerprint was
+           already old. */
+        VaibifyApp.fnAdoptSavedWorkflowFingerprints(
+            (dictResult || {}).sWorkflowFingerprint,
+            (dictResult || {}).sExactSourceFingerprint);
     }
 
     var LIST_TEST_AXIS_KEYS = [
@@ -630,13 +637,7 @@ var VaibifyTestManager = (function () {
             fnComputeAggregateTestState(iStepIndex);
         }
         VaibifyApp.fnClearOutputModified(iStepIndex);
-        var dictCatUpdate = {
-            dictVerification: dictStep.dictVerification,
-        };
-        if (dictStep.dictTests) {
-            dictCatUpdate.dictTests = dictStep.dictTests;
-        }
-        VaibifyApp.fnSaveStepUpdate(iStepIndex, dictCatUpdate);
+        _fnAdoptWhatTheHubSaved(dictResult);
         VaibifyApp.fnRenderStepList();
         var sLabel = VaibifyUtilities.fsTestCategoryLabel(sCategory);
         VaibifyApp.fnShowToast(sLabel + ": " +
@@ -914,6 +915,10 @@ var VaibifyTestManager = (function () {
         if (!dictRun.sRunId || dictTestMarkerRunIds[sIndex] === dictRun.sRunId)
             return;
         dictTestMarkerRunIds[sIndex] = dictRun.sRunId;
+        /* "External" is the hub's word, not the page's guess: the hub
+           says which runs it started (bHubStarted), and a poll can
+           read one of those before its own answer reaches the page. */
+        if (dictRun.bHubStarted) return;
         var sLabel = VaibifyApp.fsComputeStepLabel(iStep);
         var iExitStatus = dictRun.iExitStatus || 0;
         var sVerb = iExitStatus === 0 ? "passed" : "failed";

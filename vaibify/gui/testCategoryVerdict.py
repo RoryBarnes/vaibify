@@ -32,6 +32,7 @@ applied, which is where the Level 1 gate reads its hint from.
 import logging
 import posixpath
 
+from . import hubStartedTestRuns
 from . import testCommandCoverage
 from . import testMarkerContract
 
@@ -48,6 +49,8 @@ __all__ = [
     "fdictVerdictARunWouldGive",
     "flistCategoriesARunSpeaksFor",
     "fnAnnotateUnrunTestFiles",
+    "fnStopWatchingForRuns",
+    "fnWatchForRunsOfStep",
     "fsCategoryOfTestFile",
     "fsetRunIdsOnRecord",
     "ftRunThenReadCategoryStates",
@@ -173,6 +176,16 @@ def _ftReadMarkerAndFiles(connectionDocker, sContainerId, dictWorkflow, dictStep
             else {})
 
 
+def _ftMarkerOfStep(sContainerId, dictWorkflow, dictStep):
+    """Return the name ``hubStartedTestRuns`` knows a step's marker by."""
+    from . import workflowManager
+    from .fileStatusManager import fsWorkflowSlugFromPath
+    return (sContainerId, (dictWorkflow or {}).get("sProjectRepoPath", ""),
+            fsWorkflowSlugFromPath(
+                workflowManager.fsWorkflowLoadedFromPath(dictWorkflow)),
+            (dictStep or {}).get("sDirectory", ""))
+
+
 def fsetRunIdsOnRecord(connectionDocker, sContainerId, dictWorkflow, dictStep):
     """Return the run ids the step's marker holds now.
 
@@ -184,6 +197,24 @@ def fsetRunIdsOnRecord(connectionDocker, sContainerId, dictWorkflow, dictStep):
     return set((dictMarker or {}).get("dictRuns") or {})
 
 
+def fnWatchForRunsOfStep(sContainerId, dictWorkflow, dictStep, setRunIdsBefore):
+    """Open the hub's watch on a step's marker as its tests start.
+
+    Until ``fdictCategoryStatesOfRuns`` or ``fnStopWatchingForRuns``
+    closes it, a run the marker gains is one this hub started
+    (``hubStartedTestRuns``), and a poll that lands meanwhile says so.
+    """
+    hubStartedTestRuns.fnWatchForRuns(
+        _ftMarkerOfStep(sContainerId, dictWorkflow, dictStep),
+        setRunIdsBefore)
+
+
+def fnStopWatchingForRuns(sContainerId, dictWorkflow, dictStep):
+    """Close the watch of a run that ended with no second marker reading."""
+    hubStartedTestRuns.fnStopWatching(
+        _ftMarkerOfStep(sContainerId, dictWorkflow, dictStep))
+
+
 def fdictCategoryStatesOfRuns(
     connectionDocker, sContainerId, dictWorkflow, dictStep, setRunIdsBefore,
 ):
@@ -192,8 +223,15 @@ def fdictCategoryStatesOfRuns(
     ``{}`` when the step has no marker: nothing recorded the run, and
     the exit status is then all there is.
     """
-    dictMarker, dictFileInfo = _ftReadMarkerAndFiles(
-        connectionDocker, sContainerId, dictWorkflow, dictStep)
+    try:
+        dictMarker, dictFileInfo = _ftReadMarkerAndFiles(
+            connectionDocker, sContainerId, dictWorkflow, dictStep)
+    except BaseException:
+        fnStopWatchingForRuns(sContainerId, dictWorkflow, dictStep)
+        raise
+    hubStartedTestRuns.fnRecordRunsSince(
+        _ftMarkerOfStep(sContainerId, dictWorkflow, dictStep),
+        (dictMarker or {}).get("dictRuns") or {})
     if dictMarker is None:
         return {}
     return fdictDeriveCategoryStates(
@@ -215,7 +253,12 @@ def ftRunThenReadCategoryStates(
     """
     setRunIdsBefore = fsetRunIdsOnRecord(
         connectionDocker, sContainerId, dictWorkflow, dictStep)
-    genericResult = fgenericRunTheTests()
+    fnWatchForRunsOfStep(sContainerId, dictWorkflow, dictStep, setRunIdsBefore)
+    try:
+        genericResult = fgenericRunTheTests()
+    except BaseException:
+        fnStopWatchingForRuns(sContainerId, dictWorkflow, dictStep)
+        raise
     return genericResult, fdictCategoryStatesOfRuns(
         connectionDocker, sContainerId, dictWorkflow, dictStep,
         setRunIdsBefore)

@@ -340,6 +340,22 @@ def _fnRemoveFilesTheGenerationRetired(
     supersededTests.fnRecordRemovalReport(dictResult, listRemovals, tExecResult)
 
 
+def _fdictFingerprintsAsSaved(dictWorkflow):
+    """Return the workflow's fingerprints as this request leaves it.
+
+    A route that saves the workflow hands these to the page, which
+    adopts them. Its next edit is then compared with what the hub
+    holds now, not with what the page read before the route ran: a
+    test run stores each category's output in the step, so the page's
+    earlier fingerprint is stale the moment the run is recorded.
+    """
+    return {
+        "sWorkflowFingerprint":
+            workflowManager.fsComputeWorkflowFingerprint(dictWorkflow),
+        "sExactSourceFingerprint": dictWorkflow.get("_sSourceFingerprint", ""),
+    }
+
+
 def _fdictBuildGenerateResponse(dictResult, dictWorkflow, iStepIndex):
     """Build the HTTP response dict for test generation.
 
@@ -350,12 +366,7 @@ def _fdictBuildGenerateResponse(dictResult, dictWorkflow, iStepIndex):
     from ..pipelineUtils import fdictStepWithLabel
     return {
         "dictStep": fdictStepWithLabel(dictWorkflow, iStepIndex),
-        "sWorkflowFingerprint": (
-            workflowManager.fsComputeWorkflowFingerprint(dictWorkflow)
-        ),
-        "sExactSourceFingerprint": dictWorkflow.get(
-            "_sSourceFingerprint", "",
-        ),
+        **_fdictFingerprintsAsSaved(dictWorkflow),
         "bGenerated": True,
         "dictIntegrity": dictResult.get("dictIntegrity", {}),
         "dictQualitative": dictResult.get(
@@ -1208,7 +1219,8 @@ def _fnRegisterTestSaveAndRun(app, dictCtx):
             iLevelBefore, requestHttp,
         )
         return dict(
-            _fdictBuildSaveRunResponse(bPassed, tExecResult), **dictVerdict)
+            _fdictBuildSaveRunResponse(bPassed, tExecResult), **dictVerdict,
+            **_fdictFingerprintsAsSaved(dictWorkflow))
 
 
 def _fnRegisterTestRun(app, dictCtx):
@@ -1274,7 +1286,8 @@ def _fnRegisterTestRun(app, dictCtx):
             iLevelBefore, requestHttp,
         )
         return dict(_fdictBuildTestResponse(
-            bAllPassed, dictCategoryResults), **dictVerdict)
+            bAllPassed, dictCategoryResults), **dictVerdict,
+            **_fdictFingerprintsAsSaved(dictWorkflow))
 
     @ffnAgentAction("run-test-category")
     @app.post(
@@ -1342,9 +1355,11 @@ def _fnRegisterTestRun(app, dictCtx):
         if tExecResult is None:
             return dict(
                 _fdictStandardsErrorResult(sOutput),
-                dictTestAxes=testCategoryVerdict.fdictTestAxesOfStep(dictStep))
+                dictTestAxes=testCategoryVerdict.fdictTestAxesOfStep(dictStep),
+                **_fdictFingerprintsAsSaved(dictWorkflow))
         return dict(_fdictBuildRunCategoryResponse(
-            bPassed, tExecResult), **dictVerdict)
+            bPassed, tExecResult), **dictVerdict,
+            **_fdictFingerprintsAsSaved(dictWorkflow))
 
 
 def fnRegisterAll(app, dictCtx):

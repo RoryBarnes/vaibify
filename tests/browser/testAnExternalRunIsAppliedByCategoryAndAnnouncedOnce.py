@@ -8,6 +8,12 @@ announced once, however many polls carry it. These are claims about the
 SCREEN's behaviour, and the Python suite never executes the page, so
 the poll's answer is altered in flight to the shape a marker produces
 and the assertions read what the page then holds and shows.
+
+"External" is the hub's word. The poll says of each step's newest run
+whether the hub started it, because a poll can read a run the hub is
+still making before the hub's own answer reaches the page. A run the
+hub started is applied like any other and announced as external by
+nobody; the page does not decide which runs those are.
 """
 
 import json
@@ -56,11 +62,17 @@ def _fdictState(sState, bHasMarkerInfo=True):
     }
 
 
-def _fdictMarkersOfRun(sRunId, dictStateByCategory, iExitStatus=0):
+def _fdictMarkersOfRun(
+    sRunId, dictStateByCategory, iExitStatus=0, bHubStarted=None,
+):
+    """A poll's marker entry; ``bHubStarted`` is left off unless given."""
+    dictRun = {
+        "sRunId": sRunId, "fTimestamp": 1.0,
+        "sRunAtUtc": "2026-10-07T00:00:00Z", "iExitStatus": iExitStatus}
+    if bHubStarted is not None:
+        dictRun["bHubStarted"] = bHubStarted
     return {"0": {
-        "dictMarker": {
-            "sRunId": sRunId, "fTimestamp": 1.0,
-            "sRunAtUtc": "2026-10-07T00:00:00Z", "iExitStatus": iExitStatus},
+        "dictMarker": dictRun,
         "dictCategoryStates": dictStateByCategory,
         "bStale": False,
     }}
@@ -195,6 +207,59 @@ def test_a_new_run_is_announced_again(pageDashboard, serverHub):
         "run-two", {"integrity": _fdictState("failed")}, iExitStatus=1)
     _fnWaitForPollsCarryingMarkers(pageDashboard, dictScript, 2)
     assert _fiAnnouncements(pageDashboard) == 2
+
+
+@pytest.mark.falsification
+def test_a_run_the_hub_started_is_applied_and_never_called_external(
+    pageDashboard, serverHub,
+):
+    """The poll can carry the hub's own run before the hub has answered.
+
+    That is what happened when Replace Tests ran a step's tests: the
+    poll read the marker mid-run and the page announced "tests failed
+    (external run detected)" for a run the dashboard had started.
+
+    Kills: announcing every run the poll names, whatever the hub says
+    of who started it.
+    """
+    dictScript = _fnOpenAndHoldTheStepAs(pageDashboard, serverHub, {
+        "sUnitTest": "untested", "sIntegrity": "untested",
+        "sQualitative": "untested", "sQuantitative": "untested",
+        "sUser": "untested"})
+    dictScript["dictMarkers"] = _fdictMarkersOfRun(
+        "run-the-hub-made", {"integrity": _fdictState("failed")},
+        iExitStatus=1, bHubStarted=True)
+    _fnWaitForPollsCarryingMarkers(
+        pageDashboard, dictScript, I_POLLS_TO_SEE_A_RUN_REPEATED)
+    assert _fdictStepVerification(pageDashboard)["sIntegrity"] == "failed"
+    assert _fiAnnouncements(pageDashboard) == 0
+    assert pageDashboard.listPageErrors == []
+
+
+@pytest.mark.falsification
+def test_a_run_the_hub_did_not_start_is_still_announced(
+    pageDashboard, serverHub,
+):
+    """The hub says a run was not its own, and the page announces it once.
+
+    Kills: staying quiet about every run once the hub's word is on the
+    wire, which would hide a run made at a terminal.
+    """
+    dictScript = _fnOpenAndHoldTheStepAs(pageDashboard, serverHub, {
+        "sUnitTest": "untested", "sIntegrity": "untested",
+        "sQualitative": "untested", "sQuantitative": "untested",
+        "sUser": "untested"})
+    dictScript["dictMarkers"] = _fdictMarkersOfRun(
+        "run-from-a-terminal", {"integrity": _fdictState("failed")},
+        iExitStatus=1, bHubStarted=False)
+    _fnWaitForPollsCarryingMarkers(
+        pageDashboard, dictScript, I_POLLS_TO_SEE_A_RUN_REPEATED)
+    assert _fdictStepVerification(pageDashboard)["sIntegrity"] == "failed"
+    assert _fiAnnouncements(pageDashboard) == 1
+    listMessages = pageDashboard.evaluate("() => window.listToastMessages")
+    assert [sMessage for sMessage in listMessages
+            if S_ANNOUNCEMENT in sMessage][0].endswith(
+        "tests failed (external run detected)")
 
 
 def test_a_tier_names_the_test_file_no_run_has_recorded(

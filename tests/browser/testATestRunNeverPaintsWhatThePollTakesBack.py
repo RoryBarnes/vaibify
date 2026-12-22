@@ -413,15 +413,18 @@ def _fbIsTheStepSave(requestSent):
 
 
 @pytest.mark.falsification
-def test_a_category_the_hub_calls_error_is_stored_drawn_and_saved_as_error(
+def test_a_category_the_hub_calls_error_is_stored_and_drawn_as_error(
     pageDashboard, serverHub,
 ):
     """A refused standards file is the hub's ``error``, not the page's ``failed``.
 
     The answer's category result says only that the category did not
     pass, and the marker says nothing of it. The hub's own axes say
-    ``error``. The page stores that, draws that, and sends that back
-    when it saves the step: it never infers a verdict from the result.
+    ``error``. The page stores that and draws that: it never infers a
+    verdict from the result. It once sent the verdict back to the hub
+    as well, which is how a ``failed`` of its own making was saved over
+    the hub's ``error``; the hub has already recorded the run, and the
+    page now sends nothing.
 
     Kills: painting a category from its result when the answer carries
     the hub's test axes.
@@ -436,14 +439,15 @@ def test_a_category_the_hub_calls_error_is_stored_drawn_and_saved_as_error(
         bPassed=False, iExitCode=1, sOutput="the standards file is not JSON")
     _fnAnswerTheRunWith(
         pageDashboard, "**/api/steps/*/0/run-tests", dictAnswer)
-    with pageDashboard.expect_request(_fbIsTheStepSave) as infoSave:
-        pageDashboard.evaluate("() => VaibifyTestManager.fnRunStepTests(0)")
-    assert infoSave.value.post_data_json["dictVerification"][
-        "sQuantitative"] == "error"
+    listStepSaves = []
+    pageDashboard.on("request", lambda requestSent: listStepSaves.append(
+        requestSent.url) if _fbIsTheStepSave(requestSent) else None)
+    pageDashboard.evaluate("() => VaibifyTestManager.fnRunStepTests(0)")
     pageDashboard.wait_for_selector("text=Tests FAILED", timeout=15000)
     assert _flistAssignments(pageDashboard) == ["error"]
     assert "Error" in _fsQuantitativeBadge(pageDashboard)
     assert "Failed" not in _fsQuantitativeBadge(pageDashboard)
+    assert listStepSaves == []
     assert pageDashboard.listPageErrors == []
 
 
