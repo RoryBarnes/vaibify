@@ -39,7 +39,7 @@ DICT_RUST_TYPE_FAMILIES = {
         "BrowserLane", "BrowserActivity", "BrowserConnection",
         "ConfinedReadStage", "ConfinedReadCompletion", "ConfinedReadSource", "IntendedReadRoot", "ConfinedReadStream", "ConfinedLeafRead", "IntendedReadFixture",
         "BootstrapCapabilityState", "BootstrapIssuedSession", "BrowserBootstrapCapability", "BrowserBootstrapEngine",
-        "Instant", "NativeBrowserSession", "Receiver", "Response",
+        "Instant", "NativeBrowserSession", "BrowserSessionExpiry", "Receiver", "Response",
         "Router", "Sender", "TcpListener", "TcpStream",
         "NativeBootstrapApplication", "Runtime", "Signal", "SocketAddr",
         "JournalJsonText", "RequestJsonEncoding", "Metadata", "ResourceAcquisitionStage",

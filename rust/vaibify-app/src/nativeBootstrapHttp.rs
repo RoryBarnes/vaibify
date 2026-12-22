@@ -245,6 +245,37 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn fnVetoOnlySlidingIdleForTheBrowserWithALiveSocket() {
+        let (recordEngine, iPort, recordStop, taskServer) = ftStartHttp().await;
+        let recordBound = frecordRedeemBrowser(&recordEngine, iPort).await;
+        let recordPicker = frecordRedeemBrowser(&recordEngine, iPort).await;
+        let (mut dictRegistry, recordOwner, identityLease) = ftBindBrowserFixture(&recordBound.sSessionId);
+        for recordLane in [BrowserLane::Pipeline, BrowserLane::Terminal] {
+            let recordSocket = recordEngine.frecordOpenBrowserConnection(&mut dictRegistry, &recordOwner,
+                &recordBound.sCredential, &identityLease, recordLane, false).unwrap();
+            let listIdle = recordEngine.flistDetectSessionExpiries(&dictRegistry, f64::INFINITY, 0.0).unwrap();
+            assert_eq!(listIdle.len(), 1);
+            assert!(listIdle[0].sSessionId == recordPicker.sSessionId && listIdle[0].optionalrecordOwner.is_none());
+            let listCapped = recordEngine.flistDetectSessionExpiries(&dictRegistry, 0.0, 0.0).unwrap();
+            assert_eq!(listCapped.len(), 2);
+            let recordBoundExpiry = listCapped.iter().find(|recordExpiry|
+                recordExpiry.sSessionId == recordBound.sSessionId).unwrap();
+            assert!(recordBoundExpiry.bReachedCap);
+            let recordObserved = recordBoundExpiry.optionalrecordOwner.as_ref().unwrap();
+            assert_eq!(dictRegistry.frecordReadBrowserActivity(recordObserved).unwrap().iLiveConnectionCount, 1);
+            assert!(recordEngine.fbAuthorizeBrowserFrame(&dictRegistry, &recordSocket, &recordBound.sCredential).unwrap());
+            assert!(dictRegistry.fnRecordBrowserDisconnect(recordSocket).is_ok());
+        }
+        dictRegistry.fnRecordPoison(&recordOwner, PythonString::fsCreateFromUnicode("")).unwrap();
+        let listIdle = recordEngine.flistDetectSessionExpiries(&dictRegistry, f64::INFINITY, 0.0).unwrap();
+        assert_eq!(listIdle.len(), 2);
+        let recordExpired = listIdle.iter().find(|recordExpiry| recordExpiry.sSessionId == recordBound.sSessionId).unwrap();
+        assert!(!recordExpired.bReachedCap);
+        assert_eq!(dictRegistry.fbReadPoisonPresence(recordExpired.optionalrecordOwner.as_ref().unwrap()), Ok(true));
+        fnStopHttp(recordStop, taskServer).await;
+    }
+
+    #[tokio::test]
     async fn fnCheckBrowserCredentialAndBoundLeaseBeforeShutdownAndPoison() {
         let (recordEngine, iPort, recordStop, taskServer) = ftStartHttp().await;
         let recordFirst = frecordRedeemBrowser(&recordEngine, iPort).await;

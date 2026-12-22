@@ -63,6 +63,16 @@ struct NativeBrowserSession {
     sEndedWallClockIso: String,
 }
 
+/// A sweep observation only. A bound session needs an owner transition
+/// under the mutation lock, never a bare credential revocation.
+pub(crate) struct BrowserSessionExpiry {
+    pub(crate) sSessionId: String,
+    pub(crate) optionalrecordOwner: Option<OwnershipSnapshot>,
+    pub(crate) bReachedCap: bool,
+    pub(crate) dAgeSeconds: f64,
+    pub(crate) dIdleSeconds: f64,
+}
+
 struct BrowserBootstrapStore {
     dictCapabilities: BTreeMap<String, BrowserBootstrapCapability>,
     dictSessionsByCredential: BTreeMap<String, NativeBrowserSession>,
@@ -80,6 +90,43 @@ pub(crate) enum BrowserConnectionError {
 }
 
 impl BrowserBootstrapStore {
+    fn fdictReadActiveSessionClocks(&self) -> BTreeMap<&str, (Instant, Instant)> {
+        let mut dictClocks = BTreeMap::new();
+        for recordSession in self.dictSessionsByCredential.values().filter(|recordSession| recordSession.bActive) {
+            let (recordCreated, recordLastSeen) = dictClocks.entry(recordSession.sSessionId.as_str())
+                .or_insert((recordSession.recordCreated, recordSession.recordLastSeen));
+            *recordCreated = (*recordCreated).min(recordSession.recordCreated);
+            *recordLastSeen = (*recordLastSeen).max(recordSession.recordLastSeen);
+        }
+        dictClocks
+    }
+
+    fn flistDetectSessionExpiries(
+        &self, dictRegistry: &RuntimeOwnershipRegistry, recordNow: Instant,
+        dCapSeconds: f64, dIdleLimitSeconds: f64,
+    ) -> Vec<BrowserSessionExpiry> {
+        let mut listExpired = Vec::new();
+        for (sSessionId, (recordCreated, recordLastSeen)) in self.fdictReadActiveSessionClocks() {
+            let dAgeSeconds = recordNow.saturating_duration_since(recordCreated).as_secs_f64();
+            let dIdleSeconds = recordNow.saturating_duration_since(recordLastSeen).as_secs_f64();
+            let bReachedCap = dAgeSeconds >= dCapSeconds;
+            let bReachedIdle = dIdleSeconds >= dIdleLimitSeconds;
+            if !bReachedCap && !bReachedIdle { continue; }
+            let identityBrowser = BrowserSessionIdentity::fidentityCreateSession(sSessionId.into());
+            let optionaltOwner = dictRegistry.foptionaltCaptureBrowserOwner(&identityBrowser);
+            if !bReachedCap && optionaltOwner.as_ref().is_some_and(|(_, recordActivity)|
+                recordActivity.iLiveConnectionCount > 0)
+            {
+                continue;
+            }
+            listExpired.push(BrowserSessionExpiry {
+                sSessionId: sSessionId.into(), optionalrecordOwner: optionaltOwner.map(|(recordOwner, _)| recordOwner),
+                bReachedCap, dAgeSeconds, dIdleSeconds,
+            });
+        }
+        listExpired
+    }
+
     fn foptionalsAuthenticateCredential(&mut self, sCredential: &str) -> Option<String> {
         if self.bClosed || sCredential.is_empty() { return None; }
         let recordSession = self.dictSessionsByCredential.get_mut(sCredential)?;
@@ -229,6 +276,25 @@ impl BrowserBootstrapEngine {
         Ok(self.foptionalsAuthenticateCredential(sCredential)?.is_some())
     }
 
+    /// The caller supplies one pair of resolved settings for the whole pass.
+    pub(crate) fn flistDetectSessionExpiries(
+        &self, dictRegistry: &RuntimeOwnershipRegistry, dCapSeconds: f64, dIdleLimitSeconds: f64,
+    ) -> Result<Vec<BrowserSessionExpiry>, BrowserBootstrapError> {
+        let dictStore = self.lockStore.lock().map_err(|_| BrowserBootstrapError::PoisonedStore)?;
+        if dictStore.bClosed { return Err(BrowserBootstrapError::Closed); }
+        Ok(dictStore.flistDetectSessionExpiries(dictRegistry, Instant::now(), dCapSeconds, dIdleLimitSeconds))
+    }
+
+    /// Only an explicit renewal restarts the presenting credential's absolute clock.
+    pub(crate) fn fbRenewSessionLifetime(&self, sCredential: &str) -> Result<bool, BrowserBootstrapError> {
+        let mut dictStore = self.lockStore.lock().map_err(|_| BrowserBootstrapError::PoisonedStore)?;
+        if dictStore.bClosed || sCredential.is_empty() { return Ok(false); }
+        let Some(recordSession) = dictStore.dictSessionsByCredential.get_mut(sCredential) else { return Ok(false); };
+        if !recordSession.bActive { return Ok(false); }
+        recordSession.recordCreated = Instant::now();
+        Ok(true)
+    }
+
     /// The lifecycle caller supplies its actual ending notice/clock; no clock policy here.
     pub fn fbRevokeSessionWithNotice(&self, sSessionId: &str, sMessage: &str, sWallClockIso: &str)
         -> Result<bool, BrowserBootstrapError>
@@ -291,6 +357,78 @@ mod entropySystem {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fnDetectInclusiveExpiryUsingOnlyTheOldestAndFreshestActiveClocks() {
+        let recordEngine = BrowserBootstrapEngine::frecordCreate();
+        let dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let recordStart = Instant::now();
+        let recordNow = recordStart + Duration::from_secs(12);
+        let mut dictStore = recordEngine.lockStore.lock().unwrap();
+        for (iIndex, iCreated, iSeen, bActive) in [
+            (0, 3000, 4000, true), (1, 1500, 5000, true),
+            (2, 2000, 9250, true), (3, 0, 12000, false),
+        ] {
+            dictStore.dictSessionsByCredential.insert(format!("fixture-{iIndex}"), NativeBrowserSession {
+                sSessionId: "shared".into(), bActive, bRemoteSession: true,
+                recordCreated: recordStart + Duration::from_millis(iCreated),
+                recordLastSeen: recordStart + Duration::from_millis(iSeen),
+                sEndedMessage: String::new(), sEndedWallClockIso: String::new(),
+            });
+        }
+        let recordBefore = recordNow - Duration::from_nanos(1);
+        assert!(dictStore.flistDetectSessionExpiries(&dictRegistry, recordBefore, 10.5, 2.75).is_empty());
+        for (dCap, dIdle, bReachedCap) in [
+            (10.5, f64::INFINITY, true), (f64::INFINITY, 2.75, false), (10.5, 2.75, true),
+        ] {
+            let listExpired = dictStore.flistDetectSessionExpiries(&dictRegistry, recordNow, dCap, dIdle);
+            assert_eq!(listExpired.len(), 1);
+            let recordExpiry = &listExpired[0];
+            assert!(recordExpiry.sSessionId == "shared" && recordExpiry.optionalrecordOwner.is_none());
+            assert_eq!(recordExpiry.bReachedCap, bReachedCap);
+            assert_eq!((recordExpiry.dAgeSeconds, recordExpiry.dIdleSeconds), (10.5, 2.75));
+        }
+    }
+
+    #[test]
+    fn fnRenewOnlyThePresentingActiveCredentialWithoutRefreshingIdleTime() {
+        let recordEngine = BrowserBootstrapEngine::frecordCreate();
+        let sCapability = recordEngine.foptionalsMintBootstrapCapability(true).unwrap().unwrap();
+        let recordIssued = recordEngine.foptionalrecordRedeemCapability(sCapability.fsBorrowCapability()).unwrap().unwrap();
+        let sCredential = recordIssued.fsBorrowCredential();
+        let sSession = recordIssued.fsBorrowSessionId();
+        let sOtherCapability = recordEngine.foptionalsMintBootstrapCapability(true).unwrap().unwrap();
+        let recordOther = recordEngine.foptionalrecordRedeemCapability(sOtherCapability.fsBorrowCapability()).unwrap().unwrap();
+        let recordOld = Instant::now() - Duration::from_secs(1);
+        {
+            let mut dictStore = recordEngine.lockStore.lock().unwrap();
+            for recordSession in dictStore.dictSessionsByCredential.values_mut() {
+                recordSession.sSessionId = sSession.into();
+                recordSession.recordCreated = recordOld;
+                recordSession.recordLastSeen = recordOld;
+            }
+        }
+        let dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        assert!(!recordEngine.fbRenewSessionLifetime(sSession).unwrap());
+        assert!(recordEngine.flistDetectSessionExpiries(&dictRegistry, 1.0, f64::INFINITY).unwrap()[0].bReachedCap);
+        let recordBefore = Instant::now();
+        assert!(recordEngine.fbRenewSessionLifetime(sCredential).unwrap());
+        {
+            let dictStore = recordEngine.lockStore.lock().unwrap();
+            let recordSession = &dictStore.dictSessionsByCredential[sCredential];
+            assert!(recordSession.recordCreated >= recordBefore);
+            assert_eq!(recordSession.recordLastSeen, recordOld);
+            let recordPeer = &dictStore.dictSessionsByCredential[recordOther.fsBorrowCredential()];
+            assert_eq!((recordPeer.recordCreated, recordPeer.recordLastSeen), (recordOld, recordOld));
+        }
+        assert!(recordEngine.fbRevokeSessionWithNotice(sSession, "ended", "").unwrap());
+        assert!(!recordEngine.fbRenewSessionLifetime(sCredential).unwrap());
+        assert!(recordEngine.flistDetectSessionExpiries(&dictRegistry, 0.0, 0.0).unwrap().is_empty());
+        recordEngine.fnClose().unwrap();
+        assert!(!recordEngine.fbRenewSessionLifetime(sCredential).unwrap());
+        assert!(matches!(recordEngine.flistDetectSessionExpiries(&dictRegistry, 0.0, 0.0),
+            Err(BrowserBootstrapError::Closed)));
+    }
 
     #[test]
     fn fnKeepPublicEncodingVectorsWithoutAssumingRandomnessFromThem() {

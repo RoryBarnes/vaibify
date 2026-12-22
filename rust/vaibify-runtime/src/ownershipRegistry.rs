@@ -66,6 +66,15 @@ pub struct OwnershipSnapshot {
     identityOwnership: Arc<OwnershipIdentity>,
 }
 
+impl OwnershipRegistryRecord {
+    fn frecordCaptureOwnership(&self, sName: &ResourceName) -> OwnershipSnapshot {
+        OwnershipSnapshot {
+            sName: sName.clone(), identityResource: self.identityResource.clone(),
+            identityOwnership: Arc::clone(&self.identityOwnership),
+        }
+    }
+}
+
 pub struct RuntimeOwnershipRegistry {
     dictOwners: BTreeMap<ResourceName, OwnershipRegistryRecord>,
 }
@@ -75,16 +84,31 @@ impl RuntimeOwnershipRegistry {
         Self { dictOwners: BTreeMap::new() }
     }
 
+    fn foptionaltFindBrowserOwner(
+        &self, identityBrowser: &BrowserSessionIdentity,
+    ) -> Option<(&ResourceName, &OwnershipRegistryRecord)> {
+        if identityBrowser.fbIsEmpty() {
+            return None;
+        }
+        self.dictOwners.iter().find(|(_, recordOwner)|
+            recordOwner.identityOwnership.fidentityBorrowBrowserSession() == identityBrowser)
+    }
+
+    /// Capture activity and its exact owner together, including poisoned owners.
+    pub fn foptionaltCaptureBrowserOwner(
+        &self, identityBrowser: &BrowserSessionIdentity,
+    ) -> Option<(OwnershipSnapshot, BrowserActivity)> {
+        let (sName, recordOwner) = self.foptionaltFindBrowserOwner(identityBrowser)?;
+        Some((recordOwner.frecordCaptureOwnership(sName), recordOwner.recordActivity))
+    }
+
     /// Check the current owners before a claim. A later adoption repeats the
     /// check under exclusive access, including when a poisoned owner remains.
     pub fn fnRequireSessionAvailable(
         &self, identityBrowser: &BrowserSessionIdentity, sName: &ResourceName,
     ) -> Result<(), OwnershipRegistryError> {
-        if identityBrowser.fbIsEmpty() {
-            return Ok(());
-        }
-        for (sHeldName, recordOwner) in &self.dictOwners {
-            if sHeldName != sName && recordOwner.identityOwnership.fidentityBorrowBrowserSession() == identityBrowser {
+        if let Some((sHeldName, _)) = self.foptionaltFindBrowserOwner(identityBrowser) {
+            if sHeldName != sName {
                 return Err(OwnershipRegistryError::SessionAlreadyBound { sHeldName: sHeldName.clone() });
             }
         }
@@ -123,10 +147,7 @@ impl RuntimeOwnershipRegistry {
         &self, sName: &ResourceName, identityResource: &ResourceId,
     ) -> Result<OwnershipSnapshot, OwnershipRegistryError> {
         let recordOwner = self.frecordReadOwnerForResource(sName, identityResource)?;
-        Ok(OwnershipSnapshot {
-            sName: sName.clone(), identityResource: recordOwner.identityResource.clone(),
-            identityOwnership: Arc::clone(&recordOwner.identityOwnership),
-        })
+        Ok(recordOwner.frecordCaptureOwnership(sName))
     }
 
     fn frecordReadCurrentOwner(
@@ -167,10 +188,7 @@ impl RuntimeOwnershipRegistry {
         recordOwner.identityOwnership = Arc::new(identitySuccessor);
         recordOwner.recordActivity = BrowserActivity::default();
         recordOwner.optionalerrorLastMaintenanceFailure = None;
-        Ok(OwnershipSnapshot {
-            sName: recordSnapshot.sName.clone(), identityResource: recordOwner.identityResource.clone(),
-            identityOwnership: Arc::clone(&recordOwner.identityOwnership),
-        })
+        Ok(recordOwner.frecordCaptureOwnership(&recordSnapshot.sName))
     }
 
     pub fn frecordReadBrowserActivity(
@@ -313,6 +331,27 @@ mod tests {
             fidentityCreateFixture(sLease, sGeneration, sBrowser), None,
         ).unwrap();
         dictRegistry.frecordCaptureOwnership(&sResourceName, &identityResource).unwrap()
+    }
+
+    #[test]
+    fn fnKeepAnExpiryObservationBoundToTheExactBrowserOwner() {
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let recordFirst = frecordAdoptFixture(&mut dictRegistry, "alpha", "opaque", "lease", "7", "session");
+        let recordOther = frecordAdoptFixture(&mut dictRegistry, "opaque", "alpha", "other", "8", "");
+        let identityBrowser = BrowserSessionIdentity::fidentityCreateSession("session".into());
+        let identityEmpty = BrowserSessionIdentity::fidentityCreateSession(String::new());
+        assert!(dictRegistry.foptionaltCaptureBrowserOwner(&identityEmpty).is_none());
+        let (recordObserved, recordActivity) = dictRegistry.foptionaltCaptureBrowserOwner(&identityBrowser).unwrap();
+        assert_eq!(recordObserved.sName, recordFirst.sName);
+        assert_eq!(recordObserved.identityResource, recordFirst.identityResource);
+        assert_eq!(recordActivity, BrowserActivity::default());
+        let recordReplaced = dictRegistry.frecordReplaceAdoptedOwnership(
+            &recordFirst, fidentityCreateFixture("lease", "7", "session")).unwrap();
+        assert_eq!(dictRegistry.fbReadPoisonPresence(&recordObserved), Err(OwnershipRegistryError::StaleOwnership));
+        dictRegistry.frecordReplaceAdoptedOwnership(
+            &recordReplaced, fidentityCreateFixture("new", "8", "successor")).unwrap();
+        assert!(dictRegistry.foptionaltCaptureBrowserOwner(&identityBrowser).is_none());
+        assert_eq!(dictRegistry.fbReadPoisonPresence(&recordOther), Ok(false));
     }
 
     #[test]
