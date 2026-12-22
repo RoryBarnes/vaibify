@@ -401,20 +401,14 @@ def flockSessionCardinalityForAppState(appState):
 async def ftClaimWithCardinality(
     appState, sName, sLeaseId, iPort, sContainerId="",
     fbPipelineRunning=None, sBrowserSessionId="", connectionDocker=None,
+    fnRecheckClaim=None,
 ):
     """Commit a claim under the canonical lock order (design §9).
 
-    The sole claim path for routes: acquires the container-mutation lock
-    (the drain), then the hub-wide cardinality lock, and only then runs
-    the synchronous :func:`containerOwnership.ftClaim`, whose
-    cardinality read-check-write on ``dictSessionOwner`` therefore
-    executes atomically against every other creation path. Two
-    concurrent claims by one session on two DIFFERENT containers take
-    two different container-mutation locks but serialize on the single
-    cardinality lock, so they resolve to exactly one owner record.
-    Returns the primitive's ``(iStatusCode, dictPayload)`` verdict
-    unchanged. A claim is new work, so a Quit's closed admission gate
-    refuses it before any lock is taken.
+    Take the container drain before the hub-wide cardinality lock.
+    Even claims on different containers must serialize the reverse
+    index update. Recheck a waiting caller under both locks, with no
+    intervening await before the synchronous ownership decision.
     """
     mutationAdmission.fnAssertAdmissionGateOpen("A claim of this environment")
     dictLockStore = _fdictLockStoreForAppState(appState)
@@ -422,6 +416,9 @@ async def ftClaimWithCardinality(
     dictSessionOwner = getattr(appState, "dictSessionOwner", None)
     async with _flockObtainContainerMutation(dictLockStore, sName):
         async with _flockObtainSessionCardinality(dictLockStore):
+            if fnRecheckClaim is not None:
+                mutationAdmission.fnAssertAdmissionGateOpen("A claim of this environment")
+                fnRecheckClaim()
             tClaimVerdict = containerOwnership.ftClaim(
                 dictContainerOwners, sName, sLeaseId, iPort,
                 sContainerId=sContainerId,

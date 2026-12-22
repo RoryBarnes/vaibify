@@ -27,7 +27,7 @@ from pydantic import BaseModel
 import yaml
 from typing import List, Optional
 
-from vaibify.config import dashboardRecords
+from vaibify.config import dashboardRecords, registryManager
 from vaibify.config.containerLock import (
     LifecycleLockedError,
     fcontextHoldLifecycleLock,
@@ -288,15 +288,12 @@ def _fnRegisterGetRegistry(app, dictCtx):
         # param, which would leak into logs); it is used only to grey tiles
         # another session holds, never as authorization.
         sLeaseId = fsLeaseFromRequest(request)
-        await fgenericAwaitJournalIo(_fnReapStaleContainerClaims, dictCtx)
-        listRegistered = flistGetAllProjectsWithStatus()
-        listVaibify, listUnrecognized = (
-            _ftDiscoverAllContainers(dictCtx)
-        )
-        listContainers = _flistMergeProjectsAndContainers(
-            listRegistered, listVaibify,
-        )
-        await fgenericAwaitJournalIo(_fnAnnotateLockState, listContainers, dictCtx)
+        with registryManager.fcontextLimitCoordinatorWait():
+            await fgenericAwaitJournalIo(_fnReapStaleContainerClaims, dictCtx)
+            listRegistered = flistGetAllProjectsWithStatus()
+            listVaibify, listUnrecognized = _ftDiscoverAllContainers(dictCtx)
+            listContainers = _flistMergeProjectsAndContainers(listRegistered, listVaibify)
+            await fgenericAwaitJournalIo(_fnAnnotateLockState, listContainers, dictCtx)
         _fnAnnotateOwnershipState(
             listContainers, app.state.dictContainerOwners, sLeaseId,
             _fsBrowserSessionFor(app, request),
@@ -317,14 +314,7 @@ def _fnRegisterGetRegistry(app, dictCtx):
 
 
 def _fnReapStaleContainerClaims(dictCtx):
-    """Reap claims whose holder PID is dead before listing containers.
-
-    Runs on every GET /api/registry (the container-picker refresh
-    path) so a claim orphaned by a killed vaibify server is released
-    without restarting the hub. Also runs the operation journal's
-    automatic probe tier (with the live Docker connection, so exec and
-    start records can be verified rather than failing closed).
-    """
+    """Reap dead claims and probe journaled work with the live Docker connection."""
     from vaibify.config.containerLock import fnReapStaleContainerLocks
     fnReapStaleContainerLocks(connectionDocker=dictCtx.get("docker"))
 
@@ -576,36 +566,50 @@ def _fnRegisterClaimContainer(app, dictCtx):
         from vaibify.gui import browserSession, sessionLifecycle
         _fnRejectInvalidProjectName(sName)
         _fnRefuseWhileLifecycleOperation(sName)
-        # The re-claim lease rides the X-Vaibify-Lease header so a reloaded
-        # tab re-asserting its sessionStorage lease is idempotent without the
-        # lease ever appearing in a query string.
         sLeaseId = fsLeaseFromRequest(request)
         iPort = getattr(app.state, "iHubPort", 0)
         sContainerId = _fsResolveContainerId(dictCtx, sName)
-        # Bind the lease to the claiming browser session. A shared-token
-        # (transitional) request resolves to '' and records no binding.
-        sBrowserSessionId = browserSession.fsSessionIdForCredential(
-            getattr(app.state, "dictBrowserSessions", {}),
-            request.headers.get("x-session-token", ""),
-        )
-        # The commit goes through the sessionLifecycle authority (never
-        # containerOwnership.ftClaim directly), whose canonical lock
-        # order makes the one-container-per-session read-check-write
-        # atomic across concurrent claims on different containers.
-        iStatusCode, dictPayload = (
-            await sessionLifecycle.ftClaimWithCardinality(
-                app.state, sName, sLeaseId, iPort,
-                sContainerId=sContainerId,
-                fbPipelineRunning=lambda sOwned: _fbNameHasRunningPipeline(
-                    dictCtx, app.state, sOwned,
-                ),
-                sBrowserSessionId=sBrowserSessionId,
-                connectionDocker=dictCtx.get("docker"),
-            )
-        )
-        if iStatusCode != 200:
-            raise HTTPException(status_code=iStatusCode, detail=dictPayload)
-        return dictPayload
+        sBrowserSessionId = _fsBrowserSessionFor(app, request)
+        dictPayload = None
+
+        def fnRecheckClaim():
+            if dictPayload is not None and time.monotonic() >= fDeadline:
+                raise HTTPException(409, detail=dictPayload)
+            _fnRefuseWhileLifecycleOperation(sName)
+            if sBrowserSessionId and browserSession.fdictLifetimeForCredential(
+                app.state.dictBrowserSessions, request.headers.get("x-session-token", ""),
+            ) is None:
+                raise HTTPException(401, "The claiming browser session expired.")
+
+        with registryManager.fcontextLimitCoordinatorWait() as fDeadline:
+            while True:
+                iStatusCode, dictPayload = await sessionLifecycle.ftClaimWithCardinality(
+                    app.state, sName, sLeaseId, iPort,
+                    sContainerId=sContainerId,
+                    fbPipelineRunning=lambda sOwned: _fbNameHasRunningPipeline(
+                        dictCtx, app.state, sOwned,
+                    ),
+                    sBrowserSessionId=sBrowserSessionId,
+                    connectionDocker=dictCtx.get("docker"),
+                    fnRecheckClaim=fnRecheckClaim,
+                )
+                if iStatusCode == 200:
+                    return dictPayload
+                # Only contention before the project flock permits another attempt.
+                if not (iStatusCode == 409 and dictPayload.get("bCoordinationUnknown")
+                        and dictPayload.get("bBusy") and time.monotonic() < fDeadline):
+                    break
+                try:
+                    await fgenericAwaitJournalIo(registryManager.fnWaitForRegistryCoordinator)
+                except registryManager.RegistryCoordinationError as error:
+                    dictPayload.update(bBusy=error.bBusy, sMessage=str(error))
+                    break
+                if time.monotonic() >= fDeadline:
+                    break
+                sCurrentId = await asyncio.to_thread(_fsResolveContainerId, dictCtx, sName)
+                if sCurrentId != sContainerId:
+                    raise HTTPException(409, "The project changed during the claim.")
+        raise HTTPException(status_code=iStatusCode, detail=dictPayload)
 
 
 def _fsResolveContainerId(dictCtx, sName):

@@ -1,11 +1,13 @@
 """Real metadata contention and stale-holder boundaries; no native admission."""
 
+import asyncio
 import contextlib
 import fcntl
 import json
 import multiprocessing
 import os
 from pathlib import Path
+import time
 
 import pytest
 
@@ -68,37 +70,186 @@ def fpathPrepareMetadata(tmp_path, monkeypatch):
     return pathLocks
 
 
-def testClaimContentionReturns409WithoutAnInventedOwner(pathPrepareMetadata):
+@pytest.fixture(name="appRegistry")
+def fappCreateRegistry(pathPrepareMetadata):
     from fastapi import FastAPI
-    from starlette.testclient import TestClient
+    from vaibify.gui import browserSession
     from vaibify.gui.registryRoutes import fnRegisterRegistryRoutes
     app = FastAPI()
     app.state.dictContainerOwners = {}
+    app.state.dictBrowserSessions = browserSession.fdictCreateBrowserSessionStore()
     app.state.iHubPort = 8137
     fnRegisterRegistryRoutes(app, {"require": lambda *args: None, "docker": None})
+    return app
+
+
+def testClaimContentionReturns409WithoutAnInventedOwner(pathPrepareMetadata, appRegistry):
+    from starlette.testclient import TestClient
+
     with _fcontextHoldChildLock(_fnHoldCoordinator, (registryManager._S_LOCK_PATH,)):
-        with TestClient(app) as client:
+        with TestClient(appRegistry) as client:
+            fStart = time.monotonic()
             response = client.post("/api/registry/resource-name/claim")
+            assert 0.8 <= time.monotonic() - fStart < 1.8
         assert response.status_code == 409
         dictDetail = response.json()["detail"]
         assert dictDetail["bCoordinationUnknown"] is True
         assert dictDetail["bBusy"] is True
         assert dictDetail["bClaimed"] is False
         assert "iLockedByPid" not in dictDetail and "iLockedByPort" not in dictDetail
-        assert app.state.dictContainerOwners == {}
+        assert appRegistry.state.dictContainerOwners == {}
         assert not (pathPrepareMetadata / "resource-name.lock").exists()
+
+
+def testListingSharesOneDeadlineAcrossCleanupAndReads(appRegistry, monkeypatch):
+    from starlette.testclient import TestClient
+
+    monkeypatch.setattr(registryManager, "flistGetAllProjectsWithStatus",
+                        lambda: [{"sName": "resource-name", "sContainerName": "resource-name"}])
+    with TestClient(appRegistry) as client, registryManager._ffileOpenRegistryLock():
+        fStart = time.monotonic()
+        response = client.get("/api/registry")
+        assert 0.8 <= time.monotonic() - fStart < 1.8
+    assert response.status_code == 409
+    assert response.json()["detail"]["bCoordinationUnknown"] is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("sInterruption", ["cancel", "revoke", "queued-revocation"])
+async def testInterruptedMetadataWaitCannotLeaveAnOwner(
+    appRegistry, pathPrepareMetadata, monkeypatch, sInterruption,
+):
+    import httpx
+    from tests.sessionTokenTestHelper import fsBootstrapCredential
+    from vaibify.gui import browserSession, sessionLifecycle
+
+    eventWaiting = asyncio.Event()
+    eventRetry = asyncio.Event()
+    loopHub = asyncio.get_running_loop()
+    fnWait = registryManager.fnWaitForRegistryCoordinator
+    ftClaim = sessionLifecycle.ftClaimWithCardinality
+
+    async def ftReportAttempt(*args, **kwargs):
+        if eventWaiting.is_set():
+            eventRetry.set()
+        return await ftClaim(*args, **kwargs)
+
+    def fnNotifyThenWait():
+        loopHub.call_soon_threadsafe(eventWaiting.set)
+        fnWait()
+
+    monkeypatch.setattr(registryManager, "fnWaitForRegistryCoordinator", fnNotifyThenWait)
+    monkeypatch.setattr(sessionLifecycle, "ftClaimWithCardinality", ftReportAttempt)
+    sCredential = fsBootstrapCredential(appRegistry)
+    dictStore = appRegistry.state.dictBrowserSessions
+    sSessionId = browserSession.fsSessionIdForCredential(dictStore, sCredential)
+    lockDrain = sessionLifecycle.flockContainerMutationForAppState(appRegistry.state, "resource-name")
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=appRegistry), base_url="http://localhost",
+        headers={"X-Session-Token": sCredential},
+    ) as client:
+        with registryManager._ffileOpenRegistryLock():
+            taskClaim = asyncio.create_task(client.post("/api/registry/resource-name/claim"))
+            await asyncio.wait_for(eventWaiting.wait(), 3)
+            assert not sessionLifecycle.flockSessionCardinalityForAppState(appRegistry.state).locked()
+            assert not lockDrain.locked()
+            if sInterruption == "cancel":
+                taskClaim.cancel()
+            elif sInterruption == "revoke":
+                assert browserSession.fbRevokeSessionById(dictStore, sSessionId)
+        if sInterruption == "queued-revocation":
+            async with lockDrain:
+                await asyncio.wait_for(eventRetry.wait(), 3)
+                assert browserSession.fbRevokeSessionById(dictStore, sSessionId)
+        if sInterruption == "cancel":
+            with pytest.raises(asyncio.CancelledError):
+                await taskClaim
+        else:
+            assert (await taskClaim).status_code == 401
+    assert not appRegistry.state.dictContainerOwners
+    assert not (pathPrepareMetadata / "resource-name.lock").exists()
 
 
 @pytest.mark.parametrize("sRead", ["one", "all"])
 def testBusyMetadataNeverReportsAnAbsentHolder(pathPrepareMetadata, sRead):
     with _fcontextHoldChildLock(_fnHoldCoordinator, (registryManager._S_LOCK_PATH,)):
+        fStart = time.monotonic()
         with pytest.raises(containerLock.ContainerCoordinationError) as error:
             if sRead == "one":
                 containerLock.fdictReadLockHolder("resource-name")
             else:
                 containerLock.flistReadAllLockHolders()
+        assert 0.8 <= time.monotonic() - fStart < 1.8
         assert error.value.bBusy is True
         assert error.value.iHolderPid is None and error.value.iHolderPort is None
+
+
+def _fnPauseCliOperation(pathLocks, sSessions, sJournal, sFirst, eventContended,
+                         eventReady, eventRelease):
+    from vaibify.cli import commandSessions, commandStart
+    from vaibify.config import sessionRegistry
+
+    sessionRegistry._S_SESSION_DIRECTORY = sSessions
+    containerLock._S_LOCK_DIRECTORY = str(pathLocks)
+    operationJournal._S_JOURNAL_DIRECTORY = sJournal
+    registryManager._S_REGISTRY_DIRECTORY = str(pathLocks.parent)
+    registryManager._S_REGISTRY_PATH = str(pathLocks.parent / "registry.json")
+    registryManager._S_LOCK_PATH = str(pathLocks.parent / "registry.lock")
+    contextOriginal = registryManager.fcontextHoldRegistryCoordinator
+
+    @contextlib.contextmanager
+    def contextPauseInsideCoordinator():
+        with contextOriginal():
+            eventReady.set()
+            assert eventContended.wait(10)
+            yield
+
+    registryManager.fcontextHoldRegistryCoordinator = contextPauseInsideCoordinator
+    if sFirst == "list":
+        commandSessions.fnListSessionsCommand.main(args=[], standalone_mode=False)
+        return
+    fileClaim = commandStart._ffileAcquireProjectLockOrExit("resource-name", 8137)
+    try:
+        assert eventRelease.wait(15)
+    finally:
+        containerLock.fnReleaseContainerLock(fileClaim)
+
+
+@pytest.mark.parametrize("sFirst", ["list", "claim"])
+def testCliListingOverlapsAClaim(pathPrepareMetadata, monkeypatch, capsys, sFirst):
+    from vaibify.cli import commandSessions, commandStart
+    from vaibify.config import sessionRegistry
+
+    eventContended = multiprocessing.get_context("spawn").Event()
+    fnFlock = fcntl.flock
+
+    def fnObserveRealContention(fileHandle, iFlags):
+        try:
+            fnFlock(fileHandle, iFlags)
+        except BlockingIOError:
+            if os.path.samestat(os.fstat(fileHandle.fileno()), os.stat(registryManager._S_LOCK_PATH)):
+                eventContended.set()
+            raise
+
+    fileSlot = sessionRegistry.ffileAcquireSessionSlot("hub", 8137)
+    try:
+        with _fcontextHoldChildLock(_fnPauseCliOperation, (
+            pathPrepareMetadata, sessionRegistry._S_SESSION_DIRECTORY,
+            operationJournal._S_JOURNAL_DIRECTORY, sFirst, eventContended,
+        )):
+            monkeypatch.setattr(fcntl, "flock", fnObserveRealContention)
+            if sFirst == "list":
+                fileClaim = commandStart._ffileAcquireProjectLockOrExit("resource-name", 8137)
+                containerLock.fnReleaseContainerLock(fileClaim)
+            else:
+                commandSessions.fnListSessionsCommand.main(args=[], standalone_mode=False)
+                assert "containers=[resource-name]" in capsys.readouterr().out
+                with pytest.raises(SystemExit, match="1"):
+                    commandStart._ffileAcquireProjectLockOrExit("resource-name", 8138)
+                assert "port=8137" in capsys.readouterr().err
+            assert eventContended.is_set()
+    finally:
+        sessionRegistry.fnReleaseSessionSlot(fileSlot)
 
 
 def testCouncilHoldsRecoveryWithoutInventingAPeer(pathPrepareMetadata, monkeypatch, caplog):
@@ -318,6 +469,16 @@ def testRootAliasRebindRefusesBeforeStaleUnlink(pathPrepareMetadata):
                 containerLock._fdictReapOrReadCanonicalMetadata(fileLeaked, str(pathLock), iDirectory)
         assert pathSentinel.read_bytes() == b"replacement directory sentinel"
         assert (pathMoved / "resource-name.lock").exists()
+
+
+def testWaitRefusesAnUnavailableMetadataDirectory(pathPrepareMetadata, monkeypatch):
+    pathFile = pathPrepareMetadata.parent / "regular-file"
+    pathFile.write_bytes(b"unrelated")
+    monkeypatch.setattr(registryManager, "_S_LOCK_PATH", str(pathFile / "registry.lock"))
+    with pytest.raises(registryManager.RegistryCoordinationError) as error:
+        registryManager.fnWaitForRegistryCoordinator()
+    assert not error.value.bBusy
+    assert pathFile.read_bytes() == b"unrelated"
 
 
 def testCoordinatorIsReleasedBeforeRealJournalResolution(pathPrepareMetadata, monkeypatch):
