@@ -2476,10 +2476,10 @@ LIST_FALSIFICATIONS = [
         source='vaibify/gui/cliShellContainment.py',
         old="""        _fnEndCliSessionAndRecord(
             connectionDocker, sContainerName, sContainerId, iSessionId,
-            sRecordPath, processChild,
+            sRecordPath, dictAttached,
         )""",
         new="""        del connectionDocker, sContainerName, sContainerId, iSessionId
-        del sRecordPath, processChild""",
+        del sRecordPath, dictAttached""",
     ),
     # Removal of a session whose pid was recycled must be refused: the
     # live re-check compares the start clock, never the pid alone.
@@ -6305,17 +6305,17 @@ LIST_FALSIFICATIONS = [
         ),
         source='vaibify/gui/routes/settingsRoutes.py',
         old=(
-            '    commitCarrier.fdictCommitSynchronousMutation(\n'
-            '        appState, dictLaneTuple["sContainerName"], '
+            '        commitCarrier.fdictCommitSynchronousMutation(\n'
+            '            appState, dictLaneTuple["sContainerName"], '
             'sContainerId,\n'
-            '        dictLaneTuple, "file-write",\n'
+            '            dictLaneTuple, "file-write",\n'
         ),
         new=(
-            '    dictCtx["save"](sContainerId, dictWorkflow)\n'
-            '    _tupleUncarriedArguments = (\n'
-            '        appState, dictLaneTuple["sContainerName"], '
+            '        dictCtx["save"](sContainerId, dictWorkflow)\n'
+            '        _tupleUncarriedArguments = (\n'
+            '            appState, dictLaneTuple["sContainerName"], '
             'sContainerId,\n'
-            '        dictLaneTuple, "file-write",\n'
+            '            dictLaneTuple, "file-write",\n'
         ),
     ),
     Falsification(
@@ -26842,7 +26842,7 @@ LIST_FALSIFICATIONS = [
     Falsification(
         nodeid='tests/testUnfinishedRenameRepair.py::testThePollFinishesAnUnfinishedRenameOnceAndStopsReflagging',
         source='vaibify/gui/routes/pipelineRoutes.py',
-        old='    if not bPipelineRunning and await asyncio.to_thread(\n        _fbFinishUnfinishedRenames, dictCtx, sContainerId, dictWorkflow,\n        dictMarkersByStep, filesPoll,\n    ):\n        dictCtx["save"](sContainerId, dictWorkflow)\n',
+        old='    if not bPipelineRunning and await asyncio.to_thread(\n        _fbFinishUnfinishedRenames, dictCtx, sContainerId, dictWorkflow,\n        dictMarkersByStep, filesPoll,\n    ):\n        _fnSaveFromThePoll(dictCtx, sContainerId, dictWorkflow)\n',
         new='',
     ),
     Falsification(
@@ -32583,7 +32583,7 @@ LIST_FALSIFICATIONS = [
             'testTheEveryCategoryFallbackAsksBeforeReplacingAResearchersTest'
         ),
         source='vaibify/gui/llmTestGeneration.py',
-        old='    if listCustomized:\n',
+        old='    if dictConfirm:\n',
         new='    if False:\n',
     ),
     Falsification(
@@ -37143,16 +37143,6 @@ LIST_FALSIFICATIONS = [
         source='vaibify/docker/containerManager.py',
         # the container is created without the switch
         old='    saRunArgs.extend(flistBuildAgentTerminalEnvironmentArguments())\n',
-        new='',
-    ),
-    Falsification(
-        nodeid=(
-            'tests/testContainerManager.py::'
-            'test_the_connect_shell_carries_the_classic_renderer_switch'
-        ),
-        source='vaibify/docker/containerManager.py',
-        # vaibify connect's exec omits the switch
-        old='        *flistBuildAgentTerminalEnvironmentArguments(),\n',
         new='',
     ),
     Falsification(
@@ -42698,6 +42688,470 @@ LIST_FALSIFICATIONS = [
         new=(
             'COPY credentialRedactor.py /usr/share/vaibify/credentialRedactor.py\n'
             'USER ${CONTAINER_USER}\n'
+        ),
+    ),
+    # --- 2026-12-17: an edit made in a row is never lost to a reload ---
+    Falsification(
+        nodeid=(
+            'tests/testWorkflowCacheCoherence.py::'
+            'test_a_save_inside_the_polls_window_causes_no_reload'
+        ),
+        source='vaibify/gui/workflowReloadDetector.py',
+        old=(
+            '    if iSavesBeforeRead is not None and '
+            '_fbASaveStartedSince(\n'
+        ),
+        new='    if False and _fbASaveStartedSince(\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testWorkflowCacheCoherence.py::'
+            'test_a_reload_whose_bytes_predate_a_save_is_abandoned'
+        ),
+        source='vaibify/gui/workflowReloadDetector.py',
+        old=(
+            '        if _fbASaveStartedSince('
+            'dictCtx, sContainerId, iSavesBeforeLoad):\n'
+        ),
+        new='        if False:\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testWorkflowCacheCoherence.py::'
+            'test_an_add_whose_copy_was_replaced_mid_request_saves_nothing'
+        ),
+        source='vaibify/gui/routeContext.py',
+        old=(
+            '    if dictCached is not None and '
+            'dictCached is not dictWorkflow:\n'
+        ),
+        new='    if False:\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testWorkflowCacheCoherence.py::'
+            'test_a_test_run_whose_copy_was_replaced_records_nothing'
+        ),
+        source='vaibify/gui/routeContext.py',
+        old=(
+            '    if dictCached is not None and '
+            'dictCached is not dictWorkflow:\n'
+        ),
+        new='    if False:\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testWorkflowCacheCoherence.py::'
+            'test_the_poll_skips_saving_a_copy_that_was_replaced'
+        ),
+        source='vaibify/gui/routeContext.py',
+        old=(
+            '    if dictCached is not None and '
+            'dictCached is not dictWorkflow:\n'
+        ),
+        new='    if False:\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testWorkflowCacheCoherence.py::'
+            'test_an_outside_edit_the_poll_has_not_seen_survives_a_save'
+        ),
+        source='vaibify/gui/routeContext.py',
+        old='    if sPriorSha256 and sKnownFingerprint and (\n',
+        new='    if False and (\n',
+    ),
+    # --- 2026-12-17: a regeneration never erases or orphans a declared
+    # test (design G2 of the Ask-an-agent plan; rulings D5 and D6) ---
+    Falsification(
+        nodeid=(
+            'tests/testTestGenerationKeepsDeclarations.py::'
+            'testAFailedGenerationKeepsTheWorkingDeclaration'
+        ),
+        source='vaibify/gui/routes/testRoutes.py',
+        # a failed tier is written over the declaration it found
+        old=(
+            '        if _fbAFailureWouldEraseADeclaration(\n'
+            '                dictResult[sCategory], dictTests.get(sCategory)):\n'
+            '            continue\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testTestGenerationKeepsDeclarations.py::'
+            'testAnOutputThatLoadsButHoldsNoNumbersSaysSo'
+        ),
+        source='vaibify/gui/testGenerator.py',
+        # a file that loaded but held no numbers contributes no reason
+        old=(
+            '        elif not dictReport.get("listBenchmarks"):\n'
+            '            listMessages.append(\n'
+            '                f"{sFileName}: loaded, but holds no numeric values")\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testTestGenerationKeepsDeclarations.py::'
+            'testAStepWithACategoryInErrorNeverReadsGreen'
+        ),
+        source='vaibify/gui/testStatusManager.py',
+        # an error tier has no commands, so the fold skips it again
+        old='        if not dictCat.get("saCommands", []) and sState != "error":\n',
+        new='        if not dictCat.get("saCommands", []):\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testTestGenerationKeepsDeclarations.py::'
+            'testRegeneratingOverADeclaredHandWrittenTestAsksFirst'
+        ),
+        source='vaibify/gui/deterministicTestWriter.py',
+        # only the generator's own target paths are guarded
+        old=(
+            '        listPlanReleased = [\n'
+            '            sPath for sPath, sOwner in dictReleases.get('
+            'dictPlan["sKey"], [])\n'
+            '            if sOwner == S_RELEASED_RESEARCHER\n'
+            '        ]\n'
+        ),
+        new='        listPlanReleased = []\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testTestGenerationKeepsDeclarations.py::'
+            'testRegeneratingOverVaibifysOwnUneditedDeclaredFilesRemovesThem'
+        ),
+        source='vaibify/gui/deterministicTestWriter.py',
+        # vaibify's own superseded files are left on disk, run by nothing
+        old=(
+            '            if sOwner == S_RELEASED_VAIBIFY:\n'
+            '                dictResult[sKey].setdefault('
+            '"listFilesToRemove", []).append(\n'
+            '                    sPath)\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testDoublyEncodedJsonReaders.py::'
+            'testTheIntrospectorReadsADoublyEncodedJsonFile'
+        ),
+        source='vaibify/gui/introspectionScript.py',
+        # the container program reads the outer string and finds nothing
+        old=(
+            '    if isinstance(dictData, str):\n'
+            '        dictData = json.loads(dictData)\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testAPartlyGeneratedStepKeepsItsTests.py::'
+            'testAPartlyGeneratedStepIsAdoptedAndSaysWhatItKept'
+        ),
+        source='vaibify/gui/static/scriptTestManager.js',
+        # any false bGenerated is "No tests generated" again
+        old='            if (!dictResult.bGenerated && !dictResult.dictStep) {\n',
+        new='            if (!dictResult.bGenerated) {\n',
+    ),
+    # --- 2026-12-17: the model lanes ask by the same rule (D6 covers
+    # generation generally, not only the deterministic writer) ---
+    Falsification(
+        nodeid=(
+            'tests/testTestGenerationKeepsDeclarations.py::'
+            'testAModelWrittenRegenerationOverADeclaredHandWrittenTestAsksFirst'
+        ),
+        source='vaibify/gui/llmTestGeneration.py',
+        # the model lane checks only its own target paths again
+        old=(
+            '    dictReleases = moduleWriter._fdictClassifyReleases(\n'
+            '        connectionDocker, sContainerId, listPlans,\n'
+            '        dictStep.get("dictTests"), '
+            'dictWorkflow.get("sProjectRepoPath", ""))\n'
+        ),
+        new='    dictReleases = {}\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testTestGenerationKeepsDeclarations.py::'
+            'testTheModelFallbackAsksBeforeAnythingIsWritten'
+        ),
+        source='vaibify/gui/deterministicTestWriter.py',
+        # a failed tier the model will fill is never checked
+        old=(
+            '        dictPlan["bAModelFillsIt"] = '
+            'bModelFillsUnknownQuantitative and (\n'
+        ),
+        new='        dictPlan["bAModelFillsIt"] = False and (\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testTestGenerationKeepsDeclarations.py::'
+            'testAConfirmedModelRegenerationReplacesWhatWasConfirmed'
+        ),
+        source='vaibify/gui/llmTestGeneration.py',
+        # the model's quantitative writer refuses a confirmed overwrite
+        old=(
+            '        connectionDocker, sContainerId, sDirectory, '
+            'dictStandards,\n'
+            '        bForceOverwrite,\n'
+            '    )\n'
+        ),
+        new=(
+            '        connectionDocker, sContainerId, sDirectory, '
+            'dictStandards,\n'
+            '    )\n'
+        ),
+    ),
+    # --- 2026-12-17: `vaibify agent` -- ask mode, the fence, the seal ---
+    Falsification(
+        nodeid=(
+            'tests/testHostAgentCommand.py::'
+            'testTheLaunchCarriesTheAskModeEvenWhenSettingsDefaultToBypass'
+        ),
+        source='vaibify/config/hostAgents.py',
+        old='    listArguments += dictAgent["listAskModeArguments"]\n',
+        new='    listArguments += []\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testHostAgentCommand.py::'
+            'testTheFenceCarriesADenyRuleForEveryContainerEntryCommand'
+        ),
+        source='vaibify/config/hostAgents.py',
+        old='    "docker container exec",\n',
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testHostAgentCommand.py::'
+            'testAWarningsOwnTextNeverReachesTheOpeningMessage'
+        ),
+        source='vaibify/gui/hostAgentBriefing.py',
+        old='    if sSubject not in setRepositoryNames:\n',
+        new='    if not sSubject:\n',
+    ),
+    # --- 2026-12-17: every Vaibify exec is registered; a foreign one is seen ---
+    # A hub reads an exec whose id no Vaibify process registered as foreign,
+    # so an exec created anywhere but the registration seam is a false alarm.
+    Falsification(
+        nodeid=(
+            'tests/testExecRegistrationSeam.py::'
+            'testEveryExecCreatingCallGoesThroughTheRegistrationSeam'
+        ),
+        source='vaibify/docker/dockerConnection.py',
+        old=(
+            '        sExecId = execRegistry.fdictCreateRegisteredExec(\n'
+            '            self._clientDocker, container.id, **dictKwargs\n'
+            '        )["Id"]\n'
+            '        return sExecId\n'
+        ),
+        new=(
+            '        sExecId = self._clientDocker.api.exec_create(\n'
+            '            container.id, **dictKwargs\n'
+            '        )["Id"]\n'
+            '        return sExecId\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testExecRegistrationSeam.py::'
+            'testEveryExecIsRegisteredBeforeItStarts'
+        ),
+        source='vaibify/docker/execRegistry.py',
+        # the exec starts, and is reported, before its registration exists
+        old=(
+            '    fnRegisterExecId(sExecId)\n'
+            '    return _ftStartAndCollect(dockerClient, sExecId, dictStartKeywords)\n'
+        ),
+        new=(
+            '    tAnswer = _ftStartAndCollect(dockerClient, sExecId, dictStartKeywords)\n'
+            '    fnRegisterExecId(sExecId)\n'
+            '    return tAnswer\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testExecEventWatcherLive.py::'
+            'testAForeignExecMakesTheClaimUnprovenUntilTheContainerStops'
+        ),
+        source='vaibify/gui/execEventWatcher.py',
+        old='    if execRegistry.fbIsExecRegistered(sExecId):\n        return\n',
+        new='    if True:\n        return\n',
+    ),
+    # Registrations are shared by every hub and CLI process on the host.
+    Falsification(
+        nodeid=(
+            'tests/testExecEventWatcherLive.py::'
+            'testAnExecAnotherVaibifyProcessRegisteredIsNotForeign'
+        ),
+        source='vaibify/docker/execRegistry.py',
+        old='    return os.path.join(fsRegistryDirectory(), sExecId)\n',
+        new=(
+            '    return os.path.join(\n'
+            '        fsRegistryDirectory(), str(os.getpid()) + "-" + sExecId)\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testExecRecordsCannotBeMounted.py::'
+            'testTheExecRecordsAreRefusedAsABindMount'
+        ),
+        source='vaibify/config/bindMountValidator.py',
+        old='    ".vaibify",\n',
+        new='    # .vaibify no longer denied\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testExecEventWatcher.py::'
+            'testAnExecDieNeverClearsAForeignExecButADieOfItsContainerDoes'
+        ),
+        source='vaibify/gui/execEventWatcher.py',
+        old='_SET_POSITIVE_STOP_ACTIONS = frozenset({"die", "destroy"})\n',
+        new=(
+            '_SET_POSITIVE_STOP_ACTIONS = frozenset(\n'
+            '    {"die", "destroy", "exec_die"})\n'
+        ),
+    ),
+    # A live lane's CLI child wrote registrations into the real home while
+    # the directory was a constant fixed at import.
+    Falsification(
+        nodeid=(
+            'tests/testExecRecordsStayInTheTestHome.py::'
+            'testTheRecordDirectoriesResolveWhenUsedNotWhenImported'
+        ),
+        source='vaibify/docker/execRegistry.py',
+        old=(
+            '    return os.path.join(os.path.expanduser("~"), ".vaibify", '
+            '"execRegistry")\n'
+        ),
+        new=(
+            '    return _S_FROZEN_AT_IMPORT\n'
+            '\n\n'
+            '_S_FROZEN_AT_IMPORT = os.path.expanduser("~/.vaibify/execRegistry")\n'
+        ),
+    ),
+    # The connect shell moved from `docker exec -it` to an API exec; the
+    # renderer switch rides the exec there.
+    Falsification(
+        nodeid=(
+            'tests/testCliExecIsCleanedUp.py::'
+            'test_the_cli_shell_exec_carries_the_classic_renderer_switch'
+        ),
+        source='vaibify/gui/cliShellContainment.py',
+        old='        dictEnvironment=fdictBuildAgentTerminalEnvironment(),\n',
+        new='        dictEnvironment=None,\n',
+    ),
+    # --- 2026-12-17: the host-agent socket -- gate, folder, identity ---
+    Falsification(
+        nodeid=(
+            'tests/testHostAgentSocket.py::'
+            'testAContainerAgentTokenIsRefusedBeforeAnythingIsBuilt'
+        ),
+        source='vaibify/gui/routes/terminalRoutes.py',
+        old='        iRejectCode = fiHostAgentSessionRejectionCode(websocket, dictCtx)\n',
+        new=(
+            '        iRejectCode = fiContainerSessionRejectionCode(\n'
+            '            websocket, dictCtx, '
+            'websocket.query_params.get("sEnvironment", ""),\n'
+            '        )\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testHostAgentSocket.py::'
+            'testTheFolderIsTheRegistrysWhateverThePageSends'
+        ),
+        source='vaibify/gui/routes/terminalRoutes.py',
+        old='        "sWorkingDirectory": sFolder,\n',
+        new=(
+            '        "sWorkingDirectory": '
+            'websocket.query_params.get("sDirectory") or sFolder,\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testHostAgentSocket.py::'
+            'testTheShellsJournalKeyIsOneNoEnvironmentCanOwn'
+        ),
+        source='vaibify/gui/routes/terminalRoutes.py',
+        old='    sResourceId = fsMintHostAgentResourceId()\n',
+        new=(
+            '    sResourceId = dictRequest["sEnvironmentName"] '
+            'or fsMintHostAgentResourceId()\n'
+        ),
+    ),
+    # --- 2026-12-17: Ask an agent -- the page sends names, never text ---
+    Falsification(
+        nodeid=(
+            'tests/browser/testAskAnAgentFromTheHubs.py::'
+            'testABuildWarningSendsOnlyItsCodeAndRepository'
+        ),
+        source='vaibify/gui/static/scriptHostAgent.js',
+        old='                    {sCode: dictRow.sCode, sSubject: dictRow.sSubject});',
+        new='                    {sCode: dictRow.sCode, sSubject: dictRow.sLine});',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testAskAnAgentReachesARealAgent.py::'
+            'testThePageStartsAnInstalledAgentInAskModeAtHome'
+        ),
+        source='vaibify/gui/static/scriptHostAgent.js',
+        old='            ["sHub", dictRequest.sHub],',
+        new='            ["sHubName", dictRequest.sHub],',
+    ),
+    # --- 2026-12-17: an outside command shows on its tile, as text ---
+    Falsification(
+        nodeid=(
+            'tests/browser/testAnOutsideCommandShowsOnItsTile.py::'
+            'testTheChipShowsWhatRanAsTextAndWhatClearsIt'
+        ),
+        source='vaibify/gui/static/scriptContainerManager.js',
+        old='                elItem.textContent = dictExec.sStartedIso + "  " +\n',
+        new='                elItem.innerHTML = dictExec.sStartedIso + "  " +\n',
+    ),
+    # --- 2026-12-17: the guards Ask an agent and the save seam added ---
+    Falsification(
+        nodeid=(
+            'tests/testWorkflowCacheCoherence.py::'
+            'test_a_save_refusal_carries_its_code_for_the_agent'
+        ),
+        source='vaibify/gui/routeContext.py',
+        old='        "sMessage": sMessage, "sRefusal": sRefusal,\n',
+        new='        "sMessage": sMessage,\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testHostAgentSocket.py::'
+            'testAnAgentTokenBehindAForgedLoopbackOriginIsStillRefused'
+        ),
+        source='vaibify/gui/webSocketAuthorization.py',
+        old='    if _fbPresentsAgentCredential(\n',
+        new='    if False and _fbPresentsAgentCredential(\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testHostAgentSocket.py::'
+            'testAnUnknownNameSaysWhichAndClosesAsInvalid'
+        ),
+        source='vaibify/gui/routes/terminalRoutes.py',
+        old='    await websocket.close(code=I_REJECT_INVALID_REQUEST)\n',
+        new='    await websocket.close()\n',
+    ),
+    # --- 2026-12-17: an agent that outlives its hub stays unsettled ---
+    Falsification(
+        nodeid=(
+            'tests/testHostAgentSocket.py::'
+            'testAnAgentThatOutlivesItsHubKeepsItsRecordUnsettled'
+        ),
+        source='vaibify/config/operationJournal.py',
+        # The host terminal record settled on the Docker leg's word
+        # ("no such container"), which is what the hub's router gives
+        # for an identity no registry entry holds.
+        old='        return _fdictProbeHostTerminalOperation(dictRecord)\n',
+        new=(
+            '        return _fdictProbeOutcome(\n'
+            '            False, True, False, "no such container")\n'
         ),
     ),
 ]

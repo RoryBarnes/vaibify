@@ -143,7 +143,7 @@ def _fnRegisterHubLifecycle(app, dictCtx, dictConfig):
     """
     if not dictConfig["bIsHub"]:
         return
-    from . import conversionLifecycle
+    from . import conversionLifecycle, execEventWatcher
     from .registryRoutes import fnRegisterRegistryRoutes
     from .hostControlChannel import fnRegisterHostControlChannel
     from .routes import (
@@ -166,6 +166,7 @@ def _fnRegisterHubLifecycle(app, dictCtx, dictConfig):
     x11Lifecycle.fnRegisterX11Lifecycle(app)
     projectEgressLifecycle.fnRegisterProjectEgressLifecycle(app)
     fnRegisterHostControlChannel(app, dictCtx)
+    execEventWatcher.fnRegisterExecEventWatcher(app)
     _fnRegisterHubShutdownStopKeepAlive(app)
     _fnRegisterHubLockLifecycle(app)
     remnantReapers.fnRegisterReaper(

@@ -680,3 +680,15 @@ def testADaemonThatWillNotAnswerIsUnreadable():
     _fnSampleOnce(_ConnectionBroken(), dictStore, {})
     assert dictStore[S_NAME]["dictCurrent"]["sState"] == (
         watch.S_STATE_UNREADABLE)
+
+
+@pytest.mark.parametrize("sDockerTime, sExpected", [
+    ("2026-12-12T00:00:09.123456789Z", "2026-12-12T00:00:09.123456+00:00"),
+    ("2026-12-12T00:00:09.5Z", "2026-12-12T00:00:09.500000+00:00"),
+    ("2026-12-12T00:00:09.12Z", "2026-12-12T00:00:09.120000+00:00"),
+    ("2026-12-12T00:00:09Z", "2026-12-12T00:00:09+00:00"),
+    ("0001-01-01T00:00:00Z", ""),
+])
+def testADockerTimeWhoseTrailingZerosGoDroppedStillParses(sDockerTime, sExpected):
+    """Go's RFC 3339 nanosecond format drops a fraction's trailing zeros."""
+    assert watch.fsNormalizeDockerTime(sDockerTime) == sExpected

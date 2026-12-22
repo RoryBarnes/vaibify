@@ -17,7 +17,25 @@ var VaibifyAbout = (function () {
             '<h3>About vaibify</h3>' +
             '<p class="muted-text">Reading the version&hellip;</p>' +
             '</section>' + sHelpHtml);
+        _fnOfferAgentForGeneralQuestions();
         _fnFillAboutSection();
+    }
+
+    function _fnOfferAgentForGeneralQuestions() {
+        var elBody = document.querySelector("#modalInfo .modal-info-body");
+        if (!elBody || typeof VaibifyHostAgent === "undefined") return;
+        var elOffer = document.createElement("section");
+        elOffer.className = "hub-help-agent";
+        var elHeading = document.createElement("h3");
+        elHeading.textContent = "Ask an agent";
+        var elText = document.createElement("p");
+        elText.textContent = "A coding agent on this computer can answer " +
+            "questions about vaibify and help with your setup. It asks " +
+            "before it acts.";
+        elOffer.appendChild(elHeading);
+        elOffer.appendChild(elText);
+        elOffer.appendChild(VaibifyHostAgent.felementBuildAskButton(""));
+        elBody.appendChild(elOffer);
     }
 
     async function _fnFillAboutSection() {

@@ -320,6 +320,33 @@ The stamp is the correctness fix; `no-store` is the belt-and-braces
 guarantee that no private cache can serve a stale dashboard behind a
 revalidation the application cannot observe.
 
+### A save never erases an edit it did not see
+
+The poll that notices an outside edit to `project.json` reloads the file
+and swaps the hub's cached copy. Until 2026-12-17 that swap could land
+while a route was still editing the old copy: twenty-four adds in a row
+all answered `bAdded: true`, and the file kept nineteen. A hub save
+falling between the poll's two readings looked like an outside edit, the
+reload replaced the cache, and the route's save, which did reach the
+disk, was erased by the next save from the reloaded copy.
+
+Four rules now hold at the one save seam and at the reload's swap, under
+one per-container save lock, and every save counts itself before it
+writes:
+
+1. A poll whose reading overlapped a save reports no change.
+2. A reload whose bytes predate a save is abandoned, not swapped in.
+3. A save of a copy that is no longer the cached one is refused.
+4. A save that would overwrite an outside edit the poll has not loaded
+   yet is refused.
+
+A refusal is a typed 409 (`WorkflowSaveRefusedError`, with `sRefusal`
+naming which rule) that says nothing was written and to re-issue the
+request; it runs before any carrier opens, so it leaves no journal
+record in flight. The poll skips its own refused saves and leaves them
+to the next poll. Every caller of `fnSaveWorkflowToContainer` is listed
+by a test, so a new one is reviewed.
+
 ## Architectural decisions with tradeoffs
 
 Each choice below has a reasonable-looking alternative. The paragraphs
@@ -1910,6 +1937,51 @@ admission MODE at each. It asserts the mode, never merely that nothing
 raised, because "no exception" is equally true of a route riding the
 ambient mint.
 
+## Execs Vaibify did not start
+
+The quiescence claim says every process vaibify started has ended. It
+cannot say anything about a process vaibify never heard of, and a
+container can be entered without vaibify: the researcher's own
+`docker exec`, an editor attached to the container, or an agent on the
+host (see [Ask an Agent](askAnAgent.md)). Since 2026-12-17 the claim
+also reports those.
+
+**Registration.** Every exec a vaibify process creates goes through one
+seam (`vaibify/docker/execRegistry.py`): `fdictCreateRegisteredExec`
+creates the exec and records its id before anything starts it, and
+`ftRunRegisteredExec` replaces `exec_run`. A source scan fails on any
+other `exec_create`, `exec_run` or `docker exec` argument list.
+`vaibify connect` and `vaibify verify` create their shell through the
+API for the same reason, rather than running `docker exec -it`. A
+registration costs about 60 microseconds.
+
+**Watching.** Each hub follows the daemon's event stream on its own
+thread (`vaibify/gui/execEventWatcher.py`), for the containers its
+registry holds. At `exec_start`, an exec whose id no vaibify process
+registered is foreign, and is recorded under `~/.vaibify/foreignExecs`.
+Attribution is by id alone; the reported command is kept, redacted and
+cut, only to show the researcher.
+
+**The claim.** The registry listing carries `dictExecWatch` for every
+container environment: `sState` is `unproven` when a foreign exec is
+open, `no-foreign-exec-seen` while the hub has watched and seen none,
+and `unavailable` when it cannot watch. It also names when watching
+began, the newest foreign execs, the reason in words, and the remedy.
+The tile shows an **outside command** chip for `unproven`. Nothing is
+locked.
+
+**What clears it.** Only a positive stop: the container died, was
+destroyed, or is found not running or restarted since. `exec_die` never
+clears, because it reports that an exec's first process exited, not
+that what it started has. `vaibify reconcile` reports what is still
+open and clears what a stop ended.
+
+**What it cannot see.** The claim names when watching began and asserts
+nothing before it, so an exec started while no hub was running goes
+unseen. A daemon reached through anything but this machine's own socket
+may run execs another machine's vaibify registered, so there detection
+reports itself `unavailable` rather than guess.
+
 ## Python backend
 
 The backend lives under `vaibify/gui/` and is organized into four
@@ -2029,6 +2101,12 @@ following files control test generation:
 - `commandUtilities.py` — script path extraction from commands.
 - `dependencyScanner.py` — code dependency analysis for scripts.
 - `registryRoutes.py` — project registry API.
+- `execEventWatcher.py` — follows the daemon's exec events and composes
+  each environment's exec-watch claim (see "Execs Vaibify did not
+  start").
+- `hostAgentBriefing.py` — the opening message of an agent on the
+  host, composed from the hub's own text; the closed sets of Hubs and
+  notices the page may name (see [Ask an Agent](askAnAgent.md)).
 - `terminalSession.py` — PTY bridge for the terminal WebSocket.
   Constructed only by `routes/terminalRoutes.py`, after the ownership
   gate (see `AGENTS.md`, "The terminal serves containers, and costs

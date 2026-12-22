@@ -7,6 +7,11 @@ var VaibifyContainerManager = (function () {
     var _sSelectedContainerName = null;
     var _sSelectedContainerDirectory = "";
     var _bSelectedContainerIsProject = false;
+    /* Each environment's exec-watch claim as of the latest poll, read
+       when its chip is clicked. Kept apart from the tile HTML, which is
+       reused while it is unchanged even as the claim's list of commands
+       grows. */
+    var _dictExecWatchByName = {};
     /* The tile list as last rendered by fnRenderContainerList. The
        picker polls every few seconds and the tiles carry nothing
        time-varying, so most polls would rebuild an identical list --
@@ -229,6 +234,13 @@ var VaibifyContainerManager = (function () {
 
     function fnRenderContainerList(listContainers) {
         var elList = document.getElementById("listContainers");
+        _dictExecWatchByName = {};
+        listContainers.forEach(function (dictContainer) {
+            if (dictContainer.dictExecWatch) {
+                _dictExecWatchByName[dictContainer.sName] =
+                    dictContainer.dictExecWatch;
+            }
+        });
         var sHtml = listContainers.length === 0
             ? '<p class="muted-text" style="text-align: center;">' +
                 "No containers registered. Click + to add one.</p>"
@@ -363,6 +375,7 @@ var VaibifyContainerManager = (function () {
             _fsRenderLifecycleProgress(dictContainer) +
             _fsRenderNameDisagreementChip(dictContainer) +
             _fsRenderContainmentChip(dictContainer, bHost) +
+            _fsRenderExecWatchChip(dictContainer) +
             _fsRenderContainerizingChip(dictContainer, bHost) +
             _fsRenderHeldChip(dictContainer) +
             _fsRenderHostTileNote(dictContainer, bHost) +
@@ -474,6 +487,53 @@ var VaibifyContainerManager = (function () {
             VaibifyUtilities.fnEscapeHtml(
                 dictContainer.dictNameDisagreement.sMessage) +
             '">name differs</button>';
+    }
+
+    function _fsRenderExecWatchChip(dictContainer) {
+        /* A command Vaibify did not start ran in this container, so
+           Vaibify cannot prove the container is quiet. Only that state
+           earns a chip; "none seen" and "cannot watch" assert nothing
+           a researcher must act on. */
+        var dictClaim = dictContainer.dictExecWatch;
+        if (!dictClaim || dictClaim.sState !== "unproven") return "";
+        return '<button type="button" class="containment-chip ' +
+            'containment-chip--unproven" title="A command Vaibify did ' +
+            'not start ran in this container. Click to see what.">' +
+            "outside command</button>";
+    }
+
+    function _fnShowExecWatchExplanation(sName) {
+        /* Every line is set as text: the commands were reported from
+           inside the container, so none of it is markup. */
+        var dictClaim = _dictExecWatchByName[sName];
+        if (!dictClaim) return;
+        VaibifyModals.fnShowInfoModal("A command from outside Vaibify", "");
+        var elBody = document.querySelector("#modalInfo .modal-info-body");
+        var fnAppendText = function (sTag, sText) {
+            var el = document.createElement(sTag);
+            el.textContent = sText;
+            elBody.appendChild(el);
+            return el;
+        };
+        fnAppendText("p", dictClaim.sReason || "");
+        var elList = document.createElement("ul");
+        (dictClaim.listForeignExecs || []).slice().reverse()
+            .forEach(function (dictExec) {
+                var elItem = document.createElement("li");
+                elItem.textContent = dictExec.sStartedIso + "  " +
+                    (dictExec.sCommand || "(no command reported)");
+                elList.appendChild(elItem);
+            });
+        if (elList.children.length) elBody.appendChild(elList);
+        if (dictClaim.sWatchingSinceIso) {
+            fnAppendText("p", "Watched since " +
+                dictClaim.sWatchingSinceIso + "; nothing is known about " +
+                "any time before then.");
+        }
+        fnAppendText("p", "Stopping or restarting the container ends " +
+            "whatever these commands started and clears this. To see " +
+            "what is still open, run:");
+        fnAppendText("pre", dictClaim.sRemedy || "");
     }
 
     function _fsRenderRenameMenuItem(dictContainer) {
@@ -1066,6 +1126,15 @@ var VaibifyContainerManager = (function () {
                 event.stopPropagation();
                 _fnCloseAllActionsMenus();
                 _fnShowNameDisagreement(sName, elTile);
+            });
+        }
+        var elUnproven = elTile.querySelector(
+            ".containment-chip--unproven");
+        if (elUnproven) {
+            elUnproven.addEventListener("click", function (event) {
+                event.stopPropagation();
+                _fnCloseAllActionsMenus();
+                _fnShowExecWatchExplanation(sName);
             });
         }
         var elContainerizing = elTile.querySelector(
@@ -4021,6 +4090,8 @@ var VaibifyContainerManager = (function () {
     ) {
         var elBanner = document.getElementById("buildWarningsBanner");
         if (!elBanner) return;
+        VaibifyHostAgent.fnRememberBuildWarnings(
+            listWarnings && listWarnings.length ? listParsedWarnings : []);
         if (!listWarnings || listWarnings.length === 0) {
             elBanner.style.display = "none";
             elBanner.innerHTML = "";
@@ -4394,7 +4465,10 @@ var VaibifyContainerManager = (function () {
         'this tab</span> this tab holds it (open it, or Release from ' +
         '\u22ee) &nbsp; <span class="containment-chip ' +
         'containment-chip--quarantined">quarantined</span> blocked until ' +
-        'reconciled; click the chip to see why</p>' +
+        'reconciled; click the chip to see why &nbsp; <span ' +
+        'class="containment-chip containment-chip--unproven">outside ' +
+        'command</span> something Vaibify did not start ran inside; ' +
+        'click the chip to see what</p>' +
         '<p>A greyed tile is open in another tab or another vaibify ' +
         'window; hover it to read which. \u21bb refreshes the list, ' +
         '\u29C9 opens a second vaibify window for working in two ' +

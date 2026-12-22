@@ -65,6 +65,7 @@ from ..testStatusManager import (
     _fnRemoveTestDirectory,
     _fnUpdateAggregateTestState,
     _fsBuildPytestCommand,
+    fbRefreshAggregateTestStates,
 )
 
 
@@ -76,7 +77,7 @@ def _fnRequireStepIndexBeforeGenerating(dictWorkflow, iStepIndex):
     branches, and the only failure preceding that touch is
     ``_ftExtractStepInfo``'s ``IndexError``: LLM errors are caught per
     category and returned as ``sError``, context reads answer ``""``,
-    and "no model configured" already answered ``bNeedsFallback``. A
+    and "no model configured" names both failures as an error. A
     bad index arrives from the URL, so inside the carrier it would
     QUARANTINE an untouched container over a typo.
     """
@@ -123,8 +124,8 @@ async def _fdictRunTestGeneration(
 
     Mode (b): the generator makes a directory, writes a conftest
     marker, runs an introspection program over every declared output
-    and writes three test files -- around an LLM round-trip on the
-    non-deterministic branch. A hand-over landing part-way leaves a
+    and writes three test files -- around an LLM round-trip when a
+    consented model falls back for it. A hand-over landing part-way leaves a
     container holding half a test suite belonging to somebody else.
 
     The pre-flight above having taken the one refusal decided before a
@@ -146,7 +147,6 @@ async def _fdictRunTestGeneration(
                 dictWorkflow, dictVars,
                 request.bUseApi, sApiKey,
                 sUser=sUser,
-                bDeterministic=request.bDeterministic,
                 bForceOverwrite=request.bForceOverwrite,
             )
         except MissingStepOutputsError as error:
@@ -174,15 +174,6 @@ async def _fdictRunTestGeneration(
     )
 
 
-def _fbNeedsClaudeFallback(dictCtx, sContainerId, request):
-    """Return True if we need an LLM fallback and Claude is unavailable."""
-    if request.bDeterministic or request.bUseApi:
-        return False
-    from ..testGenerator import fbContainerHasClaude
-    return not fbContainerHasClaude(
-        dictCtx["docker"], sContainerId)
-
-
 def _fnApplyGeneratedTests(
     dictCtx, sContainerId, dictWorkflow, iStepIndex,
     dictResult, requestHttp,
@@ -193,26 +184,59 @@ def _fnApplyGeneratedTests(
     container-absolute step directory (Docker writes need absolute
     paths); the workflow document stores repo-relative paths, so the
     categories are normalized before saving.
+
+    A category whose generation failed never replaces a declaration
+    that runs: the declaration and its axis stay as they were, and
+    when no category changed nothing is saved at all. An agent once
+    erased a working test this way, and was told it had generated one.
+    The aggregate is recomputed so the returned step already says what
+    the poll will.
     """
     from ..workflowManager import flistBuildTestCommands
     from ..workflowMigrations import fnMigrateAbsoluteTestPaths
     dictStep = dictWorkflow["listSteps"][iStepIndex]
     dictTests = dictStep.setdefault("dictTests", {})
     dictVerification = dictStep.setdefault("dictVerification", {})
+    bAnyApplied = False
     for sCategory, sVerifKey in _LIST_TEST_CATEGORIES:
-        if sCategory in dictResult:
-            dictTests[sCategory] = dictResult[sCategory]
-            _fnSetAxisForGeneratedCategory(
-                dictVerification, sVerifKey, dictResult[sCategory],
-            )
+        if sCategory not in dictResult:
+            continue
+        if _fbAFailureWouldEraseADeclaration(
+                dictResult[sCategory], dictTests.get(sCategory)):
+            continue
+        dictTests[sCategory] = dictResult[sCategory]
+        _fnSetAxisForGeneratedCategory(
+            dictVerification, sVerifKey, dictResult[sCategory],
+        )
+        bAnyApplied = True
+    if not bAnyApplied:
+        return
     fnMigrateAbsoluteTestPaths(
         dictWorkflow, dictWorkflow.get("sProjectRepoPath", ""),
     )
     dictStep["saTestCommands"] = flistBuildTestCommands(dictStep)
+    fbRefreshAggregateTestStates({"listSteps": [dictStep]})
     fdictCommitWorkflowSave(
         dictCtx, sContainerId, dictWorkflow, requestHttp,
         "Recording the generated tests",
     )
+
+
+def _fbCategoryRunsADeclaredTest(dictCategory):
+    """Return True when a category declares a test file or a command."""
+    if not isinstance(dictCategory, dict):
+        return False
+    return bool(dictCategory.get("saCommands") or dictCategory.get("sFilePath"))
+
+
+def _fbAFailureWouldEraseADeclaration(dictGenerated, dictDeclared):
+    """Return True when a failed category would replace a working one.
+
+    A category with nothing declared, or only an N/A or an earlier
+    error, still records the new error: unknown, never N/A.
+    """
+    return bool(dictGenerated.get("sError")) and (
+        _fbCategoryRunsADeclaredTest(dictDeclared))
 
 
 def _fnSetAxisForGeneratedCategory(dictVerification, sVerifKey, dictCategory):
@@ -338,8 +362,16 @@ def _fdictBuildGenerateResponse(dictResult, dictWorkflow, iStepIndex):
     Carries the step as the hub saved it, so the dashboard renders the
     hub's verdict on each category -- N/A, error or untested -- rather
     than deriving and saving its own over it.
+
+    ``bGenerated`` is true only when every requested category was
+    written (an N/A tier is a written answer). Each one that was not is
+    named, with its reason and whether the step's existing declaration
+    was kept, and every file the step no longer declares is named.
     """
     from ..pipelineUtils import fdictStepWithLabel
+    listNotGenerated = _flistDescribeCategoriesNotGenerated(
+        dictResult, dictWorkflow["listSteps"][iStepIndex],
+    )
     return {
         "dictStep": fdictStepWithLabel(dictWorkflow, iStepIndex),
         "sWorkflowFingerprint": (
@@ -348,13 +380,55 @@ def _fdictBuildGenerateResponse(dictResult, dictWorkflow, iStepIndex):
         "sExactSourceFingerprint": dictWorkflow.get(
             "_sSourceFingerprint", "",
         ),
-        "bGenerated": True,
+        "bGenerated": not listNotGenerated,
+        "listCategoriesNotGenerated": listNotGenerated,
+        "listFilesNoLongerDeclared": list(
+            dictResult.get("listFilesNoLongerDeclared", [])),
         "dictIntegrity": dictResult.get("dictIntegrity", {}),
         "dictQualitative": dictResult.get(
             "dictQualitative", {}),
         "dictQuantitative": dictResult.get(
             "dictQuantitative", {}),
     }
+
+
+def _fdictBuildOverwriteConfirmResponse(dictResult):
+    """Return the pending confirmation: what would be overwritten or released.
+
+    ``listModifiedFiles`` would be overwritten or removed;
+    ``listFilesNoLongerDeclared`` are files the step declares that the
+    regeneration would stop running, left on disk. Nothing has been
+    written either way.
+    """
+    return {
+        "bNeedsOverwriteConfirm": True,
+        "listModifiedFiles": dictResult.get("listModifiedFiles", []),
+        "listFilesNoLongerDeclared": dictResult.get(
+            "listFilesNoLongerDeclared", []),
+    }
+
+
+def _flistDescribeCategoriesNotGenerated(dictResult, dictStep):
+    """Return one entry per requested category that was not written.
+
+    ``sCategory`` is the short name a request names it by. The reason
+    is the generator's own, which always names the files it could not
+    use; ``bDeclarationKept`` reads the step as saved.
+    """
+    dictTests = dictStep.get("dictTests") or {}
+    listNotGenerated = []
+    for sCategory, _sVerifKey in _LIST_TEST_CATEGORIES:
+        dictCategory = dictResult.get(sCategory)
+        if not isinstance(dictCategory, dict) or not dictCategory.get(
+                "sError"):
+            continue
+        listNotGenerated.append({
+            "sCategory": sCategory[len("dict"):].lower(),
+            "sReason": dictCategory["sError"],
+            "bDeclarationKept": _fbCategoryRunsADeclaredTest(
+                dictTests.get(sCategory)),
+        })
+    return listNotGenerated
 
 
 def _fsAbsoluteStepWorkdir(dictStep, sRepoRoot):
@@ -707,7 +781,6 @@ class _DeterministicGenerateRequest:
 
     bUseApi = False
     sApiKey = None
-    bDeterministic = True
     bForceOverwrite = False
 
 
@@ -735,9 +808,9 @@ def _fnRegisterDeterministicGenerate(app, dictCtx):
 
     The agent-safe generator. ``generate-tests`` stays user-only
     because it is TWO things behind one path -- deterministic
-    introspection, and an LLM round-trip selected when neither
-    ``bDeterministic`` nor ``bUseApi`` is set -- and the researcher
-    must review AI-authored test content. That marking left an
+    introspection, and an LLM round-trip when a consented model falls
+    back for it -- and the researcher must review AI-authored test
+    content. That marking left an
     inversion: an agent hand-writing assertions through
     ``save-and-run-test`` was permitted, while vaibify DERIVING the
     same assertions mechanically from the researcher's own files was
@@ -775,10 +848,9 @@ def _fnRegisterDeterministicGenerate(app, dictCtx):
 
         def fdictGenerateTheCategories(
             connectionDocker, sCid, iStep, dictFlow, dictVars,
-            bUseApi, sApiKey, sUser=None, bDeterministic=True,
-            bForceOverwrite=False,
+            bUseApi, sApiKey, sUser=None, bForceOverwrite=False,
         ):
-            del bUseApi, sApiKey, sUser, bDeterministic, bForceOverwrite
+            del bUseApi, sApiKey, sUser, bForceOverwrite
             return fdictGenerateAllTestsDeterministic(
                 connectionDocker, sCid, iStep, dictFlow, dictVars,
                 bForceOverwrite=False, setCategories=setCategories,
@@ -790,12 +862,7 @@ def _fnRegisterDeterministicGenerate(app, dictCtx):
             requestHttp, None,
         )
         if dictResult.get("bNeedsOverwriteConfirm"):
-            return {
-                "bNeedsOverwriteConfirm": True,
-                "listModifiedFiles": dictResult.get(
-                    "listModifiedFiles", []
-                ),
-            }
+            return _fdictBuildOverwriteConfirmResponse(dictResult)
         _fnRemoveFilesOfInapplicableCategories(
             dictCtx, sContainerId, dictResult, requestHttp,
         )
@@ -824,10 +891,6 @@ def _fnRegisterTestGenerate(app, dictCtx):
     ):
         dictCtx["require"](sContainerId)
         from ..testGenerator import fdictGenerateAllTests
-        if _fbNeedsClaudeFallback(
-            dictCtx, sContainerId, request
-        ):
-            return {"bNeedsFallback": True}
         dictWorkflow = fdictRequireWorkflow(
             dictCtx["workflows"], sContainerId
         )
@@ -844,12 +907,7 @@ def _fnRegisterTestGenerate(app, dictCtx):
             sResolvedApiKey,
         )
         if dictResult.get("bNeedsOverwriteConfirm"):
-            return {
-                "bNeedsOverwriteConfirm": True,
-                "listModifiedFiles": dictResult.get(
-                    "listModifiedFiles", []
-                ),
-            }
+            return _fdictBuildOverwriteConfirmResponse(dictResult)
         _fnRemoveFilesOfInapplicableCategories(
             dictCtx, sContainerId, dictResult, requestHttp,
         )

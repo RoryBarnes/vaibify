@@ -1,16 +1,13 @@
 """Language-model test generation, and the narrow fallback to it.
 
 Vaibify derives a step's tests deterministically from its own outputs.
-A language model writes them in two cases only, and every payload
-category and every file it writes says which:
-
-* ``llm`` -- the researcher asked for model-written tests
-  (``bDeterministic`` false);
-* ``llm-fallback`` -- deterministic generation could not understand
-  the outputs, and the researcher had already consented to a model: a
-  Claude CLI installed in the container, or the stored API key they
-  asked to use (``bUseApi``). Vaibify never prompts for a key here and
-  never reaches for one on its own.
+A language model writes them in one case only, and every payload
+category and every file it writes says so (``llm-fallback``):
+deterministic generation could not understand the outputs, and the
+researcher had already consented to a model: a Claude CLI installed
+in the container, or the stored API key they asked to use
+(``bUseApi``). Vaibify never prompts for a key here and never reaches
+for one on its own.
 
 "Could not understand the outputs" is an ALLOW-LIST, never a broad
 ``except``: the introspection program failed or printed nothing
@@ -27,8 +24,18 @@ carries ``sGenerator``, a model-written test file opens with
 ``# vaibify-generator: <generator>``, and a deterministic test file
 carries the template-hash stamp that already identifies it.
 
+A model lane stops running a file the step declares only as the
+deterministic writer would, through that writer's own guard (ruling
+D6, 2026-12-17): it asks before any model is called and before
+anything is written, unless vaibify proves the file is its own
+unedited output, which is then removed; every released file is named
+in ``listFilesNoLongerDeclared``. The researcher's route resolves the
+consented model first, so the deterministic writer can ask on the
+quantitative fallback's behalf.
+
 The agent-safe route calls ``fdictGenerateAllTestsDeterministic``
-directly, so it cannot reach this module.
+directly, never forcing, so it cannot reach this module, and cannot
+confirm a replacement or a release.
 
 Every generator helper is looked up on the ``testGenerator`` module at
 call time, so a patch of a ``testGenerator`` name applies here too.
@@ -36,11 +43,11 @@ call time, so a patch of a ``testGenerator`` name applies here too.
 
 from vaibify.config.mutationAdmission import fnReRaiseControlPlaneRefusal
 
+from . import deterministicTestWriter as moduleWriter
 from . import testGenerator as moduleGenerator
 from .pipelineUtils import OutputAnalysisError, UnreadableModelReplyError
 from .templateManager import (
     S_GENERATOR_DETERMINISTIC,
-    S_GENERATOR_LLM,
     S_GENERATOR_LLM_FALLBACK,
 )
 
@@ -62,33 +69,36 @@ T_CATEGORY_KEYS = ("dictIntegrity", "dictQualitative", "dictQuantitative")
 
 def fdictGenerateAndStampTests(
     connectionDocker, sContainerId, iStepIndex, dictWorkflow,
-    dictVariables, bUseApi, sApiKey, sUser, bDeterministic,
-    bForceOverwrite,
+    dictVariables, bUseApi, sApiKey, sUser, bForceOverwrite,
 ):
-    """Generate a step's tests and record which generator wrote each category."""
-    if not bDeterministic:
-        return _fdictStampPayload(_fdictGenerateAllTestsViaLlm(
-            connectionDocker, sContainerId, iStepIndex, dictWorkflow,
-            dictVariables, bUseApi, sApiKey, sUser, bForceOverwrite,
-        ), S_GENERATOR_LLM)
+    """Generate a step's tests and record which generator wrote each category.
+
+    The consented model is resolved before anything else, because the
+    deterministic writer asks about the declared files the model's
+    quantitative fallback would release before it writes anything.
+    """
+    sModel = fsResolveConsentedModel(
+        connectionDocker, sContainerId, bUseApi, sApiKey)
     try:
         dictResult = moduleGenerator.fdictGenerateAllTestsDeterministic(
             connectionDocker, sContainerId, iStepIndex, dictWorkflow,
             dictVariables, bForceOverwrite,
+            bModelFillsUnknownQuantitative=bool(sModel),
         )
     except OutputAnalysisError as error:
         return _fdictFallBackForEveryCategory(
             connectionDocker, sContainerId, iStepIndex, dictWorkflow,
-            dictVariables, bUseApi, sApiKey, sUser, bForceOverwrite,
+            dictVariables, sModel, sApiKey, sUser, bForceOverwrite,
             str(error))
     _fdictStampPayload(dictResult, S_GENERATOR_DETERMINISTIC)
     sFailure = _fsQuantitativeAnalysisFailure(
         dictResult.get("dictQuantitative"))
     if dictResult.get("bNeedsOverwriteConfirm") or not sFailure:
         return dictResult
-    dictResult["dictQuantitative"] = _fdictFallBackForQuantitative(
+    _fnFallBackForQuantitative(
         connectionDocker, sContainerId, iStepIndex, dictWorkflow,
-        dictVariables, bUseApi, sApiKey, sUser, sFailure)
+        dictVariables, sModel, sApiKey, sUser, sFailure, bForceOverwrite,
+        dictResult)
     return dictResult
 
 
@@ -135,11 +145,9 @@ def _fsNameBothFailures(sPriorFailure, error):
 
 def _fdictFallBackForEveryCategory(
     connectionDocker, sContainerId, iStepIndex, dictWorkflow,
-    dictVariables, bUseApi, sApiKey, sUser, bForceOverwrite, sFailure,
+    dictVariables, sModel, sApiKey, sUser, bForceOverwrite, sFailure,
 ):
     """Ask the consented model for all three categories, or name both failures."""
-    sModel = fsResolveConsentedModel(
-        connectionDocker, sContainerId, bUseApi, sApiKey)
     if not sModel:
         raise OutputAnalysisError(f"{sFailure} {S_NO_MODEL_AVAILABLE}")
     return _fdictGenerateAllTestsViaLlm(
@@ -148,16 +156,21 @@ def _fdictFallBackForEveryCategory(
         sGenerator=S_GENERATOR_LLM_FALLBACK, sPriorFailure=sFailure)
 
 
-def _fdictFallBackForQuantitative(
+def _fnFallBackForQuantitative(
     connectionDocker, sContainerId, iStepIndex, dictWorkflow,
-    dictVariables, bUseApi, sApiKey, sUser, sFailure,
+    dictVariables, sModel, sApiKey, sUser, sFailure, bForceOverwrite,
+    dictResult,
 ):
-    """Ask the consented model for quantitative standards, or name both failures."""
-    sModel = fsResolveConsentedModel(
-        connectionDocker, sContainerId, bUseApi, sApiKey)
+    """Put the consented model's quantitative tier into ``dictResult``.
+
+    With no consented model the tier names both failures. The writer
+    has already asked about every file this tier replaces or releases,
+    so a written tier releases them now, as a deterministic one would.
+    """
     if not sModel:
-        return moduleGenerator._fdictErrorResult(
+        dictResult["dictQuantitative"] = moduleGenerator._fdictErrorResult(
             f"{sFailure} {S_NO_MODEL_AVAILABLE}")
+        return
     dictStep, sDirectory = moduleGenerator._ftExtractStepInfo(
         dictWorkflow, iStepIndex)
     sScripts, sPreviews = moduleGenerator.ftBuildStepContext(
@@ -165,30 +178,45 @@ def _fdictFallBackForQuantitative(
     if sModel == "cli":
         moduleGenerator.fnEnsureClaudeMdInstructions(
             connectionDocker, sContainerId)
-    return _fdictGenerateQuantitativeCategory(
+    dictResult["dictQuantitative"] = _fdictGenerateQuantitativeCategory(
         connectionDocker, sContainerId, sDirectory,
         ", ".join(dictStep.get("saOutputDataFiles", [])), sScripts,
         sPreviews, dictWorkflow.get("fTolerance", 1e-6), sModel == "api",
-        sApiKey, sUser, S_GENERATOR_LLM_FALLBACK, sFailure)
+        sApiKey, sUser, S_GENERATOR_LLM_FALLBACK, sFailure,
+        bForceOverwrite=bForceOverwrite)
+    listPlans = [
+        dictPlan for dictPlan in _flistModelLanePlans(sDirectory)
+        if dictPlan["sKey"] == "dictQuantitative"
+    ]
+    moduleWriter._fnRecordReleasedFiles(
+        dictResult, moduleWriter._fdictClassifyReleases(
+            connectionDocker, sContainerId, listPlans,
+            dictStep.get("dictTests"),
+            dictWorkflow.get("sProjectRepoPath", "")))
 
 
 def _fdictGenerateAllTestsViaLlm(
     connectionDocker, sContainerId, iStepIndex,
     dictWorkflow, dictVariables, bUseApi, sApiKey, sUser, bForceOverwrite,
-    sGenerator=S_GENERATOR_LLM, sPriorFailure="",
+    sGenerator=S_GENERATOR_LLM_FALLBACK, sPriorFailure="",
 ):
     """Generate all three test categories via LLM.
 
-    A test file vaibify did not write asks for confirmation before any
-    model is called, exactly as the deterministic writers do.
+    The deterministic writer's own guard runs before any model is
+    called: a test file vaibify did not write, or a declared file this
+    would stop running that vaibify cannot prove its own, asks first.
     """
     dictStep, sDirectory = moduleGenerator._ftExtractStepInfo(
         dictWorkflow, iStepIndex)
-    listCustomized = [] if bForceOverwrite else _flistCustomizedTestFiles(
-        connectionDocker, sContainerId, sDirectory)
-    if listCustomized:
-        return {"bNeedsOverwriteConfirm": True,
-                "listModifiedFiles": listCustomized}
+    listPlans = _flistModelLanePlans(sDirectory)
+    dictReleases = moduleWriter._fdictClassifyReleases(
+        connectionDocker, sContainerId, listPlans,
+        dictStep.get("dictTests"), dictWorkflow.get("sProjectRepoPath", ""))
+    dictConfirm = {} if bForceOverwrite else (
+        moduleWriter._fdictConfirmationNeeded(
+            connectionDocker, sContainerId, listPlans, dictReleases))
+    if dictConfirm:
+        return dictConfirm
     fTolerance = dictWorkflow.get("fTolerance", 1e-6)
     sDataFiles = ", ".join(dictStep.get("saOutputDataFiles", []))
     sScripts, sPreviews = moduleGenerator.ftBuildStepContext(
@@ -216,23 +244,35 @@ def _fdictGenerateAllTestsViaLlm(
         connectionDocker, sContainerId, sDirectory,
         sDataFiles, sScripts, sPreviews,
         fTolerance, bUseApi, sApiKey, sUser, sGenerator, sPriorFailure,
+        bForceOverwrite=bForceOverwrite,
     )
+    moduleWriter._fnRecordReleasedFiles(dictResult, dictReleases)
     return dictResult
 
 
-def _flistCustomizedTestFiles(connectionDocker, sContainerId, sDirectory):
-    """Return the step's test files that hold content vaibify did not write."""
-    listTemplates = [
-        (moduleGenerator.fsIntegrityTestPath(sDirectory),
-         moduleGenerator.fsBuildIntegrityTestCode()),
-        (moduleGenerator.fsQualitativeTestPath(sDirectory),
-         moduleGenerator.fsBuildQualitativeTestCode()),
-        (moduleGenerator.fsQuantitativeTestPath(sDirectory),
-         moduleGenerator.fsBuildQuantitativeTestCode()),
+def _flistModelLanePlans(sDirectory):
+    """Describe the files the model lane writes, as the writer's guard reads a plan.
+
+    A model-written integrity or qualitative test is declared with no
+    standards file, so one its category declares now is released; the
+    quantitative tier writes vaibify's own test and standards files.
+    """
+    return [
+        {"sKey": sKey, "sTestPath": sTestPath, "sTestCode": sTemplate,
+         "sStandardsPath": sStandardsPath, "sNotApplicableReason": ""}
+        for sKey, sTestPath, sTemplate, sStandardsPath in (
+            ("dictIntegrity",
+             moduleGenerator.fsIntegrityTestPath(sDirectory),
+             moduleGenerator.fsBuildIntegrityTestCode(), ""),
+            ("dictQualitative",
+             moduleGenerator.fsQualitativeTestPath(sDirectory),
+             moduleGenerator.fsBuildQualitativeTestCode(), ""),
+            ("dictQuantitative",
+             moduleGenerator.fsQuantitativeTestPath(sDirectory),
+             moduleGenerator.fsBuildQuantitativeTestCode(),
+             moduleGenerator.fsQuantitativeStandardsPath(sDirectory)),
+        )
     ]
-    return [sPath for sPath, sTemplate in listTemplates
-            if not moduleGenerator._fbFileMatchesTemplate(
-                connectionDocker, sContainerId, sPath, sTemplate)]
 
 
 def _fsCategoryTestPath(sCategory, sDirectory):
@@ -245,7 +285,7 @@ def _fsCategoryTestPath(sCategory, sDirectory):
 def _fdictGenerateSingleCategory(
     connectionDocker, sContainerId, sDirectory,
     sCategory, sDataFiles, sScriptContents, sDataPreviews,
-    bUseApi, sApiKey, sUser, sGenerator=S_GENERATOR_LLM, sPriorFailure="",
+    bUseApi, sApiKey, sUser, sGenerator=S_GENERATOR_LLM_FALLBACK, sPriorFailure="",
 ):
     """Generate one Python test category via LLM, with error isolation.
 
@@ -284,9 +324,13 @@ def _fdictGenerateQuantitativeCategory(
     connectionDocker, sContainerId, sDirectory,
     sDataFiles, sScriptContents, sDataPreviews,
     fTolerance, bUseApi, sApiKey, sUser,
-    sGenerator=S_GENERATOR_LLM, sPriorFailure="",
+    sGenerator=S_GENERATOR_LLM_FALLBACK, sPriorFailure="", bForceOverwrite=False,
 ):
-    """Generate quantitative standards JSON via LLM."""
+    """Generate quantitative standards JSON via LLM.
+
+    ``bForceOverwrite`` is the researcher's confirmation, already asked
+    for by the guard before any model was called; it is honored here.
+    """
     sPrompt = moduleGenerator._fsBuildQuantitativePrompt(
         sDirectory, sDataFiles, sScriptContents,
         sDataPreviews, fTolerance,
@@ -309,6 +353,7 @@ def _fdictGenerateQuantitativeCategory(
     dictStandards["sGenerator"] = sGenerator
     dictResult = moduleGenerator._fdictWriteQuantitativeFiles(
         connectionDocker, sContainerId, sDirectory, dictStandards,
+        bForceOverwrite,
     )
     if not dictResult.get("bNeedsOverwriteConfirm"):
         dictResult["sGenerator"] = sGenerator

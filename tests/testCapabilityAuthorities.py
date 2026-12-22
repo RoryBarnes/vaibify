@@ -274,6 +274,17 @@ DICT_NAMED_AUTHORITIES = {
             "runs-on-your-machine disclosure.",
         ),
     # -- host CLI and configuration -------------------------------------
+    "config/hostAgents.py|<module>|process-launch|subprocess|import|0":
+        _fdictAuthority(
+            ["http", "host-cli"],
+            "Runs an installed agent CLI's own --help to learn its ask "
+            "mode and deny options: argv is the shutil.which path of a "
+            "fixed vendor name plus --help, stdin closed, a timeout, "
+            "nothing written. Serves GET /api/host-agents, which refuses "
+            "the agent lane, and `vaibify agent` on the host. It never "
+            "starts an agent; the Hub's terminal runs `vaibify agent` "
+            "as its own process for that.",
+        ),
     "cli/commandBuild.py|<module>|process-launch|subprocess|import|0":
         _fdictAuthority(
             ["host-cli", "http"],

@@ -30,6 +30,7 @@ New users should start with the QuickStart.
    vibeCoding
    proofLadder
    aiUse
+   askAnAgent
    environmentsAndProjects
    dashboardMemory
    externalResources

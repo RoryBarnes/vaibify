@@ -74,7 +74,7 @@ from ..fileStatusManager import (
     ftGetModTimesAndFingerprint,
     _flistResolveTestSourcePaths,
     _flistCollectOutputPaths,
-    _fdictDetectAndInvalidate,
+    _fdictDetectAndInvalidate as _fdictInvalidateDriftedStepsAndSave,
     _fnClearStepModificationState,
     _fnMergeIntoModTimeBaseline,
     fbDropContentVouchedModifications,
@@ -99,6 +99,7 @@ from ..testStatusManager import fbRefreshAggregateTestStates
 # reaches BOTH callers of the manifest-text fetch.
 from .. import routeContext
 from ..routeContext import (
+    WorkflowSaveRefusedError,
     fdictCarryARefusalBackInsteadOfRaising,
     fdictRequireLaneTupleForCommit,
     ffilesForWorkflow,
@@ -116,6 +117,7 @@ from ..llmInvoker import fsReadFileFromContainer
 from ..workflowReloadDetector import (
     fdictDetectNewlyAvailableWorkflows,
     fdictMaybeReloadWorkflow as _fdictMaybeReloadWorkflow,
+    fiCountSavesStarted,
     fiGetWorkflowEpoch,
     fsGetWorkflowEpochOrigin,
 )
@@ -1478,7 +1480,7 @@ async def _fdictFetchOutputStatus(
     if await _fbApplyRandomnessLintAsync(
         dictCtx, sContainerId, dictWorkflow,
     ):
-        dictCtx["save"](sContainerId, dictWorkflow)
+        _fnSaveFromThePoll(dictCtx, sContainerId, dictWorkflow)
     sRepoRoot = dictWorkflow.get("sProjectRepoPath", "")
     filesPoll = await asyncio.to_thread(
         _ffilesFetchPollSnapshot, dictCtx, sContainerId, dictWorkflow,
@@ -1488,7 +1490,7 @@ async def _fdictFetchOutputStatus(
         _fbFinishUnfinishedRenames, dictCtx, sContainerId, dictWorkflow,
         dictMarkersByStep, filesPoll,
     ):
-        dictCtx["save"](sContainerId, dictWorkflow)
+        _fnSaveFromThePoll(dictCtx, sContainerId, dictWorkflow)
     # After the snapshot, because the marker digests are judged against
     # what the snapshot hashed inside the container.
     dictMarkerVerdicts = fdictMarkerVerdictsByStep(
@@ -1514,13 +1516,13 @@ async def _fdictFetchOutputStatus(
     if _fbReconcileUserVerificationByHash(
         dictCtx, sContainerId, dictWorkflow, filesPoll, sRepoRoot,
     ):
-        dictCtx["save"](sContainerId, dictWorkflow)
+        _fnSaveFromThePoll(dictCtx, sContainerId, dictWorkflow)
     if _fbLatchStaleAiDeclaration(dictWorkflow, filesPoll):
         logger.info(
             "POLL latched a stale AI Declaration for container=%s",
             sContainerId,
         )
-        dictCtx["save"](sContainerId, dictWorkflow)
+        _fnSaveFromThePoll(dictCtx, sContainerId, dictWorkflow)
     await _fnMaintainAiProvenanceStamp(
         dictCtx, sContainerId, dictWorkflow, filesPoll,
     )
@@ -1672,15 +1674,78 @@ async def _ftFetchAndReload(
     listUnionPaths = _flistCollectPollPaths(
         dictWorkflow, dictVars, sWorkflowPath,
     )
-    dictModTimes, sPolledFingerprint = await asyncio.to_thread(
-        ftGetModTimesAndFingerprint, dictCtx["docker"], sContainerId,
-        listUnionPaths, sWorkflowPath,
+    dictModTimes, sPolledFingerprint, iSavesBeforeRead = (
+        await asyncio.to_thread(
+            _ftCountSavesThenReadFingerprint, dictCtx, sContainerId,
+            listUnionPaths, sWorkflowPath,
+        )
     )
     dictReload = await asyncio.to_thread(
         _fdictMaybeReloadWorkflow, dictCtx, sContainerId,
         sWorkflowPath, dictModTimes, sPolledFingerprint,
+        iSavesBeforeRead=iSavesBeforeRead,
     )
     return dictModTimes, dictReload, sWorkflowPath
+
+
+def _ftCountSavesThenReadFingerprint(
+    dictCtx, sContainerId, listUnionPaths, sWorkflowPath,
+):
+    """Return ``(dictModTimes, sFingerprint, iSavesBeforeRead)``.
+
+    The save count is read FIRST, so the reload detector can tell a
+    difference the hub's own save made after this reading from an edit
+    made outside the hub.
+    """
+    iSavesBeforeRead = fiCountSavesStarted(dictCtx, sContainerId)
+    dictModTimes, sPolledFingerprint = ftGetModTimesAndFingerprint(
+        dictCtx["docker"], sContainerId, listUnionPaths, sWorkflowPath,
+    )
+    return dictModTimes, sPolledFingerprint, iSavesBeforeRead
+
+
+def _fdictDetectAndInvalidate(
+    dictCtx, sContainerId, dictWorkflow, dictNewModTimes, dictVars=None,
+    **dictKeywords,
+):
+    """Invalidate the steps whose files drifted; skip a refused save.
+
+    ``fileStatusManager`` saves the copy at the end of the invalidation.
+    That save is the poll's own write, so a refusal of it is skipped as
+    :func:`_fnSaveFromThePoll` skips one, and the next poll redoes the
+    invalidation from the current copy.
+    """
+    try:
+        return _fdictInvalidateDriftedStepsAndSave(
+            dictCtx, sContainerId, dictWorkflow, dictNewModTimes, dictVars,
+            **dictKeywords,
+        )
+    except WorkflowSaveRefusedError as errorRefused:
+        logger.info(
+            "POLL skipped its invalidation save for container=%s (%s); "
+            "the next poll redoes it", sContainerId,
+            (errorRefused.detail or {}).get("sRefusal", ""),
+        )
+        return {}
+
+
+def _fnSaveFromThePoll(dictCtx, sContainerId, dictWorkflow):
+    """Save the poll's copy, or skip the write when the seam refuses it.
+
+    The poll holds its copy across several awaits, so a reload or an
+    edit made in the container can overtake it, and the seam then
+    refuses a save that would erase that work. The poll leaves its own
+    write to the next poll, which starts from the current copy, rather
+    than failing the dashboard's refresh.
+    """
+    try:
+        dictCtx["save"](sContainerId, dictWorkflow)
+    except WorkflowSaveRefusedError as errorRefused:
+        logger.info(
+            "POLL skipped its save for container=%s (%s); the next poll "
+            "redoes it", sContainerId,
+            (errorRefused.detail or {}).get("sRefusal", ""),
+        )
 
 
 def _fnLogInvalidations(sContainerId, listInvalidated):
@@ -1776,7 +1841,7 @@ def _fnRunPollStaleUserCheck(
         logger.info(
             "POLL stale-check reset sUser for container=%s", sContainerId,
         )
-        dictCtx["save"](sContainerId, dictWorkflow)
+        _fnSaveFromThePoll(dictCtx, sContainerId, dictWorkflow)
 
 
 def _fdictRunVerdictsByStep(dictMarkerVerdicts):
@@ -1835,7 +1900,7 @@ def _flistRunPollSideEffects(
             dictWorkflow, dictContentVouchedByStep)
     )
     if bAnyReconciled:
-        dictCtx["save"](sContainerId, dictWorkflow)
+        _fnSaveFromThePoll(dictCtx, sContainerId, dictWorkflow)
     return listInvalidated
 
 
@@ -1971,7 +2036,7 @@ async def _fnRunSupervisionWatchdog(
         bChainBroken = _fbEventChainNewlyBroken(dictWorkflow, filesPoll)
         if not listUnattributed and not bChainBroken:
             if bDigestRatcheted:
-                dictCtx["save"](sContainerId, dictWorkflow)
+                _fnSaveFromThePoll(dictCtx, sContainerId, dictWorkflow)
             return
         try:
             await asyncio.to_thread(
@@ -1981,7 +2046,7 @@ async def _fnRunSupervisionWatchdog(
         except Exception:
             _fnRestoreJudgmentState(dictWorkflow, tPriorJudgment)
             raise
-        dictCtx["save"](sContainerId, dictWorkflow)
+        _fnSaveFromThePoll(dictCtx, sContainerId, dictWorkflow)
     except Exception as errorCaught:  # noqa: BLE001 — poll must survive
         logger.warning(
             "Supervision watchdog failed for %s: %s",
@@ -2849,7 +2914,7 @@ def _fnSaveIfLevelHighWaterChanged(
     exactly once; steady-state polls save nothing.
     """
     if dictRest.pop(_S_LEVEL_RATCHET_FLAG_KEY, False):
-        dictCtx["save"](sContainerId, dictWorkflow)
+        _fnSaveFromThePoll(dictCtx, sContainerId, dictWorkflow)
 
 
 _T_ENVELOPE_SYNC_SERVICES = ("github", "zenodo", "overleaf", "arxiv")
@@ -3743,7 +3808,7 @@ async def _fdictFetchTestStatus(
     )
     bChanged = fbRefreshAggregateTestStates(dictWorkflow) or bChanged
     if bChanged:
-        dictCtx["save"](sContainerId, dictWorkflow)
+        _fnSaveFromThePoll(dictCtx, sContainerId, dictWorkflow)
     # None, never {}, for a listing that did not finish: the page takes
     # its first answer as the baseline that later test files are new to.
     return {

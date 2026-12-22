@@ -241,7 +241,6 @@ class TestGenerateRequest(BaseModel):
     # No raw-key field: with bUseApi the route resolves the stored
     # provider key via secretManager (agent-council design 9.5).
     bUseApi: bool = False
-    bDeterministic: bool = True
     bForceOverwrite: bool = False
 
 
@@ -3470,7 +3469,6 @@ _DICT_ROUTE_RE_EXPORTS = {
     "_fsResolveLanguage": "routes.scriptRoutes",
     "_fsetCollectCurrentStepOutputs": "routes.scriptRoutes",
     # testRoutes
-    "_fbNeedsClaudeFallback": "routes.testRoutes",
     "_fdictBuildGenerateResponse": "routes.testRoutes",
     "_fdictRunAllTestCategories": "routes.testRoutes",
     "_fdictRunOneTestCategory": "routes.testRoutes",
@@ -3574,12 +3572,25 @@ def _ftBuildHelpers(dictRaw, dictWorkflows, dictPaths):
         _fnRequireDocker(dictRaw["docker"], sResourceId=sResourceId)
 
     def fnSave(sContainerId, dictWorkflow):
-        from .routeContext import fnRefuseSaveIntoAnotherProject
+        from .routeContext import (
+            fnRefuseSaveIntoAnotherProject, fnRefuseSaveThatWouldLoseAnEdit,
+            fsPriorHashForTheSeam,
+        )
+        from .workflowReloadDetector import (
+            flockWorkflowSaveAndSwap, fnCountSaveStarted,
+        )
         sPath = fsRequireWorkflowPath(dictPaths, sContainerId)
         fnRefuseSaveIntoAnotherProject(dictPaths, sContainerId, dictWorkflow)
-        workflowManager.fnSaveWorkflowToContainer(
-            dictRaw["docker"], sContainerId, dictWorkflow, sPath)
-        fnRecordSelfWriteOfLoadedWorkflow(dictRaw, sContainerId, dictWorkflow)
+        with flockWorkflowSaveAndSwap(dictRaw, sContainerId):
+            fnRefuseSaveThatWouldLoseAnEdit(
+                dictRaw, sContainerId, dictWorkflow,
+                fsPriorHashForTheSeam(dictRaw, sContainerId, sPath),
+            )
+            fnCountSaveStarted(dictRaw, sContainerId)
+            workflowManager.fnSaveWorkflowToContainer(
+                dictRaw["docker"], sContainerId, dictWorkflow, sPath)
+            fnRecordSelfWriteOfLoadedWorkflow(
+                dictRaw, sContainerId, dictWorkflow)
 
     def fdictBuildVariables(sContainerId):
         return fdictResolveVariables(dictWorkflows, dictPaths, sContainerId)

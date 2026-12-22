@@ -669,8 +669,10 @@ def fsNormalizeDockerTime(sDockerTime):
     """Return Docker's RFC 3339 nanosecond time as a Python ISO string.
 
     Docker writes ``2026-10-08T21:52:01.123456789Z``; Python before 3.11
-    parses neither the ``Z`` nor nine fractional digits. The zero time
-    ``0001-01-01T00:00:00Z`` means "never", and becomes "".
+    parses neither the ``Z`` nor nine fractional digits, nor any count
+    but three or six, and Go drops a fraction's trailing zeros
+    (``21:52:01.5Z``), so the fraction is cut or padded to six. The zero
+    time ``0001-01-01T00:00:00Z`` means "never", and becomes "".
     """
     sText = (sDockerTime or "").strip()
     if not sText or sText.startswith(_S_DOCKER_ZERO_TIME_PREFIX):
@@ -681,7 +683,7 @@ def fsNormalizeDockerTime(sDockerTime):
         iZone = next(
             (iIndex for iIndex, sCharacter in enumerate(sFraction)
              if sCharacter in "+-"), len(sFraction))
-        sText = sMain + "." + sFraction[:iZone][:6] + sFraction[iZone:]
+        sText = sMain + "." + sFraction[:iZone][:6].ljust(6, "0") + sFraction[iZone:]
     datetimeParsed = _fdatetimeParseIso(sText)
     return datetimeParsed.isoformat() if datetimeParsed else ""
 

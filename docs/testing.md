@@ -131,40 +131,59 @@ neither was edited; if either was, it asks first, as for any overwrite.
 Projects generated before this rule keep their old placeholder tests
 until you regenerate them.
 
+Regenerating never erases or silently drops a test the step already
+runs. A tier that cannot be generated keeps the step's existing
+declaration and its result, and the step's overall test badge counts
+that tier's error, so it never reads green or N/A while a tier is
+unknown. If the step declares a test or standards file under another
+name (one you wrote, or one an older vaibify named without the step
+suffix) and regeneration would stop running it, vaibify removes it only
+when it can prove the file is its own unedited output; otherwise it
+asks first, and a file you confirm away stays on disk. Either way, the
+result names every file the step no longer runs. A JSON output whose
+top-level value is a string holding JSON is read as the JSON inside it,
+as the generated tests read it.
+
 The generator is a foundation, not a complete answer. Generating
 meaningful tests for arbitrary data structures is hard, so you, or an
 agent you direct, are expected to extend the standards for what matters
 in your science. An agent asked for tests is steered to the
 deterministic generator (`generate-tests-deterministic`), which pins
-what is actually in the data and never overwrites an edited file.
+what is actually in the data, never overwrites an edited file, and
+never stops running a hand-written test without the researcher's
+confirmation, which an agent cannot give.
 
 A quantitative standards file can also be refreshed from live data
 outside the dashboard, from the command line; see
 [CLI Reference](cli.md).
 
-A language model writes tests in two cases only, and each tier records
-which: `sGenerator` in its standards file and in the step
-(`deterministic`, `llm-fallback` or `llm`), a
-`# vaibify-generator:` first line in a model-written test file, and a
-note on the step's test rows for a model-written tier.
+A language model writes tests in one case only, and each tier records
+which generator wrote it: `sGenerator` in its standards file and in the
+step (`deterministic` or `llm-fallback`), a `# vaibify-generator:`
+first line in a model-written test file, and a note on the step's test
+rows for a model-written tier.
 
-- **Fallback (`llm-fallback`).** When vaibify cannot understand a
-  step's outputs -- the introspection script fails or prints nothing
-  readable (every tier), or no output yields a benchmark, so no
-  quantitative standards can be derived (the quantitative tier) --
-  **Generate** asks a model you have already enabled: Claude Code
-  installed in the container, or the provider API key you chose to
-  use. It never asks for a key. Nothing else causes a fallback: a
-  refused or failed write, a pending overwrite confirmation, a missing
-  step and missing outputs are reported as they are. A model reply
-  holding no standards is an error, never empty standards. With no model available, the
-  error names both what vaibify could not read and why no model was
-  asked.
-- **On request (`llm`).** A caller can turn the deterministic mode off
-  explicitly; the dashboard's **Generate** button does not.
+When vaibify cannot understand a step's outputs -- the introspection
+script fails or prints nothing readable (every tier), or no output
+yields a benchmark, so no quantitative standards can be derived (the
+quantitative tier) -- **Generate** asks a model you have already
+enabled: Claude Code installed in the container, or the provider API
+key you chose to use. It never asks for a key. Nothing else causes a
+fallback: a refused or failed write, a pending overwrite confirmation,
+a missing step and missing outputs are reported as they are. A model
+reply holding no standards is an error, never empty standards. With no
+model available, the error names both what vaibify could not read and
+why no model was asked.
 
-Both are researcher-only, because model-written test content must be
-reviewed, and the agent's deterministic generator cannot reach a model.
+The fallback is researcher-only, because model-written test content
+must be reviewed, and the agent's deterministic generator cannot reach
+a model. It follows the same rule as the deterministic writer for a
+file the step declares under another name: before any model is asked
+and before anything is written, vaibify asks you about one it cannot
+prove is its own unedited output, removes one it can, and names every
+file the step no longer runs. A model-written integrity or qualitative
+test has no standards file, so a standards file its tier declared is
+one of these.
 Generated standards are the published criteria that judge an output
 whose bytes moved, which is why their author is recorded.
 

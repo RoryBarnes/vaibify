@@ -421,11 +421,16 @@ def fnReconcileCommand(container, bAssumeYes, sBreakGlassSha256,
                        sForceAbandonOperationId, bTerminateRecorded,
                        sAbandonHostJournalSha256):
     """Prove a quarantined container's past operations settled."""
-    sys.exit(fiRunReconcileCommand(
+    from vaibify.gui.execEventWatcher import fiSettleForeignExecsForReconcile
+    iJournalOutcome = fiRunReconcileCommand(
         container, bAssumeYes, sBreakGlassSha256,
         sForceAbandonOperationId, sAbandonHostJournalSha256,
         bTerminateRecorded,
-    ))
+    )
+    if iJournalOutcome == 2:
+        sys.exit(iJournalOutcome)
+    sys.exit(iJournalOutcome or fiSettleForeignExecsForReconcile(
+        container, click.echo))
 
 
 def _fnSettleUnfinishedRename(sContainerName):

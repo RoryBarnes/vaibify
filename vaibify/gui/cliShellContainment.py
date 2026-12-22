@@ -7,6 +7,16 @@ exec in the containment seam's group-reporting script, records the
 session it opened on the host, ends it with proof on every exit, and
 reaps the sessions of CLIs that were killed outright.
 
+The exec is created through the Docker API, never the ``docker``
+binary, because the binary never hands back the id of the exec it
+creates. The connection registers that id before the exec starts
+(``vaibify.docker.execRegistry``), so every hub watching the daemon
+reads this shell as Vaibify's own rather than as a foreign exec. This
+terminal is then attached to the started exec's socket and relayed in
+raw mode, as ``docker exec -it`` relayed it: every keystroke, Ctrl-C
+included, reaches the remote shell, and a window resize reaches its
+terminal.
+
 It is a seam module beside ``terminalContainment``: it may build the
 wrapper and discover the group, which no module outside the seam may.
 It takes no container flock and writes no journal record, so a CLI
@@ -15,10 +25,14 @@ shell stays invisible to the quiescence claim (``docs/knownDebt.md``).
 
 import logging
 import os
+import select
 import signal
+import socket
+import sys
+import termios
+import tty
 
 from .terminalContainment import (
-    F_KILL_WAIT_SECONDS,
     TerminalContainmentError,
     fdictTerminateAndProveGroup,
     fiDiscoverTerminalProcessGroup,
@@ -43,6 +57,11 @@ _S_CLI_SHELL_DIRECTORY = os.path.expanduser("~/.vaibify/cliShells")
 _S_CLI_SHELL_SUFFIX = ".json"
 
 
+# How long the relay waits for input before it looks for a pending
+# window resize; a resize lands within this bound.
+F_RESIZE_POLL_SECONDS = 0.25
+_I_RELAY_CHUNK_BYTES = 65536
+
 # /proc/<pid>/stat's start time is field 22; after "pid (comm) " is
 # stripped the list begins at field 3, so it sits at index 19.
 _I_START_CLOCK_INDEX_AFTER_COMM = 19
@@ -64,10 +83,9 @@ def fnRunCleanedUpCliExec(sContainerName, sUser, listCommand):
     signalled and PROVEN empty before the record is deleted. A proof
     that cannot be reached keeps the record for the reaper
     (:func:`fdictReapOrphanedCliShells`), which acts once the CLI pid
-    is provably dead. The TTY stays ``docker exec``'s own; Ctrl-C
-    inside the shell reaches the remote shell as it always has.
+    is provably dead. Ctrl-C inside the shell reaches the remote shell
+    as it always has.
     """
-    from vaibify.docker.containerManager import fprocessLaunchInteractiveExec
     from vaibify.docker.dockerConnection import DockerConnection
     connectionDocker = DockerConnection()
     sContainerId = _fsRunningContainerIdForName(connectionDocker, sContainerName)
@@ -75,8 +93,8 @@ def fnRunCleanedUpCliExec(sContainerName, sUser, listCommand):
     sWrapperScript = fsBuildGroupReportingCommand(
         " ".join(listCommand), sMarkerPath,
     )
-    processChild = fprocessLaunchInteractiveExec(
-        sContainerName, sUser, sWrapperScript,
+    dictAttached = _fdictAttachInteractiveExec(
+        connectionDocker, sContainerId, sUser, sWrapperScript,
     )
     try:
         iSessionId = fiDiscoverTerminalProcessGroup(
@@ -86,38 +104,128 @@ def fnRunCleanedUpCliExec(sContainerName, sUser, listCommand):
             connectionDocker, sContainerName, sContainerId, iSessionId,
         )
     except BaseException:
-        # Discovery or the record write failed: the exec is attached and
-        # unrecorded, which is the leak this module exists to prevent, so
-        # end the child before re-raising rather than detaching from it.
-        _fnReapLaunchedChild(processChild)
+        # Discovery or the record write failed: the exec is unrecorded,
+        # which is the leak this module exists to prevent. Its session
+        # cannot be ended without the group it failed to discover, so
+        # the shell is let go and the failure raised, as before.
+        _fnDetachInteractiveExec(dictAttached)
         raise
     _fnAwaitCliExecThenEndItsSession(
-        processChild, connectionDocker, sContainerName, sContainerId,
+        dictAttached, connectionDocker, sContainerName, sContainerId,
         iSessionId, sRecordPath,
     )
 
 
-def _fnReapLaunchedChild(processChild):
-    """Best-effort: end a docker-exec child left by a failed launch.
+def _fdictAttachInteractiveExec(
+    connectionDocker, sContainerId, sUser, sWrapperScript,
+):
+    """Create the shell's exec, registered, and start it; return the attachment.
 
-    Reaped through the child's own ``Popen`` handle rather than the
-    tracked authority: the launch that produced the handle is the
-    acquisition, and ``terminate``/``kill`` on a handle are ordinary
-    method names the mutation scanner does not match. A failed launch
-    is not a process lifecycle to journal, only a child to end.
+    ``fsExecCreate`` registers the exec id before the start, so a hub
+    watching the daemon reads this shell as Vaibify's own. The
+    researcher-command lane keeps the image's own PATH, as the
+    ``docker exec`` this replaced did, and the agent terminal
+    variables ride the exec itself because a container created before
+    they existed does not carry them.
     """
-    if processChild is None:
+    from vaibify.config.agentTerminalEnvironment import (
+        fdictBuildAgentTerminalEnvironment,
+    )
+    from vaibify.docker.execLane import S_EXEC_LANE_RESEARCHER_COMMAND
+    sExecId = connectionDocker.fsExecCreate(
+        sContainerId, sUser=sUser,
+        listCommand=["/bin/sh", "-c", sWrapperScript],
+        dictEnvironment=fdictBuildAgentTerminalEnvironment(),
+        sLane=S_EXEC_LANE_RESEARCHER_COMMAND,
+    )
+    socketExec = connectionDocker.fsocketExecStart(sExecId, bTty=True)
+    dictAttached = {"sExecId": sExecId, "socketExec": socketExec}
+    _fnResizeExecToThisTerminal(connectionDocker, dictAttached)
+    return dictAttached
+
+
+def _fnResizeExecToThisTerminal(connectionDocker, dictAttached):
+    """Give the exec's terminal this terminal's size; skip when unknown.
+
+    The daemon refuses a resize until the exec's process is running, so
+    a refusal is ignored: the relay resizes again as it starts and on
+    every window change.
+    """
+    try:
+        tSize = os.get_terminal_size(sys.stdin.fileno())
+    except (OSError, ValueError):
         return
     try:
-        processChild.terminate()
-        processChild.wait(timeout=F_KILL_WAIT_SECONDS)
-    except Exception:  # noqa: BLE001 -- escalate to kill below
-        try:
-            processChild.kill()
-            processChild.wait()
-        except Exception:  # noqa: BLE001 -- already gone
-            logger.warning("could not end a CLI exec after a failed launch",
-                           exc_info=True)
+        connectionDocker.fnExecResize(
+            dictAttached["sExecId"], tSize.lines, tSize.columns,
+        )
+    except Exception:  # noqa: BLE001 -- a size is cosmetic, never fatal
+        logger.debug("could not resize a CLI exec", exc_info=True)
+
+
+def _fnDetachInteractiveExec(dictAttached):
+    """Close this terminal's side of the exec's socket; the exec is untouched."""
+    socketExec = dictAttached["socketExec"]
+    try:
+        socketExec.close()
+    except Exception:  # noqa: BLE001 -- already closed
+        logger.debug("could not close a CLI exec socket", exc_info=True)
+
+
+def _fnPumpTerminalUntilExit(connectionDocker, dictAttached):
+    """Relay this terminal to the exec until the exec's stream ends.
+
+    Raw mode hands every keystroke to the remote shell, and this
+    terminal's own settings come back on every exit, an interruption
+    included.
+    """
+    iInput = sys.stdin.fileno()
+    listSavedModes = termios.tcgetattr(iInput) if os.isatty(iInput) else None
+    dictResize = {"bPending": True}
+
+    def fnNoteResize(iSignal, _):
+        dictResize["bPending"] = True
+
+    fnPreviousHandler = signal.signal(signal.SIGWINCH, fnNoteResize)
+    try:
+        if listSavedModes is not None:
+            tty.setraw(iInput)
+        _fnRelayUntilEndOfStream(connectionDocker, dictAttached, dictResize)
+    finally:
+        signal.signal(signal.SIGWINCH, fnPreviousHandler)
+        if listSavedModes is not None:
+            termios.tcsetattr(iInput, termios.TCSADRAIN, listSavedModes)
+
+
+def _fnRelayUntilEndOfStream(connectionDocker, dictAttached, dictResize):
+    """Copy keystrokes in and output out; return when the exec's output ends."""
+    socketExec = dictAttached["socketExec"]
+    socketRaw = getattr(socketExec, "_sock", socketExec)
+    iInput, iOutput = sys.stdin.fileno(), sys.stdout.fileno()
+    listWatched = [socketRaw, iInput]
+    while True:
+        if dictResize["bPending"]:
+            dictResize["bPending"] = False
+            _fnResizeExecToThisTerminal(connectionDocker, dictAttached)
+        listReady, _, _ = select.select(listWatched, [], [], F_RESIZE_POLL_SECONDS)
+        if socketRaw in listReady:
+            baOutput = socketRaw.recv(_I_RELAY_CHUNK_BYTES)
+            if not baOutput:
+                return
+            _fnWriteAll(iOutput, baOutput)
+        if iInput in listReady:
+            baKeys = os.read(iInput, _I_RELAY_CHUNK_BYTES)
+            if baKeys:
+                socketRaw.sendall(baKeys)
+            else:
+                listWatched.remove(iInput)
+                socketRaw.shutdown(socket.SHUT_WR)
+
+
+def _fnWriteAll(iDescriptor, baData):
+    """Write every byte to a descriptor that may accept a partial write."""
+    while baData:
+        baData = baData[os.write(iDescriptor, baData):]
 
 
 def _fsRunningContainerIdForName(connectionDocker, sContainerName):
@@ -132,10 +240,10 @@ def _fsRunningContainerIdForName(connectionDocker, sContainerName):
 
 
 def _fnAwaitCliExecThenEndItsSession(
-    processChild, connectionDocker, sContainerName, sContainerId,
+    dictAttached, connectionDocker, sContainerName, sContainerId,
     iSessionId, sRecordPath,
 ):
-    """Wait for the exec; on any exit end its session, with proof."""
+    """Relay the exec until it ends; on any exit end its session, with proof."""
 
     def fnRaiseInterrupted(iSignal, _):
         raise CliExecInterruptedError(iSignal)
@@ -145,7 +253,7 @@ def _fnAwaitCliExecThenEndItsSession(
         for iSignal in (signal.SIGHUP, signal.SIGTERM)
     }
     try:
-        processChild.wait()
+        _fnPumpTerminalUntilExit(connectionDocker, dictAttached)
     except CliExecInterruptedError:
         pass
     finally:
@@ -153,21 +261,20 @@ def _fnAwaitCliExecThenEndItsSession(
             signal.signal(iSignal, fnHandler)
         _fnEndCliSessionAndRecord(
             connectionDocker, sContainerName, sContainerId, iSessionId,
-            sRecordPath, processChild,
+            sRecordPath, dictAttached,
         )
 
 
 def _fnEndCliSessionAndRecord(
     connectionDocker, sContainerName, sContainerId, iSessionId,
-    sRecordPath, processChild=None,
+    sRecordPath, dictAttached=None,
 ):
     """TERM, then KILL, the session; delete the record only on proof."""
     dictProof = fdictTerminateAndProveGroup(
         connectionDocker, sContainerName, sContainerId, iSessionId,
     )
-    if processChild is not None:
-        from vaibify.docker.containerManager import fnAwaitProcessOrKill
-        fnAwaitProcessOrKill(processChild, F_KILL_WAIT_SECONDS)
+    if dictAttached is not None:
+        _fnDetachInteractiveExec(dictAttached)
     if dictProof["bProvenEmpty"]:
         _fnUnlinkCliShellRecord(sRecordPath)
         return

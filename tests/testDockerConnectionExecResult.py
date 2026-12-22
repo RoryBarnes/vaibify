@@ -12,6 +12,8 @@ import warnings
 import pytest
 from unittest.mock import MagicMock, patch
 
+from tests.execRunFake import fnRouteExecsThroughExecRun
+
 from vaibify.docker.dockerConnection import (
     DockerConnection,
     ExecResult,
@@ -36,7 +38,7 @@ def _fMockContainer():
     mockImage.tags = ["vaibify:latest"]
     mockImage.id = "sha256:deadbeef"
     mockContainer.image = mockImage
-    return mockContainer
+    return fnRouteExecsThroughExecRun(mockContainer)
 
 
 # ---------------------------------------------------------------------

@@ -156,16 +156,19 @@ def _flistEligibleCategoryStates(dictStep):
     """Return per-category axis values that participate in the aggregate.
 
     Empty-command and already-``"unnecessary"`` categories are
-    excluded so the fold reflects only categories demanding a result.
+    excluded so the fold reflects only categories demanding a result --
+    except a category in ``"error"``: a tier vaibify could not generate
+    has no commands, and leaving it out let the step read green, or
+    N/A, while it was unknown (ruling D5, 2026-12-17).
     """
     dictVerification = dictStep.get("dictVerification", {})
     dictTests = dictStep.get("dictTests", {})
     listStates = []
     for sCategory, sVerifKey in _LIST_TEST_CATEGORIES:
         dictCat = dictTests.get(sCategory, {})
-        if not dictCat.get("saCommands", []):
-            continue
         sState = dictVerification.get(sVerifKey, "untested")
+        if not dictCat.get("saCommands", []) and sState != "error":
+            continue
         if sState == "unnecessary":
             continue
         listStates.append(sState)

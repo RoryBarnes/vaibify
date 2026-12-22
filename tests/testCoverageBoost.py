@@ -610,19 +610,6 @@ def test_delete_generated_test(clientHttp):
     assert responseHttp.json()["bSuccess"] is True
 
 
-def test_generate_test_no_claude(clientHttp):
-    """POST generate-test without Claude should return bNeedsFallback."""
-    _fnConnectToContainer(clientHttp)
-    dictPayload = {"bUseApi": False, "bDeterministic": False}
-    responseHttp = clientHttp.post(
-        f"/api/steps/{S_CONTAINER_ID}/0/generate-test",
-        json=dictPayload,
-    )
-    assert responseHttp.status_code == 200
-    dictResult = responseHttp.json()
-    assert dictResult["bNeedsFallback"] is True
-
-
 # =======================================================================
 # pipelineServer: _fnClearDownstreamUpstreamFlags (lines 1818-1828)
 # =======================================================================

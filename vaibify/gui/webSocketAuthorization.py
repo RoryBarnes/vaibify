@@ -35,6 +35,9 @@ __all__ = [
     "fnCloseWithCode",
     "fnServeUnderLiveConnectionCounters",
     "fbContainerIsPoisoned",
+    "fiHostAgentSessionRejectionCode",
+    "I_REJECT_AGENT_LANE",
+    "I_REJECT_INVALID_REQUEST",
     "I_REJECT_TERMINAL_DISABLED",
     "I_REJECT_TERMINAL_NOT_ON_HOST",
     "I_REJECT_POISONED",
@@ -44,6 +47,7 @@ __all__ = [
 import logging
 
 from vaibify.config import mutationAdmission
+from . import actionCatalog
 from . import browserSession
 from . import containerOwnership
 from .pipelineServer import fbHasAgentToken, fbValidateWebSocketOrigin
@@ -78,6 +82,16 @@ I_REJECT_TERMINAL_NOT_ON_HOST = 4504
 # problem -- the container is -- and the recovery is 'vaibify
 # reconcile', not a re-claim.
 I_REJECT_POISONED = 4423
+
+# The host-agent socket refuses the in-container agent outright: an
+# agent on the researcher's computer must never be started, steered or
+# briefed from inside a container. Its own code, because the caller's
+# credential is genuine; it is the lane that is refused.
+I_REJECT_AGENT_LANE = 4406
+
+# A host-agent request naming an agent, Hub, notice or environment the
+# hub does not know. Sent after an error message that names the value.
+I_REJECT_INVALID_REQUEST = 4400
 
 # A new pipeline or terminal socket arriving while a Quit has closed the
 # admission gate. Distinct from every authorization code, because the
@@ -178,6 +192,43 @@ def fiContainerSessionRejectionCode(connection, dictCtx, sName):
     ):
         return I_REJECT_FOREIGN_LEASE
     return _fiAuthorizedUnlessQuitting()
+
+
+def fiHostAgentSessionRejectionCode(connection, dictCtx):
+    """Return the host-agent socket's close code, or ``0`` when admitted.
+
+    Browser only. A connection presenting ANY in-container agent
+    credential is refused first, whatever its origin, so no container
+    can reach the lane by also faking a loopback ``Origin`` (a header
+    only browsers are prevented from forging). Then the browser gate:
+    a loopback origin and a valid per-browser credential. No lease is
+    asked for: the agent belongs to the Hub, not to an environment's
+    dashboard, and :func:`fiContainerSessionRejectionCode` must never
+    gate this socket, because its agent lane would admit a container.
+    """
+    if _fbPresentsAgentCredential(
+        connection, dictCtx.get("dictContainerOwners", {}),
+    ):
+        return I_REJECT_AGENT_LANE
+    if not fbCheckOrigin(connection):
+        return I_REJECT_BAD_ORIGIN
+    if not fsBrowserSessionIdForCredential(
+        connection, dictCtx.get("dictBrowserSessions", {}),
+    ):
+        return I_REJECT_BAD_TOKEN
+    return _fiAuthorizedUnlessQuitting()
+
+
+def _fbPresentsAgentCredential(connection, dictContainerOwners):
+    """Return True for the agent header, or any container's agent token."""
+    sHeaderName = actionCatalog.S_SESSION_HEADER_NAME.lower()
+    if connection.headers.get(sHeaderName, ""):
+        return True
+    return any(
+        fbHasAgentToken(connection, recordOwner.sAgentToken)
+        for recordOwner in list((dictContainerOwners or {}).values())
+        if getattr(recordOwner, "sAgentToken", "")
+    )
 
 
 def _fiAuthorizedUnlessQuitting():

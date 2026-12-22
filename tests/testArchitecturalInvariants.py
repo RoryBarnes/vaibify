@@ -3901,7 +3901,14 @@ def testOnlyTheGatedRouteConstructsATerminalSession():
 
 
 def testOnlyOneHandlerServesTheTerminalWebSocket():
-    """Control 2: exactly one handler answers ``/ws/terminal``."""
+    """Control 2: exactly one handler answers ``/ws/terminal``.
+
+    terminalRoutes registers exactly the two sockets named below, each
+    behind its own gate: the environment terminal (the ownership gate)
+    and, since 2026-12-17, the host-agent shell (the browser-only gate,
+    ``fiHostAgentSessionRejectionCode``). A third path would be a
+    session past no gate.
+    """
     listServing = [
         str(pathModule.relative_to(PACKAGE_DIR))
         for pathModule in _flistProductionPythonModules()
@@ -3912,9 +3919,19 @@ def testOnlyOneHandlerServesTheTerminalWebSocket():
         f"{_S_TERMINAL_WS_PATH}; found in: {listServing}"
     )
     sSource = fsReadSource(ROUTES_DIR / "terminalRoutes.py")
-    assert sSource.count("@app.websocket(") == 1, (
-        "terminalRoutes must register exactly one WebSocket endpoint, "
-        "so no second path can serve a session past the gate"
+    listPaths = re.findall(r'@app\.websocket\("([^"]+)"\)', sSource)
+    assert sSource.count("@app.websocket(") == len(listPaths) and sorted(
+        listPaths) == ["/ws/host-agent", "/ws/terminal/{sContainerId}"], (
+        "terminalRoutes must register exactly the terminal and the "
+        "host-agent WebSocket endpoints, so no other path can serve a "
+        f"session past a gate; found {listPaths}"
+    )
+    iHostAgentHandler = sSource.index('@app.websocket("/ws/host-agent")')
+    sHostAgentHandler = sSource[iHostAgentHandler:]
+    assert sHostAgentHandler.index(
+        "fiHostAgentSessionRejectionCode(",
+    ) < sHostAgentHandler.index("fnServeUnderLiveConnectionCounters("), (
+        "the host-agent socket must be gated before it is served"
     )
 
 
@@ -4411,7 +4428,9 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 805 -> 807 (2026-12-03): the environment-name route module is mounted beside the reach-approval one.
     # 807 -> 809 (2026-12-04): FastAPI's native request telemetry is switched off (nativeTelemetry.py).
     # 809 -> 810 (2026-12-08): the build-config patch routes are mounted on the hub control plane (merged with main, re-measured).
-    "appFactory.py": 810,
+    # 810 -> 811 (2026-12-17): the hub registers its exec-event watcher
+    # beside the host control channel.
+    "appFactory.py": 811,
     # 892 -> 897 (2026-10-28): a live environment rename vetoes the idle
     # watchdog, on the conversion's terms.
     # 897 -> 929 (2026-10-28): the idle watchdog's work vetoes become
@@ -4460,7 +4479,12 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 978 -> 991 (2026-11-07): the post-push verify carries its failure
     # back, as the manual verify route does; raised in the worker, it
     # quarantined the container over a verify that wrote nothing.
-    "routeContext.py": 991,
+    # 991 -> 1122 (2026-12-17): the project save's two refusals that
+    # keep an edit (a copy a reload replaced; an outside edit the poll
+    # has not loaded), their typed 409, and the lock-holding guard every
+    # carried save runs before its carrier opens. They sit beside the
+    # project-switched refusal and the carried save they guard.
+    "routeContext.py": 1122,
     # NEW at 808 (2026-09-03): conftestManager.py sat at exactly the
     # cap and crossed it when the generated conftest gained the walk
     # that locates the project repo from its own file. The stamped
@@ -5465,7 +5489,11 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 4384 -> 4386 (2026-10-31): the poll carries the Zenodo row's PROOF receipt verdict (proof-receipt plan, A11).
     # 4386 -> 4388 (2026-11-30): the reproduce row carries the server's note when a reproduction file is an accepted earlier version (levelGates holds the reading).
     # 4388 -> 4439 (2026-12-14): the poll finishes a rename that left a marker's digests behind, after the snapshot and before the verdicts (renameRepair holds the inference), drops modified-file entries the newest test run vouches for, ships each step's stored list (dictModifiedFilesByStep) beside the sign-off, and hashes the files each sign-off covers.
-    "routes/pipelineRoutes.py": 4439,
+    # 4439 -> 4504 (2026-12-17): the poll reads the save count before the
+    # fingerprint, and skips any of its own saves the seam refuses,
+    # including the invalidation save inside fileStatusManager
+    # (workflowReloadDetector and routeContext hold the rules).
+    "routes/pipelineRoutes.py": 4504,
     # NEW at 820 (2026-10-28): systemRoutes.py crossed the cap with the
     # bind-mount mode drift finding beside the X11 and limit findings it
     # already renders; one more comparison of the running container
@@ -5591,7 +5619,14 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # One concern -- what the test routes may do -- so not split.
     # 1325 -> 1328 (2026-10-27): a saved test is registered against
     # the project repo, so a category's file is not run twice.
-    "routes/testRoutes.py": 1328,
+    # 1328 -> 1402 (2026-12-17): a failed tier never replaces a
+    # declaration that runs and nothing is saved when no tier changed;
+    # the generate answer says which tiers were not written, why, and
+    # whether their tests were kept, names files the step no longer
+    # runs, and carries the recomputed aggregate; both generate routes
+    # share one confirmation answer (design G2.1, G2.2; D5, D6). Still
+    # one concern -- what the test routes may do -- so not split.
+    "routes/testRoutes.py": 1402,
     # +21 (2026-07-09): removing the arXiv connection also clears its
     # cached verify result (_fsClearArxivSyncCache) so the dashboard
     # cannot render a ghost divergence count — cohesive with the
@@ -6427,7 +6462,11 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # lines of work above, merged.
     # 3820 -> 3821 (2026-11-07): mounts the saved dashboard layout routes.
     # 3821 -> 3822 (2026-12-14): re-exports fbDropContentVouchedModifications, as it does every fileStatusManager public name.
-    "pipelineServer.py": 3822,
+    # 3822 -> 3835 (2026-12-17): the save seam holds the container's save
+    # lock, refuses a save that would lose an edit, and counts each save
+    # before it writes (routeContext and workflowReloadDetector hold the
+    # rules).
+    "pipelineServer.py": 3835,
     # NEW at 975 (2026-07-31): the commit-guard carrier (design §8) is
     # one normative unit — three commit modes, the shielded supervisor
     # + registry, the out-of-band cancellation plane, the parent-gated
@@ -7148,7 +7187,10 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 1214 -> 1215 (2026-10-01): the container twin reads TFRecord features from the decoded example.
     # 1215 -> 1213 (2026-10-19): two calls joined while the
     # introspection failures became OutputAnalysisError.
-    "introspectionScript.py": 1213,
+    # 1213 -> 1218 (2026-12-17): the container program parses a top-level
+    # JSON string once more, as the host loaders do, and the module says
+    # that rule is bound by a parity test (design G2.3).
+    "introspectionScript.py": 1218,
     # +30 (2026-08-24): per-category deterministic generation. A
     # researcher or agent asking for one tier must not have the other
     # two silently rewritten underneath them, so each write is gated
@@ -7443,7 +7485,9 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 2840 -> 2853 (2026-11-05): the listing attributes a held record bound to the caller's own browser session to the caller, so a tab's in-flight start is not "another session".
     # 2853 -> 2857 (2026-11-07): removing a registry entry removes the dashboard layout its name owned.
     # 2857 -> 2844 (2026-12-08): _fnAppendYamlListItem delegates to buildConfigPatch.flistAppendYamlListItems.
-    "registryRoutes.py": 2844,
+    # 2844 -> 2845 (2026-12-17): the listing carries each container
+    # environment's exec-watch claim (execEventWatcher).
+    "registryRoutes.py": 2845,
     # Grandfathered at 807 (2026-07-18): the catalog grows by design —
     # one block per new agent action (create-project in this lane;
     # project-context actions in the concurrent lane). It remains one
@@ -7680,7 +7724,12 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 1651 -> 1654 (2026-12-08): the build-config patch route is excluded from the agent lane, with why (merged with main, re-measured).
     # 1654 -> 1656 (2026-12-09): switch-to-rebuilt-image is excluded from the agent lane (rebuild-and-tools-tier plan, A1); merged with main, re-measured.
     # 1656 -> 1658 (2026-12-09): update-tools is excluded from the agent lane (rebuild-and-tools-tier plan, A1).
-    "actionCatalog.py": 1658,
+    # 1658 -> 1663 (2026-12-17): generate-tests-deterministic tells the
+    # agent that bGenerated is false when a tier was not written, what
+    # listCategoriesNotGenerated carries, and that a declared
+    # hand-written test is never released without the researcher
+    # (design G2, D6).
+    "actionCatalog.py": 1663,
     # +105 (2026-07-26): reconcile-remote-state — the one action that
     # repairs the dashboard after a push vaibify did not make (an
     # agent or a terminal 'git push'). It is fetch + verify-cache

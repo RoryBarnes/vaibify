@@ -189,7 +189,7 @@ def testWithNoConsentedModelTheErrorNamesBothFailures(listModelCalls):
 def testWhenNothingWasMisunderstoodNoModelIsAsked(listModelCalls, monkeypatch):
     monkeypatch.setattr(
         ContainerDouble, "ftResultExecuteCommand",
-        lambda self, sContainerId, sCommand, sWorkdir=None: (
+        lambda self, sContainerId, sCommand, sWorkdir=None, sLane=None: (
             (0, "[]") if "_vaibify_introspect_" in sCommand else (0, "")))
     dictResult = _fdictGenerate(ContainerDouble(bHasClaude=True))
     assert listModelCalls == []
@@ -307,7 +307,7 @@ def testTheAgentRouteCannotReachAModelThatTheResearcherRouteReaches(
         "sStochasticityClassification"] == "unintrospectable"
     responseResearcher = client.post(
         f"/api/steps/{S_CONTAINER_ID}/0/generate-test",
-        json={"bDeterministic": True, "bForceOverwrite": True})
+        json={"bForceOverwrite": True})
     assert responseResearcher.status_code == 200, responseResearcher.text
     assert listModelCalls == [False]
     assert responseResearcher.json()["dictQuantitative"]["sGenerator"] == (

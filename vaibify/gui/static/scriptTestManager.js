@@ -44,34 +44,18 @@ var VaibifyTestManager = (function () {
                 {}
             );
             setGeneratingInFlight.delete(iStep);
-            if (dictResult.bNeedsFallback) {
-                VaibifyApp.fnRenderStepList();
-                VaibifyApp.fnShowConfirmModal(
-                    "Claude Code Not Found",
-                    "Test generation requires Claude Code, " +
-                    "which is not installed in this container. " +
-                    "You can use the Anthropic API instead " +
-                    "(requires an API key, may incur charges).",
-                    function () { fnShowApiKeyDialog(iStep); }
-                );
-                return;
-            }
             if (dictResult.bNeedsOverwriteConfirm) {
                 VaibifyApp.fnRenderStepList();
-                var listFiles = dictResult.listModifiedFiles || [];
                 VaibifyApp.fnShowConfirmModal(
                     "Custom Test Files Detected",
-                    "The following test files have been " +
-                    "customized and will be overwritten:\n\n" +
-                    listFiles.join("\n") +
-                    "\n\nProceed with overwrite?",
+                    fsDescribePendingOverwrite(dictResult),
                     function () {
                         fnGenerateTestsForced(iStep);
                     }
                 );
                 return;
             }
-            if (!dictResult.bGenerated) {
+            if (!dictResult.bGenerated && !dictResult.dictStep) {
                 VaibifyApp.fnRenderStepList();
                 VaibifyApp.fnShowToast("No tests generated", "error");
                 VaibifyApp.fnShowErrorModal(
@@ -93,6 +77,26 @@ var VaibifyTestManager = (function () {
                 (error.message || String(error))
             );
         }
+    }
+
+    function fsDescribePendingOverwrite(dictResult) {
+        /* Two lists from the hub: files that would be overwritten, and
+           files the step declares that would stop being run (they stay
+           on disk). Nothing has been written yet. */
+        var listOverwritten = dictResult.listModifiedFiles || [];
+        var listReleased = dictResult.listFilesNoLongerDeclared || [];
+        var listParts = [];
+        if (listOverwritten.length > 0) {
+            listParts.push("The following test files have been " +
+                "customized and will be overwritten:\n\n" +
+                listOverwritten.join("\n"));
+        }
+        if (listReleased.length > 0) {
+            listParts.push("The following test files this step runs " +
+                "will no longer be run (they stay on disk):\n\n" +
+                listReleased.join("\n"));
+        }
+        return listParts.join("\n\n") + "\n\nProceed?";
     }
 
     function fbIsMissingOutputsRefusal(error) {
@@ -153,7 +157,14 @@ var VaibifyTestManager = (function () {
             VaibifyApp.fnShowErrorModal(
                 "These test categories failed to generate:\n\n" +
                 dictTally.listErrors.join("\n") +
+                fsDescribeKeptDeclarations(dictResult) +
                 "\n\nFix manually or ask a coding agent to fix.");
+        }
+        var listReleased = dictResult.listFilesNoLongerDeclared || [];
+        if (listReleased.length > 0) {
+            VaibifyApp.fnShowToast(
+                sStepLabel + ": these test files are no longer run " +
+                "by this step: " + listReleased.join(", "), "warning");
         }
         VaibifyApp.fnShowToast(
             sStepLabel + ": " + dictTally.iGenerated +
@@ -167,6 +178,22 @@ var VaibifyTestManager = (function () {
         if ((dictStep.saTestCommands || []).length > 0) {
             fnRunStepTests(iStep);
         }
+    }
+
+    function fsDescribeKeptDeclarations(dictResult) {
+        /* A failed tier never replaces tests the step already runs;
+           the hub says which it kept. */
+        var listKept = (dictResult.listCategoriesNotGenerated || [])
+            .filter(function (dictEntry) {
+                return dictEntry.bDeclarationKept;
+            })
+            .map(function (dictEntry) {
+                return VaibifyUtilities.fsTestCategoryLabel(
+                    dictEntry.sCategory);
+            });
+        if (listKept.length === 0) return "";
+        return "\n\nThe step's existing tests were kept and still run " +
+            "for: " + listKept.join(", ") + ".";
     }
 
     function _fdictTallyGeneratedCategories(dictResult) {

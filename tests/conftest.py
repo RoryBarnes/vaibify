@@ -387,12 +387,20 @@ T_REDIRECTED_STATE_STORES = (
     StateStoreRedirect("vaibify.config.sessionRegistry", "_S_SESSION_DIRECTORY", "sessions"),
     StateStoreRedirect("vaibify.config.keepAliveManager", "_S_PID_DIRECTORY", "caffeinate"),
     StateStoreRedirect("vaibify.config.operationJournal", "_S_JOURNAL_DIRECTORY", "journal"),
+    StateStoreRedirect("vaibify.config.hostAgents", "_S_HOST_AGENT_DIRECTORY", "hostAgent"),
     StateStoreRedirect("vaibify.gui.hostControlChannel", "_S_CONTROL_DIRECTORY", "control"),
     StateStoreRedirect(
         "vaibify.gui.routes.sessionRoutes", "_S_SPAWNED_HUB_LOG_DIRECTORY",
         "spawnedHubs",
     ),
     StateStoreRedirect("vaibify.gui.cliShellContainment", "_S_CLI_SHELL_DIRECTORY", "cliShells"),
+    # The exec registrations and the foreign execs a hub saw. A live
+    # lane's CLI child wrote registrations into the real home before
+    # these resolved per call (2026-12-17).
+    StateStoreRedirect("vaibify.docker.execRegistry", "fsRegistryDirectory", "execRegistry"),
+    StateStoreRedirect(
+        "vaibify.config.foreignExecRecords", "fsForeignExecDirectory", "foreignExecs",
+    ),
     StateStoreRedirect("vaibify.cli.commandBuild", "_S_BUILD_STAGING_DIRECTORY", "build"),
     StateStoreRedirect("vaibify.cli.commandBuild", "_S_BUILD_HASH_DIRECTORY", "cache"),
     StateStoreRedirect(
@@ -808,6 +816,28 @@ def fnKeepCouncilStartupOffTheRealDaemon(request, monkeypatch):
     from vaibify.gui import appFactory
     monkeypatch.setattr(
         appFactory, "_fdockerCreateCouncilClientOrNone", lambda: None)
+    yield
+
+
+@pytest.fixture(autouse=True)
+def fnKeepExecWatchingOffTheRealDaemon(request, monkeypatch):
+    """A non-live test's hub must not follow the real daemon's exec events.
+
+    Every hub starts a thread that follows the daemon's exec events and
+    records foreign execs (vaibify/gui/execEventWatcher.py). A TestClient
+    hub would follow the machine's daemon and could record what another
+    lane's live test runs, so outside the live lanes the watcher finds no
+    daemon and reports itself unavailable.
+    """
+    if any(
+        request.node.get_closest_marker(sMarker) is not None
+        for sMarker in ("docker", "docker_live", "dockerProbeUnderTest")
+    ):
+        yield
+        return
+    from vaibify.gui import execEventWatcher
+    monkeypatch.setattr(
+        execEventWatcher, "_fdockerCreateEventClientOrNone", lambda: None)
     yield
 
 

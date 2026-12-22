@@ -34,13 +34,28 @@ session adds is the banner: the first bytes the researcher sees say
 this shell runs on THEIR machine and that processes can outlive the
 tab, because the host-mode modal was acknowledged once at claim time
 and this reminder recurs per session.
+
+"Ask an agent" (2026-12-17) is the second endpoint here, because this
+is the only module allowed to build a terminal session. It opens a
+shell on the researcher's computer that runs ``vaibify agent``, for a
+Hub page rather than for an environment's dashboard. Its gate is the
+browser's alone -- an in-container agent is refused before anything
+exists -- and it asks for no lease. Its shell is journaled like any
+host shell, under a reserved identity no environment can own
+(``hostAgentIdentity``), so its record never quarantines, drains or
+reports on an environment. The page sends only names; the hub checks
+each against a closed set or the registry, and the folder comes from
+the registry, never from the page.
 """
 
 __all__ = ["fnRegisterAll"]
 
 import asyncio
+import os
+import shlex
+import sys
 
-from fastapi import WebSocket
+from fastapi import Request, WebSocket
 
 from .. import agentChatLifecycle
 from .. import pipelineServer as _pipelineServer
@@ -55,12 +70,18 @@ from ..pipelineServer import (
     fsContainerNameForId,
 )
 from ..webSocketAuthorization import (
+    I_REJECT_INVALID_REQUEST,
     ffnBuildPerFrameCredentialCheck,
     fiContainerSessionRejectionCode,
+    fiHostAgentSessionRejectionCode,
     fnCloseWithCode,
     fnServeUnderLiveConnectionCounters,
 )
 from ..terminalSession import HostTerminalSession, TerminalSession
+from .. import hostAgentBriefing
+from vaibify.config.hostAgentIdentity import fsMintHostAgentResourceId
+from vaibify.config.terminalRcfile import S_PROMPT_RESET_RCFILE
+from vaibify.config import hostAgents
 
 # The per-session reminder Rory ruled on (2026-08-15): the host-mode
 # modal is the standing consent, and this banner recurs at every shell
@@ -301,6 +322,264 @@ def _fnRecordTerminalAttribution(dictCtx, sContainerId, sDetail):
     )
 
 
+# ---------------------------------------------------------------------
+# Ask an agent: a host shell that runs `vaibify agent`.
+# ---------------------------------------------------------------------
+
+# The page sends at most this many startup warnings; a banner shows far
+# fewer, and the launch line must stay bounded.
+_I_MAX_WARNINGS = 32
+_I_MAX_PARAMETER_LENGTH = 256
+
+# Runs the hub's own vaibify, whatever the folder holds: `python -m`
+# would put the working directory first on sys.path, and an
+# environment's folder may well contain a package named vaibify.
+_S_PINNED_VAIBIFY_LAUNCHER = (
+    "import sys; sys.path[:] = [s for s in sys.path if s]; "
+    "sys.path.insert(0, sys.argv.pop(1)); "
+    "from vaibify.cli.main import main; main(prog_name='vaibify')"
+)
+
+
+class HostAgentRequestError(ValueError):
+    """A host-agent request named something the hub does not know."""
+
+
+def fsHostAgentBanner(sExecutionHostname=""):
+    """Return the host-agent panel's first output, naming where it runs."""
+    sWhere = (
+        "on \x1b[1m" + sExecutionHostname + "\x1b[0m, not on the "
+        "computer you are sitting at" if sExecutionHostname
+        else "on YOUR OWN machine, not in a container"
+    )
+    return (
+        "\r\n"
+        "\x1b[33m[vaibify]\x1b[0m This terminal runs " + sWhere + ".\r\n"
+        "\x1b[33m[vaibify]\x1b[0m The agent starts in its "
+        "ask-before-acting mode. Processes started\r\n"
+        "\x1b[33m[vaibify]\x1b[0m here can keep running after you "
+        "close this panel.\r\n"
+        "\r\n"
+    )
+
+
+def _fsRequireChoice(dictQuery, sKey, tChoices, bOptional=False):
+    """Return a query value that is one of ``tChoices``, or raise."""
+    sValue = dictQuery.get(sKey, "")
+    if (bOptional and not sValue) or sValue in tChoices:
+        return sValue
+    raise HostAgentRequestError(f"Unknown {sKey}: {sValue[:64]!r}")
+
+
+def _ftResolveRegisteredFolder(sEnvironmentName):
+    """Return ``(registry entry or None, folder)``; home with no name."""
+    if not sEnvironmentName:
+        return (None, os.path.realpath(os.path.expanduser("~")))
+    from vaibify.config.registryManager import fdictGetProject
+    dictProject = fdictGetProject(sEnvironmentName)
+    if dictProject is None:
+        raise HostAgentRequestError(
+            f"No environment named {sEnvironmentName[:64]!r} is registered"
+        )
+    sFolder = os.path.realpath(dictProject["sDirectory"])
+    if not os.path.isdir(sFolder):
+        raise HostAgentRequestError(
+            f"The folder of environment {sEnvironmentName!r} is missing"
+        )
+    return (dictProject, sFolder)
+
+
+def fdictValidateHostAgentRequest(websocket):
+    """Return the request's validated names, or raise HostAgentRequestError.
+
+    Every value is checked against a closed set or the registry. The
+    working directory is the registry's folder for the named
+    environment; nothing the page sends can name a folder.
+    """
+    listWarnings = websocket.query_params.getlist("sWarning")
+    dictQuery = {sKey: websocket.query_params.get(sKey, "") for sKey in
+                 ("sAgent", "sHub", "sAbout", "sEnvironment")}
+    if len(listWarnings) > _I_MAX_WARNINGS or any(
+        len(sValue) > _I_MAX_PARAMETER_LENGTH
+        for sValue in list(dictQuery.values()) + listWarnings
+    ):
+        raise HostAgentRequestError("The request is too long")
+    dictProject, sFolder = _ftResolveRegisteredFolder(
+        dictQuery["sEnvironment"],
+    )
+    setRepositoryNames = (
+        hostAgentBriefing.fsetRepositoryNamesForEnvironment(dictProject)
+    )
+    return {
+        "sAgent": _fsRequireChoice(
+            dictQuery, "sAgent", tuple(hostAgents.DICT_HOST_AGENT_VENDORS)),
+        "sHub": _fsRequireChoice(
+            dictQuery, "sHub", hostAgentBriefing.TUPLE_HUB_NAMES),
+        "sAbout": _fsRequireChoice(
+            dictQuery, "sAbout", tuple(hostAgentBriefing.DICT_BANNER_TOPICS),
+            bOptional=True),
+        "sEnvironmentName": dictQuery["sEnvironment"],
+        "sWorkingDirectory": sFolder,
+        "listWarnings": [
+            hostAgentBriefing.ftSanitizeWarning(
+                *hostAgentBriefing.ftParseWarningArgument(sWarning),
+                setRepositoryNames,
+            )
+            for sWarning in listWarnings
+        ],
+    }
+
+
+def fsBuildHostAgentLaunchLine(dictRequest):
+    """Return the rcfile line that runs ``vaibify agent``, every word quoted."""
+    import vaibify
+    sPackageParent = os.path.dirname(
+        os.path.dirname(os.path.abspath(vaibify.__file__)),
+    )
+    listWords = [
+        sys.executable, "-c", _S_PINNED_VAIBIFY_LAUNCHER, sPackageParent,
+        "agent", "--agent", dictRequest["sAgent"],
+        "--hub", dictRequest["sHub"],
+    ]
+    if dictRequest["sEnvironmentName"]:
+        listWords += ["--environment", dictRequest["sEnvironmentName"]]
+    if dictRequest["sAbout"]:
+        listWords += ["--about", dictRequest["sAbout"]]
+    for sCode, sSubject in dictRequest["listWarnings"]:
+        listWords += ["--warning", f"{sCode}:{sSubject}"]
+    return " ".join(shlex.quote(sWord) for sWord in listWords) + "\n"
+
+
+def _fsessionBuildHostAgent(app, dictRequest):
+    """Return the unstarted host-agent shell, under its reserved identity.
+
+    The host leg is built here rather than taken from the router: the
+    router sends a name it does not know to the Docker leg, and this
+    identity is one no registry entry will ever hold. Its resolver
+    answers for that identity alone.
+    """
+    from vaibify.host.hostConnection import (
+        HostConnection, UnknownHostProjectError,
+    )
+    sResourceId = fsMintHostAgentResourceId()
+    sFolder = dictRequest["sWorkingDirectory"]
+
+    def fsResolveFolder(sRequestedId):
+        if sRequestedId != sResourceId:
+            raise UnknownHostProjectError(sRequestedId)
+        return sFolder
+
+    return HostTerminalSession(
+        HostConnection(fnResolveProjectRoot=fsResolveFolder), sResourceId,
+        {"appState": app.state, "sContainerName": sResourceId,
+         "iOwnerGeneration": 0},
+        sRcfileText=S_PROMPT_RESET_RCFILE + fsBuildHostAgentLaunchLine(
+            dictRequest,
+        ),
+    )
+
+
+async def _fnRefuseInvalidHostAgentRequest(websocket, sMessage):
+    """Say what was wrong, then close with the invalid-request code."""
+    await websocket.accept()
+    await websocket.send_json({"sType": "error", "sMessage": sMessage})
+    await websocket.close(code=I_REJECT_INVALID_REQUEST)
+
+
+def _fsHostAgentBannerForThisSocket(dictCtx, websocket):
+    from ..webSocketAuthorization import fsBrowserSessionIdForCredential
+    sBrowserSessionId = fsBrowserSessionIdForCredential(
+        websocket, dictCtx.get("dictBrowserSessions"),
+    )
+    if _pipelineServer.fbConnectionIsRemote(
+        dictCtx.get("dictBrowserSessions"), sBrowserSessionId,
+    ):
+        return fsHostAgentBanner(
+            _pipelineServer.fsExecutionHostname() or "the remote machine",
+        )
+    return fsHostAgentBanner()
+
+
+async def _fnStartAndRunHostAgent(app, websocket, dictCtx, dictRequest):
+    """Start the journaled host shell and relay it like any terminal."""
+    await websocket.accept()
+    session = _fsessionBuildHostAgent(app, dictRequest)
+    try:
+        await asyncio.to_thread(session.fnStart)
+    except Exception as error:
+        await fnRejectTerminalStart(websocket, error)
+        return
+    try:
+        fbFrameCredentialStillActive = ffnBuildPerFrameCredentialCheck(
+            websocket, dictCtx.get("dictBrowserSessions"),
+        )
+        sBanner = _fsHostAgentBannerForThisSocket(dictCtx, websocket)
+    except BaseException:
+        await _pipelineServer._fnDrainAndCloseTerminalSession(
+            session, session.sSessionId, dictCtx["terminals"],
+        )
+        raise
+    await fnRunTerminalSession(
+        session, websocket, dictCtx["terminals"],
+        fbFrameCredentialStillActive=fbFrameCredentialStillActive,
+        sIntroductionBanner=sBanner,
+    )
+
+
+def _fnRegisterHostAgentWs(app, dictCtx):
+    """Register the host-agent WebSocket: browser-only, no lease."""
+
+    @app.websocket("/ws/host-agent")
+    async def fnHostAgentWs(websocket: WebSocket):
+        iRejectCode = fiHostAgentSessionRejectionCode(websocket, dictCtx)
+        if iRejectCode:
+            await fnCloseWithCode(websocket, iRejectCode)
+            return
+        try:
+            dictRequest = await asyncio.to_thread(
+                fdictValidateHostAgentRequest, websocket,
+            )
+        except HostAgentRequestError as error:
+            await _fnRefuseInvalidHostAgentRequest(websocket, str(error))
+            return
+        await fnServeUnderLiveConnectionCounters(
+            websocket, dictCtx.get("dictContainerOwners", {}), "",
+            lambda: _fnStartAndRunHostAgent(
+                app, websocket, dictCtx, dictRequest,
+            ),
+            lambda: _pipelineServer.fnIncrementWebSocketCount(app),
+            lambda: _pipelineServer.fnDecrementWebSocketCount(app),
+            dictSessionSockets=dictCtx.get("dictSessionSockets"),
+            dictBrowserSessions=dictCtx.get("dictBrowserSessions"),
+        )
+
+
+def _fnRegisterHostAgentDetection(app):
+    """Register GET /api/host-agents: what is installed, read-only."""
+    from ..routeContext import fnRejectAgentTokenLane
+
+    @app.get("/api/host-agents")
+    async def fdictListHostAgents(requestHttp: Request):
+        fnRejectAgentTokenLane(requestHttp)
+        listDetected = await asyncio.to_thread(
+            hostAgents.flistDetectHostAgents,
+        )
+        return {
+            "listAgents": [
+                {sKey: dictAgent[sKey] for sKey in (
+                    "sAgent", "sDisplayName", "bEnabled",
+                    "sAskModeDescription", "sDisabledReason",
+                    "bFenceAvailable",
+                )}
+                for dictAgent in listDetected
+            ],
+            "listInstallGuides": hostAgents.flistInstallGuides(),
+            "sContainerLoginNote": hostAgents.S_CONTAINER_LOGIN_NOTE,
+        }
+
+
 def fnRegisterAll(app, dictCtx):
     """Register all terminal routes."""
     _fnRegisterTerminalWs(app, dictCtx)
+    _fnRegisterHostAgentWs(app, dictCtx)
+    _fnRegisterHostAgentDetection(app)

@@ -252,6 +252,21 @@ def fixtureHostArchiveAnswersLikeTheMock(monkeypatch):
     )
 
 
+def _fpatchRequireCachedWorkflow(clientHttp, dictWorkflow):
+    """Patch the route's fetch to return the cached copy, as it does live.
+
+    The live fetch hands back the hub's cached copy, and a save refuses
+    a copy that is no longer the cached one, so the copy the test builds
+    is put in the cache first.
+    """
+    clientHttp.app.state.dictRouteContext["workflows"][S_CONTAINER_ID] = (
+        dictWorkflow)
+    return patch(
+        "vaibify.gui.routes.syncRoutes.fdictRequireWorkflow",
+        return_value=dictWorkflow,
+    )
+
+
 def _fnConnectToContainer(clientHttp):
     """POST to /api/connect, hold the owning lease, and return the dict.
 
@@ -355,13 +370,10 @@ def test_overleaf_push_acts_on_the_bound_project_not_the_edited_id(
     with patch(
         "vaibify.gui.syncDispatcher.ftResultPushToOverleaf",
         return_value=(0, "PUSH_STATUS=pushed\nHEAD_SHA=abc\nok\n"),
-    ) as mockPush, patch(
-        "vaibify.gui.routes.syncRoutes.fdictRequireWorkflow",
-        return_value={
-            "sWorkflowName": "Test Pipeline", "sOverleafProjectId": "agent-edited-id",
-            "sProjectRepoPath": "/workspace/repo", "listSteps": [],
-        },
-    ):
+    ) as mockPush, _fpatchRequireCachedWorkflow(clientHttp, {
+        "sWorkflowName": "Test Pipeline", "sOverleafProjectId": "agent-edited-id",
+        "sProjectRepoPath": "/workspace/repo", "listSteps": [],
+    }):
         responseHttp = clientHttp.post(
             f"/api/overleaf/{S_CONTAINER_ID}/push",
             json={"listFilePaths": ["/workspace/Plot/fig.pdf"]},
@@ -2127,10 +2139,7 @@ def test_zenodo_archive_resolves_repo_relative_selections(clientHttp):
         "sZenodoService": "sandbox",
         "sProjectRepoPath": "/workspace/repo",
     }
-    with patch(
-        "vaibify.gui.routes.syncRoutes.fdictRequireWorkflow",
-        return_value=dictWf,
-    ), patch(
+    with _fpatchRequireCachedWorkflow(clientHttp, dictWf), patch(
         "vaibify.gui.syncDispatcher.ftResultArchiveToZenodo",
         return_value=(0, 'ZENODO_RESULT={"iDepositId": 999, '
                      '"sDoi": "10.5072/zenodo.999", '
@@ -2168,10 +2177,7 @@ def test_zenodo_archive_writes_its_request_and_outcome_to_the_log(
         "sZenodoService": "sandbox",
         "sProjectRepoPath": "/workspace/repo",
     }
-    with patch(
-        "vaibify.gui.routes.syncRoutes.fdictRequireWorkflow",
-        return_value=dictWf,
-    ), patch(
+    with _fpatchRequireCachedWorkflow(clientHttp, dictWf), patch(
         "vaibify.gui.syncDispatcher.ftResultArchiveToZenodo",
         return_value=(0, 'ZENODO_RESULT={"iDepositId": 999, '
                      '"sDoi": "10.5072/zenodo.999", '
@@ -2210,10 +2216,7 @@ def test_zenodo_archive_passes_parent_deposit_id_to_dispatcher(clientHttp):
         "sZenodoService": "sandbox",
         "sZenodoDepositionId": "491655",
     }
-    with patch(
-        "vaibify.gui.routes.syncRoutes.fdictRequireWorkflow",
-        return_value=dictWf,
-    ), patch(
+    with _fpatchRequireCachedWorkflow(clientHttp, dictWf), patch(
         "vaibify.gui.syncDispatcher.ftResultArchiveToZenodo",
         return_value=(0, 'ZENODO_RESULT={"iDepositId": 999, '
                      '"sDoi": "10.5072/zenodo.999", '

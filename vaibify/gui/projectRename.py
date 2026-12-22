@@ -461,15 +461,20 @@ def fdictBuildRenamePreview(dictCtx, sContainerId, dictProject, sNewName):
 def fdictRenameProject(dictCtx, sContainerId, dictProject, sNewName):
     """Write the new name through the canonical save, confined to the repo.
 
-    The selected file is loaded fresh and saved to ITS path, never
-    through ``routeContext.fnSaveWorkflow``, which saves whichever
-    project the container has loaded. Only when the selected file IS
-    that loaded project does the hub's cache follow the new name and
-    the self-write fingerprint move with the file.
+    A project the container does not have open is loaded fresh and
+    saved to ITS path, never through ``dictCtx["save"]``, which saves
+    whichever project the container has loaded. The open project is the
+    one file that save owns: its cached copy is renamed and saved
+    through it, so the rename is refused rather than erasing an edit
+    the hub has not read yet, and the cache and the self-write
+    fingerprint move with the file.
     """
-    from .pipelineServer import fnRecordSelfWriteOfLoadedWorkflow
-    connectionDocker = dictCtx["docker"]
     sWorkflowPath = dictProject["sPath"]
+    if dictCtx["paths"].get(sContainerId) == sWorkflowPath and (
+            dictCtx["workflows"].get(sContainerId) is not None):
+        return _fdictRenameTheOpenProject(
+            dictCtx, sContainerId, sWorkflowPath, sNewName)
+    connectionDocker = dictCtx["docker"]
     dictWorkflow = _fdictLoadSelectedProject(
         connectionDocker, sContainerId, sWorkflowPath,
     )
@@ -484,11 +489,24 @@ def fdictRenameProject(dictCtx, sContainerId, dictProject, sNewName):
             "tForbiddenNames": (".git",),
         },
     )
-    dictCached = dictCtx["workflows"].get(sContainerId)
-    if dictCached is not None and (
-            dictCtx["paths"].get(sContainerId) == sWorkflowPath):
-        dictCached["sWorkflowName"] = sNewName
-        fnRecordSelfWriteOfLoadedWorkflow(dictCtx, sContainerId, dictWorkflow)
-        dictCached["_sSourceFingerprint"] = dictWorkflow["_sSourceFingerprint"]
+    return {"bDryRun": False, "sWorkflowPath": sWorkflowPath,
+            "sOldName": sOldName, "sNewName": sNewName}
+
+
+def _fdictRenameTheOpenProject(dictCtx, sContainerId, sWorkflowPath, sNewName):
+    """Rename the open project's cached copy and save it through the seam.
+
+    A save the seam refuses has written nothing, so the cached copy
+    takes its old name back and the cache keeps describing the file.
+    """
+    dictWorkflow = dictCtx["workflows"][sContainerId]
+    _fnRefuseTokenUses(dictWorkflow)
+    sOldName = dictWorkflow.get("sWorkflowName", "")
+    dictWorkflow["sWorkflowName"] = sNewName
+    try:
+        dictCtx["save"](sContainerId, dictWorkflow)
+    except Exception:
+        dictWorkflow["sWorkflowName"] = sOldName
+        raise
     return {"bDryRun": False, "sWorkflowPath": sWorkflowPath,
             "sOldName": sOldName, "sNewName": sNewName}

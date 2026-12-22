@@ -170,7 +170,6 @@ from .templateManager import (  # noqa: F401
     fbStampedFileIsUnmodified,
     SET_PRIOR_TEMPLATE_HASHES,
     S_GENERATOR_DETERMINISTIC,
-    S_GENERATOR_LLM,
     S_GENERATOR_LLM_FALLBACK,
     _QUANTITATIVE_TEMPLATE_HEADER,
     _QUANTITATIVE_TEMPLATE_FOOTER,
@@ -663,14 +662,23 @@ def _fdictBuildQuantitativeStandards(
 
 
 def _fsCollectIntrospectorErrors(listdictReports):
-    """Concatenate per-file error messages for the unintrospectable banner."""
+    """Say, file by file, why no output yielded a number to compare.
+
+    Every file gets a reason, including one that loaded cleanly and
+    held no numbers: leaving it out once made the whole reason empty,
+    and the researcher was told no output could be loaded.
+    """
     listMessages = []
     for dictReport in listdictReports:
+        sFileName = dictReport.get("sFileName", "")
         sError = dictReport.get("sError", "")
         if sError:
+            listMessages.append(f"{sFileName}: {sError}")
+        elif not dictReport.get("bLoadable"):
+            listMessages.append(f"{sFileName}: could not be loaded")
+        elif not dictReport.get("listBenchmarks"):
             listMessages.append(
-                f"{dictReport.get('sFileName', '')}: {sError}"
-            )
+                f"{sFileName}: loaded, but holds no numeric values")
     return "; ".join(listMessages)
 
 
@@ -800,7 +808,7 @@ def fnRequireStepOutputsExist(connectionDocker, sContainerId, dictWorkflow,
 def fdictGenerateAllTestsDeterministic(
     connectionDocker, sContainerId, iStepIndex,
     dictWorkflow, dictVariables, bForceOverwrite=False,
-    setCategories=None,
+    setCategories=None, bModelFillsUnknownQuantitative=False,
 ):
     """Generate the requested test categories deterministically.
 
@@ -809,7 +817,8 @@ def fdictGenerateAllTestsDeterministic(
     categories are wanted: it reads the step's declared outputs, and
     reading them three times would be three container round-trips for
     one answer. Missing outputs refuse before anything is written,
-    the tests directory included.
+    the tests directory included. ``bModelFillsUnknownQuantitative`` is
+    set by the researcher's route alone; see the writer it is passed to.
     """
     fnRequireStepOutputsExist(
         connectionDocker, sContainerId, dictWorkflow, iStepIndex,
@@ -843,6 +852,8 @@ def fdictGenerateAllTestsDeterministic(
         listdictReports, fTolerance, bForceOverwrite,
         dictWorkflow.get("sProjectRepoPath", ""),
         sClassification, setCategories,
+        dictDeclaredTests=dictStep.get("dictTests"),
+        bModelFillsUnknownQuantitative=bModelFillsUnknownQuantitative,
     )
 
 
@@ -928,9 +939,9 @@ def _fdictMergeWithExistingStandards(
 def fdictGenerateAllTests(
     connectionDocker, sContainerId, iStepIndex,
     dictWorkflow, dictVariables, bUseApi=False, sApiKey=None,
-    sUser=None, bDeterministic=True, bForceOverwrite=False,
+    sUser=None, bForceOverwrite=False,
 ):
-    """Generate all three test categories via LLM or deterministically.
+    """Generate all three test categories deterministically.
 
     Deterministic generation falls back to a consented language model
     only where it could not understand the outputs; ``llmTestGeneration``
@@ -940,8 +951,7 @@ def fdictGenerateAllTests(
     from .llmTestGeneration import fdictGenerateAndStampTests
     return fdictGenerateAndStampTests(
         connectionDocker, sContainerId, iStepIndex, dictWorkflow,
-        dictVariables, bUseApi, sApiKey, sUser, bDeterministic,
-        bForceOverwrite,
+        dictVariables, bUseApi, sApiKey, sUser, bForceOverwrite,
     )
 
 

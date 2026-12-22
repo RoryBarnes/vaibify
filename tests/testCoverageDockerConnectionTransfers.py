@@ -24,6 +24,7 @@ from tests.confinedWriteHarness import ExecProgramDaemon
 from vaibify.config import mutationAdmission
 from vaibify.docker import dockerConnection as dockerConnectionModule
 from vaibify.docker.dockerConnection import DockerConnection
+from tests.execRunFake import fnRouteExecsThroughExecRun
 
 
 S_CONTAINER_ID = "8e1d44c0b7a2f9936d10"
@@ -55,6 +56,7 @@ class RecordingContainer:
         self.listExecAnswers = []
         self.listExecCalls = []
         self.listArchiveChunks = []
+        fnRouteExecsThroughExecRun(self)
         self.errorArchive = None
 
     def reload(self):

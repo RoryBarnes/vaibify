@@ -21,6 +21,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from tests.execRunFake import fnRouteExecsThroughExecRun
 from vaibify.docker import execLane
 from vaibify.docker.dockerConnection import (
     DockerConnection, _CACHED_CONTAINER_USER, _CACHED_IMAGE_PATH,
@@ -150,7 +151,7 @@ def _fMockContainer(sImagePath=S_IMAGE_PATH, sId="abc123"):
     mockContainer.attrs = {"Config": {"Env": ["PATH=" + sImagePath]}}
     mockContainer.image.attrs = {"Config": {"User": "scientist"}}
     mockContainer.exec_run.return_value = (0, (b"ok", b""))
-    return mockContainer
+    return fnRouteExecsThroughExecRun(mockContainer)
 
 
 @pytest.fixture

@@ -689,35 +689,6 @@ def test_flistBuildRunArgs_carries_the_classic_renderer_switch(mockX11):
 
 
 @pytest.mark.falsification
-def test_the_connect_shell_carries_the_classic_renderer_switch():
-    """``vaibify connect``'s exec sets the switch before the container name.
-
-    A container created before the switch existed keeps its old
-    environment, so the exec carries the variable itself. Docker reads
-    options only before the container name; after it they would be
-    the program's arguments.
-
-    Kills: dropping the agent terminal environment from
-    ``fprocessLaunchInteractiveExec``.
-    """
-    from vaibify.docker.containerManager import (
-        fprocessLaunchInteractiveExec,
-    )
-    with patch(
-        "vaibify.docker.containerManager.subprocess.Popen",
-    ) as mockPopen:
-        fprocessLaunchInteractiveExec("projectBox", "researcher", "exec sh")
-    listArgv = mockPopen.call_args[0][0]
-    iContainerIndex = listArgv.index("projectBox")
-    assert _fbArgumentsCarryEnvironmentPair(
-        listArgv[:iContainerIndex], S_CLASSIC_RENDERER_SWITCH,
-    ), listArgv
-    assert listArgv[iContainerIndex:] == [
-        "projectBox", "/bin/sh", "-c", "exec sh",
-    ]
-
-
-@pytest.mark.falsification
 @patch(
     "vaibify.docker.containerManager.flistConfigureX11Args",
     return_value=[],

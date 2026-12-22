@@ -2,8 +2,8 @@
 
 ``generate-tests`` is two things behind one path: deterministic
 introspection of the researcher's declared outputs, and an LLM
-round-trip taken when neither ``bDeterministic`` nor ``bUseApi`` is
-set. It is marked user-only for the second, which left an inversion --
+round-trip when a consented model falls back for it. It is marked
+user-only for the second, which left an inversion --
 an agent hand-writing assertions through ``save-and-run-test`` was
 permitted, while vaibify DERIVING the same assertions mechanically
 from the researcher's own files was not. The unreviewed path was open
@@ -68,7 +68,6 @@ def test_the_forced_request_pins_every_dangerous_flag():
     requestForced = _DeterministicGenerateRequest()
     assert requestForced.bUseApi is False
     assert requestForced.sApiKey is None
-    assert requestForced.bDeterministic is True
     assert requestForced.bForceOverwrite is False, (
         "an agent must not silently replace a test file the researcher "
         "edited; the generator answers bNeedsOverwriteConfirm instead"

@@ -127,6 +127,51 @@ directory names, the dependency diagram) are treated as untrusted
 markup: wrongly typed fields are refused by name, the frontend escapes
 through one quote-safe function, and the diagram is shown as an image.
 
+## An agent on the researcher's computer
+
+**Ask an agent** (see [Ask an Agent](askAnAgent.md)) opens a shell on
+the host that runs a coding agent with the researcher's own authority.
+It is a new host surface, and it is sealed from the containers:
+
+- **Only the browser can open it.** The socket `/ws/host-agent` refuses
+  any request carrying an in-container agent's credential before it
+  builds anything, whatever origin that request claims, and otherwise
+  requires a loopback origin and the browser's own credential. The
+  route that lists installed agents refuses the agent lane too, and
+  returns names and reasons, never a launch argument or a path.
+- **The page sends names, not text.** Which agent, which Hub, which
+  environment, which notice, and for a build warning its catalog code
+  and repository. Each is checked against a closed set or the
+  registry, and an unknown one is refused with its name. The working
+  folder comes from the registry, never from the request.
+- **The hub writes the opening message.** It is composed from the
+  hub's own text: the notice's description, and for a warning its
+  meaning from vaibify's catalog. A warning's sentence was written in
+  the container and is never passed on. A subject is kept only if the
+  environment's `vaibify.yml` lists it as a repository.
+- **The hub's own vaibify runs it.** The shell runs `vaibify agent`
+  from the package the hub was started from, with every word quoted,
+  never a `vaibify` found in the working folder.
+- **Ask mode is forced.** Vaibify starts each agent in its
+  ask-before-acting mode, and an agent whose mode it cannot set is not
+  offered. Allow rules the researcher wrote into an agent's own
+  settings still apply; vaibify neither reads nor changes them.
+- **The shell is journaled** under a per-session identity no
+  environment name can spell, so its record never quarantines, drains
+  or reports on an environment.
+
+An agent on the host can still run `docker exec` itself. Where an agent
+supports a deny list, vaibify denies every command that enters a
+container (`docker exec`, `docker attach`, `docker run`,
+`docker compose exec`, `colima ssh`, `limactl shell`, `vaibify
+connect`, and their aliases), which stops mistakes but not a determined or misled agent.
+The backstop is detection: every exec vaibify creates is registered by
+id before it starts, and each hub follows the daemon's exec events for
+the containers it manages. An exec no vaibify process registered marks
+that environment's quiescence **unproven** until the container stops or
+restarts. Attribution is by exec id alone; the reported command is
+shown to the researcher as text and never used to decide.
+
 ## What the hub runs inside the container
 
 The hub performs its own work in a container through `docker exec`:

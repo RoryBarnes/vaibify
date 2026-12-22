@@ -10,6 +10,7 @@ from fastapi.responses import Response
 
 from .. import workflowManager
 from ..routeContext import (
+    fcontextHoldTheProjectSaveOnceItIsSafe,
     fdictRequireLaneTupleForCommit,
     fdictStampDockerIdForJournal,
 )
@@ -81,6 +82,7 @@ def _fnCommitSettingsUpdate(
     probe either finds the prior bytes (nothing landed), the expected
     bytes (the write landed; a pending migration may shift them, which
     reads as quarantine-until-reconciled, never as a silent guess).
+    A save that would erase an edit is refused before the carrier opens.
     """
     from .. import commitCarrier
     appState = requestHttp.app.state
@@ -91,19 +93,23 @@ def _fnCommitSettingsUpdate(
         dictWorkflow)
     for sKey, value in dictUpdates.items():
         dictWorkflow[sKey] = value
-    commitCarrier.fdictCommitSynchronousMutation(
-        appState, dictLaneTuple["sContainerName"], sContainerId,
-        dictLaneTuple, "file-write",
-        dictCtx["paths"].get(sContainerId, "") or "project.json",
-        lambda: dictCtx["save"](sContainerId, dictWorkflow),
-        {
-            **fdictStampDockerIdForJournal(sContainerId),
-            "sExpectedSha256": (
-                workflowManager.fsComputeWorkflowFingerprint(dictWorkflow)
-            ),
-            "sPriorSha256": sPriorFingerprint,
-        },
-    )
+    with fcontextHoldTheProjectSaveOnceItIsSafe(
+        dictCtx, sContainerId, dictWorkflow,
+    ):
+        commitCarrier.fdictCommitSynchronousMutation(
+            appState, dictLaneTuple["sContainerName"], sContainerId,
+            dictLaneTuple, "file-write",
+            dictCtx["paths"].get(sContainerId, "") or "project.json",
+            lambda: dictCtx["save"](sContainerId, dictWorkflow),
+            {
+                **fdictStampDockerIdForJournal(sContainerId),
+                "sExpectedSha256": (
+                    workflowManager.fsComputeWorkflowFingerprint(
+                        dictWorkflow)
+                ),
+                "sPriorSha256": sPriorFingerprint,
+            },
+        )
 
 
 def _fsOpenProjectLogsDirectory(dictCtx, sContainerId):

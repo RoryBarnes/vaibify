@@ -10,6 +10,7 @@ from unittest.mock import MagicMock, patch, PropertyMock
 
 from vaibify.docker import dockerConnection as dockerConnectionModule
 from vaibify.docker.dockerConnection import DockerConnection
+from tests.execRunFake import fnRouteExecsThroughExecRun
 
 
 # -----------------------------------------------------------------------
@@ -35,7 +36,7 @@ def _fMockContainer():
     mockImage.tags = ["vaibify:latest"]
     mockImage.id = "sha256:deadbeef"
     mockContainer.image = mockImage
-    return mockContainer
+    return fnRouteExecsThroughExecRun(mockContainer)
 
 
 # -----------------------------------------------------------------------

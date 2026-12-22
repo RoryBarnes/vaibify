@@ -26,6 +26,7 @@ import pytest
 
 from vaibify.resources import (
     S_CONTAINER_IMAGE_TREE,
+    S_HOST_AGENT_TREE,
     S_TEMPLATES_TREE,
     fpathContainerImageRoot,
     fpathTemplatesRoot,
@@ -97,7 +98,7 @@ def testDockerDirDoesNotResolveOntoTheDockerSdk():
 
 
 @pytest.mark.parametrize("sTreeName", [
-    S_TEMPLATES_TREE, S_CONTAINER_IMAGE_TREE,
+    S_TEMPLATES_TREE, S_CONTAINER_IMAGE_TREE, S_HOST_AGENT_TREE,
 ])
 def testPackageDataDeclaresEachShippedTree(sTreeName):
     """pyproject must declare each tree, or no wheel will carry it.

@@ -16,6 +16,19 @@ Then every file a plan would replace or remove is checked for a
 researcher's edits (the test file by its body hash, the standards by
 their digest), and a single pending confirmation touches nothing.
 
+A plan can also RELEASE a file: the step declares a test or standards
+file under another name (hand-written, or an older vaibify's unsuffixed
+one) that the regenerated category will no longer run. Vaibify's own
+unedited file, proved the same two ways, is replaced and removed; any
+other asks first, as an overwrite does, and stays on disk if the
+researcher confirms. Every released file is named in the answer
+(ruling D6, 2026-12-17). A plan that failed releases nothing, because
+its category keeps its declaration -- unless the researcher's consented
+model will write that category instead (the quantitative fallback in
+``llmTestGeneration``), in which case its files are checked here too,
+before anything at all is written. The model lanes put their own
+targets through this same guard.
+
 Every generator helper is looked up on the ``testGenerator`` module at
 call time, as ``llmTestGeneration`` does, so a patch of a
 ``testGenerator`` name applies here too.
@@ -218,6 +231,15 @@ def _flistPlanCategories(
     return listPlans
 
 
+def _fbPlanWritesItsFiles(dictPlan):
+    """Return True when the plan's files will be written, here or by a model.
+
+    A failed plan writes nothing, unless the consented model will write
+    the category's own target files in its place (``bAModelFillsIt``).
+    """
+    return not dictPlan.get("sError") or dictPlan.get("bAModelFillsIt", False)
+
+
 def _flistFilesAPlanWouldOverwrite(connectionDocker, sContainerId, dictPlan):
     """Return the researcher-modified files a plan would replace or remove.
 
@@ -227,7 +249,7 @@ def _flistFilesAPlanWouldOverwrite(connectionDocker, sContainerId, dictPlan):
     hash, the standards file by its digest.
     """
     listModified = []
-    if dictPlan.get("sError"):
+    if not _fbPlanWritesItsFiles(dictPlan):
         return listModified
     if not moduleGenerator._fbFileMatchesTemplate(
         connectionDocker, sContainerId, dictPlan["sTestPath"],
@@ -243,6 +265,113 @@ def _flistFilesAPlanWouldOverwrite(connectionDocker, sContainerId, dictPlan):
         ):
             listModified.append(dictPlan["sStandardsPath"])
     return listModified
+
+
+S_RELEASED_ABSENT = "absent"
+S_RELEASED_VAIBIFY = "vaibify"
+S_RELEASED_RESEARCHER = "researcher"
+
+
+def _fsResolveDeclaredPath(sPath, sProjectRepoPath):
+    """Return a declared repo-relative or absolute path, container-absolute."""
+    if not isinstance(sPath, str) or not sPath:
+        return ""
+    if posixpath.isabs(sPath):
+        return posixpath.normpath(sPath)
+    return posixpath.normpath(posixpath.join(sProjectRepoPath, sPath))
+
+
+def _flistFilesAPlanReleases(dictPlan, dictDeclaredTests, sProjectRepoPath):
+    """Return ``(sPath, sTemplate)`` for each declared file the plan stops running.
+
+    ``sTemplate`` is the category's test template for a test file and
+    "" for a standards file, so each is proved by its own rule. A target
+    of "" means the category will declare no such file at all.
+    """
+    if not _fbPlanWritesItsFiles(dictPlan):
+        return []
+    dictDeclared = (dictDeclaredTests or {}).get(dictPlan["sKey"])
+    if not isinstance(dictDeclared, dict):
+        return []
+    listReleased = []
+    for sField, sTarget, sTemplate in (
+        ("sFilePath", dictPlan["sTestPath"], dictPlan["sTestCode"]),
+        ("sStandardsPath", dictPlan["sStandardsPath"], ""),
+    ):
+        sDeclared = _fsResolveDeclaredPath(
+            dictDeclared.get(sField), sProjectRepoPath)
+        if sDeclared and sDeclared != posixpath.normpath(sTarget):
+            listReleased.append((sDeclared, sTemplate))
+    return listReleased
+
+
+def _fsClassifyReleasedFile(connectionDocker, sContainerId, sPath, sTemplate):
+    """Say whose a released file is: absent, vaibify's unedited, or not proven.
+
+    A file that exists but cannot be read is never assumed to be
+    vaibify's: removing it would destroy what nobody looked at.
+    """
+    if not connectionDocker.flistContainerPathsExist(sContainerId, [sPath])[0]:
+        return S_RELEASED_ABSENT
+    sText = moduleGenerator.fsReadFileFromContainer(
+        connectionDocker, sContainerId, sPath,
+    )
+    if not isinstance(sText, str) or not sText:
+        return S_RELEASED_RESEARCHER
+    if sTemplate:
+        bVaibifys = moduleGenerator._fbFileMatchesTemplate(
+            connectionDocker, sContainerId, sPath, sTemplate,
+        )
+    else:
+        bVaibifys = moduleGenerator.fbStandardsTextIsUnmodified(sText)
+    return S_RELEASED_VAIBIFY if bVaibifys else S_RELEASED_RESEARCHER
+
+
+def _fdictClassifyReleases(
+    connectionDocker, sContainerId, listPlans, dictDeclaredTests,
+    sProjectRepoPath,
+):
+    """Return ``{category key: [(sPath, sOwner)]}`` for every released file.
+
+    A plan needs only ``sKey``, ``sTestPath``, ``sTestCode`` and
+    ``sStandardsPath`` here, so a model lane describes its own targets
+    the same way and is checked by the same rule.
+    """
+    dictReleases = {}
+    for dictPlan in listPlans:
+        listReleased = [
+            (sPath, _fsClassifyReleasedFile(
+                connectionDocker, sContainerId, sPath, sTemplate))
+            for sPath, sTemplate in _flistFilesAPlanReleases(
+                dictPlan, dictDeclaredTests, sProjectRepoPath)
+        ]
+        if listReleased:
+            dictReleases[dictPlan["sKey"]] = listReleased
+    return dictReleases
+
+
+def _fnRecordReleasedFiles(dictResult, dictReleases):
+    """Name every released file, and hand vaibify's own to the removal.
+
+    The route removes ``listFilesToRemove`` under its own admission. A
+    file not proven vaibify's is only named: it reached here because
+    the researcher confirmed, and it stays on disk. A category that
+    came back in error releases nothing: it keeps its declaration. The
+    list is added only when something was released, so a result
+    otherwise holds exactly the requested categories.
+    """
+    listReleasedPaths = []
+    for sKey, listReleased in dictReleases.items():
+        if dictResult[sKey].get("sError"):
+            continue
+        for sPath, sOwner in listReleased:
+            listReleasedPaths.append(sPath)
+            if sOwner == S_RELEASED_VAIBIFY:
+                dictResult[sKey].setdefault("listFilesToRemove", []).append(
+                    sPath)
+    if listReleasedPaths:
+        dictResult.setdefault("listFilesNoLongerDeclared", []).extend(
+            listReleasedPaths)
 
 
 def _flistExistingFilesOfPlan(connectionDocker, sContainerId, dictPlan):
@@ -308,6 +437,7 @@ def fdictWriteAllDeterministicTests(
     connectionDocker, sContainerId, sDirectory,
     listdictReports, fTolerance, bForceOverwrite, sProjectRepoPath,
     sClassification="deterministic", setCategories=None,
+    dictDeclaredTests=None, bModelFillsUnknownQuantitative=False,
 ):
     """Write the requested deterministic test files; return result dict.
 
@@ -323,6 +453,14 @@ def fdictWriteAllDeterministicTests(
     remove is checked, BEFORE anything is written: a pending overwrite
     confirmation touches nothing at all, where it used to leave the
     other categories' files, and its own standards, already rewritten.
+
+    ``dictDeclaredTests`` is the step's ``dictTests`` as it stands, so
+    a file it declares that a plan would stop running is checked too.
+
+    ``bModelFillsUnknownQuantitative`` says the researcher's consented
+    model will write a quantitative tier that cannot be derived here;
+    only the researcher's route sets it, so the agent's route never
+    asks about, or releases, a file on a model's behalf.
     """
     if setCategories is None:
         setCategories = set(moduleGenerator.T_GENERATED_TEST_CATEGORIES)
@@ -330,9 +468,16 @@ def fdictWriteAllDeterministicTests(
         connectionDocker, sContainerId, sDirectory, listdictReports,
         fTolerance, sClassification, setCategories,
     )
+    for dictPlan in listPlans:
+        dictPlan["bAModelFillsIt"] = bModelFillsUnknownQuantitative and (
+            dictPlan["sKey"] == "dictQuantitative")
+    dictReleases = _fdictClassifyReleases(
+        connectionDocker, sContainerId, listPlans, dictDeclaredTests,
+        sProjectRepoPath,
+    )
     if not bForceOverwrite:
         dictConfirm = _fdictConfirmationNeeded(
-            connectionDocker, sContainerId, listPlans,
+            connectionDocker, sContainerId, listPlans, dictReleases,
         )
         if dictConfirm:
             return dictConfirm
@@ -346,29 +491,45 @@ def fdictWriteAllDeterministicTests(
         moduleGenerator.fnWriteConftestMarker(
             connectionDocker, sContainerId, sDirectory, sProjectRepoPath,
         )
-    return {
+    dictResult = {
         dictPlan["sKey"]: _fdictCarryOutPlan(
             connectionDocker, sContainerId, dictPlan,
         )
         for dictPlan in listPlans
     }
+    _fnRecordReleasedFiles(dictResult, dictReleases)
+    return dictResult
 
 
-def _fdictConfirmationNeeded(connectionDocker, sContainerId, listPlans):
-    """Return the overwrite-confirmation answer, or {} when none is needed."""
+def _fdictConfirmationNeeded(
+    connectionDocker, sContainerId, listPlans, dictReleases,
+):
+    """Return the overwrite-confirmation answer, or {} when none is needed.
+
+    ``listModifiedFiles`` would be overwritten or removed;
+    ``listFilesNoLongerDeclared`` are declared files not proven
+    vaibify's that the regeneration would stop running.
+    """
     dictConfirm = {}
     listModified = []
+    listReleased = []
     for dictPlan in listPlans:
         listPlanModified = _flistFilesAPlanWouldOverwrite(
             connectionDocker, sContainerId, dictPlan,
         )
-        if listPlanModified:
+        listPlanReleased = [
+            sPath for sPath, sOwner in dictReleases.get(dictPlan["sKey"], [])
+            if sOwner == S_RELEASED_RESEARCHER
+        ]
+        if listPlanModified or listPlanReleased:
             dictConfirm[dictPlan["sKey"]] = {
                 "bNeedsOverwriteConfirm": True,
-                "sFilePath": listPlanModified[0],
+                "sFilePath": (listPlanModified + listPlanReleased)[0],
             }
-            listModified.extend(listPlanModified)
-    if listModified:
+        listModified.extend(listPlanModified)
+        listReleased.extend(listPlanReleased)
+    if listModified or listReleased:
         dictConfirm["bNeedsOverwriteConfirm"] = True
         dictConfirm["listModifiedFiles"] = listModified
+        dictConfirm["listFilesNoLongerDeclared"] = listReleased
     return dictConfirm

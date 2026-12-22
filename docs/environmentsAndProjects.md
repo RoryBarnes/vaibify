@@ -415,6 +415,16 @@ Reference](cli.md)). On a host environment,
 processes started from a terminal can keep running after the session
 closes.
 
+**Commands from outside vaibify.** Vaibify records every command it runs
+in a container before the command starts, and while its hub is running
+it watches Docker for any other. When something vaibify did not start
+runs in a container, such as your own `docker exec`, an editor attached
+to the container, or an agent on your computer, the tile shows an
+**outside command** chip. Click it to see what ran and when. Nothing is
+locked; vaibify only stops claiming the container is quiet, and stopping
+or restarting the container clears the chip. See [Ask an
+Agent](askAnAgent.md).
+
 ## Core allocation
 
 A container uses **all of this computer's cores minus one** unless you

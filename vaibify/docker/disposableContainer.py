@@ -55,6 +55,7 @@ from vaibify.docker.dockerConnection import (
     _fnEnsureDockerHost,
 )
 from vaibify.docker import disposableSpecification
+from vaibify.docker import execRegistry
 
 logger = logging.getLogger("vaibify")
 
@@ -477,8 +478,8 @@ def _ftStartExecStream(dockerDisposable, dictHandle, listCommand,
     container user for every profile but the volume copier. A handle
     minted any other way has no recorded user and is refused.
     """
-    dictExecCreated = dockerDisposable.api.exec_create(
-        dictHandle["sContainerId"], listCommand,
+    dictExecCreated = execRegistry.fdictCreateRegisteredExec(
+        dockerDisposable, dictHandle["sContainerId"], listCommand,
         stdin=bStdin, stdout=True, stderr=True,
         user=dictHandle["sExecUser"],
         workdir=sWorkingDirectory,

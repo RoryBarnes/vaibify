@@ -34,7 +34,13 @@ __all__ = [
     "ffilesForWorkflow",
     "fdictCommitWorkflowSave",
     "S_REFUSAL_PROJECT_SWITCHED",
+    "S_REFUSAL_WORKFLOW_COPY_REPLACED",
+    "S_REFUSAL_WORKFLOW_EDITED_OUTSIDE",
+    "WorkflowSaveRefusedError",
     "fnRefuseSaveIntoAnotherProject",
+    "fnRefuseSaveThatWouldLoseAnEdit",
+    "fcontextHoldTheProjectSaveOnceItIsSafe",
+    "fsPriorHashForTheSeam",
     "fnRecordAttributionEvent",
     "fnRejectAgentTokenLane",
     "fgenericRunWorkerUnderTheDrain",
@@ -401,6 +407,18 @@ def fdictStampDockerIdForJournal(sContainerId):
 
 
 S_REFUSAL_PROJECT_SWITCHED = "project-switched"
+S_REFUSAL_WORKFLOW_COPY_REPLACED = "workflow-copy-replaced"
+S_REFUSAL_WORKFLOW_EDITED_OUTSIDE = "workflow-edited-outside"
+
+
+class WorkflowSaveRefusedError(HTTPException):
+    """A project save refused before anything was written.
+
+    A 409, so a route answers it and the researcher or the agent
+    re-issues the request. Typed, so the dashboard's poll, which saves
+    the copy it holds across several awaits, can skip its own write and
+    leave it to the next poll instead of failing the refresh.
+    """
 
 
 def fnRefuseSaveIntoAnotherProject(dictPaths, sContainerId, dictWorkflow):
@@ -425,7 +443,7 @@ def fnRefuseSaveIntoAnotherProject(dictPaths, sContainerId, dictWorkflow):
         "Refused saving %s into %s: the container switched projects",
         sLoadedFrom, sOpenPath,
     )
-    raise HTTPException(409, {
+    raise WorkflowSaveRefusedError(409, {
         "sMessage": (
             f"Not saved: this change belongs to the project at "
             f"{sLoadedFrom}, but this container has since switched to "
@@ -434,6 +452,118 @@ def fnRefuseSaveIntoAnotherProject(dictPaths, sContainerId, dictWorkflow):
         ),
         "sRefusal": S_REFUSAL_PROJECT_SWITCHED,
     })
+
+
+def fnRefuseSaveThatWouldLoseAnEdit(
+    dictCtx, sContainerId, dictWorkflow, sPriorSha256,
+):
+    """Refuse a save that would erase an edit, before anything is written.
+
+    Called with the container's save lock held, so nothing can replace
+    the cache or write the file between this check and the save. Two
+    saves would report success and still lose work:
+
+    * The copy being saved is no longer the cached one: a reload
+      replaced it while the request worked on it. Writing it would
+      erase whatever the reload brought in, and the cache would then
+      lack this save, so the next save would erase it in turn. A save
+      while nothing is cached (a project being created) replaces no
+      copy, and the next connect reads what it wrote.
+    * The file is not what the hub last wrote or read: an edit made in
+      the container (by the agent, an editor, git) that the poll has
+      not loaded yet. ``sPriorSha256`` is the file's current hash. An
+      empty one means the file could not be hashed, which is "cannot
+      compare", as it is for the reload detector; with no recorded
+      fingerprint yet (a fresh connect) there is nothing to compare.
+    """
+    from .workflowReloadDetector import fsGetSelfWriteFingerprint
+    dictCached = (dictCtx.get("workflows") or {}).get(sContainerId)
+    if dictCached is not None and dictCached is not dictWorkflow:
+        _fnRaiseSaveRefused(sContainerId, S_REFUSAL_WORKFLOW_COPY_REPLACED, (
+            "Not saved: the project file was reloaded while this request "
+            "was working on its previous copy, and saving that copy would "
+            "erase what the reload brought in. Nothing was written. "
+            "Re-issue the request; it will work on the current copy."
+        ))
+    sKnownFingerprint = fsGetSelfWriteFingerprint(dictCtx, sContainerId)
+    if sPriorSha256 and sKnownFingerprint and (
+        sPriorSha256 != sKnownFingerprint
+    ):
+        _fnRaiseSaveRefused(sContainerId, S_REFUSAL_WORKFLOW_EDITED_OUTSIDE, (
+            "Not saved: project.json was changed inside the container "
+            "since vaibify last read it, and saving now would erase that "
+            "change. Nothing was written. Vaibify loads the change while "
+            "this project's dashboard is open; open it if it is not, wait "
+            "a few seconds, then re-issue the request."
+        ))
+
+
+def _fnRaiseSaveRefused(sContainerId, sRefusal, sMessage):
+    """Log and raise one typed save refusal."""
+    logger.warning(
+        "Refused a project save for %s (%s): nothing was written",
+        sContainerId, sRefusal,
+    )
+    raise WorkflowSaveRefusedError(409, {
+        "sMessage": sMessage, "sRefusal": sRefusal,
+    })
+
+
+@contextmanager
+def fcontextHoldTheProjectSaveOnceItIsSafe(
+    dictCtx, sContainerId, dictWorkflow,
+):
+    """Refuse an unsafe project save, else hold its lock; yield the prior hash.
+
+    For a save committed through a carrier. The refusal checks run
+    BEFORE the carrier opens, so a refused save leaves no journal record
+    in flight (a carrier worker that raises a refusal would quarantine
+    the container). The container's save lock is held from the checks
+    through the write, so nothing can replace the cache or write the file
+    between them. The yielded hash is the file's current sha256, the
+    write-ahead record's prior; the seam reuses it rather than reading
+    the file a second time.
+    """
+    from .workflowReloadDetector import flockWorkflowSaveAndSwap
+    sWorkflowPath = (dictCtx.get("paths") or {}).get(sContainerId, "")
+    with flockWorkflowSaveAndSwap(dictCtx, sContainerId):
+        sPriorSha256 = fsHashContainerFileOrEmpty(
+            dictCtx, sContainerId, sWorkflowPath,
+        ) if sWorkflowPath else ""
+        fnRefuseSaveThatWouldLoseAnEdit(
+            dictCtx, sContainerId, dictWorkflow, sPriorSha256,
+        )
+        with _fcontextHandThePriorHashToTheSeam(
+            dictCtx, sContainerId, sPriorSha256,
+        ):
+            yield sPriorSha256
+
+
+@contextmanager
+def _fcontextHandThePriorHashToTheSeam(dictCtx, sContainerId, sPriorSha256):
+    """Let the seam reuse a file hash read under the lock this thread holds.
+
+    A committed save reads the file's hash for its write-ahead record
+    before the carrier opens, under the container's save lock, and the
+    seam needs the same hash for its refusal check. Handing it over
+    spares a second container read; the seam consumes it, and it is
+    withdrawn on the way out whether or not the seam ran.
+    """
+    dictHanded = dictCtx.setdefault("dictPriorSha256ForTheSeam", {})
+    dictHanded[sContainerId] = sPriorSha256
+    try:
+        yield
+    finally:
+        dictHanded.pop(sContainerId, None)
+
+
+def fsPriorHashForTheSeam(dictCtx, sContainerId, sWorkflowPath):
+    """Return the project file's current hash: the one handed over, or read."""
+    sHanded = (dictCtx.get("dictPriorSha256ForTheSeam") or {}).pop(
+        sContainerId, None)
+    if sHanded is not None:
+        return sHanded
+    return fsHashContainerFileOrEmpty(dictCtx, sContainerId, sWorkflowPath)
 
 
 def fdictCommitWorkflowSave(
@@ -466,21 +596,22 @@ def fdictCommitWorkflowSave(
     fnRefuseSaveIntoAnotherProject(
         dictCtx.get("paths"), sContainerId, dictWorkflow,
     )
-    dictCommitted = commitCarrier.fdictCommitSynchronousMutation(
-        requestHttp.app.state, dictLaneTuple["sContainerName"],
-        sContainerId, dictLaneTuple, "file-write",
-        sWorkflowPath or "project.json",
-        lambda: dictCtx["save"](sContainerId, dictWorkflow),
-        {
-            **fdictStampDockerIdForJournal(sContainerId),
-            "sExpectedSha256": (
-                workflowManager.fsComputeWorkflowFingerprint(dictWorkflow)
-            ),
-            "sPriorSha256": fsHashContainerFileOrEmpty(
-                dictCtx, sContainerId, sWorkflowPath,
-            ) if sWorkflowPath else "",
-        },
-    )
+    with fcontextHoldTheProjectSaveOnceItIsSafe(
+        dictCtx, sContainerId, dictWorkflow,
+    ) as sPriorSha256:
+        dictCommitted = commitCarrier.fdictCommitSynchronousMutation(
+            requestHttp.app.state, dictLaneTuple["sContainerName"],
+            sContainerId, dictLaneTuple, "file-write",
+            sWorkflowPath or "project.json",
+            lambda: dictCtx["save"](sContainerId, dictWorkflow),
+            {
+                **fdictStampDockerIdForJournal(sContainerId),
+                "sExpectedSha256": (
+                    workflowManager.fsComputeWorkflowFingerprint(dictWorkflow)
+                ),
+                "sPriorSha256": sPriorSha256,
+            },
+        )
     researcherNotices.fnAnnounceAgentWorkflowChange(
         dictCtx, sContainerId, requestHttp, sOperationName,
     )

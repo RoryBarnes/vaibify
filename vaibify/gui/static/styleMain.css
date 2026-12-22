@@ -837,6 +837,29 @@ a:where([href]) {
     text-decoration: underline;
 }
 
+/* A command Vaibify did not start ran in this container, so its quiet
+   is unproven. Orange and dark text like the name-differs chip: it asks
+   for a look, and nothing is blocked. */
+.containment-chip--unproven {
+    background: var(--color-orange, #d08a2a);
+    border: 1px solid var(--color-orange, #d08a2a);
+    color: var(--bg-primary);
+    font-family: inherit;
+    letter-spacing: 0.04em;
+    cursor: pointer;
+    font-size: 0.75em;
+    font-weight: 600;
+    white-space: nowrap;
+    -webkit-appearance: none;
+    appearance: none;
+}
+
+.containment-chip--unproven:hover,
+.containment-chip--unproven:focus-visible {
+    filter: brightness(1.1);
+    text-decoration: underline;
+}
+
 .containment-chip--containerizing[data-pending-conversion-state="waiting"],
 .containment-chip--containerizing[data-pending-conversion-state="interrupted"],
 .containment-chip--containerizing[data-pending-conversion-state="ready"] {
@@ -10526,4 +10549,89 @@ body.council-workspace-open #mainLayout {
     cursor: pointer;
     font-size: 13px;
     color: var(--text-secondary);
+}
+
+/* Ask an agent. A band across the bottom that stays open over
+   whichever view the researcher moves to. It never covers a control:
+   each view reserves the band's live height (published by the panel as
+   --host-agent-height), and above an open Agent Council workspace the
+   band stacks rather than overlapping it. Its terminal pane is the
+   strip's .terminal-pane, so xterm sizes from the same rules. */
+.host-agent-panel {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 40vh;
+    min-height: 160px;
+    max-height: 85vh;
+    background: var(--bg-panel);
+    border-top: 2px solid var(--highlight-color);
+    box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.35);
+    z-index: 950;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+
+body.council-workspace-open .host-agent-panel {
+    bottom: var(--council-workspace-height, 45vh);
+}
+
+body.host-agent-open #containerLanding,
+body.host-agent-open #workflowPicker,
+body.host-agent-open #mainLayout {
+    padding-bottom: var(--host-agent-height, 40vh);
+}
+
+body.host-agent-open.council-workspace-open #mainLayout {
+    padding-bottom: calc(var(--council-workspace-height, 45vh)
+        + var(--host-agent-height, 40vh));
+}
+
+.host-agent-panel.host-agent-minimized {
+    height: auto;
+    min-height: 0;
+}
+
+.host-agent-panel.host-agent-minimized .host-agent-pane {
+    display: none;
+}
+
+.host-agent-panel-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 10px;
+    background: var(--bg-modal);
+    flex-shrink: 0;
+}
+
+.host-agent-panel-title {
+    font-weight: 600;
+}
+
+.host-agent-panel-where {
+    flex: 1;
+    font-size: 0.8rem;
+}
+
+.host-agent-pane {
+    min-width: 0;
+}
+
+.host-agent-choice {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 8px 0;
+}
+
+.host-agent-choice-note {
+    font-size: 0.85rem;
+}
+
+.help-popup-content .host-agent-ask,
+.diagnosis-ask-agent {
+    margin-top: 8px;
 }
