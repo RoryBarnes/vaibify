@@ -193,10 +193,12 @@ without discussion:
   edit it did not see" in [Architecture](architecture.md)). The poll
   runs only while a dashboard is open, so an agent driving the hub with
   no dashboard open after editing the file itself is refused until
-  something reloads it, and the refusal's advice to wait for the
-  dashboard's refresh does not hold then. Reloading at the moment of
-  refusal was tried and reverted: the hub's admission gate blocks the
-  reload's git check there.
+  someone opens the project's dashboard, as the refusal says.
+  Reloading at the moment of refusal was tried and reverted: the
+  hub's admission gate blocks the reload's git check there. If the
+  stall matters in practice, the next step is for a refusal to start
+  the poll's own reload in the background, outside the request, and
+  to say to retry in a few seconds.
 - The `setsid` escape: a descendant that calls `setsid` leaves the
   session the containment record tracks, so every group-based proof,
   the dashboard terminal's, the CLI shell's and the scanner's, can miss

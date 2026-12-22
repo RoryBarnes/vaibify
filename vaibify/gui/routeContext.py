@@ -492,9 +492,9 @@ def fnRefuseSaveThatWouldLoseAnEdit(
         _fnRaiseSaveRefused(sContainerId, S_REFUSAL_WORKFLOW_EDITED_OUTSIDE, (
             "Not saved: project.json was changed inside the container "
             "since vaibify last read it, and saving now would erase that "
-            "change. Nothing was written. The dashboard loads the change "
-            "on its next refresh, within a few seconds; then re-issue the "
-            "request."
+            "change. Nothing was written. Vaibify loads the change while "
+            "this project's dashboard is open; open it if it is not, wait "
+            "a few seconds, then re-issue the request."
         ))
 
 
