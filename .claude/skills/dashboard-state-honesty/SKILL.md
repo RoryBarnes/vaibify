@@ -272,6 +272,21 @@ a screen that contradicted the gate behind it:
   and
   `test_the_warning_column_is_orange_with_the_sentence_and_level_one_stands`
   guard it.
+- A run's answer is an assertion in both directions. Reading a file
+  the run did not execute as "untested" is as false as reading it
+  "passed" when its earlier results still stand, and it cost a step
+  holding Level 1 its level on every Run Tests until two polls put it
+  back. A category holding a file no command is known to name, with
+  results from an earlier run, is left to the poll: no state in the
+  answer, no exit status written, the value from before the run held,
+  and `failed` only when one of the run's own tests failed. The kept
+  value is as old as the last poll, and that limit is recorded in
+  `docs/knownDebt.md`. Do not give a route the poll's hash verdicts to
+  close it: currency has one judge.
+  `testRunningTheStepsTestsLeavesTheUnrunFilesCategoryAsThePollLeftIt`,
+  `testARunNeverPaintsPassedOverAFileThePollCallsOutOfDate` and
+  `test_run_tests_never_moves_the_badge_the_notes_or_the_level_one_cell`
+  guard it.
 - "Scanning" is said only while a dependency scan is in flight
   (`bDependencyScanRunning`, hub memory aged out when read), and a
   control is drawn where its requirement is drawn: the Undeclared

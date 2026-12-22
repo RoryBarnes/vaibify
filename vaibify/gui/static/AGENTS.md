@@ -226,7 +226,11 @@ pattern wholesale.
   each test axis (`dictTestAxes`); the page stores those as given
   (`fdictApplyRunVerdict`) and derives none. Only an event that carries
   no axes falls back to the category states and the exit status, and an
-  exit status never replaces an axis the hub left at `error`.
+  exit status never replaces an axis the hub left at `error`. An answer
+  that carries no state for a category is the hub saying nothing about
+  it: that category's notes stay as the last poll sent them
+  (`_fnRecordCategoryFileNotes` runs only for a category the answer
+  speaks for). Do not clear a tier's notes when a run answers.
 - A test-run route saves the step before it answers, and its answer
   carries the fingerprints of what it saved. The page adopts them
   (`_fnAdoptWhatTheHubSaved`) and sends no save after the run: the run

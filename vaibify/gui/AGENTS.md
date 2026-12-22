@@ -216,7 +216,14 @@ Invariants:
   route that ran tests applies the
   marker-derived states for the runs it made, and the exit status sets
   a category only where the marker does not speak for it
-  (`testCategoryVerdict.py`). The same two marker readings bracket the
+  (`testCategoryVerdict.py`). A category holding a file no command is
+  known to name, with results from an earlier run, is not the run's to
+  judge (`_fsetCategoriesTheRunCannotJudge`): its answer carries no
+  state for it, no exit status writes over it, and the step holds the
+  value it had before the run, or `failed` when one of the run's own
+  tests failed. Currency is the poll's judgment alone; do not hand a
+  route hash verdicts, and do not have it count or discount an earlier
+  run's results. The same two marker readings bracket the
   hub's memory of which runs it started (`hubStartedTestRuns.py`),
   which the poll ships as `bHubStarted` so the page never calls the
   hub's own run external. A test-run route also answers with the
