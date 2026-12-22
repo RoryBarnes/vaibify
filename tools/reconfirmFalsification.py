@@ -177,8 +177,8 @@ S_VERDICT_UNREADABLE = "unreadable"
 # size, so a same-size mutation written within
 # the same second as the previous version was served the PREVIOUS
 # bytecode: the test passed against code it never ran, and a genuine
-# kill read SURVIVED (macOS/py3.14, 2026-07-03). Every write the harness
-# makes is therefore stamped with a time no earlier write in this run
+# kill read SURVIVED (macOS/py3.14, 2026-07-03). Every Python source
+# write is therefore stamped with a time no earlier write in this run
 # used, counting up from 2**31: past every real file time until 2038,
 # and inside the 32 bits both caches compare. A cached compilation can
 # then never be mistaken for another version of its source.
@@ -468,8 +468,12 @@ def _contextUseNativeMutantInstall(pathSource, fTimeoutSeconds):
 
 
 def _fnWriteSourceWithFreshStamp(pathSource, sText):
-    """Write a source and give it a modification time no cache has seen."""
+    """Keep Python bytecode fresh without invalidating Rust between binaries."""
     pathSource.write_text(sText, encoding="utf-8")
+    if pathSource.suffix == ".rs":
+        # Each mutation rebuilds workspace packages in a private target.
+        # Future timestamps make Cargo rebuild them again for the next binary.
+        return
     iStamp = next(_iterSourceStamps)
     os.utime(pathSource, (iStamp, iStamp))
 
@@ -478,9 +482,8 @@ def _fnWriteSourceWithFreshStamp(pathSource, sText):
 def _contextShareOneBytecodeCache():
     """Let every pytest run inside this block share one warm cache.
 
-    Safe only because every source write is freshly stamped
-    (:func:`_fnWriteSourceWithFreshStamp`); the stamp, not an empty
-    cache, is what keeps a mutation from running stale bytecode.
+    Every Python source write receives a fresh timestamp through
+    :func:`_fnWriteSourceWithFreshStamp` to prevent stale bytecode.
     """
     sPrefix = tempfile.mkdtemp()
     _dictSharedBytecodeCache["sPrefix"] = sPrefix

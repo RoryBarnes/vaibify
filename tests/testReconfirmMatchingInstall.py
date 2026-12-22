@@ -87,6 +87,17 @@ def testOnlyDependenciesStayFreshAcrossSameStampEdits(moduleToolInTemporaryTree,
             map(json.loads, sBuild.splitlines()) if dictEvent["reason"] == "compiler-artifact"} == {
         "shared": True, "vaibify_domain": False, "vaibify_runtime": False, "vaibify-app": False}
 
+    # The editable install invokes Cargo separately for its two executables.
+    moduleTool._fnWriteSourceWithFreshStamp(pathSource, "pub const VALUE: u32 = 11;")
+    pathTarget = tmp_path / "next-mutant"
+    dictEnvironment["CARGO_TARGET_DIR"] = str(pathTarget)
+    moduleTool._fnSeedNativeDependencies(pathSource, pathBaseline, dictEnvironment, fDeadline)
+    moduleTool._fsRunInstallPreparation(listBuild, dictEnvironment, fDeadline)
+    assert subprocess.check_output([pathTarget / pathExecutable], timeout=10) == b"23\n"
+    sRepeat = moduleTool._fsRunInstallPreparation(listBuild, dictEnvironment, fDeadline)
+    assert [dictEvent["fresh"] for dictEvent in map(json.loads, sRepeat.splitlines())
+            if dictEvent["reason"] == "compiler-artifact"] == [True] * 4
+
 
 @pytest.mark.parametrize("sReport,listSelected,listCollected,setExpected", [
     ('<testsuites><testsuite><testcase classname="testAlpha" name="testOne"/>'
