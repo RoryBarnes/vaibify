@@ -113,6 +113,19 @@ impl BrowserBootstrapStore {
         }
     }
 
+    fn fbCommitBrowserOrphan(
+        &mut self, dictRegistry: &mut RuntimeOwnershipRegistry, recordOwner: &OwnershipSnapshot,
+        sSessionId: &str, sMessage: &str, sWallClockIso: &str,
+    ) -> bool {
+        let identityBrowser = BrowserSessionIdentity::fidentityCreateSession(sSessionId.into());
+        if !dictRegistry.fbMarkBrowserOrphaned(recordOwner, &identityBrowser) {
+            return false;
+        }
+        self.fnExpireSessionCapabilities(sSessionId);
+        self.fbRevokeSession(sSessionId, sMessage, sWallClockIso);
+        true
+    }
+
     fn fdictReadActiveSessionClocks(&self) -> BTreeMap<&str, (Instant, Instant)> {
         let mut dictClocks = BTreeMap::new();
         for recordSession in self.dictSessionsByCredential.values().filter(|recordSession| recordSession.bActive) {
@@ -308,6 +321,21 @@ impl BrowserBootstrapEngine {
         Ok(dictStore.flistDetectSessionExpiries(dictRegistry, Instant::now(), dCapSeconds, dIdleLimitSeconds))
     }
 
+    /// A reconnect or owner replacement while waiting cancels the orphan transition.
+    /// The caller supplies the evaluator's window, independent of the client retry schedule.
+    pub(crate) fn fbOrphanAfterDisconnect(
+        &self, dictRegistry: &mut RuntimeOwnershipRegistry, recordOwner: &OwnershipSnapshot,
+        sSessionId: &str, dWindowSeconds: f64, sMessage: &str, sWallClockIso: &str,
+    ) -> Result<bool, BrowserBootstrapError> {
+        let mut dictStore = self.lockStore.lock().map_err(|_| BrowserBootstrapError::PoisonedStore)?;
+        if dictStore.bClosed { return Err(BrowserBootstrapError::Closed); }
+        let Ok(recordActivity) = dictRegistry.frecordReadBrowserActivity(recordOwner) else { return Ok(false); };
+        if !recordActivity.fbIsPastReconnectWindow(Instant::now(), dWindowSeconds) {
+            return Ok(false);
+        }
+        Ok(dictStore.fbCommitBrowserOrphan(dictRegistry, recordOwner, sSessionId, sMessage, sWallClockIso))
+    }
+
     /// Recheck with exclusive registry access and the session lock held together.
     /// A returned owner still needs socket closure after releasing the locks.
     pub(crate) fn foptionalrecordCommitSessionExpiry(
@@ -321,19 +349,16 @@ impl BrowserBootstrapEngine {
         ).into_iter().find(|recordExpiry| recordExpiry.sSessionId == recordObserved.sSessionId)
         else { return Ok(None); };
         let sSessionId = &recordCurrent.sSessionId;
+        let sMessage = if recordCurrent.bReachedCap { sCapMessage } else { sIdleMessage };
         match (&recordObserved.optionalrecordOwner, &recordCurrent.optionalrecordOwner) {
             (Some(recordOwner), Some(_)) => {
-                let identityBrowser = BrowserSessionIdentity::fidentityCreateSession(sSessionId.clone());
-                if !dictRegistry.fbMarkBrowserOrphaned(recordOwner, &identityBrowser) {
+                if !dictStore.fbCommitBrowserOrphan(dictRegistry, recordOwner, sSessionId, sMessage, sWallClockIso) {
                     return Ok(None);
                 }
-                dictStore.fnExpireSessionCapabilities(sSessionId);
             }
-            (None, None) => {}
+            (None, None) => { dictStore.fbRevokeSession(sSessionId, sMessage, sWallClockIso); }
             _ => return Ok(None),
         }
-        let sMessage = if recordCurrent.bReachedCap { sCapMessage } else { sIdleMessage };
-        dictStore.fbRevokeSession(sSessionId, sMessage, sWallClockIso);
         Ok(Some(recordCurrent))
     }
 

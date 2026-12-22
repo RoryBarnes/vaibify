@@ -52,6 +52,15 @@ pub struct BrowserActivity {
     pub optionalrecordOrphanedSince: Option<Instant>,
 }
 
+impl BrowserActivity {
+    /// With no live sockets the last change is the final disconnect.
+    pub fn fbIsPastReconnectWindow(&self, recordNow: Instant, dWindowSeconds: f64) -> bool {
+        self.optionalrecordOrphanedSince.is_none() && self.iLiveConnectionCount == 0
+            && self.optionalrecordLastChange.and_then(|recordClosed| recordNow.checked_duration_since(recordClosed))
+                .is_some_and(|recordElapsed| recordElapsed.as_secs_f64() >= dWindowSeconds)
+    }
+}
+
 /// Only an explicit disconnect ends the accounting for this socket.
 #[must_use]
 pub struct BrowserConnection {
@@ -352,6 +361,25 @@ mod tests {
     }
 
     #[test]
+    fn fnMeasureReconnectGraceFromTheFinalDisconnect() {
+        use std::time::Duration;
+        let recordClosed = Instant::now();
+        let mut recordActivity = BrowserActivity::default();
+        assert!(!recordActivity.fbIsPastReconnectWindow(recordClosed, 0.0));
+        recordActivity.optionalrecordLastChange = Some(recordClosed);
+        let recordDeadline = recordClosed + Duration::from_millis(15250);
+        assert!(!recordActivity.fbIsPastReconnectWindow(recordDeadline - Duration::from_nanos(1), 15.25));
+        assert!(recordActivity.fbIsPastReconnectWindow(recordDeadline, 15.25));
+        assert!(!recordActivity.fbIsPastReconnectWindow(recordDeadline, f64::INFINITY));
+        recordActivity.optionalrecordLastChange = Some(recordDeadline);
+        assert!(!recordActivity.fbIsPastReconnectWindow(recordClosed, 0.0));
+        assert!(!recordActivity.fbIsPastReconnectWindow(recordDeadline, 15.25));
+        assert!(recordActivity.fbIsPastReconnectWindow(recordDeadline, 0.0));
+        recordActivity.optionalrecordOrphanedSince = Some(recordDeadline);
+        assert!(!recordActivity.fbIsPastReconnectWindow(recordDeadline, 0.0));
+    }
+
+    #[test]
     fn fnKeepAnExpiryObservationBoundToTheExactBrowserOwner() {
         let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
         let recordFirst = frecordAdoptFixture(&mut dictRegistry, "alpha", "opaque", "lease", "7", "session");
@@ -557,10 +585,13 @@ mod tests {
         let recordRemaining = dictRegistry.frecordReadBrowserActivity(&recordOwner).unwrap();
         assert!(!recordRemaining.bPipelineConnected);
         assert_eq!(recordRemaining.iLiveConnectionCount, 1);
+        let recordClosing = Instant::now();
+        dictRegistry.frecordReadCurrentOwnerMut(&recordOwner).unwrap().recordActivity.optionalrecordLastChange =
+            Some(recordClosing - std::time::Duration::from_millis(1));
         assert!(dictRegistry.fnRecordBrowserDisconnect(recordFirst).is_ok());
         let recordIdle = dictRegistry.frecordReadBrowserActivity(&recordOwner).unwrap();
         assert_eq!(recordIdle.iLiveConnectionCount, 0);
-        assert!(recordIdle.optionalrecordLastChange.is_some());
+        assert!((recordClosing..=Instant::now()).contains(&recordIdle.optionalrecordLastChange.unwrap()));
     }
 
     #[test]
