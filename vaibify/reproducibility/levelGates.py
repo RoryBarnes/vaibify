@@ -1137,7 +1137,7 @@ def _fsAxisNotGreenHint(dictStep):
     listNonGreenAxes = _flistNonGreenAxes(dictStep)
     if sSubState == "failed":
         sFailedNames = _fsJoinAxisNames(listNonGreenAxes, "failed")
-        return " ".join(sPart for sPart in (
+        return ". ".join(sPart for sPart in (
             f"Re-run failing tests ({sFailedNames}), then verify",
             _fsUnrunTestFilesHint(dictStep, listNonGreenAxes, "failed"),
         ) if sPart)

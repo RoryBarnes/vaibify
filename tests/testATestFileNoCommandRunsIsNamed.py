@@ -191,8 +191,16 @@ def testAFileNoCommandRunsIsNoObstacleWhileItsResultsStand(tmp_path):
         dictWorkflow["listSteps"][0])
 
 
+@pytest.mark.falsification
 def testAFailingFileNoCommandRunsIsNamedBesideTheFailure(tmp_path):
-    """Re-running cannot clear a failure in a file nothing runs either."""
+    """Re-running cannot clear a failure in a file nothing runs either.
+
+    The remedy and the sentence naming the file are two sentences. Run
+    together they read "then verify <file> is in this step's tests
+    folder", an instruction nobody wrote.
+
+    Kills: joining the remedy and the file's sentence with a bare space.
+    """
     sRepo = fsBuildProject(tmp_path, {
         "test_integrity_x.py": S_PASS, "test_qualitative_x.py": S_PASS,
         S_LEFTOVER: S_ONE_FAILS, S_REPLACEMENT: S_PASS})
@@ -201,7 +209,7 @@ def testAFailingFileNoCommandRunsIsNamedBesideTheFailure(tmp_path):
     _dictWorkflow, _dictCtx, dictAnswer = _ftPolledTwice(sRepo)
     assert _fdictQuantitativeState(dictAnswer)["sState"] == "failed"
     assert _fsStepHint(dictAnswer) == (
-        "Re-run failing tests (quantitative), then verify " + S_DEFINITE)
+        "Re-run failing tests (quantitative), then verify. " + S_DEFINITE)
 
 
 def testTheAnnotationIsNeverSavedWithTheWorkflow(tmp_path):

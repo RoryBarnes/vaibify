@@ -44098,4 +44098,16 @@ LIST_FALSIFICATIONS = [
              '        listCriteria.append(S_UNSCANNED_CRITERION)\n'),
         new='',
     ),
+    # --- The remedy and the unrun file's sentence are two sentences ---
+    Falsification(
+        nodeid=(
+            'tests/testATestFileNoCommandRunsIsNamed.py::'
+            'testAFailingFileNoCommandRunsIsNamedBesideTheFailure'
+        ),
+        source='vaibify/reproducibility/levelGates.py',
+        old=('        return ". ".join(sPart for sPart in (\n'
+             '            f"Re-run failing tests ({sFailedNames}), then verify",\n'),
+        new=('        return " ".join(sPart for sPart in (\n'
+             '            f"Re-run failing tests ({sFailedNames}), then verify",\n'),
+    ),
 ]
