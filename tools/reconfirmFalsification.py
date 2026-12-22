@@ -311,6 +311,7 @@ def _fdictBindExistingBuildTools(dictEnvironment, fDeadline):
     for sName in list(dictSelected):
         if sName in {"RUSTC", "CARGO", "RUSTC_WRAPPER", "RUSTC_WORKSPACE_WRAPPER", "RUSTC_BOOTSTRAP",
                 "RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS", "CARGO_BUILD_RUSTFLAGS", "CARGO_BUILD_TARGET",
+                "CARGO_BUILD_BUILD_DIR", "CARGO_BUILD_TARGET_DIR",
                 "CARGO_BUILD_RUSTC", "CARGO_BUILD_RUSTC_WRAPPER", "CARGO_BUILD_RUSTC_WORKSPACE_WRAPPER"} or (
                 sName.startswith("CARGO_TARGET_") and sName.endswith(("_LINKER", "_RUSTFLAGS", "_RUNNER"))):
             listCleared.append(sName)
@@ -345,7 +346,28 @@ def _fdictBindExistingBuildTools(dictEnvironment, fDeadline):
     return dictSelected
 
 
-def _ftCreateMatchingInstall(pathInstall, fDeadline, bBaseline):
+def _fnSeedNativeDependencies(pathSource, pathBaseline, dictEnvironment, fDeadline):
+    """Reuse this worker's dependencies only for workspace source mutations."""
+    pathRelative = pathSource.relative_to(PATH_TREE)
+    if (pathRelative.suffix != ".rs" or ".." in pathRelative.parts
+            or pathRelative.parts[:3] not in {
+                ("rust", "vaibify-domain", "src"), ("rust", "vaibify-runtime", "src"),
+                ("rust", "vaibify-app", "src")}):
+        return
+    if pathBaseline.is_symlink() or any(pathItem.is_symlink() for pathItem in pathBaseline.rglob("*")):
+        return
+    pathTarget = pathlib.Path(dictEnvironment["CARGO_TARGET_DIR"])
+    shutil.copytree(pathBaseline, pathTarget, symlinks=True)
+    # Force a rebuild even for same-size edits with indistinguishable file times.
+    _fsRunInstallPreparation([
+        dictEnvironment["CARGO"], "clean", "--offline", "--locked", "--release",
+        "--target", dictEnvironment["CARGO_BUILD_TARGET"],
+        "--target-dir", pathTarget, "-p", "vaibify-domain", "-p", "vaibify-runtime",
+        "-p", "vaibify-app",
+    ], dictEnvironment, fDeadline)
+
+
+def _ftCreateMatchingInstall(pathInstall, fDeadline, pathSource=None):
     """Build one exact-tree helper in a private venv and Cargo target."""
     pathRoot = pathlib.Path(_dictMatchingInstall["sRoot"])
     pathVenv = pathInstall / "venv"
@@ -357,6 +379,8 @@ def _ftCreateMatchingInstall(pathInstall, fDeadline, bBaseline):
         "CARGO_HOME": str(pathRoot / "cargo-home"), "CARGO_TARGET_DIR": str(pathInstall / "target"),
         "CARGO_NET_OFFLINE": "true", "RUSTUP_TOOLCHAIN": "1.92.0"})
     dictEnvironment = _fdictBindExistingBuildTools(dictEnvironment, fDeadline)
+    if pathSource is not None:
+        _fnSeedNativeDependencies(pathSource, pathRoot / "baseline" / "target", dictEnvironment, fDeadline)
     _fsRunInstallPreparation([sys.executable, "-m", "venv", "--system-site-packages", pathVenv], dictEnvironment, fDeadline)
     pathPython = pathVenv / "bin" / "python"
     _fsRunInstallPreparation([pathPython, "-m", "pip", "--isolated", "--disable-pip-version-check", "install", "--no-index", "--ignore-installed",
@@ -367,7 +391,7 @@ def _ftCreateMatchingInstall(pathInstall, fDeadline, bBaseline):
     dictEnvironment["PATH"] = str(pathVenv / "bin") + os.pathsep + dictEnvironment.get("PATH", "")
     sProbe = ("import json,vaibify;from vaibify.config import journalRustBridge as b;"
         "print(json.dumps({'sImportedPath':vaibify.__file__,'dictOrigin':b.fdictDescribeInstalledBackend()}))")
-    if bBaseline:
+    if pathSource is None:
         sProbe += ";assert b.ftCallBackend('classify',[{'iSchemaVersion':1,'dictOperations':{}}])==('classify',['valid',{},''])"
     dictProbe = json.loads(_fsRunInstallPreparation([pathPython, "-c", sProbe], dictEnvironment, fDeadline))
     if os.path.realpath(dictProbe["sImportedPath"]) != os.path.realpath(PATH_TREE / "vaibify" / "__init__.py"):
@@ -392,7 +416,7 @@ def _contextPrepareWorkerInstall(fTimeoutSeconds):
         try:
             _fsRunInstallPreparation([sys.executable, "-m", "pip", "--isolated", "--disable-pip-version-check", "download", "--only-binary=:all:",
                 "--dest", pathRoot / "build-wheels", *_T_BUILD_REQUIREMENTS], dictEnvironment, fDeadline)
-            sPython, dictEnvironment = _ftCreateMatchingInstall(pathRoot / "baseline", fDeadline, True)
+            sPython, dictEnvironment = _ftCreateMatchingInstall(pathRoot / "baseline", fDeadline)
             PATH_PYTEST_PYTHON = pathlib.Path(sPython)
             _dictMatchingInstall["dictEnvironment"] = dictEnvironment
         except (OSError, ValueError, KeyError, MatchingInstallError) as errorSetup:
@@ -424,7 +448,7 @@ def _contextUseNativeMutantInstall(pathSource, fTimeoutSeconds):
     fDeadline = time.monotonic() + fTimeoutSeconds
     with _contextKeepUnsettledInstallDirectory("mutant-", _dictMatchingInstall["sRoot"]) as sInstall:
         try:
-            sPython, dictEnvironment = _ftCreateMatchingInstall(pathlib.Path(sInstall), fDeadline, False)
+            sPython, dictEnvironment = _ftCreateMatchingInstall(pathlib.Path(sInstall), fDeadline, pathSource)
             PATH_PYTEST_PYTHON = pathlib.Path(sPython)
             _dictMatchingInstall["dictEnvironment"] = dictEnvironment
             fRemaining = fDeadline - time.monotonic()

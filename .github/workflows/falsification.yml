@@ -248,12 +248,9 @@ jobs:
             --summary-json "$RUNNER_TEMP/exclusive/shardSummary.json"
 
       - name: Re-confirm (shareable, 4 workers)
-        # RAISED from 45 (2026-09-08). This leg's MEDIAN was 45 minutes
-        # against a 45-minute ceiling (6 runs), so it failed roughly half
-        # the time on runner variance alone -- and a shard that dies takes
-        # the summary with it, because an unreported shard is unjudged.
-        # Max observed 53 minutes.
-        timeout-minutes: 90
+        # The four workers were still reporting kills at 90 minutes.
+        # Allow time for native builds and the final shard summary.
+        timeout-minutes: 150
         run: |
           python tools/reconfirmFalsification.py \
             --class shareable \

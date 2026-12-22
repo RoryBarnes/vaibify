@@ -1,4 +1,4 @@
-"""Matching-install control-tool unit cases; no native build/cleanup claim.
+"""Matching-install controls and a small offline Cargo workspace.
 
 These literal reports and controlled subprocess-timeout buffers test the
 harness classifier/abort path. They are not observations of a Rust helper,
@@ -8,6 +8,7 @@ a live setup process or CI. The actual classifier and abort functions are exerci
 import contextlib
 import hashlib
 import json
+import os
 import pathlib
 import subprocess
 from types import SimpleNamespace
@@ -15,6 +16,76 @@ from types import SimpleNamespace
 import pytest
 
 from tests.testReconfirmFalsificationJudgesKills import moduleToolInTemporaryTree
+
+
+@pytest.mark.parametrize("sSource", [
+    "Cargo.toml", "Cargo.lock", ".cargo/config.toml", "pyproject.toml",
+    "vendor/example/src/lib.rs", "rust/other/src/lib.rs", "rust/vaibify-app/build.rs",
+    "rust/vaibify-runtime/Cargo.toml", "rust/vaibify-domain/src/../build.rs",
+])
+def testOtherBuildInputsStartWithAnEmptyTarget(moduleToolInTemporaryTree, tmp_path, sSource):
+    pathTarget = tmp_path / "mutant"
+    moduleToolInTemporaryTree._fnSeedNativeDependencies(
+        tmp_path / sSource, tmp_path / "absent", {"CARGO_TARGET_DIR": str(pathTarget)}, 0)
+    assert not pathTarget.exists()
+
+
+def testLinkedBuildOutputPreventsReuse(moduleToolInTemporaryTree, tmp_path):
+    pathBaseline = tmp_path / "baseline"
+    pathBaseline.mkdir()
+    (pathBaseline / "release").symlink_to(tmp_path)
+    pathTarget = tmp_path / "mutant"
+    moduleToolInTemporaryTree._fnSeedNativeDependencies(
+        tmp_path / "rust/vaibify-domain/src/lib.rs", pathBaseline,
+        {"CARGO_TARGET_DIR": str(pathTarget)}, 0)
+    assert not pathTarget.exists()
+
+
+def testOnlyDependenciesStayFreshAcrossSameStampEdits(moduleToolInTemporaryTree, tmp_path):
+    moduleTool = moduleToolInTemporaryTree
+    (tmp_path / "Cargo.toml").write_text(
+        '[workspace]\nmembers = ["rust/*"]\nexclude = ["shared"]\nresolver = "2"\n')
+    for sPackage, sFile, sCode in [
+        ("shared", "lib", "pub const VALUE: u32 = 7;"),
+        ("rust/vaibify-domain", "lib", "pub const VALUE: u32 = 3;"),
+        ("rust/vaibify-runtime", "lib", "pub const VALUE: u32 = 5;"),
+        ("rust/vaibify-app", "main",
+         'fn main() { println!("{}", shared::VALUE + vaibify_domain::VALUE + vaibify_runtime::VALUE); }'),
+    ]:
+        pathPackage = tmp_path / sPackage
+        (pathPackage / "src").mkdir(parents=True)
+        sManifest = f'[package]\nname = "{pathPackage.name}"\nversion = "0.1.0"\nedition = "2021"\n'
+        if sFile == "main":
+            sManifest += ('[dependencies]\nshared = { path = "../../shared" }\n'
+                          'vaibify-domain = { path = "../vaibify-domain" }\n'
+                          'vaibify-runtime = { path = "../vaibify-runtime" }\n')
+        (pathPackage / "Cargo.toml").write_text(sManifest)
+        (pathPackage / f"src/{sFile}.rs").write_text(sCode)
+
+    fDeadline = moduleTool.time.monotonic() + 120
+    pathBaseline = tmp_path / "baseline"
+    pathExternal = tmp_path / "external"
+    dictEnvironment = moduleTool._fdictBindExistingBuildTools(dict(
+        os.environ, CARGO_HOME=str(tmp_path / "cargo-home"), CARGO_NET_OFFLINE="true",
+        CARGO_BUILD_BUILD_DIR=str(pathExternal), CARGO_BUILD_TARGET_DIR=str(pathExternal),
+        CARGO_TARGET_DIR=str(pathBaseline)), fDeadline)
+    listBuild = [dictEnvironment["CARGO"], "build", "--offline", "--release", "--message-format=json"]
+    moduleTool._fsRunInstallPreparation(listBuild, dictEnvironment, fDeadline)
+    pathSource = tmp_path / "rust/vaibify-domain/src/lib.rs"
+    iStamp = pathSource.stat().st_mtime_ns
+    pathSource.write_text("pub const VALUE: u32 = 9;")
+    os.utime(pathSource, ns=(iStamp, iStamp))
+    pathTarget = tmp_path / "mutant"
+    dictEnvironment["CARGO_TARGET_DIR"] = str(pathTarget)
+    moduleTool._fnSeedNativeDependencies(pathSource, pathBaseline, dictEnvironment, fDeadline)
+    sBuild = moduleTool._fsRunInstallPreparation(listBuild, dictEnvironment, fDeadline)
+    assert not pathExternal.exists()
+    pathExecutable = pathlib.Path(dictEnvironment["CARGO_BUILD_TARGET"]) / "release/vaibify-app"
+    assert subprocess.check_output([pathTarget / pathExecutable], timeout=10) == b"21\n"
+    assert subprocess.check_output([pathBaseline / pathExecutable], timeout=10) == b"15\n"
+    assert {dictEvent["target"]["name"]: dictEvent["fresh"] for dictEvent in
+            map(json.loads, sBuild.splitlines()) if dictEvent["reason"] == "compiler-artifact"} == {
+        "shared": True, "vaibify_domain": False, "vaibify_runtime": False, "vaibify-app": False}
 
 
 @pytest.mark.parametrize("sReport,listSelected,listCollected,setExpected", [
