@@ -2640,6 +2640,24 @@ Three repairs, and the category rule itself did not change:
   (`dictUnrunTestFiles`, never saved) written wherever the category
   states are applied, so the hint an agent reads names the file as
   well.
+* **A file that will hold the category back is warned about before it
+  does.** A file proven undeclared whose last results still pass holds
+  nothing back, and for a while the state said nothing of it. It is a
+  problem in waiting: when the step's outputs change its results go
+  out of date and no command renews them. It is listed apart
+  (`listUndeclaredPassingFiles`) with the hub's sentence
+  (`sUndeclaredPassingNote`), which the tier row draws as a note and
+  the step's ⚠ column lists in orange. Three things keep the warning
+  from becoming a verdict. It is never in the two lists above, never
+  in the gate's annotation and feeds no blocker, so the category still
+  passes and the step keeps Level 1 with every requirement met. It is
+  said only of a file proven undeclared; one whose coverage could not
+  be read is said nothing of while it passes. And the hub leaves it
+  out, list and sentence, for a category the step does not count
+  (`_fbCategoryDemandsAResult`, the fold's own predicate): the poll
+  ignores the marker for a category declared not applicable, so "will
+  stop being current" would be false there. The page judges none of
+  this; it draws what the hub sent.
 * **A run answers for its own runs** (`testCategoryVerdict.py`). The
   page used to paint each category from its command's exit status. A
   route that has just run tests now reads the marker's run ids before
@@ -2709,6 +2727,7 @@ asks the hub for is the hub's; one typed at a terminal is not.
 
 `tests/testTestCommandCoverage.py`,
 `tests/testATestFileNoCommandRunsIsNamed.py`,
+`tests/testAnUnnamedTestFileThatStillPassesIsWarnedAbout.py`,
 `tests/testATestRunAnswersForItsOwnRuns.py`,
 `tests/testAPipelineTestEventCarriesTheMarkersVerdict.py` and
 `tests/browser/testATestRunNeverPaintsWhatThePollTakesBack.py` hold

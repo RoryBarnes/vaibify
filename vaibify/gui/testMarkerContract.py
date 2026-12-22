@@ -444,6 +444,7 @@ def _fdictStateOfCategory(sCategory, listFiles, dictContext):
         "iFailedTests": 0, "bHasMarkerInfo": False, "bLegacy": False,
         "sNotCurrentBecause": "", "listNeverRunFiles": [],
         "listUndeclaredFiles": [], "listCoverageUnknownFiles": [],
+        "listUndeclaredPassingFiles": [],
     }
     if dictLegacy is not None:
         dictResult.update({
@@ -471,21 +472,29 @@ def _fdictStateOfCategory(sCategory, listFiles, dictContext):
 def _fnNameFilesNoCommandIsKnownToRun(
     dictResult, listFiles, listStates, dictCoverageByFile,
 ):
-    """Name the files holding a category back that no command is known to run.
+    """Name a category's files that no command is known to run.
 
-    Only a file whose own results are not passing is named: a file no
-    command runs is no obstacle while its last results still stand. A
-    file proven undeclared and one whose coverage could not be read are
-    kept apart, because only the first earns a definite sentence
-    (``testCommandCoverage``).
+    A file whose own results are not passing holds its category back,
+    and is named in one of two lists: proven undeclared, or coverage
+    that could not be read. They are kept apart because only the first
+    earns a definite sentence (``testCommandCoverage``).
+
+    A file whose last results still pass holds nothing back today. When
+    it is PROVEN undeclared it is still a problem in waiting -- its
+    results go out of date when the step's outputs change and no
+    command renews them -- so it is listed apart, in
+    ``listUndeclaredPassingFiles``, and never in the other two. One
+    whose coverage could not be read is said nothing of while it passes.
     """
     from .testCommandCoverage import (
         S_COVERAGE_NOT_DECLARED, S_COVERAGE_UNKNOWN,
     )
     for sFile, dictState in zip(listFiles, listStates):
-        if dictState["sState"] == "passed":
-            continue
         sCoverage = dictCoverageByFile.get(sFile)
+        if dictState["sState"] == "passed":
+            if sCoverage == S_COVERAGE_NOT_DECLARED:
+                dictResult["listUndeclaredPassingFiles"].append(sFile)
+            continue
         if sCoverage == S_COVERAGE_NOT_DECLARED:
             dictResult["listUndeclaredFiles"].append(sFile)
         elif sCoverage == S_COVERAGE_UNKNOWN:
@@ -555,7 +564,9 @@ def fdictCategoryStatesFromMarker(
     ``dictCoverageByFile`` (``testCommandCoverage``) adds
     ``listUndeclaredFiles`` and ``listCoverageUnknownFiles``: present
     files without passing results that no declared command names, and
-    those whose coverage could not be read. ``setRunsJudgedHere`` is
+    those whose coverage could not be read; and
+    ``listUndeclaredPassingFiles``: files no declared command names
+    whose results still pass. ``setRunsJudgedHere`` is
     for a caller with no hash verdicts of its own -- a route answering
     for the run it just made -- and limits "current" to those runs.
     """

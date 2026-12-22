@@ -50,8 +50,10 @@ __all__ = [
     "S_UNRUN_FILES_KEY",
     "S_UNDECLARED_FILES_KEY",
     "S_COVERAGE_UNKNOWN_FILES_KEY",
+    "S_UNDECLARED_PASSING_FILES_KEY",
     "fdictCoverageOfTestFiles",
     "fdictUnrunFilesByCategory",
+    "fsDescribeUndeclaredPassingFiles",
     "fsDescribeUnrunFiles",
     "fsetTestFilesCommandsName",
 ]
@@ -65,6 +67,10 @@ S_COVERAGE_UNKNOWN = "unknown"
 S_UNRUN_FILES_KEY = "dictUnrunTestFiles"
 S_UNDECLARED_FILES_KEY = "listUndeclaredFiles"
 S_COVERAGE_UNKNOWN_FILES_KEY = "listCoverageUnknownFiles"
+# A category state's list of files no command names whose last results
+# still pass. Never part of the annotation above: such a file holds
+# nothing back, so the gate has no hint to read about it.
+S_UNDECLARED_PASSING_FILES_KEY = "listUndeclaredPassingFiles"
 
 # A word holding any of these means the shell does more than run one
 # program, or hands pytest other words than the command spells, which
@@ -367,3 +373,27 @@ def fsDescribeUnrunFiles(sCategory, dictUnrunFiles):
         listSentences.append(
             _fsDescribeCoverageUnknown(sCategory, listUnknown))
     return " ".join(listSentences)
+
+
+def fsDescribeUndeclaredPassingFiles(sCategory, listFiles):
+    """Return the warning for files no command names that still pass, or "".
+
+    A warning, not a verdict: the category passes and nothing is held
+    back. It says what was checked ("names"), what follows from it, and
+    the same two remedies the definite sentence gives. The caller
+    decides whether the category is one the step counts at all.
+    """
+    if not listFiles:
+        return ""
+    bOne = len(listFiles) == 1
+    sThem = "it" if bOne else "them"
+    return (
+        _fsJoinNames(listFiles) + (" is" if bOne else " are")
+        + " in this step's tests folder but none of the step's test "
+        "commands names " + sThem + ". " + ("Its" if bOne else "Their")
+        + " last results still pass, but the step's test commands will "
+        "not run " + sThem + " again, so when this step's outputs change "
+        + ("its" if bOne else "their") + " results will go out of date "
+        "and the " + sCategory + " tests will stop being current. Delete "
+        + ("it if it is" if bOne else "them if they are")
+        + " obsolete, or add " + sThem + " to the step's test commands.")

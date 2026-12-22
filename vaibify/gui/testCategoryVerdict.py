@@ -5,7 +5,10 @@ contract's fold over every test file present in the step's ``tests/``
 folder (``testMarkerContract``), with each file's coverage by the
 step's declared commands beside it (``testCommandCoverage``), so the
 state names any file that holds the category back and that no command
-is known to run.
+is known to run. It also carries the hub's warning about a file no
+command names whose results still pass (``sUndeclaredPassingNote``):
+nothing is held back, the step keeps its level, and the researcher is
+told before the step's outputs next change.
 
 The poll judges every recorded run against the files' hashes. A route
 that has just run tests holds no such verdicts, so it vouches only for
@@ -94,7 +97,30 @@ def fdictDeriveCategoryStates(
     for sCategory, dictState in dictStates.items():
         dictState["sUnrunFilesNote"] = (
             testCommandCoverage.fsDescribeUnrunFiles(sCategory, dictState))
+        _fnWarnOfUndeclaredPassingFiles(dictStep, sCategory, dictState)
     return dictStates
+
+
+def _fnWarnOfUndeclaredPassingFiles(dictStep, sCategory, dictState):
+    """Write one category's warning about files that pass and no command names.
+
+    Such a file holds nothing back, so this changes no state and feeds
+    no blocker: it is a sentence beside a passing category. It is
+    written only for a category the step counts. One the step declares
+    not applicable is left out of the unit tests whatever the marker
+    says, so nothing recorded about it can stop being current; its
+    list is emptied with its sentence, because the list is what the
+    sentence would be about.
+    """
+    from .testStatusManager import _fbCategoryDemandsAResult
+    sKey = testCommandCoverage.S_UNDECLARED_PASSING_FILES_KEY
+    if not _fbCategoryDemandsAResult(
+            dictStep or {}, "dict" + sCategory.capitalize(),
+            "s" + sCategory.capitalize()):
+        dictState[sKey] = []
+    dictState["sUndeclaredPassingNote"] = (
+        testCommandCoverage.fsDescribeUndeclaredPassingFiles(
+            sCategory, dictState.get(sKey) or []))
 
 
 def _fnSetUnrunFilesOfStep(dictStep, dictUnrunFiles):

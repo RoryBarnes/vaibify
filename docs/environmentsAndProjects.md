@@ -964,8 +964,11 @@ been checked is never shown as passing.
 The ⚠ glyph collects every warning a step carries; hover it for the
 reasons and remedies. **Red** means something is broken now (a test
 failed, a declared file is missing). **Orange** means pending work or
-staleness (something changed since it was verified). The pencil ✎ on a
-file means it changed since its last verified run.
+staleness (something changed since it was verified), or a problem in
+waiting: a test file that none of the step's test commands names,
+whose passing results nothing will renew (see [Testing](testing.md)).
+That last warning costs the step no level. The pencil ✎ on a file
+means it changed since its last verified run.
 
 A file name in red is itself a diagnosis: upright red means the
 declared file is missing, red with a dotted underline means it changed

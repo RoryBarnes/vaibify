@@ -2546,6 +2546,8 @@ const VaibifyApp = (function () {
                 VaibifyTestManager.flistNeverRunTestFiles,
             fsUnrunTestFilesNote:
                 VaibifyTestManager.fsUnrunTestFilesNote,
+            fsUndeclaredPassingTestFilesNote:
+                VaibifyTestManager.fsUndeclaredPassingTestFilesNote,
             setStepsWithData: VaibifyTestManager.fsetGetStepsWithData(),
             setGeneratingInFlight: VaibifyTestManager.fsetGetGeneratingInFlight(),
             dictPlotStandardExists: _dictWorkflowState.dictPlotStandardExists,
@@ -3391,6 +3393,13 @@ const VaibifyApp = (function () {
             // files changed; never composed here.
             listReasons.push(dictLevel2Blocker.sRemediationHint);
         }
+        VaibifyTestManager.flistUndeclaredPassingTestFileNotes(iStepIndex)
+            .forEach(function (sNote) {
+                // The hub's warning about a test file no command
+                // names whose results still pass. It holds nothing
+                // back, so no blocker voices it and it stays orange.
+                listReasons.push(sNote);
+            });
         var dictStep = ((_dictWorkflowState.dictWorkflow || {})
             .listSteps || [])[iStepIndex] || {};
         var dictVerify = dictStep.dictVerification || {};

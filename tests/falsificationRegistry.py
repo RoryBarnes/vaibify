@@ -44371,4 +44371,84 @@ LIST_FALSIFICATIONS = [
         ),
         new=('            {sBaseFingerprint: null},\n'),
     ),
+    # --- A test file no command names is warned about while its
+    # last results still pass, and the step keeps Level 1 ---
+    Falsification(
+        nodeid=(
+            'tests/testAnUnnamedTestFileThatStillPassesIsWarnedAbout.py::'
+            'testAnUnnamedFileThatStillPassesIsWarnedAboutAndTheStepKeepsLevelOne'
+        ),
+        source='vaibify/gui/testMarkerContract.py',
+        old=(
+            '            if sCoverage == S_COVERAGE_NOT_DECLARED:\n'
+            '                dictResult["listUndeclaredPassingFiles"].append(sFile)\n'
+            '            continue\n'
+        ),
+        new=('            continue\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testAnUnnamedTestFileThatStillPassesIsWarnedAbout.py::'
+            'testAFileWhoseCoverageCannotBeReadIsNotWarnedAbout'
+        ),
+        source='vaibify/gui/testMarkerContract.py',
+        old=(
+            '            if sCoverage == S_COVERAGE_NOT_DECLARED:\n'
+            '                dictResult["listUndeclaredPassingFiles"].append(sFile)\n'
+        ),
+        new=(
+            '            if sCoverage != "declared":\n'
+            '                dictResult["listUndeclaredPassingFiles"].append(sFile)\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testAnUnnamedTestFileThatStillPassesIsWarnedAbout.py::'
+            'testACategoryTheStepDoesNotCountMakesNoClaim'
+        ),
+        source='vaibify/gui/testCategoryVerdict.py',
+        old=(
+            '    if not _fbCategoryDemandsAResult(\n'
+            '            dictStep or {}, "dict" + sCategory.capitalize(),\n'
+            '            "s" + sCategory.capitalize()):\n'
+            '        dictState[sKey] = []\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testAnUnnamedTestFileThatStillPassesIsWarnedAbout.py::'
+            'testAFileAlreadyHoldingItsCategoryBackKeepsItsOwnSentenceOnly'
+        ),
+        source='vaibify/gui/testMarkerContract.py',
+        old=(
+            '        if dictState["sState"] == "passed":\n'
+            '            if sCoverage == S_COVERAGE_NOT_DECLARED:\n'
+        ),
+        new=(
+            '        if dictState["sState"] != "failed":\n'
+            '            if sCoverage == S_COVERAGE_NOT_DECLARED:\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testAnUnnamedPassingTestFileWarnsWithoutCostingLevelOne.py::'
+            'test_the_categorys_row_shows_the_hubs_sentence_and_still_reads_passed'
+        ),
+        source='vaibify/gui/static/scriptStepRenderer.js',
+        old=('            _fsRenderUndeclaredPassingNote(sCategory, iIndex, dictContext) +\n'),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testAnUnnamedPassingTestFileWarnsWithoutCostingLevelOne.py::'
+            'test_the_warning_column_is_orange_with_the_sentence_and_level_one_stands'
+        ),
+        source='vaibify/gui/static/scriptApplication.js',
+        old=('        VaibifyTestManager.flistUndeclaredPassingTestFileNotes(iStepIndex)\n'),
+        new=(
+            '        VaibifyTestManager.flistUndeclaredPassingTestFileNotes(iStepIndex)\n'
+            '            .slice(0, 0)\n'
+        ),
+    ),
 ]

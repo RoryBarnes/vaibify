@@ -79,6 +79,21 @@ excludes tests, adds arguments or loads a plugin (`-k`, `-m`, `-o`,
 pytest configuration file can run a file that no command names, and
 the row does not see that.
 
+A test file that no command names is a problem before it holds
+anything back. While its last results still pass, its category passes
+and the step keeps its level, but those results will go out of date
+the next time the step's outputs change, and running the step's tests
+will not renew them. Vaibify tells you now: the category's row carries
+a note naming the file, and the step's ⚠ shows the same sentence in
+orange. The warning costs the step nothing. It is not a blocker, the
+category still reads **Passed**, and no Level 1 requirement is unmet.
+It is given only where vaibify can read every test command and none
+names the file, and never for a category that does not apply to the
+step, whose recorded results are not counted at all. The remedies are
+the same two: delete the file if it is obsolete, or add it to the
+step's test commands. Until you do, each test run you start shows that
+category untested for a poll or two, by the first limit below.
+
 The badge after a test run comes from the results that run recorded,
 never from the command's exit status: a command that exits 0 says
 nothing about a test file it did not run. That holds whether you run a

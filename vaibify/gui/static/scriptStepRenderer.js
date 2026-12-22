@@ -75,8 +75,9 @@ var VaibifyStepRenderer = (function () {
             '<span class="step-regression-cell ' +
             'level-column-header-cell" ' +
             'title="Warnings — a step that slipped back from a ' +
-            'level it had reached, or whose results are out of ' +
-            'date">&#9888;</span>' +
+            'level it had reached, whose results are out of date, ' +
+            'or whose passing tests a leftover test file will put ' +
+            'out of date">&#9888;</span>' +
             '<span class="step-level-cell level-column-header-cell"' +
             ' title="Level 1 Self-Consistent — tests pass, files ' +
             'match, and you have signed off. A dash means the step ' +
@@ -1143,6 +1144,7 @@ var VaibifyStepRenderer = (function () {
             sTriangle + fnEscapeHtml(sLabel) + '</span>' +
             sBadge + '</div>' +
             _fsRenderUnrunFilesNote(sState, sCategory, iIndex, dictContext) +
+            _fsRenderUndeclaredPassingNote(sCategory, iIndex, dictContext) +
             _fsRenderNeverRunNote(sState, sCategory, iIndex, dictContext);
     }
 
@@ -1188,6 +1190,21 @@ var VaibifyStepRenderer = (function () {
         var sNote = dictContext.fsUnrunTestFilesNote(iIndex, sCategory);
         if (!sNote) return "";
         return '<div class="sub-test-note test-unrun-files-note">' +
+            fnEscapeHtml(sNote) + '</div>';
+    }
+
+    function _fsRenderUndeclaredPassingNote(sCategory, iIndex, dictContext) {
+        /* The hub's warning about this tier's test files that no test
+           command names and whose last results still pass. Nothing is
+           held back, so the badge above is unchanged: the note says
+           what will happen when the step's outputs next change. The
+           hub decides which tiers it applies to; nothing is judged
+           here. */
+        if (!dictContext.fsUndeclaredPassingTestFilesNote) return "";
+        var sNote = dictContext.fsUndeclaredPassingTestFilesNote(
+            iIndex, sCategory);
+        if (!sNote) return "";
+        return '<div class="sub-test-note test-undeclared-passing-note">' +
             fnEscapeHtml(sNote) + '</div>';
     }
 

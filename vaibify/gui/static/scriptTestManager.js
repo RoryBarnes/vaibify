@@ -966,14 +966,18 @@ var VaibifyTestManager = (function () {
     }
 
     function _fdictUnrunFileNote(dictState) {
-        /* The hub's sentence about a category's test files that no
-           command is known to run, with the files it names; null when
-           it has none. The page shows the sentence and composes none. */
-        if (!dictState || !dictState.sUnrunFilesNote) return null;
+        /* The hub's sentences about a category's test files that no
+           command is known to run: the one for files holding the tier
+           back, with the files it names, and the warning for files
+           whose last results still pass (sPassingNote). Null when the
+           hub sent neither. The page shows them and composes none. */
+        if (!dictState || !(dictState.sUnrunFilesNote ||
+                dictState.sUndeclaredPassingNote)) return null;
         return {
-            sNote: dictState.sUnrunFilesNote,
+            sNote: dictState.sUnrunFilesNote || "",
             listFiles: (dictState.listUndeclaredFiles || []).concat(
                 dictState.listCoverageUnknownFiles || []),
+            sPassingNote: dictState.sUndeclaredPassingNote || "",
         };
     }
 
@@ -1007,6 +1011,25 @@ var VaibifyTestManager = (function () {
         var dictNote = (_dictUnrunFileNotesByStep[String(iStep)] ||
             {})[sCategory];
         return dictNote ? dictNote.sNote : "";
+    }
+
+    function fsUndeclaredPassingTestFilesNote(iStep, sCategory) {
+        /* The hub's warning about this tier's test files that no
+           command names and whose last results still pass. The hub
+           decides which tiers and files it is about; "" when it sent
+           none. */
+        var dictNote = (_dictUnrunFileNotesByStep[String(iStep)] ||
+            {})[sCategory];
+        return dictNote ? dictNote.sPassingNote : "";
+    }
+
+    function flistUndeclaredPassingTestFileNotes(iStep) {
+        /* Every such warning the hub sent for one step, tier by tier,
+           for the step's warning column. */
+        return ["integrity", "qualitative", "quantitative"].map(
+            function (sCategory) {
+                return fsUndeclaredPassingTestFilesNote(iStep, sCategory);
+            }).filter(function (sNote) { return Boolean(sNote); });
     }
 
     function flistNeverRunTestFiles(iStep, sCategory) {
@@ -1153,6 +1176,9 @@ var VaibifyTestManager = (function () {
         fbApplyStepMarker: fbApplyStepMarker,
         flistNeverRunTestFiles: flistNeverRunTestFiles,
         fsUnrunTestFilesNote: fsUnrunTestFilesNote,
+        fsUndeclaredPassingTestFilesNote: fsUndeclaredPassingTestFilesNote,
+        flistUndeclaredPassingTestFileNotes:
+            flistUndeclaredPassingTestFileNotes,
         fdictApplyRunVerdict: fdictApplyRunVerdict,
         fbApplyCategoryStates: fbApplyCategoryStates,
         fnNotifyTestFileChanges: fnNotifyTestFileChanges,

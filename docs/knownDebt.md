@@ -206,6 +206,16 @@ without discussion:
   (`supersededTests`). Code that derives a test file's path from the
   step directory, rather than reading the declaration, has not been
   audited against a renamed step.
+- A test file no command names whose results still pass is warned
+  about on the dashboard only. No Level 1 blocker exists for it, by
+  design, so the agent's readiness answer and the host's PROOF report,
+  which list blockers, do not carry the warning. And a test run on a
+  step holding such a file answers that its category is untested, with
+  the "cannot pass" sentence, until a poll has compared the old
+  results with the files again: a run vouches only for the files it
+  ran, and no command runs this one. The poll that restores the axis
+  computed its blockers before it read the marker, so the Level 1 cell
+  returns one poll later still.
 - The files of a test category that became N/A are deleted with no
   re-check of their bytes. The deterministic writer judges them when it
   plans (`_flistFilesAPlanWouldOverwrite`) and names them by path

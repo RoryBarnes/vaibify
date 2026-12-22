@@ -171,11 +171,14 @@ def testAFileWhoseCoverageCannotBeReadGetsTheUncertainSentence(tmp_path):
 
 
 def testAFileNoCommandRunsIsNoObstacleWhileItsResultsStand(tmp_path):
-    """Only a file that holds the category back is named, and the rule is unchanged.
+    """A file whose results still stand holds nothing back, and the rule is unchanged.
 
     The leftover passed and nothing has changed since, so its results
     are current: the category passes, as the standing rule says, and no
-    sentence claims it "cannot pass".
+    sentence claims it "cannot pass". It is named apart, as a warning
+    about what will happen when the outputs change
+    (``testAnUnnamedTestFileThatStillPassesIsWarnedAbout``), which is
+    never a hint for the Level 1 gate.
     """
     sRepo = fsBuildProject(tmp_path, {
         "test_integrity_x.py": S_PASS, "test_qualitative_x.py": S_PASS,
@@ -187,6 +190,8 @@ def testAFileNoCommandRunsIsNoObstacleWhileItsResultsStand(tmp_path):
     assert dictState["sState"] == "passed"
     assert dictState["listUndeclaredFiles"] == []
     assert dictState["sUnrunFilesNote"] == ""
+    assert dictState["listUndeclaredPassingFiles"] == [S_LEFTOVER]
+    assert "cannot pass" not in dictState["sUndeclaredPassingNote"]
     assert testCommandCoverage.S_UNRUN_FILES_KEY not in (
         dictWorkflow["listSteps"][0])
 
