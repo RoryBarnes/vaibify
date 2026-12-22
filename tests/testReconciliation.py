@@ -21,7 +21,7 @@ import sys
 
 import pytest
 
-from vaibify.config import containerLock, operationJournal, reconciliation
+from vaibify.config import containerLock, operationJournal
 from vaibify.config.operationJournal import (
     fdictReadJournalOutcome,
     fnMarkOperationNeedsReconciliation,
@@ -97,30 +97,26 @@ def test_describe_returns_empty_list_for_an_absent_journal():
     assert flistDescribeJournalRecords(S_PROJECT) == []
 
 
-def test_describe_shows_only_the_allowlisted_display_fields():
-    """No journal content beyond the display allowlist may leave."""
+def test_describe_shows_only_the_allowlisted_display_fields(monkeypatch):
+    """A timestamp can contain the holder PID's digits without leaking it."""
+    sPrepared = "2025-01-02T03:04:05.000001+00:00"
+    sInFlight = "2025-01-02T03:04:05.812345+00:00"
+    iterTimes = iter((sPrepared, sInFlight))
+    monkeypatch.setattr(operationJournal, "_fsNowIso", lambda: next(iterTimes))
     sOperationId = fsPrepareOperation(S_PROJECT, "helper", "a helper task")
     fnPromoteOperationToInFlight(
         S_PROJECT, sOperationId,
-        {"iHolderPid": 12345, "iHolderProcessGroup": 12345},
+        {"iHolderPid": 12345, "iHolderProcessGroup": 67890},
     )
-    listRecords = flistDescribeJournalRecords(S_PROJECT)
-    assert len(listRecords) == 1
-    setExpectedKeys = {"sOperationId"} | set(
-        reconciliation._TUPLE_DISPLAY_FIELDS
-    )
-    assert set(listRecords[0]) == setExpectedKeys
-    assert listRecords[0]["sOperationId"] == sOperationId
-    assert listRecords[0]["sKind"] == "helper"
-    # The pid must not leak through any display field. The operation
-    # id is excluded from the substring check because it is random hex
-    # and can legitimately contain the digits "12345" -- it did, once,
-    # on a CI runner, and the test read its own fixture as a leak.
-    dictWithoutId = {
-        sKey: jsonValue for sKey, jsonValue in listRecords[0].items()
-        if sKey != "sOperationId"
-    }
-    assert "12345" not in json.dumps(dictWithoutId)
+    assert flistDescribeJournalRecords(S_PROJECT) == [{
+        "sOperationId": sOperationId,
+        "sState": "IN_FLIGHT",
+        "sKind": "helper",
+        "sTarget": "a helper task",
+        "sPreparedIso": sPrepared,
+        "sInFlightIso": sInFlight,
+        "sNote": "",
+    }]
 
 
 def test_describe_raises_with_the_read_state_for_a_damaged_journal():
