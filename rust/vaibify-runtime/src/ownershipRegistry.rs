@@ -205,6 +205,20 @@ impl RuntimeOwnershipRegistry {
         Ok(BrowserConnection { recordOwnership: recordSnapshot.clone(), recordLane })
     }
 
+    /// The terminal input loop checks only its original session. Pipeline
+    /// frames also need the current, unpoisoned owner on every dispatch.
+    pub fn fbAllowBrowserFrame(
+        &self, recordConnection: &BrowserConnection, identityBrowser: &BrowserSessionIdentity,
+    ) -> bool {
+        let recordAccepted = &recordConnection.recordOwnership;
+        if recordAccepted.identityOwnership.fidentityBorrowBrowserSession() != identityBrowser {
+            return false;
+        }
+        recordConnection.recordLane == BrowserLane::Terminal
+            || self.frecordReadCurrentOwner(recordAccepted)
+                .is_ok_and(|recordOwner| recordOwner.optionalsPoison.is_none())
+    }
+
     /// Consume one unique record. A detached socket cannot change its successor's clock.
     pub fn fnRecordBrowserDisconnect(
         &mut self, recordConnection: BrowserConnection,
@@ -493,12 +507,35 @@ mod tests {
     }
 
     #[test]
+    fn fnKeepTerminalFrameChecksBoundToTheOriginalSessionAcrossRotation() {
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let recordOld = frecordAdoptFixture(&mut dictRegistry, "alpha-name", "opaque-id", "lease-A", "7", "browser-A");
+        let recordTerminal = frecordOpenFixture(&mut dictRegistry, &recordOld, BrowserLane::Terminal).unwrap();
+        let recordPipeline = frecordOpenFixture(&mut dictRegistry, &recordOld, BrowserLane::Pipeline).unwrap();
+        let identityBrowser = BrowserSessionIdentity::fidentityCreateSession("browser-A".into());
+        let recordNew = dictRegistry.frecordReplaceAdoptedOwnership(
+            &recordOld, fidentityCreateFixture("lease-B", "8", "browser-B")).unwrap();
+        assert!(dictRegistry.fbAllowBrowserFrame(&recordTerminal, &identityBrowser));
+        assert!(!dictRegistry.fbAllowBrowserFrame(&recordTerminal,
+            &BrowserSessionIdentity::fidentityCreateSession("browser-B".into())));
+        assert!(!dictRegistry.fbAllowBrowserFrame(&recordPipeline, &identityBrowser));
+        for recordDetached in [recordPipeline, recordTerminal] {
+            assert!(matches!(dictRegistry.fnRecordBrowserDisconnect(recordDetached),
+                Err((OwnershipRegistryError::StaleOwnership, _))));
+        }
+        assert_eq!(dictRegistry.frecordReadBrowserActivity(&recordNew), Ok(BrowserActivity::default()));
+    }
+
+    #[test]
     fn fnIgnoreLateDisconnectEvenWhenTheSuccessorReusesEveryIdentityValue() {
         let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
         let recordOld = frecordAdoptFixture(&mut dictRegistry, "alpha-name", "opaque-id", "lease-A", "7", "browser-A");
         let recordDetached = frecordOpenFixture(&mut dictRegistry, &recordOld, BrowserLane::Pipeline).unwrap();
+        let identityBrowser = BrowserSessionIdentity::fidentityCreateSession("browser-A".into());
+        assert!(dictRegistry.fbAllowBrowserFrame(&recordDetached, &identityBrowser));
         let recordNew = dictRegistry.frecordReplaceAdoptedOwnership(
             &recordOld, fidentityCreateFixture("lease-A", "7", "browser-A")).unwrap();
+        assert!(!dictRegistry.fbAllowBrowserFrame(&recordDetached, &identityBrowser));
         assert_eq!(dictRegistry.frecordReadBrowserActivity(&recordNew), Ok(BrowserActivity::default()));
         let recordCurrent = frecordOpenFixture(&mut dictRegistry, &recordNew, BrowserLane::Pipeline).unwrap();
         let recordBefore = dictRegistry.frecordReadBrowserActivity(&recordNew).unwrap();

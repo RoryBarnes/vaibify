@@ -135,6 +135,15 @@ pub async fn fnServeBootstrapHttp(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::browserBootstrap::{BootstrapIssuedSession, BrowserConnectionError};
+    use vaibify_domain::operationJournal::{JournalInteger, PythonString};
+    use vaibify_domain::ownershipIdentity::{OwnershipIdentity, S_NO_PRIOR_OWNER};
+    use vaibify_domain::resourceIdentity::{
+        BrowserSessionIdentity, LeaseGeneration, LeaseIdentity, ResourceId, ResourceName,
+    };
+    use vaibify_runtime::ownershipRegistry::{
+        BrowserLane, OwnershipRegistryError, OwnershipSnapshot, RuntimeOwnershipRegistry,
+    };
     use std::time::Duration;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpStream;
@@ -206,6 +215,111 @@ mod tests {
         fnStopHttp(recordStop, taskServer).await;
         assert!(!recordEngine.fbValidateCredential(sCredential).unwrap());
         assert!(matches!(recordEngine.foptionalsMintBootstrapCapability(false), Err(BrowserBootstrapError::Closed)));
+    }
+
+    async fn frecordRedeemBrowser(recordEngine: &BrowserBootstrapEngine, iPort: u16) -> BootstrapIssuedSession {
+        let sCapability = recordEngine.foptionalsMintBootstrapCapability(false).unwrap().unwrap();
+        let baBody = serde_json::to_vec(&serde_json::json!({"sCapability":sCapability.fsBorrowCapability()})).unwrap();
+        let (iStatus, _, baReply) = ftPostBody(iPort, &format!("127.0.0.1:{iPort}"), &[], &baBody).await;
+        assert_eq!(iStatus, 200);
+        let jsonReply: serde_json::Value = serde_json::from_slice(&baReply).unwrap();
+        BootstrapIssuedSession {
+            sSessionId: jsonReply["sSessionId"].as_str().unwrap().into(),
+            sCredential: jsonReply["sCredential"].as_str().unwrap().into(),
+        }
+    }
+
+    fn ftBindBrowserFixture(sSession: &str) -> (RuntimeOwnershipRegistry, OwnershipSnapshot, LeaseIdentity) {
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let sName = ResourceName::fsCreate("fixture-name".into());
+        let identityResource = ResourceId::fidentityCreateId("distinct-id".into());
+        let identityLease = LeaseIdentity::fidentityCreateLease("fixture-lease".into());
+        let identityOwner = OwnershipIdentity::fidentityRecordOwnership(
+            LeaseIdentity::fidentityCreateLease(S_NO_PRIOR_OWNER.into()), identityLease.clone(),
+            LeaseGeneration::fiCreateGeneration(JournalInteger::fiCreateFromDecimal("7").unwrap()),
+            BrowserSessionIdentity::fidentityCreateSession(sSession.into()),
+        );
+        dictRegistry.fnRecordAdoptedOwner(sName.clone(), identityResource.clone(), identityOwner, None).unwrap();
+        let recordOwner = dictRegistry.frecordCaptureOwnership(&sName, &identityResource).unwrap();
+        (dictRegistry, recordOwner, identityLease)
+    }
+
+    #[tokio::test]
+    async fn fnCheckBrowserCredentialAndBoundLeaseBeforeShutdownAndPoison() {
+        let (recordEngine, iPort, recordStop, taskServer) = ftStartHttp().await;
+        let recordFirst = frecordRedeemBrowser(&recordEngine, iPort).await;
+        let recordOther = frecordRedeemBrowser(&recordEngine, iPort).await;
+        let (mut dictRegistry, recordOwner, identityLease) = ftBindBrowserFixture(&recordFirst.sSessionId);
+        let recordPipeline = recordEngine.frecordOpenBrowserConnection(&mut dictRegistry, &recordOwner,
+            &recordFirst.sCredential, &identityLease, BrowserLane::Pipeline, false).unwrap();
+        let recordBefore = dictRegistry.frecordReadBrowserActivity(&recordOwner).unwrap();
+        dictRegistry.fnRecordPoison(&recordOwner, PythonString::fsCreateFromUnicode("")).unwrap();
+        for recordLane in [BrowserLane::Terminal, BrowserLane::Pipeline] {
+            for (sCredential, errorExpected) in [
+                (&recordFirst.sSessionId, BrowserConnectionError::InvalidCredential),
+                (&recordOther.sCredential, BrowserConnectionError::Owner(OwnershipRegistryError::ForeignLease)),
+                (&recordFirst.sCredential, BrowserConnectionError::ShuttingDown),
+            ] {
+                let resultOpen = recordEngine.frecordOpenBrowserConnection(&mut dictRegistry,
+                    &recordOwner, sCredential, &identityLease, recordLane, true);
+                assert_eq!(resultOpen.err(), Some(errorExpected));
+            }
+            assert!(matches!(recordEngine.frecordOpenBrowserConnection(&mut dictRegistry, &recordOwner,
+                &recordOther.sCredential, &identityLease, recordLane, false),
+                Err(BrowserConnectionError::Owner(OwnershipRegistryError::ForeignLease))));
+        }
+        assert!(matches!(recordEngine.frecordOpenBrowserConnection(&mut dictRegistry, &recordOwner,
+            &recordFirst.sCredential, &identityLease, BrowserLane::Pipeline, false),
+            Err(BrowserConnectionError::Owner(OwnershipRegistryError::Poisoned))));
+        assert_eq!(dictRegistry.frecordReadBrowserActivity(&recordOwner).unwrap(), recordBefore);
+        assert!(dictRegistry.fnRecordBrowserDisconnect(recordPipeline).is_ok());
+        fnStopHttp(recordStop, taskServer).await;
+    }
+
+    #[tokio::test]
+    async fn fnRefuseRevokedBrowserPipelineWhileOwnerRemainsHealthy() {
+        let (recordEngine, iPort, recordStop, taskServer) = ftStartHttp().await;
+        let recordIssued = frecordRedeemBrowser(&recordEngine, iPort).await;
+        let (mut dictRegistry, recordOwner, identityLease) = ftBindBrowserFixture(&recordIssued.sSessionId);
+        let sCredential = recordIssued.fsBorrowCredential();
+        let recordPipeline = recordEngine.frecordOpenBrowserConnection(&mut dictRegistry, &recordOwner,
+            sCredential, &identityLease, BrowserLane::Pipeline, false).unwrap();
+        assert!(recordEngine.fbAuthorizeBrowserFrame(&dictRegistry, &recordPipeline, sCredential).unwrap());
+        assert!(recordEngine.fbRevokeSessionWithNotice(&recordIssued.sSessionId, "revoked", "").unwrap());
+        assert!(!recordEngine.fbAuthorizeBrowserFrame(&dictRegistry, &recordPipeline, sCredential).unwrap());
+        assert!(matches!(recordEngine.frecordOpenBrowserConnection(&mut dictRegistry, &recordOwner,
+            sCredential, &identityLease, BrowserLane::Pipeline, false), Err(BrowserConnectionError::InvalidCredential)));
+        assert!(dictRegistry.frecordReadBrowserActivity(&recordOwner).unwrap().bPipelineConnected);
+        assert!(dictRegistry.fnRecordBrowserDisconnect(recordPipeline).is_ok());
+        fnStopHttp(recordStop, taskServer).await;
+    }
+
+    #[tokio::test]
+    async fn fnRecheckBrowserFramesAfterPoisonAndRevocation() {
+        let (recordEngine, iPort, recordStop, taskServer) = ftStartHttp().await;
+        let recordFirst = frecordRedeemBrowser(&recordEngine, iPort).await;
+        let recordOther = frecordRedeemBrowser(&recordEngine, iPort).await;
+        let (mut dictRegistry, recordOwner, identityLease) = ftBindBrowserFixture(&recordFirst.sSessionId);
+        let sCredential = recordFirst.fsBorrowCredential();
+        let recordPipeline = recordEngine.frecordOpenBrowserConnection(&mut dictRegistry, &recordOwner,
+            sCredential, &identityLease, BrowserLane::Pipeline, false).unwrap();
+        let recordTerminal = recordEngine.frecordOpenBrowserConnection(&mut dictRegistry, &recordOwner,
+            sCredential, &identityLease, BrowserLane::Terminal, false).unwrap();
+        for recordConnection in [&recordPipeline, &recordTerminal] {
+            assert!(recordEngine.fbAuthorizeBrowserFrame(&dictRegistry, recordConnection, sCredential).unwrap());
+            assert!(!recordEngine.fbAuthorizeBrowserFrame(&dictRegistry, recordConnection, &recordOther.sCredential).unwrap());
+        }
+        dictRegistry.fnRecordPoison(&recordOwner, PythonString::fsCreateFromUnicode("")).unwrap();
+        assert!(!recordEngine.fbAuthorizeBrowserFrame(&dictRegistry, &recordPipeline, sCredential).unwrap());
+        assert!(recordEngine.fbAuthorizeBrowserFrame(&dictRegistry, &recordTerminal, sCredential).unwrap());
+        assert!(recordEngine.fbRevokeSessionWithNotice(&recordFirst.sSessionId, "revoked", "").unwrap());
+        assert!(!recordEngine.fbAuthorizeBrowserFrame(&dictRegistry, &recordTerminal, sCredential).unwrap());
+        assert!(matches!(recordEngine.frecordOpenBrowserConnection(&mut dictRegistry, &recordOwner,
+            sCredential, &identityLease, BrowserLane::Terminal, false), Err(BrowserConnectionError::InvalidCredential)));
+        assert!(recordEngine.fbValidateCredential(&recordOther.sCredential).unwrap());
+        assert!(dictRegistry.fnRecordBrowserDisconnect(recordTerminal).is_ok());
+        assert!(dictRegistry.fnRecordBrowserDisconnect(recordPipeline).is_ok());
+        fnStopHttp(recordStop, taskServer).await;
     }
 
     #[tokio::test]

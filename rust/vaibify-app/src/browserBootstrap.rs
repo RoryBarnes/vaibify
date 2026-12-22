@@ -7,6 +7,10 @@ use std::fmt;
 use std::io;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
+use vaibify_domain::resourceIdentity::{BrowserSessionIdentity, LeaseIdentity};
+use vaibify_runtime::ownershipRegistry::{
+    BrowserConnection, BrowserLane, OwnershipRegistryError, OwnershipSnapshot, RuntimeOwnershipRegistry,
+};
 
 pub const I_BOOTSTRAP_TTL_SECONDS: u64 = 300;
 pub const I_ARMED_BOOTSTRAP_CAP: usize = 64;
@@ -66,6 +70,24 @@ struct BrowserBootstrapStore {
 }
 
 pub struct BrowserBootstrapEngine { lockStore: Mutex<BrowserBootstrapStore> }
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum BrowserConnectionError {
+    CredentialStoreUnavailable,
+    InvalidCredential,
+    ShuttingDown,
+    Owner(OwnershipRegistryError),
+}
+
+impl BrowserBootstrapStore {
+    fn foptionalsAuthenticateCredential(&mut self, sCredential: &str) -> Option<String> {
+        if self.bClosed || sCredential.is_empty() { return None; }
+        let recordSession = self.dictSessionsByCredential.get_mut(sCredential)?;
+        if !recordSession.bActive { return None; }
+        recordSession.recordLastSeen = Instant::now();
+        Some(recordSession.sSessionId.clone())
+    }
+}
 
 fn fnSweepDeadBootstrapRecords(dictStore: &mut BrowserBootstrapStore, recordNow: Instant) {
     dictStore.dictCapabilities.retain(|_, recordCapability|
@@ -168,11 +190,39 @@ impl BrowserBootstrapEngine {
 
     pub fn foptionalsAuthenticateCredential(&self, sCredential: &str) -> Result<Option<String>, BrowserBootstrapError> {
         let mut dictStore = self.lockStore.lock().map_err(|_| BrowserBootstrapError::PoisonedStore)?;
-        if dictStore.bClosed || sCredential.is_empty() { return Ok(None); }
-        let Some(recordSession) = dictStore.dictSessionsByCredential.get_mut(sCredential) else { return Ok(None); };
-        if !recordSession.bActive { return Ok(None); }
-        recordSession.recordLastSeen = Instant::now();
-        Ok(Some(recordSession.sSessionId.clone()))
+        Ok(dictStore.foptionalsAuthenticateCredential(sCredential))
+    }
+
+    /// The caller has selected the browser origin and serializes admission
+    /// with shutdown. Hold the session lock through the counter update.
+    pub(crate) fn frecordOpenBrowserConnection(
+        &self, dictRegistry: &mut RuntimeOwnershipRegistry, recordOwner: &OwnershipSnapshot,
+        sCredential: &str, identityLease: &LeaseIdentity, recordLane: BrowserLane, bAdmissionClosed: bool,
+    ) -> Result<BrowserConnection, BrowserConnectionError> {
+        let mut dictStore = self.lockStore.lock().map_err(|_| BrowserConnectionError::CredentialStoreUnavailable)?;
+        let sSession = dictStore.foptionalsAuthenticateCredential(sCredential)
+            .ok_or(BrowserConnectionError::InvalidCredential)?;
+        let identityBrowser = BrowserSessionIdentity::fidentityCreateSession(sSession);
+        if bAdmissionClosed {
+            if !dictRegistry.fbBrowserSessionOwnsLease(recordOwner, &identityBrowser, identityLease)
+                .map_err(BrowserConnectionError::Owner)?
+            {
+                return Err(BrowserConnectionError::Owner(OwnershipRegistryError::ForeignLease));
+            }
+            return Err(BrowserConnectionError::ShuttingDown);
+        }
+        dictRegistry.frecordOpenBrowserConnection(recordOwner, &identityBrowser, identityLease, recordLane)
+            .map_err(BrowserConnectionError::Owner)
+    }
+
+    /// Check the socket's original credential immediately before dispatch.
+    pub(crate) fn fbAuthorizeBrowserFrame(
+        &self, dictRegistry: &RuntimeOwnershipRegistry, recordConnection: &BrowserConnection,
+        sCredential: &str,
+    ) -> Result<bool, BrowserBootstrapError> {
+        let mut dictStore = self.lockStore.lock().map_err(|_| BrowserBootstrapError::PoisonedStore)?;
+        let Some(sSession) = dictStore.foptionalsAuthenticateCredential(sCredential) else { return Ok(false); };
+        Ok(dictRegistry.fbAllowBrowserFrame(recordConnection, &BrowserSessionIdentity::fidentityCreateSession(sSession)))
     }
 
     pub fn fbValidateCredential(&self, sCredential: &str) -> Result<bool, BrowserBootstrapError> {
