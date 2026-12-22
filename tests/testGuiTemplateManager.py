@@ -195,7 +195,7 @@ def test_different_templates_produce_different_hashes():
 DICT_PINNED_TEMPLATE_HASHES = {
     "quantitative": "a1eeee271d0ca0d3",
     "integrity": "a77c119b8c787faf",
-    "qualitative": "15914651d5c3886f",
+    "qualitative": "8b0221fffe19b9af",
 }
 
 DICT_TEMPLATE_BUILDERS = {

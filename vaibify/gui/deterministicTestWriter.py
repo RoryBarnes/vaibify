@@ -65,9 +65,30 @@ def _fsQualitativeNotApplicableReason(listdictReports, dictStandards):
         return "This step declares no output data files to check."
     if not _fbEveryOutputWasAnalyzed(listdictReports):
         return ""
+    sUnreadable = _fsDescribeUnreadableNames(listdictReports)
+    if sUnreadable:
+        return sUnreadable
     return (
         "The outputs have no column names or JSON keys to check."
     )
+
+
+def _fsDescribeUnreadableNames(listdictReports):
+    """Return the sentence naming outputs whose names the test cannot read.
+
+    Such an output HAS names, in a format the generated test has no
+    reader for, so "no column names" would be false of it.
+    """
+    listUnreadable = [
+        f"{dictReport.get('sFileName', '')} ({dictReport.get('sFormat', '')})"
+        for dictReport in listdictReports
+        if dictReport.get("listColumnNames")
+        and not moduleGenerator._flistNamesTheTestReadsBack(dictReport)]
+    if not listUnreadable:
+        return ""
+    return (
+        "The generated qualitative test cannot read the names in these "
+        "outputs: " + ", ".join(listUnreadable) + ".")
 
 
 def _fsQuantitativeNotApplicableReason(listdictReports):

@@ -499,7 +499,8 @@ def _fnBenchmarkKeyvalue(sFullPath, sFileName, dictReport):
                     "fValue": fVal,
                 }})
             except ValueError:
-                dictReport["listColumnNames"].append(sKey)
+                if sKey and sKey not in dictReport["listColumnNames"]:
+                    dictReport["listColumnNames"].append(sKey)
 
 def _fbIsNumericToken(sToken):
     try:

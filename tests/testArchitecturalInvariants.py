@@ -7176,7 +7176,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 1214 -> 1215 (2026-10-01): the container twin reads TFRecord features from the decoded example.
     # 1215 -> 1213 (2026-10-19): two calls joined while the
     # introspection failures became OutputAnalysisError.
-    "introspectionScript.py": 1213,
+    # 1213 -> 1214 (2026-12-21): a ruler line's empty key is no name.
+    "introspectionScript.py": 1214,
     # +30 (2026-08-24): per-category deterministic generation. A
     # researcher or agent asking for one tier must not have the other
     # two silently rewritten underneath them, so each write is gated

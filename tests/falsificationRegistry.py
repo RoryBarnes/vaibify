@@ -44133,4 +44133,67 @@ LIST_FALSIFICATIONS = [
              '        return S_REASON_STANDARDS_UNSTAMPED\n'),
         new='',
     ),
+    # --- A generated qualitative test passes on the file it came from ---
+    Falsification(
+        nodeid=(
+            'tests/testAQualitativeTestPassesOnTheFileItCameFrom.py::'
+            'testAKeyValueTestPassesOnTheFileItCameFrom'
+        ),
+        source='vaibify/gui/templateManager.py',
+        old=('    if sFormat == "keyvalue":\n'
+             '        return _flistLoadKeyvalueKeys(sFullPath)\n'),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testAQualitativeTestPassesOnTheFileItCameFrom.py::'
+            'testARulerLineAddsNoEmptyName'
+        ),
+        source='vaibify/gui/introspectionScript.py',
+        old=('                if sKey and sKey not in '
+             'dictReport["listColumnNames"]:\n'
+             '                    dictReport["listColumnNames"].append(sKey)\n'),
+        new=('                dictReport["listColumnNames"].append(sKey)\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testAQualitativeTestPassesOnTheFileItCameFrom.py::'
+            'testAWhitespaceHeaderBelowACommentIsFound'
+        ),
+        source='vaibify/gui/templateManager.py',
+        old=('            if sStripped and not sStripped.startswith("#"):\n'
+             '                return sStripped.split()\n'),
+        new=('            return sStripped.split()\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testAQualitativeTestPassesOnTheFileItCameFrom.py::'
+            'testAJsonLinesTestPassesOnTheFileItCameFrom'
+        ),
+        source='vaibify/gui/templateManager.py',
+        old=('    if sFormat == "jsonl":\n'
+             '        return _flistLoadJsonLinesKeys(sFullPath)\n'),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testAQualitativeTestPassesOnTheFileItCameFrom.py::'
+            'testAFormatTheTestCannotReadGetsNoExpectedNames'
+        ),
+        source='vaibify/gui/testGenerator.py',
+        old=('    if dictReport.get("sFormat", "") not in '
+             'T_QUALITATIVE_NAME_FORMATS:\n'
+             '        return []\n'),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testAQualitativeTestPassesOnTheFileItCameFrom.py::'
+            'testNamesTheTestCannotReadAreNotCalledAbsent'
+        ),
+        source='vaibify/gui/deterministicTestWriter.py',
+        old=('    if sUnreadable:\n'
+             '        return sUnreadable\n'),
+        new='',
+    ),
 ]

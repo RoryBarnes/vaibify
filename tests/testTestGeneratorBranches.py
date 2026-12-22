@@ -78,7 +78,8 @@ def test_fsGenerateIntegrityCode_returns_json_string():
 
 def test_fsGenerateQualitativeCode_returns_json_string():
     sResult = _fsGenerateQualitativeCode([
-        {"sFileName": "a.csv", "listColumnNames": ["col1"]},
+        {"sFileName": "a.csv", "sFormat": "csv",
+         "listColumnNames": ["col1"]},
     ])
     assert '"listExpectedColumns"' in sResult
     assert '"col1"' in sResult
@@ -327,8 +328,8 @@ def test_fdictBuildIntegrityStandards_filters_missing_files():
 
 def test_fdictBuildQualitativeStandards_excludes_reports_without_content():
     listReports = [
-        {"sFileName": "a.csv", "listColumnNames": ["col"]},
-        {"sFileName": "b.csv", "listColumnNames": [],
+        {"sFileName": "a.csv", "sFormat": "csv", "listColumnNames": ["col"]},
+        {"sFileName": "b.csv", "sFormat": "csv", "listColumnNames": [],
          "listJsonTopKeys": []},
         {"sFileName": "c.json", "listJsonTopKeys": ["topKey"]},
     ]
