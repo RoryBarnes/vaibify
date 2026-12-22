@@ -558,69 +558,80 @@ def _fnRegisterReconcileQuarantine(app, dictCtx):
         }
 
 
+class _MetadataWaitExpired(Exception):
+    """A queued retry must return the original coordinator refusal."""
+
+
+async def _ftAwaitMetadataForOwnership(app, request, sName, ftAttempt):
+    """Only a busy coordinator before the project flock permits another attempt."""
+    from vaibify.config import mutationAdmission
+    from vaibify.gui import browserSession
+    sBrowserSessionId = _fsBrowserSessionFor(app, request)
+    dictPayload = None
+
+    def fnRecheckClaim():
+        if dictPayload is not None and time.monotonic() >= fDeadline:
+            raise _MetadataWaitExpired
+        if getattr(app.state, "bMutationAdmissionsClosed", False):
+            raise mutationAdmission.AdmissionsClosedError(mutationAdmission.S_SHUTTING_DOWN_REFUSAL)
+        mutationAdmission.fnAssertAdmissionGateOpen("A claim of this environment")
+        _fnRefuseWhileLifecycleOperation(sName)
+        if sBrowserSessionId and browserSession.fdictLifetimeForCredential(
+            app.state.dictBrowserSessions, request.headers.get("x-session-token", ""),
+        ) is None:
+            raise HTTPException(401, "The claiming browser session expired.")
+
+    with registryManager.fcontextLimitCoordinatorWait() as fDeadline:
+        while True:
+            try:
+                iStatusCode, dictPayload = await ftAttempt(
+                    sBrowserSessionId, fnRecheckClaim, dictPayload is not None,
+                )
+            except _MetadataWaitExpired:
+                return 409, dictPayload
+            if not (iStatusCode == 409 and dictPayload.get("bCoordinationUnknown")
+                    and dictPayload.get("bBusy") and time.monotonic() < fDeadline):
+                break
+            try:
+                await fgenericAwaitJournalIo(registryManager.fnWaitForRegistryCoordinator)
+            except registryManager.RegistryCoordinationError as error:
+                dictPayload.update(bBusy=error.bBusy, sMessage=str(error))
+                break
+            if time.monotonic() >= fDeadline:
+                break
+    return iStatusCode, dictPayload
+
+
 def _fnRegisterClaimContainer(app, dictCtx):
     """Register POST /api/registry/{sName}/claim."""
 
     @app.post("/api/registry/{sName}/claim")
     async def fdictClaimContainer(request: Request, sName: str):
-        from vaibify.gui import browserSession, sessionLifecycle
+        from vaibify.gui import sessionLifecycle
         _fnRejectInvalidProjectName(sName)
         _fnRefuseWhileLifecycleOperation(sName)
-        sLeaseId = fsLeaseFromRequest(request)
-        iPort = getattr(app.state, "iHubPort", 0)
         sContainerId = _fsResolveContainerId(dictCtx, sName)
-        sBrowserSessionId = _fsBrowserSessionFor(app, request)
-        dictPayload = None
 
-        def fnRecheckClaim():
-            if dictPayload is not None and time.monotonic() >= fDeadline:
-                raise HTTPException(409, detail=dictPayload)
-            _fnRefuseWhileLifecycleOperation(sName)
-            if sBrowserSessionId and browserSession.fdictLifetimeForCredential(
-                app.state.dictBrowserSessions, request.headers.get("x-session-token", ""),
-            ) is None:
-                raise HTTPException(401, "The claiming browser session expired.")
-
-        with registryManager.fcontextLimitCoordinatorWait() as fDeadline:
-            while True:
-                iStatusCode, dictPayload = await sessionLifecycle.ftClaimWithCardinality(
-                    app.state, sName, sLeaseId, iPort,
-                    sContainerId=sContainerId,
-                    fbPipelineRunning=lambda sOwned: _fbNameHasRunningPipeline(
-                        dictCtx, app.state, sOwned,
-                    ),
-                    sBrowserSessionId=sBrowserSessionId,
-                    connectionDocker=dictCtx.get("docker"),
-                    fnRecheckClaim=fnRecheckClaim,
-                )
-                if iStatusCode == 200:
-                    return dictPayload
-                # Only contention before the project flock permits another attempt.
-                if not (iStatusCode == 409 and dictPayload.get("bCoordinationUnknown")
-                        and dictPayload.get("bBusy") and time.monotonic() < fDeadline):
-                    break
-                try:
-                    await fgenericAwaitJournalIo(registryManager.fnWaitForRegistryCoordinator)
-                except registryManager.RegistryCoordinationError as error:
-                    dictPayload.update(bBusy=error.bBusy, sMessage=str(error))
-                    break
-                if time.monotonic() >= fDeadline:
-                    break
+        async def ftTryClaim(sSessionId, fnRecheckClaim, bRetry):
+            if bRetry:
                 sCurrentId = await asyncio.to_thread(_fsResolveContainerId, dictCtx, sName)
                 if sCurrentId != sContainerId:
                     raise HTTPException(409, "The project changed during the claim.")
-        raise HTTPException(status_code=iStatusCode, detail=dictPayload)
+            return await sessionLifecycle.ftClaimWithCardinality(
+                app.state, sName, fsLeaseFromRequest(request), getattr(app.state, "iHubPort", 0),
+                sContainerId=sContainerId, sBrowserSessionId=sSessionId,
+                fbPipelineRunning=lambda sOwned: _fbNameHasRunningPipeline(dictCtx, app.state, sOwned),
+                connectionDocker=dictCtx.get("docker"), fnRecheckClaim=fnRecheckClaim,
+            )
+
+        iStatusCode, dictPayload = await _ftAwaitMetadataForOwnership(app, request, sName, ftTryClaim)
+        if iStatusCode != 200:
+            raise HTTPException(status_code=iStatusCode, detail=dictPayload)
+        return dictPayload
 
 
 def _fsResolveContainerId(dictCtx, sName):
-    """Return the running Docker id for a project name, or '' when absent.
-
-    Stored on the owner record at claim time so the per-container agent
-    token can be scoped to this exact container without a Docker call on
-    every request. A host project's resource id IS its registry name
-    (host-mode plan §9), so the Docker query is skipped entirely — a
-    claim on a host project must succeed with no daemon at all.
-    """
+    """Scope the owner to a running Docker id, or a host name without Docker."""
     from vaibify.config.registryManager import fbIsHostProject
     if fbIsHostProject(sName):
         return sName
@@ -816,27 +827,13 @@ def _fnRegisterRemoveProject(app, dictCtx):
 
 
 class StartContainerRequest(BaseModel):
-    """The optional body of a start request.
-
-    ``sAcknowledgeReservationId`` names the FAILED start whose outcome
-    the client has actually read. It is the explicit new-attempt action
-    of design §10b: a client that never polled cannot name it, so a
-    silent automatic retry cannot clear a failure the researcher never
-    saw.
-    """
+    """Only an explicit retry naming the failure can acknowledge its outcome."""
 
     sAcknowledgeReservationId: str = ""
 
 
 def _fnRegisterStartContainer(app, dictCtx):
-    """Register POST /api/containers/{sName}/start and its status poll.
-
-    Start is no longer request-scoped (design §10b). It arbitrates
-    ownership, mints a server-owned reservation under the host flock and
-    the cardinality lock, and answers ``202`` with a status-poll
-    location — never a lease, because nothing is running yet to
-    authorize. The outcome is delivered ONLY by the poll.
-    """
+    """Reserve on POST, return 202 and deliver the outcome only through the poll."""
 
     @app.post("/api/containers/{sName}/start")
     async def fresponseStartContainer(
@@ -845,25 +842,27 @@ def _fnRegisterStartContainer(app, dictCtx):
     ):
         from fastapi.responses import JSONResponse
         from vaibify.gui import startReservation
-        # Ahead of the daemon check: a host-only hub has no daemon, and
-        # "Docker is unavailable" is the wrong answer to give about a
-        # project that has no container by design.
+        # A host project has no container, regardless of daemon availability.
         fnRefuseContainerOnlyForHostProject(sName, "Starting a container")
         dictCtx["require"]()
         _fnRejectInvalidProjectName(sName)
         dictProject = _fdictRequireProject(sName)
-        _fnRefuseWhileLifecycleOperation(sName)
-        _fnRefuseWhileRenamePending(sName)
-        iStatusCode, dictBody = await startReservation.ftBeginStart(
-            app.state, sName, _fsBrowserSessionFor(app, request),
-            _fconfigLoadForProject(dictProject),
-            getattr(app.state, "iHubPort", 0),
-            connectionDocker=dictCtx.get("docker"),
-            sAcknowledgeReservationId=(
-                requestStart.sAcknowledgeReservationId
-                if requestStart else ""
-            ),
-        )
+
+        async def ftTryStart(sSessionId, fnRecheckClaim, bRetry):
+            if bRetry and _fdictRequireProject(sName) != dictProject:
+                raise HTTPException(409, "The project changed during the start.")
+            _fnRefuseWhileLifecycleOperation(sName)
+            _fnRefuseWhileRenamePending(sName)
+            return await startReservation.ftBeginStart(
+                app.state, sName, sSessionId, _fconfigLoadForProject(dictProject),
+                getattr(app.state, "iHubPort", 0), connectionDocker=dictCtx.get("docker"),
+                sAcknowledgeReservationId=(
+                    requestStart.sAcknowledgeReservationId if requestStart else ""
+                ),
+                fnRecheckClaim=fnRecheckClaim,
+            )
+
+        iStatusCode, dictBody = await _ftAwaitMetadataForOwnership(app, request, sName, ftTryStart)
         if iStatusCode == 409:
             return JSONResponse(status_code=409, content=dict(
                 dictBody,
@@ -917,12 +916,7 @@ def _fnRegisterStartContainer(app, dictCtx):
 
 
 def _fnRefuseWhileLifecycleOperation(sName):
-    """Answer 409 at once while another operation holds the name.
-
-    A courtesy for an entry point whose real work runs later: the work
-    itself takes the lifecycle lock, so this only spares the researcher
-    a start that would be refused a moment afterwards.
-    """
+    """Answer 409 while another lifecycle operation holds the name."""
     try:
         fnRefuseWhileLifecycleLockHeld(sName)
     except LifecycleLockedError as error:

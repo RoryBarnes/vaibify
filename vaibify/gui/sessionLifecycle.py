@@ -417,7 +417,6 @@ async def ftClaimWithCardinality(
     async with _flockObtainContainerMutation(dictLockStore, sName):
         async with _flockObtainSessionCardinality(dictLockStore):
             if fnRecheckClaim is not None:
-                mutationAdmission.fnAssertAdmissionGateOpen("A claim of this environment")
                 fnRecheckClaim()
             tClaimVerdict = containerOwnership.ftClaim(
                 dictContainerOwners, sName, sLeaseId, iPort,
@@ -469,18 +468,12 @@ def _ftAnnotateBusyRefusalDuringReaperPass(appState, tClaimVerdict):
 
 async def ftReserveContainerForStart(
     appState, sName, sBrowserSessionId, iPort, connectionDocker,
-    fnMintReservation, fsRefusalForPriorOutcome=None,
+    fnMintReservation, fsRefusalForPriorOutcome=None, fnRecheckClaim=None,
 ):
     """Acquire a container for a start and mint its reservation (§10b).
 
-    The start's creation path, committed here for the same reason every
-    other one is: the ownership acquisition and the one-container-per-
-    session read-check-write must be atomic against a concurrent claim on
-    a DIFFERENT container, which only the hub-wide cardinality lock can
-    make them. The claim primitive is reused deliberately — it is the
-    single place that arbitrates the flock, the journal quarantine, the
-    cross-hub refusal, and the reverse index together, so a start can
-    never open a second door into ownership.
+    Serialize starts against claims on every container. Reuse claim
+    arbitration for the flock, journal quarantine and reverse index.
 
     ``fnMintReservation(recordOwner)`` runs synchronously inside the held
     locks: the start authority owns what a reservation IS, this module
@@ -495,15 +488,17 @@ async def ftReserveContainerForStart(
         async with _flockObtainSessionCardinality(dictLockStore):
             return _ftReserveForStartUnderLocks(
                 appState, sName, sBrowserSessionId, iPort, connectionDocker,
-                fnMintReservation, fsRefusalForPriorOutcome,
+                fnMintReservation, fsRefusalForPriorOutcome, fnRecheckClaim,
             )
 
 
 def _ftReserveForStartUnderLocks(
     appState, sName, sBrowserSessionId, iPort, connectionDocker,
-    fnMintReservation, fsRefusalForPriorOutcome,
+    fnMintReservation, fsRefusalForPriorOutcome, fnRecheckClaim,
 ):
     """Arbitrate one start synchronously under both held locks."""
+    if fnRecheckClaim is not None:
+        fnRecheckClaim()
     dictOwners = getattr(appState, "dictContainerOwners", {})
     recordOwner = dictOwners.get(sName)
     if recordOwner is not None and getattr(

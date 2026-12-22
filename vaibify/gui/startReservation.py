@@ -220,7 +220,7 @@ def fdictRefusalDetail(dictBody):
 
 async def ftBeginStart(
     appState, sName, sBrowserSessionId, configProject, iPort,
-    connectionDocker=None, sAcknowledgeReservationId="",
+    connectionDocker=None, sAcknowledgeReservationId="", fnRecheckClaim=None,
 ):
     """Arbitrate a start and launch it; return ``(iStatusCode, dictBody)``.
 
@@ -230,23 +230,19 @@ async def ftBeginStart(
     is the idempotent recovery — the same 202, the same reservation, no
     second launch. Every refusal is a 409 naming what to do next.
 
-    Ordering (design §10b, hardened): INSPECT, then take the lifecycle
-    locks, then compare-and-reserve, then launch. The already-running
-    refusal has to come before the reservation, because it is not a
-    failure of the start — it is a request that should never have been
-    accepted, and accepting it means arbitrating ownership and then
-    unwinding it, which is where a valid owner's lease used to die. The
-    inspection is unlocked ON PURPOSE: no daemon call may be made while
-    the hub-wide cardinality lock is held. That leaves a race, so the
-    check is repeated authoritatively inside the launch, where losing
-    the race is an ordinary start failure rather than a lost lease.
+    Check the daemon outside the cardinality lock, before reserving.
+    Unwinding a start for an already running container used to destroy
+    the valid owner's lease. Launch checks again to cover the race
+    between inspection and reservation.
     """
-    sRunningRefusal = _fsRefusalForAlreadyRunningContainer(
-        connectionDocker, sName,
+    sRunningRefusal = await asyncio.to_thread(
+        _fsRefusalForAlreadyRunningContainer, connectionDocker, sName,
     )
     if sRunningRefusal:
         return (409, {"sName": sName, "sMessage": sRunningRefusal})
-    sUnbuiltRefusal = _fsRefusalForUnbuiltImage(connectionDocker, sName)
+    sUnbuiltRefusal = await asyncio.to_thread(
+        _fsRefusalForUnbuiltImage, connectionDocker, sName,
+    )
     if sUnbuiltRefusal:
         return (409, {
             "sName": sName, "sMessage": sUnbuiltRefusal, "sAction": "build",
@@ -269,6 +265,7 @@ async def ftBeginStart(
                 appState, sName, sBrowserSessionId,
                 sAcknowledgeReservationId,
             ),
+            fnRecheckClaim=fnRecheckClaim,
         )
     )
     if sOutcome == sessionLifecycle.S_START_REFUSED:

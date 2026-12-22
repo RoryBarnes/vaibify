@@ -14,6 +14,7 @@ a ``with`` block spins a fresh event loop per request and would drop the
 durable task a real uvicorn hub keeps running.
 """
 
+import asyncio
 import os
 import threading
 import time
@@ -225,6 +226,59 @@ def test_start_answers_202_with_no_lease_and_holds_a_reservation(
         executor.eventRelease.set()
         fnWaitForSettledResult(client, appHub, dictBody["sReservationId"])
         assert recordOwner.reservation is None
+
+
+@pytest.mark.parametrize("sAction", ["release", "revoke", "quit", "shutdown"])
+def testStartWaitsForMetadataBeforeMintingOnce(appHub, tmp_path, monkeypatch, sAction):
+    from vaibify.config import mutationAdmission, operationJournal
+    from vaibify.gui import commitCarrier
+
+    executor = HeldStartExecutor()
+    fnInstallExecutor(monkeypatch, executor)
+    sCredential = fsBootstrapCredential(appHub)
+    sSessionId = fsSessionIdOnApp(appHub, sCredential)
+    eventContended = threading.Event()
+    ftClaim = containerOwnership.ftClaim
+    sGateId = ""
+
+    with fclientLive(appHub, sCredential) as client:
+        fnRegisterProject(client, tmp_path)
+        with registryManager._ffileOpenRegistryLock() as fileCoordinator:
+            def fnReleaseOnHubLoop():
+                nonlocal sGateId
+                if sAction == "revoke":
+                    assert browserSession.fbRevokeSessionById(appHub.state.dictBrowserSessions, sSessionId)
+                elif sAction == "quit":
+                    sGateId = mutationAdmission.fsCloseAdmissions()
+                elif sAction == "shutdown":
+                    commitCarrier.fnCloseNewMutationAdmissions(appHub.state)
+                eventContended.set()
+                fileCoordinator.close()
+
+            def ftObserveClaim(*args, **kwargs):
+                iCode, dictBody = ftClaim(*args, **kwargs)
+                if dictBody.get("bCoordinationUnknown"):
+                    assert not appHub.state.dictContainerOwners and not executor.iCallCount
+                    asyncio.get_running_loop().call_later(0.05, fnReleaseOnHubLoop)
+                return iCode, dictBody
+
+            monkeypatch.setattr(containerOwnership, "ftClaim", ftObserveClaim)
+            try:
+                response = client.post(f"/api/containers/{S_PROJECT_NAME}/start")
+            finally:
+                if sGateId:
+                    mutationAdmission.fnReopenAdmissions(sGateId)
+        assert eventContended.is_set()
+        if sAction != "release":
+            assert response.status_code == (401 if sAction == "revoke" else 503)
+            assert not appHub.state.dictContainerOwners and not executor.iCallCount
+            assert not getattr(appHub.state, "dictStartResults", {})
+            assert not os.path.exists(operationJournal.fsJournalPathFor(S_PROJECT_NAME))
+            return
+        assert response.status_code == 202 and "sLeaseId" not in response.json()
+        executor.eventRelease.set()
+        fnWaitForSettledResult(client, appHub, response.json()["sReservationId"])
+        assert executor.iCallCount == 1
 
 
 def test_a_repeated_start_returns_the_same_reservation_and_no_lease(
