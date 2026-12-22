@@ -18,6 +18,21 @@ successful command therefore cannot paint an incomplete category green
 for the poll to take back. The exit status sets a category only where
 the marker does not speak for it at all.
 
+Neither may a run paint the other way. A file that none of the step's
+commands is known to name is one the run could not have executed, and
+when its recorded results come from an earlier run only a poll can say
+whether they still stand. A category holding such a file is one the
+run cannot fully judge, and the run makes no claim about it: the
+answer carries no state for it, no exit status writes over it, and
+the step keeps the value it held, which is the poll's last word. So
+is a category whose only results are an old-format marker's counts
+from an earlier run. One thing the run does know: a test of its own
+that failed. Failed beats every other state of a category, whatever
+the earlier results turn out to be, so the category then reads
+failed, and the poll's notes about its files stay as they were.
+Currency has one judge, the poll's snapshot, and a run does not
+become a second.
+
 Every answer carries ``dictTestAxes``: the hub's own value for each of
 the step's test axes, for the page to store as given. The page derives
 none of them, so a value only the hub can decide -- ``error`` for a
@@ -63,6 +78,10 @@ logger = logging.getLogger("vaibify")
 
 T_MARKER_CATEGORIES = ("integrity", "qualitative", "quantitative")
 T_TEST_AXIS_KEYS = ("sUnitTest", "sIntegrity", "sQualitative", "sQuantitative")
+# A run's record of no claim about a category: the flag, and the value
+# the category is to hold once the run's exit statuses are set aside.
+S_NOT_JUDGED_KEY = "bNotJudgedByThisRun"
+S_AXIS_TO_HOLD_KEY = "sAxisToHold"
 
 # Said of a saved test that exited 0 when the marker gave no verdict for
 # it: its file name puts it in no test category, or the run recorded no
@@ -241,13 +260,73 @@ def fnStopWatchingForRuns(sContainerId, dictWorkflow, dictStep):
         _ftMarkerOfStep(sContainerId, dictWorkflow, dictStep))
 
 
+def _fsetCategoriesOfOldFormatCounts(dictStates):
+    """Return the categories read untested from an old-format marker's counts.
+
+    Counts written before runs were recorded per test name no file.
+    They read untested here whenever the run behind them is not one of
+    the request's, and whether that run still stands is the poll's to
+    say.
+    """
+    return {
+        sCategory for sCategory, dictState in dictStates.items()
+        if dictState.get("bLegacy") and dictState.get("sState") == "untested"}
+
+
+def _fsetCategoriesTheRunCannotJudge(
+    dictWorkflow, dictStep, dictMarker, dictFileInfo, setRunsMadeHere,
+):
+    """Return the categories holding a file these runs could not have judged.
+
+    A file whose recorded results come from some earlier run, and that
+    none of the step's commands is known to name: the run did not
+    execute it and was not obliged to, and holds no hash verdict to say
+    whether the earlier result still stands. A file a command does name
+    is the run's own business, and one it shows no result for reads
+    untested as before.
+    """
+    listFiles = (dictFileInfo or {}).get("listFiles", [])
+    dictCoverage = testCommandCoverage.fdictCoverageOfTestFiles(
+        dictStep, listFiles, (dictWorkflow or {}).get("sProjectRepoPath", ""))
+    return {
+        testMarkerContract.fsCategoryOfFileName(sFile)
+        for sFile in testMarkerContract.flistFilesRestingOnOtherRuns(
+            dictMarker, listFiles, setRunsMadeHere)
+        if dictCoverage.get(sFile) != testCommandCoverage.S_COVERAGE_DECLARED}
+
+
+def _fdictLeavingToThePollWhatTheRunCannotJudge(
+    dictStates, setNotJudged, dictAxesBefore,
+):
+    """Replace each state the run cannot vouch for with a record of no claim.
+
+    The record carries the value the category is to hold, for whoever
+    applies the verdict to put over anything an exit status wrote in
+    between: ``failed`` when a test of the run's own failed, which no
+    earlier result can outvote, and otherwise the value the category
+    held before the run.
+    """
+    for sCategory in setNotJudged & set(dictStates):
+        bFailedHere = dictStates[sCategory].get("sState") == "failed"
+        dictStates[sCategory] = {
+            "bHasMarkerInfo": False, S_NOT_JUDGED_KEY: True,
+            S_AXIS_TO_HOLD_KEY: "failed" if bFailedHere
+            else dictAxesBefore.get("s" + sCategory.capitalize())}
+    return dictStates
+
+
 def fdictCategoryStatesOfRuns(
     connectionDocker, sContainerId, dictWorkflow, dictStep, setRunIdsBefore,
+    dictAxesBefore=None,
 ):
     """Return the category states the runs made since ``setRunIdsBefore`` give.
 
     ``{}`` when the step has no marker: nothing recorded the run, and
-    the exit status is then all there is.
+    the exit status is then all there is. A category the runs cannot
+    fully judge comes back as a record of no claim
+    (``S_NOT_JUDGED_KEY``). ``dictAxesBefore`` is the step's test axes
+    from before the run; a caller that has written nothing to the step
+    leaves it out and the step's axes are read as they stand.
     """
     try:
         dictMarker, dictFileInfo = _ftReadMarkerAndFiles(
@@ -260,11 +339,17 @@ def fdictCategoryStatesOfRuns(
         (dictMarker or {}).get("dictRuns") or {})
     if dictMarker is None:
         return {}
-    return fdictDeriveCategoryStates(
+    setRunsMadeHere = set(
+        dictMarker.get("dictRuns") or {}) - set(setRunIdsBefore or ())
+    dictStates = fdictDeriveCategoryStates(
         dictWorkflow, dictStep, dictMarker, dictFileInfo,
-        setRunsJudgedHere=set(
-            dictMarker.get("dictRuns") or {}) - set(setRunIdsBefore or ()),
-    )
+        setRunsJudgedHere=setRunsMadeHere)
+    setNotJudged = _fsetCategoriesTheRunCannotJudge(
+        dictWorkflow, dictStep, dictMarker, dictFileInfo, setRunsMadeHere)
+    return _fdictLeavingToThePollWhatTheRunCannotJudge(
+        dictStates, setNotJudged | _fsetCategoriesOfOldFormatCounts(dictStates),
+        fdictTestAxesOfStep(dictStep) if dictAxesBefore is None
+        else dictAxesBefore)
 
 
 def ftRunThenReadCategoryStates(
@@ -275,10 +360,13 @@ def ftRunThenReadCategoryStates(
 
     The marker's run ids are read before and after, inside the caller's
     worker, so the states are judged on the runs this request made and
-    on nothing older.
+    on nothing older. The step's test axes are read before the run
+    too: a route writes exit statuses onto the step while it runs, and
+    a category the run cannot judge must get back what it held.
     """
     setRunIdsBefore = fsetRunIdsOnRecord(
         connectionDocker, sContainerId, dictWorkflow, dictStep)
+    dictAxesBefore = fdictTestAxesOfStep(dictStep)
     fnWatchForRunsOfStep(sContainerId, dictWorkflow, dictStep, setRunIdsBefore)
     try:
         genericResult = fgenericRunTheTests()
@@ -287,7 +375,7 @@ def ftRunThenReadCategoryStates(
         raise
     return genericResult, fdictCategoryStatesOfRuns(
         connectionDocker, sContainerId, dictWorkflow, dictStep,
-        setRunIdsBefore)
+        setRunIdsBefore, dictAxesBefore)
 
 
 def flistCategoriesARunSpeaksFor(dictStep):
@@ -313,15 +401,51 @@ def _fdictStatesTheMarkerSpeaksFor(dictCategoryStates, listCategories):
         if (dictCategoryStates.get(sCategory) or {}).get("bHasMarkerInfo")}
 
 
-def _fnMergeUnrunFilesOfStep(dictStep, dictSpoken, listCategories):
-    """Replace the annotation's entries for the categories this run judged."""
+def _fbRunMakesNoClaim(dictCategoryStates, sCategory):
+    """True when the run's states record no claim about a category."""
+    return bool((dictCategoryStates.get(sCategory) or {}).get(
+        S_NOT_JUDGED_KEY))
+
+
+def _fnMergeUnrunFilesOfStep(
+    dictStep, dictSpoken, dictCategoryStates, listCategories,
+):
+    """Replace the annotation's entries for the categories this run judged.
+
+    A category the run makes no claim about keeps the entry a poll
+    wrote, so the Level 1 hint goes on naming the file.
+    """
     dictUnrunFiles = {
         sCategory: dictEntry for sCategory, dictEntry in (
             dictStep.get(testCommandCoverage.S_UNRUN_FILES_KEY) or {}).items()
-        if sCategory not in listCategories}
+        if sCategory not in listCategories
+        or _fbRunMakesNoClaim(dictCategoryStates, sCategory)}
     dictUnrunFiles.update(
         testCommandCoverage.fdictUnrunFilesByCategory(dictSpoken))
     _fnSetUnrunFilesOfStep(dictStep, dictUnrunFiles)
+
+
+def _fbKeepWhatThePollLastSaid(
+    dictVerification, dictCategoryStates, listCategories,
+):
+    """Set each category the run could not judge; True if there was one.
+
+    An exit status may have written such a category on the way here.
+    It gives way to the value the run's record holds for the category:
+    the poll's last word, or the failure of one of the run's own tests.
+    """
+    bAnyKept = False
+    for sCategory in listCategories:
+        if not _fbRunMakesNoClaim(dictCategoryStates, sCategory):
+            continue
+        bAnyKept = True
+        sVerifKey = "s" + sCategory.capitalize()
+        sToHold = dictCategoryStates[sCategory].get(S_AXIS_TO_HOLD_KEY)
+        if sToHold is None:
+            dictVerification.pop(sVerifKey, None)
+        else:
+            dictVerification[sVerifKey] = sToHold
+    return bAnyKept
 
 
 def _fdictSettleVerdictOnStep(
@@ -330,8 +454,10 @@ def _fdictSettleVerdictOnStep(
     """Write a run's verdict onto ``dictStep``; return what a page needs of it.
 
     Only ``listCategories`` are touched, and of those only the ones the
-    marker speaks for: any other keeps the value it holds. The
-    aggregate is refolded from the axes, as the poll refolds it.
+    marker speaks for: any other keeps the value it holds, except a
+    category the run makes no claim about, which is set to the value
+    its record holds. The aggregate is refolded from the axes, as the
+    poll refolds it.
     """
     from .routes.pipelineRoutes import _fbApplyCategoryStates
     from .testStatusManager import (
@@ -342,8 +468,11 @@ def _fdictSettleVerdictOnStep(
         dictCategoryStates or {}, listCategories)
     _fbApplyCategoryStates(
         dictVerification, dictSpoken, sStepLabel=sStepLabel)
-    _fnMergeUnrunFilesOfStep(dictStep, dictSpoken, listCategories)
-    if dictSpoken and _flistEligibleCategoryStates(dictStep):
+    bAnyKept = _fbKeepWhatThePollLastSaid(
+        dictVerification, dictCategoryStates or {}, listCategories)
+    _fnMergeUnrunFilesOfStep(
+        dictStep, dictSpoken, dictCategoryStates or {}, listCategories)
+    if (dictSpoken or bAnyKept) and _flistEligibleCategoryStates(dictStep):
         _fnUpdateAggregateTestState(dictStep)
     return {"dictCategoryStates": dictSpoken,
             "sUnitTest": dictVerification.get("sUnitTest", "untested"),
@@ -468,8 +597,10 @@ def fdictApplyVerdictOfSavedTest(
     file's name declares. Where the marker gives none -- the name
     declares no category, or the run recorded no result for it -- the
     passing aggregate the exit status wrote is withdrawn, and the
-    answer carries ``sNoMarkerVerdict`` to say so. ``sUnitTestBefore``
-    is the aggregate the step held before this run.
+    answer carries ``sNoMarkerVerdict`` to say so. It does not say so
+    for a category the run leaves to the poll: the run's result is on
+    record there, and the poll will count it. ``sUnitTestBefore`` is
+    the aggregate the step held before this run.
     """
     sCategory = fsCategoryOfTestFile(sFilePath)
     dictVerdict = fdictApplyVerdictOfRun(
@@ -480,7 +611,9 @@ def fdictApplyVerdictOfSavedTest(
             dictStep["dictVerification"].get("sUnitTest") != "passed"):
         return dictVerdict
     _fnWithdrawAPassNoMarkerGave(dictStep, sUnitTestBefore)
-    return dict(
-        dictVerdict, sNoMarkerVerdict=S_NO_MARKER_VERDICT,
-        sUnitTest=dictStep["dictVerification"]["sUnitTest"],
+    dictVerdict = dict(
+        dictVerdict, sUnitTest=dictStep["dictVerification"]["sUnitTest"],
         dictTestAxes=fdictTestAxesOfStep(dictStep))
+    if _fbRunMakesNoClaim(dictCategoryStates or {}, sCategory):
+        return dictVerdict
+    return dict(dictVerdict, sNoMarkerVerdict=S_NO_MARKER_VERDICT)

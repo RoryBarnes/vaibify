@@ -209,13 +209,22 @@ without discussion:
 - A test file no command names whose results still pass is warned
   about on the dashboard only. No Level 1 blocker exists for it, by
   design, so the agent's readiness answer and the host's PROOF report,
-  which list blockers, do not carry the warning. And a test run on a
-  step holding such a file answers that its category is untested, with
-  the "cannot pass" sentence, until a poll has compared the old
-  results with the files again: a run vouches only for the files it
-  ran, and no command runs this one. The poll that restores the axis
-  computed its blockers before it read the marker, so the Level 1 cell
-  returns one poll later still.
+  which list blockers, do not carry the warning.
+- A test run says nothing about a category it cannot fully judge: one
+  holding a file that no command is known to name, whose results come
+  from an earlier run, or one whose only results are an old-format
+  marker's counts from an earlier run. The category keeps what the
+  last poll said, so its value is as old as that poll. When a step's
+  outputs change and its tests run before a poll has seen the change,
+  as when a pipeline run rewrites a step's outputs and tests the step
+  at once, such a category goes on reading passed until the next poll
+  finds the old results out of date. The run did not write that pass
+  and holds no hash verdict with which to withdraw it; currency is the
+  poll's judgment alone. A file that a command does name is still the
+  run's to answer for, so a run that recorded no complete result for
+  one (a run of one category when another group's command names the
+  file, or a command that selects some of a file's tests) reads the
+  category untested until the next poll.
 - The files of a test category that became N/A are deleted with no
   re-check of their bytes. The deterministic writer judges them when it
   plans (`_flistFilesAPlanWouldOverwrite`) and names them by path

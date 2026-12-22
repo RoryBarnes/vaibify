@@ -2606,7 +2606,7 @@ date and held the category at untested. The blocker said "never run …
 run tests", which was false twice, and the badge showed passed after
 each run and untested on the next poll.
 
-Three repairs, and the category rule itself did not change:
+The repairs, none of which changed the category rule itself:
 
 * **Coverage is proved or it is not asserted**
   (`testCommandCoverage.py`). For each present test file the step's
@@ -2664,18 +2664,44 @@ Three repairs, and the category rule itself did not change:
   and after, derives the category states for the runs it made with the
   poll's own function, applies them, and answers with them; the exit
   status sets a category only where the marker does not speak for it.
-  A route holds no hash verdicts, so a present file with no result from
-  that request reads untested in its answer. That can understate for
-  one poll and never overstates. All four entry points behave alike:
-  a step's tests, one category, a test saved and run, and the
-  `testResult` event of a pipeline run, which carries the verdict
-  without writing to the step, since the page applies the event and the
-  poll owns the saved state.
+  A route holds no hash verdicts, so a present file that a command
+  names, with no result from that request, reads untested in its
+  answer. That can understate for one poll and never overstates. All
+  four entry points behave alike: a step's tests, one category, a test
+  saved and run, and the `testResult` event of a pipeline run, which
+  carries the verdict without writing to the step, since the page
+  applies the event and the poll owns the saved state.
+* **A run makes no claim about a file it could not have run.** The
+  repair above went too far in one case. A file whose coverage is
+  anything but `declared`, with recorded results from an earlier run,
+  is one the request did not execute and was not obliged to. Whether
+  its results still stand is a judgment of currency, and currency has
+  one judge, the poll's snapshot (`hashStaleness`). The run read the
+  file as untested all the same, said its category "cannot pass",
+  saved that, and cost a step holding Level 1 its level until two
+  polls had put it back: every statement in between was false. Such a
+  category is now left to the poll
+  (`_fsetCategoriesTheRunCannotJudge`, over
+  `testMarkerContract.flistFilesRestingOnOtherRuns`), and so is one
+  whose only results are an old-format marker's counts from an
+  earlier run, which name no file at all. The answer
+  carries no state for it, so the page keeps the notes the poll sent;
+  no exit status writes over it; the step holds the value it had
+  before the run, and the aggregate is folded from that. A failure
+  among the run's own tests is the exception, because failed beats
+  every other state in the fold: the axis reads failed, and the notes
+  still wait for the poll. Two alternatives were rejected. Handing the
+  route the poll's hash verdicts would make a second judge of
+  currency, from a cache the pipeline runner does not hold and that an
+  agent's run may find arbitrarily old. Counting the earlier results
+  as current would paint a pass for the poll to take back. The cost is
+  that the kept value is as old as the last poll (`knownDebt.md`).
 
-Two rules complete the third repair, both found by review after it
-shipped. **The hub's verdict is stored as given.** Every answer and
-every event carries `dictTestAxes`, the hub's own value for each test
-axis, and the page stores those and derives none. Before, the page
+Two rules complete the repair that made a run answer for its own
+runs, both found by review after it shipped. **The hub's verdict is
+stored as given.** Every answer and every event carries
+`dictTestAxes`, the hub's own value for each test axis, and the page
+stores those and derives none. Before, the page
 painted a category the marker was silent on from its result, and a
 result can only say passed or failed: a category whose standards file
 the hub had refused was `error` on the hub and `failed` on the page,

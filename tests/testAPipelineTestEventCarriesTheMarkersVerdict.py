@@ -121,12 +121,15 @@ def _ftRunTheStepsTests(sRepo, dictWorkflow, dictVariables,
 
 @pytest.mark.falsification
 def testTheEventCarriesTheMarkersVerdictNotTheExitStatus(tmp_path):
-    """Every command exits 0 and the event still says quantitative is untested.
+    """Every command exits 0 and the event never says quantitative passed.
 
-    The leftover is run by no declared command and its results are out
-    of date, so the category cannot be called passed. The exit statuses
-    ride on the event as before; the marker's states ride beside them,
-    with the file named and the aggregate they fold to.
+    The leftover is named by no declared command and was last run
+    before the data changed. The run cannot judge it, so the event
+    makes no claim about its category: no state rides for it, and its
+    axis is the untested the step already held, not the pass its
+    command's exit status would give. The exit statuses ride on the
+    event as before; the marker's states for the other categories ride
+    beside them, with the aggregate the axes fold to.
 
     Kills: emitting the testResult event without the marker's verdict.
     """
@@ -139,12 +142,12 @@ def testTheEventCarriesTheMarkersVerdictNotTheExitStatus(tmp_path):
     assert dictEvent["dictCategoryResults"]["dictQuantitative"][
         "sStatus"] == "passed"
     dictStates = dictEvent["dictCategoryStates"]
-    assert {sCategory: dictStates[sCategory]["sState"]
-            for sCategory in LIST_CATEGORIES} == {
-        "integrity": "passed", "qualitative": "passed",
-        "quantitative": "untested"}
-    assert dictStates["quantitative"]["listUndeclaredFiles"] == [S_LEFTOVER]
-    assert dictStates["quantitative"]["sUnrunFilesNote"] == S_DEFINITE
+    assert {sCategory: dictState["sState"]
+            for sCategory, dictState in dictStates.items()} == {
+        "integrity": "passed", "qualitative": "passed"}
+    assert dictEvent["dictTestAxes"] == {
+        "sUnitTest": "untested", "sIntegrity": "passed",
+        "sQualitative": "passed", "sQuantitative": "untested"}
     assert dictEvent["sUnitTest"] == "untested"
     assert dictWorkflow["listSteps"][0] == dictStepBefore
 
@@ -156,6 +159,8 @@ def testOnlyTheRunsTheStepJustMadeAreJudged(tmp_path):
     The leftover PASSED before the data changed. The runner holds no
     hash verdicts, so it must not count that pass; the marker's run ids
     are read before the tests so the runs made now can be told apart.
+    The leftover's result is then one the run cannot judge, and its
+    category keeps the untested it held.
 
     Kills: reading no run ids before the tests, which makes every
     recorded run look like one this step just made.
@@ -164,8 +169,8 @@ def testOnlyTheRunsTheStepJustMadeAreJudged(tmp_path):
     dictWorkflow = _fdictWorkflowFor(sRepo)
     _iExit, dictEvent = _ftRunTheStepsTests(
         sRepo, dictWorkflow, _fdictVariablesOfRun(sRepo, dictWorkflow))
-    assert dictEvent["dictCategoryStates"]["quantitative"][
-        "sState"] == "untested"
+    assert "quantitative" not in dictEvent["dictCategoryStates"]
+    assert dictEvent["dictTestAxes"]["sQuantitative"] == "untested"
     assert dictEvent["sUnitTest"] == "untested"
 
 

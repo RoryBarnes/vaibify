@@ -91,8 +91,9 @@ It is given only where vaibify can read every test command and none
 names the file, and never for a category that does not apply to the
 step, whose recorded results are not counted at all. The remedies are
 the same two: delete the file if it is obsolete, or add it to the
-step's test commands. Until you do, each test run you start shows that
-category untested for a poll or two, by the first limit below.
+step's test commands. Running the step's tests changes none of this: a
+run says nothing about a category that holds such a file, by the first
+limit below.
 
 The badge after a test run comes from the results that run recorded,
 never from the command's exit status: a command that exits 0 says
@@ -100,10 +101,20 @@ nothing about a test file it did not run. That holds whether you run a
 step's tests, one category, a test saved and run from the test editor,
 or the tests that follow a step run. Two limits:
 
-- A run vouches only for the test files it ran. When an earlier run of
-  another file is still current, the category can read untested until
-  the next poll, which compares every recorded run with the files. It
-  never reads passed without results.
+- A run vouches only for the test files it ran; only a poll compares
+  earlier results with the files. So a run says nothing about a
+  category holding a file that no command is known to name, when that
+  file's results come from an earlier run: the badge, the notes and
+  the step's level stay as the last poll left them. The one exception
+  is a failure among the tests the run did execute, which makes the
+  category **Failed** at once. If the step's outputs changed after the
+  last poll, the old badge stays until the next poll corrects it. A
+  file that a command does name, but that this run recorded no
+  complete result for (you ran one category and another group's
+  command names the file, or a command selects some of its tests),
+  makes its category read untested until the next poll. A run never
+  makes a category read passed without its own results for every test
+  file in it.
 - If the recorded results cannot be read right after a run, the exit
   status is shown until the next poll reads them.
 

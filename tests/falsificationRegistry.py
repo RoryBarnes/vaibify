@@ -43208,22 +43208,19 @@ LIST_FALSIFICATIONS = [
         ),
         source='vaibify/gui/testCategoryVerdict.py',
         old=(
-            '    _fbApplyCategoryStates(\n'
-            '        dictVerification, dictSpoken, sStepLabel=sStepLabel)\n'
+            '    bAnyKept = _fbKeepWhatThePollLastSaid(\n'
+            '        dictVerification, dictCategoryStates or {}, listCategories)\n'
         ),
-        new='',
+        new='    bAnyKept = False\n',
     ),
     Falsification(
         nodeid=(
             'tests/testATestFileNoCommandRunsIsNamed.py::'
             'testARunVouchesOnlyForTheRunsItMade'
         ),
-        source='vaibify/gui/testMarkerContract.py',
-        old=(
-            '    if setJudgedHere is not None and sRunId not in setJudgedHere:\n'
-            '        return False\n'
-        ),
-        new='',
+        source='vaibify/gui/testCategoryVerdict.py',
+        old='            dictVerification[sVerifKey] = sToHold\n',
+        new='            pass\n',
     ),
     Falsification(
         nodeid=(
@@ -44450,5 +44447,114 @@ LIST_FALSIFICATIONS = [
             '        VaibifyTestManager.flistUndeclaredPassingTestFileNotes(iStepIndex)\n'
             '            .slice(0, 0)\n'
         ),
+    ),
+    # --- A test run makes no claim about a file it could not have run ---
+    Falsification(
+        nodeid=(
+            'tests/testATestRunMakesNoClaimAboutAFileItCouldNotRun.py::'
+            'testRunningTheStepsTestsLeavesTheUnrunFilesCategoryAsThePollLeftIt'
+        ),
+        source='vaibify/gui/testCategoryVerdict.py',
+        old=(
+            '    setNotJudged = _fsetCategoriesTheRunCannotJudge(\n'
+            '        dictWorkflow, dictStep, dictMarker, dictFileInfo, setRunsMadeHere)\n'
+        ),
+        new=('    setNotJudged = set()\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testATestRunMakesNoClaimAboutAFileItCouldNotRun.py::'
+            'testRunningOneCategoryLeavesItAsThePollLeftIt'
+        ),
+        source='vaibify/gui/testCategoryVerdict.py',
+        old=('        if dictCoverage.get(sFile) != testCommandCoverage.S_COVERAGE_DECLARED}\n'),
+        new=('        if dictCoverage.get(sFile) == testCommandCoverage.S_COVERAGE_DECLARED}\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testATestRunMakesNoClaimAboutAFileItCouldNotRun.py::'
+            'testAPipelinesTestPhaseLeavesItAsThePollLeftIt'
+        ),
+        source='vaibify/gui/testCategoryVerdict.py',
+        old=('    for sCategory in setNotJudged & set(dictStates):\n'),
+        new=('    for sCategory in set():\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testATestRunMakesNoClaimAboutAFileItCouldNotRun.py::'
+            'testARunNeverPaintsPassedOverAFileThePollCallsOutOfDate'
+        ),
+        source='vaibify/gui/testCategoryVerdict.py',
+        old=('            else dictAxesBefore.get("s" + sCategory.capitalize())}\n'),
+        new=('            else "passed"}\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testATestRunMakesNoClaimAboutAFileItCouldNotRun.py::'
+            'testTheGatesHintForSuchAFileOutlivesTheRun'
+        ),
+        source='vaibify/gui/testCategoryVerdict.py',
+        old=(
+            '        if sCategory not in listCategories\n'
+            '        or _fbRunMakesNoClaim(dictCategoryStates, sCategory)}\n'
+        ),
+        new=('        if sCategory not in listCategories}\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testATestRunMakesNoClaimAboutAFileItCouldNotRun.py::'
+            'testTheStepsOwnVerdictFollowsWhatWasKept'
+        ),
+        source='vaibify/gui/testCategoryVerdict.py',
+        old=('    if (dictSpoken or bAnyKept) and _flistEligibleCategoryStates(dictStep):\n'),
+        new=('    if dictSpoken and _flistEligibleCategoryStates(dictStep):\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testATestRunMakesNoClaimAboutAFileItCouldNotRun.py::'
+            'testATestOfTheRunsOwnThatFailsIsStillClaimed'
+        ),
+        source='vaibify/gui/testCategoryVerdict.py',
+        old=('        bFailedHere = dictStates[sCategory].get("sState") == "failed"\n'),
+        new=('        bFailedHere = False\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testATestRunMakesNoClaimAboutAFileItCouldNotRun.py::'
+            'testAFileACommandNamesIsStillJudgedByTheRunsOwnResultsOnly'
+        ),
+        source='vaibify/gui/testMarkerContract.py',
+        old=(
+            '    if setJudgedHere is not None and sRunId not in setJudgedHere:\n'
+            '        return False\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testATestRunMakesNoClaimAboutAFileItCouldNotRun.py::'
+            'testEachHandlerLeavesTheCategoryAsItFoundIt'
+        ),
+        source='vaibify/gui/testCategoryVerdict.py',
+        old=('        setRunIdsBefore, dictAxesBefore)\n'),
+        new=('        setRunIdsBefore)\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testATestRunLeavesAnUnrunFilesCategoryToThePoll.py::'
+            'test_run_tests_never_moves_the_badge_the_notes_or_the_level_one_cell'
+        ),
+        source='vaibify/gui/testMarkerContract.py',
+        old=('        dictOutcomes[sNodeId].get("sRunId", "") not in setRunsJudgedHere\n'),
+        new=('        dictOutcomes[sNodeId].get("sRunId", "") in setRunsJudgedHere\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testATestRunMakesNoClaimAboutAFileItCouldNotRun.py::'
+            'testCountsFromAnOldFormatMarkerAreLeftToThePollToo'
+        ),
+        source='vaibify/gui/testCategoryVerdict.py',
+        old=('        dictStates, setNotJudged | _fsetCategoriesOfOldFormatCounts(dictStates),\n'),
+        new=('        dictStates, setNotJudged,\n'),
     ),
 ]

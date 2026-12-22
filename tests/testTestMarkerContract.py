@@ -422,6 +422,31 @@ def test_a_non_dict_marker_has_no_states():
         None, [S_FILE_A], {}, {}, {}) == {}
 
 
+def test_files_resting_on_other_runs_are_the_ones_a_named_run_did_not_answer():
+    """Only a file with a listed test answered by some other run is listed."""
+    dictError = {"sRunId": "r2", "fTimestamp": 2, "sMessage": "SyntaxError"}
+    dictMarker = _fdictMarkerAfter(
+        _fdictSession("r1", 1, {
+            S_FILE_A: _fdictWholeFile(
+                S_FILE_A, {"test_a": "passed", "test_b": "passed"}),
+            S_FILE_B: _fdictWholeFile(S_FILE_B, {"test_b": "passed"}),
+            S_FILE_C: _fdictWholeFile(S_FILE_C, {"test_c": "passed"})}),
+        _fdictSession("r2", 2, {
+            S_FILE_A: _fdictNarrowed(S_FILE_A, {"test_a": "passed"}),
+            S_FILE_B: _fdictWholeFile(S_FILE_B, {"test_b": "passed"}),
+            S_FILE_C: {
+                "bWholeFile": False, "listNodeIds": [], "dictOutcomes": {},
+                "dictCollectionError": dictError}}))
+    listPresent = [S_FILE_A, S_FILE_B, S_FILE_C, "test_integrity_new.py"]
+    assert contract.flistFilesRestingOnOtherRuns(
+        dictMarker, listPresent, {"r2"}) == [S_FILE_A]
+    assert contract.flistFilesRestingOnOtherRuns(
+        dictMarker, listPresent, {"r1", "r2"}) == []
+    assert contract.flistFilesRestingOnOtherRuns(
+        dictMarker, listPresent, set()) == [S_FILE_A, S_FILE_B]
+    assert contract.flistFilesRestingOnOtherRuns(None, listPresent, {"r2"}) == []
+
+
 def test_category_of_file_name_mirrors_the_conftest_prefix_rule():
     assert contract.fsCategoryOfFileName("test_integrity_x.py") == "integrity"
     assert contract.fsCategoryOfFileName("test_qualitative.py") == "qualitative"

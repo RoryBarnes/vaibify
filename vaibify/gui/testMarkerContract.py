@@ -45,6 +45,7 @@ __all__ = [
     "fdictCategoryStatesFromMarker",
     "fdictMergeSessionIntoMarker",
     "fdictNormalizeMarker",
+    "flistFilesRestingOnOtherRuns",
     "flistOutputsOutrunningRun",
     "fsCategoryOfFileName",
     "ftLatestRun",
@@ -429,6 +430,41 @@ def _fdictLegacyCategoryState(sCategory, dictContext):
         "sState": "failed" if bFailed else "passed",
         "iCurrent": iPassed + iFailed, "iFailed": iFailed})
     return dictResult
+
+
+def _fbFileRestsOnOtherRuns(dictFile, setRunsJudgedHere):
+    """True when a listed test's recorded outcome is from a run outside the set."""
+    if not dictFile or dictFile.get("dictCollectionError"):
+        return False
+    dictOutcomes = dictFile.get("dictOutcomes") or {}
+    return any(
+        dictOutcomes[sNodeId].get("sRunId", "") not in setRunsJudgedHere
+        for sNodeId in dictFile.get("listNodeIds") or []
+        if dictOutcomes.get(sNodeId))
+
+
+def flistFilesRestingOnOtherRuns(
+    dictMarker, listPresentFiles, setRunsJudgedHere,
+):
+    """Return the present files whose recorded results come from other runs.
+
+    For a caller that vouches only for the runs it names. Such a file
+    has a listed test whose recorded outcome is from some other run, so
+    what the file reads depends on whether that run is still current,
+    and that is a judgment made against the files' hashes, which this
+    caller does not hold. A file the marker has never recorded, one
+    with no test list or a recorded collection error, and one whose
+    every listed test the named runs answered are not listed: each
+    reads the same to this caller as to a poll.
+    """
+    dictNormalized = fdictNormalizeMarker(dictMarker)
+    if dictNormalized is None:
+        return []
+    setJudged = set(setRunsJudgedHere or ())
+    return [
+        sFile for sFile in listPresentFiles or []
+        if _fbFileRestsOnOtherRuns(
+            dictNormalized["dictTestFiles"].get(sFile), setJudged)]
 
 
 def _fdictStateOfCategory(sCategory, listFiles, dictContext):

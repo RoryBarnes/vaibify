@@ -266,25 +266,33 @@ def testAPassingRunNeverPaintsACategoryThePollWouldTakeBack(tmp_path):
     """The command exits 0 and the category still reads untested, then stays.
 
     The declared command ran only the replacement. Its exit status says
-    nothing of the file it did not run, so the route's answer is the
-    marker's: untested, with the file named. The poll that follows
-    agrees, which is the whole point.
+    nothing of the file it did not run, and no command names that file,
+    so the run cannot judge it at all: the answer makes no claim about
+    the category, the pass the exit status wrote is taken back, and the
+    step keeps the untested the poll gave it with the file still named
+    for the Level 1 hint. The poll that follows agrees, in its own
+    words, which is the whole point.
 
-    Kills: leaving the exit status's "passed" in place where the marker
-    speaks for the category.
+    Kills: skipping the step that puts back what a category held where
+    the run makes no claim about it.
     """
     sRepo = _fsBuildProjectWithALeftover(tmp_path)
     _fnRunEveryDeclaredCommand(sRepo)
     dictWorkflow, dictCtx, _dictAnswer = _ftPolledTwice(sRepo)
+    dictStep = dictWorkflow["listSteps"][0]
+    dictNamedByThePoll = dictStep[testCommandCoverage.S_UNRUN_FILES_KEY]
     dictVerdict = _fdictRunQuantitativeAsTheRouteDoes(sRepo, dictWorkflow)
-    dictVerification = dictWorkflow["listSteps"][0]["dictVerification"]
+    dictVerification = dictStep["dictVerification"]
     assert dictVerification["sQuantitative"] == "untested"
     assert dictVerification["sUnitTest"] != "passed"
     assert dictVerdict["sUnitTest"] == dictVerification["sUnitTest"]
-    assert dictVerdict["dictCategoryStates"]["quantitative"][
-        "sUnrunFilesNote"] == S_DEFINITE
-    _fdictPoll(dictCtx, dictWorkflow)
+    assert dictVerdict["dictTestAxes"]["sQuantitative"] == "untested"
+    assert "quantitative" not in dictVerdict["dictCategoryStates"]
+    assert dictStep[testCommandCoverage.S_UNRUN_FILES_KEY] == (
+        dictNamedByThePoll)
+    dictAnswer = _fdictPoll(dictCtx, dictWorkflow)
     assert dictVerification["sQuantitative"] == "untested"
+    assert _fdictQuantitativeState(dictAnswer)["sUnrunFilesNote"] == S_DEFINITE
 
 
 @pytest.mark.falsification
@@ -293,11 +301,11 @@ def testARunVouchesOnlyForTheRunsItMade(tmp_path):
 
     The leftover PASSED before the data changed. A route holds no hash
     verdicts, so it cannot know that pass is out of date; it must not
-    count it either. Only the runs the request made are judged, so the
-    category reads untested, as the poll -- which does know -- says.
+    count it either. It makes no claim about the category, so the
+    category keeps the untested the poll -- which does know -- gave it.
 
-    Kills: judging every recorded run current when a route names the
-    runs it made.
+    Kills: leaving the exit status's pass in place of the value the
+    category held before the run.
     """
     sRepo = _fsBuildProjectWithALeftover(tmp_path, sLeftoverBody=S_PASS)
     _fnRunEveryDeclaredCommand(sRepo)
@@ -341,7 +349,9 @@ def testWhereNoMarkerSpeaksTheExitStatusStands():
 
 def testARunOfOneCategoryLeavesTheOthersAlone(tmp_path):
     """Only the categories whose commands ran are answered for."""
-    sRepo = _fsBuildProjectWithALeftover(tmp_path)
+    sRepo = fsBuildProject(tmp_path, {
+        "test_integrity_x.py": S_PASS, "test_qualitative_x.py": S_PASS,
+        S_REPLACEMENT: S_PASS})
     _fnRunEveryDeclaredCommand(sRepo)
     dictWorkflow, _dictCtx, _dictAnswer = _ftPolledTwice(sRepo)
     dictVerification = dictWorkflow["listSteps"][0]["dictVerification"]
