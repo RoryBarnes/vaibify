@@ -13,6 +13,9 @@ use vaibify_runtime::ownershipRegistry::{
     BrowserConnection, BrowserLane, OwnershipRegistryError, OwnershipSnapshot, RuntimeOwnershipRegistry,
 };
 
+mod sessionEnding;
+mod sessionLifetime;
+
 pub const I_BOOTSTRAP_TTL_SECONDS: u64 = 300;
 pub const I_ARMED_BOOTSTRAP_CAP: usize = 64;
 pub const I_ACTIVE_BROWSER_SESSION_CAP: usize = 64;
@@ -58,6 +61,7 @@ struct NativeBrowserSession {
     sSessionId: String,
     recordCreated: Instant,
     recordLastSeen: Instant,
+    dReportedWarningFraction: f64,
     bActive: bool,
     bRemoteSession: bool,
     sEndedMessage: String,
@@ -73,6 +77,7 @@ pub(crate) struct BrowserSessionExpiry {
     pub(crate) bReachedCap: bool,
     pub(crate) dAgeSeconds: f64,
     pub(crate) dIdleSeconds: f64,
+    pub(crate) dReportedWarningFraction: f64,
     dCapSeconds: f64,
     dIdleLimitSeconds: f64,
 }
@@ -128,13 +133,14 @@ impl BrowserBootstrapStore {
         true
     }
 
-    fn fdictReadActiveSessionClocks(&self) -> BTreeMap<&str, (Instant, Instant)> {
+    fn fdictReadActiveSessionClocks(&self) -> BTreeMap<&str, (Instant, Instant, f64)> {
         let mut dictClocks = BTreeMap::new();
         for recordSession in self.dictSessionsByCredential.values().filter(|recordSession| recordSession.bActive) {
-            let (recordCreated, recordLastSeen) = dictClocks.entry(recordSession.sSessionId.as_str())
-                .or_insert((recordSession.recordCreated, recordSession.recordLastSeen));
+            let (recordCreated, recordLastSeen, dReportedWarningFraction) = dictClocks.entry(recordSession.sSessionId.as_str())
+                .or_insert((recordSession.recordCreated, recordSession.recordLastSeen, recordSession.dReportedWarningFraction));
             *recordCreated = (*recordCreated).min(recordSession.recordCreated);
             *recordLastSeen = (*recordLastSeen).max(recordSession.recordLastSeen);
+            *dReportedWarningFraction = (*dReportedWarningFraction).max(recordSession.dReportedWarningFraction);
         }
         dictClocks
     }
@@ -144,7 +150,7 @@ impl BrowserBootstrapStore {
         dCapSeconds: f64, dIdleLimitSeconds: f64,
     ) -> Vec<BrowserSessionExpiry> {
         let mut listExpired = Vec::new();
-        for (sSessionId, (recordCreated, recordLastSeen)) in self.fdictReadActiveSessionClocks() {
+        for (sSessionId, (recordCreated, recordLastSeen, dReportedWarningFraction)) in self.fdictReadActiveSessionClocks() {
             let dAgeSeconds = recordNow.saturating_duration_since(recordCreated).as_secs_f64();
             let dIdleSeconds = recordNow.saturating_duration_since(recordLastSeen).as_secs_f64();
             let bReachedCap = dAgeSeconds >= dCapSeconds;
@@ -159,7 +165,7 @@ impl BrowserBootstrapStore {
             }
             listExpired.push(BrowserSessionExpiry {
                 sSessionId: sSessionId.into(), optionalrecordOwner: optionaltOwner.map(|(recordOwner, _)| recordOwner),
-                bReachedCap, dAgeSeconds, dIdleSeconds, dCapSeconds, dIdleLimitSeconds,
+                bReachedCap, dAgeSeconds, dIdleSeconds, dReportedWarningFraction, dCapSeconds, dIdleLimitSeconds,
             });
         }
         listExpired
@@ -231,7 +237,7 @@ fn foptionalrecordRedeemBootstrapLocked(
     let sCredential = fsMintUrlSafeBootstrapToken(32).map_err(BrowserBootstrapError::Entropy)?;
     let recordIssued = BootstrapIssuedSession { sSessionId: sSessionId.clone(), sCredential: sCredential.clone() };
     let _ = dictStore.dictSessionsByCredential.insert(sCredential, NativeBrowserSession {
-        sSessionId, recordCreated: recordNow, recordLastSeen: recordNow,
+        sSessionId, recordCreated: recordNow, recordLastSeen: recordNow, dReportedWarningFraction: 0.0,
         recordExpiry: broadcast::channel(1).0,
         bActive: true, bRemoteSession, sEndedMessage: String::new(), sEndedWallClockIso: String::new(),
     });
@@ -322,8 +328,6 @@ impl BrowserBootstrapEngine {
         &self, lockRegistry: &tokio::sync::Mutex<RuntimeOwnershipRegistry>,
         recordShutdown: tokio::sync::oneshot::Receiver<()>, recordCadence: Duration,
         dReconnectSeconds: f64, ftReadLimits: impl Fn() -> (f64, f64),
-        fsDescribeDisconnect: impl Fn(&str) -> String,
-        ftDescribeExpiry: impl Fn(&BrowserSessionExpiry) -> (String, String),
         fsWallClockIso: impl Fn() -> String,
     ) -> Result<(), BrowserBootstrapError> {
         let futureEvaluate = async {
@@ -332,10 +336,10 @@ impl BrowserBootstrapEngine {
                 let listExpired = {
                     let mut lockHeld = lockRegistry.lock().await;
                     self.flistBeginSessionSweep(&mut lockHeld, dReconnectSeconds,
-                        &ftReadLimits, &fsDescribeDisconnect, &fsWallClockIso())?
+                        &ftReadLimits, sessionEnding::fsDescribeDisconnect, &fsWallClockIso())?
                 };
                 for recordObserved in listExpired {
-                    let (sCap, sIdle) = ftDescribeExpiry(&recordObserved);
+                    let (sCap, sIdle) = sessionEnding::ftDescribeExpiry(&recordObserved);
                     let _ = self.foptionalrecordCommitSessionExpiry(
                         lockRegistry, &recordObserved, &sCap, &sIdle, &fsWallClockIso).await?;
                 }
@@ -427,16 +431,6 @@ impl BrowserBootstrapEngine {
         Ok(Some(recordCurrent))
     }
 
-    /// Only an explicit renewal restarts the presenting credential's absolute clock.
-    pub(crate) fn fbRenewSessionLifetime(&self, sCredential: &str) -> Result<bool, BrowserBootstrapError> {
-        let mut dictStore = self.lockStore.lock().map_err(|_| BrowserBootstrapError::PoisonedStore)?;
-        if dictStore.bClosed || sCredential.is_empty() { return Ok(false); }
-        let Some(recordSession) = dictStore.dictSessionsByCredential.get_mut(sCredential) else { return Ok(false); };
-        if !recordSession.bActive { return Ok(false); }
-        recordSession.recordCreated = Instant::now();
-        Ok(true)
-    }
-
     /// The lifecycle caller supplies its actual ending notice/clock; no clock policy here.
     pub fn fbRevokeSessionWithNotice(&self, sSessionId: &str, sMessage: &str, sWallClockIso: &str)
         -> Result<bool, BrowserBootstrapError>
@@ -494,12 +488,12 @@ mod tests {
         let recordStart = Instant::now();
         let recordNow = recordStart + Duration::from_secs(12);
         let mut dictStore = recordEngine.lockStore.lock().unwrap();
-        for (iIndex, iCreated, iSeen, bActive) in [
-            (0, 3000, 4000, true), (1, 1500, 5000, true),
-            (2, 2000, 9250, true), (3, 0, 12000, false),
+        for (iIndex, iCreated, iSeen, bActive, dReportedWarningFraction) in [
+            (0, 3000, 4000, true, 0.90), (1, 1500, 5000, true, 0.75),
+            (2, 2000, 9250, true, 0.0), (3, 0, 12000, false, 0.95),
         ] {
             dictStore.dictSessionsByCredential.insert(format!("fixture-{iIndex}"), NativeBrowserSession {
-                sSessionId: "shared".into(), bActive, bRemoteSession: true,
+                sSessionId: "shared".into(), bActive, bRemoteSession: true, dReportedWarningFraction,
                 recordExpiry: broadcast::channel(1).0,
                 recordCreated: recordStart + Duration::from_millis(iCreated),
                 recordLastSeen: recordStart + Duration::from_millis(iSeen),
@@ -517,6 +511,7 @@ mod tests {
             assert!(recordExpiry.sSessionId == "shared" && recordExpiry.optionalrecordOwner.is_none());
             assert_eq!(recordExpiry.bReachedCap, bReachedCap);
             assert_eq!((recordExpiry.dAgeSeconds, recordExpiry.dIdleSeconds), (10.5, 2.75));
+            assert_eq!(recordExpiry.dReportedWarningFraction, 0.90);
         }
     }
 
@@ -539,10 +534,10 @@ mod tests {
             }
         }
         let dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
-        assert!(!recordEngine.fbRenewSessionLifetime(sSession).unwrap());
+        assert_eq!(recordEngine.ftRenewSessionExpiry(sSession, 60.0).unwrap().0["bRenewed"].as_bool(), Some(false));
         assert!(recordEngine.flistDetectSessionExpiries(&dictRegistry, 1.0, f64::INFINITY).unwrap()[0].bReachedCap);
         let recordBefore = Instant::now();
-        assert!(recordEngine.fbRenewSessionLifetime(sCredential).unwrap());
+        assert_eq!(recordEngine.ftRenewSessionExpiry(sCredential, 60.0).unwrap().0["bRenewed"].as_bool(), Some(true));
         {
             let dictStore = recordEngine.lockStore.lock().unwrap();
             let recordSession = &dictStore.dictSessionsByCredential[sCredential];
@@ -552,10 +547,10 @@ mod tests {
             assert_eq!((recordPeer.recordCreated, recordPeer.recordLastSeen), (recordOld, recordOld));
         }
         assert!(recordEngine.fbRevokeSessionWithNotice(sSession, "ended", "").unwrap());
-        assert!(!recordEngine.fbRenewSessionLifetime(sCredential).unwrap());
+        assert_eq!(recordEngine.ftRenewSessionExpiry(sCredential, 60.0).unwrap().0["bRenewed"].as_bool(), Some(false));
         assert!(recordEngine.flistDetectSessionExpiries(&dictRegistry, 0.0, 0.0).unwrap().is_empty());
         recordEngine.fnClose().unwrap();
-        assert!(!recordEngine.fbRenewSessionLifetime(sCredential).unwrap());
+        assert_eq!(recordEngine.ftRenewSessionExpiry(sCredential, 60.0).unwrap().0["bRenewed"].as_bool(), Some(false));
         assert!(matches!(recordEngine.flistDetectSessionExpiries(&dictRegistry, 0.0, 0.0),
             Err(BrowserBootstrapError::Closed)));
     }
@@ -581,8 +576,12 @@ mod tests {
                 &lockRegistry, &listExpired[0], "cap", "idle", || "now".into());
             tokio::pin!(futureCommit);
             assert!(futures_util::poll!(&mut futureCommit).is_pending());
-            if bCap { assert!(recordEngine.fbRenewSessionLifetime(sCredential).unwrap()); }
-            else { assert!(recordEngine.fbValidateCredential(sCredential).unwrap()); }
+            if bCap {
+                let (jsonRenewal, _) = recordEngine.ftRenewSessionExpiry(sCredential, 60.0).unwrap();
+                assert_eq!(jsonRenewal["bRenewed"].as_bool(), Some(true));
+            } else {
+                assert!(recordEngine.fbValidateCredential(sCredential).unwrap());
+            }
             drop(lockHeld);
             assert!(futureCommit.await.unwrap().is_none());
             assert!(recordEngine.fbValidateCredential(sCredential).unwrap());

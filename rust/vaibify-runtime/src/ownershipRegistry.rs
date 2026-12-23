@@ -29,10 +29,15 @@ pub enum OwnershipMaintenanceFailure {
     TerminalDrain,
 }
 
+/// An opaque handle for one in-memory start attempt. A clone refers to the same attempt.
+#[derive(Clone)]
+pub struct StartReservation(Arc<()>);
+
 struct OwnershipRegistryRecord {
     identityResource: ResourceId,
     identityOwnership: Arc<OwnershipIdentity>,
     recordActivity: BrowserActivity,
+    optionalrecordStartReservation: Option<StartReservation>,
     optionalsPoison: Option<PythonString>,
     optionalerrorLastMaintenanceFailure: Option<OwnershipMaintenanceFailure>,
 }
@@ -159,7 +164,7 @@ impl RuntimeOwnershipRegistry {
         }
         self.dictOwners.insert(sName, OwnershipRegistryRecord {
             identityResource, identityOwnership: Arc::new(identityOwnership),
-            recordActivity: BrowserActivity::default(),
+            recordActivity: BrowserActivity::default(), optionalrecordStartReservation: None,
             optionalsPoison, optionalerrorLastMaintenanceFailure: None,
         });
         Ok(())
@@ -205,8 +210,8 @@ impl RuntimeOwnershipRegistry {
         self.dictOwners.get_mut(&recordSnapshot.sName).ok_or(OwnershipRegistryError::MissingOwner)
     }
 
-    /// Detach the old counts on a committed supersession. The app still
-    /// owns credential transfer and physical closure of detached sockets.
+    /// Detach the old counts on a committed supersession and keep any live start reservation.
+    /// The app still owns credential transfer and physical closure of detached sockets.
     pub fn frecordReplaceAdoptedOwnership(
         &mut self, recordSnapshot: &OwnershipSnapshot, identitySuccessor: OwnershipIdentity,
     ) -> Result<OwnershipSnapshot, OwnershipRegistryError> {
@@ -247,13 +252,31 @@ impl RuntimeOwnershipRegistry {
         Ok(true)
     }
 
-    /// The caller has matched the exact start reservation under the mutation
-    /// lock. This updates only reconnect grace on that same owner.
-    pub fn fnRefreshAfterSuccessfulStart(
+    /// Attach one authorized attempt to an already adopted owner. An occupied slot returns None.
+    /// The returned handle is compared by object identity during settlement.
+    pub fn foptionalrecordReserveStart(
         &mut self, recordSnapshot: &OwnershipSnapshot,
-    ) -> Result<(), OwnershipRegistryError> {
-        self.frecordReadCurrentOwnerMut(recordSnapshot)?.recordActivity.fnRefreshReconnectClock();
-        Ok(())
+    ) -> Result<Option<StartReservation>, OwnershipRegistryError> {
+        let recordOwner = self.frecordReadCurrentOwnerMut(recordSnapshot)?;
+        if recordOwner.optionalrecordStartReservation.is_some() { return Ok(None); }
+        let recordReservation = StartReservation(Arc::new(()));
+        recordOwner.optionalrecordStartReservation = Some(recordReservation.clone());
+        Ok(Some(recordReservation))
+    }
+
+    /// Clear the exact live attempt for the current owner. Only successful settlement renews grace.
+    pub fn fbSettleStart(
+        &mut self, recordSnapshot: &OwnershipSnapshot, recordReservation: &StartReservation, bSucceeded: bool,
+    ) -> Result<bool, OwnershipRegistryError> {
+        let recordOwner = self.frecordReadCurrentOwnerMut(recordSnapshot)?;
+        if !recordOwner.optionalrecordStartReservation.as_ref().is_some_and(|recordCurrent|
+            Arc::ptr_eq(&recordCurrent.0, &recordReservation.0))
+        {
+            return Ok(false);
+        }
+        recordOwner.optionalrecordStartReservation = None;
+        if bSucceeded { recordOwner.recordActivity.fnRefreshReconnectClock(); }
+        Ok(true)
     }
 
     /// Retain the current lease, poison and live counts until their own settlement.
@@ -623,7 +646,8 @@ mod tests {
         let identityBrowser = BrowserSessionIdentity::fidentityCreateSession("browser-A".into());
         let identityPeer = BrowserSessionIdentity::fidentityCreateSession("browser-B".into());
         assert_eq!(dictRegistry.fbRefreshSameLeaseClaim(&recordOwner, &identityBrowser, &identityLease), Ok(true));
-        dictRegistry.fnRefreshAfterSuccessfulStart(&recordOwner).unwrap();
+        let recordReservation = dictRegistry.foptionalrecordReserveStart(&recordOwner).unwrap().unwrap();
+        assert_eq!(dictRegistry.fbSettleStart(&recordOwner, &recordReservation, true), Ok(true));
         assert!(dictRegistry.flistCaptureReconnectTimeouts(0.0).is_empty());
         let recordSocket = frecordOpenFixture(&mut dictRegistry, &recordOwner, BrowserLane::Pipeline).unwrap();
         assert!(dictRegistry.fnRecordBrowserDisconnect(recordSocket).is_ok());
@@ -636,7 +660,8 @@ mod tests {
             assert_eq!(dictRegistry.flistCaptureReconnectTimeouts(15.0).len(), 1);
             let recordBefore = Instant::now();
             if bStart {
-                dictRegistry.fnRefreshAfterSuccessfulStart(&recordOwner).unwrap();
+                let recordReservation = dictRegistry.foptionalrecordReserveStart(&recordOwner).unwrap().unwrap();
+                assert_eq!(dictRegistry.fbSettleStart(&recordOwner, &recordReservation, true), Ok(true));
             } else {
                 assert_eq!(dictRegistry.fbRefreshSameLeaseClaim(&recordOwner, &identityBrowser, &identityLease), Ok(true));
             }
@@ -659,15 +684,71 @@ mod tests {
         let identityBrowser = BrowserSessionIdentity::fidentityCreateSession("browser-B".into());
         assert_eq!(dictRegistry.fbRefreshSameLeaseClaim(&recordOld, &identityBrowser, &identityLease), Ok(true));
         assert!(dictRegistry.foptionaltCaptureBrowserOwner(&identityBrowser).is_none());
+        let recordReservation = dictRegistry.foptionalrecordReserveStart(&recordOld).unwrap().unwrap();
         let recordCurrent = dictRegistry.frecordReplaceAdoptedOwnership(
             &recordOld, fidentityCreateFixture("lease-A", "7", "")).unwrap();
-        assert_eq!(dictRegistry.fnRefreshAfterSuccessfulStart(&recordOld), Err(OwnershipRegistryError::StaleOwnership));
+        assert_eq!(dictRegistry.fbSettleStart(&recordOld, &recordReservation, true), Err(OwnershipRegistryError::StaleOwnership));
+        assert!(matches!(dictRegistry.foptionalrecordReserveStart(&recordOld), Err(OwnershipRegistryError::StaleOwnership)));
+        assert!(dictRegistry.foptionalrecordReserveStart(&recordCurrent).unwrap().is_none());
+        assert_eq!(dictRegistry.fbSettleStart(&recordCurrent, &recordReservation, true), Ok(true));
         assert_eq!(dictRegistry.fbRefreshSameLeaseClaim(&recordOld, &identityBrowser, &identityLease),
             Err(OwnershipRegistryError::StaleOwnership));
         let recordOther = frecordAdoptFixture(&mut dictRegistry, "second", "opaque-b", "lease-B", "8", "browser-B");
         assert_eq!(dictRegistry.fbRefreshSameLeaseClaim(&recordCurrent, &identityBrowser, &identityLease),
             Err(OwnershipRegistryError::SessionAlreadyBound { sHeldName: recordOther.sName }));
         assert_eq!(dictRegistry.frecordReadBrowserActivity(&recordCurrent), Ok(BrowserActivity::default()));
+    }
+
+    #[test]
+    fn fnKeepTheStartReservationAcrossTransferToANewSessionAndGeneration() {
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let recordPrior = frecordAdoptFixture(&mut dictRegistry, "first", "opaque-a", "lease-A", "7", "browser-A");
+        let recordReservation = dictRegistry.foptionalrecordReserveStart(&recordPrior).unwrap().unwrap();
+        let recordSuccessor = dictRegistry.frecordReplaceAdoptedOwnership(
+            &recordPrior, fidentityCreateFixture("lease-B", "8", "browser-B")).unwrap();
+        assert_eq!(recordSuccessor.ftBorrowBrowserBinding(), ("first", "browser-B"));
+        assert!(dictRegistry.foptionalrecordReserveStart(&recordSuccessor).unwrap().is_none());
+        assert_eq!(dictRegistry.fbSettleStart(&recordPrior, &recordReservation, false),
+            Err(OwnershipRegistryError::StaleOwnership));
+        assert_eq!(dictRegistry.fbSettleStart(&recordPrior, &recordReservation, true),
+            Err(OwnershipRegistryError::StaleOwnership));
+        assert_eq!(dictRegistry.fbSettleStart(&recordSuccessor, &recordReservation, true), Ok(true));
+        assert!(dictRegistry.foptionalrecordReserveStart(&recordSuccessor).unwrap().is_some());
+    }
+
+    #[test]
+    fn fnSettleOnlyTheCurrentAttemptOnItsOwnResource() {
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let recordOwner = frecordAdoptFixture(&mut dictRegistry, "first", "opaque-a", "lease-A", "7", "browser-A");
+        let recordOther = frecordAdoptFixture(&mut dictRegistry, "second", "opaque-b", "lease-B", "8", "browser-B");
+        let mut dictForeignRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let recordWrongResource = frecordAdoptFixture(&mut dictForeignRegistry, "first", "opaque-b", "lease-A", "7", "browser-A");
+        let recordSocket = frecordOpenFixture(&mut dictRegistry, &recordOwner, BrowserLane::Pipeline).unwrap();
+        assert!(dictRegistry.fnRecordBrowserDisconnect(recordSocket).is_ok());
+        let recordOld = Instant::now() - std::time::Duration::from_secs(60);
+        dictRegistry.frecordReadCurrentOwnerMut(&recordOwner).unwrap().recordActivity.optionalrecordLastChange = Some(recordOld);
+
+        let recordFirst = dictRegistry.foptionalrecordReserveStart(&recordOwner).unwrap().unwrap();
+        let recordOtherReservation = dictRegistry.foptionalrecordReserveStart(&recordOther).unwrap().unwrap();
+        assert!(dictRegistry.foptionalrecordReserveStart(&recordOwner).unwrap().is_none());
+        assert!(matches!(dictRegistry.foptionalrecordReserveStart(&recordWrongResource), Err(OwnershipRegistryError::WrongResource)));
+        assert_eq!(dictRegistry.fbSettleStart(&recordWrongResource, &recordFirst, true), Err(OwnershipRegistryError::WrongResource));
+        assert_eq!(dictRegistry.fbSettleStart(&recordOwner, &recordOtherReservation, true), Ok(false));
+        assert_eq!(dictRegistry.fbSettleStart(&recordOwner, &recordFirst, false), Ok(true));
+        assert!(dictRegistry.frecordReadCurrentOwner(&recordOwner).unwrap().optionalrecordStartReservation.is_none(),
+            "matching failed settlement must clear the live reservation");
+        let recordSecond = dictRegistry.foptionalrecordReserveStart(&recordOwner).unwrap().unwrap();
+        for bSucceeded in [false, true] {
+            assert_eq!(dictRegistry.fbSettleStart(&recordOwner, &recordFirst, bSucceeded), Ok(false));
+            assert!(dictRegistry.foptionalrecordReserveStart(&recordOwner).unwrap().is_none());
+            assert_eq!(dictRegistry.frecordReadBrowserActivity(&recordOwner).unwrap().optionalrecordLastChange, Some(recordOld));
+        }
+        let recordBefore = Instant::now();
+        assert_eq!(dictRegistry.fbSettleStart(&recordOwner, &recordSecond.clone(), true), Ok(true));
+        assert!(dictRegistry.frecordReadBrowserActivity(&recordOwner).unwrap().optionalrecordLastChange
+            .is_some_and(|recordRefresh| (recordBefore..=Instant::now()).contains(&recordRefresh)));
+        assert_eq!(dictRegistry.fbSettleStart(&recordOwner, &recordSecond, true), Ok(false));
+        assert_eq!(dictRegistry.fbSettleStart(&recordOther, &recordOtherReservation, false), Ok(true));
     }
 
     #[test]

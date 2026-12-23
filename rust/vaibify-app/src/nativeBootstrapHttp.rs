@@ -339,8 +339,7 @@ mod tests {
             (0.0, f64::INFINITY)
         };
         let futureRun = recordEngine.fnRunSessionEvaluator(&lockRegistry, recordShutdown,
-            Duration::from_millis(5), 0.0, ftResolve, |sName| format!("gone {sName}"),
-            |_| ("cap".into(), "idle".into()), || "now".into());
+            Duration::from_millis(5), 0.0, ftResolve, || "now".into());
         tokio::time::timeout(Duration::from_secs(5), async {
             let futureStop = async {
                 recordNotice.recv().await.unwrap();
@@ -351,6 +350,29 @@ mod tests {
         }).await.unwrap();
         assert_eq!(recordReads.get(), 2);
         assert!(!recordEngine.fbValidateCredential(&recordPicker.sCredential).unwrap());
+        for (recordRevoked, sExpected) in [
+            (&recordGone, concat!(
+                "This browser session ended because its dashboard stopped answering. ",
+                "Container 'fixture-name' kept running, and its work and its lock were retained; ",
+                "run 'vaibify open' to attach a fresh tab.",
+            )),
+            (&recordLive, concat!(
+                "This browser session reached its maximum lifetime (0h) and ended. ",
+                "Container 'connected' kept running and its pipeline work was retained, ",
+                "but any terminal this tab had open was closed, which stopped everything started in it. ",
+                "Run 'vaibify open' for a fresh tab, or raise the session cap in Settings.",
+            )),
+            (&recordPicker, concat!(
+                "This browser session reached its maximum lifetime (0h) and ended. ",
+                "No container was held by it. Run 'vaibify open' for a fresh tab, or raise the session cap in Settings.",
+            )),
+        ] {
+            let jsonNotice = recordEngine.foptionaljsonReadEndingNotice(recordRevoked.fsBorrowCredential())
+                .unwrap().expect("revoked credential has an ending notice");
+            assert!(jsonNotice["sEndedMessage"].as_str() == Some(sExpected),
+                "ending notice differs from the expected message: {sExpected}");
+            assert!(jsonNotice["sEndedWallClockIso"].as_str() == Some("now"));
+        }
         for baBody in [baGone, baLive] {
             assert_eq!(ftPostBody(iPort, &format!("127.0.0.1:{iPort}"), &[], &baBody).await.0, 401);
         }
@@ -373,7 +395,7 @@ mod tests {
             Duration::from_millis(5), 0.0, || {
                 recordReads.set(recordReads.get() + 1);
                 (recordCap.get(), f64::INFINITY)
-            }, |_| unreachable!(), |_| ("cap".into(), "idle".into()), || "now".into());
+            }, || "now".into());
         tokio::pin!(futureRun);
         assert!(futures_util::poll!(&mut futureRun).is_pending());
         assert!(lockRegistry.try_lock().is_ok());
@@ -389,6 +411,14 @@ mod tests {
         tokio::time::timeout(Duration::from_secs(5), futureRun).await.unwrap().unwrap();
         assert_eq!(ftPostBody(iPort, &format!("127.0.0.1:{iPort}"), &[], &baBody).await.0, 200);
         assert!(matches!(recordNotice.try_recv(), Err(tokio::sync::broadcast::error::TryRecvError::Empty)));
+        let (jsonLifetime, optionalsWarningPrefix) = recordEngine.ftReadSessionExpiryView(
+            &recordIssued.sCredential, recordCap.get()).unwrap();
+        assert_eq!(jsonLifetime, serde_json::json!({
+            "bSessionKnown": true, "bNeverExpires": true, "fSecondsUntilSessionCap": null,
+            "fCapSeconds": null, "fElapsedFraction": null, "fWarningFraction": null,
+            "bExpiringSoon": false, "bFinalWarning": false,
+        }));
+        assert!(optionalsWarningPrefix.is_none());
         let mut lockHeld = lockRegistry.lock().await;
         assert!(recordEngine.fbAuthorizeBrowserFrame(&lockHeld, &recordSocket, &recordIssued.sCredential).unwrap());
         assert!(lockHeld.fnRecordBrowserDisconnect(recordSocket).is_ok());
@@ -404,8 +434,7 @@ mod tests {
         let lockHeld = lockRegistry.lock().await;
         let (recordCancel, recordShutdown) = oneshot::channel();
         let futureRun = recordEngine.fnRunSessionEvaluator(&lockRegistry, recordShutdown,
-            Duration::from_millis(5), 0.0, || unreachable!(),
-            |_| unreachable!(), |_| unreachable!(), || unreachable!());
+            Duration::from_millis(5), 0.0, || unreachable!(), || unreachable!());
         tokio::pin!(futureRun);
         assert!(futures_util::poll!(&mut futureRun).is_pending());
         tokio::time::sleep(Duration::from_millis(10)).await;
