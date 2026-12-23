@@ -359,6 +359,11 @@ fn fsMintUrlSafeBootstrapToken(iBytes: usize) -> io::Result<String> {
     Ok(fsEncodeUrlSafeBytes(&baRandom[..iBytes]))
 }
 
+/// Mint only the lease identity for a fresh host browser claim.
+pub(crate) fn fidentityMintHostClaimLease() -> io::Result<LeaseIdentity> {
+    fsMintUrlSafeBootstrapToken(32).map(LeaseIdentity::fidentityCreateLease)
+}
+
 fn fsMintOpaqueHexIdentifier() -> io::Result<String> {
     let mut baRandom = [0u8; 16];
     entropySystem::fnFillBootstrapEntropy(&mut baRandom)?;

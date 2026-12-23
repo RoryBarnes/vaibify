@@ -90,6 +90,10 @@ impl BrowserBootstrapEngine {
         if lockStore.fbQuitAdmissionGateClosedAt(Instant::now()) { return Err(BrowserConnectionError::QuitAdmissionsClosed); }
         Ok(lockStore)
     }
+
+    pub(crate) fn fnRequireOpenBrowserClaimAdmissions(&self) -> Result<(), BrowserConnectionError> {
+        self.flockRequireOpenClaimStore().map(|_| ())
+    }
 }
 
 #[cfg(test)]

@@ -15,6 +15,7 @@ use crate::journalDiskCapture::{
 };
 use crate::journalJsonNumber::JournalIntegerDigitPolicy;
 use crate::journalSnapshotClassification::{JournalCaptureOutcome, JournalJsonDiagnosticProfile};
+use crate::resourceAcquisition::lifecycleLock::{fnProbeBoundClaimLifecycleLock, ClaimLifecycleLockError};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum JournalResourceRefusal {
@@ -242,12 +243,7 @@ impl ParentJournalAdmission {
         {
             let lockState = self.lockState.lock()
                 .map_err(|_| JournalResourceError::ferrorRefuse(JournalResourceRefusal::StaleAdmission))?;
-            if lockState.bRevoked || lockState.iGeneration != self.iGeneration {
-                return Err(JournalResourceError::ferrorRefuse(JournalResourceRefusal::StaleAdmission));
-            }
-            if lockState.bPythonRegistered {
-                return Err(JournalResourceError::ferrorRefuse(JournalResourceRefusal::PythonRegistered));
-            }
+            self.fnRequireCurrentFixtureState(&lockState)?;
         }
         for (recordRoot, tExpected) in [
             (&recordBinding.recordControl, recordBinding.tControl),
@@ -268,9 +264,40 @@ impl ParentJournalAdmission {
         }
         Ok(())
     }
+
+    fn fnRequireCurrentFixtureState(&self, recordState: &JournalFixtureState) -> Result<(), JournalResourceError> {
+        if recordState.bRevoked || recordState.iGeneration != self.iGeneration {
+            return Err(JournalResourceError::ferrorRefuse(JournalResourceRefusal::StaleAdmission));
+        }
+        if recordState.bPythonRegistered {
+            return Err(JournalResourceError::ferrorRefuse(JournalResourceRefusal::PythonRegistered));
+        }
+        Ok(())
+    }
 }
 
 impl JournalResourceLease {
+    pub(crate) fn fnProbeBoundClaimLifecycle(&self) -> Result<(), ClaimLifecycleLockError> {
+        self.fnRevalidate().map_err(ClaimLifecycleLockError::Canonical)?;
+        let recordBinding = &self.recordAdmission.recordBinding;
+        self.fgenericWithCurrentClaimAdmission(||
+            fnProbeBoundClaimLifecycleLock(&recordBinding.recordControl, &recordBinding.sResourceName, recordBinding.tControl))
+            .map_err(ClaimLifecycleLockError::Canonical)??;
+        self.fnRevalidate().map_err(ClaimLifecycleLockError::Canonical)
+    }
+
+    pub(crate) fn fgenericWithCurrentClaimAdmission<T, F>(
+        &self, genericCommit: F,
+    ) -> Result<T, JournalResourceError>
+    where F: FnOnce() -> T,
+    {
+        let recordAdmission = &self.recordAdmission;
+        let lockState = recordAdmission.lockState.lock().map_err(|_|
+            JournalResourceError::ferrorRefuse(JournalResourceRefusal::StaleAdmission))?;
+        recordAdmission.fnRequireCurrentFixtureState(&lockState)?;
+        Ok(genericCommit())
+    }
+
     pub(crate) fn frecordAcquire(
         optionalrecordAdmission: Option<ParentJournalAdmission>, sExpectedName: &ResourceName,
         identityExpected: &ResourceId, recordPolicy: JournalIntegerDigitPolicy,

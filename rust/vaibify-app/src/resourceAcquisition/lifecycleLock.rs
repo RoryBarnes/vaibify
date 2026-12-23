@@ -12,6 +12,7 @@ use std::os::fd::AsRawFd;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use vaibify_domain::resourceIdentity::ResourceName;
+use crate::journalResourceLease::JournalResourceError;
 
 const S_LIFECYCLE_DIRECTORY: &str = "lifecycleLocks";
 const I_MAXIMUM_HOLDER_BYTES: u64 = 4096;
@@ -20,6 +21,7 @@ const I_MAXIMUM_HOLDER_BYTES: u64 = 4096;
 pub(crate) enum ClaimLifecycleLockError {
     Busy { sOperation: &'static str, iHolderPid: u32 },
     Resource(ResourceAcquisitionError),
+    Canonical(JournalResourceError),
 }
 
 struct ClaimLifecycleRoot<'a> {
@@ -247,6 +249,18 @@ fn ftObserveBusyHolder(fileObserved: &mut File) -> (&'static str, u32) {
 pub(crate) fn fnRefuseWhileClaimLifecycleLockHeld(
     recordControl: &ConfiguredJournalRoot, sResourceName: &ResourceName,
 ) -> Result<(), ClaimLifecycleLockError> {
+    fnProbeClaimLifecycleLock(recordControl, sResourceName, None)
+}
+
+pub(crate) fn fnProbeBoundClaimLifecycleLock(
+    recordControl: &ConfiguredJournalRoot, sResourceName: &ResourceName, tExpectedControl: (u64, u64),
+) -> Result<(), ClaimLifecycleLockError> {
+    fnProbeClaimLifecycleLock(recordControl, sResourceName, Some(tExpectedControl))
+}
+
+fn fnProbeClaimLifecycleLock(
+    recordControl: &ConfiguredJournalRoot, sResourceName: &ResourceName, optionaltExpectedControl: Option<(u64, u64)>,
+) -> Result<(), ClaimLifecycleLockError> {
     let sName = sResourceName.fsBorrowName();
     if !fbIsValidResourceName(sName) {
         return Err(ClaimLifecycleLockError::Resource(ResourceAcquisitionError::ferrorRefuse(
@@ -258,6 +272,11 @@ pub(crate) fn fnRefuseWhileClaimLifecycleLockHeld(
     let pathLock = pathDirectory.join(recordLeaf.fsBorrowName());
     let (fileDirectory, recordControlIdentity, recordDirectoryIdentity) =
         ftOpenLifecycleDirectory(recordControl, &pathDirectory).map_err(ClaimLifecycleLockError::Resource)?;
+    if optionaltExpectedControl.is_some_and(|tExpected| tExpected != (recordControlIdentity.iDevice, recordControlIdentity.iInode)) {
+        let mut errorChanged = ResourceAcquisitionError::ferrorRefuse(ResourceAcquisitionRefusal::RootChanged);
+        errorChanged.fnCloseFile(fileDirectory, ResourceAcquisitionStage::CloseDirectory, &pathDirectory);
+        return Err(ClaimLifecycleLockError::Resource(errorChanged));
+    }
     let recordRoot = ClaimLifecycleRoot { recordControl, recordControlIdentity, recordDirectoryIdentity,
         fileDirectory, pathDirectory };
     let resultProbe = recordRoot.ffileOpenOrCreateLock(&recordLeaf, &pathLock)
@@ -291,6 +310,24 @@ mod tests {
             .mode(0o600).open(pathLock).unwrap();
         fileLock.write_all(baPayload).unwrap();
         fileLock
+    }
+
+    #[test]
+    fn fnRefuseAnUnboundControlDirectoryBeforeCreatingAClaimMarker() {
+        let pathOriginal = fpathCreateFreshStartupFixture();
+        let pathReplacement = fpathCreateFreshStartupFixture();
+        let pathDirectory = pathReplacement.join(S_LIFECYCLE_DIRECTORY);
+        fnCreatePrivateLifecycleDirectory(&pathDirectory);
+        let recordOriginal = fs::metadata(&pathOriginal).unwrap();
+        let tExpected = (recordOriginal.dev(), recordOriginal.ino());
+        let sName = ResourceName::fsCreate("fixture-owner".into());
+        let recordControl = frecordConfigureControl(&pathReplacement);
+        assert!(matches!(fnProbeBoundClaimLifecycleLock(&recordControl, &sName, tExpected),
+            Err(ClaimLifecycleLockError::Resource(errorRoot))
+                if errorRoot.optionalerrorRefusal == Some(ResourceAcquisitionRefusal::RootChanged)));
+        assert!(!pathDirectory.join("fixture-owner.lock").exists());
+        fs::remove_dir_all(pathOriginal).unwrap();
+        fs::remove_dir_all(pathReplacement).unwrap();
     }
 
     #[test]

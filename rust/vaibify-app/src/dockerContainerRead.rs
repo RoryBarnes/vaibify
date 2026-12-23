@@ -136,6 +136,7 @@ pub(crate) enum ClaimContainerResolution {
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum ClaimTargetChange {
     Name,
+    HostModeRequired,
     ContainerId(ClaimContainerResolution),
 }
 
@@ -185,6 +186,14 @@ impl ClaimTargetObservation {
 
     pub(crate) fn fnRequireName(&self, sName: &ResourceName) -> Result<(), ClaimTargetChange> {
         if &self.sName != sName { return Err(ClaimTargetChange::Name); }
+        Ok(())
+    }
+
+    pub(crate) fn fnRequireHostName(&self, sName: &ResourceName) -> Result<(), ClaimTargetChange> {
+        self.fnRequireName(sName)?;
+        if self.recordResolution != ClaimContainerResolution::Host {
+            return Err(ClaimTargetChange::HostModeRequired);
+        }
         Ok(())
     }
 
@@ -445,6 +454,19 @@ pub(crate) mod tests {
     use vaibify_runtime::ownershipRegistry::{OwnershipSnapshot, RuntimeOwnershipRegistry};
 
     const S_CREATED_CONTAINER_ID: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    #[test]
+    fn fnRequireHostModeEvenWhenAContainerIdEqualsTheProjectName() {
+        let sName = ResourceName::fsCreate("4a".repeat(32));
+        let recordHost = ClaimTargetObservation { sName: sName.clone(), recordResolution: ClaimContainerResolution::Host };
+        let recordContainer = ClaimTargetObservation { sName: sName.clone(),
+            recordResolution: ClaimContainerResolution::Running(sName.fsBorrowName().into()) };
+        assert_eq!(recordHost.foptionalsBorrowClaimId(), recordContainer.foptionalsBorrowClaimId());
+        assert_eq!(recordHost.fnRequireHostName(&sName), Ok(()));
+        assert_eq!(recordContainer.fnRequireHostName(&sName), Err(ClaimTargetChange::HostModeRequired));
+        assert_eq!(recordHost.fnRequireHostName(&ResourceName::fsCreate("another-project".into())),
+            Err(ClaimTargetChange::Name));
+    }
 
     pub(crate) async fn ftBindContainerProtocolFixture() -> (Docker, TcpListener) {
         let recordListener = TcpListener::bind(("127.0.0.1", 0)).await.expect("container protocol listener");

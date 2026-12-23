@@ -20,6 +20,7 @@ use crate::journalJsonNumber::JournalIntegerDigitPolicy;
 use crate::journalResourceLease::{JournalResourceError, JournalResourceLease};
 use crate::journalSnapshotClassification::{JournalCaptureOutcome, JournalJsonDiagnosticProfile};
 use crate::ownedChild::{OwnedChildRefusal, ReservedStartTask};
+use crate::resourceAcquisition::lifecycleLock::ClaimLifecycleLockError;
 
 /// An observed byte identity, not holder-death evidence or a resource capability.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -112,6 +113,18 @@ impl JournalSession {
     /// Identity only; existing write, descriptor and durability uncertainty stays set.
     pub(crate) fn fnRevalidateCurrentResource(&self) -> Result<(), JournalResourceError> {
         self.recordLease.fnRevalidateForRead()
+    }
+
+    pub(crate) fn fnProbeBoundClaimLifecycle(&self) -> Result<(), ClaimLifecycleLockError> {
+        self.recordLease.fnProbeBoundClaimLifecycle()
+    }
+
+    pub(crate) fn fgenericWithCurrentClaimAdmission<T, F>(
+        &self, genericCommit: F,
+    ) -> Result<T, JournalResourceError>
+    where F: FnOnce() -> T,
+    {
+        self.recordLease.fgenericWithCurrentClaimAdmission(genericCommit)
     }
 
     /// Observation never clears write/descriptor/durability/owned-child uncertainty.
