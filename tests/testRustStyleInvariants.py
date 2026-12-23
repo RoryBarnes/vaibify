@@ -68,6 +68,7 @@ DICT_EXPECTED_TYPE_FAMILIES = {
         "IntendedPathRefusal", "ConfinedReadRefusal", "ConfinedReadIssue", "ConfinedReadFailure",
         "BrowserBootstrapError", "BrowserConnectionError", "NativeBootstrapHttpError", "NativeApplicationError", "RequestJsonDecodeError",
         "ResourceAcquisitionRefusal", "ResourceAcquisitionIssue", "ResourceAcquisitionError", "OwnedChildRefusal",
+        "ClaimCoordinatorRetryError",
         "OwnedChildSpawnFailure", "OwnedChildIoIssue", "DockerDaemonError", "DockerContainerReadError", "DockerExecReadError",
         "ClaimTargetChange",
         "JournalOwnerError", "JournalOwnerFailure", "NativeFreshStartupFailure"},
@@ -901,6 +902,10 @@ LIST_RESOURCE_ACQUISITION_NOMINAL_EXAMPLES = [
     ('fn frecordRead() -> ResourceAcquisitionError { todo!() }', False),
     ('fn fnUse(errorValue: ResourceAcquisitionError) {}', True),
     ('fn fnUse(recordValue: ResourceAcquisitionError) {}', False),
+    ('fn ferrorRead() -> ClaimCoordinatorRetryError { todo!() }', True),
+    ('fn frecordRead() -> ClaimCoordinatorRetryError { todo!() }', False),
+    ('fn fnUse(errorValue: ClaimCoordinatorRetryError) {}', True),
+    ('fn fnUse(recordValue: ClaimCoordinatorRetryError) {}', False),
 ]
 
 

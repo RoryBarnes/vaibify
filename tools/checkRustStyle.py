@@ -70,6 +70,7 @@ DICT_RUST_TYPE_FAMILIES = {
         "IntendedPathRefusal", "ConfinedReadRefusal", "ConfinedReadIssue", "ConfinedReadFailure",
         "BrowserBootstrapError", "BrowserConnectionError", "NativeBootstrapHttpError", "NativeApplicationError", "RequestJsonDecodeError",
         "ResourceAcquisitionRefusal", "ResourceAcquisitionIssue", "ResourceAcquisitionError", "OwnedChildRefusal",
+        "ClaimCoordinatorRetryError",
         "OwnedChildSpawnFailure", "OwnedChildIoIssue", "DockerDaemonError", "DockerContainerReadError", "DockerExecReadError",
         "ClaimTargetChange",
         "JournalOwnerError", "JournalOwnerFailure", "NativeFreshStartupFailure"},
