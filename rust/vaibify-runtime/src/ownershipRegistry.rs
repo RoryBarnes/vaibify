@@ -164,10 +164,11 @@ impl OwnershipSnapshot {
 impl OwnershipRegistryRecord {
     fn frecordCreateAdopted(
         identityResource: ResourceId, identityOwnership: OwnershipIdentity, optionalsPoison: Option<PythonString>,
+        optionalsContainerId: Option<String>,
     ) -> Self {
         Self {
             identityResource: Arc::new(identityResource), identityOwnership: Arc::new(identityOwnership),
-            optionalsContainerId: None,
+            optionalsContainerId,
             recordActivity: BrowserActivity::default(), optionalrecordStartReservation: None,
             optionalsPoison, optionalerrorLastMaintenanceFailure: None,
         }
@@ -273,8 +274,17 @@ impl RuntimeOwnershipRegistry {
         &mut self, sName: ResourceName, identityResource: ResourceId,
         identityOwnership: OwnershipIdentity, optionalsPoison: Option<PythonString>,
     ) -> Result<(), OwnershipRegistryError> {
-        self.fnInsertAdoptedOwner(sName,
-            OwnershipRegistryRecord::frecordCreateAdopted(identityResource, identityOwnership, optionalsPoison))
+        self.fnRecordAdoptedOwnerWithContainerId(sName, identityResource, identityOwnership, optionalsPoison, None)
+    }
+
+    /// Store the separately resolved claim ID as a fact of an already authorized adoption.
+    pub fn fnRecordAdoptedOwnerWithContainerId(
+        &mut self, sName: ResourceName, identityResource: ResourceId, identityOwnership: OwnershipIdentity,
+        optionalsPoison: Option<PythonString>, optionalsContainerId: Option<String>,
+    ) -> Result<(), OwnershipRegistryError> {
+        let optionalsContainerId = optionalsContainerId.filter(|sContainerId| !sContainerId.is_empty());
+        self.fnInsertAdoptedOwner(sName, OwnershipRegistryRecord::frecordCreateAdopted(
+            identityResource, identityOwnership, optionalsPoison, optionalsContainerId))
     }
 
     /// Record an already authorized acquisition and its first start as one adoption.
@@ -283,7 +293,7 @@ impl RuntimeOwnershipRegistry {
         &mut self, sName: ResourceName, identityResource: ResourceId, identityOwnership: OwnershipIdentity,
         sOperationId: PythonString,
     ) -> Result<(OwnershipSnapshot, Arc<StartReservation>), OwnershipRegistryError> {
-        let mut recordOwner = OwnershipRegistryRecord::frecordCreateAdopted(identityResource, identityOwnership, None);
+        let mut recordOwner = OwnershipRegistryRecord::frecordCreateAdopted(identityResource, identityOwnership, None, None);
         let recordReservation = Arc::new(StartReservation {
             identityResource: Arc::clone(&recordOwner.identityResource), sOperationId,
             optionalidentityEstablished: Some(Arc::clone(&recordOwner.identityOwnership)),

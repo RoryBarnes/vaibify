@@ -292,7 +292,7 @@ mod tests {
     use vaibify_runtime::ownershipRegistry::{
         StartPollObservation, StartReservation, StartRetryObservation,
     };
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpStream;
     use tokio::process::Command;
@@ -1878,6 +1878,105 @@ mod tests {
         let recordExpired = listIdle.iter().find(|recordExpiry| recordExpiry.sSessionId == recordBound.sSessionId).unwrap();
         assert!(!recordExpired.bReachedCap);
         assert_eq!(dictRegistry.fbReadPoisonPresence(recordExpired.optionalrecordOwner.as_ref().unwrap()), Ok(true));
+        fnStopHttp(recordStop, taskServer).await;
+    }
+
+    #[tokio::test]
+    async fn fnRefreshOnlyTheMatchingActiveBrowserClaim() {
+        use StartPollObservation::Owned;
+
+        let (recordEngine, iPort, recordStop, taskServer) = ftStartHttp().await;
+        let recordIssued = frecordRedeemBrowser(&recordEngine, iPort).await;
+        let recordPeer = frecordRedeemBrowser(&recordEngine, iPort).await;
+        let sCredential = recordIssued.fsBorrowCredential();
+        let sPeerCredential = recordPeer.fsBorrowCredential();
+        assert!(sCredential != sPeerCredential);
+        let (mut dictRegistry, recordOwner, identityLease) = ftBindBrowserFixture(recordIssued.fsBorrowSessionId());
+        let sName = ResourceName::fsCreate("fixture-name".into());
+        let identityResource = ResourceId::fidentityCreateId("distinct-id".into());
+        let identitySession = BrowserSessionIdentity::fidentityCreateSession(recordIssued.fsBorrowSessionId().into());
+        let recordReservation = dictRegistry.foptionalrecordReserveStart(&recordOwner,
+            PythonString::fsCreateFromUnicode("fixture-start")).unwrap().unwrap();
+        assert_eq!(dictRegistry.fbSettleSuccessfulStart(&recordOwner, &recordReservation, S_FIRST_CREATED_CONTAINER_ID), Ok(true));
+        let recordSocket = dictRegistry.frecordOpenBrowserConnection(
+            &recordOwner, &identitySession, &identityLease, BrowserLane::Pipeline).unwrap();
+        assert!(dictRegistry.fnRecordBrowserDisconnect(recordSocket).is_ok());
+        let recordDisconnected = dictRegistry.frecordReadBrowserActivity(&recordOwner).unwrap();
+        tokio::time::sleep(Duration::from_millis(2)).await;
+        let identityWrongLease = LeaseIdentity::fidentityCreateLease("wrong-lease".into());
+        let identityEmptyLease = LeaseIdentity::fidentityCreateLease(String::new());
+        for (sPresentedCredential, identityPresentedLease, resultExpected) in [
+            ("", &identityLease, Err(BrowserConnectionError::InvalidCredential)),
+            (recordIssued.fsBorrowSessionId(), &identityLease, Err(BrowserConnectionError::InvalidCredential)),
+            (sPeerCredential, &identityLease, Ok(false)),
+            (sCredential, &identityWrongLease, Ok(false)),
+            (sCredential, &identityEmptyLease, Ok(false)),
+        ] {
+            assert_eq!(recordEngine.fbRefreshBrowserSameLeaseClaim(
+                &mut dictRegistry, &recordOwner, sPresentedCredential, identityPresentedLease), resultExpected);
+            assert_eq!(dictRegistry.frecordReadBrowserActivity(&recordOwner), Ok(recordDisconnected));
+        }
+        let recordBefore = Instant::now();
+        assert_eq!(recordEngine.fbRefreshBrowserSameLeaseClaim(&mut dictRegistry, &recordOwner, sCredential, &identityLease),
+            Ok(true));
+        let recordRefreshed = dictRegistry.frecordReadBrowserActivity(&recordOwner).unwrap();
+        assert!(recordRefreshed.optionalrecordLastChange.unwrap() >= recordBefore);
+        assert!(recordRefreshed.optionalrecordLastChange > recordDisconnected.optionalrecordLastChange);
+        assert_eq!(recordRefreshed.iLiveConnectionCount, 0);
+        assert!(!recordRefreshed.bPipelineConnected);
+        assert_eq!(recordRefreshed.optionalrecordOrphanedSince, recordDisconnected.optionalrecordOrphanedSince);
+        assert_eq!(recordOwner.ftBorrowBrowserBinding(), ("fixture-name", recordIssued.fsBorrowSessionId()));
+        assert!(dictRegistry.frecordCaptureOwnership(&sName, &identityResource).is_ok());
+        assert_eq!(dictRegistry.foptionaliReadOwnerGeneration(&sName),
+            Some(&LeaseGeneration::fiCreateGeneration(JournalInteger::fiCreateFromDecimal("7").unwrap())));
+        assert_eq!(dictRegistry.fbBrowserSessionOwnsLease(&recordOwner, &identitySession, &identityLease), Ok(true));
+        assert_eq!(recordEngine.frecordObserveBrowserStartPoll(&mut dictRegistry, &sName, sCredential),
+            Ok(Owned { optionalsContainerId: Some(S_FIRST_CREATED_CONTAINER_ID.into()) }));
+        assert!(recordEngine.fbRevokeSessionWithNotice(recordIssued.fsBorrowSessionId(), "ended while waiting", "").unwrap());
+        assert_eq!(recordEngine.fbRefreshBrowserSameLeaseClaim(&mut dictRegistry, &recordOwner, sCredential, &identityLease),
+            Err(BrowserConnectionError::InvalidCredential));
+        assert_eq!(dictRegistry.frecordReadBrowserActivity(&recordOwner), Ok(recordRefreshed));
+        fnStopHttp(recordStop, taskServer).await;
+    }
+
+    #[tokio::test]
+    async fn fnRefreshAnUnboundClaimWithoutBypassingCardinalityOrPoison() {
+        let (recordEngine, iPort, recordStop, taskServer) = ftStartHttp().await;
+        let recordIssued = frecordRedeemBrowser(&recordEngine, iPort).await;
+        let recordPeer = frecordRedeemBrowser(&recordEngine, iPort).await;
+        let sCredential = recordIssued.fsBorrowCredential();
+        let sPeerCredential = recordPeer.fsBorrowCredential();
+        assert!(sCredential != sPeerCredential);
+        let (mut dictRegistry, recordOwner, identityLease) = ftBindBrowserFixture("");
+        let identitySession = BrowserSessionIdentity::fidentityCreateSession(recordIssued.fsBorrowSessionId().into());
+        let (recordElsewhere, identityOtherLease) = ftAdoptBrowserFixture(&mut dictRegistry, recordPeer.fsBorrowSessionId(),
+            "peer-name", "peer-id", "peer-lease");
+        let recordBefore = dictRegistry.frecordReadBrowserActivity(&recordOwner).unwrap();
+        assert_eq!(recordEngine.fbRefreshBrowserSameLeaseClaim(&mut dictRegistry, &recordOwner, sPeerCredential, &identityLease),
+            Err(BrowserConnectionError::Owner(OwnershipRegistryError::SessionAlreadyBound {
+                sHeldName: ResourceName::fsCreate("peer-name".into()),
+            })));
+        assert_eq!(recordEngine.fbRefreshBrowserSameLeaseClaim(&mut dictRegistry, &recordOwner, sCredential, &identityLease),
+            Ok(true));
+        assert_eq!(dictRegistry.frecordReadBrowserActivity(&recordOwner), Ok(recordBefore));
+        assert_eq!(recordOwner.ftBorrowBrowserBinding(), ("fixture-name", ""));
+        assert_eq!(dictRegistry.fbBrowserSessionOwnsLease(&recordOwner, &identitySession, &identityLease), Ok(false));
+        assert_eq!(dictRegistry.fbBrowserSessionOwnsLease(&recordElsewhere,
+            &BrowserSessionIdentity::fidentityCreateSession(recordPeer.fsBorrowSessionId().into()), &identityOtherLease), Ok(true));
+
+        let identityNewLease = LeaseIdentity::fidentityCreateLease("new-fixture-lease".into());
+        let recordCurrent = dictRegistry.frecordReplaceAdoptedOwnership(&recordOwner, OwnershipIdentity::fidentityRecordOwnership(
+            identityLease.clone(), identityNewLease.clone(), LeaseGeneration::fiCreateGeneration(JournalInteger::fiCreateFromDecimal("8").unwrap()),
+            identitySession.clone(),
+        )).unwrap();
+        assert_eq!(recordEngine.fbRefreshBrowserSameLeaseClaim(&mut dictRegistry, &recordOwner, sCredential, &identityLease),
+            Err(BrowserConnectionError::Owner(OwnershipRegistryError::StaleOwnership)));
+        dictRegistry.fnRecordPoison(&recordCurrent, PythonString::fsCreateFromUnicode("held")).unwrap();
+        assert_eq!(recordEngine.fbRefreshBrowserSameLeaseClaim(&mut dictRegistry, &recordCurrent, sCredential, &identityNewLease),
+            Err(BrowserConnectionError::Owner(OwnershipRegistryError::Poisoned)));
+        assert_eq!(dictRegistry.frecordReadBrowserActivity(&recordCurrent), Ok(recordBefore));
+        assert_eq!(dictRegistry.fbBrowserSessionOwnsLease(&recordCurrent, &identitySession, &identityNewLease), Ok(true));
+        assert_eq!(dictRegistry.fbReadPoisonPresence(&recordCurrent), Ok(true));
         fnStopHttp(recordStop, taskServer).await;
     }
 

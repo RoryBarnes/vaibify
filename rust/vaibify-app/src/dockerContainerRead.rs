@@ -7,8 +7,9 @@ use std::sync::Arc;
 use std::time::Duration;
 use bollard::Docker;
 use bollard::models::ContainerSummary;
-use bollard::query_parameters::ListContainersOptionsBuilder;
+use bollard::query_parameters::{InspectImageOptions, ListContainersOptionsBuilder};
 use tokio::time::Instant;
+use vaibify_domain::resourceIdentity::ResourceName;
 use vaibify_runtime::ownershipRegistry::StartReservation;
 use crate::ownedChild::{OwnedChildRefusal, ReservedStartTask};
 
@@ -118,8 +119,151 @@ fn fbIsUsableContainerId(sId: &str) -> bool {
     !sId.is_empty() && !sId.chars().any(|sCharacter| sCharacter.is_whitespace() || sCharacter.is_control())
 }
 
+pub(crate) enum ClaimProjectMode {
+    Host,
+    Container(Option<Docker>),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum ClaimContainerResolution {
+    Host,
+    Running(String),
+    Absent,
+    DockerUnavailable,
+    Unanswered(DockerContainerReadError),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum ClaimTargetChange {
+    Name,
+    ContainerId(ClaimContainerResolution),
+}
+
+#[derive(Debug)]
+pub(crate) struct ClaimTargetObservation {
+    sName: ResourceName,
+    recordResolution: ClaimContainerResolution,
+}
+
+impl ClaimTargetObservation {
+    /// Keep the caller's authoritative mode separate from Docker availability.
+    pub(crate) async fn frecordObserve(
+        sName: ResourceName, recordMode: ClaimProjectMode,
+    ) -> Result<Self, DockerContainerReadError> {
+        if !crate::resourceAcquisition::fbIsValidResourceName(sName.fsBorrowName()) {
+            return Err(DockerContainerReadError::InvalidName);
+        }
+        Ok(Self::frecordResolve(sName, recordMode).await)
+    }
+
+    async fn frecordResolve(sName: ResourceName, recordMode: ClaimProjectMode) -> Self {
+        let recordResolution = match recordMode {
+            ClaimProjectMode::Host => ClaimContainerResolution::Host,
+            ClaimProjectMode::Container(None) => ClaimContainerResolution::DockerUnavailable,
+            ClaimProjectMode::Container(Some(recordDocker)) =>
+                match foptionalsResolveRunningContainerId(recordDocker, sName.fsBorrowName()).await {
+                    Ok(Some(sContainerId)) => ClaimContainerResolution::Running(sContainerId),
+                    Ok(None) => ClaimContainerResolution::Absent,
+                    Err(errorRead) => ClaimContainerResolution::Unanswered(errorRead),
+                },
+        };
+        Self { sName, recordResolution }
+    }
+
+    /// Run the retry before acquiring the claim's registry guard.
+    /// Compare projected claim IDs while retaining the latest read diagnosis.
+    pub(crate) async fn frecordReobserve(
+        &self, sName: &ResourceName, recordMode: ClaimProjectMode,
+    ) -> Result<Self, ClaimTargetChange> {
+        self.fnRequireName(sName)?;
+        let recordCurrent = Self::frecordResolve(self.sName.clone(), recordMode).await;
+        if recordCurrent.foptionalsBorrowClaimId() != self.foptionalsBorrowClaimId() {
+            return Err(ClaimTargetChange::ContainerId(recordCurrent.recordResolution));
+        }
+        Ok(recordCurrent)
+    }
+
+    pub(crate) fn fnRequireName(&self, sName: &ResourceName) -> Result<(), ClaimTargetChange> {
+        if &self.sName != sName { return Err(ClaimTargetChange::Name); }
+        Ok(())
+    }
+
+    pub(crate) fn frecordBorrowResolution(&self) -> &ClaimContainerResolution { &self.recordResolution }
+
+    /// Python projects unanswered and absent listings to the same empty claim ID.
+    pub(crate) fn foptionalsBorrowClaimId(&self) -> Option<&str> {
+        match &self.recordResolution {
+            ClaimContainerResolution::Host => Some(self.sName.fsBorrowName()),
+            ClaimContainerResolution::Running(sContainerId) => Some(sContainerId),
+            ClaimContainerResolution::Absent | ClaimContainerResolution::DockerUnavailable
+            | ClaimContainerResolution::Unanswered(_) => None,
+        }
+    }
+}
+
 pub(crate) fn fbIsLowercaseHexIdentifier(sIdentifier: &str, iLength: usize) -> bool {
     sIdentifier.len() == iLength && sIdentifier.bytes().all(|iByte| matches!(iByte, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// Resolve an exact running name only after the selected connection completes the full listing.
+/// An answered listing without a match yields None. An incomplete listing yields an error.
+pub(crate) async fn foptionalsResolveRunningContainerId(
+    recordDocker: Docker, sName: &str,
+) -> Result<Option<String>, DockerContainerReadError> {
+    if !crate::resourceAcquisition::fbIsValidResourceName(sName) {
+        return Err(DockerContainerReadError::InvalidName);
+    }
+    let recordDocker = crate::dockerDaemon::frecordPrepareDockerReadClient(recordDocker).await
+        .map_err(|_| DockerContainerReadError::VersionNegotiation)?;
+    let dictFilters = HashMap::from([("status", vec!["running"])]);
+    let recordOptions = ListContainersOptionsBuilder::new().all(false).filters(&dictFilters).build();
+    let listContainers = recordDocker.list_containers(Some(recordOptions)).await
+        .map_err(|_| DockerContainerReadError::Inspection)?;
+    let mut listInspections = Vec::with_capacity(listContainers.len());
+    for recordContainer in listContainers {
+        let sContainerId = recordContainer.id.ok_or(DockerContainerReadError::InspectionIdentityMissing)?;
+        if !fbIsLowercaseHexIdentifier(&sContainerId, 64) { return Err(DockerContainerReadError::Inspection); }
+        let recordInspection = recordDocker.inspect_container(&sContainerId, None).await
+            .map_err(|_| DockerContainerReadError::Inspection)?;
+        fnRequireExactContainerId(recordInspection.id.as_deref(), &sContainerId)?;
+        // Bollard's Docker Engine inspect model supplies the digest in Image and has no ImageID field.
+        listInspections.push((sContainerId, recordInspection.name, recordInspection.image));
+    }
+
+    let mut optionalsMatch = None;
+    for (sContainerId, optionalsDaemonName, optionalsImageId) in listInspections {
+        let sImageId = optionalsImageId.as_deref().ok_or(DockerContainerReadError::Inspection)?;
+        fnRequireClaimImageReads(&recordDocker, sImageId).await?;
+        if optionalsMatch.is_none()
+            && optionalsDaemonName.as_deref().is_some_and(|sDaemonName| sDaemonName.trim_start_matches('/') == sName)
+        {
+            optionalsMatch = Some(sContainerId);
+        }
+    }
+    Ok(optionalsMatch)
+}
+
+async fn fnRequireClaimImageReads(recordDocker: &Docker, sImageDigest: &str) -> Result<(), DockerContainerReadError> {
+    let sImageId = sImageDigest.strip_prefix("sha256:").filter(|sImageId| fbIsLowercaseHexIdentifier(sImageId, 64))
+        .ok_or(DockerContainerReadError::Inspection)?;
+    // Python reads the tags, the display tag or short ID, and the immutable ID separately.
+    let mut bUseTag = false;
+    for iAccess in 0..3 {
+        let recordImage = recordDocker.inspect_image(sImageId, None::<InspectImageOptions>).await
+            .map_err(|_| DockerContainerReadError::Inspection)?;
+        let bHasTag = recordImage.repo_tags.as_deref().is_some_and(fbHasImageTag);
+        match iAccess {
+            0 => bUseTag = bHasTag,
+            1 if (bUseTag && !bHasTag) || (!bUseTag && recordImage.id.is_none()) =>
+                return Err(DockerContainerReadError::Inspection),
+            _ => (),
+        }
+    }
+    Ok(())
+}
+
+fn fbHasImageTag(saTags: &[String]) -> bool {
+    saTags.iter().any(|sTag| sTag.as_str() != "<none>:<none>")
 }
 
 /// Probe the same anchored Docker filter as Python. The filter can match more
@@ -157,11 +301,15 @@ fn fnRequireExactContainerInspection(
     recordObservation: &DockerContainerObservation, sExpectedId: &str,
 ) -> Result<(), DockerContainerReadError> {
     if let DockerContainerObservation::Present(recordSnapshot) = recordObservation {
-        let sObservedId = recordSnapshot.optionalsContainerId.as_deref()
-            .ok_or(DockerContainerReadError::InspectionIdentityMissing)?;
-        if sObservedId != sExpectedId {
-            return Err(DockerContainerReadError::InspectionIdentityMismatch);
-        }
+        fnRequireExactContainerId(recordSnapshot.optionalsContainerId.as_deref(), sExpectedId)?;
+    }
+    Ok(())
+}
+
+fn fnRequireExactContainerId(optionalsObservedId: Option<&str>, sExpectedId: &str) -> Result<(), DockerContainerReadError> {
+    let sObservedId = optionalsObservedId.ok_or(DockerContainerReadError::InspectionIdentityMissing)?;
+    if sObservedId != sExpectedId {
+        return Err(DockerContainerReadError::InspectionIdentityMismatch);
     }
     Ok(())
 }
@@ -309,7 +457,7 @@ pub(crate) mod tests {
     pub(crate) async fn ftStartContainerProtocolFixture(
         listReplies: Vec<Option<(u64, String)>>,
     ) -> (Docker, tokio::task::JoinHandle<Vec<String>>) {
-        ftStartContainerProtocolWithOptions(listReplies, false, None).await
+        ftStartContainerProtocolWithOptions(listReplies, false, None, None).await
     }
 
     pub(crate) async fn ftStartGatedContainerProtocolFixture(
@@ -318,21 +466,34 @@ pub(crate) mod tests {
         let (recordEntered, recordWaitEntered) = oneshot::channel();
         let (recordRelease, recordWaitRelease) = oneshot::channel();
         let (recordDocker, taskProtocol) =
-            ftStartContainerProtocolWithOptions(listReplies, false, Some((recordEntered, recordWaitRelease))).await;
+            ftStartContainerProtocolWithOptions(listReplies, false, Some((recordEntered, recordWaitRelease)), None).await;
         (recordDocker, recordWaitEntered, recordRelease, taskProtocol)
     }
 
     async fn ftStartContainerProtocolWithOptions(
         listReplies: Vec<Option<(u64, String)>>, bTruncateFinalBody: bool,
         mut optionaltFinalReplyGate: Option<(oneshot::Sender<String>, oneshot::Receiver<()>)>,
+        mut optionalrecordClaimFinished: Option<oneshot::Receiver<()>>,
     ) -> (Docker, tokio::task::JoinHandle<Vec<String>>) {
         let (recordDocker, recordListener) = ftBindContainerProtocolFixture().await;
         let taskProtocol = tokio::spawn(async move {
             let mut saRequests = Vec::new();
             let iReplyCount = listReplies.len();
             for (iIndex, optionaltReply) in listReplies.into_iter().enumerate() {
-                let (mut recordSocket, _) = tokio::time::timeout(Duration::from_secs(5), recordListener.accept())
-                    .await.expect("bounded inspection accept").expect("inspection socket");
+                let futureAccept = tokio::time::timeout(Duration::from_secs(5), recordListener.accept());
+                let resultAccept = if let Some(recordClaimFinished) = optionalrecordClaimFinished.as_mut() {
+                    tokio::select! {
+                        biased;
+                        resultAccept = futureAccept => resultAccept,
+                        resultFinished = recordClaimFinished => {
+                            resultFinished.expect("claim observation completed");
+                            return saRequests;
+                        }
+                    }
+                } else {
+                    futureAccept.await
+                };
+                let (mut recordSocket, _) = resultAccept.expect("bounded inspection accept").expect("inspection socket");
                 let mut baRequest = Vec::new();
                 while !baRequest.ends_with(b"\r\n\r\n") {
                     let mut baByte = [0u8; 1];
@@ -359,9 +520,208 @@ pub(crate) mod tests {
                     .await.expect("bounded inspection reply").expect("inspection reply write");
                 recordSocket.shutdown().await.expect("inspection fixture EOF");
             }
+            if let Some(recordClaimFinished) = optionalrecordClaimFinished {
+                tokio::select! {
+                    biased;
+                    _ = recordListener.accept() => panic!("a claim sent an unexpected request"),
+                    resultFinished = recordClaimFinished => resultFinished.expect("claim observation completed"),
+                }
+            }
             saRequests
         });
         (recordDocker, taskProtocol)
+    }
+
+    pub(crate) const S_CLAIM_FIRST_ID: &str = "a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4";
+    pub(crate) const S_CLAIM_SECOND_ID: &str = "b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5b5";
+    const S_CLAIM_FIRST_IMAGE_ID: &str = "c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6c6";
+    const S_CLAIM_SECOND_IMAGE_ID: &str = "d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7d7";
+
+    async fn ftObserveRunningClaimFixture(
+        listReplies: Vec<Option<(u64, String)>>,
+    ) -> (Result<Option<String>, DockerContainerReadError>, Vec<String>) {
+        let (recordFinished, recordWaitFinished) = oneshot::channel();
+        let (recordDocker, taskProtocol) = ftStartContainerProtocolWithOptions(
+            listReplies, false, None, Some(recordWaitFinished)).await;
+        let resultClaim = tokio::time::timeout(Duration::from_secs(10),
+            foptionalsResolveRunningContainerId(recordDocker, "fixture.claim")).await.unwrap();
+        let _ = recordFinished.send(());
+        (resultClaim, flistFinishContainerProtocolFixture(taskProtocol).await)
+    }
+
+    pub(crate) fn ftPrepareRunningClaimFixture(
+        optionalsFirstName: Option<&str>, sSecondName: &str, bUntagged: bool,
+    ) -> (Vec<Option<(u64, String)>>, Vec<String>) {
+        let mut listReplies = vec![
+            Some((200, r#"{"ApiVersion":"1.24"}"#.into())),
+            Some((200, serde_json::json!([
+                {"Id": S_CLAIM_FIRST_ID, "Names": ["/fixtureXclaim"], "ImageID": "unused-first-image"},
+                {"Id": S_CLAIM_SECOND_ID, "Names": ["/fixture.claim"], "ImageID": "unused-second-image"},
+            ]).to_string())),
+        ];
+        let mut saPaths = Vec::new();
+        for (sContainerId, optionalsName, sImageId) in [(S_CLAIM_FIRST_ID, optionalsFirstName, S_CLAIM_FIRST_IMAGE_ID),
+            (S_CLAIM_SECOND_ID, Some(sSecondName), S_CLAIM_SECOND_IMAGE_ID)]
+        {
+            saPaths.push(format!("/containers/{sContainerId}/json"));
+            listReplies.push(Some((200, serde_json::json!({"Id": sContainerId, "Name": optionalsName,
+                "Image": format!("sha256:{sImageId}")}).to_string())));
+        }
+        for sImageId in [S_CLAIM_FIRST_IMAGE_ID, S_CLAIM_SECOND_IMAGE_ID] {
+            let saTags = if bUntagged { Vec::new() } else { vec!["fixture:latest"] };
+            let sReply = serde_json::json!({"Id": format!("sha256:{sImageId}"), "RepoTags": saTags}).to_string();
+            for _ in 0..3 {
+                saPaths.push(format!("/images/{sImageId}/json"));
+                listReplies.push(Some((200, sReply.clone())));
+            }
+        }
+        (listReplies, saPaths)
+    }
+
+    pub(crate) fn fnRequireRunningClaimRequests(saRequests: &[String], saPaths: &[String]) {
+        assert_eq!(saRequests.len(), saPaths.len() + 2);
+        assert_eq!(saRequests[0], "GET /version HTTP/1.1");
+        let mut iterRequest = saRequests[1].split_whitespace();
+        assert_eq!(iterRequest.next(), Some("GET"));
+        let recordUri = iterRequest.next().unwrap().parse().unwrap();
+        assert_eq!(iterRequest.next(), Some("HTTP/1.1"));
+        let axum::extract::Query(dictQuery) = axum::extract::Query::<HashMap<String, String>>::try_from_uri(&recordUri).unwrap();
+        assert_eq!(recordUri.path(), "/v1.24/containers/json");
+        assert_eq!(dictQuery.get("all").map(String::as_str), Some("false"));
+        let jsonFilters: serde_json::Value = serde_json::from_str(&dictQuery["filters"]).unwrap();
+        assert_eq!(jsonFilters, serde_json::json!({"status": ["running"]}));
+        for (sRequest, sPath) in saRequests[2..].iter().zip(saPaths) {
+            assert_eq!(*sRequest, format!("GET /v1.24{sPath} HTTP/1.1"));
+        }
+    }
+
+    #[tokio::test]
+    async fn fnRejectAContainerAppearingOrDisappearingDuringAClaimRetry() {
+        let sName = ResourceName::fsCreate("fixture.claim".into());
+        for (sBefore, sAfter, recordExpected) in [
+            ("/peer", "/fixture.claim", ClaimContainerResolution::Running(S_CLAIM_FIRST_ID.into())),
+            ("/fixture.claim", "/peer", ClaimContainerResolution::Absent),
+        ] {
+            let (listReplies, saPaths) = ftPrepareRunningClaimFixture(Some(sBefore), "/fixtureXclaim", false);
+            let (recordDocker, taskProtocol) = ftStartContainerProtocolFixture(listReplies).await;
+            let recordInitial = ClaimTargetObservation::frecordObserve(
+                sName.clone(), ClaimProjectMode::Container(Some(recordDocker)),
+            ).await.unwrap();
+            fnRequireRunningClaimRequests(&flistFinishContainerProtocolFixture(taskProtocol).await, &saPaths);
+
+            let (listReplies, saPaths) = ftPrepareRunningClaimFixture(Some(sAfter), "/fixtureXclaim", false);
+            let (recordDocker, taskProtocol) = ftStartContainerProtocolFixture(listReplies).await;
+            let errorChange = recordInitial.frecordReobserve(
+                &sName, ClaimProjectMode::Container(Some(recordDocker)),
+            ).await.unwrap_err();
+            assert_eq!(errorChange, ClaimTargetChange::ContainerId(recordExpected));
+            fnRequireRunningClaimRequests(&flistFinishContainerProtocolFixture(taskProtocol).await, &saPaths);
+        }
+    }
+
+    #[tokio::test]
+    async fn fnKeepDifferentDiagnosesForTheEmptyClaimIdAcrossARetry() {
+        let sName = ResourceName::fsCreate("fixture.claim".into());
+        let recordUnavailable = ClaimTargetObservation::frecordObserve(
+            sName.clone(), ClaimProjectMode::Container(None),
+        ).await.unwrap();
+        assert_eq!(recordUnavailable.frecordBorrowResolution(), &ClaimContainerResolution::DockerUnavailable);
+        for (iStatus, sReply, recordExpected) in [
+            (200, "[]", ClaimContainerResolution::Absent),
+            (500, r#"{"message":"fixture unavailable"}"#, ClaimContainerResolution::Unanswered(DockerContainerReadError::Inspection)),
+        ] {
+            let (recordDocker, taskProtocol) = ftStartContainerProtocolFixture(vec![
+                Some((200, r#"{"ApiVersion":"1.24"}"#.into())), Some((iStatus, sReply.into())),
+            ]).await;
+            let recordCurrent = recordUnavailable.frecordReobserve(
+                &sName, ClaimProjectMode::Container(Some(recordDocker)),
+            ).await.unwrap();
+            assert_eq!(recordCurrent.frecordBorrowResolution(), &recordExpected);
+            assert_eq!(recordCurrent.foptionalsBorrowClaimId(), None);
+            fnRequireRunningClaimRequests(&flistFinishContainerProtocolFixture(taskProtocol).await, &[]);
+        }
+    }
+
+    #[tokio::test]
+    async fn fnResolveTheFirstLiteralClaimNameAfterReadingEveryRunningContainerAndImage() {
+        for (optionalsFirstName, sSecondName, bUntagged, optionalsExpected) in [
+            (Some("/fixture.claim"), "/fixtureXclaim", false, Some(S_CLAIM_FIRST_ID)),
+            (Some("/fixtureXclaim"), "fixture.claim", false, Some(S_CLAIM_SECOND_ID)),
+            (Some("/fixture.claim"), "/fixture.claim", false, Some(S_CLAIM_FIRST_ID)),
+            (Some("/fixture.claim"), "/fixtureXclaim", true, Some(S_CLAIM_FIRST_ID)),
+            (None, "/fixture.claim", false, Some(S_CLAIM_SECOND_ID)),
+            (Some("/fixture.claim.more"), "/fixtureXclaim", false, None),
+        ] {
+            let (listReplies, saPaths) = ftPrepareRunningClaimFixture(optionalsFirstName, sSecondName, bUntagged);
+            let (resultClaim, saRequests) = ftObserveRunningClaimFixture(listReplies).await;
+            assert_eq!(resultClaim, Ok(optionalsExpected.map(str::to_owned)));
+            fnRequireRunningClaimRequests(&saRequests, &saPaths);
+        }
+    }
+
+    #[tokio::test]
+    async fn fnWithholdTheClaimIdWhenTheRunningListingCannotComplete() {
+        for (iFailure, iStatus) in [(2, 404), (3, 404), (4, 404), (5, 500), (6, 500), (7, 500), (8, 500), (9, 500)] {
+            let (mut listReplies, saPaths) = ftPrepareRunningClaimFixture(Some("/fixture.claim"), "/fixtureXclaim", false);
+            listReplies.truncate(iFailure + 1);
+            listReplies[iFailure] = Some((iStatus, r#"{"message":"fixture unavailable"}"#.into()));
+            let (resultClaim, saRequests) = ftObserveRunningClaimFixture(listReplies).await;
+            assert_eq!(resultClaim, Err(DockerContainerReadError::Inspection));
+            fnRequireRunningClaimRequests(&saRequests, &saPaths[..iFailure - 1]);
+        }
+        for (optionaltReply, resultExpected) in [(Some((200, "[]".into())), Ok(None)),
+            (Some((200, "null".into())), Err(DockerContainerReadError::Inspection)),
+            (Some((500, r#"{"message":"fixture unavailable"}"#.into())), Err(DockerContainerReadError::Inspection)),
+            (None, Err(DockerContainerReadError::Inspection))]
+        {
+            let (resultClaim, saRequests) = ftObserveRunningClaimFixture(vec![
+                Some((200, r#"{"ApiVersion":"1.24"}"#.into())), optionaltReply,
+            ]).await;
+            assert_eq!(resultClaim, resultExpected);
+            fnRequireRunningClaimRequests(&saRequests, &[]);
+        }
+    }
+
+    #[tokio::test]
+    async fn fnRefuseMissingOrChangedRunningContainerIdsBeforeReadingImages() {
+        for (optionalsListedId, optionalsInspectedId, errorExpected) in [
+            (None, None, DockerContainerReadError::InspectionIdentityMissing),
+            (Some(""), None, DockerContainerReadError::Inspection),
+            (Some("../other"), None, DockerContainerReadError::Inspection),
+            (Some(&S_CLAIM_FIRST_ID[..63]), None, DockerContainerReadError::Inspection),
+            (Some(S_CLAIM_FIRST_ID), None, DockerContainerReadError::InspectionIdentityMissing),
+            (Some(S_CLAIM_FIRST_ID), Some(S_CLAIM_SECOND_ID), DockerContainerReadError::InspectionIdentityMismatch),
+        ] {
+            let mut listReplies = vec![Some((200, r#"{"ApiVersion":"1.24"}"#.into())),
+                Some((200, serde_json::json!([{"Id": optionalsListedId}]).to_string()))];
+            let mut saPaths = Vec::new();
+            if optionalsListedId == Some(S_CLAIM_FIRST_ID) {
+                saPaths.push(format!("/containers/{S_CLAIM_FIRST_ID}/json"));
+                listReplies.push(Some((200, serde_json::json!({"Id": optionalsInspectedId, "Name": "/fixture.claim",
+                    "Image": format!("sha256:{S_CLAIM_FIRST_IMAGE_ID}")}).to_string())));
+            }
+            let (resultClaim, saRequests) = ftObserveRunningClaimFixture(listReplies).await;
+            assert_eq!(resultClaim, Err(errorExpected));
+            fnRequireRunningClaimRequests(&saRequests, &saPaths);
+        }
+    }
+
+    #[tokio::test]
+    async fn fnRefuseUnsafeClaimImageReferencesAndMissingDisplayFacts() {
+        for (iChangedReply, iLastReply, jsonReply, bUntagged) in [
+            (2, 3, serde_json::json!({"Id": S_CLAIM_FIRST_ID, "Name": "/fixture.claim", "Image": "sha256:../../other"}), false),
+            (2, 3, serde_json::json!({"Id": S_CLAIM_FIRST_ID, "Name": "/fixture.claim", "Image": S_CLAIM_FIRST_IMAGE_ID}), false),
+            (2, 3, serde_json::json!({"Id": S_CLAIM_FIRST_ID, "Name": "/fixture.claim"}), false),
+            (5, 5, serde_json::json!({"Id": S_CLAIM_FIRST_IMAGE_ID, "RepoTags": []}), false),
+            (5, 5, serde_json::json!({"RepoTags": []}), true),
+        ] {
+            let (mut listReplies, saPaths) = ftPrepareRunningClaimFixture(Some("/fixture.claim"), "/fixtureXclaim", bUntagged);
+            listReplies.truncate(iLastReply + 1);
+            listReplies[iChangedReply] = Some((200, jsonReply.to_string()));
+            let (resultClaim, saRequests) = ftObserveRunningClaimFixture(listReplies).await;
+            assert_eq!(resultClaim, Err(DockerContainerReadError::Inspection));
+            fnRequireRunningClaimRequests(&saRequests, &saPaths[..iLastReply - 1]);
+        }
     }
 
     #[tokio::test]
@@ -395,7 +755,7 @@ pub(crate) mod tests {
     async fn fnLeaveNamePresenceUnansweredWhenTheResponseBodyIsIncomplete() {
         let (recordDocker, taskProtocol) = ftStartContainerProtocolWithOptions(vec![
             Some((200, r#"{"ApiVersion":"1.24"}"#.into())), Some((200, "[]".into())),
-        ], true, None).await;
+        ], true, None, None).await;
         assert_eq!(foptionalbProbeContainerPresence(recordDocker, "fixture.name").await, Ok(None));
         fnRequireReadOnlyContainerListRequests(&flistFinishContainerProtocolFixture(taskProtocol).await, 1,
             &serde_json::json!({"name": ["^fixture.name$"]}));
@@ -410,7 +770,26 @@ pub(crate) mod tests {
             tokio::pin!(futureProbe);
             assert_eq!(futures_util::poll!(&mut futureProbe),
                 std::task::Poll::Ready(Err(DockerContainerReadError::InvalidName)));
+            let futureClaim = foptionalsResolveRunningContainerId(recordDocker.clone(), sInvalid);
+            tokio::pin!(futureClaim);
+            assert_eq!(futures_util::poll!(&mut futureClaim),
+                std::task::Poll::Ready(Err(DockerContainerReadError::InvalidName)));
+            for recordMode in [ClaimProjectMode::Host, ClaimProjectMode::Container(None),
+                ClaimProjectMode::Container(Some(recordDocker.clone()))]
+            {
+                let futureTarget = ClaimTargetObservation::frecordObserve(ResourceName::fsCreate(sInvalid.into()), recordMode);
+                tokio::pin!(futureTarget);
+                assert!(matches!(futures_util::poll!(&mut futureTarget),
+                    std::task::Poll::Ready(Err(DockerContainerReadError::InvalidName))));
+            }
         }
+        let recordClaimTarget = ClaimTargetObservation::frecordObserve(
+            ResourceName::fsCreate("fixture.claim".into()), ClaimProjectMode::Host,
+        ).await.unwrap();
+        let sOtherName = ResourceName::fsCreate("other-claim".into());
+        let futureRetry = recordClaimTarget.frecordReobserve(&sOtherName, ClaimProjectMode::Container(Some(recordDocker)));
+        tokio::pin!(futureRetry);
+        assert!(matches!(futures_util::poll!(&mut futureRetry), std::task::Poll::Ready(Err(ClaimTargetChange::Name))));
         let futureAccept = recordListener.accept();
         tokio::pin!(futureAccept);
         assert!(futures_util::poll!(&mut futureAccept).is_pending());

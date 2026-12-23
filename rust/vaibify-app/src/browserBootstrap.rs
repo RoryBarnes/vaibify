@@ -10,14 +10,16 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::broadcast;
 use vaibify_domain::operationJournal::JournalDecisionRefusal;
+use vaibify_domain::ownershipIdentity::OwnershipIdentity;
 use vaibify_domain::resourceIdentity::{BrowserSessionIdentity, LeaseGeneration, LeaseIdentity, ResourceName};
 use vaibify_runtime::ownershipRegistry::{
     BrowserConnection, BrowserLane, OwnershipRegistryError, OwnershipSnapshot, RuntimeOwnershipRegistry,
     StartPollObservation, StartReservation, StartRetryObservation,
 };
-use crate::canonicalJournalOwner::CanonicalJournalOwner;
+use crate::canonicalJournalOwner::{CanonicalJournalOwner, JournalOwnerError};
+use crate::dockerContainerRead::ClaimTargetObservation;
 use crate::journalDiskStore::JournalStoreReceipt;
-use crate::journalSession::JournalSessionError;
+use crate::journalSession::{JournalSession, JournalSessionError};
 use crate::ownedChild::{OwnedChildRefusal, ReservedStartIssueError, ReservedStartTask};
 
 mod sessionEnding;
@@ -149,6 +151,7 @@ impl Drop for BrowserServingPresence {
 pub(crate) enum BrowserConnectionError {
     CredentialStoreUnavailable,
     InvalidCredential,
+    ForeignClaimSession,
     ShuttingDown,
     Owner(OwnershipRegistryError),
     StartTask(OwnedChildRefusal),
@@ -302,10 +305,15 @@ impl BrowserBootstrapStore {
         listExpired
     }
 
-    fn foptionalsAuthenticateCredential(&mut self, sCredential: &str) -> Option<String> {
+    fn foptionalrecordBorrowActiveSessionForCredential(
+        &mut self, sCredential: &str,
+    ) -> Option<&mut NativeBrowserSession> {
         if self.bClosed || sCredential.is_empty() { return None; }
-        let recordSession = self.dictSessionsByCredential.get_mut(sCredential)?;
-        if !recordSession.bActive { return None; }
+        self.dictSessionsByCredential.get_mut(sCredential).filter(|recordSession| recordSession.bActive)
+    }
+
+    fn foptionalsAuthenticateCredential(&mut self, sCredential: &str) -> Option<String> {
+        let recordSession = self.foptionalrecordBorrowActiveSessionForCredential(sCredential)?;
         recordSession.recordLastSeen = Instant::now();
         Some(recordSession.sSessionId.clone())
     }
@@ -607,6 +615,44 @@ impl BrowserBootstrapEngine {
         let mut dictStore = self.lockStore.lock().map_err(|_| BrowserBootstrapError::PoisonedStore)?;
         let Some(sSession) = dictStore.foptionalsAuthenticateCredential(sCredential) else { return Ok(false); };
         Ok(dictRegistry.fbAllowBrowserFrame(recordConnection, &BrowserSessionIdentity::fidentityCreateSession(sSession)))
+    }
+
+    /// The caller retains the authorized canonical session and exclusive registry access.
+    /// Revalidate custody before taking the store lock for the in-memory insertion.
+    pub(crate) fn fnInsertAuthenticatedBrowserClaim(
+        &self, dictRegistry: &mut RuntimeOwnershipRegistry, recordCanonicalSession: &JournalSession,
+        identityOwnership: OwnershipIdentity, recordClaimTarget: &ClaimTargetObservation, sCredential: &str,
+    ) -> Result<(), JournalOwnerError> {
+        let (sName, identityResource) = recordCanonicalSession.ftBorrowResourceIdentity();
+        recordClaimTarget.fnRequireName(sName).map_err(JournalOwnerError::ClaimTarget)?;
+        recordCanonicalSession.fnRevalidateCurrentResource().map_err(JournalOwnerError::Resource)?;
+        let mut dictStore = self.lockStore.lock()
+            .map_err(|_| JournalOwnerError::BrowserClaim(BrowserConnectionError::CredentialStoreUnavailable))?;
+        let recordSession = dictStore.foptionalrecordBorrowActiveSessionForCredential(sCredential)
+            .ok_or(JournalOwnerError::BrowserClaim(BrowserConnectionError::InvalidCredential))?;
+        let identityBrowser = identityOwnership.fidentityBorrowBrowserSession();
+        if identityBrowser.fbIsEmpty() || identityBrowser.fsBorrowSessionId() != recordSession.sSessionId {
+            return Err(JournalOwnerError::BrowserClaim(BrowserConnectionError::ForeignClaimSession));
+        }
+        dictRegistry.fnRecordAdoptedOwnerWithContainerId(
+            sName.clone(), identityResource.clone(), identityOwnership, None,
+            recordClaimTarget.foptionalsBorrowClaimId().map(str::to_owned),
+        ).map_err(JournalOwnerError::Registry)
+    }
+
+    /// Recheck the browser and its same-lease claim after the caller's metadata and
+    /// lifecycle checks, under exclusive registry access. Request admission owns
+    /// the credential's last-seen update. This only refreshes owner reconnect grace.
+    pub(crate) fn fbRefreshBrowserSameLeaseClaim(
+        &self, dictRegistry: &mut RuntimeOwnershipRegistry, recordOwner: &OwnershipSnapshot,
+        sCredential: &str, identityLease: &LeaseIdentity,
+    ) -> Result<bool, BrowserConnectionError> {
+        let mut dictStore = self.lockStore.lock().map_err(|_| BrowserConnectionError::CredentialStoreUnavailable)?;
+        let recordSession = dictStore.foptionalrecordBorrowActiveSessionForCredential(sCredential)
+            .ok_or(BrowserConnectionError::InvalidCredential)?;
+        let identitySession = BrowserSessionIdentity::fidentityCreateSession(recordSession.sSessionId.clone());
+        dictRegistry.fbRefreshSameLeaseClaim(recordOwner, &identitySession, identityLease)
+            .map_err(BrowserConnectionError::Owner)
     }
 
     /// Check the prior outcome while the caller holds the registry lock.
@@ -1003,6 +1049,92 @@ mod tests {
             assert_eq!((recordExpiry.dAgeSeconds, recordExpiry.dIdleSeconds), (10.5, 2.75));
             assert_eq!(recordExpiry.dReportedWarningFraction, 0.90);
         }
+    }
+
+    #[tokio::test]
+    async fn fnAdoptAnAuthenticatedClaimWithoutRefreshingCredentialLifetime() {
+        use crate::dockerContainerRead::ClaimProjectMode;
+        use crate::journalJsonNumber::JournalIntegerDigitPolicy;
+        use crate::journalResourceLease::fixtures::JournalMutationFixture;
+        use crate::journalSession::JournalSession;
+        use crate::journalSnapshotClassification::JournalJsonDiagnosticProfile;
+
+        let recordEngine = BrowserBootstrapEngine::frecordCreate();
+        let recordCapability = recordEngine.foptionalsMintBootstrapCapability(false).unwrap().unwrap();
+        let recordIssued = recordEngine.foptionalrecordRedeemCapability(recordCapability.fsBorrowCapability()).unwrap().unwrap();
+        let sCredential = recordIssued.fsBorrowCredential();
+        let recordLastSeen = Instant::now() - Duration::from_secs(10);
+        let recordCreated = recordLastSeen - Duration::from_secs(60);
+        {
+            let mut dictStore = recordEngine.lockStore.lock().unwrap();
+            let recordBrowser = dictStore.dictSessionsByCredential.get_mut(sCredential).unwrap();
+            recordBrowser.recordCreated = recordCreated;
+            recordBrowser.recordLastSeen = recordLastSeen;
+            recordBrowser.dReportedWarningFraction = 0.75;
+        }
+        let recordFixture = JournalMutationFixture::frecordCreate();
+        let recordSession = JournalSession::frecordCreate(recordFixture.frecordAcquire().unwrap(),
+            JournalIntegerDigitPolicy::frecordCreate(4300).unwrap(), JournalJsonDiagnosticProfile::Cpython313Plus);
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let identityOwnership = OwnershipIdentity::fidentityRecordOwnership(
+            LeaseIdentity::fidentityCreateLease(S_NO_PRIOR_OWNER.into()),
+            LeaseIdentity::fidentityCreateLease("fixture-lease".into()), fiCreateTransferGeneration("7"),
+            BrowserSessionIdentity::fidentityCreateSession(recordIssued.fsBorrowSessionId().into()),
+        );
+        let sName = recordSession.ftBorrowResourceIdentity().0.clone();
+        let recordHosted = ClaimTargetObservation::frecordObserve(sName.clone(), ClaimProjectMode::Host).await.unwrap();
+        let recordUnavailable = ClaimTargetObservation::frecordObserve(
+            sName, ClaimProjectMode::Container(None),
+        ).await.unwrap();
+        let recordOwner = CanonicalJournalOwner::frecordAdoptAuthenticatedBrowserClaim(
+            recordSession, &mut dictRegistry, identityOwnership.clone(), &recordHosted, &recordEngine, sCredential,
+        ).unwrap();
+        let recordSession = recordOwner.frecordTakeCurrentSession(&dictRegistry).unwrap();
+        let errorDuplicate = CanonicalJournalOwner::frecordAdoptAuthenticatedBrowserClaim(
+            recordSession, &mut dictRegistry, identityOwnership, &recordUnavailable, &recordEngine, sCredential,
+        ).unwrap_err();
+        assert!(!errorDuplicate.fbDidInsertRegistryRecord());
+        let dictStore = recordEngine.lockStore.lock().unwrap();
+        let recordBrowser = &dictStore.dictSessionsByCredential[sCredential];
+        assert_eq!((recordBrowser.recordCreated, recordBrowser.recordLastSeen, recordBrowser.dReportedWarningFraction),
+            (recordCreated, recordLastSeen, 0.75));
+        drop(dictStore);
+        recordFixture.fnDisposeUncertainLease(errorDuplicate.frecordRecoverSession().frecordIntoLease());
+        recordFixture.fnRemove();
+    }
+
+    #[test]
+    fn fnReassessSameLeaseClaimsWithoutChangingCredentialClocks() {
+        let recordEngine = BrowserBootstrapEngine::frecordCreate();
+        let sCapability = recordEngine.foptionalsMintBootstrapCapability(false).unwrap().unwrap();
+        let recordIssued = recordEngine.foptionalrecordRedeemCapability(sCapability.fsBorrowCapability()).unwrap().unwrap();
+        let sCredential = recordIssued.fsBorrowCredential();
+        let (mut dictRegistry, sName, identityResource) = ftCreateTransferOwner(&fiCreateTransferGeneration("7"));
+        let recordPrior = dictRegistry.frecordCaptureOwnership(&sName, &identityResource).unwrap();
+        let identityLease = LeaseIdentity::fidentityCreateLease("fixture-lease".into());
+        let recordOwner = dictRegistry.frecordReplaceAdoptedOwnership(&recordPrior, OwnershipIdentity::fidentityRecordOwnership(
+            identityLease.clone(), identityLease.clone(), fiCreateTransferGeneration("8"),
+            BrowserSessionIdentity::fidentityCreateSession(recordIssued.fsBorrowSessionId().into()),
+        )).unwrap();
+        let recordLastSeen = Instant::now() - Duration::from_secs(10);
+        let recordCreated = recordLastSeen - Duration::from_secs(60);
+        {
+            let mut dictStore = recordEngine.lockStore.lock().unwrap();
+            let recordSession = dictStore.dictSessionsByCredential.get_mut(sCredential).unwrap();
+            recordSession.recordLastSeen = recordLastSeen;
+            recordSession.recordCreated = recordCreated;
+        }
+        assert_eq!(recordEngine.fbRefreshBrowserSameLeaseClaim(&mut dictRegistry, &recordOwner, sCredential, &identityLease),
+            Ok(true));
+        let identityWrongLease = LeaseIdentity::fidentityCreateLease("wrong-lease".into());
+        assert_eq!(recordEngine.fbRefreshBrowserSameLeaseClaim(&mut dictRegistry, &recordOwner, sCredential, &identityWrongLease),
+            Ok(false));
+        assert!(recordEngine.fbRevokeSessionWithNotice(recordIssued.fsBorrowSessionId(), "ended while waiting", "").unwrap());
+        assert_eq!(recordEngine.fbRefreshBrowserSameLeaseClaim(&mut dictRegistry, &recordOwner, sCredential, &identityLease),
+            Err(BrowserConnectionError::InvalidCredential));
+        let dictStore = recordEngine.lockStore.lock().unwrap();
+        let recordSession = &dictStore.dictSessionsByCredential[sCredential];
+        assert_eq!((recordSession.recordCreated, recordSession.recordLastSeen), (recordCreated, recordLastSeen));
     }
 
     #[test]
