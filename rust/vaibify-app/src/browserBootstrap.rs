@@ -9,7 +9,7 @@ use std::io;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::broadcast;
-use vaibify_domain::resourceIdentity::{BrowserSessionIdentity, LeaseIdentity};
+use vaibify_domain::resourceIdentity::{BrowserSessionIdentity, LeaseGeneration, LeaseIdentity, ResourceName};
 use vaibify_runtime::ownershipRegistry::{
     BrowserConnection, BrowserLane, OwnershipRegistryError, OwnershipSnapshot, RuntimeOwnershipRegistry,
     StartReservation,
@@ -55,9 +55,20 @@ enum BootstrapCapabilityState { Armed, Redeemed, Expired }
 struct BrowserBootstrapCapability {
     recordMinted: Instant,
     recordState: BootstrapCapabilityState,
-    bTransfer: bool,
+    optionaltTransferTarget: Option<(ResourceName, LeaseGeneration)>,
     bRemoteSession: bool,
     optionalrecordIssued: Option<BootstrapIssuedSession>,
+}
+
+#[derive(Debug)]
+pub(crate) enum HostTransferError {
+    Store(BrowserBootstrapError),
+    InvalidName,
+    Unowned,
+    InvalidGeneration,
+    StaleGeneration,
+    Expired,
+    InsufficientHeadroom,
 }
 
 struct NativeBrowserSession {
@@ -283,7 +294,7 @@ fn foptionalrecordRedeemBootstrapLocked(
 ) -> Result<Option<BootstrapIssuedSession>, BrowserBootstrapError> {
     if dictStore.bClosed { return Err(BrowserBootstrapError::Closed); }
     let Some(recordCapability) = dictStore.dictCapabilities.get_mut(sCapability) else { return Ok(None); };
-    if recordCapability.bTransfer { return Ok(None); }
+    if recordCapability.optionaltTransferTarget.is_some() { return Ok(None); }
     if recordNow.saturating_duration_since(recordCapability.recordMinted) > Duration::from_secs(I_BOOTSTRAP_TTL_SECONDS) {
         recordCapability.recordState = BootstrapCapabilityState::Expired;
         return Ok(None);
@@ -309,6 +320,28 @@ fn foptionalrecordRedeemBootstrapLocked(
     recordCapability.recordState = BootstrapCapabilityState::Redeemed;
     recordCapability.optionalrecordIssued = Some(recordIssued.clone());
     Ok(Some(recordIssued))
+}
+
+fn foptionaltReadEligibleTransferLocked(
+    dictStore: &mut BrowserBootstrapStore, sCapability: &str, recordNow: Instant, dHeadroomSeconds: f64,
+) -> Result<Option<(ResourceName, LeaseGeneration)>, HostTransferError> {
+    if dictStore.bClosed { return Err(HostTransferError::Store(BrowserBootstrapError::Closed)); }
+    let Some(recordCapability) = dictStore.dictCapabilities.get_mut(sCapability) else { return Ok(None); };
+    let Some(tTarget) = &recordCapability.optionaltTransferTarget else { return Ok(None); };
+    let recordAge = recordNow.saturating_duration_since(recordCapability.recordMinted);
+    let recordTtl = Duration::from_secs(I_BOOTSTRAP_TTL_SECONDS);
+    if recordAge >= recordTtl {
+        recordCapability.recordState = BootstrapCapabilityState::Expired;
+        return Err(HostTransferError::Expired);
+    }
+    if recordCapability.recordState != BootstrapCapabilityState::Armed {
+        return Err(HostTransferError::Expired);
+    }
+    if (recordTtl - recordAge).as_secs_f64() < dHeadroomSeconds {
+        recordCapability.recordState = BootstrapCapabilityState::Expired;
+        return Err(HostTransferError::InsufficientHeadroom);
+    }
+    Ok(Some(tTarget.clone()))
 }
 
 impl BrowserBootstrapEngine {
@@ -357,9 +390,48 @@ impl BrowserBootstrapEngine {
         let sCapability = fsMintUrlSafeBootstrapToken(32).map_err(BrowserBootstrapError::Entropy)?;
         let _ = dictStore.dictCapabilities.insert(sCapability.clone(), BrowserBootstrapCapability {
             recordMinted: Instant::now(), recordState: BootstrapCapabilityState::Armed,
-            bTransfer: false, bRemoteSession, optionalrecordIssued: None,
+            optionaltTransferTarget: None, bRemoteSession, optionalrecordIssued: None,
         });
         Ok(Some(BootstrapLaunchCapability { sCapability }))
+    }
+
+    /// The host caller supplies the live registry. Omission describes the owner
+    /// generation without creating a capability.
+    pub(crate) fn ftDescribeOrMintTransferCapability(
+        &self, dictRegistry: &RuntimeOwnershipRegistry, sContainerName: &ResourceName,
+        optionaliExpectedGeneration: Option<&LeaseGeneration>,
+    ) -> Result<(LeaseGeneration, Option<BootstrapLaunchCapability>), HostTransferError> {
+        if !crate::resourceAcquisition::fbIsValidResourceName(sContainerName.fsBorrowName()) {
+            return Err(HostTransferError::InvalidName);
+        }
+        let iCurrentGeneration = dictRegistry.foptionaliReadOwnerGeneration(sContainerName).ok_or(HostTransferError::Unowned)?;
+        let mut dictStore = self.lockStore.lock().map_err(|_| HostTransferError::Store(BrowserBootstrapError::PoisonedStore))?;
+        if dictStore.bClosed { return Err(HostTransferError::Store(BrowserBootstrapError::Closed)); }
+        let Some(iExpectedGeneration) = optionaliExpectedGeneration else { return Ok((iCurrentGeneration.clone(), None)); };
+        let sExpectedGeneration = iExpectedGeneration.fiBorrowGeneration().fsBorrowCanonicalDecimal();
+        if sExpectedGeneration == "0" || sExpectedGeneration.starts_with('-') {
+            return Err(HostTransferError::InvalidGeneration);
+        }
+        if iExpectedGeneration != iCurrentGeneration {
+            return Err(HostTransferError::StaleGeneration);
+        }
+        // Host transfer minting shares the capability store without using bootstrap's mint cap.
+        let sCapability = fsMintUrlSafeBootstrapToken(32)
+            .map_err(|errorEntropy| HostTransferError::Store(BrowserBootstrapError::Entropy(errorEntropy)))?;
+        let _ = dictStore.dictCapabilities.insert(sCapability.clone(), BrowserBootstrapCapability {
+            recordMinted: Instant::now(), recordState: BootstrapCapabilityState::Armed,
+            optionaltTransferTarget: Some((sContainerName.clone(), iCurrentGeneration.clone())),
+            bRemoteSession: false, optionalrecordIssued: None,
+        });
+        Ok((iCurrentGeneration.clone(), Some(BootstrapLaunchCapability { sCapability })))
+    }
+
+    /// Read the bound target for a later drain recheck. Eligibility leaves the capability ARMED.
+    pub(crate) fn foptionaltReadEligibleTransfer(
+        &self, sCapability: &str, dHeadroomSeconds: f64,
+    ) -> Result<Option<(ResourceName, LeaseGeneration)>, HostTransferError> {
+        let mut dictStore = self.lockStore.lock().map_err(|_| HostTransferError::Store(BrowserBootstrapError::PoisonedStore))?;
+        foptionaltReadEligibleTransferLocked(&mut dictStore, sCapability, Instant::now(), dHeadroomSeconds)
     }
 
     pub fn foptionalrecordRedeemCapability(&self, sCapability: &str)
@@ -630,6 +702,137 @@ mod entropySystem {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vaibify_domain::operationJournal::JournalInteger;
+    use vaibify_domain::ownershipIdentity::{OwnershipIdentity, S_NO_PRIOR_OWNER};
+    use vaibify_domain::resourceIdentity::ResourceId;
+
+    fn fiCreateTransferGeneration(sDecimal: &str) -> LeaseGeneration {
+        LeaseGeneration::fiCreateGeneration(JournalInteger::fiCreateFromDecimal(sDecimal).unwrap())
+    }
+
+    fn ftCreateTransferOwner(iGeneration: &LeaseGeneration) -> (RuntimeOwnershipRegistry, ResourceName, ResourceId) {
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let sName = ResourceName::fsCreate("fixture-owner".into());
+        let identityResource = ResourceId::fidentityCreateId("opaque-resource-id".into());
+        dictRegistry.fnRecordAdoptedOwner(sName.clone(), identityResource.clone(), OwnershipIdentity::fidentityRecordOwnership(
+            LeaseIdentity::fidentityCreateLease(S_NO_PRIOR_OWNER.into()), LeaseIdentity::fidentityCreateLease("fixture-lease".into()),
+            iGeneration.clone(), BrowserSessionIdentity::fidentityCreateSession("fixture-session".into()),
+        ), None).unwrap();
+        (dictRegistry, sName, identityResource)
+    }
+
+    #[test]
+    fn fnDescribeTheNamedOwnerAndMintOnlyForItsExactLiveGeneration() {
+        let recordEngine = BrowserBootstrapEngine::frecordCreate();
+        let iGeneration = fiCreateTransferGeneration("1208925819614629174706176");
+        let iSuccessor = fiCreateTransferGeneration("1208925819614629174706177");
+        let (mut dictRegistry, sName, identityResource) = ftCreateTransferOwner(&iGeneration);
+        let (iDescribedGeneration, optionalsCapability) = recordEngine.ftDescribeOrMintTransferCapability(
+            &dictRegistry, &sName, None).unwrap();
+        assert_eq!(iDescribedGeneration, iGeneration);
+        assert!(optionalsCapability.is_none());
+        assert!(matches!(recordEngine.ftDescribeOrMintTransferCapability(
+            &dictRegistry, &ResourceName::fsCreate("../fixture-owner".into()), None), Err(HostTransferError::InvalidName)));
+        assert!(matches!(recordEngine.ftDescribeOrMintTransferCapability(
+            &dictRegistry, &ResourceName::fsCreate(identityResource.fsBorrowId().into()), None), Err(HostTransferError::Unowned)));
+        for sInvalid in ["0", "-1", "-1208925819614629174706177"] {
+            assert!(matches!(recordEngine.ftDescribeOrMintTransferCapability(
+                &dictRegistry, &sName, Some(&fiCreateTransferGeneration(sInvalid))), Err(HostTransferError::InvalidGeneration)));
+        }
+        assert!(matches!(recordEngine.ftDescribeOrMintTransferCapability(
+            &dictRegistry, &sName, Some(&iSuccessor)), Err(HostTransferError::StaleGeneration)));
+        assert!(recordEngine.lockStore.lock().unwrap().dictCapabilities.is_empty());
+
+        let (iMintedGeneration, optionalsCapability) = recordEngine.ftDescribeOrMintTransferCapability(
+            &dictRegistry, &sName, Some(&iGeneration)).unwrap();
+        let sCapability = optionalsCapability.unwrap();
+        assert_eq!(iMintedGeneration, iGeneration);
+        let recordPrior = dictRegistry.frecordCaptureOwnership(&sName, &identityResource).unwrap();
+        dictRegistry.frecordReplaceAdoptedOwnership(&recordPrior, OwnershipIdentity::fidentityRecordOwnership(
+            LeaseIdentity::fidentityCreateLease("fixture-lease".into()),
+            LeaseIdentity::fidentityCreateLease("successor-lease".into()),
+            iSuccessor.clone(), BrowserSessionIdentity::fidentityCreateSession("successor-session".into()),
+        )).unwrap();
+        assert!(matches!(recordEngine.ftDescribeOrMintTransferCapability(
+            &dictRegistry, &sName, Some(&iGeneration)), Err(HostTransferError::StaleGeneration)));
+        assert_eq!(recordEngine.ftDescribeOrMintTransferCapability(&dictRegistry, &sName, None).unwrap().0, iSuccessor);
+        assert_eq!(recordEngine.foptionaltReadEligibleTransfer(sCapability.fsBorrowCapability(), 0.0).unwrap(),
+            Some((sName, iGeneration)));
+        assert_eq!(recordEngine.lockStore.lock().unwrap().dictCapabilities.len(), 1);
+    }
+
+    #[test]
+    fn fnRequireArmedTransferTimeWithoutConsumingTheEligibleCapability() {
+        let recordEngine = BrowserBootstrapEngine::frecordCreate();
+        let iGeneration = fiCreateTransferGeneration("7");
+        let (dictRegistry, sName, _) = ftCreateTransferOwner(&iGeneration);
+        let sBootstrap = recordEngine.foptionalsMintBootstrapCapability(false).unwrap().unwrap();
+        assert!(recordEngine.foptionaltReadEligibleTransfer(sBootstrap.fsBorrowCapability(), f64::INFINITY).unwrap().is_none());
+        assert!(recordEngine.foptionaltReadEligibleTransfer("fixture-unknown", 30.0).unwrap().is_none());
+        assert!(recordEngine.foptionalrecordRedeemCapability(sBootstrap.fsBorrowCapability()).unwrap().is_some());
+
+        for (recordAge, dHeadroom, bExpired, bInsufficient) in [
+            (Duration::from_secs(270) - Duration::from_nanos(1), 30.0, false, false),
+            (Duration::from_secs(270), 30.0, false, false),
+            (Duration::from_secs(270) + Duration::from_nanos(1), 30.0, false, true),
+            (Duration::from_secs(300) - Duration::from_nanos(1), 0.0, false, false),
+            (Duration::from_secs(300), 0.0, true, false),
+            (Duration::from_secs(300), f64::NAN, true, false),
+            (Duration::ZERO, f64::INFINITY, false, true),
+            (Duration::ZERO, 1.0e300, false, true),
+            (Duration::from_secs(299), f64::NEG_INFINITY, false, false),
+            (Duration::from_secs(299), -1.0, false, false),
+            (Duration::from_secs(299), f64::NAN, false, false),
+        ] {
+            let (_, optionalsCapability) = recordEngine.ftDescribeOrMintTransferCapability(
+                &dictRegistry, &sName, Some(&iGeneration)).unwrap();
+            let sCapability = optionalsCapability.unwrap();
+            assert_eq!(sCapability.fsBorrowCapability().len(), 43);
+            assert!(recordEngine.foptionalrecordRedeemCapability(sCapability.fsBorrowCapability()).unwrap().is_none());
+            let mut dictStore = recordEngine.lockStore.lock().unwrap();
+            let sCapability = sCapability.fsBorrowCapability();
+            let recordMinted = dictStore.dictCapabilities[sCapability].recordMinted;
+            let resultEligible = foptionaltReadEligibleTransferLocked(
+                &mut dictStore, sCapability, recordMinted + recordAge, dHeadroom);
+            if bExpired || bInsufficient {
+                assert!(matches!(&resultEligible, Err(HostTransferError::Expired) if bExpired)
+                    || matches!(&resultEligible, Err(HostTransferError::InsufficientHeadroom) if bInsufficient));
+                assert!(dictStore.dictCapabilities[sCapability].recordState == BootstrapCapabilityState::Expired);
+                assert!(matches!(foptionaltReadEligibleTransferLocked(&mut dictStore, sCapability, recordMinted, 0.0),
+                    Err(HostTransferError::Expired)));
+            } else {
+                let tTarget = (sName.clone(), iGeneration.clone());
+                assert_eq!(resultEligible.unwrap().as_ref(), Some(&tTarget));
+                assert_eq!(foptionaltReadEligibleTransferLocked(
+                    &mut dictStore, sCapability, recordMinted + recordAge, dHeadroom).unwrap(), Some(tTarget));
+                assert!(dictStore.dictCapabilities[sCapability].recordState == BootstrapCapabilityState::Armed);
+            }
+        }
+    }
+
+    #[test]
+    fn fnCountArmedTransfersAgainstBootstrapCapacityButKeepTheHostMintPath() {
+        let recordEngine = BrowserBootstrapEngine::frecordCreate();
+        let iGeneration = fiCreateTransferGeneration("1");
+        let (dictRegistry, sName, _) = ftCreateTransferOwner(&iGeneration);
+        for _ in 1..I_ARMED_BOOTSTRAP_CAP {
+            assert!(recordEngine.foptionalsMintBootstrapCapability(false).unwrap().is_some());
+        }
+        let (_, optionalsFirst) = recordEngine.ftDescribeOrMintTransferCapability(
+            &dictRegistry, &sName, Some(&iGeneration)).unwrap();
+        assert!(recordEngine.foptionalsMintBootstrapCapability(false).unwrap().is_none());
+        let (_, optionalsSecond) = recordEngine.ftDescribeOrMintTransferCapability(
+            &dictRegistry, &sName, Some(&iGeneration)).unwrap();
+        let sFirst = optionalsFirst.unwrap();
+        let sSecond = optionalsSecond.unwrap();
+        assert!(sFirst.fsBorrowCapability() != sSecond.fsBorrowCapability());
+        assert!(matches!(recordEngine.foptionaltReadEligibleTransfer(sFirst.fsBorrowCapability(), f64::INFINITY),
+            Err(HostTransferError::InsufficientHeadroom)));
+        assert!(recordEngine.foptionalsMintBootstrapCapability(false).unwrap().is_none());
+        assert!(matches!(recordEngine.foptionaltReadEligibleTransfer(sSecond.fsBorrowCapability(), f64::INFINITY),
+            Err(HostTransferError::InsufficientHeadroom)));
+        assert!(recordEngine.foptionalsMintBootstrapCapability(false).unwrap().is_some());
+    }
 
     #[test]
     fn fnDetectInclusiveExpiryUsingOnlyTheOldestAndFreshestActiveClocks() {
@@ -868,12 +1071,19 @@ mod tests {
     #[test]
     fn fnRefuseTransferKindUnsupportedEntropySizesAndAnExplicitlyClosedEngine() {
         let recordEngine = BrowserBootstrapEngine::frecordCreate();
-        let sCapability = recordEngine.foptionalsMintBootstrapCapability(false).unwrap().unwrap();
-        recordEngine.lockStore.lock().unwrap().dictCapabilities.get_mut(sCapability.fsBorrowCapability()).unwrap().bTransfer = true;
+        let iGeneration = fiCreateTransferGeneration("1");
+        let (dictRegistry, sName, _) = ftCreateTransferOwner(&iGeneration);
+        let (_, optionalsCapability) = recordEngine.ftDescribeOrMintTransferCapability(
+            &dictRegistry, &sName, Some(&iGeneration)).unwrap();
+        let sCapability = optionalsCapability.unwrap();
         assert!(recordEngine.foptionalrecordRedeemCapability(sCapability.fsBorrowCapability()).unwrap().is_none());
         assert_eq!(entropySystem::fnFillBootstrapEntropy(&mut [0u8; 15]).unwrap_err().kind(), io::ErrorKind::InvalidInput);
         recordEngine.fnClose().unwrap();
         assert!(matches!(recordEngine.foptionalsMintBootstrapCapability(false), Err(BrowserBootstrapError::Closed)));
+        assert!(matches!(recordEngine.ftDescribeOrMintTransferCapability(&dictRegistry, &sName, Some(&iGeneration)),
+            Err(HostTransferError::Store(BrowserBootstrapError::Closed))));
+        assert!(matches!(recordEngine.foptionaltReadEligibleTransfer(sCapability.fsBorrowCapability(), 30.0),
+            Err(HostTransferError::Store(BrowserBootstrapError::Closed))));
         assert!(!recordEngine.fbValidateCredential("unknown").unwrap());
         assert!(matches!(recordEngine.foptionalrecordRedeemCapability(sCapability.fsBorrowCapability()), Err(BrowserBootstrapError::Closed)));
     }

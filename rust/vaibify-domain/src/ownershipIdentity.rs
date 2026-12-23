@@ -36,6 +36,8 @@ impl OwnershipIdentity {
         &self.identityBrowserSession
     }
 
+    pub fn fiBorrowOwnerGeneration(&self) -> &LeaseGeneration { &self.iOwnerGeneration }
+
     pub fn fbOwnershipIdentityStillHolds(&self, optionalidentityCurrent: Option<&Self>) -> bool {
         match optionalidentityCurrent {
             Some(identityCurrent) => self.identityLease == identityCurrent.identityLease

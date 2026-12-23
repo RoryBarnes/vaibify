@@ -8,7 +8,7 @@ use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 use std::time::Instant;
 use vaibify_domain::operationJournal::PythonString;
 use vaibify_domain::ownershipIdentity::OwnershipIdentity;
-use vaibify_domain::resourceIdentity::{BrowserSessionIdentity, LeaseIdentity, ResourceId, ResourceName};
+use vaibify_domain::resourceIdentity::{BrowserSessionIdentity, LeaseGeneration, LeaseIdentity, ResourceId, ResourceName};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OwnershipRegistryError {
@@ -229,6 +229,10 @@ impl RuntimeOwnershipRegistry {
     ) -> Result<OwnershipSnapshot, OwnershipRegistryError> {
         let recordOwner = self.frecordReadOwnerForResource(sName, identityResource)?;
         Ok(recordOwner.frecordCaptureOwnership(sName))
+    }
+
+    pub fn foptionaliReadOwnerGeneration(&self, sName: &ResourceName) -> Option<&LeaseGeneration> {
+        self.dictOwners.get(sName).map(|recordOwner| recordOwner.identityOwnership.fiBorrowOwnerGeneration())
     }
 
     fn frecordReadCurrentOwner(
