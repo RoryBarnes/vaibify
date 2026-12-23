@@ -37,6 +37,7 @@ DICT_RUST_TYPE_FAMILIES = {
         "JournalMutationFixture", "JournalStoreStage", "JournalStoreReceipt",
         "PreparedJournalSnapshot", "OwnershipRegistryRecord", "OwnershipSnapshot", "JournalSessionVersion", "LoadedSessionJournal", "JournalSession",
         "ReservationDaemonObservation", "FailedStartPhysicalSettlement", "CanonicalFailedStartSettlement",
+        "StartedContainerEvidence", "StartedContainerCommit",
         "BrowserLane", "BrowserActivity", "BrowserConnection", "BrowserSocketTask", "StartReservation", "LiveStartReservation",
         "ConfinedReadStage", "ConfinedReadCompletion", "ConfinedReadSource", "IntendedReadRoot", "ConfinedReadStream", "ConfinedLeafRead", "IntendedReadFixture",
         "BootstrapCapabilityState", "BootstrapIssuedSession", "BrowserBootstrapCapability", "BrowserBootstrapEngine",

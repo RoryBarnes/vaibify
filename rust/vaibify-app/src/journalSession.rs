@@ -13,6 +13,7 @@ use vaibify_domain::operationJournal::{
 };
 use vaibify_runtime::ownershipRegistry::StartReservation;
 use crate::browserBootstrap::FailedStartPhysicalSettlement;
+use crate::canonicalJournalOwner::StartedContainerCommit;
 use crate::journalDiskCapture::{JournalDiskCapture, JournalDiskSnapshot};
 use crate::journalDiskStore::{frecordStoreJournalSnapshot, JournalStoreError, JournalStoreReceipt};
 use crate::journalJsonNumber::JournalIntegerDigitPolicy;
@@ -242,7 +243,27 @@ impl JournalSession {
         &self, recordPromoted: &JournalRecord, sAmendedContainerId: &PythonString,
     ) -> Result<(), JournalSessionError> {
         let (_, journalCurrent) = self.ftReadVersionedSnapshot()?;
-        let recordCurrent = self.frecordRequirePromotedStart(&journalCurrent, recordPromoted)?;
+        self.fnRequireAmendedStartInSnapshot(&journalCurrent, recordPromoted, sAmendedContainerId)
+    }
+
+    pub(crate) fn frecordSettleAmendedStart(
+        recordCommit: StartedContainerCommit<'_>,
+    ) -> Result<JournalStoreReceipt, JournalSessionError> {
+        let (recordSession, recordPromoted, sAmendedContainerId) = recordCommit.ftTakeSessionAndAmendment();
+        let recordLoaded = recordSession.frecordLoadForWrite()?;
+        let journalCurrent = fjournalValidateDecodedJournal(&recordLoaded.jsonPayload)
+            .map_err(JournalSessionError::Domain)?;
+        recordSession.fnRequireAmendedStartInSnapshot(&journalCurrent, recordPromoted, sAmendedContainerId)?;
+        let recordReceipt = recordSession.frecordCommitLoadedTransition(
+            recordLoaded, recordPromoted.fidentityBorrowOperation().fsBorrowOperationId(),
+            PureJournalTransition::Settle)?;
+        recordSession.frecordConfirmStartStore(recordReceipt, true)
+    }
+
+    fn fnRequireAmendedStartInSnapshot(
+        &self, journalCurrent: &JournalV1, recordPromoted: &JournalRecord, sAmendedContainerId: &PythonString,
+    ) -> Result<(), JournalSessionError> {
+        let recordCurrent = self.frecordRequirePromotedStart(journalCurrent, recordPromoted)?;
         if recordCurrent.fidentityBorrowHolder().foptionalsBorrowDockerContainerId() != Some(sAmendedContainerId) {
             return Err(JournalSessionError::StartAmendmentChanged);
         }
