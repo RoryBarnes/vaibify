@@ -13,7 +13,7 @@ use vaibify_domain::operationJournal::JournalDecisionRefusal;
 use vaibify_domain::resourceIdentity::{BrowserSessionIdentity, LeaseGeneration, LeaseIdentity, ResourceName};
 use vaibify_runtime::ownershipRegistry::{
     BrowserConnection, BrowserLane, OwnershipRegistryError, OwnershipSnapshot, RuntimeOwnershipRegistry,
-    StartReservation,
+    StartReservation, StartRetryObservation,
 };
 use crate::canonicalJournalOwner::CanonicalJournalOwner;
 use crate::journalDiskStore::JournalStoreReceipt;
@@ -606,6 +606,19 @@ impl BrowserBootstrapEngine {
         let mut dictStore = self.lockStore.lock().map_err(|_| BrowserBootstrapError::PoisonedStore)?;
         let Some(sSession) = dictStore.foptionalsAuthenticateCredential(sCredential) else { return Ok(false); };
         Ok(dictRegistry.fbAllowBrowserFrame(recordConnection, &BrowserSessionIdentity::fidentityCreateSession(sSession)))
+    }
+
+    /// Check the prior outcome while the caller holds the registry lock.
+    /// An acknowledgment conveys no permission to claim or launch.
+    pub(crate) fn ftCheckBrowserStartRetry(
+        &self, dictRegistry: &mut RuntimeOwnershipRegistry, sName: &ResourceName, sCredential: &str,
+        optionalsAcknowledgement: Option<&str>,
+    ) -> Result<(StartRetryObservation, bool), BrowserConnectionError> {
+        let mut dictStore = self.lockStore.lock().map_err(|_| BrowserConnectionError::CredentialStoreUnavailable)?;
+        let sSession = dictStore.foptionalsAuthenticateCredential(sCredential)
+            .ok_or(BrowserConnectionError::InvalidCredential)?;
+        let identitySession = BrowserSessionIdentity::fidentityCreateSession(sSession);
+        Ok(dictRegistry.ftCheckPriorStartResult(sName, &identitySession, optionalsAcknowledgement))
     }
 
     /// The caller holds the registry lock. Flag the exact task before separate journal and termination work.

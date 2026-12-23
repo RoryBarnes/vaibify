@@ -3,6 +3,7 @@
 
 use std::collections::BTreeSet;
 use std::fmt;
+use std::sync::Arc;
 use vaibify_domain::resourceIdentity::{ResourceId, ResourceName};
 use vaibify_domain::operationJournal::{
     fjournalValidateDecodedJournal, frecordDecideJournalMutation,
@@ -10,12 +11,14 @@ use vaibify_domain::operationJournal::{
     JournalDecisionRefusal, JournalInteger, JournalMutationRefusal, JournalReadRefusal, JournalRecord,
     JournalV1, KnownOperationKind, OperationIdentity, PureJournalTransition, PythonString, RecordState,
 };
+use vaibify_runtime::ownershipRegistry::StartReservation;
 use crate::browserBootstrap::FailedStartPhysicalSettlement;
 use crate::journalDiskCapture::{JournalDiskCapture, JournalDiskSnapshot};
 use crate::journalDiskStore::{frecordStoreJournalSnapshot, JournalStoreError, JournalStoreReceipt};
 use crate::journalJsonNumber::JournalIntegerDigitPolicy;
 use crate::journalResourceLease::{JournalResourceError, JournalResourceLease};
 use crate::journalSnapshotClassification::{JournalCaptureOutcome, JournalJsonDiagnosticProfile};
+use crate::ownedChild::{OwnedChildRefusal, ReservedStartTask};
 
 /// An observed byte identity, not holder-death evidence or a resource capability.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -45,6 +48,8 @@ pub(crate) enum JournalSessionError {
     Quarantined(JournalRecord),
     AbsentAtIdentityCheck,
     StartPreparationChanged,
+    StartPromotionChanged,
+    StartTask(OwnedChildRefusal),
     StartStoreUnconfirmed(JournalStoreReceipt),
     StartStoreAuthority { errorResource: JournalResourceError, recordReceipt: JournalStoreReceipt },
 }
@@ -62,6 +67,8 @@ impl fmt::Debug for JournalSessionError {
             Self::WrongStartKind(_) => "WrongStartKind", Self::WrongStartTarget(_) => "WrongStartTarget",
             Self::Quarantined(_) => "Quarantined", Self::AbsentAtIdentityCheck => "AbsentAtIdentityCheck",
             Self::StartPreparationChanged => "StartPreparationChanged",
+            Self::StartPromotionChanged => "StartPromotionChanged",
+            Self::StartTask(_) => "StartTask",
             Self::StartStoreUnconfirmed(_) => "StartStoreUnconfirmed",
             Self::StartStoreAuthority { .. } => "StartStoreAuthority",
         };
@@ -150,19 +157,19 @@ impl JournalSession {
         }
     }
 
-    pub(crate) fn fsReadPreparedStartTime(
+    pub(crate) fn frecordReadPreparedStart(
         &self, identityOperation: &OperationIdentity,
-    ) -> Result<PythonString, JournalSessionError> {
+    ) -> Result<JournalRecord, JournalSessionError> {
         let recordLoaded = self.frecordLoadForWrite()?;
-        self.fsRequireStartPreparation(&recordLoaded, identityOperation, true)
-    }
-
-    fn fsRequireStartPreparation(
-        &self, recordLoaded: &LoadedSessionJournal, identityOperation: &OperationIdentity,
-        bRequirePrepared: bool,
-    ) -> Result<PythonString, JournalSessionError> {
         let journalCurrent = fjournalValidateDecodedJournal(&recordLoaded.jsonPayload)
             .map_err(JournalSessionError::Domain)?;
+        self.frecordRequireStartPreparation(&journalCurrent, identityOperation, true).cloned()
+    }
+
+    fn frecordRequireStartPreparation<'a>(
+        &self, journalCurrent: &'a JournalV1, identityOperation: &OperationIdentity,
+        bRequirePrepared: bool,
+    ) -> Result<&'a JournalRecord, JournalSessionError> {
         let recordOperation = journalCurrent.foptionalrecordFind(identityOperation)
             .ok_or_else(|| JournalSessionError::Decision(JournalDecisionRefusal::OperationMissing {
                 sOperationId: identityOperation.fsBorrowOperationId().clone(),
@@ -179,7 +186,63 @@ impl JournalSession {
         if !sTarget.fbEqualsUnicode(self.recordLease.fsBorrowResourceName().fsBorrowName()) {
             return Err(JournalSessionError::WrongStartTarget(sTarget.clone()));
         }
-        Ok(recordOperation.fsBorrowPreparedIso().clone())
+        Ok(recordOperation)
+    }
+
+    pub(crate) fn ftPromoteAdoptedStart(
+        &mut self, recordExpected: &JournalRecord, sReservationLabel: &str, sInFlightIso: PythonString,
+    ) -> Result<(JournalRecord, JournalStoreReceipt), JournalSessionError> {
+        let recordLoaded = self.frecordLoadForWrite()?;
+        let journalCurrent = fjournalValidateDecodedJournal(&recordLoaded.jsonPayload)
+            .map_err(JournalSessionError::Domain)?;
+        let identityOperation = recordExpected.fidentityBorrowOperation();
+        let recordCurrent = self.frecordRequireStartPreparation(&journalCurrent, identityOperation, true)?;
+        // The operation, state, kind and target were checked above. JSON field order can change.
+        if recordCurrent.fsBorrowPreparedIso() != recordExpected.fsBorrowPreparedIso()
+            || recordCurrent.fidentityBorrowHolder() != recordExpected.fidentityBorrowHolder()
+            || recordCurrent.foptionalsBorrowInFlightIso() != recordExpected.foptionalsBorrowInFlightIso()
+            || recordCurrent.foptionalsBorrowNote() != recordExpected.foptionalsBorrowNote()
+        {
+            return Err(JournalSessionError::StartPreparationChanged);
+        }
+        let iHolderPid = JournalInteger::fiCreateFromDecimal(&std::process::id().to_string())
+            .expect("process ID is an exact positive integer");
+        let mut recordHolder = HolderUpdate::frecordCreateEmpty();
+        recordHolder.fnInsert(HolderField::HolderPid(iHolderPid)).map_err(JournalSessionError::Transition)?;
+        recordHolder.fnInsert(HolderField::ReservationLabel(PythonString::fsCreateFromUnicode(sReservationLabel)))
+            .map_err(JournalSessionError::Transition)?;
+        let (recordPromoted, recordReceipt) = self.ftPublishPromotion(
+            recordLoaded, journalCurrent, identityOperation, &recordHolder, sInFlightIso)?;
+        Ok((recordPromoted, self.frecordConfirmStartStore(recordReceipt, false)?))
+    }
+
+    pub(crate) fn frecordAmendCreatedStartContainer(
+        &mut self, recordPromoted: &Arc<JournalRecord>, recordReservation: &Arc<StartReservation>,
+        recordTask: &mut ReservedStartTask,
+    ) -> Result<JournalStoreReceipt, JournalSessionError> {
+        let sContainerId = recordTask.fsRecordObservedCreatedContainerId(recordReservation, recordPromoted)
+            .map_err(JournalSessionError::StartTask)?;
+        let recordLoaded = self.frecordLoadForWrite()?;
+        let journalCurrent = fjournalValidateDecodedJournal(&recordLoaded.jsonPayload)
+            .map_err(JournalSessionError::Domain)?;
+        let identityOperation = recordPromoted.fidentityBorrowOperation();
+        let sOperationId = identityOperation.fsBorrowOperationId();
+        let recordCurrent = self.frecordRequireStartPreparation(&journalCurrent, identityOperation, false)?;
+        let recordState = recordCurrent.frecordReadState();
+        if recordState != RecordState::InFlight {
+            return Err(JournalSessionError::Decision(JournalDecisionRefusal::NotInFlight {
+                sOperationId: sOperationId.clone(), recordState,
+            }));
+        }
+        if !fbMatchesPromotedStart(recordCurrent, recordPromoted) {
+            return Err(JournalSessionError::StartPromotionChanged);
+        }
+        let mut recordHolder = HolderUpdate::frecordCreateEmpty();
+        recordHolder.fnInsert(HolderField::DockerContainerId(PythonString::fsCreateFromUnicode(sContainerId)))
+            .map_err(JournalSessionError::Transition)?;
+        let recordReceipt = self.frecordCommitLoadedTransition(
+            recordLoaded, sOperationId, PureJournalTransition::AmendHolder(&recordHolder))?;
+        self.frecordConfirmStartStore(recordReceipt, false)
     }
 
     /// Validate the adopted operation on the same snapshot used for the mutation.
@@ -188,8 +251,10 @@ impl JournalSession {
         recordPhysical: &FailedStartPhysicalSettlement<'_>,
     ) -> Result<JournalStoreReceipt, JournalSessionError> {
         let recordLoaded = self.frecordLoadForWrite()?;
-        let sPreparedIso = self.fsRequireStartPreparation(&recordLoaded, identityOperation, false)?;
-        if &sPreparedIso != sExpectedPreparedIso {
+        let journalCurrent = fjournalValidateDecodedJournal(&recordLoaded.jsonPayload)
+            .map_err(JournalSessionError::Domain)?;
+        let recordStart = self.frecordRequireStartPreparation(&journalCurrent, identityOperation, false)?;
+        if recordStart.fsBorrowPreparedIso() != sExpectedPreparedIso {
             return Err(JournalSessionError::StartPreparationChanged);
         }
         let optionalsNote = recordPhysical.foptionalsBorrowUncertainty().map(|sDetail|
@@ -199,10 +264,16 @@ impl JournalSession {
             None => PureJournalTransition::Settle,
         };
         let recordReceipt = self.frecordCommitLoadedTransition(recordLoaded, identityOperation.fsBorrowOperationId(), recordTransition)?;
+        self.frecordConfirmStartStore(recordReceipt, true)
+    }
+
+    fn frecordConfirmStartStore(
+        &self, recordReceipt: JournalStoreReceipt, bAllowRemoval: bool,
+    ) -> Result<JournalStoreReceipt, JournalSessionError> {
         if let Err(errorResource) = self.recordLease.fnRevalidate() {
             return Err(JournalSessionError::StartStoreAuthority { errorResource, recordReceipt });
         }
-        if !(recordReceipt.optionalbTargetAbsentAtUnlink == Some(true)
+        if !((bAllowRemoval && recordReceipt.optionalbTargetAbsentAtUnlink == Some(true))
             || (recordReceipt.bPublished && recordReceipt.bDirectorySyncSucceeded))
         {
             return Err(JournalSessionError::StartStoreUnconfirmed(recordReceipt));
@@ -262,15 +333,26 @@ impl JournalSession {
         &mut self, sOperationId: &PythonString, recordUpdate: &HolderUpdate, sInFlightIso: PythonString,
     ) -> Result<JournalStoreReceipt, JournalSessionError> {
         fnRequireHolder(recordUpdate)?;
-        let mut recordLoaded = self.frecordLoadForWrite()?;
-        let mut journalNext = fjournalValidateDecodedJournal(&recordLoaded.jsonPayload)
+        let recordLoaded = self.frecordLoadForWrite()?;
+        let journalNext = fjournalValidateDecodedJournal(&recordLoaded.jsonPayload)
             .map_err(JournalSessionError::Domain)?;
         let identityOperation = fidentityRequireOperation(&journalNext, sOperationId)?;
-        journalNext.fnPromoteOperation(&identityOperation, recordUpdate, sInFlightIso)
+        self.ftPublishPromotion(recordLoaded, journalNext, &identityOperation, recordUpdate, sInFlightIso)
+            .map(|(_, recordReceipt)| recordReceipt)
+    }
+
+    fn ftPublishPromotion(
+        &mut self, mut recordLoaded: LoadedSessionJournal, mut journalNext: JournalV1,
+        identityOperation: &OperationIdentity, recordUpdate: &HolderUpdate, sInFlightIso: PythonString,
+    ) -> Result<(JournalRecord, JournalStoreReceipt), JournalSessionError> {
+        journalNext.fnPromoteOperation(identityOperation, recordUpdate, sInFlightIso)
             .map_err(JournalSessionError::Transition)?;
-        fnInstallOperation(&mut recordLoaded.jsonPayload, &journalNext, &identityOperation)?;
-        frecordStoreJournalSnapshot(&mut self.recordLease, &recordLoaded.jsonPayload, self.recordPolicy)
-            .map_err(JournalSessionError::Store)
+        fnInstallOperation(&mut recordLoaded.jsonPayload, &journalNext, identityOperation)?;
+        let recordPromoted = journalNext.foptionalrecordFind(identityOperation)
+            .ok_or(JournalSessionError::InvalidProjection)?.clone();
+        let recordReceipt = frecordStoreJournalSnapshot(&mut self.recordLease, &recordLoaded.jsonPayload, self.recordPolicy)
+            .map_err(JournalSessionError::Store)?;
+        Ok((recordPromoted, recordReceipt))
     }
 
     pub(crate) fn frecordPromoteHostTerminalOperation(
@@ -448,6 +530,24 @@ impl JournalSession {
         frecordStoreJournalSnapshot(&mut self.recordLease, &recordLoaded.jsonPayload, self.recordPolicy)
             .map_err(JournalSessionError::Store)
     }
+}
+
+fn fbMatchesPromotedStart(recordCurrent: &JournalRecord, recordPromoted: &JournalRecord) -> bool {
+    let identityCurrent = recordCurrent.fidentityBorrowHolder();
+    let identityPromoted = recordPromoted.fidentityBorrowHolder();
+    // A container ID already present at promotion must remain intact.
+    recordCurrent.fsBorrowPreparedIso() == recordPromoted.fsBorrowPreparedIso()
+        && recordCurrent.foptionalsBorrowInFlightIso() == recordPromoted.foptionalsBorrowInFlightIso()
+        && recordCurrent.foptionalsBorrowNote() == recordPromoted.foptionalsBorrowNote()
+        && identityCurrent.foptionaliBorrowHolderPid() == identityPromoted.foptionaliBorrowHolderPid()
+        && identityCurrent.foptionaliBorrowHolderProcessGroup() == identityPromoted.foptionaliBorrowHolderProcessGroup()
+        && identityCurrent.foptionaliBorrowOwnerGeneration() == identityPromoted.foptionaliBorrowOwnerGeneration()
+        && identityCurrent.foptionalsBorrowDockerExecId() == identityPromoted.foptionalsBorrowDockerExecId()
+        && identityCurrent.foptionalsBorrowReservationLabel() == identityPromoted.foptionalsBorrowReservationLabel()
+        && identityCurrent.foptionalsBorrowExpectedSha256() == identityPromoted.foptionalsBorrowExpectedSha256()
+        && identityCurrent.foptionalsBorrowPriorSha256() == identityPromoted.foptionalsBorrowPriorSha256()
+        && identityPromoted.foptionalsBorrowDockerContainerId().is_none_or(|sPromotedId|
+            identityCurrent.foptionalsBorrowDockerContainerId() == Some(sPromotedId))
 }
 
 fn fnRequireNoQuarantinedOperation(journalCurrent: &JournalV1) -> Result<(), JournalSessionError> {

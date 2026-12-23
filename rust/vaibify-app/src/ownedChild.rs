@@ -13,10 +13,12 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, ChildStdin, ChildStdout, ChildStderr, Command};
 use tokio::sync::Notify;
 use tokio::time::{Instant, sleep_until};
+use vaibify_domain::operationJournal::JournalRecord;
 use vaibify_runtime::ownershipRegistry::{
     OwnershipRegistryError, OwnershipSnapshot, RuntimeOwnershipRegistry, StartReservation,
 };
 use crate::browserBootstrap::fsMintStartReservationLabel;
+use crate::dockerContainerRead::fbIsLowercaseHexIdentifier;
 use crate::journalDiskCapture::operatingSystem;
 
 mod claimClock;
@@ -44,6 +46,8 @@ pub(crate) struct OwnedChildIdentity { recordIdentity: Arc<OwnedChildIdentitySta
 pub(crate) enum OwnedChildRefusal {
     WrongChild, InputTooLarge, InvalidTiming, WrongStartReservation, StartCancelled,
     UnsettledStartChild, MissingStartChild, StartAdmissionOpen,
+    MissingCreateChild, WrongCreatePromotion, CreateChildAlreadyDesignated,
+    UnconfirmedCreateChild, FailedCreateChild, IncompleteCreateStdout, InvalidCreatedContainerId,
 }
 
 #[derive(Debug)]
@@ -251,6 +255,8 @@ pub(crate) enum ReservedStartIssueError {
 pub(crate) struct ReservedStartTask {
     recordReservation: Arc<StartReservation>,
     sReservationLabel: String,
+    optionaltCreateChild: Option<(Arc<JournalRecord>, OwnedChildIdentity)>,
+    optionalsCreatedContainerId: Option<String>,
     optionalrecordLaunch: Option<OwnedChildLaunch>,
     bCancelRequested: bool,
     bEarlierProcessWasSignalled: bool,
@@ -262,8 +268,9 @@ impl ReservedStartTask {
         recordReservation: Arc<StartReservation>,
     ) -> Result<Self, ReservedStartIssueError> {
         let sReservationLabel = fsMintStartReservationLabel().map_err(|_| ReservedStartIssueError::Entropy)?;
-        dictRegistry.fnIssueStartTask(recordOwner, &recordReservation).map_err(ReservedStartIssueError::Owner)?;
-        Ok(Self { recordReservation, sReservationLabel, optionalrecordLaunch: None,
+        dictRegistry.fnIssueStartTask(recordOwner, &recordReservation, &sReservationLabel).map_err(ReservedStartIssueError::Owner)?;
+        Ok(Self { recordReservation, sReservationLabel, optionaltCreateChild: None, optionalsCreatedContainerId: None,
+            optionalrecordLaunch: None,
             bCancelRequested: false, bEarlierProcessWasSignalled: false })
     }
 
@@ -279,6 +286,31 @@ impl ReservedStartTask {
     ) -> Result<&str, OwnedChildRefusal> {
         self.fnRequireReservation(recordReservation)?;
         Ok(&self.sReservationLabel)
+    }
+
+    /// Only the child designated for this promotion can supply the ID.
+    pub(crate) fn fsRecordObservedCreatedContainerId(
+        &mut self, recordReservation: &Arc<StartReservation>, recordPromotion: &Arc<JournalRecord>,
+    ) -> Result<&str, OwnedChildRefusal> {
+        self.fnRequireReservation(recordReservation)?;
+        let (recordDesignated, identityCreate) = self.optionaltCreateChild.as_ref()
+            .ok_or(OwnedChildRefusal::MissingCreateChild)?;
+        if !Arc::ptr_eq(recordDesignated, recordPromotion) {
+            return Err(OwnedChildRefusal::WrongCreatePromotion);
+        }
+        if self.optionalsCreatedContainerId.is_none() {
+            let recordLaunch = self.optionalrecordLaunch.as_ref().ok_or(OwnedChildRefusal::MissingCreateChild)?;
+            let recordReceipt = recordLaunch.recordChild.frecordBorrowReceipt(identityCreate)?;
+            self.optionalsCreatedContainerId = Some(fsReadCreateChildContainerId(&recordReceipt)?.to_owned());
+        }
+        Ok(self.optionalsCreatedContainerId.as_deref().unwrap())
+    }
+
+    pub(crate) fn foptionalsBorrowCreatedContainerId(
+        &self, recordReservation: &Arc<StartReservation>,
+    ) -> Result<Option<&str>, OwnedChildRefusal> {
+        self.fnRequireReservation(recordReservation)?;
+        Ok(self.optionalsCreatedContainerId.as_deref())
     }
 
     pub(crate) fn fnMarkCancelRequested(&mut self, recordReservation: &Arc<StartReservation>) -> Result<(), OwnedChildRefusal> {
@@ -316,13 +348,34 @@ impl ReservedStartTask {
         Ok(())
     }
 
+    /// The fixture supplies a local command. Real Docker creation has no caller here.
+    #[cfg(test)]
+    pub(crate) fn fnLaunchCreateFixture(
+        &mut self, recordReservation: &Arc<StartReservation>, recordPromotion: Arc<JournalRecord>,
+        processCommand: Command, recordLimits: OwnedChildCaptureLimits, recordTiming: OwnedChildTiming,
+    ) -> Result<(), OwnedChildSpawnFailure> {
+        if self.optionaltCreateChild.is_some() {
+            return Err(OwnedChildSpawnFailure::Refused(OwnedChildRefusal::CreateChildAlreadyDesignated));
+        }
+        self.fnLaunchChild(recordReservation, processCommand, Vec::new(), recordLimits, recordTiming)?;
+        let identityChild = self.optionalrecordLaunch.as_ref().unwrap().identityChild.clone();
+        self.optionaltCreateChild = Some((recordPromotion, identityChild));
+        Ok(())
+    }
+
     /// The caller can drop this wait to record cancellation, then resume on the same child.
     pub(crate) async fn frecordSuperviseCurrent(
         &mut self, recordReservation: &Arc<StartReservation>,
     ) -> Result<OwnedChildReceipt<'_>, OwnedChildRefusal> {
         self.fnRequireReservation(recordReservation)?;
         let recordLaunch = self.optionalrecordLaunch.as_mut().ok_or(OwnedChildRefusal::MissingStartChild)?;
-        recordLaunch.recordChild.frecordSupervise(&recordLaunch.identityChild).await
+        let recordReceipt = recordLaunch.recordChild.frecordSupervise(&recordLaunch.identityChild).await?;
+        if self.optionalsCreatedContainerId.is_none() && self.optionaltCreateChild.as_ref()
+            .is_some_and(|(_, identityCreate)| Arc::ptr_eq(&identityCreate.recordIdentity, &recordLaunch.identityChild.recordIdentity))
+        {
+            self.optionalsCreatedContainerId = fsReadCreateChildContainerId(&recordReceipt).ok().map(str::to_owned);
+        }
+        Ok(recordReceipt)
     }
 
     /// Return the current child's observed exit and whether any direct child was signalled.
@@ -348,6 +401,27 @@ impl ReservedStartTask {
         Ok((recordReceipt.fbIsDirectChildSettled(),
             self.bEarlierProcessWasSignalled || recordReceipt.fbWasSignalled()))
     }
+}
+
+fn fsReadCreateChildContainerId<'a>(recordReceipt: &OwnedChildReceipt<'a>) -> Result<&'a str, OwnedChildRefusal> {
+    if !recordReceipt.fbIsDirectChildSettled() {
+        return Err(OwnedChildRefusal::UnconfirmedCreateChild);
+    }
+    if !recordReceipt.optionalprocessExit.is_some_and(|processExit| processExit.success()) {
+        return Err(OwnedChildRefusal::FailedCreateChild);
+    }
+    let recordStdout = recordReceipt.recordStdout;
+    if recordReceipt.bOutputAbandoned || !recordStdout.bEofObserved || recordStdout.bCaptureLimited
+        || recordStdout.bCounterOverflowed || recordStdout.iObservedBytes != recordStdout.baRetained.len() as u128
+    {
+        return Err(OwnedChildRefusal::IncompleteCreateStdout);
+    }
+    let sContainerId = std::str::from_utf8(&recordStdout.baRetained)
+        .map_err(|_| OwnedChildRefusal::InvalidCreatedContainerId)?.trim();
+    if !fbIsLowercaseHexIdentifier(sContainerId, 64) {
+        return Err(OwnedChildRefusal::InvalidCreatedContainerId);
+    }
+    Ok(sContainerId)
 }
 
 impl OwnedChild {
@@ -751,6 +825,29 @@ mod tests {
         let recordTask = ReservedStartTask::frecordIssue(
             &mut dictRegistry, &recordOwner, Arc::clone(&recordReservation)).unwrap();
         (recordTask, recordReservation)
+    }
+
+    #[test]
+    fn fnAllowAcknowledgementWithTheActualIssuedStartLabel() {
+        use vaibify_runtime::ownershipRegistry::{StartResultState, StartRetryObservation};
+
+        let (mut dictRegistry, recordOwner, recordReservation) = ftCreateStartReservation();
+        let recordTask = ReservedStartTask::frecordIssue(
+            &mut dictRegistry, &recordOwner, Arc::clone(&recordReservation)).unwrap();
+        let sLabel = recordTask.fsBorrowReservationLabel(&recordReservation).unwrap();
+        let sName = ResourceName::fsCreate("fixture-owner".into());
+        let identitySession = BrowserSessionIdentity::fidentityCreateSession("fixture-browser".into());
+        let identityLease = LeaseIdentity::fidentityCreateLease("fixture-lease".into());
+        assert_eq!(dictRegistry.ftCheckPriorStartResult(&sName, &identitySession, Some(sLabel)),
+            (StartRetryObservation::AlreadyPending, false));
+        assert!(dictRegistry.ftSettleFailedStart(
+            &recordOwner, &recordReservation, &identityLease, true, true).unwrap().0);
+        assert_eq!(dictRegistry.foptionaltReadStartResult(&recordReservation), Some((StartResultState::Failed, false)));
+        assert_eq!(dictRegistry.ftCheckPriorStartResult(&sName, &identitySession, Some("fixture-start")),
+            (StartRetryObservation::UnacknowledgedFailure, false));
+        assert_eq!(dictRegistry.ftCheckPriorStartResult(&sName, &identitySession, Some(sLabel)),
+            (StartRetryObservation::NoPriorFailure, true));
+        assert_eq!(dictRegistry.foptionaltReadStartResult(&recordReservation), None);
     }
 
     fn fnLaunchStartFixture(
