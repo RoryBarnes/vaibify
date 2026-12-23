@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use tokio::net::TcpListener;
 use tokio::signal::unix::{signal, SignalKind};
 use tokio::sync::oneshot::{self, Receiver};
@@ -116,7 +117,7 @@ async fn fnRunHeadlessBootstrap(iPort: u16, recordPolicy: JournalIntegerDigitPol
     let recordApplication = NativeBootstrapApplication::frecordBind(iPort, recordPolicy).await?;
     let _ = recordApplication.foptionalsIssueBrowserCapability(true)?;
     let recordService = match optionalrecordSelection {
-        Some(recordSelection) => NativeCandidateService::FreshHost(recordSelection.frecordPrepare(recordApplication)?),
+        Some(recordSelection) => NativeCandidateService::FreshHost(recordSelection.frecordPrepareBeforeStartup(recordApplication).await?),
         None => NativeCandidateService::Bootstrap(recordApplication),
     };
     let bFreshHost = matches!(&recordService, NativeCandidateService::FreshHost(_));
@@ -290,7 +291,7 @@ mod tests {
             ConfiguredJournalRoot::frecordCreate("different-resource-id".into(), pathControl.into()).unwrap(),
             ConfiguredJournalRoot::frecordCreate("different-resource-id".into(), pathControl.join("project")).unwrap(),
             ConfiguredJournalRoot::frecordCreate("different-resource-id".into(), pathControl.join("journal")).unwrap(),
-            ConfiguredJournalRoot::frecordCreate("different-resource-id".into(), pathControl.join("locks")).unwrap())
+            ConfiguredJournalRoot::frecordCreate("different-resource-id".into(), pathControl.join("locks")).unwrap(), None)
     }
 
     #[tokio::test]
@@ -350,6 +351,7 @@ pub(crate) struct NativeFreshStartupApplication {
     recordApplication: NativeBootstrapApplication,
     recordCustody: crate::resourceAcquisition::FreshStartupRootCustody,
     optionalrecordSelection: Option<FreshHostRootSelection>,
+    optionalrecordCoordinatorDeadline: Option<Instant>,
 }
 
 pub struct NativeFreshStartupFailure {
@@ -392,12 +394,14 @@ impl NativeBootstrapApplication {
         recordProject: crate::journalDiskCapture::ConfiguredJournalRoot,
         recordJournal: crate::journalDiskCapture::ConfiguredJournalRoot,
         recordLocks: crate::journalDiskCapture::ConfiguredJournalRoot,
+        optionalrecordCoordinatorDeadline: Option<Instant>,
     ) -> Result<NativeFreshStartupApplication, NativeFreshStartupFailure> {
-        match crate::resourceAcquisition::FreshStartupRootCustody::frecordCapture(
-            sResourceName, identityResource, recordControl, recordProject, recordJournal, recordLocks)
+        match crate::resourceAcquisition::FreshStartupRootCustody::frecordCaptureWithCoordinatorDeadline(
+            sResourceName, identityResource, recordControl, recordProject, recordJournal, recordLocks,
+            optionalrecordCoordinatorDeadline)
         {
             Ok(recordCustody) => Ok(NativeFreshStartupApplication { recordApplication: self, recordCustody,
-                optionalrecordSelection: None }),
+                optionalrecordSelection: None, optionalrecordCoordinatorDeadline }),
             Err(errorPreparation) => Err(NativeFreshStartupFailure {
                 optionalrecordApplication: Some(self), optionalrecordCustody: None,
                 optionalerrorPreparation: Some(errorPreparation), optionalrecordSelection: None, optionalerrorOutput: None, optionalerrorServe: None }),
@@ -406,25 +410,39 @@ impl NativeBootstrapApplication {
 }
 
 impl NativeFreshStartupApplication {
-    pub(crate) async fn fnServe(mut self, recordShutdown: Receiver<()>) -> Result<(), NativeFreshStartupFailure> {
+    fn fnCheckSelectedRootAssociations(&self) -> Result<(), crate::resourceAcquisition::ResourceAcquisitionError> {
         if let Some(recordSelection) = &self.optionalrecordSelection {
-            if let Err(errorPreparation) = self.recordCustody.fnRequireSelectedRootAssociations(&recordSelection.listRoots) {
-                return Err(NativeFreshStartupFailure { optionalrecordApplication: Some(self.recordApplication),
-                    optionalrecordCustody: Some(self.recordCustody), optionalrecordSelection: self.optionalrecordSelection,
-                    optionalerrorPreparation: Some(errorPreparation), optionalerrorOutput: None, optionalerrorServe: None });
-            }
+            self.recordCustody.fnRequireSelectedRootAssociations(&recordSelection.listRoots)?;
         }
-        if let Err(errorPreparation) = self.recordCustody.fnRevalidate() {
+        Ok(())
+    }
+
+    fn frecordRevalidateBeforeServing(self) -> Result<Self, NativeFreshStartupFailure> {
+        let resultCheck = self.fnCheckSelectedRootAssociations()
+            .and_then(|_| self.recordCustody.fnRevalidateWithCoordinatorDeadline(self.optionalrecordCoordinatorDeadline))
+            .and_then(|_| self.fnCheckSelectedRootAssociations());
+        if let Err(errorPreparation) = resultCheck {
             return Err(NativeFreshStartupFailure { optionalrecordApplication: Some(self.recordApplication),
                 optionalrecordCustody: Some(self.recordCustody),
                 optionalerrorPreparation: Some(errorPreparation), optionalrecordSelection: self.optionalrecordSelection, optionalerrorOutput: None, optionalerrorServe: None });
         }
-        let resultServe = self.recordApplication.fnServe(recordShutdown).await;
-        let resultClose = self.recordCustody.fnClose();
+        Ok(self)
+    }
+
+    pub(crate) async fn fnServe(self, recordShutdown: Receiver<()>) -> Result<(), NativeFreshStartupFailure> {
+        let pathControl = self.recordCustody.fpathBorrowControlRoot().to_path_buf();
+        let mut recordReady = tokio::task::spawn_blocking(move || self.frecordRevalidateBeforeServing()).await
+            .map_err(|errorWorker| NativeFreshStartupFailure { optionalrecordApplication: None,
+                optionalrecordCustody: None, optionalrecordSelection: None,
+                optionalerrorPreparation: Some(crate::resourceAcquisition::ResourceAcquisitionError::ferrorKeepFreshStartupWorkerFailure(
+                    &pathControl, io::Error::other(errorWorker))),
+                optionalerrorOutput: None, optionalerrorServe: None })??;
+        let resultServe = recordReady.recordApplication.fnServe(recordShutdown).await;
+        let resultClose = recordReady.recordCustody.fnClose();
         if resultServe.is_err() || resultClose.is_err() {
             return Err(NativeFreshStartupFailure { optionalrecordApplication: None,
-                optionalrecordCustody: Some(self.recordCustody),
-                optionalerrorPreparation: resultClose.err(), optionalrecordSelection: self.optionalrecordSelection, optionalerrorOutput: None, optionalerrorServe: resultServe.err() });
+                optionalrecordCustody: Some(recordReady.recordCustody),
+                optionalerrorPreparation: resultClose.err(), optionalrecordSelection: recordReady.optionalrecordSelection, optionalerrorOutput: None, optionalerrorServe: resultServe.err() });
         }
         Ok(())
     }
@@ -504,12 +522,22 @@ impl FreshHostRootSelection {
                 pathOriginal: self.listRoots[iIndex].0.clone(), optionalpathPhysical: Some(self.listRoots[iIndex].1.clone()),
                 errorIo: io::Error::new(io::ErrorKind::InvalidInput, errorPath) })
     }
-    fn frecordPrepare(self, recordApplication: NativeBootstrapApplication) -> Result<NativeFreshStartupApplication, NativeApplicationError> {
+    async fn frecordPrepareBeforeStartup(self, recordApplication: NativeBootstrapApplication)
+        -> Result<NativeFreshStartupApplication, NativeApplicationError>
+    {
+        let recordDeadline = Instant::now() + Duration::from_secs(1);
+        tokio::task::spawn_blocking(move || self.frecordPrepare(recordApplication, Some(recordDeadline))).await
+            .map_err(|errorWorker| NativeApplicationError::Runtime(io::Error::other(errorWorker)))?
+    }
+
+    fn frecordPrepare(self, recordApplication: NativeBootstrapApplication, optionalrecordDeadline: Option<Instant>)
+        -> Result<NativeFreshStartupApplication, NativeApplicationError>
+    {
         let resultPrepared = recordApplication.frecordPrepareFreshHostResource(
             vaibify_domain::resourceIdentity::ResourceName::fsCreate(self.sName.clone()),
             vaibify_domain::resourceIdentity::ResourceId::fidentityCreateId(self.sName.clone()),
             self.frecordConfiguredRoot(0)?, self.frecordConfiguredRoot(1)?,
-            self.frecordConfiguredRoot(2)?, self.frecordConfiguredRoot(3)?);
+            self.frecordConfiguredRoot(2)?, self.frecordConfiguredRoot(3)?, optionalrecordDeadline);
         let mut recordPrepared = match resultPrepared {
             Ok(recordPrepared) => recordPrepared,
             Err(mut errorPreparation) => {
@@ -530,11 +558,150 @@ impl FreshHostRootSelection {
 #[cfg(test)]
 mod freshHostEntryTests {
     use super::*;
+    use std::fs::{File, OpenOptions};
     use std::os::unix::ffi::OsStringExt;
-    use std::os::unix::fs::symlink;
+    use std::os::unix::fs::{symlink, OpenOptionsExt};
     use std::time::Duration;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpStream;
+
+    fn ffileHoldStartupCoordinator(pathControl: &Path) -> File {
+        let fileCoordinator = OpenOptions::new().read(true).write(true)
+            .open(pathControl.join("registry.lock")).unwrap();
+        crate::journalResourceLease::operatingSystem::fnAcquireCanonicalLock(&fileCoordinator).unwrap();
+        fileCoordinator
+    }
+
+    fn frecordSelectStartupFixture(pathControl: &Path) -> FreshHostRootSelection {
+        FreshHostRootSelection::frecordCapture(
+            "Fresh Name".into(), pathControl.to_path_buf(), pathControl.join("project")).unwrap()
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn fnWaitOffLoopForTransientCoordinatorContentionDuringBothStartupReads() {
+        let pathControl = crate::resourceAcquisition::fpathCreateFreshStartupFixture();
+        let recordApplication = NativeBootstrapApplication::frecordBind(0, JournalIntegerDigitPolicy::frecordCreate(0).unwrap()).await.unwrap();
+        let fileCoordinator = ffileHoldStartupCoordinator(&pathControl);
+        let taskRelease = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(60)).await;
+            fileCoordinator.unlock().unwrap();
+        });
+        let recordPrepared = tokio::time::timeout(Duration::from_secs(2),
+            frecordSelectStartupFixture(&pathControl).frecordPrepareBeforeStartup(recordApplication)).await.unwrap().unwrap();
+        taskRelease.await.unwrap();
+
+        let fileCoordinator = ffileHoldStartupCoordinator(&pathControl);
+        let taskRelease = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(60)).await;
+            fileCoordinator.unlock().unwrap();
+        });
+        let (recordStop, recordShutdown) = oneshot::channel();
+        recordStop.send(()).unwrap();
+        tokio::time::timeout(Duration::from_secs(2), recordPrepared.fnServe(recordShutdown)).await.unwrap().unwrap();
+        taskRelease.await.unwrap();
+        assert!(!pathControl.join("locks/Fresh Name.lock").exists());
+        assert_eq!(std::fs::read(pathControl.join("registry.json")).unwrap(), b"{\"listProjects\":[]}");
+        std::fs::remove_dir_all(pathControl).unwrap();
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn fnKeepTheLoopAvailableWhilePersistentCoordinatorContentionExpires() {
+        let pathControl = crate::resourceAcquisition::fpathCreateFreshStartupFixture();
+        let fileCoordinator = ffileHoldStartupCoordinator(&pathControl);
+        let recordApplication = NativeBootstrapApplication::frecordBind(0, JournalIntegerDigitPolicy::frecordCreate(0).unwrap()).await.unwrap();
+        let taskHeartbeat = tokio::spawn(tokio::time::sleep(Duration::from_millis(40)));
+        let recordStarted = Instant::now();
+        let resultPrepared = tokio::time::timeout(Duration::from_secs(2),
+            frecordSelectStartupFixture(&pathControl).frecordPrepareBeforeStartup(recordApplication)).await.unwrap();
+        assert!(taskHeartbeat.is_finished(), "the current-thread loop was blocked by the coordinator wait");
+        assert!(recordStarted.elapsed() >= Duration::from_millis(900));
+        let Err(NativeApplicationError::FreshHost(errorPreparation)) = resultPrepared else {
+            panic!("the held metadata coordinator is still busy");
+        };
+        let (optionalrecordApplication, optionalrecordCustody, optionalerrorPreparation, _) = errorPreparation.ftRecover();
+        let errorPreparation = optionalerrorPreparation.unwrap();
+        assert_eq!(errorPreparation.listIssues[0].recordStage, crate::resourceAcquisition::ResourceAcquisitionStage::AcquireRegistryLock);
+        assert_eq!(errorPreparation.listIssues[0].errorIo.kind(), io::ErrorKind::WouldBlock);
+        assert!(optionalrecordCustody.is_none());
+        optionalrecordApplication.unwrap().recordEngine.fnClose().unwrap();
+        assert!(!pathControl.join("locks/Fresh Name.lock").exists());
+        fileCoordinator.unlock().unwrap();
+        drop(fileCoordinator);
+        std::fs::remove_dir_all(pathControl).unwrap();
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn fnSpendNoNewWaitBudgetAtRevalidationButStillTryAnUncontendedCoordinator() {
+        for bContended in [false, true] {
+            let pathControl = crate::resourceAcquisition::fpathCreateFreshStartupFixture();
+            let recordApplication = NativeBootstrapApplication::frecordBind(0,
+                JournalIntegerDigitPolicy::frecordCreate(0).unwrap()).await.unwrap();
+            let recordPrepared = frecordSelectStartupFixture(&pathControl).frecordPrepare(
+                recordApplication, Some(Instant::now())).unwrap();
+            let optionalfileCoordinator = bContended.then(|| ffileHoldStartupCoordinator(&pathControl));
+            let (recordStop, recordShutdown) = oneshot::channel();
+            recordStop.send(()).unwrap();
+            let resultServe = tokio::time::timeout(Duration::from_millis(500), recordPrepared.fnServe(recordShutdown)).await.unwrap();
+            if let Some(fileCoordinator) = optionalfileCoordinator {
+                let (optionalrecordApplication, optionalrecordCustody, optionalerrorPreparation, _) = resultServe.unwrap_err().ftRecover();
+                assert_eq!(optionalerrorPreparation.unwrap().listIssues[0].errorIo.kind(), io::ErrorKind::WouldBlock);
+                optionalrecordApplication.unwrap().recordEngine.fnClose().unwrap();
+                optionalrecordCustody.unwrap().fnClose().unwrap();
+                fileCoordinator.unlock().unwrap();
+            } else {
+                resultServe.unwrap();
+            }
+            std::fs::remove_dir_all(pathControl).unwrap();
+        }
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn fnRefuseNewCanonicalMetadataAfterAContendedRevalidation() {
+        use crate::resourceAcquisition::ResourceAcquisitionRefusal;
+        for bReplaceCoordinator in [false, true] {
+            let pathControl = crate::resourceAcquisition::fpathCreateFreshStartupFixture();
+            let recordApplication = NativeBootstrapApplication::frecordBind(0,
+                JournalIntegerDigitPolicy::frecordCreate(0).unwrap()).await.unwrap();
+            let recordPrepared = frecordSelectStartupFixture(&pathControl)
+                .frecordPrepareBeforeStartup(recordApplication).await.unwrap();
+            let fileCoordinator = ffileHoldStartupCoordinator(&pathControl);
+            let pathChanged = pathControl.clone();
+            let taskChange = tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(60)).await;
+                let optionalfileProject = if bReplaceCoordinator {
+                    let pathReplacement = pathChanged.join("replacement.lock");
+                    OpenOptions::new().write(true).create_new(true).mode(0o600)
+                        .open(&pathReplacement).unwrap();
+                    std::fs::rename(pathReplacement, pathChanged.join("registry.lock")).unwrap();
+                    None
+                } else {
+                    let mut fileProject = OpenOptions::new().read(true).write(true).create_new(true).mode(0o600)
+                        .open(pathChanged.join("locks/Fresh Name.lock")).unwrap();
+                    crate::journalResourceLease::operatingSystem::fnAcquireCanonicalLock(&fileProject).unwrap();
+                    fileProject.write_all(b"existing holder").unwrap();
+                    Some(fileProject)
+                };
+                fileCoordinator.unlock().unwrap();
+                optionalfileProject
+            });
+            let (recordStop, recordShutdown) = oneshot::channel();
+            recordStop.send(()).unwrap();
+            let errorServe = tokio::time::timeout(Duration::from_secs(2), recordPrepared.fnServe(recordShutdown)).await.unwrap().unwrap_err();
+            let optionalfileProject = taskChange.await.unwrap();
+            let (optionalrecordApplication, optionalrecordCustody, optionalerrorPreparation, _) = errorServe.ftRecover();
+            let errorExpected = if bReplaceCoordinator { ResourceAcquisitionRefusal::NamedFileChanged }
+                else { ResourceAcquisitionRefusal::CanonicalPresent };
+            assert_eq!(optionalerrorPreparation.unwrap().optionalerrorRefusal, Some(errorExpected));
+            optionalrecordApplication.unwrap().recordEngine.fnClose().unwrap();
+            optionalrecordCustody.unwrap().fnClose().unwrap();
+            if let Some(fileProject) = optionalfileProject {
+                assert_eq!(std::fs::read(pathControl.join("locks/Fresh Name.lock")).unwrap(), b"existing holder");
+                fileProject.unlock().unwrap();
+            }
+            assert_eq!(std::fs::read(pathControl.join("registry.json")).unwrap(), b"{\"listProjects\":[]}");
+            std::fs::remove_dir_all(pathControl).unwrap();
+        }
+    }
 
     fn flistArguments(sName: &str, pathControl: &Path, pathProject: &Path) -> Vec<OsString> {
         let mut saArguments: Vec<OsString> = ["bootstrap-server", "--port", "0", "--integer-digit-limit", "0", "--no-browser",
@@ -606,7 +773,7 @@ mod freshHostEntryTests {
         let recordApplication = NativeBootstrapApplication::frecordBind(0, recordPolicy).await.unwrap();
         let iPort = recordApplication.iPort;
         let recordEngine = Arc::clone(&recordApplication.recordEngine);
-        let recordPrepared = recordSelection.frecordPrepare(recordApplication).unwrap();
+        let recordPrepared = recordSelection.frecordPrepare(recordApplication, None).unwrap();
         let (sResourceName, identityResource) = recordPrepared.recordCustody.ftBorrowResource();
         assert_eq!(sResourceName.fsBorrowName(), "Fresh Name");
         assert_eq!(identityResource.fsBorrowId(), "Fresh Name");
@@ -641,7 +808,7 @@ mod freshHostEntryTests {
         let recordSelection = FreshHostRootSelection::frecordCapture("Fresh Name".into(), pathControl.clone(), pathAlias.clone()).unwrap();
         let recordApplication = NativeBootstrapApplication::frecordBind(0, JournalIntegerDigitPolicy::frecordCreate(0).unwrap()).await.unwrap();
         let iPort = recordApplication.iPort;
-        let recordPrepared = recordSelection.frecordPrepare(recordApplication).unwrap();
+        let recordPrepared = recordSelection.frecordPrepare(recordApplication, None).unwrap();
         std::fs::remove_file(&pathAlias).unwrap();
         symlink(pathControl.join("journal"), &pathAlias).unwrap();
         let (recordStop, recordShutdown) = oneshot::channel();
@@ -676,7 +843,7 @@ mod freshHostEntryTests {
             }
             let recordSelection = FreshHostRootSelection::frecordCapture("Fresh Name".into(), pathControl.clone(), pathControl.join("project")).unwrap();
             let recordApplication = NativeBootstrapApplication::frecordBind(0, JournalIntegerDigitPolicy::frecordCreate(0).unwrap()).await.unwrap();
-            let errorPreparation = match recordSelection.frecordPrepare(recordApplication) {
+            let errorPreparation = match recordSelection.frecordPrepare(recordApplication, None) {
                 Err(NativeApplicationError::FreshHost(errorPreparation)) => errorPreparation,
                 _ => panic!("existing G2 refusal was bypassed"),
             };

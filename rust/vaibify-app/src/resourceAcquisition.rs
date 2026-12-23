@@ -7,6 +7,7 @@ use std::io::{self, Read, Seek, SeekFrom};
 use std::os::fd::{AsRawFd, IntoRawFd};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 use vaibify_domain::resourceIdentity::{ResourceId, ResourceName};
 use crate::journalDiskCapture::{
     ftOpenFreshRoot, operatingSystem as diskSystem, ConfiguredJournalRoot,
@@ -27,6 +28,7 @@ pub(crate) enum ResourceAcquisitionStage {
     OpenRegistry, ReadRegistry, CloseRegistry, OpenResourceLock,
     AcquireResourceLock, ReadHolder, InspectRegisteredDirectory,
     InspectFile, UnlockResource, CloseResourceLock, UnlockRegistry, CloseRegistryLock,
+    FreshStartupWorker,
 }
 
 pub(crate) struct ResourceAcquisitionIssue {
@@ -68,6 +70,10 @@ impl ResourceAcquisitionError {
             listIssues: vec![ResourceAcquisitionIssue { recordStage,
                 pathOperand: pathOperand.to_path_buf(), errorIo, optionaliUncertainDescriptor: None }],
             listRetainedExclusionDescriptors: Vec::new() }
+    }
+
+    pub(crate) fn ferrorKeepFreshStartupWorkerFailure(pathOperand: &Path, errorIo: io::Error) -> Self {
+        Self::ferrorKeepIo(ResourceAcquisitionStage::FreshStartupWorker, pathOperand, errorIo)
     }
 
     fn ferrorKeepRead(errorRead: JournalDiskReadFailure) -> Self {
@@ -696,6 +702,16 @@ impl FreshStartupRootCustody {
         recordControl: ConfiguredJournalRoot, recordProject: ConfiguredJournalRoot,
         recordJournal: ConfiguredJournalRoot, recordLocks: ConfiguredJournalRoot,
     ) -> Result<Self, ResourceAcquisitionError> {
+        Self::frecordCaptureWithCoordinatorDeadline(
+            sResourceName, identityResource, recordControl, recordProject, recordJournal, recordLocks, None)
+    }
+
+    pub(crate) fn frecordCaptureWithCoordinatorDeadline(
+        sResourceName: ResourceName, identityResource: ResourceId,
+        recordControl: ConfiguredJournalRoot, recordProject: ConfiguredJournalRoot,
+        recordJournal: ConfiguredJournalRoot, recordLocks: ConfiguredJournalRoot,
+        optionalrecordDeadline: Option<Instant>,
+    ) -> Result<Self, ResourceAcquisitionError> {
         if !fbIsValidResourceName(sResourceName.fsBorrowName()) || identityResource.fsBorrowId().is_empty()
         { return Err(ResourceAcquisitionError::ferrorRefuse(ResourceAcquisitionRefusal::InvalidResource)); }
         let mut recordCustody = Self { sResourceName, identityResource, listRoots: Vec::new(),
@@ -710,7 +726,7 @@ impl FreshStartupRootCustody {
                 }
             }
         }
-        match recordCustody.ftCaptureTransaction() {
+        match recordCustody.ftCaptureTransaction(optionalrecordDeadline) {
             Ok((baRegistry, tRegistry, tCoordinator)) => {
                 recordCustody.baRegistry = baRegistry;
                 recordCustody.optionaltRegistry = Some(tRegistry);
@@ -749,22 +765,33 @@ impl FreshStartupRootCustody {
         Ok(())
     }
 
-    fn ftCaptureTransaction(&self) -> Result<(Vec<u8>, (u64, u64), (u64, u64)), ResourceAcquisitionError> {
+    fn ftCaptureTransaction(&self, optionalrecordDeadline: Option<Instant>)
+        -> Result<(Vec<u8>, (u64, u64), (u64, u64)), ResourceAcquisitionError>
+    {
         self.fnCheckRoots()?;
         let (recordControl, recordIdentity, _) = &self.listRoots[0];
         let pathLock = recordControl.fpathBorrowRoot().join("registry.lock");
         let fileLock = ffileOpenSelectedLeaf(recordControl, "registry.lock", libc::O_RDWR,
             *recordIdentity, ResourceAcquisitionStage::OpenRegistryLock,
             ResourceAcquisitionStage::CloseRegistryLock)?;
-        self.ftCaptureWithCoordinator(fileLock, &pathLock)
+        self.ftCaptureWithCoordinator(fileLock, &pathLock, optionalrecordDeadline)
     }
 
-    fn ftCaptureWithCoordinator(&self, fileLock: File, pathLock: &Path)
+    fn ftCaptureWithCoordinator(&self, fileLock: File, pathLock: &Path, optionalrecordDeadline: Option<Instant>)
         -> Result<(Vec<u8>, (u64, u64), (u64, u64)), ResourceAcquisitionError>
     {
-        let fileLock = ffileAcquireExclusion(fileLock, pathLock,
-            ResourceAcquisitionStage::AcquireRegistryLock, ResourceAcquisitionStage::CloseRegistryLock)?;
-        let resultCapture = self.ftReadFreshSource(&fileLock);
+        let bRetried = match self.fbAcquireFreshCoordinator(&fileLock, pathLock, optionalrecordDeadline) {
+            Ok(bRetried) => bRetried,
+            Err(mut errorAcquire) => {
+                errorAcquire.fnCloseFile(fileLock, ResourceAcquisitionStage::CloseRegistryLock, pathLock);
+                return Err(errorAcquire);
+            }
+        };
+        let resultCapture = if bRetried {
+            self.ftCheckNamedCoordinator(&fileLock).and_then(|_| self.ftReadFreshSource(&fileLock))
+        } else {
+            self.ftReadFreshSource(&fileLock)
+        };
         let mut errorClose = ResourceAcquisitionError::ferrorCreate();
         errorClose.fnReleaseLock(fileLock, pathLock,
             ResourceAcquisitionStage::UnlockRegistry, ResourceAcquisitionStage::CloseRegistryLock);
@@ -778,6 +805,26 @@ impl FreshStartupRootCustody {
             };
         }
         resultCapture
+    }
+
+    fn fbAcquireFreshCoordinator(&self, fileLock: &File, pathLock: &Path, optionalrecordDeadline: Option<Instant>)
+        -> Result<bool, ResourceAcquisitionError>
+    {
+        let mut resultLock = fnAcquireCanonicalLock(fileLock);
+        let mut bRetried = false;
+        if let Some(recordDeadline) = optionalrecordDeadline {
+            while resultLock.as_ref().is_err_and(|errorIo| errorIo.kind() == io::ErrorKind::WouldBlock) {
+                if Instant::now() >= recordDeadline { break; }
+                self.ftCheckNamedCoordinator(fileLock)?;
+                let recordRemaining = recordDeadline.saturating_duration_since(Instant::now());
+                std::thread::sleep(recordRemaining.min(Duration::from_millis(10)));
+                if Instant::now() >= recordDeadline { break; }
+                resultLock = fnAcquireCanonicalLock(fileLock);
+                bRetried = true;
+            }
+        }
+        resultLock.map(|()| bRetried).map_err(|errorIo|
+            ResourceAcquisitionError::ferrorKeepIo(ResourceAcquisitionStage::AcquireRegistryLock, pathLock, errorIo))
     }
 
     fn ftReadFreshSource(&self, fileLock: &File)
@@ -861,7 +908,13 @@ impl FreshStartupRootCustody {
     }
 
     pub(crate) fn fnRevalidate(&self) -> Result<(), ResourceAcquisitionError> {
-        self.ftCaptureTransaction().map(|_| ())
+        self.fnRevalidateWithCoordinatorDeadline(None)
+    }
+
+    pub(crate) fn fnRevalidateWithCoordinatorDeadline(&self, optionalrecordDeadline: Option<Instant>)
+        -> Result<(), ResourceAcquisitionError>
+    {
+        self.ftCaptureTransaction(optionalrecordDeadline).map(|_| ())
     }
 
     fn fnCloseOwnedRoots(&mut self, errorClose: &mut ResourceAcquisitionError) {
@@ -881,6 +934,10 @@ impl FreshStartupRootCustody {
 
     pub(crate) fn ftBorrowResource(&self) -> (&ResourceName, &ResourceId) {
         (&self.sResourceName, &self.identityResource)
+    }
+
+    pub(crate) fn fpathBorrowControlRoot(&self) -> &Path {
+        self.listRoots[0].0.fpathBorrowRoot()
     }
 }
 
@@ -949,7 +1006,7 @@ mod freshStartupTests {
             if bMalformed { fs::write(pathControl.join("registry.json"), b"not JSON").unwrap(); }
             let fileLock = OpenOptions::new().read(true).write(true).open(&pathLock).unwrap();
             let fileDuplicate = fileLock.try_clone().unwrap();
-            let resultRead = recordCustody.ftCaptureWithCoordinator(fileLock, &pathLock);
+            let resultRead = recordCustody.ftCaptureWithCoordinator(fileLock, &pathLock, None);
             if bMalformed {
                 assert_eq!(resultRead.unwrap_err().optionalerrorRefusal,
                     Some(ResourceAcquisitionRefusal::AmbiguousRegistry));
