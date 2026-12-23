@@ -73,6 +73,8 @@ impl ConfiguredJournalRoot {
     }
 
     pub(crate) fn fpathBorrowRoot(&self) -> &Path { &self.pathRoot }
+
+    pub(crate) fn fsBorrowResourceId(&self) -> &str { &self.sResourceId }
 }
 
 /// One filesystem-byte leaf, already derived by the caller's journal-name resolver.
@@ -141,6 +143,10 @@ impl JournalDiskReadFailure {
     /// A partial failed read is evidence, never a complete snapshot or its digest.
     pub fn fbaBorrowObservedReadPrefix(&self) -> &[u8] {
         &self.baObservedReadPrefix
+    }
+
+    pub(crate) fn fnAppendRootFailure(&mut self, mut errorRoot: Self) {
+        self.listIssues.append(&mut errorRoot.listIssues);
     }
 
     fn fbIsOnlyOpenNotFound(&self) -> bool {
@@ -372,6 +378,21 @@ pub(crate) fn frecordCaptureFromOpenedRoot(
             fileLeaf, recordSource, &recordRoot.pathRoot.join(&recordLeaf.sName)),
         Err(errorFailure) if errorFailure.fbIsOnlyOpenNotFound() => JournalDiskCapture::Absent,
         Err(errorFailure) => JournalDiskCapture::Unreadable(errorFailure),
+    }
+}
+
+/// Capture below the same directory already checked and retained by the caller.
+pub(crate) fn frecordCaptureFromRetainedRoot(
+    fileRoot: &File, iRootDevice: u64, iRootInode: u64,
+    recordRoot: &ConfiguredJournalRoot, recordLeaf: &JournalDiskLeaf,
+) -> JournalDiskCapture {
+    match fileRoot.try_clone() {
+        Ok(fileDuplicate) => frecordCaptureFromOpenedRoot(
+            (fileDuplicate, iRootDevice, iRootInode), recordRoot, recordLeaf),
+        Err(errorIo) => JournalDiskCapture::Unreadable(ferrorKeepReadFailure(vec![JournalDiskIoIssue {
+            recordStage: JournalDiskReadStage::OpenRoot, pathOperand: recordRoot.pathRoot.clone(),
+            errorIo, optionaliUncertainDescriptor: None,
+        }])),
     }
 }
 

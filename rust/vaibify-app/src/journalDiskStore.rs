@@ -7,7 +7,7 @@ use std::io::{self, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use vaibify_domain::operationJournal::{fjournalValidateDecodedJournal, DecodedJournalValue, JournalReadRefusal};
-use crate::journalDiskCapture::{ftOpenFreshRoot, operatingSystem as diskSystem, JournalDiskReadFailure};
+use crate::journalDiskCapture::{ftOpenFreshRoot, operatingSystem as diskSystem, JournalDiskLeaf, JournalDiskReadFailure};
 use crate::journalJsonEncoding::{fbaEncodeJournalJsonValue, JournalJsonEncodeError};
 use crate::journalJsonNumber::JournalIntegerDigitPolicy;
 use crate::journalResourceLease::{JournalResourceError, JournalResourceLease};
@@ -229,6 +229,11 @@ pub(crate) fn frecordStoreJournalSnapshot(
     }
     let recordPrepared = PreparedJournalSnapshot::frecordPrepare(jsonPayload, recordPolicy)?;
     frecordPublishPrepared(recordLease, recordPrepared)
+}
+
+/// Create only an absent validated leaf under an already verified directory handle.
+pub(crate) fn ffileCreateExclusiveLeaf(fileRoot: &File, recordLeaf: &JournalDiskLeaf) -> io::Result<File> {
+    operatingSystem::ffileCreateExclusive(fileRoot, recordLeaf.fsBorrowNativeName())
 }
 
 #[allow(unsafe_code)]

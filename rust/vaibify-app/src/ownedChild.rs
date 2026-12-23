@@ -24,6 +24,14 @@ pub(crate) mod journalProcess;
 pub(crate) mod processStartClock;
 pub(crate) use signalSystem::{fbProbeProcessGroupEmpty, fbProbeProcessPresence};
 
+pub(crate) fn foptionalsReadCurrentClaimIso() -> Option<String> {
+    let iUnixNanoseconds = match std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
+        Ok(recordDuration) => i128::try_from(recordDuration.as_nanos()).ok()?,
+        Err(errorBeforeEpoch) => -i128::try_from(errorBeforeEpoch.duration().as_nanos()).ok()?,
+    };
+    claimClock::foptionalsFormatClaimTime(iUnixNanoseconds)
+}
+
 const I_OWNED_CHILD_CHUNK_BYTES: usize = 8192;
 const F_OWNED_CHILD_REAP_POLL_MILLISECONDS: u64 = 50;
 
