@@ -8785,6 +8785,7 @@ def testFalsificationRegistryIsWellFormed():
     from tests.falsificationRegistry import LIST_FALSIFICATIONS
     listOffenders = []
     setSeenNodeIds = set()
+    dictFunctionNamesByPath = {}
     for entry in LIST_FALSIFICATIONS:
         if entry.nodeid in setSeenNodeIds:
             listOffenders.append(f"{entry.nodeid}: duplicate nodeid")
@@ -8811,11 +8812,12 @@ def testFalsificationRegistryIsWellFormed():
             listOffenders.append(f"{entry.nodeid}: missing test file {sTestFile}")
             continue
         sFunction = entry.nodeid.rsplit("::", 1)[1]
-        listFunctions = [
-            node.name for node in
-            _flistTestFunctions(pathTestFile.read_text(encoding="utf-8"))
-        ]
-        if sFunction not in listFunctions:
+        if pathTestFile not in dictFunctionNamesByPath:
+            dictFunctionNamesByPath[pathTestFile] = {
+                node.name for node in
+                _flistTestFunctions(pathTestFile.read_text(encoding="utf-8"))
+            }
+        if sFunction not in dictFunctionNamesByPath[pathTestFile]:
             listOffenders.append(
                 f"{entry.nodeid}: test function {sFunction} not found in {sTestFile}"
             )

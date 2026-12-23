@@ -426,7 +426,11 @@ def test_an_unanswered_image_probe_does_not_refuse(
     with fclientLive(appHub, sCredential) as client:
         fnRegisterProject(client, tmp_path, S_PROJECT_NAME)
         responseStart = client.post(f"/api/containers/{S_PROJECT_NAME}/start")
-    assert responseStart.status_code == 202, responseStart.text
+        assert responseStart.status_code == 202, responseStart.text
+        executor.eventRelease.set()
+        fnWaitForSettledResult(
+            client, appHub, responseStart.json()["sReservationId"],
+        )
 
 
 def test_a_session_holding_another_container_cannot_start_a_second(
@@ -881,10 +885,29 @@ def test_cancel_start_reaches_its_handler_while_a_start_is_live(
         ).json()
         assert executor.eventEntered.wait(timeout=5.0)
 
-        responseCancel = client.post(
-            f"/api/containers/{S_PROJECT_NAME}/start/cancel",
+        reservation = appHub.state.dictContainerOwners[S_PROJECT_NAME].reservation
+        assert reservation.sReservationId == dictStart["sReservationId"]
+        recordTask = reservation.recordStartTask
+        assert not recordTask.bCancelRequested
+        ffdictTerminate = recordTask.fdictTerminateLaunch
+
+        def fdictTerminateAndReleaseExecutor():
+            # Admission must set the flag before the termination method does.
+            assert recordTask.bCancelRequested
+            dictOutcome = ffdictTerminate()
+            executor.eventRelease.set()
+            return dictOutcome
+
+        monkeypatch.setattr(
+            recordTask, "fdictTerminateLaunch", fdictTerminateAndReleaseExecutor,
         )
-        executor.eventRelease.set()
+        try:
+            responseCancel = client.post(
+                f"/api/containers/{S_PROJECT_NAME}/start/cancel",
+            )
+            bReleasedByCancellation = executor.eventRelease.is_set()
+        finally:
+            executor.eventRelease.set()
 
         assert responseCancel.status_code != 409, (
             "the cancel was refused by the starting gate before it "
@@ -893,6 +916,9 @@ def test_cancel_start_reaches_its_handler_while_a_start_is_live(
         assert responseCancel.status_code == 200, responseCancel.text
         dictCancel = responseCancel.json()
         assert dictCancel["sReservationId"] == dictStart["sReservationId"]
+        assert bReleasedByCancellation, (
+            "cancel did not reach the held start's termination method"
+        )
         fnWaitForSettledResult(client, appHub, dictStart["sReservationId"])
 
 
