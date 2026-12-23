@@ -28,6 +28,7 @@ impl LeaseIdentity {
 pub struct BrowserSessionIdentity(String);
 impl BrowserSessionIdentity {
     pub fn fidentityCreateSession(sSession: String) -> Self { Self(sSession) }
+    pub fn fsBorrowSessionId(&self) -> &str { &self.0 }
     pub fn fbIsEmpty(&self) -> bool { self.0.is_empty() }
 }
 

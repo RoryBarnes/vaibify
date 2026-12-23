@@ -312,6 +312,21 @@ impl BrowserBootstrapEngine {
         Ok(self.foptionalsAuthenticateCredential(sCredential)?.is_some())
     }
 
+    /// End disconnected sessions first. Only the remaining expiry observations
+    /// need a later commit and possible socket closure by the caller.
+    pub(crate) fn flistBeginSessionSweep(
+        &self, dictRegistry: &mut RuntimeOwnershipRegistry, dWindowSeconds: f64,
+        dCapSeconds: f64, dIdleLimitSeconds: f64, fsDescribeDisconnect: impl Fn(&str) -> String,
+        sWallClockIso: &str,
+    ) -> Result<Vec<BrowserSessionExpiry>, BrowserBootstrapError> {
+        for recordOwner in dictRegistry.flistCaptureReconnectTimeouts(dWindowSeconds) {
+            let (sName, sSessionId) = recordOwner.ftBorrowBrowserBinding();
+            let sMessage = fsDescribeDisconnect(sName);
+            self.fbOrphanAfterDisconnect(dictRegistry, &recordOwner, sSessionId, dWindowSeconds, &sMessage, sWallClockIso)?;
+        }
+        self.flistDetectSessionExpiries(dictRegistry, dCapSeconds, dIdleLimitSeconds)
+    }
+
     /// The caller supplies one pair of resolved settings for the whole pass.
     pub(crate) fn flistDetectSessionExpiries(
         &self, dictRegistry: &RuntimeOwnershipRegistry, dCapSeconds: f64, dIdleLimitSeconds: f64,

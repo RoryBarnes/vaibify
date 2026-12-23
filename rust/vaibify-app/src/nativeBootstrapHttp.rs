@@ -237,9 +237,17 @@ mod tests {
 
     fn ftBindBrowserFixture(sSession: &str) -> (RuntimeOwnershipRegistry, OwnershipSnapshot, LeaseIdentity) {
         let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
-        let sName = ResourceName::fsCreate("fixture-name".into());
-        let identityResource = ResourceId::fidentityCreateId("distinct-id".into());
-        let identityLease = LeaseIdentity::fidentityCreateLease("fixture-lease".into());
+        let (recordOwner, identityLease) = ftAdoptBrowserFixture(&mut dictRegistry, sSession,
+            "fixture-name", "distinct-id", "fixture-lease");
+        (dictRegistry, recordOwner, identityLease)
+    }
+
+    fn ftAdoptBrowserFixture(
+        dictRegistry: &mut RuntimeOwnershipRegistry, sSession: &str, sResource: &str, sId: &str, sLease: &str,
+    ) -> (OwnershipSnapshot, LeaseIdentity) {
+        let sName = ResourceName::fsCreate(sResource.into());
+        let identityResource = ResourceId::fidentityCreateId(sId.into());
+        let identityLease = LeaseIdentity::fidentityCreateLease(sLease.into());
         let identityOwner = OwnershipIdentity::fidentityRecordOwnership(
             LeaseIdentity::fidentityCreateLease(S_NO_PRIOR_OWNER.into()), identityLease.clone(),
             LeaseGeneration::fiCreateGeneration(JournalInteger::fiCreateFromDecimal("7").unwrap()),
@@ -247,7 +255,45 @@ mod tests {
         );
         dictRegistry.fnRecordAdoptedOwner(sName.clone(), identityResource.clone(), identityOwner, None).unwrap();
         let recordOwner = dictRegistry.frecordCaptureOwnership(&sName, &identityResource).unwrap();
-        (dictRegistry, recordOwner, identityLease)
+        (recordOwner, identityLease)
+    }
+
+    #[tokio::test]
+    async fn fnSweepDisconnectedOwnersBeforeActiveSessionsEvenAfterRevocation() {
+        let (recordEngine, iPort, recordStop, taskServer) = ftStartHttp().await;
+        let sHost = format!("127.0.0.1:{iPort}");
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let recordPicker = frecordRedeemBrowser(&recordEngine, iPort).await;
+        let mut listDetached = Vec::new();
+        for (sName, sId, sLease, bRevoked) in [
+            ("first", "opaque-a", "lease-a", false), ("second", "opaque-b", "lease-b", true),
+        ] {
+            let (recordIssued, baBody) = ftRedeemBrowserWithRequest(&recordEngine, iPort).await;
+            let sSession = recordIssued.fsBorrowSessionId();
+            let (recordOwner, identityLease) = ftAdoptBrowserFixture(&mut dictRegistry, sSession, sName, sId, sLease);
+            let recordSocket = recordEngine.frecordOpenBrowserConnection(&mut dictRegistry, &recordOwner,
+                &recordIssued.sCredential, &identityLease, BrowserLane::Pipeline, false).unwrap();
+            if bRevoked {
+                assert!(recordEngine.fbRevokeSessionWithNotice(sSession, "earlier", "before").unwrap());
+            }
+            assert!(dictRegistry.fnRecordBrowserDisconnect(recordSocket).is_ok());
+            listDetached.push((recordOwner, baBody));
+        }
+        let listExpired = recordEngine.flistBeginSessionSweep(&mut dictRegistry, 0.0, 0.0, 0.0, |sName| {
+            assert!(matches!(sName, "first" | "second"));
+            format!("disconnected from {sName}")
+        }, "now").unwrap();
+        for (recordOwner, baBody) in listDetached {
+            assert!(dictRegistry.frecordReadBrowserActivity(&recordOwner).unwrap().optionalrecordOrphanedSince.is_some());
+            assert_eq!(ftPostBody(iPort, &sHost, &[], &baBody).await.0, 401);
+        }
+        assert_eq!(listExpired.len(), 1);
+        assert!(listExpired[0].sSessionId == recordPicker.sSessionId && listExpired[0].bReachedCap);
+        assert!(recordEngine.fbValidateCredential(&recordPicker.sCredential).unwrap());
+        assert!(recordEngine.foptionalrecordCommitSessionExpiry(
+            &mut dictRegistry, &listExpired[0], "cap", "idle", "now").unwrap().is_some());
+        assert!(!recordEngine.fbValidateCredential(&recordPicker.sCredential).unwrap());
+        fnStopHttp(recordStop, taskServer).await;
     }
 
     #[tokio::test]

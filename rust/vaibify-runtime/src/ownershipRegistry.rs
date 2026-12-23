@@ -76,6 +76,12 @@ pub struct OwnershipSnapshot {
     identityOwnership: Arc<OwnershipIdentity>,
 }
 
+impl OwnershipSnapshot {
+    pub fn ftBorrowBrowserBinding(&self) -> (&str, &str) {
+        (self.sName.fsBorrowName(), self.identityOwnership.fidentityBorrowBrowserSession().fsBorrowSessionId())
+    }
+}
+
 impl OwnershipRegistryRecord {
     fn frecordCaptureOwnership(&self, sName: &ResourceName) -> OwnershipSnapshot {
         OwnershipSnapshot {
@@ -110,6 +116,15 @@ impl RuntimeOwnershipRegistry {
     ) -> Option<(OwnershipSnapshot, BrowserActivity)> {
         let (sName, recordOwner) = self.foptionaltFindBrowserOwner(identityBrowser)?;
         Some((recordOwner.frecordCaptureOwnership(sName), recordOwner.recordActivity))
+    }
+
+    /// A disconnected owner can outlive the credential that opened its socket.
+    pub fn flistCaptureReconnectTimeouts(&self, dWindowSeconds: f64) -> Vec<OwnershipSnapshot> {
+        let recordNow = Instant::now();
+        self.dictOwners.iter()
+            .filter(|(_, recordOwner)| recordOwner.recordActivity.fbIsPastReconnectWindow(recordNow, dWindowSeconds))
+            .map(|(sName, recordOwner)| recordOwner.frecordCaptureOwnership(sName))
+            .collect()
     }
 
     /// Check the current owners before a claim. A later adoption repeats the
