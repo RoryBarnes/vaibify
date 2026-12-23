@@ -8,7 +8,7 @@ use std::io;
 use std::os::fd::OwnedFd;
 use std::process::{ExitStatus, Stdio};
 use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, ChildStdin, ChildStdout, ChildStderr, Command};
 use tokio::sync::Notify;
@@ -18,6 +18,9 @@ use vaibify_runtime::ownershipRegistry::{
 };
 use crate::browserBootstrap::fsMintStartReservationLabel;
 use crate::journalDiskCapture::operatingSystem;
+
+pub(crate) mod processStartClock;
+pub(crate) use signalSystem::{fbProbeProcessGroupEmpty, fbProbeProcessPresence};
 
 const I_OWNED_CHILD_CHUNK_BYTES: usize = 8192;
 const F_OWNED_CHILD_REAP_POLL_MILLISECONDS: u64 = 50;
@@ -515,9 +518,76 @@ async fn fnAwaitCancellation(recordRequest: &OwnedChildRequest) {
     }
 }
 
+#[derive(Debug)]
+pub(crate) enum ProcessClaimObservation {
+    Missing,
+    PresentWithoutClaim,
+    PresentWithoutClock(processStartClock::ProcessStartClockError),
+    Consistent,
+    LaterThanClaim,
+}
+
+/// Observe the requested PID and compare its estimated start to an already parsed claim.
+/// The optional instant is evidence from ps, independent of the initial presence check.
+pub(crate) async fn ftObserveProcessClaim(
+    tRequest: (i32, Option<SystemTime>),
+) -> io::Result<(ProcessClaimObservation, Option<SystemTime>)> {
+    let (iPid, optionalrecordClaim) = tRequest;
+    if !fbProbeProcessPresence(iPid)? {
+        return Ok((ProcessClaimObservation::Missing, None));
+    }
+    let Some(recordClaim) = optionalrecordClaim else {
+        return Ok((ProcessClaimObservation::PresentWithoutClaim, None));
+    };
+    let recordStart = match processStartClock::ftReadProcessStartClock(iPid).await {
+        Ok((recordStart, _)) => recordStart,
+        Err(errorClock) => return Ok((ProcessClaimObservation::PresentWithoutClock(errorClock), None)),
+    };
+    let recordObservation = if processStartClock::fbIsStartClockConsistentWithClaim((recordStart, recordClaim)) {
+        ProcessClaimObservation::Consistent
+    } else {
+        ProcessClaimObservation::LaterThanClaim
+    };
+    Ok((recordObservation, Some(recordStart)))
+}
+
 mod signalSystem {
     use super::{Child, OwnedChildIoStage, OwnedChildSignal};
     use std::io;
+
+    pub(crate) fn fbProbeProcessPresence(iPid: i32) -> io::Result<bool> {
+        if iPid <= 0 {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "process probe requires a positive PID"));
+        }
+        // SAFETY: The positive PID selects one process, and signal zero only checks existence and permissions.
+        #[allow(unsafe_code)]
+        let iStatus = unsafe { libc::kill(iPid, 0) };
+        if iStatus == 0 { return Ok(true); }
+        fbClassifyProcessPresenceError(io::Error::last_os_error())
+    }
+
+    pub(crate) fn fbProbeProcessGroupEmpty(iGroup: i32) -> io::Result<bool> {
+        if iGroup < 2 {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "group probe requires a group ID of at least two"));
+        }
+        // SAFETY: Group IDs of at least two select an explicit group, and signal zero delivers nothing.
+        #[allow(unsafe_code)]
+        let iStatus = unsafe { libc::killpg(iGroup, 0) };
+        if iStatus == 0 { return Ok(false); }
+        fbClassifyGroupEmptyError(io::Error::last_os_error())
+    }
+
+    fn fbClassifyProcessPresenceError(errorIo: io::Error) -> io::Result<bool> {
+        match errorIo.raw_os_error() {
+            Some(libc::ESRCH) => Ok(false),
+            Some(libc::EPERM | libc::EACCES) => Ok(true),
+            _ => Err(errorIo),
+        }
+    }
+
+    fn fbClassifyGroupEmptyError(errorIo: io::Error) -> io::Result<bool> {
+        if errorIo.raw_os_error() == Some(libc::ESRCH) { Ok(true) } else { Err(errorIo) }
+    }
 
     /// Exclusive owned Child, one waiter, no external reaper or borrowed PID.
     #[allow(unsafe_code)]
@@ -529,6 +599,23 @@ mod signalSystem {
         if unsafe { libc::kill(iPid, libc::SIGTERM) } == 0 { Ok(OwnedChildSignal::TerminateSent) }
         else { Err((OwnedChildIoStage::Terminate, io::Error::last_os_error())) }
     }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn fnDistinguishAbsentDeniedAndUnresolvedPresenceProbes() {
+            assert!(!fbClassifyProcessPresenceError(io::Error::from_raw_os_error(libc::ESRCH)).unwrap());
+            assert!(fbClassifyGroupEmptyError(io::Error::from_raw_os_error(libc::ESRCH)).unwrap());
+            for iDenied in [libc::EPERM, libc::EACCES] {
+                assert!(fbClassifyProcessPresenceError(io::Error::from_raw_os_error(iDenied)).unwrap());
+                assert_eq!(fbClassifyGroupEmptyError(io::Error::from_raw_os_error(iDenied)).unwrap_err().raw_os_error(), Some(iDenied));
+            }
+            assert_eq!(fbClassifyProcessPresenceError(io::Error::from_raw_os_error(libc::EIO)).unwrap_err().raw_os_error(), Some(libc::EIO));
+            assert_eq!(fbClassifyGroupEmptyError(io::Error::from_raw_os_error(libc::EIO)).unwrap_err().raw_os_error(), Some(libc::EIO));
+        }
+    }
 }
 
 #[cfg(test)]
@@ -537,7 +624,7 @@ mod tests {
     use std::fs::{self, DirBuilder};
     use std::os::fd::AsRawFd;
     use std::os::unix::fs::DirBuilderExt;
-    use std::os::unix::process::ExitStatusExt;
+    use std::os::unix::process::{CommandExt, ExitStatusExt};
     use std::sync::atomic::AtomicU64;
     use vaibify_domain::operationJournal::{JournalInteger, PythonString};
     use vaibify_domain::ownershipIdentity::{OwnershipIdentity, S_NO_PRIOR_OWNER};
@@ -546,6 +633,66 @@ mod tests {
     };
 
     static I_NEXT_FIXTURE: AtomicU64 = AtomicU64::new(0);
+
+    #[tokio::test]
+    async fn fnRefuseUnsupportedProcessAndGroupPresenceTargets() {
+        for iNumber in [0, -1, i32::MIN] {
+            assert_eq!(fbProbeProcessPresence(iNumber).unwrap_err().kind(), io::ErrorKind::InvalidInput);
+            assert_eq!(fbProbeProcessGroupEmpty(iNumber).unwrap_err().kind(), io::ErrorKind::InvalidInput);
+            assert_eq!(ftObserveProcessClaim((iNumber, None)).await.unwrap_err().kind(), io::ErrorKind::InvalidInput);
+        }
+        assert_eq!(fbProbeProcessGroupEmpty(1).unwrap_err().kind(), io::ErrorKind::InvalidInput);
+    }
+
+    #[tokio::test]
+    async fn fnObserveTheDisposableProcessClaimAndGroupBeforeAndAfterReaping() {
+        const S_WAIT: &str = "import select\nselect.select([0], [], [], 15)\n";
+        let fprocessSpawnFixture = |iGroup| {
+            let mut processCommand = Command::new("python3");
+            processCommand.args(["-I", "-B", "-c", S_WAIT]).stdin(Stdio::piped());
+            processCommand.as_std_mut().process_group(iGroup);
+            processCommand.spawn().unwrap()
+        };
+        let mut processLeader = fprocessSpawnFixture(0);
+        let iLeader = i32::try_from(processLeader.id().unwrap()).unwrap();
+        let mut processMember = fprocessSpawnFixture(iLeader);
+        let iMember = i32::try_from(processMember.id().unwrap()).unwrap();
+        let resultProcess = fbProbeProcessPresence(iLeader);
+        let resultGroup = fbProbeProcessGroupEmpty(iLeader);
+        let resultWithoutClaim = ftObserveProcessClaim((iLeader, None)).await;
+        let recordNow = SystemTime::now();
+        let resultConsistent = tokio::time::timeout(Duration::from_secs(5),
+            ftObserveProcessClaim((iLeader, Some(recordNow + Duration::from_secs(5))))).await;
+        let resultLater = tokio::time::timeout(Duration::from_secs(5),
+            ftObserveProcessClaim((iLeader, Some(recordNow - Duration::from_secs(30))))).await;
+        let resultLeaderWaiting = processLeader.try_wait();
+        let resultMemberWaiting = processMember.try_wait();
+        drop(processLeader.stdin.take());
+        let resultLeaderExit = tokio::time::timeout(Duration::from_secs(4), processLeader.wait()).await;
+        let tSurviving = (fbProbeProcessPresence(iLeader), fbProbeProcessGroupEmpty(iLeader),
+            fbProbeProcessPresence(iMember));
+        drop(processMember.stdin.take());
+        let resultMemberExit = tokio::time::timeout(Duration::from_secs(4), processMember.wait()).await;
+        let resultEmpty = fbProbeProcessGroupEmpty(iLeader);
+        let resultMissing = ftObserveProcessClaim((iMember, None)).await;
+
+        let iTestPid = i32::try_from(std::process::id()).unwrap();
+        assert_ne!(iLeader, iMember);
+        assert_ne!(iLeader, iTestPid);
+        assert_ne!(iMember, iTestPid);
+        assert!(matches!(resultProcess, Ok(true)));
+        assert!(matches!(resultGroup, Ok(false)));
+        assert!(matches!(resultWithoutClaim, Ok((ProcessClaimObservation::PresentWithoutClaim, None))));
+        assert!(matches!(resultConsistent, Ok(Ok((ProcessClaimObservation::Consistent, Some(_))))));
+        assert!(matches!(resultLater, Ok(Ok((ProcessClaimObservation::LaterThanClaim, Some(_))))));
+        assert!(matches!(resultLeaderWaiting, Ok(None)));
+        assert!(matches!(resultMemberWaiting, Ok(None)));
+        assert!(resultLeaderExit.unwrap().unwrap().success());
+        assert!(matches!(tSurviving, (Ok(false), Ok(false), Ok(true))));
+        assert!(resultMemberExit.unwrap().unwrap().success());
+        assert!(matches!(resultEmpty, Ok(true)));
+        assert!(matches!(resultMissing, Ok((ProcessClaimObservation::Missing, None))));
+    }
 
     struct OwnedChildTestGuard { optionalrecordLaunch: Option<OwnedChildLaunch> }
     impl OwnedChildTestGuard {
