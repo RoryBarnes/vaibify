@@ -19,6 +19,8 @@ use vaibify_runtime::ownershipRegistry::{
 use crate::browserBootstrap::fsMintStartReservationLabel;
 use crate::journalDiskCapture::operatingSystem;
 
+mod claimClock;
+pub(crate) mod journalProcess;
 pub(crate) mod processStartClock;
 pub(crate) use signalSystem::{fbProbeProcessGroupEmpty, fbProbeProcessPresence};
 

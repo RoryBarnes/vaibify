@@ -13,6 +13,7 @@ use crate::dockerContainerRead::{
     DockerContainerObservation, DockerContainerReadError,
     fbIsLowercaseHexIdentifier, frecordInspectRecordedTerminalContainer,
 };
+use crate::ownedChild::journalProcess::{HostProcessDetail, HostProcessVerdict, ftAssessHostProcess};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DockerExecReadError {
@@ -81,6 +82,7 @@ pub(crate) enum DockerTerminalReadError {
     UnsupportedExecId,
     UnsupportedContainerId,
     UnobservedState(RecordState),
+    NoSelectedClient,
     Exec(DockerExecReadError),
 }
 
@@ -112,6 +114,7 @@ pub(crate) enum DockerTerminalAssessmentDetail {
     ContainerRunning,
     ContainerStateUnknown,
     ExecStateUnanswered,
+    NoSelectedClient,
     ExecRead(DockerExecReadError),
     ContainerRead(DockerContainerReadError),
     UnsupportedRecord(DockerTerminalReadError),
@@ -135,6 +138,43 @@ pub(crate) struct DockerJournalIdentityLists {
     pub(crate) listBusy: Vec<OperationIdentity>,
     pub(crate) listQuarantined: Vec<OperationIdentity>,
     pub(crate) listOutsideProfile: Vec<OperationIdentity>,
+}
+
+#[derive(Debug)]
+pub(crate) enum JournalOperationAssessment {
+    Docker(DockerTerminalAssessment),
+    Host(HostProcessVerdict, HostProcessDetail),
+}
+
+enum JournalAssessmentClass {
+    WouldClear,
+    Busy,
+    Quarantined,
+    OutsideProfile,
+}
+
+#[derive(Default)]
+struct DockerOperationPass {
+    optionalrecordSelected: Option<Docker>,
+    optionalresultPrepared: Option<Result<Docker, DockerExecReadError>>,
+    setFetchedContainerIds: BTreeSet<String>,
+}
+
+impl DockerOperationPass {
+    async fn ftObserveDockerOperation(
+        &mut self, recordOperation: &JournalRecord, bIncludeOrdinaryExec: bool,
+    ) -> Result<(DockerExecObservation, DockerTerminalFollowup), DockerTerminalReadError> {
+        let tTarget = ftReadDockerOperationInput(recordOperation, bIncludeOrdinaryExec)?;
+        if let Some(recordSelected) = self.optionalrecordSelected.take() {
+            self.optionalresultPrepared = Some(crate::dockerDaemon::frecordPrepareDockerReadClient(recordSelected).await
+                .map_err(|_| DockerExecReadError::VersionNegotiation));
+        }
+        match self.optionalresultPrepared.as_ref().ok_or(DockerTerminalReadError::NoSelectedClient)? {
+            Ok(recordPrepared) => ftObservePreparedDockerOperation(
+                recordPrepared, tTarget, &mut self.setFetchedContainerIds).await,
+            Err(errorExec) => Err(DockerTerminalReadError::Exec(*errorExec)),
+        }
+    }
 }
 
 enum DockerFollowupTarget<'journal> {
@@ -162,77 +202,113 @@ pub(crate) async fn ftObserveDockerTerminal(
 pub(crate) async fn flistObserveDockerTerminals(
     recordDocker: Docker, listTerminals: &[JournalRecord],
 ) -> Vec<(&OperationIdentity, Result<(DockerExecObservation, DockerTerminalFollowup), DockerTerminalReadError>)> {
-    flistObserveDockerOperationRecords(recordDocker, listTerminals.iter(), false).await.into_iter()
-        .map(|(recordTerminal, resultObservation)| (recordTerminal.fidentityBorrowOperation(), resultObservation))
-        .collect()
-}
-
-async fn flistObserveDockerOperationRecords<'journal>(
-    recordDocker: Docker, iterOperations: impl Iterator<Item = &'journal JournalRecord>, bIncludeOrdinaryExec: bool,
-) -> Vec<(&'journal JournalRecord, Result<(DockerExecObservation, DockerTerminalFollowup), DockerTerminalReadError>)> {
-    let mut listObservations = Vec::with_capacity(iterOperations.size_hint().0);
-    let mut setFetchedContainerIds = BTreeSet::new();
-    let mut optionalresultPrepared = None;
-    for recordOperation in iterOperations {
-        let tTarget = match ftReadDockerOperationInput(recordOperation, bIncludeOrdinaryExec) {
-            Ok(tTarget) => tTarget,
-            Err(errorRead) => {
-                listObservations.push((recordOperation, Err(errorRead)));
-                continue;
-            }
-        };
-        if optionalresultPrepared.is_none() {
-            optionalresultPrepared = Some(crate::dockerDaemon::frecordPrepareDockerReadClient(recordDocker.clone()).await
-                .map_err(|_| DockerExecReadError::VersionNegotiation));
-        }
-        let resultObservation = match optionalresultPrepared.as_ref().expect("initialized for a supported record") {
-            Ok(recordPrepared) => ftObservePreparedDockerOperation(
-                recordPrepared, tTarget, &mut setFetchedContainerIds).await,
-            Err(errorExec) => Err(DockerTerminalReadError::Exec(*errorExec)),
-        };
-        listObservations.push((recordOperation, resultObservation));
+    let mut listObservations = Vec::with_capacity(listTerminals.len());
+    let mut recordPass = DockerOperationPass { optionalrecordSelected: Some(recordDocker), ..Default::default() };
+    for recordTerminal in listTerminals {
+        let resultObservation = recordPass.ftObserveDockerOperation(recordTerminal, false).await;
+        listObservations.push((recordTerminal.fidentityBorrowOperation(), resultObservation));
     }
     listObservations
 }
 
-/// Assess each operation for display in Python string order.
-pub(crate) async fn flistAssessDockerOperationJournal(
-    recordDocker: Docker, journalCurrent: &JournalV1,
-) -> Vec<(&OperationIdentity, DockerTerminalAssessment)> {
+fn flistSortOperationReferences(journalCurrent: &JournalV1) -> Vec<&JournalRecord> {
     let mut listOperations: Vec<_> = journalCurrent.flistBorrowOperations().iter().collect();
     listOperations.sort_by(|recordLeft, recordRight| recordLeft.fidentityBorrowOperation().fsBorrowOperationId()
         .cmp(recordRight.fidentityBorrowOperation().fsBorrowOperationId()));
-    flistObserveDockerOperationRecords(recordDocker, listOperations.into_iter(), true).await.into_iter()
-        .map(|(recordOperation, resultObservation)| ftAssessObservedDockerOperation(recordOperation, resultObservation))
-        .collect()
+    listOperations
 }
 
-/// Return the sorted verdicts and their read-only summary from a single pass.
-pub(crate) async fn ftAssessAndSummarizeDockerOperationJournal(
+/// Assess host and Docker operations in one ordered, read-only pass.
+pub(crate) async fn ftAssessAndSummarizeJournalOperations(
+    optionalrecordDocker: Option<Docker>, journalCurrent: &JournalV1,
+) -> (
+    Vec<(&OperationIdentity, JournalOperationAssessment)>,
+    DockerJournalObservedState,
+    DockerJournalIdentityLists,
+) {
+    let mut recordPass = DockerOperationPass { optionalrecordSelected: optionalrecordDocker, ..Default::default() };
+    let mut listAssessments = Vec::with_capacity(journalCurrent.flistBorrowOperations().len());
+    for recordOperation in flistSortOperationReferences(journalCurrent) {
+        let sKind = recordOperation.fsBorrowKind();
+        if sKind.fbEqualsUnicode("host-exec") || sKind.fbEqualsUnicode("helper") {
+            let (identityOperation, recordVerdict, recordDetail) = ftAssessHostProcess(recordOperation).await;
+            listAssessments.push((identityOperation, JournalOperationAssessment::Host(recordVerdict, recordDetail)));
+        } else {
+            let resultObservation = recordPass.ftObserveDockerOperation(recordOperation, true).await;
+            let (identityOperation, recordAssessment) = ftAssessObservedDockerOperation(recordOperation, resultObservation);
+            listAssessments.push((identityOperation, JournalOperationAssessment::Docker(recordAssessment)));
+        }
+    }
+    let (recordState, recordIdentities) = ftSummarizeJournalAssessmentClasses(listAssessments.iter().map(
+        |(identityOperation, recordAssessment)| match recordAssessment {
+            JournalOperationAssessment::Docker(recordDocker) => ftClassifyDockerAssessment((*identityOperation, recordDocker)),
+            JournalOperationAssessment::Host(recordVerdict, _) => (*identityOperation, match recordVerdict {
+                HostProcessVerdict::Settled => JournalAssessmentClass::WouldClear,
+                HostProcessVerdict::Busy => JournalAssessmentClass::Busy,
+                HostProcessVerdict::QuarantinePermanent => JournalAssessmentClass::Quarantined,
+                HostProcessVerdict::OutsideProfile => JournalAssessmentClass::OutsideProfile,
+            }),
+        }));
+    (listAssessments, recordState, recordIdentities)
+}
+
+#[cfg(test)]
+async fn ftAssessAndSummarizeDockerOperationJournal(
     recordDocker: Docker, journalCurrent: &JournalV1,
 ) -> (
     Vec<(&OperationIdentity, DockerTerminalAssessment)>,
     DockerJournalObservedState,
     DockerJournalIdentityLists,
 ) {
-    let listAssessments = flistAssessDockerOperationJournal(recordDocker, journalCurrent).await;
-    let (recordState, recordIdentities) = ftSummarizeDockerOperationVerdicts(&listAssessments);
+    let (listAssessments, recordState, recordIdentities) =
+        ftAssessAndSummarizeJournalOperations(Some(recordDocker), journalCurrent).await;
+    let listAssessments = listAssessments.into_iter().map(|(identityOperation, recordAssessment)| match recordAssessment {
+        JournalOperationAssessment::Docker(recordDocker) => (identityOperation, recordDocker),
+        JournalOperationAssessment::Host(..) => panic!("expected only Docker fixture records"),
+    }).collect();
     (listAssessments, recordState, recordIdentities)
 }
 
+#[cfg(test)]
+async fn flistAssessDockerOperationJournal(
+    recordDocker: Docker, journalCurrent: &JournalV1,
+) -> Vec<(&OperationIdentity, DockerTerminalAssessment)> {
+    ftAssessAndSummarizeDockerOperationJournal(recordDocker, journalCurrent).await.0
+}
+
+#[cfg(test)]
 fn ftSummarizeDockerOperationVerdicts(
     listAssessments: &[(&OperationIdentity, DockerTerminalAssessment)],
 ) -> (DockerJournalObservedState, DockerJournalIdentityLists) {
+    ftSummarizeJournalAssessmentClasses(listAssessments.iter().map(
+        |(identityOperation, recordAssessment)| ftClassifyDockerAssessment((*identityOperation, recordAssessment))))
+}
+
+fn ftClassifyDockerAssessment<'journal>(
+    tAssessment: (&'journal OperationIdentity, &DockerTerminalAssessment),
+) -> (&'journal OperationIdentity, JournalAssessmentClass) {
     use DockerTerminalAssessment::*;
 
+    let (identityOperation, recordAssessment) = tAssessment;
+    (identityOperation, match recordAssessment {
+        PreparedBeforeLaunch | SettledExecExited | SettledExecAbsent | SettledContainerStopped | SettledContainerAbsent =>
+            JournalAssessmentClass::WouldClear,
+        Busy => JournalAssessmentClass::Busy,
+        QuarantinePermanent(_) | QuarantineTransient(_) => JournalAssessmentClass::Quarantined,
+        OutsideProfile(_) => JournalAssessmentClass::OutsideProfile,
+    })
+}
+
+fn ftSummarizeJournalAssessmentClasses<'journal>(
+    iterAssessments: impl Iterator<Item = (&'journal OperationIdentity, JournalAssessmentClass)>,
+) -> (DockerJournalObservedState, DockerJournalIdentityLists) {
     let mut recordIdentities = DockerJournalIdentityLists::default();
-    for &(identityOperation, ref recordAssessment) in listAssessments {
-        let listIdentities = match recordAssessment {
-            PreparedBeforeLaunch | SettledExecExited | SettledExecAbsent | SettledContainerStopped | SettledContainerAbsent =>
-                &mut recordIdentities.listWouldClear,
-            Busy => &mut recordIdentities.listBusy,
-            QuarantinePermanent(_) | QuarantineTransient(_) => &mut recordIdentities.listQuarantined,
-            OutsideProfile(_) => &mut recordIdentities.listOutsideProfile,
+    for (identityOperation, recordClass) in iterAssessments {
+        let listIdentities = match recordClass {
+            JournalAssessmentClass::WouldClear => &mut recordIdentities.listWouldClear,
+            JournalAssessmentClass::Busy => &mut recordIdentities.listBusy,
+            JournalAssessmentClass::Quarantined => &mut recordIdentities.listQuarantined,
+            JournalAssessmentClass::OutsideProfile => &mut recordIdentities.listOutsideProfile,
         };
         listIdentities.push(identityOperation.clone());
     }
@@ -280,8 +356,11 @@ fn ftAssessObservedDockerOperation(
     }
     let (recordExec, recordFollowup) = match resultObservation {
         Ok(tObservation) => tObservation,
-        Err(DockerTerminalReadError::Exec(_)) if recordState == RecordState::CancelRequested =>
+        Err(DockerTerminalReadError::Exec(_) | DockerTerminalReadError::NoSelectedClient)
+            if recordState == RecordState::CancelRequested =>
             return (identityOperation, QuarantinePermanent(CancellationCleanupUnproven)),
+        Err(DockerTerminalReadError::NoSelectedClient) =>
+            return (identityOperation, QuarantineTransient(NoSelectedClient)),
         Err(DockerTerminalReadError::Exec(errorExec)) =>
             return (identityOperation, QuarantineTransient(ExecRead(errorExec))),
         Err(errorRead) => return (identityOperation, OutsideProfile(UnsupportedRecord(errorRead))),
@@ -576,6 +655,37 @@ mod tests {
             Some(bRunning) => serde_json::json!({"Id": S_TERMINAL_CONTAINER_ID, "State": {"Running": bRunning}}),
             None => serde_json::json!({"Id": S_TERMINAL_CONTAINER_ID}),
         }.to_string()
+    }
+
+    #[tokio::test]
+    async fn fnKeepAnUnavailableSelectedClientDistinctFromUnsupportedDockerRecords() {
+        use DockerTerminalAssessment::*;
+        use DockerTerminalAssessmentDetail::*;
+        let sJournal = format!(r#"{{"iSchemaVersion":1,"dictOperations":{{
+            "03-unsupported":{{"sState":"IN_FLIGHT","sKind":"exec","sTarget":"target",
+                "sPreparedIso":"before","sInFlightIso":"then","sDockerExecId":"short"}},
+            "02-canceled":{{"sState":"CANCEL_REQUESTED","sKind":"terminal","sTarget":"target",
+                "sPreparedIso":"before","sInFlightIso":"then","sDockerExecId":"{S_TERMINAL_EXEC_ID}",
+                "sDockerContainerId":"{S_TERMINAL_CONTAINER_ID}"}},
+            "01-unavailable":{{"sState":"IN_FLIGHT","sKind":"exec","sTarget":"target",
+                "sPreparedIso":"before","sInFlightIso":"then","sDockerExecId":"{S_TERMINAL_EXEC_ID}"}}
+        }}}}"#);
+        let journalCurrent = fjournalReadFixtureJournal(&sJournal);
+        let (listAssessments, recordState, recordIdentities) =
+            ftAssessAndSummarizeJournalOperations(None, &journalCurrent).await;
+        assert!(matches!(listAssessments.as_slice(), [
+            (identityUnavailable, JournalOperationAssessment::Docker(QuarantineTransient(NoSelectedClient))),
+            (identityCanceled, JournalOperationAssessment::Docker(QuarantinePermanent(CancellationCleanupUnproven))),
+            (identityUnsupported, JournalOperationAssessment::Docker(OutsideProfile(
+                UnsupportedRecord(DockerTerminalReadError::UnsupportedExecId)))),
+        ] if identityUnavailable.fsBorrowOperationId().fbEqualsUnicode("01-unavailable")
+            && identityCanceled.fsBorrowOperationId().fbEqualsUnicode("02-canceled")
+            && identityUnsupported.fsBorrowOperationId().fbEqualsUnicode("03-unsupported")));
+        assert_eq!(recordState, DockerJournalObservedState::Incomplete);
+        assert_eq!(recordIdentities.listQuarantined, vec![listAssessments[0].0.clone(), listAssessments[1].0.clone()]);
+        assert_eq!(recordIdentities.listOutsideProfile, vec![listAssessments[2].0.clone()]);
+        assert!(recordIdentities.listWouldClear.is_empty());
+        assert!(recordIdentities.listBusy.is_empty());
     }
 
     #[tokio::test]

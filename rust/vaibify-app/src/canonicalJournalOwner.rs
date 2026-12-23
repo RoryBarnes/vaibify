@@ -3,8 +3,8 @@
 #![forbid(unsafe_code)]
 
 use crate::dockerExecRead::{
-    ftAssessAndSummarizeDockerOperationJournal, DockerJournalIdentityLists, DockerJournalObservedState,
-    DockerTerminalAssessment,
+    ftAssessAndSummarizeJournalOperations, DockerJournalIdentityLists, DockerJournalObservedState,
+    JournalOperationAssessment,
 };
 use crate::journalSession::JournalSessionVersion;
 use std::collections::BTreeSet;
@@ -185,13 +185,13 @@ impl CanonicalJournalOwner {
         Ok(())
     }
 
-    /// Observe one version of the current owner's journal using the caller's Docker.
+    /// Observe one version of the current owner's journal with the caller's optional Docker client.
     /// The returned observations grant no settlement or release authority.
     pub(crate) async fn ftObserveDockerJournal(
         lockProject: &Arc<Mutex<Self>>, lockRegistry: &Mutex<RuntimeOwnershipRegistry>,
-        tTarget: &(ResourceName, LeaseGeneration), recordDocker: bollard::Docker,
+        tTarget: &(ResourceName, LeaseGeneration), optionalrecordDocker: Option<bollard::Docker>,
     ) -> Result<(
-        JournalSessionVersion, Vec<(OperationIdentity, DockerTerminalAssessment)>,
+        JournalSessionVersion, Vec<(OperationIdentity, JournalOperationAssessment)>,
         DockerJournalObservedState, DockerJournalIdentityLists,
     ), JournalOwnerError> {
         let lockOwner = Arc::clone(lockProject).try_lock_owned()
@@ -208,7 +208,7 @@ impl CanonicalJournalOwner {
         // The submitted observation keeps the project occupied if its caller is cancelled.
         let (lockOwner, listAssessments, recordState, recordIdentities) = tokio::spawn(async move {
             let (listAssessments, recordState, recordIdentities) =
-                ftAssessAndSummarizeDockerOperationJournal(recordDocker, &journalCurrent).await;
+                ftAssessAndSummarizeJournalOperations(optionalrecordDocker, &journalCurrent).await;
             let listAssessments = listAssessments.into_iter().map(|(identityOperation, recordAssessment)|
                 (identityOperation.clone(), recordAssessment)).collect::<Vec<_>>();
             (lockOwner, listAssessments, recordState, recordIdentities)
@@ -277,6 +277,8 @@ impl Drop for CanonicalJournalOwner {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dockerExecRead::DockerTerminalAssessment;
+    use crate::ownedChild::journalProcess::{HostProcessDetail, HostProcessVerdict};
     use std::cell::{Cell, RefCell};
     use std::fs;
     use std::time::Duration;
@@ -409,6 +411,160 @@ mod tests {
         (recordDocker, recordWaitEntered, recordRelease, taskDaemon)
     }
 
+    fn ftStartWaitingJournalChild() -> (u32, std::sync::mpsc::Sender<()>, JoinHandle<bool>) {
+        use std::os::unix::process::CommandExt;
+        use std::process::{Command, Stdio};
+
+        let mut processChild = Command::new("python3")
+            .args(["-I", "-B", "-c", "import select\nselect.select([0], [], [], 20)\n"])
+            .stdin(Stdio::piped()).process_group(0).spawn().unwrap();
+        let iPid = processChild.id();
+        let (recordCloseInput, recordWaitCloseInput) = std::sync::mpsc::channel();
+        let taskReap = tokio::task::spawn_blocking(move || {
+            let _ = recordWaitCloseInput.recv_timeout(Duration::from_secs(20));
+            drop(processChild.stdin.take());
+            processChild.wait().unwrap().success()
+        });
+        (iPid, recordCloseInput, taskReap)
+    }
+
+    fn ftPrepareMixedJournalOwner(
+        recordFixture: &JournalMutationFixture, iPid: u32,
+    ) -> (RuntimeOwnershipRegistry, CanonicalJournalOwner, Vec<u8>) {
+        let jsonHost = serde_json::json!({
+            "sState":"IN_FLIGHT", "sKind":"host-exec", "sTarget":"fixture-host-target",
+            "sPreparedIso":"2099-02-03T04:05:06+00:00", "sInFlightIso":"2099-02-03T04:05:07+00:00",
+            "iHolderPid":iPid, "iHolderProcessGroup":iPid,
+        });
+        let mut jsonHelper = jsonHost.clone();
+        jsonHelper["sKind"] = "helper".into();
+        let jsonDocker = serde_json::json!({
+            "sState":"IN_FLIGHT", "sKind":"exec", "sTarget":"fixture-docker-target",
+            "sPreparedIso":"2001-02-03T04:05:06+00:00", "sInFlightIso":"2001-02-03T04:05:07+00:00",
+            "sDockerExecId":S_OBSERVED_EXEC,
+        });
+        let baJournal = format!(r#"{{"iSchemaVersion":1,"dictOperations":{{
+            "03-reaped":{jsonHelper},"02-docker":{jsonDocker},"01-live":{jsonHost}
+        }}}}"#).into_bytes();
+        let (dictRegistry, recordOwner) = ftAdoptFixtureJournal(recordFixture, &baJournal);
+        (dictRegistry, recordOwner, baJournal)
+    }
+
+    fn ftAdoptFixtureJournal(
+        recordFixture: &JournalMutationFixture, baJournal: &[u8],
+    ) -> (RuntimeOwnershipRegistry, CanonicalJournalOwner) {
+        let recordSession = frecordCreateSession(recordFixture);
+        fs::write(recordFixture.pathControl.join("journal/fixture-owner.operationJournal"), baJournal).unwrap();
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let recordOwner = CanonicalJournalOwner::frecordAdoptCurrentSession(
+            recordSession, &mut dictRegistry, fidentityCreateOwner(), None).unwrap();
+        (dictRegistry, recordOwner)
+    }
+
+    #[tokio::test]
+    async fn fnReadTheSameHostChildOnBothSidesOfACanonicalDockerObservation() {
+        let (iPid, recordCloseInput, taskReap) = ftStartWaitingJournalChild();
+        let (recordFixture, dictRegistry, recordOwner, baBefore) = tokio::task::spawn_blocking(move || {
+            let recordFixture = JournalMutationFixture::frecordCreate();
+            let (dictRegistry, recordOwner, baBefore) = ftPrepareMixedJournalOwner(&recordFixture, iPid);
+            (recordFixture, dictRegistry, recordOwner, baBefore)
+        }).await.unwrap();
+        let tTarget = ftIssueFixtureTransferTarget(&dictRegistry);
+        let lockProject = Arc::new(Mutex::new(recordOwner));
+        let lockRegistry = Mutex::new(dictRegistry);
+        let (recordDocker, recordWaitEntered, recordRelease, taskDaemon) = ftStartGatedJournalDaemon().await;
+        let mut futureObserve = Box::pin(CanonicalJournalOwner::ftObserveDockerJournal(
+            &lockProject, &lockRegistry, &tTarget, Some(recordDocker)));
+        tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::select! {
+                resultObserved = &mut futureObserve => panic!("finished before the daemon gate: {}", resultObserved.is_ok()),
+                resultEntered = recordWaitEntered => resultEntered.unwrap(),
+            }
+        }).await.unwrap();
+        assert!(lockProject.try_lock().is_err());
+        assert!(lockRegistry.try_lock().is_ok());
+        recordCloseInput.send(()).unwrap();
+        assert!(tokio::time::timeout(Duration::from_secs(5), taskReap).await.unwrap().unwrap());
+        recordRelease.send(()).unwrap();
+        let (recordVersion, listAssessments, recordState, recordIdentities) =
+            tokio::time::timeout(Duration::from_secs(5), futureObserve).await.unwrap().unwrap();
+        tokio::time::timeout(Duration::from_secs(5), taskDaemon).await.unwrap().unwrap();
+
+        assert!(matches!(recordVersion, JournalSessionVersion::Captured(_)));
+        assert_eq!(recordState, DockerJournalObservedState::Busy);
+        assert!(matches!(listAssessments.as_slice(), [
+            (identityLive, JournalOperationAssessment::Host(
+                HostProcessVerdict::Busy, HostProcessDetail::HolderPresent(iObservedPid))),
+            (identityDocker, JournalOperationAssessment::Docker(DockerTerminalAssessment::SettledExecExited)),
+            (identityReaped, JournalOperationAssessment::Host(HostProcessVerdict::Settled, HostProcessDetail::GroupEmpty)),
+        ] if u32::try_from(*iObservedPid) == Ok(iPid)
+            && identityLive.fsBorrowOperationId().fbEqualsUnicode("01-live")
+            && identityDocker.fsBorrowOperationId().fbEqualsUnicode("02-docker")
+            && identityReaped.fsBorrowOperationId().fbEqualsUnicode("03-reaped")));
+        assert!(recordIdentities.listOutsideProfile.is_empty());
+        assert_eq!(recordIdentities.listBusy, vec![listAssessments[0].0.clone()]);
+        assert_eq!(recordIdentities.listWouldClear, vec![listAssessments[1].0.clone(), listAssessments[2].0.clone()]);
+        assert!(recordIdentities.listQuarantined.is_empty());
+        let recordOwner = Arc::into_inner(lockProject).unwrap().into_inner();
+        tokio::task::spawn_blocking(move || {
+            assert_eq!(fs::read(recordFixture.pathControl.join("journal/fixture-owner.operationJournal")).unwrap(), baBefore);
+            fnRequireCanonicalBusy(&recordFixture);
+            let recordSession = recordOwner.frecordTakeCurrentSession(&lockRegistry.into_inner()).unwrap();
+            recordFixture.fnDisposeUncertainLease(recordSession.frecordIntoLease());
+            recordFixture.fnRemove();
+        }).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn fnPreserveAnUnestablishedHostClaimWithoutADockerClient() {
+        let (iPid, recordCloseInput, taskReap) = ftStartWaitingJournalChild();
+        let baJournal = format!(r#"{{"iSchemaVersion":1,"dictOperations":{{
+            "02-quarantine":{{"sState":"NEEDS_RECONCILIATION","sKind":"helper","sTarget":"target",
+              "sPreparedIso":"before","sNote":"retained"}},
+            "01-legacy":{{"sState":"IN_FLIGHT","sKind":"host-exec","sTarget":"target",
+              "sPreparedIso":"before","sInFlightIso":"2099-02-03T04:05:07","iHolderPid":{iPid},"iHolderProcessGroup":{iPid}}},
+            "00-prepared":{{"sState":"PREPARED","sKind":"helper","sTarget":"target","sPreparedIso":"before"}}
+        }}}}"#).into_bytes();
+        let (recordFixture, dictRegistry, recordOwner) = tokio::task::spawn_blocking({
+            let baJournal = baJournal.clone();
+            move || {
+                let recordFixture = JournalMutationFixture::frecordCreate();
+                let (dictRegistry, recordOwner) = ftAdoptFixtureJournal(&recordFixture, &baJournal);
+                (recordFixture, dictRegistry, recordOwner)
+            }
+        }).await.unwrap();
+        let tTarget = ftIssueFixtureTransferTarget(&dictRegistry);
+        let lockProject = Arc::new(Mutex::new(recordOwner));
+        let lockRegistry = Mutex::new(dictRegistry);
+        let resultObserved = tokio::time::timeout(Duration::from_secs(5), CanonicalJournalOwner::ftObserveDockerJournal(
+            &lockProject, &lockRegistry, &tTarget, None)).await;
+        recordCloseInput.send(()).unwrap();
+        assert!(tokio::time::timeout(Duration::from_secs(5), taskReap).await.unwrap().unwrap());
+        let (_, listAssessments, recordState, recordIdentities) = resultObserved.unwrap().unwrap();
+        assert!(matches!(listAssessments.as_slice(), [
+            (identityPrepared, JournalOperationAssessment::Host(HostProcessVerdict::Settled, HostProcessDetail::PreparedBeforeLaunch)),
+            (identityLegacy, JournalOperationAssessment::Host(HostProcessVerdict::OutsideProfile, HostProcessDetail::UnsupportedClaimTime)),
+            (identityQuarantine, JournalOperationAssessment::Host(
+                HostProcessVerdict::QuarantinePermanent, HostProcessDetail::StoredQuarantine(Some(sNote)))),
+        ] if identityPrepared.fsBorrowOperationId().fbEqualsUnicode("00-prepared")
+            && identityLegacy.fsBorrowOperationId().fbEqualsUnicode("01-legacy")
+            && identityQuarantine.fsBorrowOperationId().fbEqualsUnicode("02-quarantine")
+            && sNote.fbEqualsUnicode("retained")));
+        assert_eq!(recordState, DockerJournalObservedState::Incomplete);
+        assert_eq!(recordIdentities.listWouldClear, vec![listAssessments[0].0.clone()]);
+        assert_eq!(recordIdentities.listOutsideProfile, vec![listAssessments[1].0.clone()]);
+        assert_eq!(recordIdentities.listQuarantined, vec![listAssessments[2].0.clone()]);
+        assert!(recordIdentities.listBusy.is_empty());
+        let recordOwner = Arc::into_inner(lockProject).unwrap().into_inner();
+        tokio::task::spawn_blocking(move || {
+            assert_eq!(fs::read(recordFixture.pathControl.join("journal/fixture-owner.operationJournal")).unwrap(), baJournal);
+            fnRequireCanonicalBusy(&recordFixture);
+            let recordSession = recordOwner.frecordTakeCurrentSession(&lockRegistry.into_inner()).unwrap();
+            recordFixture.fnDisposeUncertainLease(recordSession.frecordIntoLease());
+            recordFixture.fnRemove();
+        }).await.unwrap();
+    }
+
     #[tokio::test]
     async fn fnDiscardStaleCanonicalDockerJournalObservationsAndReleaseTheRegistryDuringDaemonWait() {
         for sChange in ["current", "bytes", "owner", "poison", "cancel"] {
@@ -423,10 +579,10 @@ mod tests {
             let (recordDocker, recordWaitEntered, recordRelease, taskDaemon) = ftStartGatedJournalDaemon().await;
             let tWrongName = (ResourceName::fsCreate("fixture-resource-id".into()), tTarget.1.clone());
             assert!(matches!(CanonicalJournalOwner::ftObserveDockerJournal(
-                &lockProject, &lockRegistry, &tWrongName, recordDocker.clone()).await,
+                &lockProject, &lockRegistry, &tWrongName, Some(recordDocker.clone())).await,
                 Err(JournalOwnerError::Registry(OwnershipRegistryError::WrongResource))));
             let mut futureObserve = Box::pin(CanonicalJournalOwner::ftObserveDockerJournal(
-                &lockProject, &lockRegistry, &tTarget, recordDocker.clone()));
+                &lockProject, &lockRegistry, &tTarget, Some(recordDocker.clone())));
             tokio::time::timeout(Duration::from_secs(5), async {
                 tokio::select! {
                     resultObserved = &mut futureObserve => panic!("finished before the daemon gate: {}", resultObserved.is_ok()),
@@ -435,7 +591,7 @@ mod tests {
             }).await.unwrap();
             assert!(lockProject.try_lock().is_err());
             assert!(matches!(CanonicalJournalOwner::ftObserveDockerJournal(
-                &lockProject, &lockRegistry, &tTarget, recordDocker).await, Err(JournalOwnerError::ProjectBusy)));
+                &lockProject, &lockRegistry, &tTarget, Some(recordDocker)).await, Err(JournalOwnerError::ProjectBusy)));
             fnRequireCanonicalBusy(&recordFixture);
             let mut lockCurrent = lockRegistry.try_lock().expect("daemon wait retains no registry guard");
             let mut baExpected = baBefore;
@@ -471,7 +627,9 @@ mod tests {
                     _ => {
                         let (recordVersion, listAssessments, recordState, recordIdentities) = resultObserved.unwrap();
                         assert!(matches!(recordVersion, JournalSessionVersion::Captured(_)));
-                        assert_eq!(listAssessments, vec![(identityOperation.clone(), DockerTerminalAssessment::SettledExecExited)]);
+                        assert!(matches!(listAssessments.as_slice(),
+                            [(identityObserved, JournalOperationAssessment::Docker(DockerTerminalAssessment::SettledExecExited))]
+                            if identityObserved == &identityOperation));
                         assert_eq!(recordState, DockerJournalObservedState::AllSettled);
                         assert_eq!(recordIdentities.listWouldClear, vec![identityOperation]);
                         assert!(recordIdentities.listBusy.is_empty());
@@ -509,7 +667,7 @@ mod tests {
                     &sEndpoint, 8, bollard::API_DEFAULT_VERSION).unwrap();
                 let (taskBlock, recordRelease) = ftOccupyJournalWorker().await;
                 let mut futureObserve = Box::pin(CanonicalJournalOwner::ftObserveDockerJournal(
-                    &lockProject, &lockRegistry, &tTarget, recordDocker));
+                    &lockProject, &lockRegistry, &tTarget, Some(recordDocker)));
                 assert!(futures_util::poll!(&mut futureObserve).is_pending());
                 let mut lockCurrent = lockRegistry.try_lock().expect("queued disk read retains no registry guard");
                 if bDropWaiter {
