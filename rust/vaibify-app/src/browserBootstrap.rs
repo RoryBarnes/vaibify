@@ -7,6 +7,7 @@ use std::fmt;
 use std::io;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
+use tokio::sync::broadcast;
 use vaibify_domain::resourceIdentity::{BrowserSessionIdentity, LeaseIdentity};
 use vaibify_runtime::ownershipRegistry::{
     BrowserConnection, BrowserLane, OwnershipRegistryError, OwnershipSnapshot, RuntimeOwnershipRegistry,
@@ -61,6 +62,7 @@ struct NativeBrowserSession {
     bRemoteSession: bool,
     sEndedMessage: String,
     sEndedWallClockIso: String,
+    recordExpiry: broadcast::Sender<()>,
 }
 
 /// A sweep observation only. A bound session needs an owner transition
@@ -230,6 +232,7 @@ fn foptionalrecordRedeemBootstrapLocked(
     let recordIssued = BootstrapIssuedSession { sSessionId: sSessionId.clone(), sCredential: sCredential.clone() };
     let _ = dictStore.dictSessionsByCredential.insert(sCredential, NativeBrowserSession {
         sSessionId, recordCreated: recordNow, recordLastSeen: recordNow,
+        recordExpiry: broadcast::channel(1).0,
         bActive: true, bRemoteSession, sEndedMessage: String::new(), sEndedWallClockIso: String::new(),
     });
     let recordCapability = dictStore.dictCapabilities.get_mut(sCapability).expect("unexpired bootstrap remains after dead-record sweep");
@@ -277,11 +280,11 @@ impl BrowserBootstrapEngine {
     }
 
     /// The caller has selected the browser origin and serializes admission
-    /// with shutdown. Hold the session lock through the counter update.
-    pub(crate) fn frecordOpenBrowserConnection(
+    /// with shutdown. Subscribe while admission and the counter update are atomic.
+    pub(crate) fn ftOpenBrowserConnection(
         &self, dictRegistry: &mut RuntimeOwnershipRegistry, recordOwner: &OwnershipSnapshot,
         sCredential: &str, identityLease: &LeaseIdentity, recordLane: BrowserLane, bAdmissionClosed: bool,
-    ) -> Result<BrowserConnection, BrowserConnectionError> {
+    ) -> Result<(BrowserConnection, broadcast::Receiver<()>), BrowserConnectionError> {
         let mut dictStore = self.lockStore.lock().map_err(|_| BrowserConnectionError::CredentialStoreUnavailable)?;
         let sSession = dictStore.foptionalsAuthenticateCredential(sCredential)
             .ok_or(BrowserConnectionError::InvalidCredential)?;
@@ -294,8 +297,9 @@ impl BrowserBootstrapEngine {
             }
             return Err(BrowserConnectionError::ShuttingDown);
         }
-        dictRegistry.frecordOpenBrowserConnection(recordOwner, &identityBrowser, identityLease, recordLane)
-            .map_err(BrowserConnectionError::Owner)
+        let recordConnection = dictRegistry.frecordOpenBrowserConnection(recordOwner, &identityBrowser, identityLease, recordLane)
+            .map_err(BrowserConnectionError::Owner)?;
+        Ok((recordConnection, dictStore.dictSessionsByCredential[sCredential].recordExpiry.subscribe()))
     }
 
     /// Check the socket's original credential immediately before dispatch.
@@ -351,28 +355,41 @@ impl BrowserBootstrapEngine {
         Ok(dictStore.fbCommitBrowserOrphan(dictRegistry, recordOwner, sSessionId, sMessage, sWallClockIso))
     }
 
-    /// Recheck with exclusive registry access and the session lock held together.
-    /// A returned owner still needs socket closure after releasing the locks.
-    pub(crate) fn foptionalrecordCommitSessionExpiry(
-        &self, dictRegistry: &mut RuntimeOwnershipRegistry, recordObserved: &BrowserSessionExpiry,
-        sCapMessage: &str, sIdleMessage: &str, sWallClockIso: &str,
+    /// Recheck under both locks. Notify only the committed session's listeners
+    /// after unlocking. Each socket still owns its disconnect accounting.
+    pub(crate) async fn foptionalrecordCommitSessionExpiry(
+        &self, lockRegistry: &tokio::sync::Mutex<RuntimeOwnershipRegistry>, recordObserved: &BrowserSessionExpiry,
+        sCapMessage: &str, sIdleMessage: &str, fsWallClockIso: impl Fn() -> String,
     ) -> Result<Option<BrowserSessionExpiry>, BrowserBootstrapError> {
+        let mut dictRegistry = lockRegistry.lock().await;
+        let sWallClockIso = fsWallClockIso();
         let mut dictStore = self.lockStore.lock().map_err(|_| BrowserBootstrapError::PoisonedStore)?;
         if dictStore.bClosed { return Err(BrowserBootstrapError::Closed); }
         let Some(recordCurrent) = dictStore.flistDetectSessionExpiries(
-            dictRegistry, Instant::now(), recordObserved.dCapSeconds, recordObserved.dIdleLimitSeconds,
+            &dictRegistry, Instant::now(), recordObserved.dCapSeconds, recordObserved.dIdleLimitSeconds,
         ).into_iter().find(|recordExpiry| recordExpiry.sSessionId == recordObserved.sSessionId)
         else { return Ok(None); };
         let sSessionId = &recordCurrent.sSessionId;
         let sMessage = if recordCurrent.bReachedCap { sCapMessage } else { sIdleMessage };
-        match (&recordObserved.optionalrecordOwner, &recordCurrent.optionalrecordOwner) {
+        let listSignals = match (&recordObserved.optionalrecordOwner, &recordCurrent.optionalrecordOwner) {
             (Some(recordOwner), Some(_)) => {
-                if !dictStore.fbCommitBrowserOrphan(dictRegistry, recordOwner, sSessionId, sMessage, sWallClockIso) {
+                if !dictStore.fbCommitBrowserOrphan(&mut dictRegistry, recordOwner, sSessionId, sMessage, &sWallClockIso) {
                     return Ok(None);
                 }
+                dictStore.dictSessionsByCredential.values()
+                    .filter(|recordSession| recordSession.sSessionId == *sSessionId)
+                    .map(|recordSession| recordSession.recordExpiry.clone()).collect::<Vec<_>>()
             }
-            (None, None) => { dictStore.fbRevokeSession(sSessionId, sMessage, sWallClockIso); }
+            (None, None) => {
+                dictStore.fbRevokeSession(sSessionId, sMessage, &sWallClockIso);
+                Vec::new()
+            }
             _ => return Ok(None),
+        };
+        drop(dictStore);
+        drop(dictRegistry);
+        for recordSignal in listSignals {
+            let _ = recordSignal.send(());
         }
         Ok(Some(recordCurrent))
     }
@@ -450,6 +467,7 @@ mod tests {
         ] {
             dictStore.dictSessionsByCredential.insert(format!("fixture-{iIndex}"), NativeBrowserSession {
                 sSessionId: "shared".into(), bActive, bRemoteSession: true,
+                recordExpiry: broadcast::channel(1).0,
                 recordCreated: recordStart + Duration::from_millis(iCreated),
                 recordLastSeen: recordStart + Duration::from_millis(iSeen),
                 sEndedMessage: String::new(), sEndedWallClockIso: String::new(),
@@ -509,10 +527,10 @@ mod tests {
             Err(BrowserBootstrapError::Closed)));
     }
 
-    #[test]
-    fn fnRecheckBothClocksBeforeRevokingAnOwnerlessSession() {
+    #[tokio::test]
+    async fn fnRecheckBothClocksBeforeRevokingAnOwnerlessSession() {
         let recordEngine = BrowserBootstrapEngine::frecordCreate();
-        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let mut lockRegistry = tokio::sync::Mutex::new(RuntimeOwnershipRegistry::fdictCreateEmpty());
         let sCapability = recordEngine.foptionalsMintBootstrapCapability(false).unwrap().unwrap();
         let recordIssued = recordEngine.foptionalrecordRedeemCapability(sCapability.fsBorrowCapability()).unwrap().unwrap();
         let sCredential = recordIssued.fsBorrowCredential();
@@ -523,17 +541,22 @@ mod tests {
                 let recordOld = Instant::now() - Duration::from_secs(120);
                 if bCap { recordSession.recordCreated = recordOld; } else { recordSession.recordLastSeen = recordOld; }
             }
-            let listExpired = recordEngine.flistDetectSessionExpiries(&dictRegistry, 60.0, 60.0).unwrap();
+            let listExpired = recordEngine.flistDetectSessionExpiries(lockRegistry.get_mut(), 60.0, 60.0).unwrap();
             assert_eq!(listExpired[0].bReachedCap, bCap);
+            let lockHeld = lockRegistry.lock().await;
+            let futureCommit = recordEngine.foptionalrecordCommitSessionExpiry(
+                &lockRegistry, &listExpired[0], "cap", "idle", || "now".into());
+            tokio::pin!(futureCommit);
+            assert!(futures_util::poll!(&mut futureCommit).is_pending());
             if bCap { assert!(recordEngine.fbRenewSessionLifetime(sCredential).unwrap()); }
             else { assert!(recordEngine.fbValidateCredential(sCredential).unwrap()); }
-            assert!(recordEngine.foptionalrecordCommitSessionExpiry(
-                &mut dictRegistry, &listExpired[0], "cap", "idle", "now").unwrap().is_none());
+            drop(lockHeld);
+            assert!(futureCommit.await.unwrap().is_none());
             assert!(recordEngine.fbValidateCredential(sCredential).unwrap());
         }
-        let listIdle = recordEngine.flistDetectSessionExpiries(&dictRegistry, f64::INFINITY, 0.0).unwrap();
+        let listIdle = recordEngine.flistDetectSessionExpiries(lockRegistry.get_mut(), f64::INFINITY, 0.0).unwrap();
         let recordExpired = recordEngine.foptionalrecordCommitSessionExpiry(
-            &mut dictRegistry, &listIdle[0], "cap", "idle", "now").unwrap().unwrap();
+            &lockRegistry, &listIdle[0], "cap", "idle", || "now".into()).await.unwrap().unwrap();
         assert!(recordExpired.optionalrecordOwner.is_none());
         assert!(!recordEngine.fbValidateCredential(sCredential).unwrap());
         let dictStore = recordEngine.lockStore.lock().unwrap();

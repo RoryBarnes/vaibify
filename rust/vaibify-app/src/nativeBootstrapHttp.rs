@@ -132,6 +132,21 @@ pub async fn fnServeBootstrapHttp(
     } else { Ok(()) }
 }
 
+/// A dropped sender means shutdown, which must not masquerade as expiry.
+pub(crate) async fn fbCloseSocketOnExpiry<T>(
+    genericWriter: &mut T, mut recordExpiry: tokio::sync::broadcast::Receiver<()>,
+) -> Result<bool, T::Error>
+where
+    T: futures_util::Sink<axum::extract::ws::Message> + Unpin,
+{
+    use axum::extract::ws::{CloseFrame, Message};
+    use futures_util::SinkExt;
+
+    if recordExpiry.recv().await.is_err() { return Ok(false); }
+    genericWriter.send(Message::Close(Some(CloseFrame { code: 4401, reason: "".into() }))).await?;
+    Ok(true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -271,7 +286,7 @@ mod tests {
             let (recordIssued, baBody) = ftRedeemBrowserWithRequest(&recordEngine, iPort).await;
             let sSession = recordIssued.fsBorrowSessionId();
             let (recordOwner, identityLease) = ftAdoptBrowserFixture(&mut dictRegistry, sSession, sName, sId, sLease);
-            let recordSocket = recordEngine.frecordOpenBrowserConnection(&mut dictRegistry, &recordOwner,
+            let (recordSocket, _) = recordEngine.ftOpenBrowserConnection(&mut dictRegistry, &recordOwner,
                 &recordIssued.sCredential, &identityLease, BrowserLane::Pipeline, false).unwrap();
             if bRevoked {
                 assert!(recordEngine.fbRevokeSessionWithNotice(sSession, "earlier", "before").unwrap());
@@ -290,8 +305,9 @@ mod tests {
         assert_eq!(listExpired.len(), 1);
         assert!(listExpired[0].sSessionId == recordPicker.sSessionId && listExpired[0].bReachedCap);
         assert!(recordEngine.fbValidateCredential(&recordPicker.sCredential).unwrap());
+        let lockRegistry = tokio::sync::Mutex::new(dictRegistry);
         assert!(recordEngine.foptionalrecordCommitSessionExpiry(
-            &mut dictRegistry, &listExpired[0], "cap", "idle", "now").unwrap().is_some());
+            &lockRegistry, &listExpired[0], "cap", "idle", || "now".into()).await.unwrap().is_some());
         assert!(!recordEngine.fbValidateCredential(&recordPicker.sCredential).unwrap());
         fnStopHttp(recordStop, taskServer).await;
     }
@@ -307,12 +323,12 @@ mod tests {
         let fbOrphan = |dictOwners: &mut RuntimeOwnershipRegistry, sBrowser: &str, dWindow: f64|
             recordEngine.fbOrphanAfterDisconnect(dictOwners, &recordOwner, sBrowser, dWindow, "disconnected", "now").unwrap();
         assert!(!fbOrphan(&mut dictRegistry, sSession, 0.0));
-        let recordPipeline = recordEngine.frecordOpenBrowserConnection(&mut dictRegistry, &recordOwner,
+        let (recordPipeline, _) = recordEngine.ftOpenBrowserConnection(&mut dictRegistry, &recordOwner,
             sCredential, &identityLease, BrowserLane::Pipeline, false).unwrap();
         assert!(!fbOrphan(&mut dictRegistry, sSession, 0.0));
         assert!(dictRegistry.fnRecordBrowserDisconnect(recordPipeline).is_ok());
         assert!(!fbOrphan(&mut dictRegistry, sSession, 900.0));
-        let recordTerminal = recordEngine.frecordOpenBrowserConnection(&mut dictRegistry, &recordOwner,
+        let (recordTerminal, _) = recordEngine.ftOpenBrowserConnection(&mut dictRegistry, &recordOwner,
             sCredential, &identityLease, BrowserLane::Terminal, false).unwrap();
         assert!(!fbOrphan(&mut dictRegistry, sSession, 0.0));
         assert!(dictRegistry.fnRecordBrowserDisconnect(recordTerminal).is_ok());
@@ -339,26 +355,27 @@ mod tests {
         let (mut dictRegistry, recordOwner, identityLease) = ftBindBrowserFixture(&recordIssued.sSessionId);
         let listIdle = recordEngine.flistDetectSessionExpiries(&dictRegistry, f64::INFINITY, 0.0).unwrap();
         let listCapped = recordEngine.flistDetectSessionExpiries(&dictRegistry, 0.0, 0.0).unwrap();
-        let recordSocket = recordEngine.frecordOpenBrowserConnection(&mut dictRegistry, &recordOwner,
+        let (recordSocket, _) = recordEngine.ftOpenBrowserConnection(&mut dictRegistry, &recordOwner,
             sCredential, &identityLease, BrowserLane::Terminal, false).unwrap();
+        let mut lockRegistry = tokio::sync::Mutex::new(dictRegistry);
         assert!(recordEngine.foptionalrecordCommitSessionExpiry(
-            &mut dictRegistry, &listIdle[0], "cap", "idle", "now").unwrap().is_none());
+            &lockRegistry, &listIdle[0], "cap", "idle", || "now".into()).await.unwrap().is_none());
         assert_eq!(ftPostBody(iPort, &sHost, &[], &baBody).await.0, 200);
-        assert!(recordEngine.fbAuthorizeBrowserFrame(&dictRegistry, &recordSocket, sCredential).unwrap());
-        dictRegistry.fnRecordPoison(&recordOwner, PythonString::fsCreateFromUnicode("held")).unwrap();
+        assert!(recordEngine.fbAuthorizeBrowserFrame(lockRegistry.get_mut(), &recordSocket, sCredential).unwrap());
+        lockRegistry.get_mut().fnRecordPoison(&recordOwner, PythonString::fsCreateFromUnicode("held")).unwrap();
         let recordExpired = recordEngine.foptionalrecordCommitSessionExpiry(
-            &mut dictRegistry, &listCapped[0], "cap", "idle", "now").unwrap().unwrap();
+            &lockRegistry, &listCapped[0], "cap", "idle", || "now".into()).await.unwrap().unwrap();
         assert!(recordExpired.bReachedCap && recordExpired.optionalrecordOwner.is_some());
         assert_eq!(ftPostBody(iPort, &sHost, &[], &baBody).await.0, 401);
-        assert!(!recordEngine.fbAuthorizeBrowserFrame(&dictRegistry, &recordSocket, sCredential).unwrap());
-        let recordActivity = dictRegistry.frecordReadBrowserActivity(&recordOwner).unwrap();
+        assert!(!recordEngine.fbAuthorizeBrowserFrame(lockRegistry.get_mut(), &recordSocket, sCredential).unwrap());
+        let recordActivity = lockRegistry.get_mut().frecordReadBrowserActivity(&recordOwner).unwrap();
         assert!(recordActivity.optionalrecordOrphanedSince.is_some());
         assert_eq!(recordActivity.iLiveConnectionCount, 1);
-        assert_eq!(dictRegistry.fbReadPoisonPresence(&recordOwner), Ok(true));
+        assert_eq!(lockRegistry.get_mut().fbReadPoisonPresence(&recordOwner), Ok(true));
         assert!(recordEngine.foptionalrecordCommitSessionExpiry(
-            &mut dictRegistry, &listCapped[0], "cap", "idle", "later").unwrap().is_none());
-        assert!(dictRegistry.fnRecordBrowserDisconnect(recordSocket).is_ok());
-        let recordDrained = dictRegistry.frecordReadBrowserActivity(&recordOwner).unwrap();
+            &lockRegistry, &listCapped[0], "cap", "idle", || "later".into()).await.unwrap().is_none());
+        assert!(lockRegistry.get_mut().fnRecordBrowserDisconnect(recordSocket).is_ok());
+        let recordDrained = lockRegistry.get_mut().frecordReadBrowserActivity(&recordOwner).unwrap();
         assert_eq!(recordDrained.optionalrecordOrphanedSince, recordActivity.optionalrecordOrphanedSince);
         assert_eq!(recordDrained.iLiveConnectionCount, 0);
         fnStopHttp(recordStop, taskServer).await;
@@ -370,26 +387,133 @@ mod tests {
         let recordIssued = frecordRedeemBrowser(&recordEngine, iPort).await;
         let listPicker = recordEngine.flistDetectSessionExpiries(
             &RuntimeOwnershipRegistry::fdictCreateEmpty(), 0.0, 0.0).unwrap();
-        let (mut dictRegistry, recordOwner, identityLease) = ftBindBrowserFixture(&recordIssued.sSessionId);
+        let (dictRegistry, recordOwner, identityLease) = ftBindBrowserFixture(&recordIssued.sSessionId);
+        let mut lockRegistry = tokio::sync::Mutex::new(dictRegistry);
         assert!(recordEngine.foptionalrecordCommitSessionExpiry(
-            &mut dictRegistry, &listPicker[0], "cap", "idle", "now").unwrap().is_none());
-        let listCapped = recordEngine.flistDetectSessionExpiries(&dictRegistry, 0.0, 0.0).unwrap();
+            &lockRegistry, &listPicker[0], "cap", "idle", || "now".into()).await.unwrap().is_none());
+        let listCapped = recordEngine.flistDetectSessionExpiries(lockRegistry.get_mut(), 0.0, 0.0).unwrap();
         let identitySame = OwnershipIdentity::fidentityRecordOwnership(
             LeaseIdentity::fidentityCreateLease(S_NO_PRIOR_OWNER.into()), identityLease.clone(),
             LeaseGeneration::fiCreateGeneration(JournalInteger::fiCreateFromDecimal("7").unwrap()),
             BrowserSessionIdentity::fidentityCreateSession(recordIssued.sSessionId.clone()),
         );
-        let recordSuccessor = dictRegistry.frecordReplaceAdoptedOwnership(&recordOwner, identitySame).unwrap();
-        let recordSocket = recordEngine.frecordOpenBrowserConnection(&mut dictRegistry, &recordSuccessor,
+        let recordSuccessor = {
+            let mut lockHeld = lockRegistry.lock().await;
+            let futureCommit = recordEngine.foptionalrecordCommitSessionExpiry(
+                &lockRegistry, &listCapped[0], "cap", "idle", || "now".into());
+            tokio::pin!(futureCommit);
+            assert!(futures_util::poll!(&mut futureCommit).is_pending());
+            let recordSuccessor = lockHeld.frecordReplaceAdoptedOwnership(&recordOwner, identitySame).unwrap();
+            drop(lockHeld);
+            assert!(futureCommit.await.unwrap().is_none());
+            recordSuccessor
+        };
+        let (recordSocket, _) = recordEngine.ftOpenBrowserConnection(lockRegistry.get_mut(), &recordSuccessor,
             &recordIssued.sCredential, &identityLease, BrowserLane::Pipeline, false).unwrap();
-        assert!(dictRegistry.fnRecordBrowserDisconnect(recordSocket).is_ok());
+        assert!(lockRegistry.get_mut().fnRecordBrowserDisconnect(recordSocket).is_ok());
         assert!(!recordEngine.fbOrphanAfterDisconnect(
-            &mut dictRegistry, &recordOwner, &recordIssued.sSessionId, 0.0, "stale", "now").unwrap());
-        assert!(recordEngine.foptionalrecordCommitSessionExpiry(
-            &mut dictRegistry, &listCapped[0], "cap", "idle", "now").unwrap().is_none());
+            lockRegistry.get_mut(), &recordOwner, &recordIssued.sSessionId, 0.0, "stale", "now").unwrap());
         assert!(recordEngine.fbValidateCredential(&recordIssued.sCredential).unwrap());
-        assert!(dictRegistry.frecordReadBrowserActivity(&recordSuccessor).unwrap().optionalrecordOrphanedSince.is_none());
+        assert!(lockRegistry.get_mut().frecordReadBrowserActivity(&recordSuccessor).unwrap().optionalrecordOrphanedSince.is_none());
         fnStopHttp(recordStop, taskServer).await;
+    }
+
+    async fn ftOpenLoopbackSocket() -> (TcpStream, axum::extract::ws::WebSocket) {
+        use axum::extract::ws::WebSocketUpgrade;
+        use axum::extract::FromRequestParts;
+        let recordListener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let iPort = recordListener.local_addr().unwrap().port();
+        let (recordSender, mut recordReceiver) = tokio::sync::mpsc::channel(1);
+        let recordRouter = Router::new().route("/", axum::routing::get(move |recordRequest: Request| {
+            let recordSender = recordSender.clone();
+            async move {
+                let (mut recordParts, _) = recordRequest.into_parts();
+                let recordUpgrade = WebSocketUpgrade::from_request_parts(&mut recordParts, &()).await.unwrap();
+                recordUpgrade.on_upgrade(move |recordSocket| async move {
+                    let _ = recordSender.send(recordSocket).await;
+                })
+            }
+        }));
+        let (recordStop, recordShutdown) = oneshot::channel();
+        let taskServer = tokio::spawn(async move {
+            axum::serve(recordListener, recordRouter).with_graceful_shutdown(async move {
+                let _ = recordShutdown.await;
+            }).await.unwrap();
+        });
+        let mut recordClient = TcpStream::connect(("127.0.0.1", iPort)).await.unwrap();
+        let sHandshake = format!("GET / HTTP/1.1\r\nHost: 127.0.0.1:{iPort}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n");
+        recordClient.write_all(sHandshake.as_bytes()).await.unwrap();
+        let recordSocket = recordReceiver.recv().await.unwrap();
+        recordStop.send(()).unwrap();
+        taskServer.await.unwrap();
+        (recordClient, recordSocket)
+    }
+
+    #[tokio::test]
+    async fn fnCloseOnlyTheExpiredBrowsersPipelineAndTerminal() {
+        let (recordEngine, iPort, recordStop, taskServer) = ftStartHttp().await;
+        let recordIssued = frecordRedeemBrowser(&recordEngine, iPort).await;
+        let recordPeer = frecordRedeemBrowser(&recordEngine, iPort).await;
+        let (mut dictRegistry, recordOwner, identityLease) = ftBindBrowserFixture(&recordIssued.sSessionId);
+        let (recordOther, identityOther) = ftAdoptBrowserFixture(&mut dictRegistry, &recordPeer.sSessionId,
+            "other-name", "other-id", "other-lease");
+        let (recordUntouched, mut recordNotice) = recordEngine.ftOpenBrowserConnection(&mut dictRegistry,
+            &recordOther, &recordPeer.sCredential, &identityOther, BrowserLane::Pipeline, false).unwrap();
+        let mut listSockets = Vec::new();
+        for recordLane in [BrowserLane::Pipeline, BrowserLane::Terminal] {
+            let (recordClient, recordWriter) = tokio::time::timeout(Duration::from_secs(10),
+                ftOpenLoopbackSocket()).await.unwrap();
+            let (recordConnection, recordExpiry) = recordEngine.ftOpenBrowserConnection(&mut dictRegistry,
+                &recordOwner, &recordIssued.sCredential, &identityLease, recordLane, false).unwrap();
+            listSockets.push((recordConnection, recordExpiry, recordClient, recordWriter));
+        }
+        let listExpired = recordEngine.flistDetectSessionExpiries(&dictRegistry, 0.0, 0.0).unwrap();
+        let recordObserved = listExpired.iter().find(|recordExpiry| recordExpiry.sSessionId == recordIssued.sSessionId).unwrap();
+        let mut lockRegistry = tokio::sync::Mutex::new(dictRegistry);
+        assert!(recordEngine.foptionalrecordCommitSessionExpiry(&lockRegistry, recordObserved,
+            "cap", "idle", || "now".into()).await.unwrap().is_some());
+        assert!(!recordEngine.fbValidateCredential(&recordIssued.sCredential).unwrap());
+        assert_eq!(lockRegistry.get_mut().frecordReadBrowserActivity(&recordOwner).unwrap().iLiveConnectionCount, 2);
+        for (recordConnection, recordExpiry, recordClient, mut recordWriter) in listSockets {
+            assert!(tokio::time::timeout(Duration::from_secs(5),
+                fbCloseSocketOnExpiry(&mut recordWriter, recordExpiry)).await.unwrap().unwrap());
+            drop(recordWriter);
+            let mut baResponse = Vec::new();
+            tokio::time::timeout(Duration::from_secs(5), recordClient.take(4096).read_to_end(&mut baResponse)).await.unwrap().unwrap();
+            assert!(baResponse.starts_with(b"HTTP/1.1 101 "));
+            assert!(baResponse.ends_with(b"\r\n\r\n\x88\x02\x11\x31"), "expected an empty-reason 4401 close frame");
+            assert!(lockRegistry.get_mut().fnRecordBrowserDisconnect(recordConnection).is_ok());
+        }
+        assert_eq!(lockRegistry.get_mut().frecordReadBrowserActivity(&recordOwner).unwrap().iLiveConnectionCount, 0);
+        assert!(matches!(recordNotice.try_recv(), Err(tokio::sync::broadcast::error::TryRecvError::Empty)));
+        assert!(recordEngine.fbAuthorizeBrowserFrame(lockRegistry.get_mut(), &recordUntouched, &recordPeer.sCredential).unwrap());
+        assert!(lockRegistry.get_mut().fnRecordBrowserDisconnect(recordUntouched).is_ok());
+        fnStopHttp(recordStop, taskServer).await;
+    }
+
+    #[tokio::test]
+    async fn fnDiscardQueuedExpiryOnShutdown() {
+        let (recordEngine, iPort, recordStop, taskServer) = ftStartHttp().await;
+        let recordIssued = frecordRedeemBrowser(&recordEngine, iPort).await;
+        let (mut dictRegistry, recordOwner, identityLease) = ftBindBrowserFixture(&recordIssued.sSessionId);
+        let (recordConnection, recordExpiry) = recordEngine.ftOpenBrowserConnection(&mut dictRegistry,
+            &recordOwner, &recordIssued.sCredential, &identityLease, BrowserLane::Pipeline, false).unwrap();
+        let listExpired = recordEngine.flistDetectSessionExpiries(&dictRegistry, 0.0, 0.0).unwrap();
+        let lockRegistry = tokio::sync::Mutex::new(dictRegistry);
+        let lockHeld = lockRegistry.lock().await;
+        let futureCommit = recordEngine.foptionalrecordCommitSessionExpiry(
+            &lockRegistry, &listExpired[0], "cap", "idle", || "now".into());
+        tokio::pin!(futureCommit);
+        assert!(futures_util::poll!(&mut futureCommit).is_pending());
+        fnStopHttp(recordStop, taskServer).await;
+        drop(lockHeld);
+        assert!(matches!(futureCommit.await, Err(BrowserBootstrapError::Closed)));
+        let mut recordWriter = futures_util::sink::drain();
+        assert!(!tokio::time::timeout(Duration::from_secs(5),
+            fbCloseSocketOnExpiry(&mut recordWriter, recordExpiry)).await.unwrap().unwrap());
+        let mut lockHeld = lockRegistry.lock().await;
+        assert!(lockHeld.frecordReadBrowserActivity(&recordOwner).unwrap().optionalrecordOrphanedSince.is_none());
+        assert!(lockHeld.fnRecordBrowserDisconnect(recordConnection).is_ok());
     }
 
     #[tokio::test]
@@ -399,7 +523,7 @@ mod tests {
         let recordPicker = frecordRedeemBrowser(&recordEngine, iPort).await;
         let (mut dictRegistry, recordOwner, identityLease) = ftBindBrowserFixture(&recordBound.sSessionId);
         for recordLane in [BrowserLane::Pipeline, BrowserLane::Terminal] {
-            let recordSocket = recordEngine.frecordOpenBrowserConnection(&mut dictRegistry, &recordOwner,
+            let (recordSocket, _) = recordEngine.ftOpenBrowserConnection(&mut dictRegistry, &recordOwner,
                 &recordBound.sCredential, &identityLease, recordLane, false).unwrap();
             let listIdle = recordEngine.flistDetectSessionExpiries(&dictRegistry, f64::INFINITY, 0.0).unwrap();
             assert_eq!(listIdle.len(), 1);
@@ -429,7 +553,7 @@ mod tests {
         let recordFirst = frecordRedeemBrowser(&recordEngine, iPort).await;
         let recordOther = frecordRedeemBrowser(&recordEngine, iPort).await;
         let (mut dictRegistry, recordOwner, identityLease) = ftBindBrowserFixture(&recordFirst.sSessionId);
-        let recordPipeline = recordEngine.frecordOpenBrowserConnection(&mut dictRegistry, &recordOwner,
+        let (recordPipeline, _) = recordEngine.ftOpenBrowserConnection(&mut dictRegistry, &recordOwner,
             &recordFirst.sCredential, &identityLease, BrowserLane::Pipeline, false).unwrap();
         let recordBefore = dictRegistry.frecordReadBrowserActivity(&recordOwner).unwrap();
         dictRegistry.fnRecordPoison(&recordOwner, PythonString::fsCreateFromUnicode("")).unwrap();
@@ -439,15 +563,15 @@ mod tests {
                 (&recordOther.sCredential, BrowserConnectionError::Owner(OwnershipRegistryError::ForeignLease)),
                 (&recordFirst.sCredential, BrowserConnectionError::ShuttingDown),
             ] {
-                let resultOpen = recordEngine.frecordOpenBrowserConnection(&mut dictRegistry,
+                let resultOpen = recordEngine.ftOpenBrowserConnection(&mut dictRegistry,
                     &recordOwner, sCredential, &identityLease, recordLane, true);
                 assert_eq!(resultOpen.err(), Some(errorExpected));
             }
-            assert!(matches!(recordEngine.frecordOpenBrowserConnection(&mut dictRegistry, &recordOwner,
+            assert!(matches!(recordEngine.ftOpenBrowserConnection(&mut dictRegistry, &recordOwner,
                 &recordOther.sCredential, &identityLease, recordLane, false),
                 Err(BrowserConnectionError::Owner(OwnershipRegistryError::ForeignLease))));
         }
-        assert!(matches!(recordEngine.frecordOpenBrowserConnection(&mut dictRegistry, &recordOwner,
+        assert!(matches!(recordEngine.ftOpenBrowserConnection(&mut dictRegistry, &recordOwner,
             &recordFirst.sCredential, &identityLease, BrowserLane::Pipeline, false),
             Err(BrowserConnectionError::Owner(OwnershipRegistryError::Poisoned))));
         assert_eq!(dictRegistry.frecordReadBrowserActivity(&recordOwner).unwrap(), recordBefore);
@@ -461,12 +585,12 @@ mod tests {
         let recordIssued = frecordRedeemBrowser(&recordEngine, iPort).await;
         let (mut dictRegistry, recordOwner, identityLease) = ftBindBrowserFixture(&recordIssued.sSessionId);
         let sCredential = recordIssued.fsBorrowCredential();
-        let recordPipeline = recordEngine.frecordOpenBrowserConnection(&mut dictRegistry, &recordOwner,
+        let (recordPipeline, _) = recordEngine.ftOpenBrowserConnection(&mut dictRegistry, &recordOwner,
             sCredential, &identityLease, BrowserLane::Pipeline, false).unwrap();
         assert!(recordEngine.fbAuthorizeBrowserFrame(&dictRegistry, &recordPipeline, sCredential).unwrap());
         assert!(recordEngine.fbRevokeSessionWithNotice(&recordIssued.sSessionId, "revoked", "").unwrap());
         assert!(!recordEngine.fbAuthorizeBrowserFrame(&dictRegistry, &recordPipeline, sCredential).unwrap());
-        assert!(matches!(recordEngine.frecordOpenBrowserConnection(&mut dictRegistry, &recordOwner,
+        assert!(matches!(recordEngine.ftOpenBrowserConnection(&mut dictRegistry, &recordOwner,
             sCredential, &identityLease, BrowserLane::Pipeline, false), Err(BrowserConnectionError::InvalidCredential)));
         assert!(dictRegistry.frecordReadBrowserActivity(&recordOwner).unwrap().bPipelineConnected);
         assert!(dictRegistry.fnRecordBrowserDisconnect(recordPipeline).is_ok());
@@ -480,9 +604,9 @@ mod tests {
         let recordOther = frecordRedeemBrowser(&recordEngine, iPort).await;
         let (mut dictRegistry, recordOwner, identityLease) = ftBindBrowserFixture(&recordFirst.sSessionId);
         let sCredential = recordFirst.fsBorrowCredential();
-        let recordPipeline = recordEngine.frecordOpenBrowserConnection(&mut dictRegistry, &recordOwner,
+        let (recordPipeline, _) = recordEngine.ftOpenBrowserConnection(&mut dictRegistry, &recordOwner,
             sCredential, &identityLease, BrowserLane::Pipeline, false).unwrap();
-        let recordTerminal = recordEngine.frecordOpenBrowserConnection(&mut dictRegistry, &recordOwner,
+        let (recordTerminal, _) = recordEngine.ftOpenBrowserConnection(&mut dictRegistry, &recordOwner,
             sCredential, &identityLease, BrowserLane::Terminal, false).unwrap();
         for recordConnection in [&recordPipeline, &recordTerminal] {
             assert!(recordEngine.fbAuthorizeBrowserFrame(&dictRegistry, recordConnection, sCredential).unwrap());
@@ -493,7 +617,7 @@ mod tests {
         assert!(recordEngine.fbAuthorizeBrowserFrame(&dictRegistry, &recordTerminal, sCredential).unwrap());
         assert!(recordEngine.fbRevokeSessionWithNotice(&recordFirst.sSessionId, "revoked", "").unwrap());
         assert!(!recordEngine.fbAuthorizeBrowserFrame(&dictRegistry, &recordTerminal, sCredential).unwrap());
-        assert!(matches!(recordEngine.frecordOpenBrowserConnection(&mut dictRegistry, &recordOwner,
+        assert!(matches!(recordEngine.ftOpenBrowserConnection(&mut dictRegistry, &recordOwner,
             sCredential, &identityLease, BrowserLane::Terminal, false), Err(BrowserConnectionError::InvalidCredential)));
         assert!(recordEngine.fbValidateCredential(&recordOther.sCredential).unwrap());
         assert!(dictRegistry.fnRecordBrowserDisconnect(recordTerminal).is_ok());
