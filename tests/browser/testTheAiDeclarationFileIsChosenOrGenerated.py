@@ -189,6 +189,7 @@ def test_a_delayed_generate_response_cannot_replace_a_newer_chosen_file(pageDash
     dictHeld = {}
     listAttachments = []
     sGeneratePattern = "**/api/workflow/*/ai-declaration/generate-template*"
+    sSettled = 'html[data-declaration-generation-settled="true"]'
 
     def fnHoldGeneratedResponse(routeIntercepted):
         assert not dictHeld, "Generate was requested more than once"
@@ -209,10 +210,10 @@ def test_a_delayed_generate_response_cannot_replace_a_newer_chosen_file(pageDash
         pageDashboard.on("request", fnRecordAttachment)
         pageDashboard.evaluate("""() => {
             var fnGenerate = VaibifyApp.fnGenerateAiDeclarationTemplate;
-            window.bDeclarationGenerationSettled = false;
+            delete document.documentElement.dataset.declarationGenerationSettled;
             VaibifyApp.fnGenerateAiDeclarationTemplate = function (sPath) {
                 return fnGenerate(sPath).finally(function () {
-                    window.bDeclarationGenerationSettled = true;
+                    document.documentElement.dataset.declarationGenerationSettled = "true";
                 });
             };
         }""")
@@ -221,7 +222,7 @@ def test_a_delayed_generate_response_cannot_replace_a_newer_chosen_file(pageDash
         while not dictHeld and time.monotonic() < fDeadline:
             pageDashboard.wait_for_timeout(20)
         assert dictHeld, "the real Generate response was never retained"
-        assert not pageDashboard.evaluate("window.bDeclarationGenerationSettled")
+        assert pageDashboard.locator(sSettled).count() == 0
         with open(sDefaultPath) as fileGenerated:
             assert fileGenerated.read().startswith("# AI Usage Declaration")
         assert listAttachments == []
@@ -237,7 +238,7 @@ def test_a_delayed_generate_response_cannot_replace_a_newer_chosen_file(pageDash
 
         dictHeld["bReleased"] = True
         dictHeld["route"].fulfill(response=dictHeld["response"])
-        pageDashboard.wait_for_function("window.bDeclarationGenerationSettled === true", timeout=15000)
+        pageDashboard.wait_for_selector(sSettled, state="attached", timeout=15000)
         assert listAttachments == [S_CHOSEN_RELATIVE], "obsolete Generate completion sent another attach"
         assert _fsSavedDeclarationFile(serverHub) == S_CHOSEN_RELATIVE
         assert pageDashboard.locator(S_DECLARATION_BODY + " .ai-declaration-file code").inner_text() == S_CHOSEN_RELATIVE
@@ -251,8 +252,7 @@ def test_a_delayed_generate_response_cannot_replace_a_newer_chosen_file(pageDash
                 if not dictHeld["bReleased"]:
                     dictHeld["bReleased"] = True
                     dictHeld["route"].fulfill(response=dictHeld["response"])
-                pageDashboard.wait_for_function(
-                    "window.bDeclarationGenerationSettled === true", timeout=15000)
+                pageDashboard.wait_for_selector(sSettled, state="attached", timeout=15000)
             # The hub and its project survive this page. Restore through
             # the ordinary picker before removing either test file.
             if _fsSavedDeclarationFile(serverHub) != S_DEFAULT_DECLARATION:

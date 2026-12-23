@@ -229,7 +229,7 @@ impl JournalSession {
         let recordLoaded = self.frecordLoadForWrite()?;
         let journalCurrent = fjournalValidateDecodedJournal(&recordLoaded.jsonPayload)
             .map_err(JournalSessionError::Domain)?;
-        self.frecordRequirePromotedStart(&journalCurrent, recordPromoted)?;
+        self.frecordRequirePromotedStart(&journalCurrent, recordPromoted, false)?;
         let mut recordHolder = HolderUpdate::frecordCreateEmpty();
         recordHolder.fnInsert(HolderField::DockerContainerId(sContainerId.clone()))
             .map_err(JournalSessionError::Transition)?;
@@ -241,42 +241,49 @@ impl JournalSession {
 
     pub(crate) fn fnRequireAmendedStartTarget(
         &self, recordPromoted: &JournalRecord, sAmendedContainerId: &PythonString,
+        bAllowCancellation: bool,
     ) -> Result<(), JournalSessionError> {
         let (_, journalCurrent) = self.ftReadVersionedSnapshot()?;
-        self.fnRequireAmendedStartInSnapshot(&journalCurrent, recordPromoted, sAmendedContainerId)
+        self.fbRequireAmendedStartInSnapshot(&journalCurrent, recordPromoted, sAmendedContainerId,
+            bAllowCancellation).map(|_| ())
     }
 
-    pub(crate) fn frecordSettleAmendedStart(
+    pub(crate) fn ftSettleAmendedStart(
         recordCommit: StartedContainerCommit<'_>,
-    ) -> Result<JournalStoreReceipt, JournalSessionError> {
+    ) -> Result<(JournalStoreReceipt, bool), JournalSessionError> {
         let (recordSession, recordPromoted, sAmendedContainerId) = recordCommit.ftTakeSessionAndAmendment();
         let recordLoaded = recordSession.frecordLoadForWrite()?;
         let journalCurrent = fjournalValidateDecodedJournal(&recordLoaded.jsonPayload)
             .map_err(JournalSessionError::Domain)?;
-        recordSession.fnRequireAmendedStartInSnapshot(&journalCurrent, recordPromoted, sAmendedContainerId)?;
+        let bCancellationRequested = recordSession.fbRequireAmendedStartInSnapshot(
+            &journalCurrent, recordPromoted, sAmendedContainerId, true)?;
         let recordReceipt = recordSession.frecordCommitLoadedTransition(
             recordLoaded, recordPromoted.fidentityBorrowOperation().fsBorrowOperationId(),
             PureJournalTransition::Settle)?;
-        recordSession.frecordConfirmStartStore(recordReceipt, true)
+        Ok((recordSession.frecordConfirmStartStore(recordReceipt, true)?, bCancellationRequested))
     }
 
-    fn fnRequireAmendedStartInSnapshot(
+    fn fbRequireAmendedStartInSnapshot(
         &self, journalCurrent: &JournalV1, recordPromoted: &JournalRecord, sAmendedContainerId: &PythonString,
-    ) -> Result<(), JournalSessionError> {
-        let recordCurrent = self.frecordRequirePromotedStart(journalCurrent, recordPromoted)?;
+        bAllowCancellation: bool,
+    ) -> Result<bool, JournalSessionError> {
+        let recordCurrent = self.frecordRequirePromotedStart(journalCurrent, recordPromoted, bAllowCancellation)?;
         if recordCurrent.fidentityBorrowHolder().foptionalsBorrowDockerContainerId() != Some(sAmendedContainerId) {
             return Err(JournalSessionError::StartAmendmentChanged);
         }
-        Ok(())
+        Ok(recordCurrent.frecordReadState() == RecordState::CancelRequested)
     }
 
     fn frecordRequirePromotedStart<'a>(
         &self, journalCurrent: &'a JournalV1, recordPromoted: &JournalRecord,
+        bAllowCancellation: bool,
     ) -> Result<&'a JournalRecord, JournalSessionError> {
         let identityOperation = recordPromoted.fidentityBorrowOperation();
         let recordCurrent = self.frecordRequireStartPreparation(journalCurrent, identityOperation, false)?;
         let recordState = recordCurrent.frecordReadState();
-        if recordState != RecordState::InFlight {
+        if recordState != RecordState::InFlight
+            && !(bAllowCancellation && recordState == RecordState::CancelRequested)
+        {
             return Err(JournalSessionError::Decision(JournalDecisionRefusal::NotInFlight {
                 sOperationId: identityOperation.fsBorrowOperationId().clone(), recordState,
             }));

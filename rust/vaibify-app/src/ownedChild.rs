@@ -14,6 +14,7 @@ use tokio::process::{Child, ChildStdin, ChildStdout, ChildStderr, Command};
 use tokio::sync::Notify;
 use tokio::time::{Instant, sleep_until};
 use vaibify_domain::operationJournal::JournalRecord;
+use vaibify_domain::resourceIdentity::BrowserSessionIdentity;
 use vaibify_runtime::ownershipRegistry::{
     OwnershipRegistryError, OwnershipSnapshot, RuntimeOwnershipRegistry, StartReservation,
 };
@@ -269,8 +270,17 @@ impl ReservedStartTask {
         dictRegistry: &mut RuntimeOwnershipRegistry, recordOwner: &OwnershipSnapshot,
         recordReservation: Arc<StartReservation>,
     ) -> Result<Self, ReservedStartIssueError> {
+        Self::frecordIssueForInitiator(dictRegistry, recordOwner, recordReservation, None)
+    }
+
+    pub(crate) fn frecordIssueForInitiator(
+        dictRegistry: &mut RuntimeOwnershipRegistry, recordOwner: &OwnershipSnapshot,
+        recordReservation: Arc<StartReservation>, optionalidentityInitiator: Option<&BrowserSessionIdentity>,
+    ) -> Result<Self, ReservedStartIssueError> {
         let sReservationLabel = fsMintStartReservationLabel().map_err(|_| ReservedStartIssueError::Entropy)?;
-        dictRegistry.fnIssueStartTask(recordOwner, &recordReservation, &sReservationLabel).map_err(ReservedStartIssueError::Owner)?;
+        dictRegistry.fnIssueStartTaskForInitiator(
+            recordOwner, &recordReservation, &sReservationLabel, optionalidentityInitiator,
+        ).map_err(ReservedStartIssueError::Owner)?;
         Ok(Self { recordReservation, sReservationLabel, optionaltCreateChild: None, optionalsCreatedContainerId: None,
             optionalidentityStartChild: None, optionalrecordLaunch: None,
             bCancelRequested: false, bEarlierProcessWasSignalled: false })
@@ -335,13 +345,11 @@ impl ReservedStartTask {
         Ok(self.optionalsCreatedContainerId.as_deref())
     }
 
-    pub(crate) fn fsRequireStartedContainerId(
+    /// A cancellation request can follow a clean exit of the designated start child.
+    pub(crate) fn ftRequireStartedContainer(
         &self, recordReservation: &Arc<StartReservation>, recordPromotion: &Arc<JournalRecord>,
-    ) -> Result<&str, OwnedChildRefusal> {
+    ) -> Result<(&str, bool), OwnedChildRefusal> {
         self.fnRequireReservation(recordReservation)?;
-        if self.bCancelRequested {
-            return Err(OwnedChildRefusal::StartCancelled);
-        }
         self.fidentityRequireCreatePromotion(recordPromotion)?;
         let identityStart = self.optionalidentityStartChild.as_ref()
             .ok_or(OwnedChildRefusal::MissingDesignatedStartChild)?;
@@ -350,12 +358,18 @@ impl ReservedStartTask {
         if !recordReceipt.fbIsDirectChildSettled() {
             return Err(OwnedChildRefusal::UnsettledStartChild);
         }
+        // A cancel stop can observe an exit before it sends a signal.
         if !recordReceipt.optionalprocessExit.is_some_and(|processExit| processExit.success())
-            || recordReceipt.optionalrecordStopReason.is_some() || recordReceipt.fbWasSignalled()
+            || recordReceipt.optionalrecordStopReason == Some(OwnedChildStopReason::ExecutionDeadline)
+            || recordReceipt.fbWasSignalled()
         {
             return Err(OwnedChildRefusal::FailedStartChild);
         }
-        self.optionalsCreatedContainerId.as_deref().ok_or(OwnedChildRefusal::UnconfirmedCreateChild)
+        let sTarget = self.optionalsCreatedContainerId.as_deref()
+            .ok_or(OwnedChildRefusal::UnconfirmedCreateChild)?;
+        let bCancellationRequested = self.bCancelRequested || recordReceipt.bCancelRequested
+            || recordReceipt.optionalrecordStopReason == Some(OwnedChildStopReason::CancelRequested);
+        Ok((sTarget, bCancellationRequested))
     }
 
     /// Exercise the second direct child with a fixed local command and the amended target.
@@ -965,6 +979,57 @@ mod tests {
             if !bFirstChildRan {
                 assert!(matches!(recordTask.frecordSuperviseCurrent(&recordReservation).await,
                     Err(OwnedChildRefusal::MissingStartChild)));
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn fnDistinguishAnExitBeforeTheStopSignalFromAnExitCausedByIt() {
+        use vaibify_domain::operationJournal::{JournalV1, KnownOperationKind};
+
+        let mut journalFixture = JournalV1::fjournalCreateEmpty();
+        let identityOperation = journalFixture.fidentityPrepareOperation(
+            PythonString::fsCreateFromUnicode("fixture-start"), KnownOperationKind::Start,
+            PythonString::fsCreateFromUnicode("fixture-owner"), PythonString::fsCreateFromUnicode("fixture-time")).unwrap();
+        let recordPromotion = Arc::new(journalFixture.foptionalrecordFind(&identityOperation).unwrap().clone());
+        let sCreatedId = "da58".repeat(16);
+        for (recordReason, bExitedBeforeSignal) in [
+            (OwnedChildStopReason::CancelRequested, true), (OwnedChildStopReason::CancelRequested, false),
+            (OwnedChildStopReason::ExecutionDeadline, true), (OwnedChildStopReason::ExecutionDeadline, false),
+        ] {
+            let (mut recordTask, recordReservation) = ftIssueFixtureStartTask();
+            let sScript = if bExitedBeforeSignal { "exit 0" }
+                else { "trap 'exit 0' TERM; printf READY; while :; do :; done" };
+            fnLaunchStartFixture(&mut recordTask, &recordReservation, sScript).unwrap();
+            let recordLaunch = recordTask.optionalrecordLaunch.as_mut().unwrap();
+            recordTask.optionaltCreateChild = Some((Arc::clone(&recordPromotion), recordLaunch.identityChild.clone()));
+            recordTask.optionalidentityStartChild = Some(recordLaunch.identityChild.clone());
+            recordTask.optionalsCreatedContainerId = Some(sCreatedId.clone());
+            if bExitedBeforeSignal {
+                // Fix the exit between the supervisor's initial wait and the pre-signal wait.
+                let processExit = tokio::time::timeout(Duration::from_secs(5),
+                    recordLaunch.recordChild.processChild.wait()).await.unwrap().unwrap();
+                assert!(processExit.success());
+                assert!(recordLaunch.recordChild.optionalprocessExit.is_none());
+            } else {
+                fnAwaitReady(recordLaunch).await;
+            }
+            recordLaunch.recordChild.fnBeginStop(recordReason);
+            let recordReceipt = tokio::time::timeout(Duration::from_secs(7),
+                recordTask.frecordSuperviseCurrent(&recordReservation)).await.unwrap().unwrap();
+            fnAssertClosed(&recordReceipt);
+            assert_eq!(recordReceipt.optionalrecordStopReason, Some(recordReason));
+            assert!(recordReceipt.optionalprocessExit.unwrap().success());
+            assert_eq!(recordReceipt.bTerminateSent, !bExitedBeforeSignal);
+            assert!(!recordReceipt.bKillRequested);
+            let resultStarted = recordTask.ftRequireStartedContainer(&recordReservation, &recordPromotion);
+            if bExitedBeforeSignal && recordReason == OwnedChildStopReason::CancelRequested {
+                assert_eq!(resultStarted, Ok((sCreatedId.as_str(), true)));
+                recordTask.optionalrecordLaunch.as_mut().unwrap().recordChild.bSignalUncertain = true;
+                assert_eq!(recordTask.ftRequireStartedContainer(&recordReservation, &recordPromotion),
+                    Err(OwnedChildRefusal::UnsettledStartChild));
+            } else {
+                assert_eq!(resultStarted, Err(OwnedChildRefusal::FailedStartChild));
             }
         }
     }

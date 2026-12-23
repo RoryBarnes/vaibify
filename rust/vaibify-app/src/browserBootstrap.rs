@@ -13,12 +13,12 @@ use vaibify_domain::operationJournal::JournalDecisionRefusal;
 use vaibify_domain::resourceIdentity::{BrowserSessionIdentity, LeaseGeneration, LeaseIdentity, ResourceName};
 use vaibify_runtime::ownershipRegistry::{
     BrowserConnection, BrowserLane, OwnershipRegistryError, OwnershipSnapshot, RuntimeOwnershipRegistry,
-    StartReservation, StartRetryObservation,
+    StartPollObservation, StartReservation, StartRetryObservation,
 };
 use crate::canonicalJournalOwner::CanonicalJournalOwner;
 use crate::journalDiskStore::JournalStoreReceipt;
 use crate::journalSession::JournalSessionError;
-use crate::ownedChild::{OwnedChildRefusal, ReservedStartTask};
+use crate::ownedChild::{OwnedChildRefusal, ReservedStartIssueError, ReservedStartTask};
 
 mod sessionEnding;
 mod sessionLifetime;
@@ -152,6 +152,7 @@ pub(crate) enum BrowserConnectionError {
     ShuttingDown,
     Owner(OwnershipRegistryError),
     StartTask(OwnedChildRefusal),
+    StartLabelUnavailable,
     ForeignStartSession,
     StaleStartLabel,
     WrongDaemonReservation,
@@ -619,6 +620,37 @@ impl BrowserBootstrapEngine {
             .ok_or(BrowserConnectionError::InvalidCredential)?;
         let identitySession = BrowserSessionIdentity::fidentityCreateSession(sSession);
         Ok(dictRegistry.ftCheckPriorStartResult(sName, &identitySession, optionalsAcknowledgement))
+    }
+
+    /// Observe start progress while the caller holds the registry lock.
+    /// An unlabeled pending observation precedes issuance and has no public result yet.
+    pub(crate) fn frecordObserveBrowserStartPoll(
+        &self, dictRegistry: &mut RuntimeOwnershipRegistry, sName: &ResourceName, sCredential: &str,
+    ) -> Result<StartPollObservation, BrowserConnectionError> {
+        let mut dictStore = self.lockStore.lock().map_err(|_| BrowserConnectionError::CredentialStoreUnavailable)?;
+        let sSession = dictStore.foptionalsAuthenticateCredential(sCredential)
+            .ok_or(BrowserConnectionError::InvalidCredential)?;
+        let identitySession = BrowserSessionIdentity::fidentityCreateSession(sSession);
+        Ok(dictRegistry.frecordObserveStartPoll(sName, Some(&identitySession)))
+    }
+
+    /// The caller holds the registry lock and has already authorized this reservation.
+    /// Authenticate and attribute issuance together before any separate journal or launch work.
+    pub(crate) fn frecordIssueBrowserStartTask(
+        &self, dictRegistry: &mut RuntimeOwnershipRegistry, recordOwner: &OwnershipSnapshot,
+        sCredential: &str, recordReservation: Arc<StartReservation>,
+    ) -> Result<ReservedStartTask, BrowserConnectionError> {
+        let mut dictStore = self.lockStore.lock().map_err(|_| BrowserConnectionError::CredentialStoreUnavailable)?;
+        let sSession = dictStore.foptionalsAuthenticateCredential(sCredential)
+            .ok_or(BrowserConnectionError::InvalidCredential)?;
+        let identitySession = BrowserSessionIdentity::fidentityCreateSession(sSession);
+        ReservedStartTask::frecordIssueForInitiator(dictRegistry, recordOwner, recordReservation, Some(&identitySession))
+            .map_err(|errorIssue| match errorIssue {
+                ReservedStartIssueError::Entropy => BrowserConnectionError::StartLabelUnavailable,
+                ReservedStartIssueError::Owner(OwnershipRegistryError::ForeignStartSession) =>
+                    BrowserConnectionError::ForeignStartSession,
+                ReservedStartIssueError::Owner(errorOwner) => BrowserConnectionError::Owner(errorOwner),
+            })
     }
 
     /// The caller holds the registry lock. Flag the exact task before separate journal and termination work.
