@@ -1,12 +1,13 @@
 //! Read-modify-write under an already admitted canonical resource lease.
 #![deny(unsafe_code)]
 
+use std::collections::BTreeSet;
 use std::fmt;
 use vaibify_domain::resourceIdentity::{ResourceId, ResourceName};
 use vaibify_domain::operationJournal::{
     fjournalValidateDecodedJournal, frecordDecideJournalMutation,
     DecodedJournalObject, DecodedJournalValue, HolderUpdate, JournalDecision,
-    JournalDecisionRefusal, JournalInteger, JournalMutationRefusal, JournalReadRefusal,
+    JournalDecisionRefusal, JournalInteger, JournalMutationRefusal, JournalReadRefusal, JournalRecord,
     JournalV1, KnownOperationKind, OperationIdentity, PureJournalTransition, PythonString, RecordState,
 };
 use crate::journalDiskCapture::{JournalDiskCapture, JournalDiskSnapshot};
@@ -255,6 +256,21 @@ impl JournalSession {
         Ok(self.frecordLoadForWrite()?.recordVersion)
     }
 
+    /// Observe the first journal record that blocks a transfer, in storage order.
+    /// A matching terminal journal ID still requires the separate live-terminal check.
+    pub(crate) fn foptionalrecordReadTransferJournalBlocker(
+        &self, setActiveExecIds: &BTreeSet<PythonString>, setTerminalRecordIds: &BTreeSet<PythonString>,
+    ) -> Result<Option<JournalRecord>, JournalSessionError> {
+        let recordLoaded = self.frecordLoadForWrite()?;
+        let journalCurrent = fjournalValidateDecodedJournal(&recordLoaded.jsonPayload)
+            .map_err(JournalSessionError::Domain)?;
+        Ok(journalCurrent.flistBorrowOperations().iter().find(|recordOperation| {
+            let sOperationId = recordOperation.fidentityBorrowOperation().fsBorrowOperationId();
+            recordOperation.frecordReadState() == RecordState::NeedsReconciliation
+                || (!setActiveExecIds.contains(sOperationId) && !setTerminalRecordIds.contains(sOperationId))
+        }).cloned())
+    }
+
     /// The caller separately proves every named holder/effect settled under this lease.
     pub(crate) fn frecordClearReconciled(
         &mut self, recordExpected: &JournalSessionVersion, listOperationIds: &[PythonString],
@@ -396,6 +412,87 @@ mod tests {
             panic!("expected a typed state");
         };
         assert!(sState.fbEqualsUnicode(sExpected));
+    }
+
+    #[test]
+    fn fnReadTransferJournalBlockersInStorageOrderWithExactOperationIds() {
+        let recordFixture = JournalMutationFixture::frecordCreate();
+        let recordSession = frecordCreateSession(&recordFixture);
+        let pathJournal = fpathResolveJournal(&recordFixture);
+        const BA_JOURNAL: &[u8] = br#"{
+  "iSchemaVersion": 1,
+  "sContainerName": "fixture-owner",
+  "dictOperations": {
+    "\ud800": {"sState":"IN_FLIGHT","sKind":"exec","sTarget":"input",
+      "sPreparedIso":"2001-02-03T04:05:06+00:00","sInFlightIso":"2001-02-03T04:05:07+00:00"},
+    "terminal-registered": {"sState":"PREPARED","sKind":"terminal","sTarget":"shell",
+      "sPreparedIso":"2001-02-03T04:05:06+00:00"},
+    "z-orphan": {"sState":"CANCEL_REQUESTED","sKind":"exec","sTarget":"artifact",
+      "sPreparedIso":"2001-02-03T04:05:06+00:00","sInFlightIso":"2001-02-03T04:05:07+00:00",
+      "iHolderPid":101,"sDockerExecId":"daemon-exec-id"},
+    "a-quarantined": {"sState":"NEEDS_RECONCILIATION","sKind":"terminal","sTarget":"shell",
+      "sPreparedIso":"2001-02-03T04:05:06+00:00","sNote":"unresolved holder"}
+  }
+}"#;
+        fs::write(&pathJournal, BA_JOURNAL).unwrap();
+        let mut setActiveExecIds = BTreeSet::from([
+            PythonString::fsCreateFromCodepoints(vec![0xd800]).unwrap(),
+            PythonString::fsCreateFromUnicode("daemon-exec-id"),
+            PythonString::fsCreateFromUnicode("a-quarantined"),
+        ]);
+        let mut setTerminalRecordIds = BTreeSet::from([
+            PythonString::fsCreateFromUnicode("terminal-REGISTERED"),
+            PythonString::fsCreateFromUnicode("a-quarantined"),
+        ]);
+        let recordTerminal = recordSession.foptionalrecordReadTransferJournalBlocker(
+            &setActiveExecIds, &setTerminalRecordIds).unwrap().unwrap();
+        assert!(recordTerminal.fidentityBorrowOperation().fsBorrowOperationId().fbEqualsUnicode("terminal-registered"));
+
+        setTerminalRecordIds.insert(PythonString::fsCreateFromUnicode("terminal-registered"));
+        let recordOrphan = recordSession.foptionalrecordReadTransferJournalBlocker(
+            &setActiveExecIds, &setTerminalRecordIds).unwrap().unwrap();
+        assert!(recordOrphan.fidentityBorrowOperation().fsBorrowOperationId().fbEqualsUnicode("z-orphan"));
+        assert_eq!(recordOrphan.frecordReadState(), RecordState::CancelRequested);
+        assert!(recordOrphan.fsBorrowKind().fbEqualsUnicode("exec"));
+        assert!(recordOrphan.fsBorrowTarget().fbEqualsUnicode("artifact"));
+        assert_eq!(recordOrphan.fidentityBorrowHolder().foptionaliBorrowHolderPid().unwrap().fsBorrowCanonicalDecimal(), "101");
+        assert!(recordOrphan.fidentityBorrowHolder().foptionalsBorrowDockerExecId().unwrap().fbEqualsUnicode("daemon-exec-id"));
+
+        setActiveExecIds.insert(PythonString::fsCreateFromUnicode("z-orphan"));
+        let recordQuarantined = recordSession.foptionalrecordReadTransferJournalBlocker(
+            &setActiveExecIds, &setTerminalRecordIds).unwrap().unwrap();
+        assert!(recordQuarantined.fidentityBorrowOperation().fsBorrowOperationId().fbEqualsUnicode("a-quarantined"));
+        assert_eq!(recordQuarantined.frecordReadState(), RecordState::NeedsReconciliation);
+        assert!(recordQuarantined.foptionalsBorrowNote().unwrap().fbEqualsUnicode("unresolved holder"));
+        assert_eq!(fs::read(&pathJournal).unwrap(), BA_JOURNAL);
+        recordSession.frecordIntoLease().fnRelease().unwrap();
+        recordFixture.fnRemove();
+    }
+
+    #[test]
+    fn fnReadAbsentAndFullyAccountedJournalAndRefuseInvalidDiskBytes() {
+        let recordFixture = JournalMutationFixture::frecordCreate();
+        let recordSession = frecordCreateSession(&recordFixture);
+        let pathJournal = fpathResolveJournal(&recordFixture);
+        let setEmpty = BTreeSet::new();
+        assert!(recordSession.foptionalrecordReadTransferJournalBlocker(&setEmpty, &setEmpty).unwrap().is_none());
+        assert!(!pathJournal.exists());
+
+        fs::write(&pathJournal, BA_PROMOTED).unwrap();
+        let setActiveExecIds = BTreeSet::from([PythonString::fsCreateFromUnicode(S_OPERATION)]);
+        assert!(recordSession.foptionalrecordReadTransferJournalBlocker(&setActiveExecIds, &setEmpty).unwrap().is_none());
+        assert_eq!(fs::read(&pathJournal).unwrap(), BA_PROMOTED);
+
+        for baInvalid in [b"not-json".as_slice(), br#"{"iSchemaVersion":2,"dictOperations":{}}"#,
+            br#"{"iSchemaVersion":1,"dictOperations":{"caller-operation-a":{"sState":"PREPARED"}}}"#]
+        {
+            fs::write(&pathJournal, baInvalid).unwrap();
+            assert!(matches!(recordSession.foptionalrecordReadTransferJournalBlocker(&setActiveExecIds, &setEmpty),
+                Err(JournalSessionError::Unwritable(_))));
+            assert_eq!(fs::read(&pathJournal).unwrap(), baInvalid);
+        }
+        recordSession.frecordIntoLease().fnRelease().unwrap();
+        recordFixture.fnRemove();
     }
 
     #[test]
