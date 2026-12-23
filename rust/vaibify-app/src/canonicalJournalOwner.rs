@@ -3,23 +3,26 @@
 #![forbid(unsafe_code)]
 
 use std::fmt;
-use vaibify_domain::operationJournal::PythonString;
+use std::sync::Arc;
+use vaibify_domain::operationJournal::{OperationIdentity, PythonString};
 use vaibify_domain::ownershipIdentity::OwnershipIdentity;
 use vaibify_runtime::ownershipRegistry::{
-    OwnershipRegistryError, OwnershipSnapshot, RuntimeOwnershipRegistry,
+    OwnershipRegistryError, OwnershipSnapshot, RuntimeOwnershipRegistry, StartReservation,
 };
 use crate::journalResourceLease::JournalResourceError;
-use crate::journalSession::JournalSession;
+use crate::journalSession::{JournalSession, JournalSessionError};
 
 pub(crate) enum JournalOwnerError {
     Resource(JournalResourceError),
     Registry(OwnershipRegistryError),
+    Journal(JournalSessionError),
 }
 
 impl fmt::Debug for JournalOwnerError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
             Self::Resource(_) => "Resource", Self::Registry(_) => "Registry",
+            Self::Journal(_) => "Journal",
         })
     }
 }
@@ -105,6 +108,27 @@ impl CanonicalJournalOwner {
         Ok(Self { optionalrecordSession: Some(recordSession), recordOwnership })
     }
 
+    /// Adopt an already authorized fresh start after its canonical journal is prepared.
+    pub(crate) fn ftAdoptCurrentStart(
+        recordSession: JournalSession, dictRegistry: &mut RuntimeOwnershipRegistry,
+        identityOwnership: OwnershipIdentity, identityOperation: &OperationIdentity,
+    ) -> Result<(Self, Arc<StartReservation>), JournalOwnerFailure> {
+        if let Err(errorJournal) = recordSession.fnRequirePreparedStart(identityOperation) {
+            return Err(JournalOwnerFailure::ferrorRetain(recordSession,
+                JournalOwnerError::Journal(errorJournal), false));
+        }
+        let (sName, identityResource) = recordSession.ftBorrowResourceIdentity();
+        let (recordOwnership, recordReservation) = match dictRegistry.ftRecordAdoptedStart(
+            sName.clone(), identityResource.clone(), identityOwnership,
+            identityOperation.fsBorrowOperationId().clone(),
+        ) {
+            Ok(tAdoption) => tAdoption,
+            Err(errorRegistry) => return Err(JournalOwnerFailure::ferrorRetain(recordSession,
+                JournalOwnerError::Registry(errorRegistry), false)),
+        };
+        Ok((Self { optionalrecordSession: Some(recordSession), recordOwnership }, recordReservation))
+    }
+
     pub(crate) fn frecordBorrowOwnership(&self) -> &OwnershipSnapshot { &self.recordOwnership }
 
     /// Currency is separate from mutation admission, poison policy and release.
@@ -138,13 +162,18 @@ impl Drop for CanonicalJournalOwner {
 mod tests {
     use super::*;
     use std::fs;
-    use vaibify_domain::operationJournal::{JournalInteger, KnownOperationKind};
+    use vaibify_domain::operationJournal::{
+        HolderField, HolderUpdate, JournalDecisionRefusal, JournalInteger, KnownOperationKind, RecordState,
+    };
     use vaibify_domain::ownershipIdentity::S_NO_PRIOR_OWNER;
     use vaibify_domain::resourceIdentity::{
         BrowserSessionIdentity, LeaseGeneration, LeaseIdentity, ResourceId, ResourceName,
     };
+    use crate::journalDiskStore::JournalStoreError;
     use crate::journalJsonNumber::JournalIntegerDigitPolicy;
-    use crate::journalResourceLease::{fixtures::JournalMutationFixture, JournalResourceStage};
+    use crate::journalResourceLease::{
+        fixtures::JournalMutationFixture, JournalResourceRefusal, JournalResourceStage,
+    };
     use crate::journalSnapshotClassification::JournalJsonDiagnosticProfile;
 
     fn fidentityCreateOwner() -> OwnershipIdentity {
@@ -162,12 +191,37 @@ mod tests {
             JournalJsonDiagnosticProfile::Cpython313Plus)
     }
 
+    fn ftPrepareStartSession(recordFixture: &JournalMutationFixture) -> (JournalSession, OperationIdentity) {
+        let mut recordSession = frecordCreateSession(recordFixture);
+        let (identityOperation, _) = recordSession.ftPrepareOperation(
+            PythonString::fsCreateFromUnicode("fixture-start"), KnownOperationKind::Start,
+            PythonString::fsCreateFromUnicode("fixture-owner"),
+            PythonString::fsCreateFromUnicode("2001-02-03T04:05:06+00:00")).unwrap();
+        (recordSession, identityOperation)
+    }
+
     fn fnRequireCanonicalBusy(recordFixture: &JournalMutationFixture) {
         let resultLease = recordFixture.frecordAcquire();
         assert!(resultLease.is_err());
         let errorResource = resultLease.err().unwrap();
         assert!(errorResource.listIoIssues.iter()
             .any(|errorIssue| errorIssue.recordStage == JournalResourceStage::AcquireLock));
+    }
+
+    fn ferrorRequireFreshStartRefusal(
+        recordFixture: &JournalMutationFixture, recordSession: JournalSession,
+        identityOperation: &OperationIdentity,
+    ) -> JournalOwnerFailure {
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let errorFailure = CanonicalJournalOwner::ftAdoptCurrentStart(
+            recordSession, &mut dictRegistry, fidentityCreateOwner(), identityOperation)
+            .err().expect("adoption requires this resource's matching PREPARED start");
+        assert!(!errorFailure.fbDidInsertRegistryRecord());
+        assert!(matches!(dictRegistry.frecordCaptureOwnership(&ResourceName::fsCreate("fixture-owner".into()),
+            &ResourceId::fidentityCreateId("fixture-resource-id".into())),
+            Err(OwnershipRegistryError::MissingOwner)));
+        fnRequireCanonicalBusy(recordFixture);
+        errorFailure
     }
 
     #[test]
@@ -207,6 +261,188 @@ mod tests {
         recordSession.frecordIntoLease().fnRelease().unwrap();
         assert!(dictRegistry.frecordCaptureOwnership(&ResourceName::fsCreate("fixture-owner".into()),
             &ResourceId::fidentityCreateId("fixture-resource-id".into())).is_ok());
+        recordFixture.fnRemove();
+    }
+
+    #[test]
+    fn fnKeepCanonicalCustodyDuringFailedStartSettlementAndProtectTheSuccessor() {
+        for bTransferred in [false, true] {
+            let recordFixture = JournalMutationFixture::frecordCreate();
+            let (recordSession, identityOperation) = ftPrepareStartSession(&recordFixture);
+            let pathJournal = recordFixture.pathControl.join("journal/fixture-owner.operationJournal");
+            let jsonPrepared: serde_json::Value = serde_json::from_slice(&fs::read(&pathJournal).unwrap()).unwrap();
+            assert_eq!(jsonPrepared, serde_json::json!({
+                "dictOperations": {"fixture-start": {
+                    "sKind": "start", "sPreparedIso": "2001-02-03T04:05:06+00:00",
+                    "sState": "PREPARED", "sTarget": "fixture-owner",
+                }},
+                "iSchemaVersion": 1, "sContainerName": "fixture-owner",
+            }));
+            fnRequireCanonicalBusy(&recordFixture);
+
+            let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+            let (mut recordOwner, recordReservation) = CanonicalJournalOwner::ftAdoptCurrentStart(
+                recordSession, &mut dictRegistry, fidentityCreateOwner(), &identityOperation).unwrap();
+            let recordPrior = recordOwner.frecordBorrowOwnership().clone();
+            assert_eq!(recordPrior.ftBorrowBrowserBinding(), ("fixture-owner", "literal-browser-distinct"));
+            assert!(dictRegistry.frecordCaptureOwnership(&ResourceName::fsCreate("fixture-owner".into()),
+                &ResourceId::fidentityCreateId("fixture-resource-id".into())).is_ok());
+
+            // This fixture prepared a journal entry and never launched a process or created a container.
+            let recordSettlement = recordOwner.optionalrecordSession.as_mut().unwrap()
+                .frecordSettleOperation(identityOperation.fsBorrowOperationId()).unwrap();
+            let bJournalSettled = recordSettlement.bDeletionAttempted
+                && recordSettlement.optionalbTargetAbsentAtUnlink == Some(true);
+            assert!(bJournalSettled);
+            assert!(matches!(fs::metadata(&pathJournal), Err(errorIo) if errorIo.kind() == std::io::ErrorKind::NotFound));
+            fnRequireCanonicalBusy(&recordFixture);
+
+            let identityPriorLease = LeaseIdentity::fidentityCreateLease("literal-lease-distinct".into());
+            let (recordCurrent, identityCurrentLease) = if bTransferred {
+                let identitySuccessorLease = LeaseIdentity::fidentityCreateLease("fixture-successor-lease".into());
+                let identitySuccessor = OwnershipIdentity::fidentityRecordOwnership(
+                    identityPriorLease.clone(), identitySuccessorLease.clone(),
+                    LeaseGeneration::fiCreateGeneration(JournalInteger::fiCreateFromDecimal("8").unwrap()),
+                    BrowserSessionIdentity::fidentityCreateSession("fixture-successor-browser".into()),
+                );
+                (dictRegistry.frecordReplaceAdoptedOwnership(&recordPrior, identitySuccessor).unwrap(),
+                    identitySuccessorLease)
+            } else { (recordPrior.clone(), identityPriorLease.clone()) };
+
+            if bTransferred {
+                assert_eq!(dictRegistry.ftSettleFailedStart(&recordPrior, &recordReservation,
+                    &identityPriorLease, true, bJournalSettled), Err(OwnershipRegistryError::StaleOwnership));
+            }
+            assert_eq!(dictRegistry.ftSettleFailedStart(&recordCurrent, &recordReservation,
+                &identityCurrentLease, true, bJournalSettled), Ok((true, !bTransferred)));
+            fnRequireCanonicalBusy(&recordFixture);
+
+            let resultSession = recordOwner.frecordTakeCurrentSession(&dictRegistry);
+            let recordSession = if bTransferred {
+                let errorFailure = resultSession.err().expect("the replaced owner must be refused");
+                assert!(matches!(errorFailure.ferrorBorrowCause(),
+                    JournalOwnerError::Registry(OwnershipRegistryError::StaleOwnership)));
+                fnRequireCanonicalBusy(&recordFixture);
+                // Recover the retained session for fixture cleanup.
+                errorFailure.frecordRecoverSession()
+            } else {
+                resultSession.unwrap()
+            };
+            recordSession.frecordIntoLease().fnRelease().unwrap();
+            recordFixture.frecordAcquire().unwrap().fnRelease().unwrap();
+            recordFixture.fnRemove();
+        }
+    }
+
+    #[test]
+    fn fnRetainFreshStartCustodyWhenTheBrowserAlreadyOwnsAnotherResource() {
+        let recordFixture = JournalMutationFixture::frecordCreate();
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let sOther = ResourceName::fsCreate("other-name".into());
+        let identityOther = ResourceId::fidentityCreateId("other-id".into());
+        dictRegistry.fnRecordAdoptedOwner(sOther.clone(), identityOther.clone(),
+            fidentityCreateOwner(), Some(PythonString::fsCreateFromUnicode(""))).unwrap();
+        let recordPrior = dictRegistry.frecordCaptureOwnership(&sOther, &identityOther).unwrap();
+
+        let (recordSession, identityOperation) = ftPrepareStartSession(&recordFixture);
+        let errorFailure = CanonicalJournalOwner::ftAdoptCurrentStart(
+            recordSession, &mut dictRegistry, fidentityCreateOwner(), &identityOperation)
+            .err().expect("the occupied browser must prevent adoption");
+        assert!(matches!(errorFailure.ferrorBorrowCause(),
+            JournalOwnerError::Registry(OwnershipRegistryError::SessionAlreadyBound { sHeldName })
+            if *sHeldName == sOther));
+        assert!(!errorFailure.fbDidInsertRegistryRecord());
+        assert_eq!(dictRegistry.fbReadPoisonPresence(&recordPrior), Ok(true));
+        assert!(matches!(dictRegistry.frecordCaptureOwnership(&ResourceName::fsCreate("fixture-owner".into()),
+            &ResourceId::fidentityCreateId("fixture-resource-id".into())), Err(OwnershipRegistryError::MissingOwner)));
+        fnRequireCanonicalBusy(&recordFixture);
+        let mut recordSession = errorFailure.frecordRecoverSession();
+        recordSession.frecordSettleOperation(identityOperation.fsBorrowOperationId()).unwrap();
+        recordSession.frecordIntoLease().fnRelease().unwrap();
+        recordFixture.frecordAcquire().unwrap().fnRelease().unwrap();
+        recordFixture.fnRemove();
+    }
+
+    #[test]
+    fn fnRefuseFreshStartWhenThePreparedOperationIsMissing() {
+        for bKeepOtherStart in [false, true] {
+            let recordFixture = JournalMutationFixture::frecordCreate();
+            let (mut recordSession, identityOperation) = ftPrepareStartSession(&recordFixture);
+            recordSession.frecordSettleOperation(identityOperation.fsBorrowOperationId()).unwrap();
+            if bKeepOtherStart {
+                recordSession.ftPrepareOperation(
+                    PythonString::fsCreateFromUnicode("other-start"), KnownOperationKind::Start,
+                    PythonString::fsCreateFromUnicode("fixture-owner"),
+                    PythonString::fsCreateFromUnicode("2001-02-03T04:05:06+00:00")).unwrap();
+            }
+            let errorFailure = ferrorRequireFreshStartRefusal(&recordFixture, recordSession, &identityOperation);
+            assert!(matches!(errorFailure.ferrorBorrowCause(), JournalOwnerError::Journal(
+                JournalSessionError::Decision(JournalDecisionRefusal::OperationMissing { sOperationId }))
+                if sOperationId.fbEqualsUnicode("fixture-start")));
+            recordFixture.fnDisposeUncertainLease(errorFailure.frecordRecoverSession().frecordIntoLease());
+            recordFixture.fnRemove();
+        }
+    }
+
+    #[test]
+    fn fnRefuseFreshStartWithTheWrongKindTargetOrState() {
+        for (recordKind, sTarget, bPromote) in [
+            (KnownOperationKind::Exec, "fixture-owner", false),
+            (KnownOperationKind::Start, "other-target", false),
+            (KnownOperationKind::Start, "fixture-owner", true),
+        ] {
+            let recordFixture = JournalMutationFixture::frecordCreate();
+            let mut recordSession = frecordCreateSession(&recordFixture);
+            let (identityOperation, _) = recordSession.ftPrepareOperation(
+                PythonString::fsCreateFromUnicode("fixture-start"), recordKind,
+                PythonString::fsCreateFromUnicode(sTarget),
+                PythonString::fsCreateFromUnicode("2001-02-03T04:05:06+00:00")).unwrap();
+            if bPromote {
+                let mut recordHolder = HolderUpdate::frecordCreateEmpty();
+                recordHolder.fnInsert(HolderField::ReservationLabel(
+                    PythonString::fsCreateFromUnicode("fixture-reservation"))).unwrap();
+                recordSession.frecordPromoteOperation(identityOperation.fsBorrowOperationId(), &recordHolder,
+                    PythonString::fsCreateFromUnicode("2001-02-03T04:06:00+00:00")).unwrap();
+            }
+
+            let errorFailure = ferrorRequireFreshStartRefusal(&recordFixture, recordSession, &identityOperation);
+            match (recordKind, sTarget, bPromote, errorFailure.ferrorBorrowCause()) {
+                (KnownOperationKind::Exec, "fixture-owner", false,
+                    JournalOwnerError::Journal(JournalSessionError::WrongStartKind(sKind))) =>
+                    assert!(sKind.fbEqualsUnicode("exec")),
+                (KnownOperationKind::Start, "other-target", false,
+                    JournalOwnerError::Journal(JournalSessionError::WrongStartTarget(sActualTarget))) =>
+                    assert!(sActualTarget.fbEqualsUnicode("other-target")),
+                (KnownOperationKind::Start, "fixture-owner", true,
+                    JournalOwnerError::Journal(JournalSessionError::StartNotPrepared(RecordState::InFlight))) => (),
+                _ => panic!("unexpected fresh-start refusal for {recordKind:?}, {sTarget}, {bPromote}: {errorFailure:?}"),
+            }
+            recordFixture.fnDisposeUncertainLease(errorFailure.frecordRecoverSession().frecordIntoLease());
+            recordFixture.fnRemove();
+        }
+    }
+
+    #[test]
+    fn fnRefuseFreshStartAfterAWriteFailureDespiteAMatchingPreparedRecord() {
+        let recordFixture = JournalMutationFixture::frecordCreate();
+        let (mut recordSession, identityOperation) = ftPrepareStartSession(&recordFixture);
+        let pathJournal = recordFixture.pathControl.join("journal/fixture-owner.operationJournal");
+        let baPrepared = fs::read(&pathJournal).unwrap();
+        let pathTemporary = pathJournal.with_extension(format!("operationJournal.partialWrite.{}", std::process::id()));
+        fs::create_dir(&pathTemporary).unwrap();
+        assert!(matches!(recordSession.ftPrepareOperation(
+            PythonString::fsCreateFromUnicode("other-start"), KnownOperationKind::Start,
+            PythonString::fsCreateFromUnicode("fixture-owner"),
+            PythonString::fsCreateFromUnicode("2001-02-03T04:06:00+00:00")),
+            Err(JournalSessionError::Store(JournalStoreError::Io(_)))));
+        fs::remove_dir(&pathTemporary).unwrap();
+
+        let errorFailure = ferrorRequireFreshStartRefusal(&recordFixture, recordSession, &identityOperation);
+        assert!(matches!(errorFailure.ferrorBorrowCause(),
+            JournalOwnerError::Journal(JournalSessionError::Admission(errorResource))
+            if errorResource.optionalerrorRefusal == Some(JournalResourceRefusal::WriteUncertain)));
+        assert_eq!(fs::read(&pathJournal).unwrap(), baPrepared);
+        recordFixture.fnDisposeUncertainLease(errorFailure.frecordRecoverSession().frecordIntoLease());
         recordFixture.fnRemove();
     }
 
@@ -306,6 +542,29 @@ mod tests {
         assert!(matches!(dictRegistry.frecordCaptureOwnership(&ResourceName::fsCreate("fixture-owner".into()),
             &ResourceId::fidentityCreateId("fixture-resource-id".into())),
             Err(OwnershipRegistryError::MissingOwner)));
+        recordFixture.fnDisposeUncertainLease(errorFailure.frecordRecoverSession().frecordIntoLease());
+        recordFixture.fnRemove();
+    }
+
+    #[test]
+    fn fnRejectRevokedStartAdmissionAndRetainThePreparedJournal() {
+        let recordFixture = JournalMutationFixture::frecordCreate();
+        let (recordSession, identityOperation) = ftPrepareStartSession(&recordFixture);
+        recordFixture.fnRevoke();
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let errorFailure = CanonicalJournalOwner::ftAdoptCurrentStart(
+            recordSession, &mut dictRegistry, fidentityCreateOwner(), &identityOperation)
+            .err().expect("revoked start admission must prevent adoption");
+        assert!(matches!(errorFailure.ferrorBorrowCause(),
+            JournalOwnerError::Journal(JournalSessionError::Admission(errorResource))
+            if errorResource.optionalerrorRefusal == Some(JournalResourceRefusal::StaleAdmission)));
+        assert!(!errorFailure.fbDidInsertRegistryRecord());
+        assert!(matches!(dictRegistry.frecordCaptureOwnership(&ResourceName::fsCreate("fixture-owner".into()),
+            &ResourceId::fidentityCreateId("fixture-resource-id".into())),
+            Err(OwnershipRegistryError::MissingOwner)));
+        let pathJournal = recordFixture.pathControl.join("journal/fixture-owner.operationJournal");
+        let jsonPrepared: serde_json::Value = serde_json::from_slice(&fs::read(&pathJournal).unwrap()).unwrap();
+        assert_eq!(jsonPrepared["dictOperations"]["fixture-start"]["sState"].as_str(), Some("PREPARED"));
         recordFixture.fnDisposeUncertainLease(errorFailure.frecordRecoverSession().frecordIntoLease());
         recordFixture.fnRemove();
     }

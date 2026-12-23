@@ -5,12 +5,13 @@
 use std::collections::BTreeMap;
 use std::fmt;
 use std::io;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::broadcast;
 use vaibify_domain::resourceIdentity::{BrowserSessionIdentity, LeaseIdentity};
 use vaibify_runtime::ownershipRegistry::{
     BrowserConnection, BrowserLane, OwnershipRegistryError, OwnershipSnapshot, RuntimeOwnershipRegistry,
+    StartReservation,
 };
 
 mod sessionEnding;
@@ -66,7 +67,8 @@ struct NativeBrowserSession {
     bRemoteSession: bool,
     sEndedMessage: String,
     sEndedWallClockIso: String,
-    recordExpiry: broadcast::Sender<()>,
+    recordPipelineClosure: broadcast::Sender<()>,
+    recordTerminalClosure: broadcast::Sender<()>,
 }
 
 /// A sweep observation only. A bound session needs an owner transition
@@ -238,7 +240,7 @@ fn foptionalrecordRedeemBootstrapLocked(
     let recordIssued = BootstrapIssuedSession { sSessionId: sSessionId.clone(), sCredential: sCredential.clone() };
     let _ = dictStore.dictSessionsByCredential.insert(sCredential, NativeBrowserSession {
         sSessionId, recordCreated: recordNow, recordLastSeen: recordNow, dReportedWarningFraction: 0.0,
-        recordExpiry: broadcast::channel(1).0,
+        recordPipelineClosure: broadcast::channel(1).0, recordTerminalClosure: broadcast::channel(1).0,
         bActive: true, bRemoteSession, sEndedMessage: String::new(), sEndedWallClockIso: String::new(),
     });
     let recordCapability = dictStore.dictCapabilities.get_mut(sCapability).expect("unexpired bootstrap remains after dead-record sweep");
@@ -305,7 +307,35 @@ impl BrowserBootstrapEngine {
         }
         let recordConnection = dictRegistry.frecordOpenBrowserConnection(recordOwner, &identityBrowser, identityLease, recordLane)
             .map_err(BrowserConnectionError::Owner)?;
-        Ok((recordConnection, dictStore.dictSessionsByCredential[sCredential].recordExpiry.subscribe()))
+        let recordSession = &dictStore.dictSessionsByCredential[sCredential];
+        let recordClosure = match recordLane {
+            BrowserLane::Pipeline => recordSession.recordPipelineClosure.subscribe(),
+            BrowserLane::Terminal => recordSession.recordTerminalClosure.subscribe(),
+        };
+        Ok((recordConnection, recordClosure))
+    }
+
+    /// The caller holds the registry lock. Signal existing pipeline listeners in the same
+    /// transition as quarantine, without revoking the credential or waiting for socket IO.
+    pub(crate) fn ftSettleBrowserFailedStart(
+        &self, dictRegistry: &mut RuntimeOwnershipRegistry, recordOwner: &OwnershipSnapshot,
+        recordReservation: &Arc<StartReservation>, identityLease: &LeaseIdentity,
+        bPhysicalSettlementConclusive: bool, bJournalSettlementConclusive: bool,
+    ) -> Result<(bool, bool), BrowserConnectionError> {
+        let dictStore = self.lockStore.lock().map_err(|_| BrowserConnectionError::CredentialStoreUnavailable)?;
+        let bWasPoisoned = dictRegistry.fbReadPoisonPresence(recordOwner).map_err(BrowserConnectionError::Owner)?;
+        let tSettlement = dictRegistry.ftSettleFailedStart(
+            recordOwner, recordReservation, identityLease, bPhysicalSettlementConclusive, bJournalSettlementConclusive,
+        ).map_err(BrowserConnectionError::Owner)?;
+        if !bWasPoisoned && dictRegistry.fbReadPoisonPresence(recordOwner).map_err(BrowserConnectionError::Owner)? {
+            let (_, sSessionId) = recordOwner.ftBorrowBrowserBinding();
+            for recordSession in dictStore.dictSessionsByCredential.values()
+                .filter(|recordSession| recordSession.sSessionId == sSessionId)
+            {
+                let _ = recordSession.recordPipelineClosure.send(());
+            }
+        }
+        Ok(tSettlement)
     }
 
     /// Check the socket's original credential immediately before dispatch.
@@ -415,7 +445,8 @@ impl BrowserBootstrapEngine {
                 }
                 dictStore.dictSessionsByCredential.values()
                     .filter(|recordSession| recordSession.sSessionId == *sSessionId)
-                    .map(|recordSession| recordSession.recordExpiry.clone()).collect::<Vec<_>>()
+                    .flat_map(|recordSession| [recordSession.recordPipelineClosure.clone(),
+                        recordSession.recordTerminalClosure.clone()]).collect::<Vec<_>>()
             }
             (None, None) => {
                 dictStore.fbRevokeSession(sSessionId, sMessage, &sWallClockIso);
@@ -494,7 +525,7 @@ mod tests {
         ] {
             dictStore.dictSessionsByCredential.insert(format!("fixture-{iIndex}"), NativeBrowserSession {
                 sSessionId: "shared".into(), bActive, bRemoteSession: true, dReportedWarningFraction,
-                recordExpiry: broadcast::channel(1).0,
+                recordPipelineClosure: broadcast::channel(1).0, recordTerminalClosure: broadcast::channel(1).0,
                 recordCreated: recordStart + Duration::from_millis(iCreated),
                 recordLastSeen: recordStart + Duration::from_millis(iSeen),
                 sEndedMessage: String::new(), sEndedWallClockIso: String::new(),

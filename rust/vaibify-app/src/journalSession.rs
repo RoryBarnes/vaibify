@@ -7,7 +7,7 @@ use vaibify_domain::operationJournal::{
     fjournalValidateDecodedJournal, frecordDecideJournalMutation,
     DecodedJournalObject, DecodedJournalValue, HolderUpdate, JournalDecision,
     JournalDecisionRefusal, JournalInteger, JournalMutationRefusal, JournalReadRefusal,
-    JournalV1, KnownOperationKind, OperationIdentity, PureJournalTransition, PythonString,
+    JournalV1, KnownOperationKind, OperationIdentity, PureJournalTransition, PythonString, RecordState,
 };
 use crate::journalDiskCapture::{JournalDiskCapture, JournalDiskSnapshot};
 use crate::journalDiskStore::{frecordStoreJournalSnapshot, JournalStoreError, JournalStoreReceipt};
@@ -37,6 +37,9 @@ pub(crate) enum JournalSessionError {
     DuplicateReconcileId(PythonString),
     MissingReconcileId(PythonString),
     InvalidProjection,
+    StartNotPrepared(RecordState),
+    WrongStartKind(PythonString),
+    WrongStartTarget(PythonString),
 }
 
 impl fmt::Debug for JournalSessionError {
@@ -48,6 +51,8 @@ impl fmt::Debug for JournalSessionError {
             Self::Store(_) => "Store", Self::StaleSnapshot => "StaleSnapshot",
             Self::DuplicateReconcileId(_) => "DuplicateReconcileId",
             Self::MissingReconcileId(_) => "MissingReconcileId", Self::InvalidProjection => "InvalidProjection",
+            Self::StartNotPrepared(_) => "StartNotPrepared",
+            Self::WrongStartKind(_) => "WrongStartKind", Self::WrongStartTarget(_) => "WrongStartTarget",
         };
         formatter.write_str(sKind)
     }
@@ -132,6 +137,31 @@ impl JournalSession {
             }
             _ => Err(JournalSessionError::Unwritable(recordSnapshot)),
         }
+    }
+
+    pub(crate) fn fnRequirePreparedStart(
+        &self, identityOperation: &OperationIdentity,
+    ) -> Result<(), JournalSessionError> {
+        let recordLoaded = self.frecordLoadForWrite()?;
+        let journalCurrent = fjournalValidateDecodedJournal(&recordLoaded.jsonPayload)
+            .map_err(JournalSessionError::Domain)?;
+        let recordOperation = journalCurrent.foptionalrecordFind(identityOperation)
+            .ok_or_else(|| JournalSessionError::Decision(JournalDecisionRefusal::OperationMissing {
+                sOperationId: identityOperation.fsBorrowOperationId().clone(),
+            }))?;
+        let recordState = recordOperation.frecordReadState();
+        if recordState != RecordState::Prepared {
+            return Err(JournalSessionError::StartNotPrepared(recordState));
+        }
+        let sKind = recordOperation.fsBorrowKind();
+        if !sKind.fbEqualsUnicode(KnownOperationKind::Start.fsReadName()) {
+            return Err(JournalSessionError::WrongStartKind(sKind.clone()));
+        }
+        let sTarget = recordOperation.fsBorrowTarget();
+        if !sTarget.fbEqualsUnicode(self.recordLease.fsBorrowResourceName().fsBorrowName()) {
+            return Err(JournalSessionError::WrongStartTarget(sTarget.clone()));
+        }
+        Ok(())
     }
 
     fn fjsonNormalize(&self, dictOperations: DecodedJournalObject) -> DecodedJournalValue {

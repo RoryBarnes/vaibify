@@ -132,9 +132,9 @@ pub async fn fnServeBootstrapHttp(
     } else { Ok(()) }
 }
 
-/// A dropped sender means shutdown, which must not masquerade as expiry.
-pub(crate) async fn fbCloseSocketOnExpiry<T>(
-    genericWriter: &mut T, mut recordExpiry: tokio::sync::broadcast::Receiver<()>,
+/// Every notice on this lane requires closure. Plain sender shutdown sends no close signal.
+pub(crate) async fn fbCloseSocketOnSessionSignal<T>(
+    genericWriter: &mut T, mut recordClosure: tokio::sync::broadcast::Receiver<()>,
 ) -> Result<bool, T::Error>
 where
     T: futures_util::Sink<axum::extract::ws::Message> + Unpin,
@@ -142,7 +142,9 @@ where
     use axum::extract::ws::{CloseFrame, Message};
     use futures_util::SinkExt;
 
-    if recordExpiry.recv().await.is_err() { return Ok(false); }
+    if matches!(recordClosure.recv().await, Err(tokio::sync::broadcast::error::RecvError::Closed)) {
+        return Ok(false);
+    }
     genericWriter.send(Message::Close(Some(CloseFrame { code: 4401, reason: "".into() }))).await?;
     Ok(true)
 }
@@ -583,6 +585,38 @@ mod tests {
         (recordClient, recordSocket)
     }
 
+    async fn fnExpectLoopbackUnauthorizedClose<T>(
+        recordClient: TcpStream, mut genericWriter: T,
+        recordClosure: tokio::sync::broadcast::Receiver<()>,
+    )
+    where
+        T: futures_util::Sink<axum::extract::ws::Message> + Unpin,
+        T::Error: std::fmt::Debug,
+    {
+        assert!(tokio::time::timeout(Duration::from_secs(5),
+            fbCloseSocketOnSessionSignal(&mut genericWriter, recordClosure)).await.unwrap().unwrap());
+        drop(genericWriter);
+        let mut baResponse = Vec::new();
+        tokio::time::timeout(Duration::from_secs(5), recordClient.take(4096).read_to_end(&mut baResponse)).await.unwrap().unwrap();
+        assert!(baResponse.starts_with(b"HTTP/1.1 101 "));
+        assert!(baResponse.ends_with(b"\r\n\r\n\x88\x02\x11\x31"), "expected an empty-reason 4401 close frame");
+    }
+
+    async fn fnConfirmLoopbackSocketAcceptsInput<T, E>(
+        recordClient: &mut TcpStream, genericReader: &mut T,
+    )
+    where
+        T: futures_util::Stream<Item = Result<axum::extract::ws::Message, E>> + Unpin,
+    {
+        use futures_util::StreamExt;
+
+        let baClientFrame = [0x82, 0x81, b'a', b'b', b'c', b'd', b'x' ^ b'a'];
+        recordClient.write_all(&baClientFrame).await.unwrap();
+        let recordFrame = tokio::time::timeout(Duration::from_secs(5), genericReader.next()).await.unwrap();
+        assert!(matches!(recordFrame, Some(Ok(axum::extract::ws::Message::Binary(baInput)))
+            if baInput.as_ref() == b"x"));
+    }
+
     #[tokio::test]
     async fn fnCloseOnlyTheExpiredBrowsersPipelineAndTerminal() {
         let (recordEngine, iPort, recordStop, taskServer) = ftStartHttp().await;
@@ -608,20 +642,118 @@ mod tests {
             "cap", "idle", || "now".into()).await.unwrap().is_some());
         assert!(!recordEngine.fbValidateCredential(&recordIssued.sCredential).unwrap());
         assert_eq!(lockRegistry.get_mut().frecordReadBrowserActivity(&recordOwner).unwrap().iLiveConnectionCount, 2);
-        for (recordConnection, recordExpiry, recordClient, mut recordWriter) in listSockets {
-            assert!(tokio::time::timeout(Duration::from_secs(5),
-                fbCloseSocketOnExpiry(&mut recordWriter, recordExpiry)).await.unwrap().unwrap());
-            drop(recordWriter);
-            let mut baResponse = Vec::new();
-            tokio::time::timeout(Duration::from_secs(5), recordClient.take(4096).read_to_end(&mut baResponse)).await.unwrap().unwrap();
-            assert!(baResponse.starts_with(b"HTTP/1.1 101 "));
-            assert!(baResponse.ends_with(b"\r\n\r\n\x88\x02\x11\x31"), "expected an empty-reason 4401 close frame");
+        for (recordConnection, recordExpiry, recordClient, recordWriter) in listSockets {
+            fnExpectLoopbackUnauthorizedClose(recordClient, recordWriter, recordExpiry).await;
             assert!(lockRegistry.get_mut().fnRecordBrowserDisconnect(recordConnection).is_ok());
         }
         assert_eq!(lockRegistry.get_mut().frecordReadBrowserActivity(&recordOwner).unwrap().iLiveConnectionCount, 0);
         assert!(matches!(recordNotice.try_recv(), Err(tokio::sync::broadcast::error::TryRecvError::Empty)));
         assert!(recordEngine.fbAuthorizeBrowserFrame(lockRegistry.get_mut(), &recordUntouched, &recordPeer.sCredential).unwrap());
         assert!(lockRegistry.get_mut().fnRecordBrowserDisconnect(recordUntouched).is_ok());
+        fnStopHttp(recordStop, taskServer).await;
+    }
+
+    #[tokio::test]
+    async fn fnFenceOnlyTheQuarantinedPipelineAfterFailedStartSettlement() {
+        use tokio::sync::broadcast::error::TryRecvError;
+        let (recordEngine, iPort, recordStop, taskServer) = ftStartHttp().await;
+        for (bPhysical, bJournal, bNewer, bPoison) in [
+            (false, false, false, true), (true, false, false, true), (true, true, false, false),
+            (false, false, true, true), (true, false, true, false), (true, true, true, false),
+        ] {
+            let recordIssued = frecordRedeemBrowser(&recordEngine, iPort).await;
+            let recordPeer = frecordRedeemBrowser(&recordEngine, iPort).await;
+            let (mut dictRegistry, recordOwner, identityLease) = ftBindBrowserFixture(&recordIssued.sSessionId);
+            let (recordOther, identityOther) = ftAdoptBrowserFixture(&mut dictRegistry, &recordPeer.sSessionId,
+                "other-name", "other-id", "other-lease");
+            let (recordPeerConnection, mut recordPeerNotice) = recordEngine.ftOpenBrowserConnection(&mut dictRegistry,
+                &recordOther, &recordPeer.sCredential, &identityOther, BrowserLane::Pipeline, false).unwrap();
+            let (recordPipeline, mut recordPipelineNotice) = recordEngine.ftOpenBrowserConnection(&mut dictRegistry,
+                &recordOwner, &recordIssued.sCredential, &identityLease, BrowserLane::Pipeline, false).unwrap();
+            let (recordTerminal, mut recordTerminalNotice) = recordEngine.ftOpenBrowserConnection(&mut dictRegistry,
+                &recordOwner, &recordIssued.sCredential, &identityLease, BrowserLane::Terminal, false).unwrap();
+            let (mut recordPipelineClient, mut recordPipelineSocket) = tokio::time::timeout(
+                Duration::from_secs(10), ftOpenLoopbackSocket()).await.unwrap();
+            let (mut recordTerminalClient, mut recordTerminalSocket) = tokio::time::timeout(
+                Duration::from_secs(10), ftOpenLoopbackSocket()).await.unwrap();
+            let (mut recordPeerClient, mut recordPeerSocket) = tokio::time::timeout(
+                Duration::from_secs(10), ftOpenLoopbackSocket()).await.unwrap();
+
+            let recordFailed = dictRegistry.foptionalrecordReserveStart(
+                &recordOwner, PythonString::fsCreateFromUnicode("failed-start")).unwrap().unwrap();
+            let optionalrecordNewer = if bNewer {
+                assert_eq!(dictRegistry.fbSettleSuccessfulStart(&recordOwner, &recordFailed), Ok(true));
+                Some(dictRegistry.foptionalrecordReserveStart(
+                    &recordOwner, PythonString::fsCreateFromUnicode("newer-start")).unwrap().unwrap())
+            } else { None };
+            assert!(recordEngine.fbAuthorizeBrowserFrame(&dictRegistry, &recordPipeline,
+                &recordIssued.sCredential).unwrap());
+            assert_eq!(recordEngine.ftSettleBrowserFailedStart(&mut dictRegistry, &recordOwner,
+                &recordFailed, &identityLease, bPhysical, bJournal), Ok((!bNewer, false)));
+            assert!(recordEngine.fbValidateCredential(&recordIssued.sCredential).unwrap());
+            assert_eq!(recordEngine.fbAuthorizeBrowserFrame(&dictRegistry, &recordPipeline,
+                &recordIssued.sCredential).unwrap(), !bPoison);
+            if bPoison {
+                fnExpectLoopbackUnauthorizedClose(recordPipelineClient, recordPipelineSocket, recordPipelineNotice).await;
+            } else {
+                assert!(matches!(recordPipelineNotice.try_recv(), Err(TryRecvError::Empty)));
+                fnConfirmLoopbackSocketAcceptsInput(&mut recordPipelineClient, &mut recordPipelineSocket).await;
+            }
+            assert!(matches!(recordTerminalNotice.try_recv(), Err(TryRecvError::Empty)));
+            assert!(recordEngine.fbAuthorizeBrowserFrame(&dictRegistry, &recordTerminal, &recordIssued.sCredential).unwrap());
+            fnConfirmLoopbackSocketAcceptsInput(&mut recordTerminalClient, &mut recordTerminalSocket).await;
+            assert!(matches!(recordPeerNotice.try_recv(), Err(TryRecvError::Empty)));
+            assert!(recordEngine.fbAuthorizeBrowserFrame(&dictRegistry, &recordPeerConnection, &recordPeer.sCredential).unwrap());
+            fnConfirmLoopbackSocketAcceptsInput(&mut recordPeerClient, &mut recordPeerSocket).await;
+            if let Some(recordNewer) = optionalrecordNewer {
+                assert_eq!(dictRegistry.fbSettleSuccessfulStart(&recordOwner, &recordNewer), Ok(true));
+            }
+            for recordConnection in [recordPipeline, recordTerminal, recordPeerConnection] {
+                assert!(dictRegistry.fnRecordBrowserDisconnect(recordConnection).is_ok());
+            }
+        }
+        fnStopHttp(recordStop, taskServer).await;
+    }
+
+    #[tokio::test]
+    async fn fnCloseLaggedPipelineAndLaterTerminalWhenQuarantinePrecedesExpiry() {
+        use tokio::sync::broadcast::error::TryRecvError;
+        let (recordEngine, iPort, recordStop, taskServer) = ftStartHttp().await;
+        let recordIssued = frecordRedeemBrowser(&recordEngine, iPort).await;
+        let (mut dictRegistry, recordOwner, identityLease) = ftBindBrowserFixture(&recordIssued.sSessionId);
+        let (recordPipelineClient, recordPipelineSocket) = tokio::time::timeout(
+            Duration::from_secs(10), ftOpenLoopbackSocket()).await.unwrap();
+        let (recordPipeline, recordPipelineNotice) = recordEngine.ftOpenBrowserConnection(&mut dictRegistry,
+            &recordOwner, &recordIssued.sCredential, &identityLease, BrowserLane::Pipeline, false).unwrap();
+        let recordFailed = dictRegistry.foptionalrecordReserveStart(
+            &recordOwner, PythonString::fsCreateFromUnicode("failed-start")).unwrap().unwrap();
+        assert_eq!(recordEngine.ftSettleBrowserFailedStart(&mut dictRegistry, &recordOwner,
+            &recordFailed, &identityLease, false, false), Ok((true, false)));
+        let mut recordPipelineProbe = recordPipelineNotice.resubscribe();
+        assert!(matches!(recordPipelineProbe.try_recv(), Err(TryRecvError::Empty)));
+        let (recordTerminalClient, recordTerminalSocket) = tokio::time::timeout(
+            Duration::from_secs(10), ftOpenLoopbackSocket()).await.unwrap();
+        let (recordTerminal, mut recordTerminalNotice) = recordEngine.ftOpenBrowserConnection(&mut dictRegistry,
+            &recordOwner, &recordIssued.sCredential, &identityLease, BrowserLane::Terminal, false).unwrap();
+        assert!(matches!(recordTerminalNotice.try_recv(), Err(TryRecvError::Empty)));
+        assert!(matches!(recordEngine.ftOpenBrowserConnection(&mut dictRegistry,
+            &recordOwner, &recordIssued.sCredential, &identityLease, BrowserLane::Pipeline, false),
+            Err(BrowserConnectionError::Owner(OwnershipRegistryError::Poisoned))));
+        let listExpired = recordEngine.flistDetectSessionExpiries(&dictRegistry, 0.0, 0.0).unwrap();
+        let recordObserved = listExpired.iter().find(|recordExpiry| recordExpiry.sSessionId == recordIssued.sSessionId).unwrap();
+        let mut lockRegistry = tokio::sync::Mutex::new(dictRegistry);
+        assert!(recordEngine.foptionalrecordCommitSessionExpiry(&lockRegistry, recordObserved,
+            "cap", "idle", || "now".into()).await.unwrap().is_some());
+        assert!(!recordEngine.fbValidateCredential(&recordIssued.sCredential).unwrap());
+        assert!(matches!(recordPipelineProbe.try_recv(), Ok(())));
+        assert_eq!(recordPipelineNotice.len(), 2);
+        for (recordConnection, recordClosure, recordClient, recordWriter) in [
+            (recordPipeline, recordPipelineNotice, recordPipelineClient, recordPipelineSocket),
+            (recordTerminal, recordTerminalNotice, recordTerminalClient, recordTerminalSocket),
+        ] {
+            fnExpectLoopbackUnauthorizedClose(recordClient, recordWriter, recordClosure).await;
+            assert!(lockRegistry.get_mut().fnRecordBrowserDisconnect(recordConnection).is_ok());
+        }
         fnStopHttp(recordStop, taskServer).await;
     }
 
@@ -644,7 +776,7 @@ mod tests {
         assert!(matches!(futureCommit.await, Err(BrowserBootstrapError::Closed)));
         let mut recordWriter = futures_util::sink::drain();
         assert!(!tokio::time::timeout(Duration::from_secs(5),
-            fbCloseSocketOnExpiry(&mut recordWriter, recordExpiry)).await.unwrap().unwrap());
+            fbCloseSocketOnSessionSignal(&mut recordWriter, recordExpiry)).await.unwrap().unwrap());
         let mut lockHeld = lockRegistry.lock().await;
         assert!(lockHeld.frecordReadBrowserActivity(&recordOwner).unwrap().optionalrecordOrphanedSince.is_none());
         assert!(lockHeld.fnRecordBrowserDisconnect(recordConnection).is_ok());
