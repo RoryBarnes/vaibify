@@ -256,19 +256,30 @@ impl JournalSession {
         Ok(self.frecordLoadForWrite()?.recordVersion)
     }
 
-    /// Observe the first journal record that blocks a transfer, in storage order.
-    /// A matching terminal journal ID still requires the separate live-terminal check.
-    pub(crate) fn foptionalrecordReadTransferJournalBlocker(
-        &self, setActiveExecIds: &BTreeSet<PythonString>, setTerminalRecordIds: &BTreeSet<PythonString>,
-    ) -> Result<Option<JournalRecord>, JournalSessionError> {
+    pub(crate) fn fjournalReadTransferSnapshot(&self) -> Result<JournalV1, JournalSessionError> {
         let recordLoaded = self.frecordLoadForWrite()?;
-        let journalCurrent = fjournalValidateDecodedJournal(&recordLoaded.jsonPayload)
-            .map_err(JournalSessionError::Domain)?;
-        Ok(journalCurrent.flistBorrowOperations().iter().find(|recordOperation| {
+        fjournalValidateDecodedJournal(&recordLoaded.jsonPayload).map_err(JournalSessionError::Domain)
+    }
+
+    /// Identify the first journal record that blocks a transfer, in storage order.
+    /// A matching terminal journal ID still requires the separate live-terminal check.
+    pub(crate) fn foptionalrecordFindTransferJournalBlocker(
+        journalCurrent: &JournalV1,
+        setActiveExecIds: &BTreeSet<PythonString>, setTerminalRecordIds: &BTreeSet<PythonString>,
+    ) -> Option<JournalRecord> {
+        journalCurrent.flistBorrowOperations().iter().find(|recordOperation| {
             let sOperationId = recordOperation.fidentityBorrowOperation().fsBorrowOperationId();
             recordOperation.frecordReadState() == RecordState::NeedsReconciliation
                 || (!setActiveExecIds.contains(sOperationId) && !setTerminalRecordIds.contains(sOperationId))
-        }).cloned())
+        }).cloned()
+    }
+
+    #[cfg(test)]
+    fn foptionalrecordReadTransferJournalBlocker(
+        &self, setActiveExecIds: &BTreeSet<PythonString>, setTerminalRecordIds: &BTreeSet<PythonString>,
+    ) -> Result<Option<JournalRecord>, JournalSessionError> {
+        Ok(Self::foptionalrecordFindTransferJournalBlocker(
+            &self.fjournalReadTransferSnapshot()?, setActiveExecIds, setTerminalRecordIds))
     }
 
     /// The caller separately proves every named holder/effect settled under this lease.

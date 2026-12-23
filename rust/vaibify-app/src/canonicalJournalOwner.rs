@@ -5,6 +5,7 @@
 use std::collections::BTreeSet;
 use std::fmt;
 use std::sync::Arc;
+use tokio::sync::Mutex;
 use vaibify_domain::operationJournal::{JournalRecord, OperationIdentity, PythonString};
 use vaibify_domain::ownershipIdentity::OwnershipIdentity;
 use vaibify_domain::resourceIdentity::{LeaseGeneration, ResourceName};
@@ -18,6 +19,8 @@ pub(crate) enum JournalOwnerError {
     Resource(JournalResourceError),
     Registry(OwnershipRegistryError),
     Journal(JournalSessionError),
+    ProjectBusy,
+    JournalWorker(tokio::task::JoinError),
 }
 
 impl fmt::Debug for JournalOwnerError {
@@ -25,6 +28,8 @@ impl fmt::Debug for JournalOwnerError {
         formatter.write_str(match self {
             Self::Resource(_) => "Resource", Self::Registry(_) => "Registry",
             Self::Journal(_) => "Journal",
+            Self::ProjectBusy => "ProjectBusy",
+            Self::JournalWorker(_) => "JournalWorker",
         })
     }
 }
@@ -133,12 +138,36 @@ impl CanonicalJournalOwner {
 
     pub(crate) fn frecordBorrowOwnership(&self) -> &OwnershipSnapshot { &self.recordOwnership }
 
-    /// Read under the retained canonical session and the caller's current registry guard.
+    /// Keep the project gate and canonical receipt together through the disk work.
     /// A journal observation grants no transfer or terminal authority.
-    pub(crate) fn foptionalrecordReadTransferJournalBlocker(
-        &self, dictRegistry: &RuntimeOwnershipRegistry, tTarget: &(ResourceName, LeaseGeneration),
-        setActiveExecIds: &BTreeSet<PythonString>, setTerminalRecordIds: &BTreeSet<PythonString>,
+    pub(crate) async fn foptionalrecordReadTransferJournalBlocker(
+        lockProject: &Arc<Mutex<Self>>, lockRegistry: &Mutex<RuntimeOwnershipRegistry>,
+        tTarget: &(ResourceName, LeaseGeneration),
+        ftReadCurrentIds: impl Fn() -> (BTreeSet<PythonString>, BTreeSet<PythonString>),
     ) -> Result<Option<JournalRecord>, JournalOwnerError> {
+        let lockOwner = Arc::clone(lockProject).try_lock_owned()
+            .map_err(|_| JournalOwnerError::ProjectBusy)?;
+        {
+            let lockCurrent = lockRegistry.lock().await;
+            lockOwner.fnRequireCurrentTransferTarget(&lockCurrent, tTarget)?;
+        }
+        let (lockOwner, resultJournal) = tokio::task::spawn_blocking(move || {
+            let recordSession = lockOwner.optionalrecordSession.as_ref()
+                .expect("owned receipt retains its canonical session");
+            let resultJournal = recordSession.fjournalReadTransferSnapshot();
+            (lockOwner, resultJournal)
+        }).await.map_err(JournalOwnerError::JournalWorker)?;
+        let lockCurrent = lockRegistry.lock().await;
+        lockOwner.fnRequireCurrentTransferTarget(&lockCurrent, tTarget)?;
+        let journalCurrent = resultJournal.map_err(JournalOwnerError::Journal)?;
+        let (setActiveExecIds, setTerminalRecordIds) = ftReadCurrentIds();
+        Ok(JournalSession::foptionalrecordFindTransferJournalBlocker(
+            &journalCurrent, &setActiveExecIds, &setTerminalRecordIds))
+    }
+
+    fn fnRequireCurrentTransferTarget(
+        &self, dictRegistry: &RuntimeOwnershipRegistry, tTarget: &(ResourceName, LeaseGeneration),
+    ) -> Result<(), JournalOwnerError> {
         let recordSession = self.optionalrecordSession.as_ref().expect("owned receipt retains its canonical session");
         let (sName, _) = recordSession.ftBorrowResourceIdentity();
         let (sTarget, iExpectedGeneration) = tTarget;
@@ -152,8 +181,7 @@ impl CanonicalJournalOwner {
         if bPoisoned {
             return Err(JournalOwnerError::Registry(OwnershipRegistryError::Poisoned));
         }
-        recordSession.foptionalrecordReadTransferJournalBlocker(setActiveExecIds, setTerminalRecordIds)
-            .map_err(JournalOwnerError::Journal)
+        Ok(())
     }
 
     /// Currency is separate from mutation admission, poison policy and release.
@@ -186,7 +214,11 @@ impl Drop for CanonicalJournalOwner {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::{Cell, RefCell};
     use std::fs;
+    use std::time::Duration;
+    use tokio::sync::oneshot;
+    use tokio::task::JoinHandle;
     use vaibify_domain::operationJournal::{
         HolderField, HolderUpdate, JournalDecisionRefusal, JournalInteger, KnownOperationKind, RecordState,
     };
@@ -242,8 +274,135 @@ mod tests {
         recordEngine.foptionaltReadEligibleTransfer(optionalsCapability.unwrap().fsBorrowCapability(), 30.0).unwrap().unwrap()
     }
 
+    fn frecordCreateSingleWorkerRuntime() -> tokio::runtime::Runtime {
+        tokio::runtime::Builder::new_current_thread().max_blocking_threads(1).enable_time().build().unwrap()
+    }
+
+    async fn ftOccupyJournalWorker() -> (JoinHandle<()>, oneshot::Sender<()>) {
+        let (recordReady, recordWaitReady) = oneshot::channel();
+        let (recordRelease, recordWaitRelease) = oneshot::channel();
+        let taskBlock = tokio::task::spawn_blocking(move || {
+            recordReady.send(()).unwrap();
+            let _ = recordWaitRelease.blocking_recv();
+        });
+        tokio::time::timeout(Duration::from_secs(5), recordWaitReady).await.unwrap().unwrap();
+        (taskBlock, recordRelease)
+    }
+
     #[test]
-    fn fnReadTheIssuedTransferTargetsJournalWithoutReleasingCustody() {
+    fn fnKeepTheProjectBusyAfterDroppingAQueuedJournalWaiter() {
+        frecordCreateSingleWorkerRuntime().block_on(async {
+            let recordFixture = JournalMutationFixture::frecordCreate();
+            let (mut recordSession, identityOperation) = ftPrepareStartSession(&recordFixture);
+            recordSession.frecordSettleOperation(identityOperation.fsBorrowOperationId()).unwrap();
+            let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+            let recordOwner = CanonicalJournalOwner::frecordAdoptCurrentSession(
+                recordSession, &mut dictRegistry, fidentityCreateOwner(), None).unwrap();
+            let tTarget = ftIssueFixtureTransferTarget(&dictRegistry);
+            let lockProject = Arc::new(Mutex::new(recordOwner));
+            let lockRegistry = Mutex::new(dictRegistry);
+            let (taskBlock, recordRelease) = ftOccupyJournalWorker().await;
+            let ftRejectUnexpectedIdRead = || panic!("busy or dropped observation must not classify");
+            let mut futureRead = Box::pin(CanonicalJournalOwner::foptionalrecordReadTransferJournalBlocker(
+                &lockProject, &lockRegistry, &tTarget, ftRejectUnexpectedIdRead));
+            assert!(futures_util::poll!(&mut futureRead).is_pending());
+            let lockCurrent = lockRegistry.try_lock().expect("queued work leaves registry available");
+            drop(futureRead);
+            assert!(lockProject.try_lock().is_err());
+            {
+                let mut futureRetry = Box::pin(CanonicalJournalOwner::foptionalrecordReadTransferJournalBlocker(
+                    &lockProject, &lockRegistry, &tTarget, ftRejectUnexpectedIdRead));
+                assert!(matches!(futures_util::poll!(&mut futureRetry),
+                    std::task::Poll::Ready(Err(JournalOwnerError::ProjectBusy))));
+            }
+            drop(lockCurrent);
+            assert_eq!(tokio::spawn(async { 7 }).await.unwrap(), 7);
+            fnRequireCanonicalBusy(&recordFixture);
+            recordRelease.send(()).unwrap();
+            tokio::time::timeout(Duration::from_secs(5), taskBlock).await.unwrap().unwrap();
+            // The one blocking worker executes this after the dropped waiter's read.
+            tokio::time::timeout(Duration::from_secs(5), tokio::task::spawn_blocking(|| ())).await.unwrap().unwrap();
+            let recordOwner = Arc::into_inner(lockProject).unwrap().into_inner();
+            let recordSession = recordOwner.frecordTakeCurrentSession(&lockRegistry.into_inner()).unwrap();
+            recordSession.frecordIntoLease().fnRelease().unwrap();
+            recordFixture.fnRemove();
+        });
+    }
+
+    #[test]
+    fn fnReadNewLiveIdsAndRecheckOwnerAndPoisonAfterJournalWait() {
+        frecordCreateSingleWorkerRuntime().block_on(async {
+            for sChange in ["id-arrives", "id-leaves", "owner", "poison"] {
+                let recordFixture = JournalMutationFixture::frecordCreate();
+                let mut recordSession = frecordCreateSession(&recordFixture);
+                let sExecId = PythonString::fsCreateFromUnicode("registered-exec");
+                recordSession.ftPrepareOperation(sExecId.clone(), KnownOperationKind::Exec,
+                    PythonString::fsCreateFromUnicode("fixture-target"),
+                    PythonString::fsCreateFromUnicode("2001-02-03T04:05:06+00:00")).unwrap();
+                let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+                let recordOwner = CanonicalJournalOwner::frecordAdoptCurrentSession(
+                    recordSession, &mut dictRegistry, fidentityCreateOwner(), None).unwrap();
+                let tTarget = ftIssueFixtureTransferTarget(&dictRegistry);
+                let recordOwnership = recordOwner.frecordBorrowOwnership().clone();
+                let lockProject = Arc::new(Mutex::new(recordOwner));
+                let lockRegistry = Mutex::new(dictRegistry);
+                let (taskBlock, recordRelease) = ftOccupyJournalWorker().await;
+                let recordLiveIds = RefCell::new(BTreeSet::new());
+                if sChange == "id-leaves" {
+                    recordLiveIds.borrow_mut().insert(sExecId.clone());
+                }
+                let recordReadIds = Cell::new(false);
+                let resultObservation = {
+                    let mut futureRead = Box::pin(CanonicalJournalOwner::foptionalrecordReadTransferJournalBlocker(
+                        &lockProject, &lockRegistry, &tTarget, || {
+                            recordReadIds.set(true);
+                            (recordLiveIds.borrow().clone(), BTreeSet::new())
+                        }));
+                    assert!(futures_util::poll!(&mut futureRead).is_pending());
+                    assert!(!recordReadIds.get());
+                    let mut lockCurrent = lockRegistry.try_lock().unwrap();
+                    match sChange {
+                        "id-arrives" => { recordLiveIds.borrow_mut().insert(sExecId.clone()); }
+                        "id-leaves" => { assert!(recordLiveIds.borrow_mut().remove(&sExecId)); }
+                        "owner" => {
+                            lockCurrent.frecordReplaceAdoptedOwnership(&recordOwnership, fidentityCreateOwner()).unwrap();
+                            assert_eq!(lockCurrent.foptionaliReadOwnerGeneration(&tTarget.0), Some(&tTarget.1));
+                        }
+                        _ => lockCurrent.fnRecordPoison(&recordOwnership, PythonString::fsCreateFromUnicode("")).unwrap(),
+                    }
+                    recordRelease.send(()).unwrap();
+                    tokio::time::timeout(Duration::from_secs(5), taskBlock).await.unwrap().unwrap();
+                    tokio::time::timeout(Duration::from_secs(5), tokio::task::spawn_blocking(|| ())).await.unwrap().unwrap();
+                    assert!(futures_util::poll!(&mut futureRead).is_pending());
+                    assert!(lockProject.try_lock().is_err());
+                    assert!(!recordReadIds.get());
+                    drop(lockCurrent);
+                    tokio::time::timeout(Duration::from_secs(5), futureRead).await.unwrap()
+                };
+                match sChange {
+                    "id-arrives" => assert!(matches!(resultObservation, Ok(None))),
+                    "id-leaves" => assert_eq!(
+                        resultObservation.unwrap().unwrap().fidentityBorrowOperation().fsBorrowOperationId(), &sExecId),
+                    "owner" => assert!(matches!(resultObservation,
+                        Err(JournalOwnerError::Registry(OwnershipRegistryError::StaleOwnership)))),
+                    _ => assert!(matches!(resultObservation,
+                        Err(JournalOwnerError::Registry(OwnershipRegistryError::Poisoned)))),
+                }
+                assert_eq!(recordReadIds.get(), matches!(sChange, "id-arrives" | "id-leaves"));
+                let recordOwner = Arc::into_inner(lockProject).unwrap().into_inner();
+                let mut recordSession = match recordOwner.frecordTakeCurrentSession(&lockRegistry.into_inner()) {
+                    Ok(recordSession) => recordSession,
+                    Err(errorFailure) => errorFailure.frecordRecoverSession(),
+                };
+                recordSession.frecordSettleOperation(&sExecId).unwrap();
+                recordSession.frecordIntoLease().fnRelease().unwrap();
+                recordFixture.fnRemove();
+            }
+        });
+    }
+
+    #[tokio::test]
+    async fn fnReadTheIssuedTransferTargetsJournalWithoutReleasingCustody() {
         let recordFixture = JournalMutationFixture::frecordCreate();
         let mut recordSession = frecordCreateSession(&recordFixture);
         let sExec = PythonString::fsCreateFromUnicode("registered-exec");
@@ -259,20 +418,24 @@ mod tests {
         let recordOwner = CanonicalJournalOwner::frecordAdoptCurrentSession(
             recordSession, &mut dictRegistry, fidentityCreateOwner(), None).unwrap();
         let tTarget = ftIssueFixtureTransferTarget(&dictRegistry);
-        let setEmpty = BTreeSet::new();
-        let setExecIds = BTreeSet::from([sExec.clone()]);
-        let setTerminalIds = BTreeSet::from([sTerminal.clone()]);
-        let recordFirst = recordOwner.foptionalrecordReadTransferJournalBlocker(
-            &dictRegistry, &tTarget, &setEmpty, &setEmpty).unwrap().unwrap();
+        let lockProject = Arc::new(Mutex::new(recordOwner));
+        let lockRegistry = Mutex::new(dictRegistry);
+        let recordFirst = CanonicalJournalOwner::foptionalrecordReadTransferJournalBlocker(
+            &lockProject, &lockRegistry, &tTarget, || (BTreeSet::new(), BTreeSet::new())
+        ).await.unwrap().unwrap();
         assert_eq!(recordFirst.fidentityBorrowOperation().fsBorrowOperationId(), &sExec);
-        let recordSecond = recordOwner.foptionalrecordReadTransferJournalBlocker(
-            &dictRegistry, &tTarget, &setExecIds, &setEmpty).unwrap().unwrap();
+        let recordSecond = CanonicalJournalOwner::foptionalrecordReadTransferJournalBlocker(
+            &lockProject, &lockRegistry, &tTarget, || (BTreeSet::from([sExec.clone()]), BTreeSet::new())
+        ).await.unwrap().unwrap();
         assert_eq!(recordSecond.fidentityBorrowOperation().fsBorrowOperationId(), &sTerminal);
-        assert!(recordOwner.foptionalrecordReadTransferJournalBlocker(
-            &dictRegistry, &tTarget, &setExecIds, &setTerminalIds).unwrap().is_none());
+        assert!(CanonicalJournalOwner::foptionalrecordReadTransferJournalBlocker(
+            &lockProject, &lockRegistry, &tTarget,
+            || (BTreeSet::from([sExec.clone()]), BTreeSet::from([sTerminal.clone()]))
+        ).await.unwrap().is_none());
         assert_eq!(fs::read(&pathJournal).unwrap(), baBefore);
         fnRequireCanonicalBusy(&recordFixture);
-        let mut recordSession = recordOwner.frecordTakeCurrentSession(&dictRegistry).unwrap();
+        let recordOwner = Arc::into_inner(lockProject).unwrap().into_inner();
+        let mut recordSession = recordOwner.frecordTakeCurrentSession(&lockRegistry.into_inner()).unwrap();
         recordSession.frecordSettleOperation(&sExec).unwrap();
         recordSession.frecordSettleOperation(&sTerminal).unwrap();
         recordSession.frecordIntoLease().fnRelease().unwrap();
@@ -280,8 +443,8 @@ mod tests {
         recordFixture.fnRemove();
     }
 
-    #[test]
-    fn fnRefuseInvalidTransferBindingsAndPoisonBeforeJournalObservation() {
+    #[tokio::test]
+    async fn fnRefuseInvalidTransferBindingsAndPoisonBeforeJournalObservation() {
         for bReplaceOwner in [false, true] {
             let recordFixture = JournalMutationFixture::frecordCreate();
             let (recordSession, _) = ftPrepareStartSession(&recordFixture);
@@ -291,38 +454,43 @@ mod tests {
             let tTarget = ftIssueFixtureTransferTarget(&dictRegistry);
             let pathJournal = recordFixture.pathControl.join("journal/fixture-owner.operationJournal");
             let baBefore = fs::read(&pathJournal).unwrap();
-            let setEmpty = BTreeSet::new();
+            let recordOwnership = recordOwner.frecordBorrowOwnership().clone();
+            let lockProject = Arc::new(Mutex::new(recordOwner));
+            let mut lockRegistry = Mutex::new(dictRegistry);
+            let ftRejectUnexpectedIdRead = || panic!("journal cannot be classified on refusal");
             recordFixture.fnRevoke();
             let tWrongName = (ResourceName::fsCreate("fixture-resource-id".into()), tTarget.1.clone());
-            assert!(matches!(recordOwner.foptionalrecordReadTransferJournalBlocker(
-                &dictRegistry, &tWrongName, &setEmpty, &setEmpty),
+            assert!(matches!(CanonicalJournalOwner::foptionalrecordReadTransferJournalBlocker(
+                &lockProject, &lockRegistry, &tWrongName, ftRejectUnexpectedIdRead).await,
                 Err(JournalOwnerError::Registry(OwnershipRegistryError::WrongResource))));
 
             if bReplaceOwner {
+                let dictRegistry = lockRegistry.get_mut();
                 let recordCurrent = dictRegistry.frecordReplaceAdoptedOwnership(
-                    recordOwner.frecordBorrowOwnership(), fidentityCreateOwner()).unwrap();
+                    &recordOwnership, fidentityCreateOwner()).unwrap();
                 assert_eq!(dictRegistry.foptionaliReadOwnerGeneration(&tTarget.0), Some(&tTarget.1));
                 dictRegistry.fnRecordPoison(&recordCurrent, PythonString::fsCreateFromUnicode("")).unwrap();
-                assert!(matches!(recordOwner.foptionalrecordReadTransferJournalBlocker(
-                    &dictRegistry, &tTarget, &setEmpty, &setEmpty),
+                assert!(matches!(CanonicalJournalOwner::foptionalrecordReadTransferJournalBlocker(
+                    &lockProject, &lockRegistry, &tTarget, ftRejectUnexpectedIdRead).await,
                     Err(JournalOwnerError::Registry(OwnershipRegistryError::StaleOwnership))));
             } else {
-                assert!(matches!(recordOwner.foptionalrecordReadTransferJournalBlocker(
-                    &dictRegistry, &tTarget, &setEmpty, &setEmpty),
+                assert!(matches!(CanonicalJournalOwner::foptionalrecordReadTransferJournalBlocker(
+                    &lockProject, &lockRegistry, &tTarget, ftRejectUnexpectedIdRead).await,
                     Err(JournalOwnerError::Journal(JournalSessionError::Admission(errorResource)))
                     if errorResource.optionalerrorRefusal == Some(JournalResourceRefusal::StaleAdmission)));
-                dictRegistry.fnRecordPoison(recordOwner.frecordBorrowOwnership(), PythonString::fsCreateFromUnicode("")).unwrap();
+                lockRegistry.get_mut().fnRecordPoison(&recordOwnership, PythonString::fsCreateFromUnicode("")).unwrap();
                 let tWrongGeneration = (tTarget.0.clone(),
                     LeaseGeneration::fiCreateGeneration(JournalInteger::fiCreateFromDecimal("8").unwrap()));
-                assert!(matches!(recordOwner.foptionalrecordReadTransferJournalBlocker(
-                    &dictRegistry, &tWrongGeneration, &setEmpty, &setEmpty),
+                assert!(matches!(CanonicalJournalOwner::foptionalrecordReadTransferJournalBlocker(
+                    &lockProject, &lockRegistry, &tWrongGeneration, ftRejectUnexpectedIdRead).await,
                     Err(JournalOwnerError::Registry(OwnershipRegistryError::StaleOwnership))));
-                assert!(matches!(recordOwner.foptionalrecordReadTransferJournalBlocker(
-                    &dictRegistry, &tTarget, &setEmpty, &setEmpty),
+                assert!(matches!(CanonicalJournalOwner::foptionalrecordReadTransferJournalBlocker(
+                    &lockProject, &lockRegistry, &tTarget, ftRejectUnexpectedIdRead).await,
                     Err(JournalOwnerError::Registry(OwnershipRegistryError::Poisoned))));
             }
             assert_eq!(fs::read(&pathJournal).unwrap(), baBefore);
-            let errorFailure = recordOwner.frecordTakeCurrentSession(&dictRegistry).err().unwrap();
+            let recordOwner = Arc::into_inner(lockProject).unwrap().into_inner();
+            let errorFailure = recordOwner.frecordTakeCurrentSession(&lockRegistry.into_inner()).err().unwrap();
             recordFixture.fnDisposeUncertainLease(errorFailure.frecordRecoverSession().frecordIntoLease());
             recordFixture.fnRemove();
         }
