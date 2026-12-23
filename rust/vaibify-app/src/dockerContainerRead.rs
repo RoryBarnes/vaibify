@@ -279,7 +279,7 @@ pub fn fsDescribeCandidateDockerContainerState(saArguments: &[OsString]) -> Resu
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::browserBootstrap::{BrowserBootstrapEngine, ReservationDaemonObservation};
     use crate::dockerDaemon::I_DOCKER_CLIENT_TIMEOUT_SECONDS;
@@ -288,6 +288,7 @@ mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
     use tokio::process::Command;
+    use tokio::sync::oneshot;
     use vaibify_domain::operationJournal::{JournalInteger, PythonString};
     use vaibify_domain::ownershipIdentity::{OwnershipIdentity, S_NO_PRIOR_OWNER};
     use vaibify_domain::resourceIdentity::{
@@ -297,7 +298,7 @@ mod tests {
 
     const S_CREATED_CONTAINER_ID: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
-    async fn ftBindContainerProtocolFixture() -> (Docker, TcpListener) {
+    pub(crate) async fn ftBindContainerProtocolFixture() -> (Docker, TcpListener) {
         let recordListener = TcpListener::bind(("127.0.0.1", 0)).await.expect("container protocol listener");
         let sAddress = format!("http://{}", recordListener.local_addr().expect("actual inspection protocol address"));
         let recordDocker = Docker::connect_with_http(&sAddress, I_DOCKER_CLIENT_TIMEOUT_SECONDS, bollard::API_DEFAULT_VERSION)
@@ -305,14 +306,25 @@ mod tests {
         (recordDocker, recordListener)
     }
 
-    async fn ftStartContainerProtocolFixture(
+    pub(crate) async fn ftStartContainerProtocolFixture(
         listReplies: Vec<Option<(u64, String)>>,
     ) -> (Docker, tokio::task::JoinHandle<Vec<String>>) {
-        ftStartContainerProtocolWithBodyLength(listReplies, false).await
+        ftStartContainerProtocolWithOptions(listReplies, false, None).await
     }
 
-    async fn ftStartContainerProtocolWithBodyLength(
+    pub(crate) async fn ftStartGatedContainerProtocolFixture(
+        listReplies: Vec<Option<(u64, String)>>,
+    ) -> (Docker, oneshot::Receiver<String>, oneshot::Sender<()>, tokio::task::JoinHandle<Vec<String>>) {
+        let (recordEntered, recordWaitEntered) = oneshot::channel();
+        let (recordRelease, recordWaitRelease) = oneshot::channel();
+        let (recordDocker, taskProtocol) =
+            ftStartContainerProtocolWithOptions(listReplies, false, Some((recordEntered, recordWaitRelease))).await;
+        (recordDocker, recordWaitEntered, recordRelease, taskProtocol)
+    }
+
+    async fn ftStartContainerProtocolWithOptions(
         listReplies: Vec<Option<(u64, String)>>, bTruncateFinalBody: bool,
+        mut optionaltFinalReplyGate: Option<(oneshot::Sender<String>, oneshot::Receiver<()>)>,
     ) -> (Docker, tokio::task::JoinHandle<Vec<String>>) {
         let (recordDocker, recordListener) = ftBindContainerProtocolFixture().await;
         let taskProtocol = tokio::spawn(async move {
@@ -331,7 +343,15 @@ mod tests {
                     assert!(baRequest.len() <= 4096, "fixture-only inspection header bound");
                 }
                 let sRequest = String::from_utf8(baRequest).expect("HTTP request bytes");
-                saRequests.push(sRequest.lines().next().expect("inspection request line").to_string());
+                let sRequestLine = sRequest.lines().next().expect("inspection request line");
+                saRequests.push(sRequestLine.to_owned());
+                if iIndex + 1 == iReplyCount {
+                    if let Some((recordEntered, recordWaitRelease)) = optionaltFinalReplyGate.take() {
+                        recordEntered.send(sRequestLine.to_owned()).expect("gate observer still waiting");
+                        tokio::time::timeout(Duration::from_secs(5), recordWaitRelease)
+                            .await.expect("bounded wait for final reply release").expect("gate observer released reply");
+                    }
+                }
                 let Some((iStatus, sBody)) = optionaltReply else { continue; };
                 let iContentLength = sBody.len() + usize::from(bTruncateFinalBody && iIndex + 1 == iReplyCount);
                 let sReply = format!("HTTP/1.1 {iStatus} Fixture\r\nContent-Type: application/json\r\nContent-Length: {iContentLength}\r\nConnection: close\r\n\r\n{sBody}");
@@ -373,9 +393,9 @@ mod tests {
 
     #[tokio::test]
     async fn fnLeaveNamePresenceUnansweredWhenTheResponseBodyIsIncomplete() {
-        let (recordDocker, taskProtocol) = ftStartContainerProtocolWithBodyLength(vec![
+        let (recordDocker, taskProtocol) = ftStartContainerProtocolWithOptions(vec![
             Some((200, r#"{"ApiVersion":"1.24"}"#.into())), Some((200, "[]".into())),
-        ], true).await;
+        ], true, None).await;
         assert_eq!(foptionalbProbeContainerPresence(recordDocker, "fixture.name").await, Ok(None));
         fnRequireReadOnlyContainerListRequests(&flistFinishContainerProtocolFixture(taskProtocol).await, 1,
             &serde_json::json!({"name": ["^fixture.name$"]}));
@@ -482,7 +502,7 @@ mod tests {
         assert!(futures_util::poll!(&mut futureAccept).is_pending());
     }
 
-    async fn flistFinishContainerProtocolFixture(mut taskProtocol: tokio::task::JoinHandle<Vec<String>>) -> Vec<String> {
+    pub(crate) async fn flistFinishContainerProtocolFixture(mut taskProtocol: tokio::task::JoinHandle<Vec<String>>) -> Vec<String> {
         match tokio::time::timeout(Duration::from_secs(10), &mut taskProtocol).await {
             Ok(resultRequests) => resultRequests.expect("inspection protocol task completed"),
             Err(_) => {
@@ -615,7 +635,7 @@ mod tests {
             &serde_json::json!({"label": [format!("vaibify.reservation={sReservationId}")]}));
     }
 
-    fn fnRequireReadOnlyContainerListRequests(
+    pub(crate) fn fnRequireReadOnlyContainerListRequests(
         saRequests: &[String], iProbeCount: usize, jsonExpectedFilters: &serde_json::Value,
     ) {
         assert_eq!(saRequests.len(), iProbeCount * 2);

@@ -49,6 +49,7 @@ pub(crate) enum JournalSessionError {
     AbsentAtIdentityCheck,
     StartPreparationChanged,
     StartPromotionChanged,
+    StartAmendmentChanged,
     StartTask(OwnedChildRefusal),
     StartStoreUnconfirmed(JournalStoreReceipt),
     StartStoreAuthority { errorResource: JournalResourceError, recordReceipt: JournalStoreReceipt },
@@ -68,6 +69,7 @@ impl fmt::Debug for JournalSessionError {
             Self::Quarantined(_) => "Quarantined", Self::AbsentAtIdentityCheck => "AbsentAtIdentityCheck",
             Self::StartPreparationChanged => "StartPreparationChanged",
             Self::StartPromotionChanged => "StartPromotionChanged",
+            Self::StartAmendmentChanged => "StartAmendmentChanged",
             Self::StartTask(_) => "StartTask",
             Self::StartStoreUnconfirmed(_) => "StartStoreUnconfirmed",
             Self::StartStoreAuthority { .. } => "StartStoreAuthority",
@@ -216,33 +218,52 @@ impl JournalSession {
         Ok((recordPromoted, self.frecordConfirmStartStore(recordReceipt, false)?))
     }
 
-    pub(crate) fn frecordAmendCreatedStartContainer(
+    pub(crate) fn ftAmendCreatedStartContainer(
         &mut self, recordPromoted: &Arc<JournalRecord>, recordReservation: &Arc<StartReservation>,
         recordTask: &mut ReservedStartTask,
-    ) -> Result<JournalStoreReceipt, JournalSessionError> {
+    ) -> Result<(PythonString, JournalStoreReceipt), JournalSessionError> {
         let sContainerId = recordTask.fsRecordObservedCreatedContainerId(recordReservation, recordPromoted)
             .map_err(JournalSessionError::StartTask)?;
+        let sContainerId = PythonString::fsCreateFromUnicode(sContainerId);
         let recordLoaded = self.frecordLoadForWrite()?;
         let journalCurrent = fjournalValidateDecodedJournal(&recordLoaded.jsonPayload)
             .map_err(JournalSessionError::Domain)?;
+        self.frecordRequirePromotedStart(&journalCurrent, recordPromoted)?;
+        let mut recordHolder = HolderUpdate::frecordCreateEmpty();
+        recordHolder.fnInsert(HolderField::DockerContainerId(sContainerId.clone()))
+            .map_err(JournalSessionError::Transition)?;
+        let recordReceipt = self.frecordCommitLoadedTransition(
+            recordLoaded, recordPromoted.fidentityBorrowOperation().fsBorrowOperationId(),
+            PureJournalTransition::AmendHolder(&recordHolder))?;
+        Ok((sContainerId, self.frecordConfirmStartStore(recordReceipt, false)?))
+    }
+
+    pub(crate) fn fnRequireAmendedStartTarget(
+        &self, recordPromoted: &JournalRecord, sAmendedContainerId: &PythonString,
+    ) -> Result<(), JournalSessionError> {
+        let (_, journalCurrent) = self.ftReadVersionedSnapshot()?;
+        let recordCurrent = self.frecordRequirePromotedStart(&journalCurrent, recordPromoted)?;
+        if recordCurrent.fidentityBorrowHolder().foptionalsBorrowDockerContainerId() != Some(sAmendedContainerId) {
+            return Err(JournalSessionError::StartAmendmentChanged);
+        }
+        Ok(())
+    }
+
+    fn frecordRequirePromotedStart<'a>(
+        &self, journalCurrent: &'a JournalV1, recordPromoted: &JournalRecord,
+    ) -> Result<&'a JournalRecord, JournalSessionError> {
         let identityOperation = recordPromoted.fidentityBorrowOperation();
-        let sOperationId = identityOperation.fsBorrowOperationId();
-        let recordCurrent = self.frecordRequireStartPreparation(&journalCurrent, identityOperation, false)?;
+        let recordCurrent = self.frecordRequireStartPreparation(journalCurrent, identityOperation, false)?;
         let recordState = recordCurrent.frecordReadState();
         if recordState != RecordState::InFlight {
             return Err(JournalSessionError::Decision(JournalDecisionRefusal::NotInFlight {
-                sOperationId: sOperationId.clone(), recordState,
+                sOperationId: identityOperation.fsBorrowOperationId().clone(), recordState,
             }));
         }
         if !fbMatchesPromotedStart(recordCurrent, recordPromoted) {
             return Err(JournalSessionError::StartPromotionChanged);
         }
-        let mut recordHolder = HolderUpdate::frecordCreateEmpty();
-        recordHolder.fnInsert(HolderField::DockerContainerId(PythonString::fsCreateFromUnicode(sContainerId)))
-            .map_err(JournalSessionError::Transition)?;
-        let recordReceipt = self.frecordCommitLoadedTransition(
-            recordLoaded, sOperationId, PureJournalTransition::AmendHolder(&recordHolder))?;
-        self.frecordConfirmStartStore(recordReceipt, false)
+        Ok(recordCurrent)
     }
 
     /// Validate the adopted operation on the same snapshot used for the mutation.

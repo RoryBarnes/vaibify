@@ -48,6 +48,7 @@ pub(crate) enum OwnedChildRefusal {
     UnsettledStartChild, MissingStartChild, StartAdmissionOpen,
     MissingCreateChild, WrongCreatePromotion, CreateChildAlreadyDesignated,
     UnconfirmedCreateChild, FailedCreateChild, IncompleteCreateStdout, InvalidCreatedContainerId,
+    MissingDesignatedStartChild, StartChildAlreadyDesignated, FailedStartChild,
 }
 
 #[derive(Debug)]
@@ -256,6 +257,7 @@ pub(crate) struct ReservedStartTask {
     recordReservation: Arc<StartReservation>,
     sReservationLabel: String,
     optionaltCreateChild: Option<(Arc<JournalRecord>, OwnedChildIdentity)>,
+    optionalidentityStartChild: Option<OwnedChildIdentity>,
     optionalsCreatedContainerId: Option<String>,
     optionalrecordLaunch: Option<OwnedChildLaunch>,
     bCancelRequested: bool,
@@ -270,7 +272,7 @@ impl ReservedStartTask {
         let sReservationLabel = fsMintStartReservationLabel().map_err(|_| ReservedStartIssueError::Entropy)?;
         dictRegistry.fnIssueStartTask(recordOwner, &recordReservation, &sReservationLabel).map_err(ReservedStartIssueError::Owner)?;
         Ok(Self { recordReservation, sReservationLabel, optionaltCreateChild: None, optionalsCreatedContainerId: None,
-            optionalrecordLaunch: None,
+            optionalidentityStartChild: None, optionalrecordLaunch: None,
             bCancelRequested: false, bEarlierProcessWasSignalled: false })
     }
 
@@ -293,11 +295,7 @@ impl ReservedStartTask {
         &mut self, recordReservation: &Arc<StartReservation>, recordPromotion: &Arc<JournalRecord>,
     ) -> Result<&str, OwnedChildRefusal> {
         self.fnRequireReservation(recordReservation)?;
-        let (recordDesignated, identityCreate) = self.optionaltCreateChild.as_ref()
-            .ok_or(OwnedChildRefusal::MissingCreateChild)?;
-        if !Arc::ptr_eq(recordDesignated, recordPromotion) {
-            return Err(OwnedChildRefusal::WrongCreatePromotion);
-        }
+        let identityCreate = self.fidentityRequireCreatePromotion(recordPromotion)?;
         if self.optionalsCreatedContainerId.is_none() {
             let recordLaunch = self.optionalrecordLaunch.as_ref().ok_or(OwnedChildRefusal::MissingCreateChild)?;
             let recordReceipt = recordLaunch.recordChild.frecordBorrowReceipt(identityCreate)?;
@@ -306,11 +304,78 @@ impl ReservedStartTask {
         Ok(self.optionalsCreatedContainerId.as_deref().unwrap())
     }
 
+    fn fidentityRequireCreatePromotion(&self, recordPromotion: &Arc<JournalRecord>)
+        -> Result<&OwnedChildIdentity, OwnedChildRefusal>
+    {
+        let (recordDesignated, identityCreate) = self.optionaltCreateChild.as_ref()
+            .ok_or(OwnedChildRefusal::MissingCreateChild)?;
+        if !Arc::ptr_eq(recordDesignated, recordPromotion) {
+            return Err(OwnedChildRefusal::WrongCreatePromotion);
+        }
+        Ok(identityCreate)
+    }
+
+    pub(crate) fn fsRequireCreatedStartTarget(
+        &self, recordReservation: &Arc<StartReservation>, recordPromotion: &Arc<JournalRecord>,
+    ) -> Result<&str, OwnedChildRefusal> {
+        self.fnRequireReservation(recordReservation)?;
+        if self.bCancelRequested {
+            return Err(OwnedChildRefusal::StartCancelled);
+        }
+        let identityCreate = self.fidentityRequireCreatePromotion(recordPromotion)?;
+        let recordLaunch = self.optionalrecordLaunch.as_ref().ok_or(OwnedChildRefusal::MissingCreateChild)?;
+        recordLaunch.recordChild.fnRequireIdentity(identityCreate)?;
+        self.optionalsCreatedContainerId.as_deref().ok_or(OwnedChildRefusal::UnconfirmedCreateChild)
+    }
+
     pub(crate) fn foptionalsBorrowCreatedContainerId(
         &self, recordReservation: &Arc<StartReservation>,
     ) -> Result<Option<&str>, OwnedChildRefusal> {
         self.fnRequireReservation(recordReservation)?;
         Ok(self.optionalsCreatedContainerId.as_deref())
+    }
+
+    pub(crate) fn fsRequireStartedContainerId(
+        &self, recordReservation: &Arc<StartReservation>, recordPromotion: &Arc<JournalRecord>,
+    ) -> Result<&str, OwnedChildRefusal> {
+        self.fnRequireReservation(recordReservation)?;
+        if self.bCancelRequested {
+            return Err(OwnedChildRefusal::StartCancelled);
+        }
+        self.fidentityRequireCreatePromotion(recordPromotion)?;
+        let identityStart = self.optionalidentityStartChild.as_ref()
+            .ok_or(OwnedChildRefusal::MissingDesignatedStartChild)?;
+        let recordLaunch = self.optionalrecordLaunch.as_ref().ok_or(OwnedChildRefusal::MissingStartChild)?;
+        let recordReceipt = recordLaunch.recordChild.frecordBorrowReceipt(identityStart)?;
+        if !recordReceipt.fbIsDirectChildSettled() {
+            return Err(OwnedChildRefusal::UnsettledStartChild);
+        }
+        if !recordReceipt.optionalprocessExit.is_some_and(|processExit| processExit.success())
+            || recordReceipt.optionalrecordStopReason.is_some() || recordReceipt.fbWasSignalled()
+        {
+            return Err(OwnedChildRefusal::FailedStartChild);
+        }
+        self.optionalsCreatedContainerId.as_deref().ok_or(OwnedChildRefusal::UnconfirmedCreateChild)
+    }
+
+    /// Exercise the second direct child with a fixed local command and the amended target.
+    #[cfg(test)]
+    pub(crate) fn fnLaunchStartedContainerFixture(
+        &mut self, recordReservation: &Arc<StartReservation>, recordPromotion: &Arc<JournalRecord>,
+        recordLimits: OwnedChildCaptureLimits, recordTiming: OwnedChildTiming, bFail: bool,
+    ) -> Result<(), OwnedChildSpawnFailure> {
+        if self.optionalidentityStartChild.is_some() {
+            return Err(OwnedChildSpawnFailure::Refused(OwnedChildRefusal::StartChildAlreadyDesignated));
+        }
+        let sTarget = self.fsRequireCreatedStartTarget(recordReservation, recordPromotion)
+            .map_err(OwnedChildSpawnFailure::Refused)?;
+        let mut processCommand = Command::new("/bin/sh");
+        processCommand.args(["-c", "printf '%s' \"$1\" >&2; printf '%064d' 0; exit \"$2\"",
+            "start-fixture", sTarget, if bFail { "17" } else { "0" }]);
+        self.fnLaunchChild(recordReservation, processCommand, Vec::new(), recordLimits, recordTiming)?;
+        self.optionalidentityStartChild = self.optionalrecordLaunch.as_ref()
+            .map(|recordLaunch| recordLaunch.identityChild.clone());
+        Ok(())
     }
 
     pub(crate) fn fnMarkCancelRequested(&mut self, recordReservation: &Arc<StartReservation>) -> Result<(), OwnedChildRefusal> {
