@@ -153,7 +153,9 @@ where
 mod tests {
     use super::*;
     use crate::browserBootstrap::{BootstrapIssuedSession, BrowserConnectionError, ReservationDaemonObservation};
-    use crate::ownedChild::{OwnedChildCaptureLimits, OwnedChildRefusal, OwnedChildTiming, ReservedStartTask};
+    use crate::ownedChild::{
+        OwnedChildCaptureLimits, OwnedChildRefusal, OwnedChildSpawnFailure, OwnedChildTiming, ReservedStartTask,
+    };
     use vaibify_domain::operationJournal::{JournalInteger, PythonString};
     use vaibify_domain::ownershipIdentity::{OwnershipIdentity, S_NO_PRIOR_OWNER};
     use vaibify_domain::resourceIdentity::{
@@ -746,6 +748,103 @@ mod tests {
             OwnedChildTiming { optionalrecordExecutionDeadline: None,
                 recordTerminateGrace: Duration::from_secs(1), recordFinalWaitGrace: Duration::from_secs(3),
                 recordPipeDrainGrace: Duration::from_secs(1) }).unwrap();
+    }
+
+    #[tokio::test]
+    async fn fnAuthorizeExactStartCancellationBeforeSignallingTheHeldChild() {
+        let (recordEngine, iPort, recordStop, taskServer) = ftStartHttp().await;
+        let recordIssued = frecordRedeemBrowser(&recordEngine, iPort).await;
+        let recordPeer = frecordRedeemBrowser(&recordEngine, iPort).await;
+        assert!(recordPeer.sCredential != recordIssued.sCredential && recordPeer.sSessionId != recordIssued.sSessionId);
+        let (mut dictRegistry, recordOwner, _) = ftBindBrowserFixture(&recordIssued.sSessionId);
+        let recordReservation = dictRegistry.foptionalrecordReserveStart(
+            &recordOwner, PythonString::fsCreateFromUnicode("fixture-operation")).unwrap().unwrap();
+        let mut recordTask = ReservedStartTask::frecordIssue(
+            &mut dictRegistry, &recordOwner, Arc::clone(&recordReservation)).unwrap();
+        fnLaunchSettlementFixture(&mut recordTask, &recordReservation, true);
+        let sLabel = recordTask.fsBorrowReservationLabel(&recordReservation).unwrap().to_owned();
+        for (sCredential, optionalsLabel, errorExpected) in [
+            (recordIssued.fsBorrowSessionId(), Some(sLabel.as_str()), BrowserConnectionError::InvalidCredential),
+            (recordPeer.fsBorrowCredential(), Some(sLabel.as_str()), BrowserConnectionError::ForeignStartSession),
+            (recordPeer.fsBorrowCredential(), Some("stale"), BrowserConnectionError::ForeignStartSession),
+            (recordPeer.fsBorrowCredential(), None, BrowserConnectionError::ForeignStartSession),
+            (recordIssued.fsBorrowCredential(), Some("stale"), BrowserConnectionError::StaleStartLabel),
+            (recordIssued.fsBorrowCredential(), Some("fixture-operation"), BrowserConnectionError::StaleStartLabel),
+        ] {
+            assert_eq!(recordEngine.fnMarkBrowserStartCancelRequested(&dictRegistry, &recordOwner,
+                sCredential, &recordReservation, &mut recordTask, optionalsLabel), Err(errorExpected));
+            assert_eq!(recordTask.ftReadCancelledDirectSettlement(&recordReservation), Err(OwnedChildRefusal::StartAdmissionOpen));
+        }
+        let (_, _, _, recordOtherReservation, mut recordOtherTask) = ftIssueFreshStartFixture();
+        assert_eq!(recordEngine.fnMarkBrowserStartCancelRequested(&dictRegistry, &recordOwner,
+            recordIssued.fsBorrowCredential(), &recordReservation, &mut recordOtherTask, Some(&sLabel)),
+            Err(BrowserConnectionError::StartTask(OwnedChildRefusal::WrongStartReservation)));
+        assert_eq!(recordOtherTask.ftReadCancelledDirectSettlement(&recordOtherReservation), Err(OwnedChildRefusal::StartAdmissionOpen));
+
+        let recordSuccessor = dictRegistry.frecordReplaceAdoptedOwnership(&recordOwner, OwnershipIdentity::fidentityRecordOwnership(
+            LeaseIdentity::fidentityCreateLease("fixture-lease".into()),
+            LeaseIdentity::fidentityCreateLease("replacement-lease".into()),
+            LeaseGeneration::fiCreateGeneration(JournalInteger::fiCreateFromDecimal("8").unwrap()),
+            BrowserSessionIdentity::fidentityCreateSession(recordIssued.sSessionId.clone()),
+        )).unwrap();
+        assert_eq!(recordEngine.fnMarkBrowserStartCancelRequested(&dictRegistry, &recordOwner,
+            recordIssued.fsBorrowCredential(), &recordReservation, &mut recordTask, Some(&sLabel)),
+            Err(BrowserConnectionError::Owner(OwnershipRegistryError::StaleOwnership)));
+        assert_eq!(recordTask.ftReadCancelledDirectSettlement(&recordReservation), Err(OwnedChildRefusal::StartAdmissionOpen));
+        assert_eq!(recordEngine.fnMarkBrowserStartCancelRequested(&dictRegistry, &recordSuccessor,
+            recordIssued.fsBorrowCredential(), &recordReservation, &mut recordTask, Some(&sLabel)), Ok(()));
+        assert!(matches!(recordTask.fnLaunchChild(&recordReservation, Command::new("/bin/true"), Vec::new(),
+            OwnedChildCaptureLimits { iMaximumInputBytes: 0, iMaximumStdoutBytes: 0, iMaximumStderrBytes: 0 },
+            OwnedChildTiming { optionalrecordExecutionDeadline: None,
+                recordTerminateGrace: Duration::from_secs(1), recordFinalWaitGrace: Duration::from_secs(3),
+                recordPipeDrainGrace: Duration::from_secs(1) }),
+            Err(OwnedChildSpawnFailure::Refused(OwnedChildRefusal::StartCancelled))));
+        {
+            let futureSupervise = recordTask.frecordSuperviseCurrent(&recordReservation);
+            tokio::pin!(futureSupervise);
+            assert!(futures_util::poll!(&mut futureSupervise).is_pending());
+        }
+        assert_eq!(recordTask.ftReadCancelledDirectSettlement(&recordReservation), Ok((false, false)));
+        recordTask.fnRequestCancel(&recordReservation).unwrap();
+        let recordExit = tokio::time::timeout(Duration::from_secs(7),
+            recordTask.frecordSuperviseCurrent(&recordReservation)).await.unwrap().unwrap();
+        assert!(recordExit.optionalprocessExit.is_some() && recordExit.bTerminateSent);
+        fnStopHttp(recordStop, taskServer).await;
+    }
+
+    #[tokio::test]
+    async fn fnRequireTheCurrentStartWithAnOmittedLabelOrAnUnboundOwner() {
+        let (recordEngine, iPort, recordStop, taskServer) = ftStartHttp().await;
+        let recordIssued = frecordRedeemBrowser(&recordEngine, iPort).await;
+        for (sOwnerSession, optionalsLabel) in [
+            (recordIssued.fsBorrowSessionId(), None), ("", None), ("", Some("")),
+        ] {
+            let (mut dictRegistry, recordOwner, _) = ftBindBrowserFixture(sOwnerSession);
+            let sOperationId = PythonString::fsCreateFromUnicode("fixture-operation");
+            let recordExpired = dictRegistry.foptionalrecordReserveStart(&recordOwner, sOperationId.clone()).unwrap().unwrap();
+            let mut recordExpiredTask = ReservedStartTask::frecordIssue(
+                &mut dictRegistry, &recordOwner, Arc::clone(&recordExpired)).unwrap();
+            assert_eq!(dictRegistry.fbSettleSuccessfulStart(&recordOwner, &recordExpired), Ok(true));
+            assert_eq!(recordEngine.fnMarkBrowserStartCancelRequested(&dictRegistry, &recordOwner,
+                recordIssued.fsBorrowCredential(), &recordExpired, &mut recordExpiredTask, optionalsLabel),
+                Err(BrowserConnectionError::Owner(OwnershipRegistryError::StaleStartReservation)));
+            let recordCurrent = dictRegistry.foptionalrecordReserveStart(&recordOwner, sOperationId).unwrap().unwrap();
+            let mut recordCurrentTask = ReservedStartTask::frecordIssue(
+                &mut dictRegistry, &recordOwner, Arc::clone(&recordCurrent)).unwrap();
+            assert_eq!(recordEngine.fnMarkBrowserStartCancelRequested(&dictRegistry, &recordOwner,
+                recordIssued.fsBorrowCredential(), &recordExpired, &mut recordExpiredTask, optionalsLabel),
+                Err(BrowserConnectionError::Owner(OwnershipRegistryError::StaleStartReservation)));
+            assert_eq!(recordExpiredTask.ftReadCancelledDirectSettlement(&recordExpired), Err(OwnedChildRefusal::StartAdmissionOpen));
+            let sExpiredLabel = recordExpiredTask.fsBorrowReservationLabel(&recordExpired).unwrap();
+            assert_eq!(recordEngine.fnMarkBrowserStartCancelRequested(&dictRegistry, &recordOwner,
+                recordIssued.fsBorrowCredential(), &recordCurrent, &mut recordCurrentTask, Some(sExpiredLabel)),
+                Err(BrowserConnectionError::StaleStartLabel));
+            assert_eq!(recordCurrentTask.ftReadCancelledDirectSettlement(&recordCurrent), Err(OwnedChildRefusal::StartAdmissionOpen));
+            assert_eq!(recordEngine.fnMarkBrowserStartCancelRequested(&dictRegistry, &recordOwner,
+                recordIssued.fsBorrowCredential(), &recordCurrent, &mut recordCurrentTask, optionalsLabel), Ok(()));
+            assert_eq!(recordCurrentTask.ftReadCancelledDirectSettlement(&recordCurrent), Ok((true, false)));
+        }
+        fnStopHttp(recordStop, taskServer).await;
     }
 
     #[tokio::test]

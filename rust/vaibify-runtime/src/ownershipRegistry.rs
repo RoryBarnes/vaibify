@@ -311,15 +311,23 @@ impl RuntimeOwnershipRegistry {
         Ok(Some(recordReservation))
     }
 
+    /// Require the live owner and exact reservation allocation without changing either.
+    pub fn fnRequireCurrentStartReservation(
+        &self, recordSnapshot: &OwnershipSnapshot, recordReservation: &Arc<StartReservation>,
+    ) -> Result<(), OwnershipRegistryError> {
+        let recordOwner = self.frecordReadCurrentOwner(recordSnapshot)?;
+        if !recordOwner.fbMatchesStartReservation(recordReservation) {
+            return Err(OwnershipRegistryError::StaleStartReservation);
+        }
+        Ok(())
+    }
+
     /// Issue the sole task for the current reservation. The issuance stays with the
     /// reservation across ownership transfer and is never reset on that allocation.
     pub fn fnIssueStartTask(
         &mut self, recordSnapshot: &OwnershipSnapshot, recordReservation: &Arc<StartReservation>,
     ) -> Result<(), OwnershipRegistryError> {
-        let recordOwner = self.frecordReadCurrentOwnerMut(recordSnapshot)?;
-        if !recordOwner.fbMatchesStartReservation(recordReservation) {
-            return Err(OwnershipRegistryError::StaleStartReservation);
-        }
+        self.fnRequireCurrentStartReservation(recordSnapshot, recordReservation)?;
         if recordReservation.recordTaskIssued.swap(true, Ordering::Relaxed) {
             return Err(OwnershipRegistryError::StartTaskAlreadyIssued);
         }
@@ -858,6 +866,9 @@ mod tests {
             let mut dictForeign = RuntimeOwnershipRegistry::fdictCreateEmpty();
             let recordForeign = frecordAdoptFixture(&mut dictForeign, "first", "opaque-a", "lease-A", "7", "browser-A");
             let recordForeignReservation = foptionalrecordReserveFixtureStart(&mut dictForeign, &recordForeign).unwrap().unwrap();
+            assert_eq!(dictRegistry.fnRequireCurrentStartReservation(&recordPrior, &recordReservation), Ok(()));
+            assert_eq!(dictRegistry.fnRequireCurrentStartReservation(&recordPrior, &recordForeignReservation),
+                Err(OwnershipRegistryError::StaleStartReservation));
             assert_eq!(dictRegistry.fnIssueStartTask(&recordPrior, &recordForeignReservation),
                 Err(OwnershipRegistryError::StaleStartReservation));
             assert_eq!(dictRegistry.fnIssueStartTask(&recordForeign, &recordReservation),
@@ -868,6 +879,9 @@ mod tests {
             }
             let recordSuccessor = dictRegistry.frecordReplaceAdoptedOwnership(
                 &recordPrior, fidentityCreateFixture("lease-B", "8", "browser-B")).unwrap();
+            assert_eq!(dictRegistry.fnRequireCurrentStartReservation(&recordPrior, &recordReservation),
+                Err(OwnershipRegistryError::StaleOwnership));
+            assert_eq!(dictRegistry.fnRequireCurrentStartReservation(&recordSuccessor, &recordReservation), Ok(()));
             assert_eq!(dictRegistry.fnIssueStartTask(&recordPrior, &recordReservation),
                 Err(OwnershipRegistryError::StaleOwnership));
             let resultIssue = dictRegistry.fnIssueStartTask(&recordSuccessor, &recordReservation);
@@ -876,6 +890,8 @@ mod tests {
                 Err(OwnershipRegistryError::StartTaskAlreadyIssued));
             assert_eq!(dictRegistry.fbSettleSuccessfulStart(&recordSuccessor, &recordReservation), Ok(true));
             let recordNewer = foptionalrecordReserveFixtureStart(&mut dictRegistry, &recordSuccessor).unwrap().unwrap();
+            assert_eq!(dictRegistry.fnRequireCurrentStartReservation(&recordSuccessor, &recordReservation),
+                Err(OwnershipRegistryError::StaleStartReservation));
             assert_eq!(dictRegistry.fnIssueStartTask(&recordSuccessor, &recordReservation),
                 Err(OwnershipRegistryError::StaleStartReservation));
             assert_eq!(dictRegistry.fnIssueStartTask(&recordSuccessor, &recordNewer), Ok(()));

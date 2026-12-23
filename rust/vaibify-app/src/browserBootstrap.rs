@@ -100,6 +100,8 @@ pub(crate) enum BrowserConnectionError {
     ShuttingDown,
     Owner(OwnershipRegistryError),
     StartTask(OwnedChildRefusal),
+    ForeignStartSession,
+    StaleStartLabel,
     WrongDaemonReservation,
     DaemonRecheckAlreadyRecorded,
 }
@@ -258,6 +260,12 @@ fn fsMintUrlSafeBootstrapToken(iBytes: usize) -> io::Result<String> {
     Ok(fsEncodeUrlSafeBytes(&baRandom[..iBytes]))
 }
 
+pub(crate) fn fsMintStartReservationLabel() -> io::Result<String> {
+    let mut baRandom = [0u8; 16];
+    entropySystem::fnFillBootstrapEntropy(&mut baRandom)?;
+    Ok(format!("{:032x}", u128::from_be_bytes(baRandom)))
+}
+
 fn foptionalrecordRedeemBootstrapLocked(
     dictStore: &mut BrowserBootstrapStore, sCapability: &str, recordNow: Instant,
 ) -> Result<Option<BootstrapIssuedSession>, BrowserBootstrapError> {
@@ -397,6 +405,29 @@ impl BrowserBootstrapEngine {
         let mut dictStore = self.lockStore.lock().map_err(|_| BrowserBootstrapError::PoisonedStore)?;
         let Some(sSession) = dictStore.foptionalsAuthenticateCredential(sCredential) else { return Ok(false); };
         Ok(dictRegistry.fbAllowBrowserFrame(recordConnection, &BrowserSessionIdentity::fidentityCreateSession(sSession)))
+    }
+
+    /// The caller holds the registry lock. Flag the exact task before separate journal and termination work.
+    pub(crate) fn fnMarkBrowserStartCancelRequested(
+        &self, dictRegistry: &RuntimeOwnershipRegistry, recordOwner: &OwnershipSnapshot,
+        sCredential: &str, recordReservation: &Arc<StartReservation>, recordTask: &mut ReservedStartTask,
+        optionalsReservationLabel: Option<&str>,
+    ) -> Result<(), BrowserConnectionError> {
+        let mut dictStore = self.lockStore.lock().map_err(|_| BrowserConnectionError::CredentialStoreUnavailable)?;
+        let sSession = dictStore.foptionalsAuthenticateCredential(sCredential)
+            .ok_or(BrowserConnectionError::InvalidCredential)?;
+        dictRegistry.fnRequireCurrentStartReservation(recordOwner, recordReservation)
+            .map_err(BrowserConnectionError::Owner)?;
+        let (_, sOwnerSession) = recordOwner.ftBorrowBrowserBinding();
+        if !sOwnerSession.is_empty() && sOwnerSession != sSession {
+            return Err(BrowserConnectionError::ForeignStartSession);
+        }
+        let sCurrentLabel = recordTask.fsBorrowReservationLabel(recordReservation)
+            .map_err(BrowserConnectionError::StartTask)?;
+        if optionalsReservationLabel.is_some_and(|sLabel| !sLabel.is_empty() && sLabel != sCurrentLabel) {
+            return Err(BrowserConnectionError::StaleStartLabel);
+        }
+        recordTask.fnMarkCancelRequested(recordReservation).map_err(BrowserConnectionError::StartTask)
     }
 
     pub fn fbValidateCredential(&self, sCredential: &str) -> Result<bool, BrowserBootstrapError> {

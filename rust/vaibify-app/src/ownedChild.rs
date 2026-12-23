@@ -16,6 +16,7 @@ use tokio::time::{Instant, sleep_until};
 use vaibify_runtime::ownershipRegistry::{
     OwnershipRegistryError, OwnershipSnapshot, RuntimeOwnershipRegistry, StartReservation,
 };
+use crate::browserBootstrap::fsMintStartReservationLabel;
 use crate::journalDiskCapture::operatingSystem;
 
 const I_OWNED_CHILD_CHUNK_BYTES: usize = 8192;
@@ -226,10 +227,17 @@ pub(crate) fn frecordSpawnOwnedChild(mut processCommand: Command, baInput: Vec<u
     Ok(OwnedChildLaunch { recordChild, identityChild, recordCancellation: OwnedChildCancellation { recordRequest } })
 }
 
+#[derive(Debug)]
+pub(crate) enum ReservedStartIssueError {
+    Entropy,
+    Owner(OwnershipRegistryError),
+}
+
 /// Owns sequential direct children for a single already admitted start attempt.
 #[must_use = "Retain the start task through supervision and direct-child settlement"]
 pub(crate) struct ReservedStartTask {
     recordReservation: Arc<StartReservation>,
+    sReservationLabel: String,
     optionalrecordLaunch: Option<OwnedChildLaunch>,
     bCancelRequested: bool,
     bEarlierProcessWasSignalled: bool,
@@ -239,9 +247,11 @@ impl ReservedStartTask {
     pub(crate) fn frecordIssue(
         dictRegistry: &mut RuntimeOwnershipRegistry, recordOwner: &OwnershipSnapshot,
         recordReservation: Arc<StartReservation>,
-    ) -> Result<Self, OwnershipRegistryError> {
-        dictRegistry.fnIssueStartTask(recordOwner, &recordReservation)?;
-        Ok(Self { recordReservation, optionalrecordLaunch: None, bCancelRequested: false, bEarlierProcessWasSignalled: false })
+    ) -> Result<Self, ReservedStartIssueError> {
+        let sReservationLabel = fsMintStartReservationLabel().map_err(|_| ReservedStartIssueError::Entropy)?;
+        dictRegistry.fnIssueStartTask(recordOwner, &recordReservation).map_err(ReservedStartIssueError::Owner)?;
+        Ok(Self { recordReservation, sReservationLabel, optionalrecordLaunch: None,
+            bCancelRequested: false, bEarlierProcessWasSignalled: false })
     }
 
     fn fnRequireReservation(&self, recordReservation: &Arc<StartReservation>) -> Result<(), OwnedChildRefusal> {
@@ -251,9 +261,21 @@ impl ReservedStartTask {
         Ok(())
     }
 
-    pub(crate) fn fnRequestCancel(&mut self, recordReservation: &Arc<StartReservation>) -> Result<(), OwnedChildRefusal> {
+    pub(crate) fn fsBorrowReservationLabel(
+        &self, recordReservation: &Arc<StartReservation>,
+    ) -> Result<&str, OwnedChildRefusal> {
+        self.fnRequireReservation(recordReservation)?;
+        Ok(&self.sReservationLabel)
+    }
+
+    pub(crate) fn fnMarkCancelRequested(&mut self, recordReservation: &Arc<StartReservation>) -> Result<(), OwnedChildRefusal> {
         self.fnRequireReservation(recordReservation)?;
         self.bCancelRequested = true;
+        Ok(())
+    }
+
+    pub(crate) fn fnRequestCancel(&mut self, recordReservation: &Arc<StartReservation>) -> Result<(), OwnedChildRefusal> {
+        self.fnMarkCancelRequested(recordReservation)?;
         if let Some(recordLaunch) = &self.optionalrecordLaunch {
             recordLaunch.recordCancellation.fnRequestCancel(&recordLaunch.identityChild)?;
         }
@@ -696,7 +718,7 @@ mod tests {
         fnAwaitReady(recordTask.optionalrecordLaunch.as_mut().unwrap()).await;
         assert!(matches!(ReservedStartTask::frecordIssue(
             &mut dictRegistry, &recordOwner, Arc::clone(&recordReservation)),
-            Err(OwnershipRegistryError::StartTaskAlreadyIssued)));
+            Err(ReservedStartIssueError::Owner(OwnershipRegistryError::StartTaskAlreadyIssued))));
         recordTask.fnRequestCancel(&recordReservation).unwrap();
         assert_eq!(recordTask.ftReadCancelledDirectSettlement(&recordReservation), Ok((false, false)));
         fnAssertClosed(&recordTask.frecordSuperviseCurrent(&recordReservation).await.unwrap());

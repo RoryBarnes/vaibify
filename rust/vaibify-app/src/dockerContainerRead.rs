@@ -90,7 +90,7 @@ pub async fn frecordReadDockerContainerState(
 
 /// An empty successful list is an answered observation. None is inconclusive.
 /// The caller supplies the selected connection and retains authority over effects.
-pub(crate) async fn foptionallistFindContainersForReservation(
+async fn foptionallistFindContainersForReservation(
     recordDocker: Docker, sReservationId: &str,
 ) -> Result<Option<Vec<String>>, DockerContainerReadError> {
     if sReservationId.len() != 32 || !sReservationId.bytes().all(|iByte| matches!(iByte, b'0'..=b'9' | b'a'..=b'f')) {
@@ -116,13 +116,13 @@ pub(crate) async fn foptionallistFindContainersForReservation(
 /// Observe a label after the exact start task has closed launch admission and settled its child.
 /// None means the first probe was unanswered. An empty list after a signalled child
 /// means the window elapsed without a match and remains inconclusive for settlement.
-/// The caller still owns label attribution and any later daemon or journal settlement.
+/// This observation grants no authority over any later daemon or journal settlement.
 pub(crate) async fn foptionallistObserveCancelledReservation(
-    recordDocker: Docker, sReservationId: &str, recordTask: &ReservedStartTask,
-    recordReservation: &Arc<StartReservation>,
+    recordDocker: Docker, recordTask: &ReservedStartTask, recordReservation: &Arc<StartReservation>,
 ) -> Result<Result<Option<Vec<String>>, DockerContainerReadError>, OwnedChildRefusal> {
     let (bDirectSettlementConclusive, bWasSignalled) = recordTask.ftReadCancelledDirectSettlement(recordReservation)?;
     if !bDirectSettlementConclusive { return Err(OwnedChildRefusal::UnsettledStartChild); }
+    let sReservationId = recordTask.fsBorrowReservationLabel(recordReservation)?;
     let resultFirst = foptionallistFindContainersForReservation(recordDocker.clone(), sReservationId).await;
     if bWasSignalled && matches!(&resultFirst, Ok(Some(listContainerIds)) if listContainerIds.is_empty()) {
         let recordDeadline = Instant::now() + Duration::from_secs(I_LATE_RESERVATION_WINDOW_SECONDS);
@@ -314,7 +314,7 @@ mod tests {
             ]).await;
             assert_eq!(foptionallistFindContainersForReservation(recordDocker, S_RESERVATION_ID).await,
                 Ok(optionalsaExpected));
-            fnRequireReadOnlyReservationRequests(&flistFinishContainerProtocolFixture(taskProtocol).await, 1);
+            fnRequireReadOnlyReservationRequests(&flistFinishContainerProtocolFixture(taskProtocol).await, 1, S_RESERVATION_ID);
         }
     }
 
@@ -368,7 +368,7 @@ mod tests {
                 recordPipeDrainGrace: Duration::from_secs(1) }).unwrap();
     }
 
-    fn fnRequireReadOnlyReservationRequests(saRequests: &[String], iProbeCount: usize) {
+    fn fnRequireReadOnlyReservationRequests(saRequests: &[String], iProbeCount: usize, sReservationId: &str) {
         assert_eq!(saRequests.len(), iProbeCount * 2);
         for saPair in saRequests.chunks_exact(2) {
             assert_eq!(saPair[0], "GET /version HTTP/1.1");
@@ -381,15 +381,14 @@ mod tests {
             assert_eq!(recordUri.path(), "/v1.24/containers/json");
             assert_eq!(dictQuery.get("all").map(String::as_str), Some("true"));
             let jsonFilters: serde_json::Value = serde_json::from_str(&dictQuery["filters"]).unwrap();
-            assert_eq!(jsonFilters, serde_json::json!({
-                "label": ["vaibify.reservation=0123456789abcdef0123456789abcdef"],
-            }));
+            assert!(jsonFilters == serde_json::json!({
+                "label": [format!("vaibify.reservation={sReservationId}")],
+            }), "the reservation query must use the expected exact label");
         }
     }
 
     #[tokio::test]
     async fn fnObserveALateLabelAfterAnActuallySignalledChildAndAnUnavailableIntermediateReply() {
-        const S_RESERVATION_ID: &str = "0123456789abcdef0123456789abcdef";
         let (_, _, mut recordTask, recordReservation) = ftIssueReservationObservationFixture();
         fnLaunchReservationObservationFixture(&mut recordTask, &recordReservation);
         recordTask.fnRequestCancel(&recordReservation).unwrap();
@@ -397,9 +396,10 @@ mod tests {
         assert!(recordReceipt.bTerminateSent);
         assert_eq!(recordReceipt.optionalprocessExit.unwrap().signal(), Some(libc::SIGTERM));
         assert_eq!(recordTask.ftReadCancelledDirectSettlement(&recordReservation), Ok((true, true)));
+        let sReservationId = recordTask.fsBorrowReservationLabel(&recordReservation).unwrap();
         let tVersion = (200, r#"{"ApiVersion":"1.24"}"#.to_string());
         let tFound = (200, serde_json::json!([
-            {"Id": "late-container-id", "Labels": {"vaibify.reservation": S_RESERVATION_ID}},
+            {"Id": "late-container-id", "Labels": {"vaibify.reservation": sReservationId}},
         ]).to_string());
         for (listReplies, optionalsaExpected) in [
             (vec![Some(tVersion.clone()), Some((503, r#"{"message":"offline"}"#.into()))], None),
@@ -411,55 +411,86 @@ mod tests {
             let iProbeCount = listReplies.len() / 2;
             let (recordDocker, taskProtocol) = ftStartContainerProtocolFixture(listReplies).await;
             assert_eq!(foptionallistObserveCancelledReservation(
-                recordDocker, S_RESERVATION_ID, &recordTask, &recordReservation).await, Ok(Ok(optionalsaExpected)));
-            fnRequireReadOnlyReservationRequests(&flistFinishContainerProtocolFixture(taskProtocol).await, iProbeCount);
+                recordDocker, &recordTask, &recordReservation).await, Ok(Ok(optionalsaExpected)));
+            fnRequireReadOnlyReservationRequests(&flistFinishContainerProtocolFixture(taskProtocol).await, iProbeCount, sReservationId);
         }
     }
 
     #[tokio::test]
     async fn fnReturnAnAnsweredEmptyReservationImmediatelyWithoutASignal() {
-        const S_RESERVATION_ID: &str = "0123456789abcdef0123456789abcdef";
         const S_SENTINEL_ID: &str = "fixture-container-visible-only-on-next-probe";
         let (_, _, mut recordTask, recordReservation) = ftIssueReservationObservationFixture();
         recordTask.fnRequestCancel(&recordReservation).unwrap();
+        let sReservationId = recordTask.fsBorrowReservationLabel(&recordReservation).unwrap();
         let tVersion = (200, r#"{"ApiVersion":"1.24"}"#.to_string());
         let sNextReply = serde_json::json!([
-            {"Id": S_SENTINEL_ID, "Labels": {"vaibify.reservation": S_RESERVATION_ID}},
+            {"Id": S_SENTINEL_ID, "Labels": {"vaibify.reservation": sReservationId}},
         ]).to_string();
         let (recordDocker, taskProtocol) = ftStartContainerProtocolFixture(vec![
             Some(tVersion.clone()), Some((200, "[]".into())),
             Some(tVersion), Some((200, sNextReply)),
         ]).await;
         assert_eq!(foptionallistObserveCancelledReservation(
-            recordDocker.clone(), S_RESERVATION_ID, &recordTask, &recordReservation).await,
+            recordDocker.clone(), &recordTask, &recordReservation).await,
             Ok(Ok(Some(Vec::new()))));
-        assert_eq!(foptionallistFindContainersForReservation(recordDocker, S_RESERVATION_ID).await,
+        assert_eq!(foptionallistFindContainersForReservation(recordDocker, sReservationId).await,
             Ok(Some(vec![S_SENTINEL_ID.to_string()])));
-        fnRequireReadOnlyReservationRequests(&flistFinishContainerProtocolFixture(taskProtocol).await, 2);
+        fnRequireReadOnlyReservationRequests(&flistFinishContainerProtocolFixture(taskProtocol).await, 2, sReservationId);
     }
 
     #[tokio::test]
-    async fn fnRefuseInvalidOrUnsettledReservationObservationBeforeProbing() {
-        const S_RESERVATION_ID: &str = "0123456789abcdef0123456789abcdef";
+    async fn fnKeepSameKeyReservationLabelsDistinctAcrossTasksAndDaemonReplies() {
+        let (_, _, mut recordFirstTask, recordFirstReservation) = ftIssueReservationObservationFixture();
+        let (_, _, mut recordSecondTask, recordSecondReservation) = ftIssueReservationObservationFixture();
+        let sFirst = recordFirstTask.fsBorrowReservationLabel(&recordFirstReservation).unwrap().to_owned();
+        let sSecond = recordSecondTask.fsBorrowReservationLabel(&recordSecondReservation).unwrap().to_owned();
+        assert!(sFirst != sSecond, "different attempts must have different labels");
+        for sLabel in [&sFirst, &sSecond] {
+            assert_eq!(sLabel.len(), 32);
+            assert!(sLabel.bytes().all(|iByte| matches!(iByte, b'0'..=b'9' | b'a'..=b'f')));
+        }
+        assert!(matches!(recordFirstTask.fsBorrowReservationLabel(&recordSecondReservation),
+            Err(OwnedChildRefusal::WrongStartReservation)));
+        recordFirstTask.fnRequestCancel(&recordFirstReservation).unwrap();
+        recordSecondTask.fnRequestCancel(&recordSecondReservation).unwrap();
+        assert!(recordFirstTask.fsBorrowReservationLabel(&Arc::clone(&recordFirstReservation)).unwrap() == sFirst);
+        assert!(recordSecondTask.fsBorrowReservationLabel(&recordSecondReservation).unwrap() == sSecond);
+
+        let sReply = serde_json::json!([
+            {"Id": "second-task-container", "Labels": {"vaibify.reservation": sSecond}},
+        ]).to_string();
+        for (recordTask, recordReservation, sExpectedLabel, optionalsaExpected) in [
+            (&recordFirstTask, &recordFirstReservation, &sFirst, None),
+            (&recordSecondTask, &recordSecondReservation, &sSecond, Some(vec!["second-task-container".to_string()])),
+        ] {
+            let (recordDocker, taskProtocol) = ftStartContainerProtocolFixture(vec![
+                Some((200, r#"{"ApiVersion":"1.24"}"#.into())), Some((200, sReply.clone())),
+            ]).await;
+            assert_eq!(foptionallistObserveCancelledReservation(recordDocker, recordTask, recordReservation).await,
+                Ok(Ok(optionalsaExpected)));
+            fnRequireReadOnlyReservationRequests(
+                &flistFinishContainerProtocolFixture(taskProtocol).await, 1, sExpectedLabel);
+        }
+    }
+
+    #[tokio::test]
+    async fn fnRefuseForeignOrUnsettledReservationObservationBeforeProbing() {
         let (_, _, mut recordTask, recordReservation) = ftIssueReservationObservationFixture();
         let (_, _, _, recordForeign) = ftIssueReservationObservationFixture();
         let (recordDocker, recordListener) = ftBindContainerProtocolFixture().await;
         assert_eq!(foptionallistObserveCancelledReservation(
-            recordDocker.clone(), S_RESERVATION_ID, &recordTask, &recordForeign).await,
+            recordDocker.clone(), &recordTask, &recordForeign).await,
             Err(OwnedChildRefusal::WrongStartReservation));
         assert_eq!(foptionallistObserveCancelledReservation(
-            recordDocker.clone(), S_RESERVATION_ID, &recordTask, &recordReservation).await,
+            recordDocker.clone(), &recordTask, &recordReservation).await,
             Err(OwnedChildRefusal::StartAdmissionOpen));
         fnLaunchReservationObservationFixture(&mut recordTask, &recordReservation);
         recordTask.fnRequestCancel(&recordReservation).unwrap();
         assert_eq!(foptionallistObserveCancelledReservation(
-            recordDocker.clone(), S_RESERVATION_ID, &recordTask, &recordReservation).await,
+            recordDocker, &recordTask, &recordReservation).await,
             Err(OwnedChildRefusal::UnsettledStartChild));
         let recordReceipt = recordTask.frecordSuperviseCurrent(&recordReservation).await.unwrap();
         assert!(recordReceipt.optionalprocessExit.is_some());
-        assert_eq!(foptionallistObserveCancelledReservation(
-            recordDocker, "invalid-label", &recordTask, &recordReservation).await,
-            Ok(Err(DockerContainerReadError::InvalidReservation)));
         let futureAccept = recordListener.accept();
         tokio::pin!(futureAccept);
         assert!(futures_util::poll!(&mut futureAccept).is_pending());
@@ -474,7 +505,7 @@ mod tests {
         assert!(recordReceipt.bTerminateSent);
         let (recordDocker, recordListener) = ftBindContainerProtocolFixture().await;
         let futureObserve = flistAwaitLateReservationContainer(
-            recordDocker, "0123456789abcdef0123456789abcdef", Instant::now());
+            recordDocker, recordTask.fsBorrowReservationLabel(&recordReservation).unwrap(), Instant::now());
         tokio::pin!(futureObserve);
         let std::task::Poll::Ready(Ok(listFoundContainerIds)) = futures_util::poll!(&mut futureObserve) else {
             panic!("the expired window must return without another query");
