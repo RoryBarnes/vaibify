@@ -24,6 +24,9 @@ use crate::ownedChild::{OwnedChildRefusal, ReservedStartIssueError, ReservedStar
 
 mod sessionEnding;
 mod sessionLifetime;
+mod quitAdmission;
+pub(crate) use quitAdmission::QuitAdmissionGateError;
+use quitAdmission::QuitAdmissionGate;
 pub(crate) use failedStartPhysical::FailedStartPhysicalSettlement;
 
 mod failedStartPhysical {
@@ -131,6 +134,8 @@ pub(crate) struct BrowserSessionExpiry {
 struct BrowserBootstrapStore {
     dictCapabilities: BTreeMap<String, BrowserBootstrapCapability>,
     dictSessionsByCredential: BTreeMap<String, NativeBrowserSession>,
+    optionalrecordQuitAdmissionGate: Option<QuitAdmissionGate>,
+    bMutationAdmissionsClosed: bool,
     bClosed: bool,
 }
 
@@ -153,6 +158,7 @@ pub(crate) enum BrowserConnectionError {
     InvalidCredential,
     ForeignClaimSession,
     ShuttingDown,
+    QuitAdmissionsClosed,
     Owner(OwnershipRegistryError),
     StartTask(OwnedChildRefusal),
     StartLabelUnavailable,
@@ -353,11 +359,13 @@ fn fsMintUrlSafeBootstrapToken(iBytes: usize) -> io::Result<String> {
     Ok(fsEncodeUrlSafeBytes(&baRandom[..iBytes]))
 }
 
-pub(crate) fn fsMintStartReservationLabel() -> io::Result<String> {
+fn fsMintOpaqueHexIdentifier() -> io::Result<String> {
     let mut baRandom = [0u8; 16];
     entropySystem::fnFillBootstrapEntropy(&mut baRandom)?;
     Ok(format!("{:032x}", u128::from_be_bytes(baRandom)))
 }
+
+pub(crate) fn fsMintStartReservationLabel() -> io::Result<String> { fsMintOpaqueHexIdentifier() }
 
 fn foptionalrecordRedeemBootstrapLocked(
     dictStore: &mut BrowserBootstrapStore, sCapability: &str, recordNow: Instant,
@@ -418,6 +426,7 @@ impl BrowserBootstrapEngine {
     pub fn frecordCreate() -> Self {
         Self { lockStore: Mutex::new(BrowserBootstrapStore {
             dictCapabilities: BTreeMap::new(), dictSessionsByCredential: BTreeMap::new(), bClosed: false,
+            optionalrecordQuitAdmissionGate: None, bMutationAdmissionsClosed: false,
         }), lockServingBrowserCount: Arc::new(Mutex::new(0)) }
     }
 
@@ -626,9 +635,8 @@ impl BrowserBootstrapEngine {
         let (sName, identityResource) = recordCanonicalSession.ftBorrowResourceIdentity();
         recordClaimTarget.fnRequireName(sName).map_err(JournalOwnerError::ClaimTarget)?;
         recordCanonicalSession.fnRevalidateCurrentResource().map_err(JournalOwnerError::Resource)?;
-        let mut dictStore = self.lockStore.lock()
-            .map_err(|_| JournalOwnerError::BrowserClaim(BrowserConnectionError::CredentialStoreUnavailable))?;
-        let recordSession = dictStore.foptionalrecordBorrowActiveSessionForCredential(sCredential)
+        let mut lockStore = self.flockRequireOpenClaimStore().map_err(JournalOwnerError::BrowserClaim)?;
+        let recordSession = lockStore.foptionalrecordBorrowActiveSessionForCredential(sCredential)
             .ok_or(JournalOwnerError::BrowserClaim(BrowserConnectionError::InvalidCredential))?;
         let identityBrowser = identityOwnership.fidentityBorrowBrowserSession();
         if identityBrowser.fbIsEmpty() || identityBrowser.fsBorrowSessionId() != recordSession.sSessionId {
@@ -647,8 +655,8 @@ impl BrowserBootstrapEngine {
         &self, dictRegistry: &mut RuntimeOwnershipRegistry, recordOwner: &OwnershipSnapshot,
         sCredential: &str, identityLease: &LeaseIdentity,
     ) -> Result<bool, BrowserConnectionError> {
-        let mut dictStore = self.lockStore.lock().map_err(|_| BrowserConnectionError::CredentialStoreUnavailable)?;
-        let recordSession = dictStore.foptionalrecordBorrowActiveSessionForCredential(sCredential)
+        let mut lockStore = self.flockRequireOpenClaimStore()?;
+        let recordSession = lockStore.foptionalrecordBorrowActiveSessionForCredential(sCredential)
             .ok_or(BrowserConnectionError::InvalidCredential)?;
         let identitySession = BrowserSessionIdentity::fidentityCreateSession(recordSession.sSessionId.clone());
         dictRegistry.fbRefreshSameLeaseClaim(recordOwner, &identitySession, identityLease)

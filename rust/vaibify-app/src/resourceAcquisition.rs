@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use vaibify_domain::resourceIdentity::{ResourceId, ResourceName};
+use crate::browserBootstrap::{BrowserBootstrapEngine, QuitAdmissionGateError};
 use crate::dockerContainerRead::{ClaimProjectMode, ClaimTargetChange, ClaimTargetObservation};
 use crate::journalDiskCapture::{
     frecordCaptureFromRetainedRoot, frecordClassifyJournalSnapshot, ftOpenFreshRoot,
@@ -20,6 +21,8 @@ use crate::journalJsonNumber::JournalIntegerDigitPolicy;
 use crate::journalResourceLease::operatingSystem::fnAcquireCanonicalLock;
 use crate::journalDiskStore::ffileCreateExclusiveLeaf;
 use crate::journalSnapshotClassification::JournalJsonDiagnosticProfile;
+
+pub(crate) mod lifecycleLock;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ResourceAcquisitionRefusal {
@@ -57,6 +60,8 @@ pub(crate) struct ResourceAcquisitionError {
 pub(crate) enum ClaimCoordinatorRetryError {
     Resource(ResourceAcquisitionError),
     Target(ClaimTargetChange),
+    Admission(QuitAdmissionGateError),
+    QuitAdmissionsClosed,
 }
 
 impl fmt::Debug for ResourceAcquisitionError {
@@ -1092,7 +1097,8 @@ impl FreshStartupRootCustody {
     /// Call outside the claim guards. Only fresh root custody is shared with the read-only worker.
     /// The caller supplies the authoritative retry mode and enforces the deadline at final commit.
     pub(crate) async fn frecordRetryClaimAfterCoordinatorContention(
-        recordCustody: &Arc<Self>, errorAcquire: ResourceAcquisitionError, recordPriorTarget: ClaimTargetObservation,
+        recordCustody: &Arc<Self>, recordEngine: &BrowserBootstrapEngine,
+        errorAcquire: ResourceAcquisitionError, recordPriorTarget: ClaimTargetObservation,
         recordRetryMode: ClaimProjectMode, recordDeadline: Instant,
     ) -> Result<ClaimTargetObservation, ClaimCoordinatorRetryError> {
         if !recordCustody.fbCanRetryClaimContention(&errorAcquire) || Instant::now() >= recordDeadline {
@@ -1112,6 +1118,10 @@ impl FreshStartupRootCustody {
         // An observation begun in time reports a changed target before the commit deadline check.
         let recordCurrent = recordPriorTarget.frecordReobserve(sName, recordRetryMode).await
             .map_err(ClaimCoordinatorRetryError::Target)?;
+        // Python checks Quit on queue entry. Sticky teardown is checked only under both claim locks.
+        if recordEngine.fbQuitAdmissionGateClosed().map_err(ClaimCoordinatorRetryError::Admission)? {
+            return Err(ClaimCoordinatorRetryError::QuitAdmissionsClosed);
+        }
         if Instant::now() >= recordDeadline {
             return Err(ClaimCoordinatorRetryError::Resource(errorAcquire));
         }
@@ -1279,6 +1289,7 @@ mod freshStartupTests {
 
     #[tokio::test]
     async fn fnReobserveAClaimOnlyAfterTheSharedCoordinatorIsReleased() {
+        let recordEngine = BrowserBootstrapEngine::frecordCreate();
         let (pathControl, recordCustody, filePeer, errorBusy) = ftHoldFreshClaimRetryFixture();
         let sName = recordCustody.ftBorrowResource().0.clone();
         let recordPrior = ClaimTargetObservation::frecordObserve(sName, ClaimProjectMode::Container(None)).await.unwrap();
@@ -1287,7 +1298,7 @@ mod freshStartupTests {
         ]).await;
         let recordDeadline = Instant::now() + Duration::from_secs(3);
         let mut futureRetry = Box::pin(FreshStartupRootCustody::frecordRetryClaimAfterCoordinatorContention(
-            &recordCustody, errorBusy, recordPrior, ClaimProjectMode::Container(Some(recordDocker)), recordDeadline));
+            &recordCustody, &recordEngine, errorBusy, recordPrior, ClaimProjectMode::Container(Some(recordDocker)), recordDeadline));
         tokio::select! {
             resultRetry = &mut futureRetry => panic!("retry returned with a contended coordinator: {resultRetry:?}"),
             _ = &mut recordWaitRequested => panic!("Docker was queried before coordinator release"),
@@ -1315,6 +1326,7 @@ mod freshStartupTests {
 
     #[tokio::test]
     async fn fnRefusePersistentOrExpiredClaimCoordinatorContentionWithoutQueryingDocker() {
+        let recordEngine = BrowserBootstrapEngine::frecordCreate();
         let (pathControl, recordCustody, filePeer, _) = ftHoldFreshClaimRetryFixture();
         let (recordDocker, recordListener) = ftBindContainerProtocolFixture().await;
         for recordWait in [Duration::ZERO, Duration::from_millis(35)] {
@@ -1326,7 +1338,7 @@ mod freshStartupTests {
             let recordDeadline = Instant::now() + recordWait;
             let resultRetry = tokio::time::timeout(Duration::from_millis(500),
                 FreshStartupRootCustody::frecordRetryClaimAfterCoordinatorContention(
-                    &recordCustody, errorBusy, recordPrior, ClaimProjectMode::Container(Some(recordDocker.clone())), recordDeadline),
+                    &recordCustody, &recordEngine, errorBusy, recordPrior, ClaimProjectMode::Container(Some(recordDocker.clone())), recordDeadline),
             ).await.unwrap();
             assert!(Instant::now() >= recordDeadline);
             assert!(matches!(resultRetry, Err(ClaimCoordinatorRetryError::Resource(errorRetry))
@@ -1343,7 +1355,10 @@ mod freshStartupTests {
 
     #[tokio::test]
     async fn fnReturnTheChangedClaimTargetBeforeAnOverdueStableRetry() {
-        for bChanged in [true, false] {
+        for (bChanged, bQuit, bSticky) in [
+            (true, true, false), (false, true, false), (false, false, true), (false, false, false),
+        ] {
+            let recordEngine = BrowserBootstrapEngine::frecordCreate();
             let (pathControl, recordCustody, filePeer, mut errorBusy) = ftHoldFreshClaimRetryFixture();
             let sOriginalMessage = "fixture original coordinator refusal";
             errorBusy.listIssues[0].errorIo = io::Error::new(io::ErrorKind::WouldBlock, sOriginalMessage);
@@ -1356,17 +1371,21 @@ mod freshStartupTests {
             ]).await;
             let recordDeadline = Instant::now() + Duration::from_secs(2);
             let mut futureRetry = Box::pin(FreshStartupRootCustody::frecordRetryClaimAfterCoordinatorContention(
-                &recordCustody, errorBusy, recordPrior, ClaimProjectMode::Container(Some(recordDocker)), recordDeadline));
+                &recordCustody, &recordEngine, errorBusy, recordPrior, ClaimProjectMode::Container(Some(recordDocker)), recordDeadline));
             tokio::select! {
                 resultRetry = &mut futureRetry => panic!("retry returned before reobservation: {resultRetry:?}"),
                 resultRequested = recordWaitRequested => assert!(resultRequested.unwrap().starts_with("GET /v1.24/containers/json?")),
             }
+            if bQuit { recordEngine.fsCloseAdmissions(None).unwrap(); }
+            if bSticky { recordEngine.fnCloseAppMutationAdmissions().unwrap(); }
             tokio::time::sleep_until(tokio::time::Instant::from_std(recordDeadline)).await;
             recordReply.send(()).unwrap();
             let resultRetry = futureRetry.as_mut().await;
             if bChanged {
                 assert!(matches!(resultRetry, Err(ClaimCoordinatorRetryError::Target(
                     ClaimTargetChange::ContainerId(ClaimContainerResolution::Absent)))));
+            } else if bQuit {
+                assert!(matches!(resultRetry, Err(ClaimCoordinatorRetryError::QuitAdmissionsClosed)));
             } else {
                 assert!(matches!(resultRetry, Err(ClaimCoordinatorRetryError::Resource(errorRetry))
                     if recordCustody.fbCanRetryClaimContention(&errorRetry)
@@ -1380,10 +1399,11 @@ mod freshStartupTests {
 
     #[tokio::test]
     async fn fnRejectChangedFreshClaimRootsAfterTheCoordinatorWait() {
+        let recordEngine = BrowserBootstrapEngine::frecordCreate();
         let (pathControl, recordCustody, filePeer, errorBusy) = ftHoldFreshClaimRetryFixture();
         let recordPrior = ClaimTargetObservation::frecordObserve(recordCustody.sResourceName.clone(), ClaimProjectMode::Host).await.unwrap();
         let mut futureRetry = Box::pin(FreshStartupRootCustody::frecordRetryClaimAfterCoordinatorContention(
-            &recordCustody, errorBusy, recordPrior, ClaimProjectMode::Host, Instant::now() + Duration::from_secs(3)));
+            &recordCustody, &recordEngine, errorBusy, recordPrior, ClaimProjectMode::Host, Instant::now() + Duration::from_secs(3)));
         tokio::select! {
             resultRetry = &mut futureRetry => panic!("retry returned with a contended coordinator: {resultRetry:?}"),
             _ = tokio::time::sleep(Duration::from_millis(30)) => (),
@@ -1400,6 +1420,7 @@ mod freshStartupTests {
 
     #[tokio::test]
     async fn fnRejectClaimRetriesWithAnyOtherAcquisitionOrCloseIssue() {
+        let recordEngine = BrowserBootstrapEngine::frecordCreate();
         let (pathControl, recordCustody, filePeer, _) = ftHoldFreshClaimRetryFixture();
         let pathCoordinator = pathControl.join("registry.lock");
         let (recordDocker, recordListener) = ftBindContainerProtocolFixture().await;
@@ -1420,7 +1441,7 @@ mod freshStartupTests {
             let recordPrior = ClaimTargetObservation::frecordObserve(recordCustody.sResourceName.clone(), ClaimProjectMode::Host).await.unwrap();
             let recordDeadline = Instant::now() + Duration::from_secs(3);
             let mut futureRetry = Box::pin(FreshStartupRootCustody::frecordRetryClaimAfterCoordinatorContention(
-                &recordCustody, errorAcquire, recordPrior, ClaimProjectMode::Container(Some(recordDocker.clone())), recordDeadline));
+                &recordCustody, &recordEngine, errorAcquire, recordPrior, ClaimProjectMode::Container(Some(recordDocker.clone())), recordDeadline));
             assert!(matches!(futures_util::poll!(&mut futureRetry), std::task::Poll::Ready(Err(ClaimCoordinatorRetryError::Resource(errorRetry)))
                 if !recordCustody.fbCanRetryClaimContention(&errorRetry)), "retry accepted {sFault}");
         }
@@ -1432,7 +1453,7 @@ mod freshStartupTests {
             ClaimProjectMode::Host).await.unwrap();
         {
             let futureRetry = FreshStartupRootCustody::frecordRetryClaimAfterCoordinatorContention(
-                &recordCustody, errorBusy, recordWrongTarget, ClaimProjectMode::Host, Instant::now() + Duration::from_secs(3));
+                &recordCustody, &recordEngine, errorBusy, recordWrongTarget, ClaimProjectMode::Host, Instant::now() + Duration::from_secs(3));
             tokio::pin!(futureRetry);
             assert!(matches!(futures_util::poll!(&mut futureRetry), std::task::Poll::Ready(Err(
                 ClaimCoordinatorRetryError::Target(ClaimTargetChange::Name)))));
@@ -1444,6 +1465,7 @@ mod freshStartupTests {
 
     #[tokio::test]
     async fn fnKeepAnExistingCanonicalFlockOutsideTheClaimRetryWorker() {
+        let recordEngine = BrowserBootstrapEngine::frecordCreate();
         let (pathControl, recordCustody, filePeer, errorBusy) = ftHoldFreshClaimRetryFixture();
         filePeer.unlock().unwrap();
         diskSystem::fnCloseFile(filePeer).unwrap();
@@ -1461,7 +1483,7 @@ mod freshStartupTests {
         let recordCustody = Arc::new(recordCustody);
         let recordPrior = ClaimTargetObservation::frecordObserve(recordCustody.sResourceName.clone(), ClaimProjectMode::Host).await.unwrap();
         let resultRetry = FreshStartupRootCustody::frecordRetryClaimAfterCoordinatorContention(
-            &recordCustody, errorBusy, recordPrior, ClaimProjectMode::Host, Instant::now() + Duration::from_secs(3)).await;
+            &recordCustody, &recordEngine, errorBusy, recordPrior, ClaimProjectMode::Host, Instant::now() + Duration::from_secs(3)).await;
         assert!(matches!(resultRetry, Err(ClaimCoordinatorRetryError::Resource(errorRetry))
             if errorRetry.listIssues.len() == 1 && errorRetry.listIssues[0].recordStage == ResourceAcquisitionStage::AcquireRegistryLock));
         let fileRival = OpenOptions::new().read(true).write(true).open(&pathCanonical).unwrap();
@@ -1474,11 +1496,12 @@ mod freshStartupTests {
 
     #[tokio::test]
     async fn fnKeepFreshRootsWithTheCallerWhenTheClaimRetryIsCanceled() {
+        let recordEngine = BrowserBootstrapEngine::frecordCreate();
         let (pathControl, recordCustody, filePeer, errorBusy) = ftHoldFreshClaimRetryFixture();
         let (recordDocker, recordListener) = ftBindContainerProtocolFixture().await;
         let recordPrior = ClaimTargetObservation::frecordObserve(recordCustody.sResourceName.clone(), ClaimProjectMode::Host).await.unwrap();
         let mut futureRetry = Box::pin(FreshStartupRootCustody::frecordRetryClaimAfterCoordinatorContention(
-            &recordCustody, errorBusy, recordPrior, ClaimProjectMode::Container(Some(recordDocker)),
+            &recordCustody, &recordEngine, errorBusy, recordPrior, ClaimProjectMode::Container(Some(recordDocker)),
             Instant::now() + Duration::from_secs(3)));
         assert!(futures_util::poll!(&mut futureRetry).is_pending());
         assert_eq!(Arc::strong_count(&recordCustody), 2);

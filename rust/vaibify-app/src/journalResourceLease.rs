@@ -487,6 +487,12 @@ elif sAction == 'register':
 elif sAction == 'hold':
     fileLock = containerLock.ffileAcquireContainerLock(sName, 0)
     sStartedIso = pidFileRegistry.fdictReadPayload(containerLock.fsLockPathFor(sName))['sStartedIso']
+elif sAction == 'hold-lifecycle':
+    fileLock = containerLock.ffileTakeLifecycleLock(sName, 'started')
+    sStartedIso = pidFileRegistry.fdictReadPayload(containerLock.fsLifecycleLockPathFor(sName))['sStartedIso']
+elif sAction == 'check-lifecycle':
+    containerLock.fnRefuseWhileLifecycleLockHeld(sName)
+    sStartedIso = pidFileRegistry.fdictReadPayload(containerLock.fsLifecycleLockPathFor(sName))['sStartedIso']
 elif sAction == 'reference':
     operationJournal._fnStoreJournalPayload(sName, {'iSchemaVersion': 1, 'sContainerName': sName,
         'dictOperations': {'operation-one': {'sState': 'PREPARED', 'sKind': 'run',
@@ -497,11 +503,14 @@ else:
 print(json.dumps({'iParentPid': os.getppid(), 'iChildPid': os.getpid(),
     'sInterpreter': sys.executable, 'sVersion': sys.version, 'dictSources': dictSources,
     'sStartedIso': sStartedIso, 'sAction': sAction}), flush=True)
-if sAction == 'hold':
+if sAction in ('hold', 'hold-lifecycle'):
     try:
         assert sys.stdin.readline(32) == 'release\n'
     finally:
-        containerLock.fnReleaseContainerLock(fileLock)
+        if sAction == 'hold':
+            containerLock.fnReleaseContainerLock(fileLock)
+        else:
+            containerLock.fnReleaseLifecycleLock(fileLock)
 "#;
 
     pub(crate) struct JournalPythonControl {
@@ -531,8 +540,9 @@ if sAction == 'hold':
     }
 
     impl JournalPythonControl {
-        fn frecordStart(pathControl: &Path, sAction: &str) -> Self {
-            assert!(matches!(sAction, "seed" | "register" | "hold" | "reference"));
+        pub(crate) fn frecordStart(pathControl: &Path, sAction: &str) -> Self {
+            assert!(matches!(sAction, "seed" | "register" | "hold" | "reference"
+                | "hold-lifecycle" | "check-lifecycle"));
             let pathSource = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();
             let baInput = serde_json::to_vec(&json!({"sControl": pathControl,
                 "sAction": sAction, "sName": "fixture-owner", "iParentPid": std::process::id()})).unwrap();
@@ -584,7 +594,7 @@ if sAction == 'hold':
         }
 
         pub(crate) fn fnFinish(mut self) {
-            if self.jsonObserved["sAction"] == "hold" {
+            if matches!(self.jsonObserved["sAction"].as_str(), Some("hold" | "hold-lifecycle")) {
                 self.processOwned.stdin.as_mut().unwrap().write_all(b"release\n").unwrap();
             }
             drop(self.processOwned.stdin.take());
