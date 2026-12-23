@@ -6,12 +6,13 @@ use std::ffi::OsString;
 use std::sync::Arc;
 use std::time::Duration;
 use bollard::Docker;
+use bollard::models::ContainerSummary;
 use bollard::query_parameters::ListContainersOptionsBuilder;
 use tokio::time::Instant;
 use vaibify_runtime::ownershipRegistry::StartReservation;
 use crate::ownedChild::{OwnedChildRefusal, ReservedStartTask};
 
-const I_RESERVATION_PROBE_TIMEOUT_SECONDS: u64 = 10;
+const I_CONTAINER_LIST_PROBE_TIMEOUT_SECONDS: u64 = 10;
 const I_LATE_RESERVATION_WINDOW_SECONDS: u64 = 3;
 const I_LATE_RESERVATION_POLL_MILLISECONDS: u64 = 250;
 const S_RESERVATION_LABEL: &str = "vaibify.reservation";
@@ -22,6 +23,10 @@ pub enum DockerContainerReadError {
     VersionNegotiation,
     Inspection,
     InvalidReservation,
+    InvalidName,
+    InvalidCreatedContainerId,
+    InspectionIdentityMissing,
+    InspectionIdentityMismatch,
 }
 
 impl DockerContainerReadError {
@@ -31,6 +36,10 @@ impl DockerContainerReadError {
             Self::VersionNegotiation => "version-negotiation",
             Self::Inspection => "inspection",
             Self::InvalidReservation => "invalid-reservation",
+            Self::InvalidName => "invalid-name",
+            Self::InvalidCreatedContainerId => "invalid-created-container-id",
+            Self::InspectionIdentityMissing => "inspection-identity-missing",
+            Self::InspectionIdentityMismatch => "inspection-identity-mismatch",
         }
     }
 }
@@ -88,29 +97,81 @@ pub async fn frecordReadDockerContainerState(
     frecordInspectSelectedDockerContainer(recordDocker, sContainerIdentifier).await
 }
 
+async fn foptionallistReadFilteredContainers(
+    recordDocker: Docker, sFilter: &str, sFilterValue: String,
+) -> Option<Vec<ContainerSummary>> {
+    tokio::time::timeout(Duration::from_secs(I_CONTAINER_LIST_PROBE_TIMEOUT_SECONDS), async {
+        let recordDocker = crate::dockerDaemon::frecordPrepareDockerReadClient(recordDocker).await.ok()?;
+        let dictFilters = HashMap::from([(sFilter, vec![sFilterValue])]);
+        let recordOptions = ListContainersOptionsBuilder::new().all(true).filters(&dictFilters).build();
+        recordDocker.list_containers(Some(recordOptions)).await.ok()
+    }).await.unwrap_or(None)
+}
+
+fn fbIsUsableContainerId(sId: &str) -> bool {
+    !sId.is_empty() && !sId.chars().any(|sCharacter| sCharacter.is_whitespace() || sCharacter.is_control())
+}
+
+fn fbIsLowercaseHexIdentifier(sIdentifier: &str, iLength: usize) -> bool {
+    sIdentifier.len() == iLength && sIdentifier.bytes().all(|iByte| matches!(iByte, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// Probe the same anchored Docker filter as Python. The filter can match more
+/// than the literal name, so this observation cannot establish exact identity.
+pub(crate) async fn foptionalbProbeContainerPresence(
+    recordDocker: Docker, sName: &str,
+) -> Result<Option<bool>, DockerContainerReadError> {
+    if !crate::resourceAcquisition::fbIsValidResourceName(sName) {
+        return Err(DockerContainerReadError::InvalidName);
+    }
+    let optionallistContainers = foptionallistReadFilteredContainers(recordDocker, "name", format!("^{sName}$")).await;
+    Ok(optionallistContainers.and_then(|listContainers| {
+        listContainers.iter().all(|recordContainer| recordContainer.id.as_deref().is_some_and(fbIsUsableContainerId))
+            .then_some(!listContainers.is_empty())
+    }))
+}
+
+/// None means the name filter was unanswered. An answered filter, including
+/// an empty one, leads to inspection of only the supplied create ID.
+pub(crate) async fn foptionalrecordObserveCreatedContainer(
+    recordDocker: Docker, sName: &str, sCreatedContainerId: &str,
+) -> Result<Option<DockerContainerObservation>, DockerContainerReadError> {
+    if !fbIsLowercaseHexIdentifier(sCreatedContainerId, 64) {
+        return Err(DockerContainerReadError::InvalidCreatedContainerId);
+    }
+    if foptionalbProbeContainerPresence(recordDocker.clone(), sName).await?.is_none() {
+        return Ok(None);
+    }
+    let recordObservation = frecordInspectSelectedDockerContainer(recordDocker, sCreatedContainerId).await?;
+    if let DockerContainerObservation::Present(recordSnapshot) = &recordObservation {
+        let sObservedId = recordSnapshot.optionalsContainerId.as_deref()
+            .ok_or(DockerContainerReadError::InspectionIdentityMissing)?;
+        if sObservedId != sCreatedContainerId {
+            return Err(DockerContainerReadError::InspectionIdentityMismatch);
+        }
+    }
+    Ok(Some(recordObservation))
+}
+
 /// An empty successful list is an answered observation. None is inconclusive.
 /// The caller supplies the selected connection and retains authority over effects.
 async fn foptionallistFindContainersForReservation(
     recordDocker: Docker, sReservationId: &str,
 ) -> Result<Option<Vec<String>>, DockerContainerReadError> {
-    if sReservationId.len() != 32 || !sReservationId.bytes().all(|iByte| matches!(iByte, b'0'..=b'9' | b'a'..=b'f')) {
+    if !fbIsLowercaseHexIdentifier(sReservationId, 32) {
         return Err(DockerContainerReadError::InvalidReservation);
     }
-    let resultProbe = tokio::time::timeout(Duration::from_secs(I_RESERVATION_PROBE_TIMEOUT_SECONDS), async {
-        let recordDocker = crate::dockerDaemon::frecordPrepareDockerReadClient(recordDocker).await.ok()?;
-        let dictFilters = HashMap::from([("label", vec![format!("{S_RESERVATION_LABEL}={sReservationId}")])]);
-        let recordOptions = ListContainersOptionsBuilder::new().all(true).filters(&dictFilters).build();
-        let listContainers = recordDocker.list_containers(Some(recordOptions)).await.ok()?;
+    let optionallistContainers = foptionallistReadFilteredContainers(
+        recordDocker, "label", format!("{S_RESERVATION_LABEL}={sReservationId}")).await;
+    Ok(optionallistContainers.and_then(|listContainers| {
         listContainers.into_iter().map(|recordContainer| {
             let dictLabels = recordContainer.labels?;
             if dictLabels.get(S_RESERVATION_LABEL).map(String::as_str) != Some(sReservationId) {
                 return None;
             }
-            recordContainer.id.filter(|sId| !sId.is_empty()
-                && !sId.chars().any(|sCharacter| sCharacter.is_whitespace() || sCharacter.is_control()))
+            recordContainer.id.filter(|sId| fbIsUsableContainerId(sId))
         }).collect()
-    }).await;
-    Ok(resultProbe.unwrap_or(None))
+    }))
 }
 
 /// Observe a label after the exact start task has closed launch admission and settled its child.
@@ -201,6 +262,8 @@ mod tests {
     };
     use vaibify_runtime::ownershipRegistry::{OwnershipSnapshot, RuntimeOwnershipRegistry};
 
+    const S_CREATED_CONTAINER_ID: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
     async fn ftBindContainerProtocolFixture() -> (Docker, TcpListener) {
         let recordListener = TcpListener::bind(("127.0.0.1", 0)).await.expect("container protocol listener");
         let sAddress = format!("http://{}", recordListener.local_addr().expect("actual inspection protocol address"));
@@ -212,10 +275,17 @@ mod tests {
     async fn ftStartContainerProtocolFixture(
         listReplies: Vec<Option<(u64, String)>>,
     ) -> (Docker, tokio::task::JoinHandle<Vec<String>>) {
+        ftStartContainerProtocolWithBodyLength(listReplies, false).await
+    }
+
+    async fn ftStartContainerProtocolWithBodyLength(
+        listReplies: Vec<Option<(u64, String)>>, bTruncateFinalBody: bool,
+    ) -> (Docker, tokio::task::JoinHandle<Vec<String>>) {
         let (recordDocker, recordListener) = ftBindContainerProtocolFixture().await;
         let taskProtocol = tokio::spawn(async move {
             let mut saRequests = Vec::new();
-            for optionaltReply in listReplies {
+            let iReplyCount = listReplies.len();
+            for (iIndex, optionaltReply) in listReplies.into_iter().enumerate() {
                 let (mut recordSocket, _) = tokio::time::timeout(Duration::from_secs(5), recordListener.accept())
                     .await.expect("bounded inspection accept").expect("inspection socket");
                 let mut baRequest = Vec::new();
@@ -230,7 +300,8 @@ mod tests {
                 let sRequest = String::from_utf8(baRequest).expect("HTTP request bytes");
                 saRequests.push(sRequest.lines().next().expect("inspection request line").to_string());
                 let Some((iStatus, sBody)) = optionaltReply else { continue; };
-                let sReply = format!("HTTP/1.1 {iStatus} Fixture\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{sBody}", sBody.len());
+                let iContentLength = sBody.len() + usize::from(bTruncateFinalBody && iIndex + 1 == iReplyCount);
+                let sReply = format!("HTTP/1.1 {iStatus} Fixture\r\nContent-Type: application/json\r\nContent-Length: {iContentLength}\r\nConnection: close\r\n\r\n{sBody}");
                 tokio::time::timeout(Duration::from_secs(5), recordSocket.write_all(sReply.as_bytes()))
                     .await.expect("bounded inspection reply").expect("inspection reply write");
                 recordSocket.shutdown().await.expect("inspection fixture EOF");
@@ -238,6 +309,144 @@ mod tests {
             saRequests
         });
         (recordDocker, taskProtocol)
+    }
+
+    #[tokio::test]
+    async fn fnObserveNameFilterMatchesIncludingStoppedAndRegexMatchesThroughBollard() {
+        const S_NAME: &str = "fixture.name";
+        let sStopped = r#"[{"Id":"opaque-stopped-id","Names":["/fixtureXname"],"State":"exited"}]"#;
+        let sMultiple = r#"[{"Id":"opaque-stopped-id","Names":["/fixtureXname"],"State":"exited"},{"Id":"opaque-running-id","Names":["/fixture.name"],"State":"running"}]"#;
+        for (optionaltReply, optionalbExpected) in [
+            (Some((200, sStopped)), Some(true)),
+            (Some((200, sMultiple)), Some(true)),
+            (Some((200, "[]")), Some(false)),
+            (Some((200, "null")), None),
+            (Some((200, "[")), None),
+            (Some((200, r#"[{"Id":"valid-id"},{}]"#)), None),
+            (Some((200, r#"[{"Id":""}]"#)), None),
+            (Some((200, r#"[{"Id":"first second"}]"#)), None),
+            (Some((500, r#"{"message":"unavailable"}"#)), None),
+            (None, None),
+        ] {
+            let (recordDocker, taskProtocol) = ftStartContainerProtocolFixture(vec![
+                Some((200, r#"{"ApiVersion":"1.24"}"#.into())),
+                optionaltReply.map(|(iStatus, sBody)| (iStatus, sBody.to_string())),
+            ]).await;
+            assert_eq!(foptionalbProbeContainerPresence(recordDocker, S_NAME).await, Ok(optionalbExpected));
+            fnRequireReadOnlyContainerListRequests(&flistFinishContainerProtocolFixture(taskProtocol).await, 1,
+                &serde_json::json!({"name": ["^fixture.name$"]}));
+        }
+    }
+
+    #[tokio::test]
+    async fn fnLeaveNamePresenceUnansweredWhenTheResponseBodyIsIncomplete() {
+        let (recordDocker, taskProtocol) = ftStartContainerProtocolWithBodyLength(vec![
+            Some((200, r#"{"ApiVersion":"1.24"}"#.into())), Some((200, "[]".into())),
+        ], true).await;
+        assert_eq!(foptionalbProbeContainerPresence(recordDocker, "fixture.name").await, Ok(None));
+        fnRequireReadOnlyContainerListRequests(&flistFinishContainerProtocolFixture(taskProtocol).await, 1,
+            &serde_json::json!({"name": ["^fixture.name$"]}));
+    }
+
+    #[tokio::test]
+    async fn fnRefuseInvalidContainerNamesBeforeTheFirstRequest() {
+        let (recordDocker, recordListener) = ftBindContainerProtocolFixture().await;
+        for sInvalid in ["", ".leading", "fixture/name", "fixture.*", "fixture$",
+            "fixture\nname", "fixtureé", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"] {
+            let futureProbe = foptionalbProbeContainerPresence(recordDocker.clone(), sInvalid);
+            tokio::pin!(futureProbe);
+            assert_eq!(futures_util::poll!(&mut futureProbe),
+                std::task::Poll::Ready(Err(DockerContainerReadError::InvalidName)));
+        }
+        let futureAccept = recordListener.accept();
+        tokio::pin!(futureAccept);
+        assert!(futures_util::poll!(&mut futureAccept).is_pending());
+    }
+
+    fn fnRequireCreatedContainerInspectionRequests(saRequests: &[String]) {
+        assert_eq!(saRequests.len(), 4);
+        fnRequireReadOnlyContainerListRequests(&saRequests[..2], 1, &serde_json::json!({"name": ["^fixture.name$"]}));
+        assert_eq!(saRequests[2], "GET /version HTTP/1.1");
+        assert_eq!(saRequests[3], format!("GET /v1.24/containers/{S_CREATED_CONTAINER_ID}/json HTTP/1.1"));
+    }
+
+    #[tokio::test]
+    async fn fnInspectTheCreatedIdAfterEitherAnsweredNameResult() {
+        let sOlderContainer = r#"[{"Id":"listed-older-id","Names":["/fixture.name"]}]"#;
+        for (sList, optionaljsonState, optionalbRunning) in [
+            (sOlderContainer, Some(serde_json::json!({"Running": true})), Some(true)),
+            (sOlderContainer, Some(serde_json::json!({"Running": false})), Some(false)),
+            ("[]", Some(serde_json::json!({"Running": true})), Some(true)),
+            ("[]", Some(serde_json::json!({"Running": false})), Some(false)),
+            ("[]", Some(serde_json::json!({})), None),
+            ("[]", None, None),
+        ] {
+            let (recordDocker, taskProtocol) = ftStartContainerProtocolFixture(vec![
+                Some((200, r#"{"ApiVersion":"1.24"}"#.into())), Some((200, sList.into())),
+                Some((200, r#"{"ApiVersion":"1.24"}"#.into())),
+                Some((200, serde_json::json!({"Id": S_CREATED_CONTAINER_ID, "State": optionaljsonState}).to_string())),
+            ]).await;
+            let resultObservation = foptionalrecordObserveCreatedContainer(recordDocker, "fixture.name", S_CREATED_CONTAINER_ID).await;
+            let Ok(Some(DockerContainerObservation::Present(recordSnapshot))) = resultObservation else {
+                panic!("expected an inspection of the supplied create ID");
+            };
+            assert_eq!(recordSnapshot.sRequestedContainer, S_CREATED_CONTAINER_ID);
+            assert_eq!(recordSnapshot.optionalsContainerId.as_deref(), Some(S_CREATED_CONTAINER_ID));
+            assert_eq!(recordSnapshot.bStateBlockPresent, optionaljsonState.is_some());
+            assert_eq!(recordSnapshot.optionalbRunning, optionalbRunning);
+            fnRequireCreatedContainerInspectionRequests(&flistFinishContainerProtocolFixture(taskProtocol).await);
+        }
+    }
+
+    #[tokio::test]
+    async fn fnSkipCreatedIdInspectionWhenNamePresenceIsUnanswered() {
+        for optionaltListReply in [Some((200, "{".into())), Some((503, r#"{"message":"unavailable"}"#.into())), None] {
+            let (recordDocker, taskProtocol) = ftStartContainerProtocolFixture(vec![
+                Some((200, r#"{"ApiVersion":"1.24"}"#.into())), optionaltListReply,
+                Some((200, r#"{"ApiVersion":"1.24"}"#.into())),
+                Some((200, serde_json::json!({"Id": S_CREATED_CONTAINER_ID, "State": {"Running": true}}).to_string())),
+            ]).await;
+            assert_eq!(foptionalrecordObserveCreatedContainer(recordDocker.clone(), "fixture.name", S_CREATED_CONTAINER_ID).await,
+                Ok(None));
+            assert!(matches!(frecordInspectSelectedDockerContainer(recordDocker, S_CREATED_CONTAINER_ID).await,
+                Ok(DockerContainerObservation::Present(recordSnapshot)) if recordSnapshot.optionalbRunning == Some(true)));
+            fnRequireCreatedContainerInspectionRequests(&flistFinishContainerProtocolFixture(taskProtocol).await);
+        }
+    }
+
+    #[tokio::test]
+    async fn fnKeepAbsentFailedAndWrongIdentityInspectionsDistinctForACreatedContainer() {
+        for (optionaltInspectReply, resultExpected) in [
+            (Some((404, r#"{"message":"not found"}"#.into())),
+                Ok(Some(DockerContainerObservation::Absent { sRequestedContainer: S_CREATED_CONTAINER_ID.into() }))),
+            (None, Err(DockerContainerReadError::Inspection)),
+            (Some((200, r#"{"State":{"Running":true}}"#.into())), Err(DockerContainerReadError::InspectionIdentityMissing)),
+            (Some((200, r#"{"Id":"fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210","State":{"Running":true}}"#.into())),
+                Err(DockerContainerReadError::InspectionIdentityMismatch)),
+        ] {
+            let (recordDocker, taskProtocol) = ftStartContainerProtocolFixture(vec![
+                Some((200, r#"{"ApiVersion":"1.24"}"#.into())), Some((200, "[]".into())),
+                Some((200, r#"{"ApiVersion":"1.24"}"#.into())), optionaltInspectReply,
+            ]).await;
+            assert_eq!(foptionalrecordObserveCreatedContainer(recordDocker, "fixture.name", S_CREATED_CONTAINER_ID).await,
+                resultExpected);
+            fnRequireCreatedContainerInspectionRequests(&flistFinishContainerProtocolFixture(taskProtocol).await);
+        }
+    }
+
+    #[tokio::test]
+    async fn fnRefuseInvalidCreatedContainerIdsBeforeConnecting() {
+        let (recordDocker, recordListener) = ftBindContainerProtocolFixture().await;
+        let sUppercase = S_CREATED_CONTAINER_ID.to_ascii_uppercase();
+        for sInvalid in ["", "fixture.name", "path/to/container", &S_CREATED_CONTAINER_ID[..63], &sUppercase] {
+            let futureObserve = foptionalrecordObserveCreatedContainer(recordDocker.clone(), "fixture.name", sInvalid);
+            tokio::pin!(futureObserve);
+            assert_eq!(futures_util::poll!(&mut futureObserve),
+                std::task::Poll::Ready(Err(DockerContainerReadError::InvalidCreatedContainerId)));
+        }
+        let futureAccept = recordListener.accept();
+        tokio::pin!(futureAccept);
+        assert!(futures_util::poll!(&mut futureAccept).is_pending());
     }
 
     async fn flistFinishContainerProtocolFixture(mut taskProtocol: tokio::task::JoinHandle<Vec<String>>) -> Vec<String> {
@@ -369,6 +578,13 @@ mod tests {
     }
 
     fn fnRequireReadOnlyReservationRequests(saRequests: &[String], iProbeCount: usize, sReservationId: &str) {
+        fnRequireReadOnlyContainerListRequests(saRequests, iProbeCount,
+            &serde_json::json!({"label": [format!("vaibify.reservation={sReservationId}")]}));
+    }
+
+    fn fnRequireReadOnlyContainerListRequests(
+        saRequests: &[String], iProbeCount: usize, jsonExpectedFilters: &serde_json::Value,
+    ) {
         assert_eq!(saRequests.len(), iProbeCount * 2);
         for saPair in saRequests.chunks_exact(2) {
             assert_eq!(saPair[0], "GET /version HTTP/1.1");
@@ -381,9 +597,7 @@ mod tests {
             assert_eq!(recordUri.path(), "/v1.24/containers/json");
             assert_eq!(dictQuery.get("all").map(String::as_str), Some("true"));
             let jsonFilters: serde_json::Value = serde_json::from_str(&dictQuery["filters"]).unwrap();
-            assert!(jsonFilters == serde_json::json!({
-                "label": [format!("vaibify.reservation={sReservationId}")],
-            }), "the reservation query must use the expected exact label");
+            assert!(jsonFilters == *jsonExpectedFilters, "the container list must use the expected exact filter");
         }
     }
 
