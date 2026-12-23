@@ -203,7 +203,8 @@ impl<T: Send + 'static> BrowserSocketTask<T> {
     /// The serving future borrows the admission and takes the original closure receiver.
     /// Supply the registry that issued the admission.
     fn frecordSpawn<F>(
-        lockRegistry: Arc<Mutex<RuntimeOwnershipRegistry>>, recordConnection: BrowserConnection,
+        recordEngine: &BrowserBootstrapEngine, lockRegistry: Arc<Mutex<RuntimeOwnershipRegistry>>,
+        recordConnection: BrowserConnection,
         recordClosure: broadcast::Receiver<()>, genericServe: F,
     ) -> Self
     where
@@ -212,7 +213,8 @@ impl<T: Send + 'static> BrowserSocketTask<T> {
     {
         let recordConnection = Arc::new(recordConnection);
         let recordServingConnection = Arc::clone(&recordConnection);
-        let taskServe = tokio::spawn(async move { genericServe(recordServingConnection.as_ref(), recordClosure).await });
+        let futureServe = async move { genericServe(recordServingConnection.as_ref(), recordClosure).await };
+        let taskServe = tokio::spawn(recordEngine.ffutureTrackBrowserServing(futureServe));
         Self { lockRegistry, optionalrecordConnection: Some(recordConnection),
             optionaltaskServe: Some(taskServe), optionalresultJoin: None }
     }
@@ -260,20 +262,19 @@ where
     F: for<'a> FnOnce(T, &'a BrowserConnection, broadcast::Receiver<()>)
         -> Pin<Box<dyn Future<Output = U> + Send + 'a>> + Send + 'static,
 {
-    let resultAdmission = {
+    let errorAdmission = {
         let mut dictRegistry = lockRegistry.lock().await;
-        recordEngine.ftOpenBrowserConnection(&mut dictRegistry, recordOwner, sCredential, identityLease,
+        match recordEngine.ftOpenBrowserConnection(&mut dictRegistry, recordOwner, sCredential, identityLease,
             recordLane, fbIsAdmissionClosed())
-    };
-    match resultAdmission {
-        Ok((recordConnection, recordClosure)) => Ok(Some(BrowserSocketTask::frecordSpawn(
-            lockRegistry, recordConnection, recordClosure,
-            move |recordAdmission, recordClosure| genericServe(genericSocket, recordAdmission, recordClosure)))),
-        Err(errorAdmission) => {
-            fnCloseSocketForBrowserRefusal(&mut genericSocket, errorAdmission).await?;
-            Ok(None)
+        {
+            Ok((recordConnection, recordClosure)) => return Ok(Some(BrowserSocketTask::frecordSpawn(
+                recordEngine, Arc::clone(&lockRegistry), recordConnection, recordClosure,
+                move |recordAdmission, recordClosure| genericServe(genericSocket, recordAdmission, recordClosure)))),
+            Err(errorAdmission) => errorAdmission,
         }
-    }
+    };
+    fnCloseSocketForBrowserRefusal(&mut genericSocket, errorAdmission).await?;
+    Ok(None)
 }
 
 #[cfg(test)]
@@ -772,6 +773,7 @@ mod tests {
             assert!(futures_util::poll!(&mut futureAdmission).is_pending());
         }
         assert!(!recordGateRead.get());
+        assert_eq!(recordEngine.fiReadServingBrowserCount(), 0);
         assert_eq!(lockHeld.frecordReadBrowserActivity(&recordOwner).unwrap().iLiveConnectionCount, 0);
         drop(lockHeld);
         let mut baResponse = Vec::new();
@@ -819,6 +821,7 @@ mod tests {
             drop(lockHeld);
             assert!(tokio::time::timeout(Duration::from_secs(5), futureAdmission).await.unwrap().unwrap().is_none());
             assert_eq!(recordGateReads.get(), 1);
+            assert_eq!(recordEngine.fiReadServingBrowserCount(), 0);
             fnExpectLoopbackEmptyClose(recordClient, iCode).await;
             assert_eq!(lockRegistry.lock().await.frecordReadBrowserActivity(&recordCurrent), Ok(recordBefore));
         }
@@ -852,6 +855,7 @@ mod tests {
         assert!(futures_util::poll!(&mut futureAdmission).is_pending());
         assert!(matches!(recordObserved.try_recv(), Ok(Message::Close(Some(recordFrame)))
             if recordFrame.code == 4409 && recordFrame.reason.is_empty()));
+        assert_eq!(recordEngine.fiReadServingBrowserCount(), 0);
         {
             let dictRegistry = lockRegistry.try_lock().expect("the connection registry must be free during socket writes");
             assert_eq!(dictRegistry.frecordReadBrowserActivity(&recordOwner), Ok(recordBefore));
@@ -874,6 +878,7 @@ mod tests {
         let lockServeRegistry = Arc::clone(&lockRegistry);
         let recordServeEngine = Arc::clone(&recordEngine);
         let sCredential = recordIssued.sCredential.clone();
+        let (recordAllowExit, recordWaitExit) = oneshot::channel();
         let mut recordSocketTask = foptionalrecordAdmitBrowserSocket(
             recordSocket, &recordEngine, Arc::clone(&lockRegistry), &recordOwner,
             &recordIssued.sCredential, &identityLease, BrowserLane::Pipeline, || false,
@@ -887,8 +892,10 @@ mod tests {
                 assert!(matches!(&recordFrame, Message::Binary(baInput) if baInput.as_ref() == b"x"));
                 recordSocket.send(recordFrame).await.unwrap();
                 assert!(fbCloseSocketOnSessionSignal(&mut recordSocket, recordClosure).await.unwrap());
+                recordWaitExit.await.unwrap();
                 7u16
             })).await.unwrap().unwrap();
+        assert_eq!(recordEngine.fiReadServingBrowserCount(), 1);
         let (recordDuplicateClient, recordDuplicateSocket) = tokio::time::timeout(Duration::from_secs(10),
             ftOpenLoopbackSocket()).await.unwrap();
         assert!(tokio::time::timeout(Duration::from_secs(5), foptionalrecordAdmitBrowserSocket(
@@ -896,6 +903,7 @@ mod tests {
             &recordIssued.sCredential, &identityLease, BrowserLane::Pipeline, || false,
             ffutureRejectUnexpectedServe)).await.unwrap().unwrap().is_none());
         fnExpectLoopbackEmptyClose(recordDuplicateClient, 4409).await;
+        assert_eq!(recordEngine.fiReadServingBrowserCount(), 1);
 
         let (mut recordTerminalClient, recordTerminalSocket) = tokio::time::timeout(Duration::from_secs(10),
             ftOpenLoopbackSocket()).await.unwrap();
@@ -907,6 +915,7 @@ mod tests {
         let recordBoth = lockRegistry.lock().await.frecordReadBrowserActivity(&recordOwner).unwrap();
         assert_eq!(recordBoth.iLiveConnectionCount, 2);
         assert!(recordBoth.bPipelineConnected);
+        assert_eq!(recordEngine.fiReadServingBrowserCount(), 2);
         tokio::time::timeout(Duration::from_secs(5),
             recordTerminalClient.write_all(&[0x82, 0x81, b'a', b'b', b'c', b'd', b't' ^ b'a'])).await.unwrap().unwrap();
         let (resultTerminal, resultTerminalDisconnect) = tokio::time::timeout(Duration::from_secs(5),
@@ -916,6 +925,7 @@ mod tests {
         let recordOnlyPipeline = lockRegistry.lock().await.frecordReadBrowserActivity(&recordOwner).unwrap();
         assert_eq!(recordOnlyPipeline.iLiveConnectionCount, 1);
         assert!(recordOnlyPipeline.bPipelineConnected);
+        assert_eq!(recordEngine.fiReadServingBrowserCount(), 1);
         {
             let futureFinish = recordSocketTask.foptionaltFinish();
             tokio::pin!(futureFinish);
@@ -942,6 +952,8 @@ mod tests {
         };
         assert!(recordEngine.foptionalrecordCommitSessionExpiry(&lockRegistry, &listExpired[0],
             "cap", "idle", || "now".into()).await.unwrap().is_some());
+        assert_eq!(recordEngine.fiReadServingBrowserCount(), 1);
+        recordAllowExit.send(()).unwrap();
         let mut baClose = Vec::new();
         tokio::time::timeout(Duration::from_secs(5), recordClient.take(5).read_to_end(&mut baClose)).await.unwrap().unwrap();
         assert_eq!(baClose, b"\x88\x02\x11\x31");
@@ -959,6 +971,7 @@ mod tests {
         }
         assert!(recordSocketTask.optionaltaskServe.is_none());
         assert!(matches!(recordSocketTask.optionalresultJoin.as_ref(), Some(Ok(7))));
+        assert_eq!(recordEngine.fiReadServingBrowserCount(), 0);
         assert_eq!(lockHeld.frecordReadBrowserActivity(&recordOwner).unwrap().iLiveConnectionCount, 1);
         drop(lockHeld);
         let (resultJoin, resultDisconnect) = tokio::time::timeout(Duration::from_secs(5),
@@ -988,7 +1001,7 @@ mod tests {
             let (recordProceed, recordHold) = oneshot::channel();
             let lockRegistry = Arc::new(Mutex::new(dictRegistry));
             let mut recordSocketTask: BrowserSocketTask<()> = BrowserSocketTask::frecordSpawn(
-                Arc::clone(&lockRegistry), recordConnection, recordClosure,
+                &recordEngine, Arc::clone(&lockRegistry), recordConnection, recordClosure,
                 move |_, recordClosure| Box::pin(async move {
                     recordReady.send(()).unwrap();
                     recordHold.await.unwrap();
@@ -1004,11 +1017,23 @@ mod tests {
                 LeaseGeneration::fiCreateGeneration(JournalInteger::fiCreateFromDecimal("8").unwrap()),
                 BrowserSessionIdentity::fidentityCreateSession(recordSuccessor.sSessionId.clone()),
             )).unwrap();
-            let (recordNewConnection, _) = recordEngine.ftOpenBrowserConnection(&mut dictRegistry, &recordCurrent,
-                &recordSuccessor.sCredential, &identitySuccessorLease, BrowserLane::Pipeline, false).unwrap();
-            let recordBefore = dictRegistry.frecordReadBrowserActivity(&recordCurrent).unwrap();
             drop(dictRegistry);
+            let (recordNewClient, recordNewSocket) = tokio::time::timeout(Duration::from_secs(10),
+                ftOpenLoopbackSocket()).await.unwrap();
+            let mut recordNewTask = foptionalrecordAdmitBrowserSocket(
+                recordNewSocket, &recordEngine, Arc::clone(&lockRegistry), &recordCurrent,
+                &recordSuccessor.sCredential, &identitySuccessorLease, BrowserLane::Pipeline, || false,
+                |mut recordSocket, _, _| Box::pin(async move { recordSocket.recv().await }),
+            ).await.unwrap().unwrap();
+            let recordBefore = lockRegistry.lock().await.frecordReadBrowserActivity(&recordCurrent).unwrap();
+            assert_eq!(recordEngine.fiReadServingBrowserCount(), 2);
             if bAbort { recordSocketTask.fnAbort(); } else { recordProceed.send(()).unwrap(); }
+            tokio::time::timeout(Duration::from_secs(5), async {
+                while !recordSocketTask.optionaltaskServe.as_ref().unwrap().is_finished() {
+                    tokio::task::yield_now().await;
+                }
+            }).await.unwrap();
+            assert_eq!(recordEngine.fiReadServingBrowserCount(), 1);
             let (resultJoin, resultDisconnect) = tokio::time::timeout(Duration::from_secs(5),
                 recordSocketTask.foptionaltFinish()).await.unwrap().unwrap();
             let errorJoin = resultJoin.unwrap_err();
@@ -1022,11 +1047,70 @@ mod tests {
             assert!(matches!(dictRegistry.fnRecordBrowserDisconnect(recordRefusedConnection),
                 Err((OwnershipRegistryError::StaleOwnership, _))));
             assert_eq!(dictRegistry.frecordReadBrowserActivity(&recordCurrent), Ok(recordBefore));
-            assert!(dictRegistry.fnRecordBrowserDisconnect(recordNewConnection).is_ok());
             drop(dictRegistry);
+            recordNewTask.fnAbort();
+            let (resultNewJoin, resultNewDisconnect) = tokio::time::timeout(Duration::from_secs(5),
+                recordNewTask.foptionaltFinish()).await.unwrap().unwrap();
+            assert!(resultNewJoin.unwrap_err().is_cancelled() && resultNewDisconnect.is_ok());
+            assert_eq!(recordEngine.fiReadServingBrowserCount(), 0);
             drop(recordClient);
+            drop(recordNewClient);
         }
         fnStopHttp(recordStop, taskServer).await;
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn fnKeepHubCountsIndependentAndReleaseAnAbortBeforeTheFirstPoll() {
+        let (recordFirstEngine, iFirstPort, recordFirstStop, taskFirstServer) = ftStartHttp().await;
+        let (recordSecondEngine, iSecondPort, recordSecondStop, taskSecondServer) = ftStartHttp().await;
+        let mut listSockets = Vec::new();
+        for (recordEngine, iPort) in [(&recordFirstEngine, iFirstPort), (&recordSecondEngine, iSecondPort)] {
+            let recordIssued = frecordRedeemBrowser(recordEngine, iPort).await;
+            let (dictRegistry, recordOwner, identityLease) = ftBindBrowserFixture(&recordIssued.sSessionId);
+            let lockRegistry = Arc::new(Mutex::new(dictRegistry));
+            let (recordClient, recordSocket) = tokio::time::timeout(Duration::from_secs(10),
+                ftOpenLoopbackSocket()).await.unwrap();
+            let (recordStarted, recordPolled) = oneshot::channel();
+            let recordSocketTask = foptionalrecordAdmitBrowserSocket(
+                recordSocket, recordEngine, Arc::clone(&lockRegistry), &recordOwner,
+                &recordIssued.sCredential, &identityLease, BrowserLane::Pipeline, || false,
+                move |mut recordSocket, _, _| Box::pin(async move {
+                    recordStarted.send(()).unwrap();
+                    recordSocket.recv().await
+                }),
+            ).await.unwrap().unwrap();
+            listSockets.push((recordSocketTask, recordClient, recordPolled, lockRegistry, recordOwner));
+        }
+        assert_eq!(recordFirstEngine.fiReadServingBrowserCount(), 1);
+        assert_eq!(recordSecondEngine.fiReadServingBrowserCount(), 1);
+        let (mut recordSecondTask, recordSecondClient, mut recordSecondPolled, lockSecondRegistry, recordSecondOwner) =
+            listSockets.pop().unwrap();
+        assert!(matches!(recordSecondPolled.try_recv(), Err(oneshot::error::TryRecvError::Empty)));
+        recordSecondTask.fnAbort();
+        assert!(tokio::time::timeout(Duration::from_secs(5), recordSecondPolled).await.unwrap().is_err());
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while !recordSecondTask.optionaltaskServe.as_ref().unwrap().is_finished() {
+                tokio::task::yield_now().await;
+            }
+        }).await.unwrap();
+        assert_eq!(recordSecondEngine.fiReadServingBrowserCount(), 0);
+        assert_eq!(recordFirstEngine.fiReadServingBrowserCount(), 1);
+        assert_eq!(lockSecondRegistry.lock().await.frecordReadBrowserActivity(&recordSecondOwner).unwrap().iLiveConnectionCount, 1);
+        let (resultSecondJoin, resultSecondDisconnect) = tokio::time::timeout(Duration::from_secs(5),
+            recordSecondTask.foptionaltFinish()).await.unwrap().unwrap();
+        assert!(resultSecondJoin.unwrap_err().is_cancelled() && resultSecondDisconnect.is_ok());
+        drop(recordSecondClient);
+
+        let (mut recordFirstTask, recordFirstClient, recordFirstPolled, _, _) = listSockets.pop().unwrap();
+        tokio::time::timeout(Duration::from_secs(5), recordFirstPolled).await.unwrap().unwrap();
+        recordFirstTask.fnAbort();
+        let (resultFirstJoin, resultFirstDisconnect) = tokio::time::timeout(Duration::from_secs(5),
+            recordFirstTask.foptionaltFinish()).await.unwrap().unwrap();
+        assert!(resultFirstJoin.unwrap_err().is_cancelled() && resultFirstDisconnect.is_ok());
+        assert_eq!(recordFirstEngine.fiReadServingBrowserCount(), 0);
+        drop(recordFirstClient);
+        fnStopHttp(recordFirstStop, taskFirstServer).await;
+        fnStopHttp(recordSecondStop, taskSecondServer).await;
     }
 
     #[tokio::test]
@@ -1041,7 +1125,7 @@ mod tests {
         let lockRegistry = Arc::new(Mutex::new(dictRegistry));
         let (recordReady, recordStarted) = oneshot::channel();
         let mut recordSocketTask = BrowserSocketTask::frecordSpawn(
-            Arc::clone(&lockRegistry), recordConnection, recordClosure,
+            &recordEngine, Arc::clone(&lockRegistry), recordConnection, recordClosure,
             move |_, recordClosure| Box::pin(async move {
                 recordReady.send(()).unwrap();
                 std::future::pending::<()>().await;
@@ -1090,7 +1174,7 @@ mod tests {
         let (recordReady, recordStarted) = oneshot::channel();
         let (recordLifetime, recordAborted) = oneshot::channel();
         let lockRegistry = Arc::new(Mutex::new(dictRegistry));
-        let recordSocketTask = BrowserSocketTask::frecordSpawn(Arc::clone(&lockRegistry), recordConnection, recordClosure,
+        let recordSocketTask = BrowserSocketTask::frecordSpawn(&recordEngine, Arc::clone(&lockRegistry), recordConnection, recordClosure,
             move |_, recordClosure| Box::pin(async move {
                 recordReady.send(()).unwrap();
                 std::future::pending::<()>().await;
@@ -1099,8 +1183,12 @@ mod tests {
                 let _ = recordLifetime.send(());
             }));
         tokio::time::timeout(Duration::from_secs(5), recordStarted).await.unwrap().unwrap();
+        assert_eq!(recordEngine.fiReadServingBrowserCount(), 1);
         drop(recordSocketTask);
         assert!(tokio::time::timeout(Duration::from_secs(5), recordAborted).await.unwrap().is_err());
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while recordEngine.fiReadServingBrowserCount() != 0 { tokio::task::yield_now().await; }
+        }).await.unwrap();
         let mut dictRegistry = lockRegistry.lock().await;
         assert_eq!(dictRegistry.frecordReadBrowserActivity(&recordOwner).unwrap().iLiveConnectionCount, 1);
         assert!(matches!(recordEngine.ftOpenBrowserConnection(&mut dictRegistry, &recordOwner,

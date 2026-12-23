@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
+use std::future::Future;
 use std::io;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -91,7 +92,18 @@ struct BrowserBootstrapStore {
     bClosed: bool,
 }
 
-pub struct BrowserBootstrapEngine { lockStore: Mutex<BrowserBootstrapStore> }
+pub struct BrowserBootstrapEngine {
+    lockStore: Mutex<BrowserBootstrapStore>,
+    lockServingBrowserCount: Arc<Mutex<usize>>,
+}
+
+struct BrowserServingPresence { lockServingBrowserCount: Arc<Mutex<usize>> }
+
+impl Drop for BrowserServingPresence {
+    fn drop(&mut self) {
+        *self.lockServingBrowserCount.lock().unwrap() -= 1;
+    }
+}
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum BrowserConnectionError {
@@ -303,7 +315,32 @@ impl BrowserBootstrapEngine {
     pub fn frecordCreate() -> Self {
         Self { lockStore: Mutex::new(BrowserBootstrapStore {
             dictCapabilities: BTreeMap::new(), dictSessionsByCredential: BTreeMap::new(), bClosed: false,
-        }) }
+        }), lockServingBrowserCount: Arc::new(Mutex::new(0)) }
+    }
+
+    pub(crate) fn fiReadServingBrowserCount(&self) -> usize {
+        *self.lockServingBrowserCount.lock().unwrap()
+    }
+
+    /// Register synchronously on admission. The future owns the presence until
+    /// its serving state is dropped, even when it never receives a first poll.
+    pub(crate) fn ffutureTrackBrowserServing<T: Send + 'static>(
+        &self, futureServe: impl Future<Output = T> + Send + 'static,
+    ) -> impl Future<Output = T> + Send + 'static {
+        {
+            let mut lockCount = self.lockServingBrowserCount.lock().unwrap();
+            *lockCount = lockCount.checked_add(1).expect("browser serving count overflow");
+        }
+        let tServing = (futureServe, BrowserServingPresence {
+            lockServingBrowserCount: Arc::clone(&self.lockServingBrowserCount),
+        });
+        async move {
+            // Capture the whole tuple so an unpolled drop disposes of serving first.
+            let (futureServe, recordPresence) = std::convert::identity(tServing);
+            let genericOutput = futureServe.await;
+            drop(recordPresence);
+            genericOutput
+        }
     }
 
     /// Same production issuer for a launcher and a future private fixed control.
