@@ -20,7 +20,7 @@ use crate::journalSnapshotClassification::{JournalCaptureOutcome, JournalJsonDia
 pub(crate) enum JournalResourceRefusal {
     MissingAdmission, WrongResource, StaleAdmission, PythonRegistered,
     RootChanged, LockChanged, HolderChanged, WrongProcess, Closed,
-    PriorJournalUnsettled, PriorJournalRuntimeUnresolved, WriteUncertain,
+    PriorJournalUnsettled, PriorJournalRuntimeUnresolved, PriorJournalUnreadable, WriteUncertain,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -83,6 +83,30 @@ impl JournalResourceError {
         }
         self.fnCloseFile(fileLock, JournalResourceStage::CloseLock, pathLock);
     }
+}
+
+pub(crate) fn foptionalerrorReadInitialJournalRefusal(
+    recordSnapshot: &JournalDiskSnapshot,
+) -> Option<JournalResourceRefusal> {
+    match recordSnapshot {
+        JournalDiskSnapshot::Unclassified(JournalDiskCapture::Absent) => None,
+        JournalDiskSnapshot::Unclassified(JournalDiskCapture::Unreadable(_)) =>
+            Some(JournalResourceRefusal::PriorJournalUnreadable),
+        JournalDiskSnapshot::Classified { recordCapture, .. } => match recordCapture.frecordBorrowOutcome() {
+            JournalCaptureOutcome::Valid(dictOperations) if dictOperations.flistBorrowEntries().is_empty() => None,
+            JournalCaptureOutcome::RuntimeUnresolved(_) => Some(JournalResourceRefusal::PriorJournalRuntimeUnresolved),
+            _ => Some(JournalResourceRefusal::PriorJournalUnsettled),
+        },
+        _ => Some(JournalResourceRefusal::PriorJournalUnsettled),
+    }
+}
+
+pub(crate) fn fnRequireInitialJournalSnapshotClear(recordSnapshot: JournalDiskSnapshot) -> Result<(), JournalResourceError> {
+    let Some(errorRefusal) = foptionalerrorReadInitialJournalRefusal(&recordSnapshot) else { return Ok(()); };
+    if let JournalDiskSnapshot::Unclassified(JournalDiskCapture::Unreadable(errorRead)) = recordSnapshot {
+        return Err(JournalResourceError::ferrorKeepRead(errorRead));
+    }
+    Err(JournalResourceError::ferrorRefuse(errorRefusal))
 }
 
 struct JournalFixtureState {
@@ -312,19 +336,7 @@ impl JournalResourceLease {
     fn fnRequireInitialJournalClear(
         &self, recordPolicy: JournalIntegerDigitPolicy, recordProfile: JournalJsonDiagnosticProfile,
     ) -> Result<(), JournalResourceError> {
-        match self.frecordReadBoundSnapshot(recordPolicy, recordProfile)? {
-            JournalDiskSnapshot::Unclassified(JournalDiskCapture::Absent) => Ok(()),
-            JournalDiskSnapshot::Unclassified(JournalDiskCapture::Unreadable(errorRead)) => {
-                Err(JournalResourceError::ferrorKeepRead(errorRead))
-            }
-            JournalDiskSnapshot::Classified { recordCapture, .. } => match recordCapture.frecordBorrowOutcome() {
-                JournalCaptureOutcome::Valid(dictOperations) if dictOperations.flistBorrowEntries().is_empty() => Ok(()),
-                JournalCaptureOutcome::RuntimeUnresolved(_) => Err(JournalResourceError::ferrorRefuse(
-                    JournalResourceRefusal::PriorJournalRuntimeUnresolved)),
-                _ => Err(JournalResourceError::ferrorRefuse(JournalResourceRefusal::PriorJournalUnsettled)),
-            },
-            _ => Err(JournalResourceError::ferrorRefuse(JournalResourceRefusal::PriorJournalUnsettled)),
-        }
+        fnRequireInitialJournalSnapshotClear(self.frecordReadBoundSnapshot(recordPolicy, recordProfile)?)
     }
 
     pub(crate) fn fnRevalidate(&self) -> Result<(), JournalResourceError> {

@@ -17,8 +17,12 @@ use tokio::sync::oneshot::{self, Receiver};
 use crate::browserBootstrap::{BootstrapLaunchCapability, BrowserBootstrapEngine, BrowserBootstrapError};
 use crate::journalDiskCapture::JournalDiskSnapshot;
 use crate::journalJsonNumber::JournalIntegerDigitPolicy;
+use crate::journalResourceLease::{
+    JournalResourceError, JournalResourceRefusal, fnRequireInitialJournalSnapshotClear, foptionalerrorReadInitialJournalRefusal,
+};
 use crate::journalSnapshotClassification::JournalJsonDiagnosticProfile;
 use crate::nativeBootstrapHttp::{fnServeBootstrapHttp, NativeBootstrapHttpError};
+use crate::resourceAcquisition::{FreshStartupRootCustody, ResourceAcquisitionError};
 
 pub enum NativeApplicationError {
     Arguments,
@@ -178,7 +182,7 @@ mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpStream;
 
-    async fn fbaPostCapability(iPort: u16, sHost: &str, sCapability: &str) -> io::Result<Vec<u8>> {
+    pub(super) async fn fbaPostCapability(iPort: u16, sHost: &str, sCapability: &str) -> io::Result<Vec<u8>> {
         let mut recordSocket = TcpStream::connect(("127.0.0.1", iPort)).await?;
         let baBody = serde_json::to_vec(&serde_json::json!({"sCapability":sCapability})).map_err(io::Error::other)?;
         let sHeaders = format!("POST /api/bootstrap HTTP/1.1\r\nHost: {sHost}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", baBody.len());
@@ -359,23 +363,120 @@ pub(crate) struct NativeFreshStartupApplication {
 
 #[must_use]
 pub(crate) struct NativeFreshStartupObservation {
-    recordPrepared: NativeFreshStartupApplication,
-    optionalresultObservation: Option<Result<JournalDiskSnapshot, crate::resourceAcquisition::ResourceAcquisitionError>>,
+    optionalrecordApplication: Option<NativeBootstrapApplication>,
+    recordCustody: FreshStartupRootCustody,
+    optionalrecordSelection: Option<FreshHostRootSelection>,
+    recordProfile: JournalJsonDiagnosticProfile,
+    recordDeadline: Instant,
+    optionalresultObservation: Option<Result<JournalDiskSnapshot, ResourceAcquisitionError>>,
+    bHeldServeRequested: bool,
+    optionalresultHeldServe: Option<Result<(), NativeFreshHeldServeError>>,
+}
+
+#[derive(Debug)]
+pub(crate) enum NativeFreshHeldServeError {
+    InitialObservationFailed,
+    InitialJournal(JournalResourceRefusal),
+    Recheck(ResourceAcquisitionError),
+    RecheckedJournal(JournalResourceError),
+    Serve(NativeBootstrapHttpError),
+    Worker(tokio::task::JoinError),
 }
 
 impl NativeFreshStartupObservation {
     /// Recover the real custody and completed outcome. A busy handle is returned intact.
     pub(crate) fn ftRecover(lockObservation: Arc<Mutex<Self>>) -> Result<(
-        crate::resourceAcquisition::FreshStartupRootCustody,
-        Result<JournalDiskSnapshot, crate::resourceAcquisition::ResourceAcquisitionError>,
+        FreshStartupRootCustody, Result<JournalDiskSnapshot, ResourceAcquisitionError>,
     ), Arc<Mutex<Self>>> {
         let recordObservation = Arc::try_unwrap(lockObservation)?.into_inner();
-        let recordCustody = recordObservation.recordPrepared.recordCustody;
+        if recordObservation.bHeldServeRequested {
+            return Err(Arc::new(Mutex::new(recordObservation)));
+        }
+        let recordCustody = recordObservation.recordCustody;
         let resultObservation = recordObservation.optionalresultObservation.unwrap_or_else(|| Err(
             crate::resourceAcquisition::ResourceAcquisitionError::ferrorKeepFreshStartupWorkerFailure(
                 recordCustody.fpathBorrowControlRoot(), io::Error::other("fresh canonical observation worker did not complete"))
         ));
         Ok((recordCustody, resultObservation))
+    }
+
+    /// Start the retained listener once after its observation, keeping the flock through shutdown.
+    pub(crate) fn foptionalrecordStartHeldBootstrap(
+        lockObservation: &Arc<Mutex<Self>>, recordShutdown: Receiver<()>,
+    ) -> Option<Receiver<()>> {
+        let mut lockWorker = Arc::clone(lockObservation).try_lock_owned().ok()?;
+        if lockWorker.bHeldServeRequested || lockWorker.optionalresultObservation.is_none() {
+            return None;
+        }
+        lockWorker.bHeldServeRequested = true;
+        let taskServe = tokio::spawn(async move {
+            let (mut lockWorker, resultCheck) = tokio::task::spawn_blocking(move || {
+                let resultCheck = lockWorker.fnRequireFreshClearJournal();
+                (lockWorker, resultCheck)
+            }).await?;
+            let resultServe = match resultCheck {
+                Ok(()) => lockWorker.optionalrecordApplication.take().expect("ready bootstrap retains its listener")
+                    .fnServe(recordShutdown).await.map_err(NativeFreshHeldServeError::Serve),
+                Err(errorCheck) => Err(errorCheck),
+            };
+            lockWorker.optionalresultHeldServe = Some(resultServe);
+            Ok::<(), tokio::task::JoinError>(())
+        });
+        let (recordFinished, recordWaitFinished) = oneshot::channel();
+        let lockReporter = Arc::clone(lockObservation);
+        tokio::spawn(async move {
+            if let Ok(Err(errorWorker)) | Err(errorWorker) = taskServe.await {
+                lockReporter.lock().await.optionalresultHeldServe = Some(Err(NativeFreshHeldServeError::Worker(errorWorker)));
+            }
+            drop(lockReporter);
+            let _ = recordFinished.send(());
+        });
+        Some(recordWaitFinished)
+    }
+
+    pub(crate) fn ftRecoverHeldBootstrap(lockObservation: Arc<Mutex<Self>>) -> Result<(
+        FreshStartupRootCustody,
+        Option<Result<JournalDiskSnapshot, ResourceAcquisitionError>>,
+        Option<Result<(), NativeFreshHeldServeError>>,
+    ), Arc<Mutex<Self>>> {
+        let recordObservation = Arc::try_unwrap(lockObservation)?.into_inner();
+        Ok((recordObservation.recordCustody, recordObservation.optionalresultObservation,
+            recordObservation.optionalresultHeldServe))
+    }
+
+    fn fnRequireFreshClearJournal(&self) -> Result<(), NativeFreshHeldServeError> {
+        let Some(Ok(recordInitial)) = &self.optionalresultObservation
+        else { return Err(NativeFreshHeldServeError::InitialObservationFailed); };
+        if let Some(errorRefusal) = foptionalerrorReadInitialJournalRefusal(recordInitial) {
+            return Err(NativeFreshHeldServeError::InitialJournal(errorRefusal));
+        }
+        let recordReread = self.frecordReadSelectedFreshJournal().map_err(NativeFreshHeldServeError::Recheck)?;
+        fnRequireInitialJournalSnapshotClear(recordReread).map_err(NativeFreshHeldServeError::RecheckedJournal)
+    }
+
+    fn frecordReadSelectedFreshJournal(&self) -> Result<JournalDiskSnapshot, ResourceAcquisitionError> {
+        let recordSelection = self.optionalrecordSelection.as_ref().ok_or_else(||
+            ResourceAcquisitionError::ferrorKeepFreshStartupWorkerFailure(
+                self.recordCustody.fpathBorrowControlRoot(),
+                io::Error::new(io::ErrorKind::InvalidInput, "fresh canonical observation requires original selected paths")))?;
+        let recordApplication = self.optionalrecordApplication.as_ref().expect("unserved bootstrap retains its listener");
+        self.recordCustody.fnRequireSelectedRootAssociations(&recordSelection.listRoots)?;
+        let recordSnapshot = self.recordCustody.frecordReadFreshPriorJournalForSelection(
+            recordApplication.recordPolicy, self.recordProfile, Some(self.recordDeadline), &recordSelection.listRoots)?;
+        self.recordCustody.fnRequireSelectedRootAssociations(&recordSelection.listRoots)?;
+        Ok(recordSnapshot)
+    }
+
+    fn frecordObserveFreshCanonicalJournal(&mut self) -> Result<JournalDiskSnapshot, ResourceAcquisitionError> {
+        let recordSelection = self.optionalrecordSelection.as_ref().ok_or_else(||
+            ResourceAcquisitionError::ferrorKeepFreshStartupWorkerFailure(
+                self.recordCustody.fpathBorrowControlRoot(),
+                io::Error::new(io::ErrorKind::InvalidInput, "fresh canonical observation requires original selected paths")))?;
+        let iPort = self.optionalrecordApplication.as_ref().expect("unserved bootstrap retains its listener").iPort;
+        self.recordCustody.fnRequireSelectedRootAssociations(&recordSelection.listRoots)?;
+        self.recordCustody.fnAcquireFreshCanonicalExclusionForSelection(
+            iPort, Some(self.recordDeadline), &recordSelection.listRoots)?;
+        self.frecordReadSelectedFreshJournal()
     }
 }
 
@@ -443,11 +544,15 @@ impl NativeFreshStartupApplication {
         let recordDeadline = self.optionalrecordCoordinatorDeadline.map_or(recordDeadline,
             |recordPrior| recordPrior.min(recordDeadline));
         let lockObservation = Arc::new(Mutex::new(NativeFreshStartupObservation {
-            recordPrepared: self, optionalresultObservation: None,
+            optionalrecordApplication: Some(self.recordApplication),
+            recordCustody: self.recordCustody,
+            optionalrecordSelection: self.optionalrecordSelection,
+            recordProfile, recordDeadline, optionalresultObservation: None,
+            bHeldServeRequested: false, optionalresultHeldServe: None,
         }));
         let mut lockWorker = Arc::clone(&lockObservation).try_lock_owned().expect("new observation handle is unlocked");
         let taskWorker = tokio::task::spawn_blocking(move || {
-            let resultObservation = lockWorker.recordPrepared.frecordObserveFreshCanonicalJournal(recordProfile, recordDeadline);
+            let resultObservation = lockWorker.frecordObserveFreshCanonicalJournal();
             lockWorker.optionalresultObservation = Some(resultObservation);
         });
         let (recordReady, recordWaitReady) = oneshot::channel();
@@ -455,7 +560,7 @@ impl NativeFreshStartupApplication {
         tokio::spawn(async move {
             if let Err(errorWorker) = taskWorker.await {
                 let mut lockResult = lockReporter.lock().await;
-                let pathControl = lockResult.recordPrepared.recordCustody.fpathBorrowControlRoot();
+                let pathControl = lockResult.recordCustody.fpathBorrowControlRoot();
                 let errorObservation = crate::resourceAcquisition::ResourceAcquisitionError::ferrorKeepFreshStartupWorkerFailure(
                     pathControl, io::Error::other(errorWorker));
                 lockResult.optionalresultObservation = Some(Err(errorObservation));
@@ -464,23 +569,6 @@ impl NativeFreshStartupApplication {
             let _ = recordReady.send(());
         });
         (lockObservation, recordWaitReady)
-    }
-
-    fn frecordObserveFreshCanonicalJournal(
-        &mut self, recordProfile: JournalJsonDiagnosticProfile, recordDeadline: Instant,
-    ) -> Result<JournalDiskSnapshot, crate::resourceAcquisition::ResourceAcquisitionError> {
-        let recordSelection = self.optionalrecordSelection.as_ref().ok_or_else(||
-            crate::resourceAcquisition::ResourceAcquisitionError::ferrorKeepFreshStartupWorkerFailure(
-                self.recordCustody.fpathBorrowControlRoot(),
-                io::Error::new(io::ErrorKind::InvalidInput, "fresh canonical observation requires original selected paths")))?;
-        self.recordCustody.fnRequireSelectedRootAssociations(&recordSelection.listRoots)?;
-        self.recordCustody.fnAcquireFreshCanonicalExclusionForSelection(
-            self.recordApplication.iPort, Some(recordDeadline), &recordSelection.listRoots)?;
-        self.recordCustody.fnRequireSelectedRootAssociations(&recordSelection.listRoots)?;
-        let recordSnapshot = self.recordCustody.frecordReadFreshPriorJournalForSelection(
-            self.recordApplication.recordPolicy, recordProfile, Some(recordDeadline), &recordSelection.listRoots)?;
-        self.recordCustody.fnRequireSelectedRootAssociations(&recordSelection.listRoots)?;
-        Ok(recordSnapshot)
     }
 
     fn fnCheckSelectedRootAssociations(&self) -> Result<(), crate::resourceAcquisition::ResourceAcquisitionError> {
@@ -648,6 +736,144 @@ mod freshHostEntryTests {
     fn frecordSelectStartupFixture(pathControl: &Path) -> FreshHostRootSelection {
         FreshHostRootSelection::frecordCapture(
             "Fresh Name".into(), pathControl.to_path_buf(), pathControl.join("project")).unwrap()
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn fnServeTheRetainedBootstrapUnderTheFreshExclusionAfterObserverCancellation() {
+        use crate::journalResourceLease::operatingSystem::fnAcquireCanonicalLock;
+        for bInitiallyEmpty in [false, true] {
+            let pathControl = crate::resourceAcquisition::fpathCreateFreshStartupFixture();
+            let pathJournal = pathControl.join("journal/Fresh Name.operationJournal");
+            let baEmpty = br#"{"iSchemaVersion":1,"dictOperations":{}}"#;
+            if bInitiallyEmpty { std::fs::write(&pathJournal, baEmpty).unwrap(); }
+            let recordApplication = NativeBootstrapApplication::frecordBind(
+                0, JournalIntegerDigitPolicy::frecordCreate(0).unwrap()).await.unwrap();
+            let iPort = recordApplication.iPort;
+            let sCapability = recordApplication.foptionalsIssueBrowserCapability(false).unwrap().unwrap();
+            let recordPrepared = frecordSelectStartupFixture(&pathControl)
+                .frecordPrepareBeforeStartup(recordApplication).await.unwrap();
+            let fileCoordinator = ffileHoldStartupCoordinator(&pathControl);
+            let (lockObservation, recordWaitReady) = recordPrepared.ftStartFreshCanonicalObservation(
+                JournalJsonDiagnosticProfile::Cpython313Plus, Instant::now() + Duration::from_secs(4));
+            drop(recordWaitReady);
+            tokio::task::yield_now().await;
+            fileCoordinator.unlock().unwrap();
+            drop(fileCoordinator);
+            {
+                let lockCurrent = tokio::time::timeout(Duration::from_secs(3), lockObservation.lock()).await.unwrap();
+                assert!(matches!(&lockCurrent.optionalresultObservation, Some(Ok(_))));
+            }
+            let (recordStop, recordShutdown) = oneshot::channel();
+            let recordFinished = NativeFreshStartupObservation::foptionalrecordStartHeldBootstrap(
+                &lockObservation, recordShutdown).expect("completed observation owns the original listener");
+            let pathCanonical = pathControl.join("locks/Fresh Name.lock");
+            let filePeer = OpenOptions::new().read(true).write(true).open(&pathCanonical).unwrap();
+            let baHolder = std::fs::read(&pathCanonical).unwrap();
+            let resultReply = tokio::time::timeout(Duration::from_secs(4), super::tests::fbaPostCapability(
+                iPort, &format!("127.0.0.1:{iPort}"), sCapability.fsBorrowCapability())).await;
+            let resultPeerWhileServing = fnAcquireCanonicalLock(&filePeer);
+            let resultRecoveryWhileServing = NativeFreshStartupObservation::ftRecoverHeldBootstrap(lockObservation);
+            let resultStop = recordStop.send(());
+            let resultFinished = tokio::time::timeout(Duration::from_secs(3), recordFinished).await;
+            assert!(resultStop.is_ok());
+            resultFinished.unwrap().unwrap();
+            assert!(resultReply.unwrap().unwrap().starts_with(b"HTTP/1.1 200 "));
+            assert_eq!(resultPeerWhileServing.unwrap_err().kind(), io::ErrorKind::WouldBlock);
+            let Err(lockObservation) = resultRecoveryWhileServing else { panic!("server still owned the exclusion"); };
+            let Ok((mut recordCustody, optionalresultInitial, optionalresultServe)) =
+                NativeFreshStartupObservation::ftRecoverHeldBootstrap(lockObservation)
+            else { panic!("shutdown permits recovery"); };
+            assert!(matches!(optionalresultInitial, Some(Ok(_))));
+            assert!(matches!(optionalresultServe, Some(Ok(()))));
+            assert_eq!(fnAcquireCanonicalLock(&filePeer).unwrap_err().kind(), io::ErrorKind::WouldBlock);
+            recordCustody.fnClose().unwrap();
+            fnAcquireCanonicalLock(&filePeer).unwrap();
+            filePeer.unlock().unwrap();
+            assert_eq!(std::fs::read(&pathCanonical).unwrap(), baHolder);
+            if bInitiallyEmpty {
+                assert_eq!(std::fs::read(&pathJournal).unwrap(), baEmpty);
+            } else {
+                assert!(!pathJournal.exists());
+            }
+            std::fs::remove_dir_all(pathControl).unwrap();
+        }
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn fnKeepTheExclusionWhenInitialOrFreshChecksRefuseHeldServing() {
+        use crate::journalResourceLease::operatingSystem::fnAcquireCanonicalLock;
+        use crate::resourceAcquisition::ResourceAcquisitionRefusal;
+        let baNonempty = br#"{"iSchemaVersion":1,"dictOperations":{"old":{
+            "sState":"PREPARED","sKind":"exec","sTarget":"prior","sPreparedIso":"before"
+        }}}"#;
+        for sChange in ["initial", "initial-unreadable", "journal", "unreadable", "alias", "holder"] {
+            let pathControl = crate::resourceAcquisition::fpathCreateFreshStartupFixture();
+            let pathAlias = pathControl.join("selected-project");
+            symlink(pathControl.join("project"), &pathAlias).unwrap();
+            let pathJournal = pathControl.join("journal/Fresh Name.operationJournal");
+            let pathCanonical = pathControl.join("locks/Fresh Name.lock");
+            if sChange == "initial" { std::fs::write(&pathJournal, baNonempty).unwrap(); }
+            if sChange == "initial-unreadable" { symlink(&pathCanonical, &pathJournal).unwrap(); }
+            let recordApplication = NativeBootstrapApplication::frecordBind(
+                0, JournalIntegerDigitPolicy::frecordCreate(0).unwrap()).await.unwrap();
+            let recordPrepared = FreshHostRootSelection::frecordCapture(
+                "Fresh Name".into(), pathControl.clone(), pathAlias.clone()).unwrap()
+                .frecordPrepareBeforeStartup(recordApplication).await.unwrap();
+            let (lockObservation, recordWaitReady) = recordPrepared.ftStartFreshCanonicalObservation(
+                JournalJsonDiagnosticProfile::Cpython313Plus, Instant::now() + Duration::from_secs(4));
+            tokio::time::timeout(Duration::from_secs(3), recordWaitReady).await.unwrap().unwrap();
+            match sChange {
+                "initial" | "initial-unreadable" => std::fs::remove_file(&pathJournal).unwrap(),
+                "journal" => std::fs::write(&pathJournal, baNonempty).unwrap(),
+                "unreadable" => symlink(&pathCanonical, &pathJournal).unwrap(),
+                "alias" => {
+                    std::fs::remove_file(&pathAlias).unwrap();
+                    symlink(pathControl.join("locks"), &pathAlias).unwrap();
+                }
+                _ => std::fs::write(&pathCanonical, b"changed holder").unwrap(),
+            }
+            let (recordStop, recordShutdown) = oneshot::channel();
+            let recordFinished = NativeFreshStartupObservation::foptionalrecordStartHeldBootstrap(
+                &lockObservation, recordShutdown).unwrap();
+            tokio::time::timeout(Duration::from_secs(3), recordFinished).await.unwrap().unwrap();
+            assert!(lockObservation.lock().await.optionalrecordApplication.is_some());
+            drop(recordStop);
+            let Ok((mut recordCustody, optionalresultInitial, optionalresultServe)) =
+                NativeFreshStartupObservation::ftRecoverHeldBootstrap(lockObservation)
+            else { panic!("refusal permits recovery"); };
+            let errorServe = optionalresultServe.unwrap().unwrap_err();
+            match sChange {
+                "initial" => {
+                    assert!(matches!(errorServe, NativeFreshHeldServeError::InitialJournal(
+                        JournalResourceRefusal::PriorJournalUnsettled)));
+                    assert!(matches!(optionalresultInitial, Some(Ok(JournalDiskSnapshot::Classified { recordCapture, .. }))
+                        if recordCapture.fbaBorrowCapturedBytes() == baNonempty));
+                }
+                "initial-unreadable" => {
+                    assert!(matches!(errorServe, NativeFreshHeldServeError::InitialJournal(
+                        JournalResourceRefusal::PriorJournalUnreadable)));
+                    assert!(matches!(optionalresultInitial, Some(Ok(JournalDiskSnapshot::Unclassified(
+                        crate::journalDiskCapture::JournalDiskCapture::Unreadable(errorRead)))) if
+                        errorRead.foptionalerrorBorrowPrimary().is_some()));
+                }
+                "journal" => assert!(matches!(errorServe, NativeFreshHeldServeError::RecheckedJournal(errorRead)
+                    if errorRead.optionalerrorRefusal == Some(JournalResourceRefusal::PriorJournalUnsettled))),
+                "unreadable" => assert!(matches!(errorServe, NativeFreshHeldServeError::RecheckedJournal(errorRead)
+                    if errorRead.optionalerrorRead.is_some())),
+                "alias" => assert!(matches!(errorServe, NativeFreshHeldServeError::Recheck(errorCheck)
+                    if errorCheck.optionalerrorRefusal == Some(ResourceAcquisitionRefusal::RootChanged))),
+                _ => assert!(matches!(errorServe, NativeFreshHeldServeError::Recheck(errorCheck)
+                    if errorCheck.optionalerrorRefusal == Some(ResourceAcquisitionRefusal::ContentsChanged))),
+            }
+            let filePeer = OpenOptions::new().read(true).write(true).open(&pathCanonical).unwrap();
+            assert_eq!(fnAcquireCanonicalLock(&filePeer).unwrap_err().kind(), io::ErrorKind::WouldBlock);
+            recordCustody.fnClose().unwrap();
+            fnAcquireCanonicalLock(&filePeer).unwrap();
+            filePeer.unlock().unwrap();
+            if sChange == "journal" { assert_eq!(std::fs::read(&pathJournal).unwrap(), baNonempty); }
+            if sChange == "holder" { assert_eq!(std::fs::read(&pathCanonical).unwrap(), b"changed holder"); }
+            std::fs::remove_dir_all(pathControl).unwrap();
+        }
     }
 
     #[tokio::test(flavor = "current_thread")]
