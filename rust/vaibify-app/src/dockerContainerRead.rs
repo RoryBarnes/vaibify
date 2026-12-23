@@ -1,7 +1,7 @@
 //! Read-only container metadata; observations grant no ownership or settlement authority.
 #![forbid(unsafe_code)]
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::ffi::OsString;
 use std::sync::Arc;
 use std::time::Duration;
@@ -68,6 +68,12 @@ async fn frecordInspectSelectedDockerContainer(
 ) -> Result<DockerContainerObservation, DockerContainerReadError> {
     let recordDocker = crate::dockerDaemon::frecordPrepareDockerReadClient(recordDocker).await
         .map_err(|_| DockerContainerReadError::VersionNegotiation)?;
+    frecordInspectPreparedDockerContainer(&recordDocker, sContainerIdentifier).await
+}
+
+async fn frecordInspectPreparedDockerContainer(
+    recordDocker: &Docker, sContainerIdentifier: &str,
+) -> Result<DockerContainerObservation, DockerContainerReadError> {
     match recordDocker.inspect_container(sContainerIdentifier, None).await {
         Err(bollard::errors::Error::DockerResponseServerError { status_code: 404, .. }) => {
             Ok(DockerContainerObservation::Absent { sRequestedContainer: sContainerIdentifier.to_string() })
@@ -112,7 +118,7 @@ fn fbIsUsableContainerId(sId: &str) -> bool {
     !sId.is_empty() && !sId.chars().any(|sCharacter| sCharacter.is_whitespace() || sCharacter.is_control())
 }
 
-fn fbIsLowercaseHexIdentifier(sIdentifier: &str, iLength: usize) -> bool {
+pub(crate) fn fbIsLowercaseHexIdentifier(sIdentifier: &str, iLength: usize) -> bool {
     sIdentifier.len() == iLength && sIdentifier.bytes().all(|iByte| matches!(iByte, b'0'..=b'9' | b'a'..=b'f'))
 }
 
@@ -143,14 +149,41 @@ pub(crate) async fn foptionalrecordObserveCreatedContainer(
         return Ok(None);
     }
     let recordObservation = frecordInspectSelectedDockerContainer(recordDocker, sCreatedContainerId).await?;
-    if let DockerContainerObservation::Present(recordSnapshot) = &recordObservation {
+    fnRequireExactContainerInspection(&recordObservation, sCreatedContainerId)?;
+    Ok(Some(recordObservation))
+}
+
+fn fnRequireExactContainerInspection(
+    recordObservation: &DockerContainerObservation, sExpectedId: &str,
+) -> Result<(), DockerContainerReadError> {
+    if let DockerContainerObservation::Present(recordSnapshot) = recordObservation {
         let sObservedId = recordSnapshot.optionalsContainerId.as_deref()
             .ok_or(DockerContainerReadError::InspectionIdentityMissing)?;
-        if sObservedId != sCreatedContainerId {
+        if sObservedId != sExpectedId {
             return Err(DockerContainerReadError::InspectionIdentityMismatch);
         }
     }
-    Ok(Some(recordObservation))
+    Ok(())
+}
+
+/// Fetch an exact handle once per pass, and always reload its state.
+pub(crate) async fn frecordInspectRecordedTerminalContainer(
+    recordDocker: &Docker, sContainerId: &str, setFetchedContainerIds: &mut BTreeSet<String>,
+) -> Result<DockerContainerObservation, DockerContainerReadError> {
+    if !setFetchedContainerIds.contains(sContainerId) {
+        let recordInitial = frecordInspectPreparedDockerContainer(recordDocker, sContainerId).await?;
+        fnRequireExactContainerInspection(&recordInitial, sContainerId)?;
+        if matches!(&recordInitial, DockerContainerObservation::Absent { .. }) {
+            return Ok(recordInitial);
+        }
+        setFetchedContainerIds.insert(sContainerId.to_owned());
+    }
+    let recordReloaded = frecordInspectPreparedDockerContainer(recordDocker, sContainerId).await?;
+    fnRequireExactContainerInspection(&recordReloaded, sContainerId)?;
+    if matches!(&recordReloaded, DockerContainerObservation::Absent { .. }) {
+        setFetchedContainerIds.remove(sContainerId);
+    }
+    Ok(recordReloaded)
 }
 
 /// An empty successful list is an answered observation. None is inconclusive.
