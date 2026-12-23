@@ -1,6 +1,8 @@
 //! The actual opt-in executable owns argv, stdout, stderr and exit status.
 #![forbid(unsafe_code)]
 
+mod dockerReadSelection;
+
 use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::Duration;

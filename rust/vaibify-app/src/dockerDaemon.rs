@@ -30,6 +30,14 @@ pub struct DockerDaemonStatus {
     pub iApiMinor: usize,
 }
 
+/// Docker context selection reads local files synchronously. Dropping this
+/// future does not stop a selection already running in the blocking pool.
+pub(crate) async fn frecordSelectDockerReadClient() -> Result<Docker, DockerDaemonError> {
+    tokio::task::spawn_blocking(|| {
+        Docker::connect_with_defaults().map_err(|_| DockerDaemonError::Configuration)
+    }).await.map_err(|_| DockerDaemonError::Configuration)?
+}
+
 pub(crate) async fn frecordPrepareDockerReadClient(recordDocker: Docker) -> Result<Docker, DockerDaemonError> {
     recordDocker.with_timeout(Duration::from_secs(I_DOCKER_CLIENT_TIMEOUT_SECONDS))
         .negotiate_version().await.map_err(|_| DockerDaemonError::VersionNegotiation)
@@ -45,8 +53,7 @@ async fn frecordReadSelectedDockerDaemon(recordDocker: Docker) -> Result<DockerD
 }
 
 pub async fn frecordReadDockerDaemonStatus() -> Result<DockerDaemonStatus, DockerDaemonError> {
-    let recordDocker = Docker::connect_with_defaults()
-        .map_err(|_| DockerDaemonError::Configuration)?;
+    let recordDocker = frecordSelectDockerReadClient().await?;
     frecordReadSelectedDockerDaemon(recordDocker).await
 }
 

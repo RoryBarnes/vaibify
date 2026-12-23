@@ -92,7 +92,7 @@ async fn frecordInspectSelectedDockerContainer(
 pub async fn frecordReadDockerContainerState(
     sContainerIdentifier: &str,
 ) -> Result<DockerContainerObservation, DockerContainerReadError> {
-    let recordDocker = Docker::connect_with_defaults()
+    let recordDocker = crate::dockerDaemon::frecordSelectDockerReadClient().await
         .map_err(|_| DockerContainerReadError::Configuration)?;
     frecordInspectSelectedDockerContainer(recordDocker, sContainerIdentifier).await
 }

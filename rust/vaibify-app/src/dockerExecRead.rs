@@ -62,7 +62,7 @@ async fn frecordInspectSelectedDockerExec(
 pub async fn frecordReadDockerExecState(
     sExecIdentifier: &str,
 ) -> Result<DockerExecObservation, DockerExecReadError> {
-    let recordDocker = Docker::connect_with_defaults()
+    let recordDocker = crate::dockerDaemon::frecordSelectDockerReadClient().await
         .map_err(|_| DockerExecReadError::Configuration)?;
     frecordInspectSelectedDockerExec(recordDocker, sExecIdentifier).await
 }
