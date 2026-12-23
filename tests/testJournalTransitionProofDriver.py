@@ -1978,6 +1978,13 @@ def _fnRequireInitialOracleElisionContract(sProof, dictSources):
     for sPath, sDigest in DICT_ELISION_PRODUCTION_DIGESTS.items():
         sSource = dictSources[sPath]
         assert type(sSource) is str
+        if sPath == "rust/vaibify-domain/src/resourceIdentity.rs":
+            sGetter = "    pub fn fsBorrowSessionId(&self) -> &str { &self.0 }\n"
+            if sGetter in sSource:
+                assert hashlib.sha256(sSource.encode("utf-8")).hexdigest() == (
+                    "fcfbc134db85e13b6061391b580def2b9cc76a82d98c611340467d23c10020cc"
+                )
+                sSource = sSource.replace(sGetter, "", 1)
         if sPath == "rust/vaibify-domain/src/lib.rs":
             sSource = _fsRestoreReviewedOwnershipIdentityDeclaration(sSource)
             sExitDeclaration = "\npub mod stepExitExplanation;\n"
@@ -3033,6 +3040,31 @@ def testInitialOracleElisionKeepsExactReviewedOwnershipRegistrationBoundary(sPoi
         with pytest.raises(AssertionError):
             _fnRequireInitialOracleElisionContract(sProof, dictSources)
 
+
+
+def testRetainOnlyTheReviewedBrowserSessionGetter():
+    pathRoot = Path(__file__).resolve().parents[1]
+    sProof = (pathRoot / "rust/vaibify-domain/src/operationJournal/journalProof.rs").read_text(encoding="utf-8")
+    dictSources = {sPath: (pathRoot / sPath).read_text(encoding="utf-8")
+        for sPath in DICT_ELISION_PRODUCTION_DIGESTS}
+    sPath = "rust/vaibify-domain/src/resourceIdentity.rs"
+    sCurrent = dictSources[sPath]
+    sGetter = "    pub fn fsBorrowSessionId(&self) -> &str { &self.0 }\n"
+    assert sCurrent.count(sGetter) == 1
+    sOriginal = sCurrent.replace(sGetter, "", 1)
+    assert hashlib.sha256(sOriginal.encode("utf-8")).hexdigest() == DICT_ELISION_PRODUCTION_DIGESTS[sPath]
+    _fnRequireInitialOracleElisionContract(sProof, dictSources)
+    dictSources[sPath] = sOriginal
+    _fnRequireInitialOracleElisionContract(sProof, dictSources)
+    for sChanged in (
+        sCurrent.replace(sGetter, sGetter.replace("&self.0", '""'), 1),
+        sOriginal + sGetter,
+        sCurrent + sGetter,
+        sCurrent.replace("BrowserSessionIdentity(String)", "BrowserSessionIdentity(u64)", 1),
+    ):
+        dictSources[sPath] = sChanged
+        with pytest.raises(AssertionError):
+            _fnRequireInitialOracleElisionContract(sProof, dictSources)
 
 
 def test_runtime_source_restores_the_exact_ownership_registry_tail():
