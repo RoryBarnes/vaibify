@@ -542,6 +542,8 @@ mod tests {
                 tokio::time::timeout(Duration::from_secs(5), taskBlock).await.unwrap().unwrap();
                 let lockOwner = tokio::time::timeout(Duration::from_secs(5), lockProject.lock()).await.unwrap();
                 drop(lockOwner);
+                // The single blocking worker drops the detached read's guard before this barrier.
+                tokio::time::timeout(Duration::from_secs(5), tokio::task::spawn_blocking(|| ())).await.unwrap().unwrap();
                 let recordOwner = Arc::into_inner(lockProject).unwrap().into_inner();
                 let recordSession = recordOwner.frecordTakeCurrentSession(&lockRegistry.into_inner()).unwrap();
                 recordFixture.fnDisposeUncertainLease(recordSession.frecordIntoLease());
