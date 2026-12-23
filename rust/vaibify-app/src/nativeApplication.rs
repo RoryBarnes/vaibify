@@ -889,6 +889,7 @@ mod freshHostEntryTests {
         let recordApplication = NativeBootstrapApplication::frecordBind(
             0, JournalIntegerDigitPolicy::frecordCreate(640).unwrap()).await.unwrap();
         let iPort = recordApplication.recordListener.local_addr().unwrap().port();
+        let recordEngine = Arc::clone(&recordApplication.recordEngine);
         let recordDeadline = Instant::now() + Duration::from_secs(4);
         let recordPrepared = frecordSelectStartupFixture(&pathControl)
             .frecordPrepareBeforeStartup(recordApplication).await.unwrap();
@@ -903,6 +904,7 @@ mod freshHostEntryTests {
         let pathCanonical = pathControl.join("locks/Fresh Name.lock");
         assert!(!pathCanonical.exists());
         assert!(!taskObserver.is_finished());
+        assert!(Arc::strong_count(&recordEngine) > 1);
         assert_eq!(std::net::TcpListener::bind(("127.0.0.1", iPort)).unwrap_err().kind(), io::ErrorKind::AddrInUse);
         taskObserver.abort();
         assert!(taskObserver.await.unwrap_err().is_cancelled());
@@ -920,7 +922,17 @@ mod freshHostEntryTests {
         }).await.unwrap();
         let JournalDiskSnapshot::Classified { recordCapture, .. } = resultObservation.unwrap()
         else { panic!("expected the original journal bytes"); };
-        drop(std::net::TcpListener::bind(("127.0.0.1", iPort)).unwrap());
+        assert_eq!(Arc::strong_count(&recordEngine), 1);
+        // A concurrent child can briefly inherit the listener until exec.
+        let recordDeadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            match std::net::TcpListener::bind(("127.0.0.1", iPort)) {
+                Ok(_) => break,
+                Err(errorBind) if errorBind.kind() == io::ErrorKind::AddrInUse && Instant::now() < recordDeadline =>
+                    tokio::time::sleep(Duration::from_millis(10)).await,
+                Err(errorBind) => panic!("could not rebind the recovered listener port {iPort}: {errorBind}"),
+            }
+        }
         assert_eq!(recordCapture.fbaBorrowCapturedBytes(), baJournal.as_slice());
         assert!(matches!(recordCapture.frecordBorrowOutcome(), JournalCaptureOutcome::MalformedJson(sDetail)
             if sDetail.fbEqualsUnicode(
