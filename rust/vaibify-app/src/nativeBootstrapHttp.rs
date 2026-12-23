@@ -14,7 +14,8 @@ use axum::{Json, Router};
 use tokio::net::TcpListener;
 use tokio::sync::oneshot::Receiver;
 use vaibify_domain::operationJournal::DecodedJournalValue;
-use crate::browserBootstrap::{BrowserBootstrapEngine, BrowserBootstrapError};
+use vaibify_runtime::ownershipRegistry::OwnershipRegistryError;
+use crate::browserBootstrap::{BrowserBootstrapEngine, BrowserBootstrapError, BrowserConnectionError};
 use crate::hostHeaderBoundary::fbIsAllowedHostHeader;
 use crate::journalJsonNumber::JournalIntegerDigitPolicy;
 use crate::requestJsonEncoding::fjsonDecodeRequestJsonBytes;
@@ -132,6 +133,42 @@ pub async fn fnServeBootstrapHttp(
     } else { Ok(()) }
 }
 
+async fn fnSendEmptySocketClose<T>(genericWriter: &mut T, iCloseCode: u16) -> Result<(), T::Error>
+where
+    T: futures_util::Sink<axum::extract::ws::Message> + Unpin,
+{
+    use axum::extract::ws::{CloseFrame, Message};
+    use futures_util::SinkExt;
+    genericWriter.send(Message::Close(Some(CloseFrame { code: iCloseCode, reason: "".into() }))).await
+}
+
+#[derive(Debug)]
+pub(crate) enum BrowserSocketRefusalError<E> {
+    Admission(BrowserConnectionError),
+    Transport(E),
+}
+
+/// Render a browser-path admission refusal after the WebSocket upgrade.
+pub(crate) async fn fnCloseSocketForBrowserRefusal<T>(
+    genericWriter: &mut T, errorAdmission: BrowserConnectionError,
+) -> Result<(), BrowserSocketRefusalError<T::Error>>
+where
+    T: futures_util::Sink<axum::extract::ws::Message> + Unpin,
+{
+    let iCloseCode = match errorAdmission {
+        BrowserConnectionError::InvalidCredential => 4401,
+        BrowserConnectionError::Owner(
+            OwnershipRegistryError::ForeignLease | OwnershipRegistryError::MissingOwner
+            | OwnershipRegistryError::WrongResource | OwnershipRegistryError::StaleOwnership,
+        ) => 4403,
+        BrowserConnectionError::Owner(OwnershipRegistryError::DuplicatePipeline) => 4409,
+        BrowserConnectionError::Owner(OwnershipRegistryError::Poisoned) => 4423,
+        BrowserConnectionError::ShuttingDown => 4505,
+        errorOther => return Err(BrowserSocketRefusalError::Admission(errorOther)),
+    };
+    fnSendEmptySocketClose(genericWriter, iCloseCode).await.map_err(BrowserSocketRefusalError::Transport)
+}
+
 /// Every notice on this lane requires closure. Plain sender shutdown sends no close signal.
 pub(crate) async fn fbCloseSocketOnSessionSignal<T>(
     genericWriter: &mut T, mut recordClosure: tokio::sync::broadcast::Receiver<()>,
@@ -139,20 +176,17 @@ pub(crate) async fn fbCloseSocketOnSessionSignal<T>(
 where
     T: futures_util::Sink<axum::extract::ws::Message> + Unpin,
 {
-    use axum::extract::ws::{CloseFrame, Message};
-    use futures_util::SinkExt;
-
     if matches!(recordClosure.recv().await, Err(tokio::sync::broadcast::error::RecvError::Closed)) {
         return Ok(false);
     }
-    genericWriter.send(Message::Close(Some(CloseFrame { code: 4401, reason: "".into() }))).await?;
+    fnSendEmptySocketClose(genericWriter, 4401).await?;
     Ok(true)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::browserBootstrap::{BootstrapIssuedSession, BrowserConnectionError, ReservationDaemonObservation};
+    use crate::browserBootstrap::{BootstrapIssuedSession, ReservationDaemonObservation};
     use crate::ownedChild::{
         OwnedChildCaptureLimits, OwnedChildRefusal, OwnedChildSpawnFailure, OwnedChildTiming, ReservedStartTask,
     };
@@ -162,7 +196,7 @@ mod tests {
         BrowserSessionIdentity, LeaseGeneration, LeaseIdentity, ResourceId, ResourceName,
     };
     use vaibify_runtime::ownershipRegistry::{
-        BrowserLane, OwnershipRegistryError, OwnershipSnapshot, RuntimeOwnershipRegistry, StartReservation,
+        BrowserLane, OwnershipSnapshot, RuntimeOwnershipRegistry, StartReservation,
     };
     use std::time::Duration;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -600,10 +634,25 @@ mod tests {
         assert!(tokio::time::timeout(Duration::from_secs(5),
             fbCloseSocketOnSessionSignal(&mut genericWriter, recordClosure)).await.unwrap().unwrap());
         drop(genericWriter);
+        fnExpectLoopbackEmptyClose(recordClient, 4401).await;
+    }
+
+    async fn fnExpectLoopbackEmptyClose(recordClient: TcpStream, iCloseCode: u16) {
         let mut baResponse = Vec::new();
         tokio::time::timeout(Duration::from_secs(5), recordClient.take(4096).read_to_end(&mut baResponse)).await.unwrap().unwrap();
         assert!(baResponse.starts_with(b"HTTP/1.1 101 "));
-        assert!(baResponse.ends_with(b"\r\n\r\n\x88\x02\x11\x31"), "expected an empty-reason 4401 close frame");
+        let iFrame = baResponse.windows(4).position(|baPart| baPart == b"\r\n\r\n").unwrap() + 4;
+        let [iCodeHigh, iCodeLow] = iCloseCode.to_be_bytes();
+        assert_eq!(&baResponse[iFrame..], &[0x88, 0x02, iCodeHigh, iCodeLow]);
+    }
+
+    async fn fnExpectLoopbackBrowserRefusal(errorAdmission: BrowserConnectionError, iCloseCode: u16) {
+        let (recordClient, mut recordWriter) = tokio::time::timeout(Duration::from_secs(10),
+            ftOpenLoopbackSocket()).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(5),
+            fnCloseSocketForBrowserRefusal(&mut recordWriter, errorAdmission)).await.unwrap().unwrap();
+        drop(recordWriter);
+        fnExpectLoopbackEmptyClose(recordClient, iCloseCode).await;
     }
 
     async fn fnConfirmLoopbackSocketAcceptsInput<T, E>(
@@ -1051,27 +1100,102 @@ mod tests {
         let (recordPipeline, _) = recordEngine.ftOpenBrowserConnection(&mut dictRegistry, &recordOwner,
             &recordFirst.sCredential, &identityLease, BrowserLane::Pipeline, false).unwrap();
         let recordBefore = dictRegistry.frecordReadBrowserActivity(&recordOwner).unwrap();
+        let errorDuplicate = recordEngine.ftOpenBrowserConnection(&mut dictRegistry, &recordOwner,
+            &recordFirst.sCredential, &identityLease, BrowserLane::Pipeline, false).err().unwrap();
+        assert_eq!(errorDuplicate, BrowserConnectionError::Owner(OwnershipRegistryError::DuplicatePipeline));
+        fnExpectLoopbackBrowserRefusal(errorDuplicate, 4409).await;
         dictRegistry.fnRecordPoison(&recordOwner, PythonString::fsCreateFromUnicode("")).unwrap();
+        let identityWrongLease = LeaseIdentity::fidentityCreateLease("wrong-fixture-lease".into());
         for recordLane in [BrowserLane::Terminal, BrowserLane::Pipeline] {
-            for (sCredential, errorExpected) in [
-                (&recordFirst.sSessionId, BrowserConnectionError::InvalidCredential),
-                (&recordOther.sCredential, BrowserConnectionError::Owner(OwnershipRegistryError::ForeignLease)),
-                (&recordFirst.sCredential, BrowserConnectionError::ShuttingDown),
+            for (sCredential, identityPresentedLease, errorExpected, iCloseCode) in [
+                (&recordFirst.sSessionId, &identityLease, BrowserConnectionError::InvalidCredential, 4401),
+                (&recordOther.sCredential, &identityLease, BrowserConnectionError::Owner(OwnershipRegistryError::ForeignLease), 4403),
+                (&recordFirst.sCredential, &identityWrongLease, BrowserConnectionError::Owner(OwnershipRegistryError::ForeignLease), 4403),
+                (&recordFirst.sCredential, &identityLease, BrowserConnectionError::ShuttingDown, 4505),
             ] {
-                let resultOpen = recordEngine.ftOpenBrowserConnection(&mut dictRegistry,
-                    &recordOwner, sCredential, &identityLease, recordLane, true);
-                assert_eq!(resultOpen.err(), Some(errorExpected));
+                let errorAdmission = recordEngine.ftOpenBrowserConnection(&mut dictRegistry,
+                    &recordOwner, sCredential, identityPresentedLease, recordLane, true).err().unwrap();
+                assert_eq!(errorAdmission, errorExpected);
+                fnExpectLoopbackBrowserRefusal(errorAdmission, iCloseCode).await;
             }
-            assert!(matches!(recordEngine.ftOpenBrowserConnection(&mut dictRegistry, &recordOwner,
-                &recordOther.sCredential, &identityLease, recordLane, false),
-                Err(BrowserConnectionError::Owner(OwnershipRegistryError::ForeignLease))));
+            let errorForeign = recordEngine.ftOpenBrowserConnection(&mut dictRegistry, &recordOwner,
+                &recordOther.sCredential, &identityLease, recordLane, false).err().unwrap();
+            assert_eq!(errorForeign, BrowserConnectionError::Owner(OwnershipRegistryError::ForeignLease));
+            fnExpectLoopbackBrowserRefusal(errorForeign, 4403).await;
         }
-        assert!(matches!(recordEngine.ftOpenBrowserConnection(&mut dictRegistry, &recordOwner,
-            &recordFirst.sCredential, &identityLease, BrowserLane::Pipeline, false),
-            Err(BrowserConnectionError::Owner(OwnershipRegistryError::Poisoned))));
+        let errorPoison = recordEngine.ftOpenBrowserConnection(&mut dictRegistry, &recordOwner,
+            &recordFirst.sCredential, &identityLease, BrowserLane::Pipeline, false).err().unwrap();
+        assert_eq!(errorPoison, BrowserConnectionError::Owner(OwnershipRegistryError::Poisoned));
+        fnExpectLoopbackBrowserRefusal(errorPoison, 4423).await;
         assert_eq!(dictRegistry.frecordReadBrowserActivity(&recordOwner).unwrap(), recordBefore);
+
+        let mut listTerminals = Vec::new();
+        for _ in 0..2 {
+            let (mut recordClient, mut recordSocket) = tokio::time::timeout(Duration::from_secs(10),
+                ftOpenLoopbackSocket()).await.unwrap();
+            let (recordTerminal, mut recordNotice) = recordEngine.ftOpenBrowserConnection(&mut dictRegistry,
+                &recordOwner, &recordFirst.sCredential, &identityLease, BrowserLane::Terminal, false).unwrap();
+            assert!(matches!(recordNotice.try_recv(), Err(tokio::sync::broadcast::error::TryRecvError::Empty)));
+            assert!(recordEngine.fbAuthorizeBrowserFrame(&dictRegistry, &recordTerminal, &recordFirst.sCredential).unwrap());
+            fnConfirmLoopbackSocketAcceptsInput(&mut recordClient, &mut recordSocket).await;
+            listTerminals.push((recordTerminal, recordClient, recordSocket));
+        }
+        assert_eq!(dictRegistry.frecordReadBrowserActivity(&recordOwner).unwrap().iLiveConnectionCount, 3);
+        for (recordTerminal, _, _) in listTerminals {
+            assert!(dictRegistry.fnRecordBrowserDisconnect(recordTerminal).is_ok());
+        }
         assert!(dictRegistry.fnRecordBrowserDisconnect(recordPipeline).is_ok());
+        assert_eq!(dictRegistry.frecordReadBrowserActivity(&recordOwner).unwrap().iLiveConnectionCount, 0);
         fnStopHttp(recordStop, taskServer).await;
+    }
+
+    #[tokio::test]
+    async fn fnCloseForMissingWrongAndStaleOwnershipWithoutCountingTheSocket() {
+        let (recordEngine, iPort, recordStop, taskServer) = ftStartHttp().await;
+        let recordIssued = frecordRedeemBrowser(&recordEngine, iPort).await;
+        let (mut dictRegistry, recordOwner, identityLease) = ftBindBrowserFixture(&recordIssued.sSessionId);
+        let mut dictForeign = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let (recordMissing, _) = ftAdoptBrowserFixture(&mut dictForeign, "", "missing-name", "missing-id", "missing-lease");
+        let (recordWrong, _) = ftAdoptBrowserFixture(&mut dictForeign, &recordIssued.sSessionId,
+            "fixture-name", "wrong-id", "fixture-lease");
+        let recordCurrent = dictRegistry.frecordReplaceAdoptedOwnership(&recordOwner, OwnershipIdentity::fidentityRecordOwnership(
+            LeaseIdentity::fidentityCreateLease(S_NO_PRIOR_OWNER.into()), identityLease.clone(),
+            LeaseGeneration::fiCreateGeneration(JournalInteger::fiCreateFromDecimal("8").unwrap()),
+            BrowserSessionIdentity::fidentityCreateSession(recordIssued.sSessionId.clone()),
+        )).unwrap();
+        let recordBefore = dictRegistry.frecordReadBrowserActivity(&recordCurrent).unwrap();
+        for (recordSnapshot, errorExpected) in [
+            (recordMissing, OwnershipRegistryError::MissingOwner),
+            (recordWrong, OwnershipRegistryError::WrongResource),
+            (recordOwner, OwnershipRegistryError::StaleOwnership),
+        ] {
+            let errorAdmission = recordEngine.ftOpenBrowserConnection(&mut dictRegistry, &recordSnapshot,
+                &recordIssued.sCredential, &identityLease, BrowserLane::Pipeline, true).err().unwrap();
+            assert_eq!(errorAdmission, BrowserConnectionError::Owner(errorExpected));
+            fnExpectLoopbackBrowserRefusal(errorAdmission, 4403).await;
+        }
+        assert_eq!(dictRegistry.frecordReadBrowserActivity(&recordCurrent).unwrap(), recordBefore);
+        fnStopHttp(recordStop, taskServer).await;
+    }
+
+    #[tokio::test]
+    async fn fnPreserveUnexpectedBrowserRefusalsAndCloseTransportFailures() {
+        let recordWriter = futures_util::sink::unfold((), |(), _: axum::extract::ws::Message| async {
+            Err::<(), _>(io::ErrorKind::BrokenPipe)
+        });
+        tokio::pin!(recordWriter);
+        for ferrorCreateAdmission in [
+            (|| BrowserConnectionError::CredentialStoreUnavailable) as fn() -> BrowserConnectionError,
+            || BrowserConnectionError::Owner(OwnershipRegistryError::ConnectionCountOverflow),
+            || BrowserConnectionError::StaleStartLabel,
+        ] {
+            let resultClose = fnCloseSocketForBrowserRefusal(&mut recordWriter, ferrorCreateAdmission()).await;
+            assert!(matches!(resultClose, Err(BrowserSocketRefusalError::Admission(errorObserved))
+                if errorObserved == ferrorCreateAdmission()));
+        }
+        assert!(matches!(fnCloseSocketForBrowserRefusal(
+            &mut recordWriter, BrowserConnectionError::InvalidCredential).await,
+            Err(BrowserSocketRefusalError::Transport(io::ErrorKind::BrokenPipe))));
     }
 
     #[tokio::test]
