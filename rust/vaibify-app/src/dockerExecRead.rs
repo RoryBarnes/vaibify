@@ -86,6 +86,7 @@ pub(crate) enum DockerTerminalReadError {
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum DockerTerminalFollowup {
+    ExecOnly,
     ExecUnconfirmed,
     GroupProbeRequired(JournalInteger),
     Container(Result<DockerContainerObservation, DockerContainerReadError>),
@@ -94,6 +95,8 @@ pub(crate) enum DockerTerminalFollowup {
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum DockerTerminalAssessment {
     PreparedBeforeLaunch,
+    SettledExecExited,
+    SettledExecAbsent,
     SettledContainerStopped,
     SettledContainerAbsent,
     Busy,
@@ -117,6 +120,28 @@ pub(crate) enum DockerTerminalAssessmentDetail {
     GroupProbeRequired(JournalInteger),
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum DockerJournalObservedState {
+    Incomplete,
+    Quarantined,
+    Busy,
+    AllSettled,
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct DockerJournalIdentityLists {
+    /// Operations with a would-clear verdict in this assessment.
+    pub(crate) listWouldClear: Vec<OperationIdentity>,
+    pub(crate) listBusy: Vec<OperationIdentity>,
+    pub(crate) listQuarantined: Vec<OperationIdentity>,
+    pub(crate) listOutsideProfile: Vec<OperationIdentity>,
+}
+
+enum DockerFollowupTarget<'journal> {
+    ExecOnly,
+    Terminal(String, Option<&'journal JournalInteger>),
+}
+
 fn foptionalsReadFullDockerId(optionalsIdentifier: Option<&PythonString>) -> Option<String> {
     let sIdentifier = optionalsIdentifier?.flistBorrowCodepoints().iter().copied()
         .map(char::from_u32).collect::<Option<String>>()?;
@@ -137,22 +162,22 @@ pub(crate) async fn ftObserveDockerTerminal(
 pub(crate) async fn flistObserveDockerTerminals(
     recordDocker: Docker, listTerminals: &[JournalRecord],
 ) -> Vec<(&OperationIdentity, Result<(DockerExecObservation, DockerTerminalFollowup), DockerTerminalReadError>)> {
-    flistObserveDockerTerminalRecords(recordDocker, listTerminals.iter()).await.into_iter()
+    flistObserveDockerOperationRecords(recordDocker, listTerminals.iter(), false).await.into_iter()
         .map(|(recordTerminal, resultObservation)| (recordTerminal.fidentityBorrowOperation(), resultObservation))
         .collect()
 }
 
-async fn flistObserveDockerTerminalRecords<'journal>(
-    recordDocker: Docker, iterTerminals: impl Iterator<Item = &'journal JournalRecord>,
+async fn flistObserveDockerOperationRecords<'journal>(
+    recordDocker: Docker, iterOperations: impl Iterator<Item = &'journal JournalRecord>, bIncludeOrdinaryExec: bool,
 ) -> Vec<(&'journal JournalRecord, Result<(DockerExecObservation, DockerTerminalFollowup), DockerTerminalReadError>)> {
-    let mut listObservations = Vec::with_capacity(iterTerminals.size_hint().0);
+    let mut listObservations = Vec::with_capacity(iterOperations.size_hint().0);
     let mut setFetchedContainerIds = BTreeSet::new();
     let mut optionalresultPrepared = None;
-    for recordTerminal in iterTerminals {
-        let tTerminal = match ftReadDockerTerminalInput(recordTerminal) {
-            Ok(tTerminal) => tTerminal,
+    for recordOperation in iterOperations {
+        let tTarget = match ftReadDockerOperationInput(recordOperation, bIncludeOrdinaryExec) {
+            Ok(tTarget) => tTarget,
             Err(errorRead) => {
-                listObservations.push((recordTerminal, Err(errorRead)));
+                listObservations.push((recordOperation, Err(errorRead)));
                 continue;
             }
         };
@@ -161,51 +186,93 @@ async fn flistObserveDockerTerminalRecords<'journal>(
                 .map_err(|_| DockerExecReadError::VersionNegotiation));
         }
         let resultObservation = match optionalresultPrepared.as_ref().expect("initialized for a supported record") {
-            Ok(recordPrepared) => ftObservePreparedDockerTerminal(
-                recordPrepared, tTerminal, &mut setFetchedContainerIds).await,
+            Ok(recordPrepared) => ftObservePreparedDockerOperation(
+                recordPrepared, tTarget, &mut setFetchedContainerIds).await,
             Err(errorExec) => Err(DockerTerminalReadError::Exec(*errorExec)),
         };
-        listObservations.push((recordTerminal, resultObservation));
+        listObservations.push((recordOperation, resultObservation));
     }
     listObservations
 }
 
 /// Assess each operation for display in Python string order.
-pub(crate) async fn flistAssessDockerTerminalJournal(
+pub(crate) async fn flistAssessDockerOperationJournal(
     recordDocker: Docker, journalCurrent: &JournalV1,
 ) -> Vec<(&OperationIdentity, DockerTerminalAssessment)> {
-    let mut listTerminals: Vec<_> = journalCurrent.flistBorrowOperations().iter().collect();
-    listTerminals.sort_by(|recordLeft, recordRight| recordLeft.fidentityBorrowOperation().fsBorrowOperationId()
+    let mut listOperations: Vec<_> = journalCurrent.flistBorrowOperations().iter().collect();
+    listOperations.sort_by(|recordLeft, recordRight| recordLeft.fidentityBorrowOperation().fsBorrowOperationId()
         .cmp(recordRight.fidentityBorrowOperation().fsBorrowOperationId()));
-    flistObserveDockerTerminalRecords(recordDocker, listTerminals.into_iter()).await.into_iter()
-        .map(|(recordTerminal, resultObservation)| ftAssessObservedDockerTerminal(recordTerminal, resultObservation))
+    flistObserveDockerOperationRecords(recordDocker, listOperations.into_iter(), true).await.into_iter()
+        .map(|(recordOperation, resultObservation)| ftAssessObservedDockerOperation(recordOperation, resultObservation))
         .collect()
 }
 
-fn ftCheckDockerExecEcho(recordExec: &DockerExecSnapshot, recordTerminal: &JournalRecord) -> (bool, bool) {
-    let identityHolder = recordTerminal.fidentityBorrowHolder();
+/// Return the sorted verdicts and their read-only summary from a single pass.
+pub(crate) async fn ftAssessAndSummarizeDockerOperationJournal(
+    recordDocker: Docker, journalCurrent: &JournalV1,
+) -> (
+    Vec<(&OperationIdentity, DockerTerminalAssessment)>,
+    DockerJournalObservedState,
+    DockerJournalIdentityLists,
+) {
+    let listAssessments = flistAssessDockerOperationJournal(recordDocker, journalCurrent).await;
+    let (recordState, recordIdentities) = ftSummarizeDockerOperationVerdicts(&listAssessments);
+    (listAssessments, recordState, recordIdentities)
+}
+
+fn ftSummarizeDockerOperationVerdicts(
+    listAssessments: &[(&OperationIdentity, DockerTerminalAssessment)],
+) -> (DockerJournalObservedState, DockerJournalIdentityLists) {
+    use DockerTerminalAssessment::*;
+
+    let mut recordIdentities = DockerJournalIdentityLists::default();
+    for &(identityOperation, ref recordAssessment) in listAssessments {
+        let listIdentities = match recordAssessment {
+            PreparedBeforeLaunch | SettledExecExited | SettledExecAbsent | SettledContainerStopped | SettledContainerAbsent =>
+                &mut recordIdentities.listWouldClear,
+            Busy => &mut recordIdentities.listBusy,
+            QuarantinePermanent(_) | QuarantineTransient(_) => &mut recordIdentities.listQuarantined,
+            OutsideProfile(_) => &mut recordIdentities.listOutsideProfile,
+        };
+        listIdentities.push(identityOperation.clone());
+    }
+    let recordState = if !recordIdentities.listOutsideProfile.is_empty() {
+        DockerJournalObservedState::Incomplete
+    } else if !recordIdentities.listQuarantined.is_empty() {
+        DockerJournalObservedState::Quarantined
+    } else if !recordIdentities.listBusy.is_empty() {
+        DockerJournalObservedState::Busy
+    } else {
+        DockerJournalObservedState::AllSettled
+    };
+    (recordState, recordIdentities)
+}
+
+fn ftCheckDockerExecEcho(recordExec: &DockerExecSnapshot, recordOperation: &JournalRecord) -> (bool, bool) {
+    let identityHolder = recordOperation.fidentityBorrowHolder();
+    let bTerminal = recordOperation.fsBorrowKind().fbEqualsUnicode("terminal");
     let tExecId = (identityHolder.foptionalsBorrowDockerExecId(), recordExec.optionalsExecId.as_deref());
     let tContainerId = (identityHolder.foptionalsBorrowDockerContainerId(), recordExec.optionalsContainerId.as_deref());
-    let bMissingEcho = tExecId.1.is_none() || tContainerId.1.is_none();
-    let bMismatchedEcho = [tExecId, tContainerId].into_iter().any(|(optionalsRecorded, optionalsObserved)| {
+    let bMissingEcho = tExecId.1.is_none() || (bTerminal && tContainerId.1.is_none());
+    let bMismatchedEcho = [tExecId].into_iter().chain(bTerminal.then_some(tContainerId)).any(|(optionalsRecorded, optionalsObserved)| {
         optionalsObserved.is_some_and(|sObserved| !optionalsRecorded.is_some_and(|sRecorded| sRecorded.fbEqualsUnicode(sObserved)))
     });
     (bMissingEcho, bMismatchedEcho)
 }
 
-fn ftAssessObservedDockerTerminal(
-    recordTerminal: &JournalRecord,
+fn ftAssessObservedDockerOperation(
+    recordOperation: &JournalRecord,
     resultObservation: Result<(DockerExecObservation, DockerTerminalFollowup), DockerTerminalReadError>,
 ) -> (&OperationIdentity, DockerTerminalAssessment) {
     use DockerTerminalAssessment::*;
     use DockerTerminalAssessmentDetail::*;
 
-    let identityOperation = recordTerminal.fidentityBorrowOperation();
-    let recordState = recordTerminal.frecordReadState();
+    let identityOperation = recordOperation.fidentityBorrowOperation();
+    let recordState = recordOperation.frecordReadState();
     if recordState == RecordState::NeedsReconciliation {
-        return (identityOperation, QuarantinePermanent(StoredQuarantine(recordTerminal.foptionalsBorrowNote().cloned())));
+        return (identityOperation, QuarantinePermanent(StoredQuarantine(recordOperation.foptionalsBorrowNote().cloned())));
     }
-    if !recordTerminal.fsBorrowKind().fbEqualsUnicode("terminal") {
+    if !recordOperation.fsBorrowKind().fbEqualsUnicode("terminal") && !recordOperation.fsBorrowKind().fbEqualsUnicode("exec") {
         return (identityOperation, OutsideProfile(UnsupportedRecord(DockerTerminalReadError::UnsupportedKind)));
     }
     if recordState == RecordState::Prepared {
@@ -220,7 +287,7 @@ fn ftAssessObservedDockerTerminal(
         Err(errorRead) => return (identityOperation, OutsideProfile(UnsupportedRecord(errorRead))),
     };
     if let DockerExecObservation::Present(recordExec) = &recordExec {
-        let (bMissingEcho, bMismatchedEcho) = ftCheckDockerExecEcho(recordExec, recordTerminal);
+        let (bMissingEcho, bMismatchedEcho) = ftCheckDockerExecEcho(recordExec, recordOperation);
         if bMismatchedEcho {
             return (identityOperation, OutsideProfile(MismatchedExecEcho));
         }
@@ -236,6 +303,12 @@ fn ftAssessObservedDockerTerminal(
             DockerContainerReadError::InspectionIdentityMissing | DockerContainerReadError::InspectionIdentityMismatch) =>
             OutsideProfile(ContainerRead(errorContainer)),
         _ if recordState == RecordState::CancelRequested => QuarantinePermanent(CancellationCleanupUnproven),
+        DockerTerminalFollowup::ExecOnly => match recordExec {
+            DockerExecObservation::Absent { .. } => SettledExecAbsent,
+            DockerExecObservation::Present(recordSnapshot) if recordSnapshot.optionalbRunning == Some(false) =>
+                SettledExecExited,
+            DockerExecObservation::Present(_) => QuarantineTransient(ExecStateUnanswered),
+        },
         DockerTerminalFollowup::ExecUnconfirmed => QuarantineTransient(ExecStateUnanswered),
         DockerTerminalFollowup::GroupProbeRequired(iGroup) => OutsideProfile(GroupProbeRequired(iGroup)),
         DockerTerminalFollowup::Container(Err(errorContainer)) => QuarantineTransient(ContainerRead(errorContainer)),
@@ -251,34 +324,41 @@ fn ftAssessObservedDockerTerminal(
     (identityOperation, recordAssessment)
 }
 
-fn ftReadDockerTerminalInput(
-    recordTerminal: &JournalRecord,
-) -> Result<(String, String, Option<&JournalInteger>), DockerTerminalReadError> {
-    if !recordTerminal.fsBorrowKind().fbEqualsUnicode("terminal") {
+fn ftReadDockerOperationInput(
+    recordOperation: &JournalRecord, bIncludeOrdinaryExec: bool,
+) -> Result<(String, DockerFollowupTarget<'_>), DockerTerminalReadError> {
+    let bOrdinaryExec = bIncludeOrdinaryExec && recordOperation.fsBorrowKind().fbEqualsUnicode("exec");
+    if !bOrdinaryExec && !recordOperation.fsBorrowKind().fbEqualsUnicode("terminal") {
         return Err(DockerTerminalReadError::UnsupportedKind);
     }
-    let recordState = recordTerminal.frecordReadState();
+    let recordState = recordOperation.frecordReadState();
     if matches!(recordState, RecordState::Prepared | RecordState::NeedsReconciliation) {
         return Err(DockerTerminalReadError::UnobservedState(recordState));
     }
-    let identityHolder = recordTerminal.fidentityBorrowHolder();
+    let identityHolder = recordOperation.fidentityBorrowHolder();
     let sExecId = foptionalsReadFullDockerId(identityHolder.foptionalsBorrowDockerExecId())
         .ok_or(DockerTerminalReadError::UnsupportedExecId)?;
+    if bOrdinaryExec {
+        return Ok((sExecId, DockerFollowupTarget::ExecOnly));
+    }
     let sContainerId = foptionalsReadFullDockerId(identityHolder.foptionalsBorrowDockerContainerId())
         .ok_or(DockerTerminalReadError::UnsupportedContainerId)?;
     let optionaliGroup = identityHolder.foptionaliBorrowHolderProcessGroup().filter(|iGroup| {
         matches!(iGroup.fsBorrowCanonicalDecimal().as_bytes().first().copied(), Some(b'1'..=b'9'))
     });
-    Ok((sExecId, sContainerId, optionaliGroup))
+    Ok((sExecId, DockerFollowupTarget::Terminal(sContainerId, optionaliGroup)))
 }
 
-async fn ftObservePreparedDockerTerminal(
-    recordDocker: &Docker, tTerminal: (String, String, Option<&JournalInteger>),
+async fn ftObservePreparedDockerOperation(
+    recordDocker: &Docker, tTarget: (String, DockerFollowupTarget<'_>),
     setFetchedContainerIds: &mut BTreeSet<String>,
 ) -> Result<(DockerExecObservation, DockerTerminalFollowup), DockerTerminalReadError> {
-    let (sExecId, sContainerId, optionaliGroup) = tTerminal;
+    let (sExecId, recordTarget) = tTarget;
     let recordExec = frecordInspectPreparedDockerExec(recordDocker, &sExecId).await
         .map_err(DockerTerminalReadError::Exec)?;
+    let DockerFollowupTarget::Terminal(sContainerId, optionaliGroup) = recordTarget else {
+        return Ok((recordExec, DockerTerminalFollowup::ExecOnly));
+    };
     if matches!(&recordExec, DockerExecObservation::Present(recordSnapshot) if recordSnapshot.optionalbRunning != Some(false)) {
         return Ok((recordExec, DockerTerminalFollowup::ExecUnconfirmed));
     }
@@ -339,10 +419,14 @@ pub fn fsDescribeCandidateDockerExecState(saArguments: &[OsString]) -> Result<St
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
     use std::time::Duration;
     use crate::dockerDaemon::I_DOCKER_CLIENT_TIMEOUT_SECONDS;
     use crate::journalJsonNumber::JournalIntegerDigitPolicy;
     use crate::journalJsonValue::fjsonDecodeJournalJsonValue;
+    use crate::journalResourceLease::{fixtures::JournalMutationFixture, JournalResourceStage};
+    use crate::journalSession::JournalSession;
+    use crate::journalSnapshotClassification::JournalJsonDiagnosticProfile;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use vaibify_domain::operationJournal::fjournalValidateDecodedJournal;
 
@@ -552,13 +636,193 @@ mod tests {
         let (recordDocker, taskProtocol) = ftStartTerminalFixture(listReplies.iter()
             .map(|(sPath, iStatus, sBody)| (sPath.as_str(), *iStatus, sBody.clone())).collect()).await;
         let resultAssessment = tokio::time::timeout(Duration::from_secs(5),
-            flistAssessDockerTerminalJournal(recordDocker.clone(), &journalCurrent)).await;
+            flistAssessDockerOperationJournal(recordDocker.clone(), &journalCurrent)).await;
         fnFinishTerminalFixture(recordDocker, taskProtocol).await;
         let listObserved: Vec<_> = resultAssessment.unwrap().into_iter().map(|(identityOperation, recordAssessment)|
             (identityOperation.fsBorrowOperationId().clone(), recordAssessment)).collect();
         assert_eq!(listObserved, listExpected);
         assert!(journalCurrent.flistBorrowOperations().iter().zip(listExpected.iter().rev())
             .all(|(recordOperation, (sExpectedId, _))| recordOperation.fidentityBorrowOperation().fsBorrowOperationId() == sExpectedId));
+    }
+
+    #[tokio::test]
+    async fn fnAssessMixedExecsAndTerminalsFromARetainedPrivateJournal() {
+        use DockerTerminalAssessment::*;
+        use DockerTerminalAssessmentDetail::*;
+
+        let taCases = [
+            ("PREPARED", "exec", 0, vec![], PreparedBeforeLaunch),
+            ("NEEDS_RECONCILIATION", "exec", 0, vec![], QuarantinePermanent(StoredQuarantine(Some(
+                PythonString::fsCreateFromUnicode("prior quarantine"))))),
+            ("IN_FLIGHT", "terminal", 404, vec![false, true], QuarantinePermanent(ContainerRunning)),
+            ("IN_FLIGHT", "exec", 200, vec![], SettledExecExited),
+            ("IN_FLIGHT", "exec", 200, vec![], Busy),
+            ("IN_FLIGHT", "terminal", 404, vec![false], SettledContainerStopped),
+            ("CANCEL_REQUESTED", "exec", 503, vec![], QuarantinePermanent(CancellationCleanupUnproven)),
+            ("CANCEL_REQUESTED", "exec", 404, vec![], QuarantinePermanent(CancellationCleanupUnproven)),
+            ("CANCEL_REQUESTED", "exec", 200, vec![], Busy),
+            ("IN_FLIGHT", "exec", 200, vec![], QuarantineTransient(ExecStateUnanswered)),
+        ];
+        let mut saRecords = Vec::new();
+        let mut listExpected = Vec::new();
+        let mut listReplies = vec![("/version".to_owned(), 200, r#"{"ApiVersion":"1.43"}"#.into())];
+        for (iIndex, (sState, sKind, iStatus, listStates, recordAssessment)) in taCases.into_iter().enumerate() {
+            let sOperationId = format!("{iIndex:02x}").repeat(16);
+            let sExecId = sOperationId.repeat(2);
+            let mut jsonRecord = serde_json::json!({
+                "sState": sState, "sKind": sKind, "sTarget": S_TERMINAL_TARGET,
+                "sPreparedIso": "2001-02-03T04:05:06+00:00",
+            });
+            if iIndex == 1 { jsonRecord["sNote"] = "prior quarantine".into(); }
+            if iIndex >= 2 {
+                jsonRecord["sDockerExecId"] = sExecId.as_str().into();
+                jsonRecord["sInFlightIso"] = "2001-02-03T04:05:07+00:00".into();
+                if matches!(iIndex, 2 | 5 | 7 | 8) {
+                    jsonRecord["sDockerContainerId"] = S_TERMINAL_CONTAINER_ID.into();
+                }
+                let mut jsonExec = serde_json::json!({"message":"fixture exec refusal"});
+                if iStatus == 200 {
+                    jsonExec = serde_json::json!({"ID":sExecId,"ContainerID":S_TERMINAL_CONTAINER_ID});
+                    if iIndex != 9 { jsonExec["Running"] = matches!(iIndex, 4 | 8).into(); }
+                }
+                listReplies.push((format!("/v1.43/exec/{sExecId}/json"), iStatus, jsonExec.to_string()));
+            }
+            for bRunning in listStates {
+                listReplies.push((format!("/v1.43/containers/{S_TERMINAL_CONTAINER_ID}/json"), 200,
+                    fsDescribeFixtureContainerState(Some(bRunning))));
+            }
+            saRecords.push(format!(r#""{sOperationId}":{jsonRecord}"#));
+            listExpected.push((PythonString::fsCreateFromUnicode(&sOperationId), recordAssessment));
+        }
+        saRecords.reverse();
+        let baOriginal = format!(r#"{{"iSchemaVersion":1,"sContainerName":"fixture-owner","dictOperations":{{{}}}}}"#,
+            saRecords.join(",")).into_bytes();
+        let (recordFixture, recordSession, journalCurrent) = tokio::task::spawn_blocking({
+            let baOriginal = baOriginal.clone();
+            move || {
+                let recordFixture = JournalMutationFixture::frecordCreate();
+                let recordSession = JournalSession::frecordCreate(recordFixture.frecordAcquire().unwrap(),
+                    JournalIntegerDigitPolicy::frecordCreate(4300).unwrap(), JournalJsonDiagnosticProfile::Cpython313Plus);
+                fs::write(recordFixture.pathControl.join("journal/fixture-owner.operationJournal"), &baOriginal).unwrap();
+                let journalCurrent = recordSession.fjournalReadTransferSnapshot().unwrap();
+                (recordFixture, recordSession, journalCurrent)
+            }
+        }).await.unwrap();
+        assert_eq!(journalCurrent.flistBorrowOperations().len(), listExpected.len());
+        for (recordOperation, (sExpectedId, _)) in journalCurrent.flistBorrowOperations().iter().zip(listExpected.iter().rev()) {
+            assert_eq!(recordOperation.fidentityBorrowOperation().fsBorrowOperationId(), sExpectedId);
+        }
+        let (recordDocker, taskProtocol) = ftStartTerminalFixture(listReplies.iter()
+            .map(|(sPath, iStatus, sBody)| (sPath.as_str(), *iStatus, sBody.clone())).collect()).await;
+        let resultAssessment = tokio::time::timeout(Duration::from_secs(5),
+            ftAssessAndSummarizeDockerOperationJournal(recordDocker.clone(), &journalCurrent)).await;
+        fnFinishTerminalFixture(recordDocker, taskProtocol).await;
+        let (listAssessments, recordState, recordIdentities) = resultAssessment.unwrap();
+        assert_eq!(recordState, DockerJournalObservedState::Quarantined);
+        assert!(recordIdentities.listOutsideProfile.is_empty());
+        for (listActual, iaExpected) in [
+            (&recordIdentities.listWouldClear, [0, 3, 5].as_slice()),
+            (&recordIdentities.listBusy, [4, 8].as_slice()),
+            (&recordIdentities.listQuarantined, [1, 2, 6, 7, 9].as_slice()),
+        ] {
+            let listActualIds: Vec<_> = listActual.iter().map(|identityOperation|
+                identityOperation.fsBorrowOperationId()).collect();
+            let listExpectedIds: Vec<_> = iaExpected.iter().map(|&iIndex| &listExpected[iIndex].0).collect();
+            assert_eq!(listActualIds, listExpectedIds);
+        }
+        let listObserved: Vec<_> = listAssessments.into_iter().map(|(identityOperation, recordAssessment)|
+            (identityOperation.fsBorrowOperationId().clone(), recordAssessment)).collect();
+        assert_eq!(listObserved, listExpected);
+        tokio::task::spawn_blocking(move || {
+            assert_eq!(fs::read(recordFixture.pathControl.join("journal/fixture-owner.operationJournal")).unwrap(), baOriginal);
+            assert_eq!(recordSession.fjournalReadTransferSnapshot().unwrap(), journalCurrent);
+            let errorContender = recordFixture.frecordAcquire().err().expect("session still holds the canonical lease");
+            assert!(errorContender.listIoIssues.iter().any(|errorIssue| errorIssue.recordStage == JournalResourceStage::AcquireLock));
+            recordFixture.fnDisposeUncertainLease(recordSession.frecordIntoLease());
+            recordFixture.fnRemove();
+        }).await.unwrap();
+    }
+
+    #[test]
+    fn fnSummarizeCompleteAndIncompleteJournalCoverage() {
+        use DockerJournalObservedState as Observed;
+        use DockerTerminalAssessment::*;
+        use DockerTerminalAssessmentDetail::*;
+
+        let listRecords = ["clear", "busy", "quarantined", "unsupported", "group"].map(|sOperationId|
+            frecordNormalizeTerminalState(sOperationId, "IN_FLIGHT", "terminal",
+                Some(S_TERMINAL_EXEC_ID), Some(S_TERMINAL_CONTAINER_ID), None));
+        let [identityClear, identityBusy, identityQuarantined, identityUnsupported, identityGroup] =
+            listRecords.each_ref().map(JournalRecord::fidentityBorrowOperation);
+        assert_eq!(ftSummarizeDockerOperationVerdicts(&[]),
+            (Observed::AllSettled, DockerJournalIdentityLists::default()));
+        let (recordState, recordIdentities) = ftSummarizeDockerOperationVerdicts(&[(identityBusy, Busy)]);
+        assert_eq!(recordState, Observed::Busy);
+        assert_eq!(recordIdentities.listBusy, vec![identityBusy.clone()]);
+        let (recordState, recordIdentities) = ftSummarizeDockerOperationVerdicts(&[(identityClear, SettledExecAbsent)]);
+        assert_eq!(recordState, Observed::AllSettled);
+        assert_eq!(recordIdentities.listWouldClear, vec![identityClear.clone()]);
+        let (recordState, recordIdentities) = ftSummarizeDockerOperationVerdicts(&[
+            (identityGroup, OutsideProfile(GroupProbeRequired(JournalInteger::fiCreateFromDecimal("17").unwrap()))),
+        ]);
+        assert_eq!(recordState, Observed::Incomplete);
+        assert!(recordIdentities.listWouldClear.is_empty());
+        assert_eq!(recordIdentities.listOutsideProfile, vec![identityGroup.clone()]);
+        let (recordState, recordIdentities) = ftSummarizeDockerOperationVerdicts(&[
+            (identityBusy, Busy),
+            (identityGroup, OutsideProfile(GroupProbeRequired(JournalInteger::fiCreateFromDecimal("17").unwrap()))),
+        ]);
+        assert_eq!(recordState, Observed::Incomplete);
+        assert_eq!(recordIdentities.listBusy, vec![identityBusy.clone()]);
+        assert_eq!(recordIdentities.listOutsideProfile, vec![identityGroup.clone()]);
+        let (recordState, recordIdentities) = ftSummarizeDockerOperationVerdicts(&[
+            (identityClear, SettledExecExited),
+            (identityBusy, Busy),
+            (identityQuarantined, QuarantinePermanent(CancellationCleanupUnproven)),
+            (identityUnsupported, OutsideProfile(UnsupportedRecord(DockerTerminalReadError::UnsupportedKind))),
+            (identityGroup, OutsideProfile(GroupProbeRequired(JournalInteger::fiCreateFromDecimal("17").unwrap()))),
+        ]);
+        assert_eq!(recordState, Observed::Incomplete);
+        assert_eq!(recordIdentities.listWouldClear, vec![identityClear.clone()]);
+        assert_eq!(recordIdentities.listBusy, vec![identityBusy.clone()]);
+        assert_eq!(recordIdentities.listQuarantined, vec![identityQuarantined.clone()]);
+        assert_eq!(recordIdentities.listOutsideProfile, vec![identityUnsupported.clone(), identityGroup.clone()]);
+    }
+
+    #[tokio::test]
+    async fn fnRequireOnlyTheRecordedOrdinaryExecIdentity() {
+        use DockerTerminalAssessment::*;
+        use DockerTerminalAssessmentDetail::*;
+
+        let taCases = [
+            ("IN_FLIGHT", S_TERMINAL_EXEC_ID, Some((404, r#"{"message":"exec absent"}"#.into())), SettledExecAbsent),
+            ("IN_FLIGHT", S_TERMINAL_EXEC_ID,
+                Some((200, serde_json::json!({"ID":S_TERMINAL_EXEC_ID,"Running":false}).to_string())), SettledExecExited),
+            ("IN_FLIGHT", S_TERMINAL_EXEC_ID,
+                Some((200, serde_json::json!({"ID":S_TERMINAL_EXEC_ID,"ContainerID":S_TERMINAL_TARGET,"Running":true}).to_string())), Busy),
+            ("CANCEL_REQUESTED", S_TERMINAL_EXEC_ID, Some((200, r#"{"Running":true}"#.into())), OutsideProfile(MissingExecEcho)),
+            ("IN_FLIGHT", S_TERMINAL_EXEC_ID,
+                Some((200, serde_json::json!({"ID":S_TERMINAL_TARGET,"Running":false}).to_string())), OutsideProfile(MismatchedExecEcho)),
+            ("CANCEL_REQUESTED", "unsupported", None, OutsideProfile(UnsupportedRecord(DockerTerminalReadError::UnsupportedExecId))),
+        ];
+        for (sState, sExecId, optionaltReply, recordExpected) in taCases {
+            let jsonRecord = serde_json::json!({
+                "sState":sState,"sKind":"exec","sTarget":S_TERMINAL_TARGET,"iHolderProcessGroup":17,
+                "sPreparedIso":"2001-02-03T04:05:06+00:00","sInFlightIso":"2001-02-03T04:05:07+00:00",
+                "sDockerExecId":sExecId,"sDockerContainerId":S_TERMINAL_CONTAINER_ID,
+            });
+            let journalCurrent = fjournalReadFixtureJournal(&format!(
+                r#"{{"iSchemaVersion":1,"dictOperations":{{"ordinary-exec":{jsonRecord}}}}}"#));
+            let listReplies = optionaltReply.map_or_else(Vec::new, |(iStatus, sBody)| vec![
+                ("/version", 200, r#"{"ApiVersion":"1.24"}"#.into()), (S_EXEC_PATH, iStatus, sBody),
+            ]);
+            let (recordDocker, taskProtocol) = ftStartTerminalFixture(listReplies).await;
+            let resultAssessment = tokio::time::timeout(Duration::from_secs(5),
+                flistAssessDockerOperationJournal(recordDocker.clone(), &journalCurrent)).await;
+            fnFinishTerminalFixture(recordDocker, taskProtocol).await;
+            let listAssessments = resultAssessment.unwrap();
+            assert_eq!(listAssessments, vec![(journalCurrent.flistBorrowOperations()[0].fidentityBorrowOperation(), recordExpected)]);
+        }
     }
 
     #[tokio::test]
@@ -598,7 +862,7 @@ mod tests {
             ];
             listReplies.extend(listContainers.into_iter().map(|sBody| (S_CONTAINER_PATH, 200, sBody)));
             let resultObserved = ftObserveFixtureTerminal(&recordTerminal, listReplies).await;
-            let (identityOperation, recordAssessment) = ftAssessObservedDockerTerminal(&recordTerminal, resultObserved);
+            let (identityOperation, recordAssessment) = ftAssessObservedDockerOperation(&recordTerminal, resultObserved);
             assert!(identityOperation.fsBorrowOperationId().fbEqualsUnicode("evidence"));
             assert_eq!(recordAssessment, recordExpected);
         }
@@ -613,11 +877,11 @@ mod tests {
             ("CANCEL_REQUESTED", "terminal", OutsideProfile(UnsupportedRecord(DockerTerminalReadError::UnsupportedExecId))),
             ("PREPARED", "terminal", PreparedBeforeLaunch),
             ("NEEDS_RECONCILIATION", "terminal", QuarantinePermanent(StoredQuarantine(None))),
-            ("PREPARED", "exec", OutsideProfile(UnsupportedRecord(DockerTerminalReadError::UnsupportedKind))),
+            ("PREPARED", "unknown-kind", OutsideProfile(UnsupportedRecord(DockerTerminalReadError::UnsupportedKind))),
         ] {
             let recordTerminal = frecordNormalizeTerminalState("host", sState, sKind, None, None, Some("17"));
             let resultObserved = ftObserveFixtureTerminal(&recordTerminal, Vec::new()).await;
-            let (_, recordAssessment) = ftAssessObservedDockerTerminal(&recordTerminal, resultObserved);
+            let (_, recordAssessment) = ftAssessObservedDockerOperation(&recordTerminal, resultObserved);
             assert_eq!(recordAssessment, recordExpected);
         }
     }

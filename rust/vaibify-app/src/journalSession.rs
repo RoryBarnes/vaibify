@@ -338,8 +338,14 @@ impl JournalSession {
     }
 
     pub(crate) fn fjournalReadTransferSnapshot(&self) -> Result<JournalV1, JournalSessionError> {
+        let (_, journalCurrent) = self.ftReadVersionedSnapshot()?;
+        Ok(journalCurrent)
+    }
+
+    pub(crate) fn ftReadVersionedSnapshot(&self) -> Result<(JournalSessionVersion, JournalV1), JournalSessionError> {
         let recordLoaded = self.frecordLoadForWrite()?;
-        fjournalValidateDecodedJournal(&recordLoaded.jsonPayload).map_err(JournalSessionError::Domain)
+        let journalCurrent = fjournalValidateDecodedJournal(&recordLoaded.jsonPayload).map_err(JournalSessionError::Domain)?;
+        Ok((recordLoaded.recordVersion, journalCurrent))
     }
 
     /// Identify the first journal record that blocks a transfer, in storage order.
