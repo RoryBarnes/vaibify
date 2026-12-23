@@ -145,19 +145,15 @@ class StartTaskRecord:
             self.fdictTerminateLaunch()
 
     def fdictTerminateLaunch(self):
-        """Signal the live launch to death and confirm it exited."""
+        """Terminate and publish the signal report before another worker checks exit."""
         with self.lockProcess:
             self.bCancelRequested = True
-            processDocker = self.processDocker
-        if processDocker is None:
-            return {"bExited": True, "bTerminated": False, "bKilled": False,
-                    "iReturnCode": None}
-        dictOutcome = containerManager.fdictTerminateDockerProcess(
-            processDocker,
-        )
-        if dictOutcome["bTerminated"]:
-            self.bProcessWasSignalled = True
-        return dictOutcome
+            if self.processDocker is None:
+                return {"bExited": True, "bTerminated": False, "bKilled": False,
+                        "iReturnCode": None}
+            dictOutcome = containerManager.fdictTerminateDockerProcess(self.processDocker)
+            self.bProcessWasSignalled |= dictOutcome["bTerminated"]
+            return dictOutcome
 
 
 @dataclass(eq=False)
@@ -785,7 +781,6 @@ async def _fnSettleStartFailure(appState, sName, reservation, errorStart):
     )
 
 
-
 def _fdictNormalizeStartSettlement(dictSettlement, dictTermination):
     if not dictTermination["bExited"]:
         return dict(dictSettlement, bConclusive=False, sDetail=(
@@ -796,7 +791,7 @@ def _fdictNormalizeStartSettlement(dictSettlement, dictTermination):
 
 def _fnPrepareFailedStartJournal(sName, sOperationId, dictSettlement, dictTermination):
     if dictSettlement["bConclusive"] and dictTermination["bExited"]:
-        _fnSettleJournalQuietly(sName, sOperationId)
+        _fnSettleJournalQuietly(sName, sOperationId, dictSettlement)
         return
     try:
         operationJournal.fnMarkOperationNeedsReconciliation(
@@ -840,7 +835,6 @@ def _fbCommitFailedStart(
         sContainerId=reservation.recordStartTask.sCreatedContainerId,
     )
     return bReservationStillOurs and dictSettlement["bConclusive"]
-
 
 
 def _fbCommitStartedJournalFailure(
@@ -894,8 +888,8 @@ def _fnQuarantineFailedStart(
     sessionLifecycle.fnScheduleConnectionFencing(listFenced)
 
 
-def _fnSettleJournalQuietly(sName, sOperationId):
-    """Settle a start's journal record; report, never mask, a failure."""
+def _fnSettleJournalQuietly(sName, sOperationId, dictSettlement=None):
+    """Keep journal quarantine visible when a failed launch was physically cleaned up."""
     try:
         operationJournal.fnSettleOperation(sName, sOperationId)
     except operationJournal.OperationJournalError as errorJournal:
@@ -903,6 +897,15 @@ def _fnSettleJournalQuietly(sName, sOperationId):
             "Could not settle the start journal record for container "
             "'%s': %s", sName, errorJournal,
         )
+        if dictSettlement is None:
+            return
+        if isinstance(errorJournal, operationJournal.OperationJournalUnreadableError):
+            sReason = "the operation journal is unreadable"
+        elif isinstance(errorJournal, operationJournal.OperationJournalReconciliationRequiredError):
+            sReason = "this start's journal record already needs reconciliation"
+        else:
+            return
+        dictSettlement.update(bConclusive=False, sDetail=f"physical cleanup was conclusive. {sReason}")
 
 
 def _fsSafeStartError(errorStart):

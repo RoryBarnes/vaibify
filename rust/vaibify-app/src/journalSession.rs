@@ -10,6 +10,7 @@ use vaibify_domain::operationJournal::{
     JournalDecisionRefusal, JournalInteger, JournalMutationRefusal, JournalReadRefusal, JournalRecord,
     JournalV1, KnownOperationKind, OperationIdentity, PureJournalTransition, PythonString, RecordState,
 };
+use crate::browserBootstrap::FailedStartPhysicalSettlement;
 use crate::journalDiskCapture::{JournalDiskCapture, JournalDiskSnapshot};
 use crate::journalDiskStore::{frecordStoreJournalSnapshot, JournalStoreError, JournalStoreReceipt};
 use crate::journalJsonNumber::JournalIntegerDigitPolicy;
@@ -43,6 +44,9 @@ pub(crate) enum JournalSessionError {
     WrongStartTarget(PythonString),
     Quarantined(JournalRecord),
     AbsentAtIdentityCheck,
+    StartPreparationChanged,
+    StartStoreUnconfirmed(JournalStoreReceipt),
+    StartStoreAuthority { errorResource: JournalResourceError, recordReceipt: JournalStoreReceipt },
 }
 
 impl fmt::Debug for JournalSessionError {
@@ -57,6 +61,9 @@ impl fmt::Debug for JournalSessionError {
             Self::StartNotPrepared(_) => "StartNotPrepared",
             Self::WrongStartKind(_) => "WrongStartKind", Self::WrongStartTarget(_) => "WrongStartTarget",
             Self::Quarantined(_) => "Quarantined", Self::AbsentAtIdentityCheck => "AbsentAtIdentityCheck",
+            Self::StartPreparationChanged => "StartPreparationChanged",
+            Self::StartStoreUnconfirmed(_) => "StartStoreUnconfirmed",
+            Self::StartStoreAuthority { .. } => "StartStoreAuthority",
         };
         formatter.write_str(sKind)
     }
@@ -143,10 +150,17 @@ impl JournalSession {
         }
     }
 
-    pub(crate) fn fnRequirePreparedStart(
+    pub(crate) fn fsReadPreparedStartTime(
         &self, identityOperation: &OperationIdentity,
-    ) -> Result<(), JournalSessionError> {
+    ) -> Result<PythonString, JournalSessionError> {
         let recordLoaded = self.frecordLoadForWrite()?;
+        self.fsRequireStartPreparation(&recordLoaded, identityOperation, true)
+    }
+
+    fn fsRequireStartPreparation(
+        &self, recordLoaded: &LoadedSessionJournal, identityOperation: &OperationIdentity,
+        bRequirePrepared: bool,
+    ) -> Result<PythonString, JournalSessionError> {
         let journalCurrent = fjournalValidateDecodedJournal(&recordLoaded.jsonPayload)
             .map_err(JournalSessionError::Domain)?;
         let recordOperation = journalCurrent.foptionalrecordFind(identityOperation)
@@ -154,7 +168,7 @@ impl JournalSession {
                 sOperationId: identityOperation.fsBorrowOperationId().clone(),
             }))?;
         let recordState = recordOperation.frecordReadState();
-        if recordState != RecordState::Prepared {
+        if bRequirePrepared && recordState != RecordState::Prepared {
             return Err(JournalSessionError::StartNotPrepared(recordState));
         }
         let sKind = recordOperation.fsBorrowKind();
@@ -165,7 +179,35 @@ impl JournalSession {
         if !sTarget.fbEqualsUnicode(self.recordLease.fsBorrowResourceName().fsBorrowName()) {
             return Err(JournalSessionError::WrongStartTarget(sTarget.clone()));
         }
-        Ok(())
+        Ok(recordOperation.fsBorrowPreparedIso().clone())
+    }
+
+    /// Validate the adopted operation on the same snapshot used for the mutation.
+    pub(crate) fn frecordSettleAdoptedStart(
+        &mut self, identityOperation: &OperationIdentity, sExpectedPreparedIso: &PythonString,
+        recordPhysical: &FailedStartPhysicalSettlement<'_>,
+    ) -> Result<JournalStoreReceipt, JournalSessionError> {
+        let recordLoaded = self.frecordLoadForWrite()?;
+        let sPreparedIso = self.fsRequireStartPreparation(&recordLoaded, identityOperation, false)?;
+        if &sPreparedIso != sExpectedPreparedIso {
+            return Err(JournalSessionError::StartPreparationChanged);
+        }
+        let optionalsNote = recordPhysical.foptionalsBorrowUncertainty().map(|sDetail|
+            PythonString::fsCreateFromUnicode(&format!("start settlement inconclusive: {sDetail}")));
+        let recordTransition = match optionalsNote.as_ref() {
+            Some(sNote) => PureJournalTransition::MarkNeedsReconciliation(Some(sNote)),
+            None => PureJournalTransition::Settle,
+        };
+        let recordReceipt = self.frecordCommitLoadedTransition(recordLoaded, identityOperation.fsBorrowOperationId(), recordTransition)?;
+        if let Err(errorResource) = self.recordLease.fnRevalidate() {
+            return Err(JournalSessionError::StartStoreAuthority { errorResource, recordReceipt });
+        }
+        if !(recordReceipt.optionalbTargetAbsentAtUnlink == Some(true)
+            || (recordReceipt.bPublished && recordReceipt.bDirectorySyncSucceeded))
+        {
+            return Err(JournalSessionError::StartStoreUnconfirmed(recordReceipt));
+        }
+        Ok(recordReceipt)
     }
 
     fn fjsonNormalize(&self, dictOperations: DecodedJournalObject) -> DecodedJournalValue {
@@ -323,6 +365,13 @@ impl JournalSession {
         &mut self, sOperationId: &PythonString, recordTransition: PureJournalTransition<'_>,
     ) -> Result<JournalStoreReceipt, JournalSessionError> {
         let recordLoaded = self.frecordLoadForWrite()?;
+        self.frecordCommitLoadedTransition(recordLoaded, sOperationId, recordTransition)
+    }
+
+    fn frecordCommitLoadedTransition(
+        &mut self, recordLoaded: LoadedSessionJournal, sOperationId: &PythonString,
+        recordTransition: PureJournalTransition<'_>,
+    ) -> Result<JournalStoreReceipt, JournalSessionError> {
         let jsonNext = match frecordDecideJournalMutation(&recordLoaded.jsonPayload,
             sOperationId, recordTransition).map_err(JournalSessionError::Decision)?
         {

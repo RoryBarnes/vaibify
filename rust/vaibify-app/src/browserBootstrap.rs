@@ -9,15 +9,44 @@ use std::io;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::broadcast;
+use vaibify_domain::operationJournal::JournalDecisionRefusal;
 use vaibify_domain::resourceIdentity::{BrowserSessionIdentity, LeaseGeneration, LeaseIdentity, ResourceName};
 use vaibify_runtime::ownershipRegistry::{
     BrowserConnection, BrowserLane, OwnershipRegistryError, OwnershipSnapshot, RuntimeOwnershipRegistry,
     StartReservation,
 };
+use crate::canonicalJournalOwner::CanonicalJournalOwner;
+use crate::journalDiskStore::JournalStoreReceipt;
+use crate::journalSession::JournalSessionError;
 use crate::ownedChild::{OwnedChildRefusal, ReservedStartTask};
 
 mod sessionEnding;
 mod sessionLifetime;
+pub(crate) use failedStartPhysical::FailedStartPhysicalSettlement;
+
+mod failedStartPhysical {
+    use super::{Arc, BrowserConnectionError, ReservationDaemonObservation, ReservedStartTask, StartReservation};
+
+    /// A single physical conclusion for the bound journal and registry commits.
+    pub(crate) struct FailedStartPhysicalSettlement<'a> {
+        recordReservation: &'a Arc<StartReservation>,
+        optionalsUncertainty: Option<&'static str>,
+    }
+
+    impl<'a> FailedStartPhysicalSettlement<'a> {
+        pub(super) fn frecordCheck(
+            recordDaemon: ReservationDaemonObservation<'_>, recordTask: &ReservedStartTask,
+            recordReservation: &'a Arc<StartReservation>,
+        ) -> Result<Self, BrowserConnectionError> {
+            let optionalsUncertainty = recordDaemon.foptionalsReadPhysicalUncertainty(recordTask, recordReservation)?;
+            Ok(Self { recordReservation, optionalsUncertainty })
+        }
+
+        pub(crate) fn frecordBorrowReservation(&self) -> &Arc<StartReservation> { self.recordReservation }
+
+        pub(crate) fn foptionalsBorrowUncertainty(&self) -> Option<&'static str> { self.optionalsUncertainty }
+    }
+}
 
 pub const I_BOOTSTRAP_TTL_SECONDS: u64 = 300;
 pub const I_ARMED_BOOTSTRAP_CAP: usize = 64;
@@ -129,12 +158,18 @@ pub(crate) enum BrowserConnectionError {
     DaemonRecheckAlreadyRecorded,
 }
 
+/// Journal diagnostics stay available even if the later in-memory commit fails.
+pub(crate) struct CanonicalFailedStartSettlement {
+    pub(crate) resultJournal: Result<JournalStoreReceipt, JournalSessionError>,
+    pub(crate) optionalresultOwnership: Option<Result<(bool, bool), BrowserConnectionError>>,
+}
+
 /// Reservation-label cleanup observations recorded in query order.
 pub(crate) struct ReservationDaemonObservation<'a> {
     recordReservation: &'a Arc<StartReservation>,
     optionalsaFoundContainerIds: Option<&'a [&'a str]>,
     bChildSettledBeforeLookup: bool,
-    optionalbConfirmedAbsent: Option<bool>,
+    optionaltRecheck: Option<(bool, Option<bool>)>,
 }
 
 impl<'a> ReservationDaemonObservation<'a> {
@@ -144,7 +179,7 @@ impl<'a> ReservationDaemonObservation<'a> {
         optionalsaFoundContainerIds: Option<&'a [&'a str]>,
     ) -> Result<Self, OwnedChildRefusal> {
         let (bChildSettledBeforeLookup, _) = recordTask.ftReadCancelledDirectSettlement(recordReservation)?;
-        Ok(Self { recordReservation, optionalsaFoundContainerIds, bChildSettledBeforeLookup, optionalbConfirmedAbsent: None })
+        Ok(Self { recordReservation, optionalsaFoundContainerIds, bChildSettledBeforeLookup, optionaltRecheck: None })
     }
 
     /// Record the result of a new query after removal. Preserve the first
@@ -156,14 +191,40 @@ impl<'a> ReservationDaemonObservation<'a> {
         if !Arc::ptr_eq(self.recordReservation, recordReservation) {
             return Err(BrowserConnectionError::WrongDaemonReservation);
         }
-        if self.optionalbConfirmedAbsent.is_some() {
+        if self.optionaltRecheck.is_some() {
             return Err(BrowserConnectionError::DaemonRecheckAlreadyRecorded);
         }
         let (bChildSettledBeforeRecheck, _) = recordTask.ftReadCancelledDirectSettlement(recordReservation)
             .map_err(BrowserConnectionError::StartTask)?;
-        self.optionalbConfirmedAbsent = Some(bChildSettledBeforeRecheck
-            && optionalsaContainerIds.is_some_and(|saIds| saIds.is_empty()));
+        let optionalbLabelRemains = optionalsaContainerIds.map(|saContainerIds| !saContainerIds.is_empty());
+        self.optionaltRecheck = Some((bChildSettledBeforeRecheck, optionalbLabelRemains));
         Ok(())
+    }
+
+    fn foptionalsReadPhysicalUncertainty(
+        &self, recordTask: &ReservedStartTask, recordReservation: &Arc<StartReservation>,
+    ) -> Result<Option<&'static str>, BrowserConnectionError> {
+        let (bChildSettled, bChildSignalled) = recordTask.ftReadCancelledDirectSettlement(recordReservation)
+            .map_err(BrowserConnectionError::StartTask)?;
+        if !Arc::ptr_eq(self.recordReservation, recordReservation) {
+            return Err(BrowserConnectionError::WrongDaemonReservation);
+        }
+        if !bChildSettled || !self.bChildSettledBeforeLookup || matches!(self.optionaltRecheck, Some((false, _))) {
+            return Ok(Some("the launch process could not be confirmed exited"));
+        }
+        let Some(saFoundContainerIds) = self.optionalsaFoundContainerIds else {
+            return Ok(Some("the Docker daemon did not answer the reservation-label query"));
+        };
+        if bChildSignalled && saFoundContainerIds.is_empty() {
+            return Ok(Some(concat!("the container create was killed mid-flight and no labelled ",
+                "container appeared within the settlement window; the daemon may still create one")));
+        }
+        Ok(match self.optionaltRecheck {
+            None => Some("the reservation label was not rechecked after cleanup"),
+            Some((_, None)) => Some("the Docker daemon stopped answering before the removal could be confirmed"),
+            Some((_, Some(true))) => Some("a container bearing the reservation label survived removal"),
+            Some((_, Some(false))) => None,
+        })
     }
 }
 
@@ -474,22 +535,53 @@ impl BrowserBootstrapEngine {
         Ok((recordConnection, recordClosure))
     }
 
-    /// Commit facts collected after stopping the launch, with the registry lock held.
-    /// Signal existing pipeline listeners in the quarantine transition without socket IO.
+    /// Run on a blocking worker with exclusive registry access and the canonical
+    /// owner retained. Journal IO precedes the browser store lock.
+    pub(crate) fn frecordSettleCanonicalFailedStart(
+        &self, dictRegistry: &mut RuntimeOwnershipRegistry, recordCanonical: &mut CanonicalJournalOwner,
+        recordReservation: &Arc<StartReservation>, recordTask: &ReservedStartTask, identityLease: &LeaseIdentity,
+        recordDaemon: ReservationDaemonObservation<'_>,
+    ) -> Result<CanonicalFailedStartSettlement, BrowserConnectionError> {
+        let recordPhysical = FailedStartPhysicalSettlement::frecordCheck(recordDaemon, recordTask, recordReservation)?;
+        let resultJournal = recordCanonical.frecordSettleStartJournal(
+            dictRegistry, identityLease, &recordPhysical,
+        ).map_err(BrowserConnectionError::Owner)?;
+        let bPhysicalConclusive = recordPhysical.foptionalsBorrowUncertainty().is_none();
+        // A missing operation needs no write. Keep the original diagnostic in the receipt.
+        let optionalbJournalConclusive = match &resultJournal {
+            Ok(_) | Err(JournalSessionError::Decision(JournalDecisionRefusal::OperationMissing { .. })) => Some(true),
+            Err(JournalSessionError::Unwritable(_)
+                | JournalSessionError::Decision(JournalDecisionRefusal::NeedsReconciliation { .. })) => Some(false),
+            // A store or authority failure leaves the reservation in place for recovery.
+            Err(_) => None,
+        };
+        let optionalresultOwnership = optionalbJournalConclusive.map(|bJournalConclusive| {
+            recordCanonical.fnRequireCurrentStart(dictRegistry, recordReservation, identityLease)
+                .map_err(BrowserConnectionError::Owner)?;
+            self.ftCommitBrowserFailedStart(dictRegistry, recordCanonical.frecordBorrowOwnership(),
+                recordReservation, identityLease, bPhysicalConclusive, bJournalConclusive)
+        });
+        Ok(CanonicalFailedStartSettlement { resultJournal, optionalresultOwnership })
+    }
+
+    /// In-memory settlement for existing owners and late callbacks.
     pub(crate) fn ftSettleBrowserFailedStart(
         &self, dictRegistry: &mut RuntimeOwnershipRegistry, recordOwner: &OwnershipSnapshot,
         recordReservation: &Arc<StartReservation>, recordTask: &ReservedStartTask, identityLease: &LeaseIdentity,
         recordDaemon: ReservationDaemonObservation<'_>,
         bJournalSettlementConclusive: bool,
     ) -> Result<(bool, bool), BrowserConnectionError> {
-        let (bChildSettled, bChildSignalled) = recordTask.ftReadCancelledDirectSettlement(recordReservation)
-            .map_err(BrowserConnectionError::StartTask)?;
-        if !Arc::ptr_eq(recordDaemon.recordReservation, recordReservation) {
-            return Err(BrowserConnectionError::WrongDaemonReservation);
-        }
-        let bPhysicalSettlementConclusive = bChildSettled && recordDaemon.bChildSettledBeforeLookup
-            && recordDaemon.optionalsaFoundContainerIds.is_some_and(|saIds| !bChildSignalled || !saIds.is_empty())
-            && recordDaemon.optionalbConfirmedAbsent == Some(true);
+        let optionalsUncertainty = recordDaemon.foptionalsReadPhysicalUncertainty(recordTask, recordReservation)?;
+        self.ftCommitBrowserFailedStart(dictRegistry, recordOwner, recordReservation, identityLease,
+            optionalsUncertainty.is_none(), bJournalSettlementConclusive)
+    }
+
+    /// Signal existing pipeline listeners in the quarantine transition without socket IO.
+    fn ftCommitBrowserFailedStart(
+        &self, dictRegistry: &mut RuntimeOwnershipRegistry, recordOwner: &OwnershipSnapshot,
+        recordReservation: &Arc<StartReservation>, identityLease: &LeaseIdentity,
+        bPhysicalSettlementConclusive: bool, bJournalSettlementConclusive: bool,
+    ) -> Result<(bool, bool), BrowserConnectionError> {
         let dictStore = self.lockStore.lock().map_err(|_| BrowserConnectionError::CredentialStoreUnavailable)?;
         let bWasPoisoned = dictRegistry.fbReadPoisonPresence(recordOwner).map_err(BrowserConnectionError::Owner)?;
         let tSettlement = dictRegistry.ftSettleFailedStart(

@@ -10,6 +10,9 @@ use vaibify_domain::operationJournal::PythonString;
 use vaibify_domain::ownershipIdentity::OwnershipIdentity;
 use vaibify_domain::resourceIdentity::{BrowserSessionIdentity, LeaseGeneration, LeaseIdentity, ResourceId, ResourceName};
 
+const I_SETTLED_START_RESULT_CAP_TOTAL: usize = 64;
+const I_SETTLED_START_RESULT_CAP_PER_SESSION: usize = 8;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OwnershipRegistryError {
     MissingOwner,
@@ -38,6 +41,26 @@ pub struct StartReservation {
     sOperationId: PythonString,
     optionalidentityEstablished: Option<Arc<OwnershipIdentity>>,
     recordTaskIssued: AtomicBool,
+    recordCreated: Instant,
+    // Each allocation also serves as a lease-free identity after settlement.
+    iCreationOrder: Arc<u128>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StartResultState {
+    Pending,
+    Succeeded,
+    Failed,
+}
+
+// Exact settlement leaves timing and session attribution without retaining leases.
+struct SettledStartRetention {
+    sName: ResourceName,
+    identitySession: BrowserSessionIdentity,
+    recordCreated: Instant,
+    iCreationOrder: Arc<u128>,
+    recordSettled: Instant,
+    tOutcome: (StartResultState, bool),
 }
 
 struct OwnershipRegistryRecord {
@@ -129,11 +152,23 @@ impl OwnershipRegistryRecord {
 pub struct RuntimeOwnershipRegistry {
     dictOwners: BTreeMap<ResourceName, OwnershipRegistryRecord>,
     dictLiveTerminalIds: BTreeMap<ResourceName, BTreeSet<PythonString>>,
+    listSettledStartResults: Vec<SettledStartRetention>,
+    iNextStartCreationOrder: u128,
+    dStartResultLifetimeSeconds: f64,
+    dFailedStartResultLifetimeSeconds: f64,
 }
 
 impl RuntimeOwnershipRegistry {
     pub fn fdictCreateEmpty() -> Self {
-        Self { dictOwners: BTreeMap::new(), dictLiveTerminalIds: BTreeMap::new() }
+        Self::fdictCreateWithStartResultLifetimes(900.0, 1800.0)
+    }
+
+    pub fn fdictCreateWithStartResultLifetimes(
+        dStartResultLifetimeSeconds: f64, dFailedStartResultLifetimeSeconds: f64,
+    ) -> Self {
+        Self { dictOwners: BTreeMap::new(), dictLiveTerminalIds: BTreeMap::new(),
+            listSettledStartResults: Vec::new(), iNextStartCreationOrder: 0,
+            dStartResultLifetimeSeconds, dFailedStartResultLifetimeSeconds }
     }
 
     /// Record an already observed terminal execution. It survives browser disconnects.
@@ -211,10 +246,12 @@ impl RuntimeOwnershipRegistry {
             identityResource: Arc::clone(&recordOwner.identityResource), sOperationId,
             optionalidentityEstablished: Some(Arc::clone(&recordOwner.identityOwnership)),
             recordTaskIssued: AtomicBool::new(false),
+            recordCreated: Instant::now(), iCreationOrder: Arc::new(self.iNextStartCreationOrder),
         });
         let recordSnapshot = recordOwner.frecordCaptureOwnership(&sName);
         recordOwner.optionalrecordStartReservation = Some(Arc::clone(&recordReservation));
         self.fnInsertAdoptedOwner(sName, recordOwner)?;
+        self.fnAdvanceStartCreationOrder(recordReservation.recordCreated);
         Ok((recordSnapshot, recordReservation))
     }
 
@@ -285,10 +322,19 @@ impl RuntimeOwnershipRegistry {
         if recordOwner.optionalsPoison.is_some() {
             return Err(OwnershipRegistryError::Poisoned);
         }
+        let identitySession = identitySuccessor.fidentityBorrowBrowserSession().clone();
         recordOwner.identityOwnership = Arc::new(identitySuccessor);
         recordOwner.recordActivity = BrowserActivity::default();
         recordOwner.optionalerrorLastMaintenanceFailure = None;
-        Ok(recordOwner.frecordCaptureOwnership(&recordSnapshot.sName))
+        let recordSuccessor = recordOwner.frecordCaptureOwnership(&recordSnapshot.sName);
+        if !identitySession.fbIsEmpty() {
+            for recordResult in self.listSettledStartResults.iter_mut().filter(|recordResult|
+                recordResult.sName == recordSnapshot.sName)
+            {
+                recordResult.identitySession = identitySession.clone();
+            }
+        }
+        Ok(recordSuccessor)
     }
 
     pub fn frecordReadBrowserActivity(
@@ -320,14 +366,85 @@ impl RuntimeOwnershipRegistry {
     pub fn foptionalrecordReserveStart(
         &mut self, recordSnapshot: &OwnershipSnapshot, sOperationId: PythonString,
     ) -> Result<Option<Arc<StartReservation>>, OwnershipRegistryError> {
+        let iCreationOrder = self.iNextStartCreationOrder;
         let recordOwner = self.frecordReadCurrentOwnerMut(recordSnapshot)?;
         if recordOwner.optionalrecordStartReservation.is_some() { return Ok(None); }
         let recordReservation = Arc::new(StartReservation {
             identityResource: Arc::clone(&recordOwner.identityResource), sOperationId, optionalidentityEstablished: None,
             recordTaskIssued: AtomicBool::new(false),
+            recordCreated: Instant::now(), iCreationOrder: Arc::new(iCreationOrder),
         });
         recordOwner.optionalrecordStartReservation = Some(Arc::clone(&recordReservation));
+        self.fnAdvanceStartCreationOrder(recordReservation.recordCreated);
         Ok(Some(recordReservation))
+    }
+
+    fn fnAdvanceStartCreationOrder(&mut self, recordCreated: Instant) {
+        self.iNextStartCreationOrder = self.iNextStartCreationOrder.checked_add(1)
+            .expect("start reservation creation order overflow");
+        self.fnPruneSettledStartResults(recordCreated);
+    }
+
+    fn fnRetainSettledStart(
+        &mut self, sName: &ResourceName, identitySession: BrowserSessionIdentity,
+        recordReservation: &StartReservation, tOutcome: (StartResultState, bool), recordSettled: Instant,
+    ) {
+        self.listSettledStartResults.push(SettledStartRetention { sName: sName.clone(), identitySession,
+            recordCreated: recordReservation.recordCreated, iCreationOrder: Arc::clone(&recordReservation.iCreationOrder),
+            recordSettled, tOutcome });
+        self.fnPruneSettledStartResults(recordSettled);
+    }
+
+    /// Observe one exact reservation's retained status and quarantine flag.
+    /// Delivery authorization and lease selection remain with the caller.
+    pub fn foptionaltReadStartResult(
+        &mut self, recordReservation: &Arc<StartReservation>,
+    ) -> Option<(StartResultState, bool)> {
+        self.foptionaltReadStartResultAt(recordReservation, Instant::now())
+    }
+
+    fn foptionaltReadStartResultAt(
+        &mut self, recordReservation: &Arc<StartReservation>, recordNow: Instant,
+    ) -> Option<(StartResultState, bool)> {
+        self.fnPruneSettledStartResults(recordNow);
+        if self.dictOwners.values().any(|recordOwner| recordOwner.fbMatchesStartReservation(recordReservation)) {
+            return Some((StartResultState::Pending, false));
+        }
+        self.listSettledStartResults.iter().find(|recordResult|
+            Arc::ptr_eq(&recordResult.iCreationOrder, &recordReservation.iCreationOrder))
+            .map(|recordResult| recordResult.tOutcome)
+    }
+
+    fn fnPruneSettledStartResults(&mut self, recordNow: Instant) {
+        self.listSettledStartResults.retain(|recordResult| {
+            let dLifetimeSeconds = if recordResult.tOutcome.0 == StartResultState::Failed {
+                self.dFailedStartResultLifetimeSeconds
+            } else {
+                self.dStartResultLifetimeSeconds
+            };
+            let dAgeSeconds = recordNow.saturating_duration_since(recordResult.recordSettled).as_secs_f64();
+            dAgeSeconds.partial_cmp(&dLifetimeSeconds).is_none_or(|recordOrder| recordOrder.is_lt())
+        });
+        // Session caps keep the earlier insertion when both timestamps tie.
+        self.listSettledStartResults.sort_by(|recordLeft, recordRight|
+            recordRight.recordSettled.cmp(&recordLeft.recordSettled)
+                .then_with(|| recordRight.recordCreated.cmp(&recordLeft.recordCreated))
+                .then_with(|| recordLeft.iCreationOrder.cmp(&recordRight.iCreationOrder)));
+        let mut dictCountBySession = BTreeMap::new();
+        self.listSettledStartResults.retain(|recordResult| {
+            let iCount = dictCountBySession.entry(recordResult.identitySession.fsBorrowSessionId().to_owned()).or_insert(0);
+            *iCount += 1;
+            *iCount <= I_SETTLED_START_RESULT_CAP_PER_SESSION
+        });
+        let iExcess = self.listSettledStartResults.len().saturating_sub(I_SETTLED_START_RESULT_CAP_TOTAL);
+        if iExcess != 0 {
+            // Hub eviction drops the earlier insertion when both timestamps tie.
+            self.listSettledStartResults.sort_by(|recordLeft, recordRight|
+                recordLeft.recordSettled.cmp(&recordRight.recordSettled)
+                    .then_with(|| recordLeft.recordCreated.cmp(&recordRight.recordCreated))
+                    .then_with(|| recordLeft.iCreationOrder.cmp(&recordRight.iCreationOrder)));
+            drop(self.listSettledStartResults.drain(..iExcess));
+        }
     }
 
     /// Require the live owner and exact reservation allocation without changing either.
@@ -361,6 +478,9 @@ impl RuntimeOwnershipRegistry {
         if !recordOwner.fbMatchesStartReservation(recordReservation) { return Ok(false); }
         recordOwner.optionalrecordStartReservation = None;
         recordOwner.recordActivity.fnRefreshReconnectClock();
+        let identitySession = recordOwner.identityOwnership.fidentityBorrowBrowserSession().clone();
+        self.fnRetainSettledStart(&recordSnapshot.sName, identitySession, recordReservation,
+            (StartResultState::Succeeded, false), Instant::now());
         Ok(true)
     }
 
@@ -388,6 +508,9 @@ impl RuntimeOwnershipRegistry {
                 recordOwner.identityOwnership.fidentityBorrowBrowserSession(), identityLease,
             );
         recordOwner.optionalrecordStartReservation = None;
+        let identitySession = recordOwner.identityOwnership.fidentityBorrowBrowserSession().clone();
+        self.fnRetainSettledStart(&recordSnapshot.sName, identitySession, recordReservation,
+            (StartResultState::Failed, !bPhysicalSettlementConclusive || !bJournalSettlementConclusive), Instant::now());
         Ok((true, bMayRelease))
     }
 
@@ -874,6 +997,149 @@ mod tests {
         dictRegistry: &mut RuntimeOwnershipRegistry, recordOwner: &OwnershipSnapshot,
     ) -> Result<Option<Arc<StartReservation>>, OwnershipRegistryError> {
         dictRegistry.foptionalrecordReserveStart(recordOwner, PythonString::fsCreateFromUnicode("fixture-start"))
+    }
+
+    #[test]
+    fn fnRetainTheOldestLiveStartThroughHubPressureAndItsLaterSettlement() {
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let (recordLiveOwner, recordLive) = dictRegistry.ftRecordAdoptedStart(
+            ResourceName::fsCreate("live-project".into()), ResourceId::fidentityCreateId("opaque-live-id".into()),
+            fidentityCreateFixture("live-lease", "7", "live-session"), PythonString::fsCreateFromUnicode("live-start"),
+        ).unwrap();
+        dictRegistry.fnIssueStartTask(&recordLiveOwner, &recordLive).unwrap();
+        let mut listPeers = Vec::new();
+        for iIndex in 0..I_SETTLED_START_RESULT_CAP_TOTAL {
+            let recordPeerOwner = frecordAdoptFixture(&mut dictRegistry, &format!("peer-project-{iIndex}"),
+                &format!("opaque-peer-id-{iIndex}"), "peer-lease", "7", &format!("peer-session-{iIndex}"));
+            let recordPeer = foptionalrecordReserveFixtureStart(&mut dictRegistry, &recordPeerOwner).unwrap().unwrap();
+            assert_eq!(dictRegistry.fbSettleSuccessfulStart(&recordPeerOwner, &recordPeer), Ok(true));
+            listPeers.push(recordPeer);
+        }
+        assert_eq!(dictRegistry.listSettledStartResults.len(), I_SETTLED_START_RESULT_CAP_TOTAL);
+        assert_eq!(dictRegistry.foptionaltReadStartResult(&recordLive), Some((StartResultState::Pending, false)));
+        assert_eq!(dictRegistry.foptionaltReadStartResult(&listPeers[0]), Some((StartResultState::Succeeded, false)));
+        assert_eq!(dictRegistry.fnRequireCurrentStartReservation(&recordLiveOwner, &recordLive), Ok(()));
+        assert_eq!(dictRegistry.fbSettleSuccessfulStart(&recordLiveOwner, &listPeers[0]), Ok(false));
+        assert_eq!(dictRegistry.fnRequireCurrentStartReservation(&recordLiveOwner, &recordLive), Ok(()));
+        assert_eq!(dictRegistry.fbSettleSuccessfulStart(&recordLiveOwner, &recordLive), Ok(true));
+        assert_eq!(dictRegistry.listSettledStartResults.len(), I_SETTLED_START_RESULT_CAP_TOTAL);
+        for _ in 0..2 {
+            assert_eq!(dictRegistry.foptionaltReadStartResult(&recordLive), Some((StartResultState::Succeeded, false)));
+        }
+        assert_eq!(dictRegistry.foptionaltReadStartResult(&listPeers[0]), None);
+    }
+
+    #[test]
+    fn fnKeepThePerSessionCapacityIndependentFromTheLiveSlotAcrossTransfer() {
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let recordOwner = frecordAdoptFixture(&mut dictRegistry, "sequential-name", "opaque-id", "lease-A", "7", "browser-A");
+        let mut listStarts = Vec::new();
+        for _ in 0..I_SETTLED_START_RESULT_CAP_PER_SESSION {
+            let recordStart = foptionalrecordReserveFixtureStart(&mut dictRegistry, &recordOwner).unwrap().unwrap();
+            assert_eq!(dictRegistry.fbSettleSuccessfulStart(&recordOwner, &recordStart), Ok(true));
+            listStarts.push(recordStart);
+        }
+        let recordLive = foptionalrecordReserveFixtureStart(&mut dictRegistry, &recordOwner).unwrap().unwrap();
+        assert_eq!(dictRegistry.listSettledStartResults.len(), I_SETTLED_START_RESULT_CAP_PER_SESSION);
+        assert_eq!(dictRegistry.foptionaltReadStartResult(&recordLive), Some((StartResultState::Pending, false)));
+        let recordSuccessor = dictRegistry.frecordReplaceAdoptedOwnership(
+            &recordOwner, fidentityCreateFixture("lease-B", "8", "browser-B")).unwrap();
+        assert_eq!(dictRegistry.foptionaltReadStartResult(&recordLive), Some((StartResultState::Pending, false)));
+        assert_eq!(dictRegistry.fnRequireCurrentStartReservation(&recordSuccessor, &recordLive), Ok(()));
+        assert_eq!(dictRegistry.fbSettleSuccessfulStart(&recordOwner, &recordLive), Err(OwnershipRegistryError::StaleOwnership));
+        assert!(dictRegistry.listSettledStartResults.iter().all(|recordResult|
+            recordResult.identitySession.fsBorrowSessionId() == "browser-B"));
+        let identityLease = LeaseIdentity::fidentityCreateLease("lease-B".into());
+        assert_eq!(dictRegistry.ftSettleFailedStart(&recordSuccessor, &recordLive, &identityLease, true, true),
+            Ok((true, false)));
+        assert_eq!(dictRegistry.listSettledStartResults.len(), I_SETTLED_START_RESULT_CAP_PER_SESSION);
+        for _ in 0..2 {
+            assert_eq!(dictRegistry.foptionaltReadStartResult(&recordLive), Some((StartResultState::Failed, false)));
+        }
+        assert_eq!(dictRegistry.foptionaltReadStartResult(&listStarts[0]), None);
+    }
+
+    #[test]
+    fn fnExpireSettledStartResultsAtTheirOwnBoundariesAndKeepTheLiveSlot() {
+        use std::time::Duration;
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateWithStartResultLifetimes(5.0, 10.0);
+        let recordOwner = frecordAdoptFixture(&mut dictRegistry, "alpha", "opaque-id", "lease-A", "7", "browser-A");
+        let recordSuccess = foptionalrecordReserveFixtureStart(&mut dictRegistry, &recordOwner).unwrap().unwrap();
+        assert_eq!(dictRegistry.fbSettleSuccessfulStart(&recordOwner, &recordSuccess), Ok(true));
+        let recordSucceeded = dictRegistry.listSettledStartResults[0].recordSettled;
+        let recordFailure = foptionalrecordReserveFixtureStart(&mut dictRegistry, &recordOwner).unwrap().unwrap();
+        let identityLease = LeaseIdentity::fidentityCreateLease("lease-A".into());
+        assert_eq!(dictRegistry.ftSettleFailedStart(&recordOwner, &recordFailure, &identityLease, true, true),
+            Ok((true, false)));
+        let recordFailed = dictRegistry.listSettledStartResults[0].recordSettled;
+        let recordLive = foptionalrecordReserveFixtureStart(&mut dictRegistry, &recordOwner).unwrap().unwrap();
+        assert_eq!(dictRegistry.foptionaltReadStartResultAt(&recordSuccess, recordSucceeded + Duration::from_millis(4999)),
+            Some((StartResultState::Succeeded, false)));
+        assert_eq!(dictRegistry.foptionaltReadStartResultAt(&recordSuccess, recordSucceeded + Duration::from_secs(5)), None);
+        assert_eq!(dictRegistry.foptionaltReadStartResultAt(&recordFailure, recordFailed + Duration::from_millis(9999)),
+            Some((StartResultState::Failed, false)));
+        assert_eq!(dictRegistry.foptionaltReadStartResultAt(&recordFailure, recordFailed + Duration::from_secs(10)), None);
+        assert_eq!(dictRegistry.foptionaltReadStartResultAt(&recordLive, recordFailed + Duration::from_secs(100)),
+            Some((StartResultState::Pending, false)));
+        assert_eq!(dictRegistry.fnRequireCurrentStartReservation(&recordOwner, &recordLive), Ok(()));
+    }
+
+    #[test]
+    fn fnKeepIdenticalStartKeysIsolatedAcrossRegistriesAndReportTheFailedQuarantine() {
+        let mut dictFirst = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let mut dictSecond = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let recordFirst = frecordAdoptFixture(&mut dictFirst, "name", "opaque-id", "lease-A", "7", "browser-A");
+        let recordSecond = frecordAdoptFixture(&mut dictSecond, "name", "opaque-id", "lease-A", "7", "browser-A");
+        let recordFirstStart = foptionalrecordReserveFixtureStart(&mut dictFirst, &recordFirst).unwrap().unwrap();
+        let recordSecondStart = foptionalrecordReserveFixtureStart(&mut dictSecond, &recordSecond).unwrap().unwrap();
+        assert_eq!(recordFirstStart.iCreationOrder, recordSecondStart.iCreationOrder);
+        assert_eq!(dictFirst.foptionaltReadStartResult(&recordFirstStart), Some((StartResultState::Pending, false)));
+        assert_eq!(dictSecond.foptionaltReadStartResult(&recordSecondStart), Some((StartResultState::Pending, false)));
+        assert_eq!(dictFirst.foptionaltReadStartResult(&recordSecondStart), None);
+        assert_eq!(dictSecond.foptionaltReadStartResult(&recordFirstStart), None);
+        assert_eq!(dictFirst.fbSettleSuccessfulStart(&recordFirst, &recordFirstStart), Ok(true));
+        let identityLease = LeaseIdentity::fidentityCreateLease("lease-A".into());
+        assert_eq!(dictSecond.ftSettleFailedStart(&recordSecond, &recordSecondStart, &identityLease, true, false),
+            Ok((true, false)));
+        assert_eq!(dictSecond.fbReadPoisonPresence(&recordSecond), Ok(true));
+        for _ in 0..2 {
+            assert_eq!(dictFirst.foptionaltReadStartResult(&recordFirstStart), Some((StartResultState::Succeeded, false)));
+            assert_eq!(dictSecond.foptionaltReadStartResult(&recordSecondStart), Some((StartResultState::Failed, true)));
+            assert_eq!(dictFirst.foptionaltReadStartResult(&recordSecondStart), None);
+            assert_eq!(dictSecond.foptionaltReadStartResult(&recordFirstStart), None);
+        }
+    }
+
+    #[test]
+    fn fnKeepStableSessionAndHubEvictionOrderWhenSettlementAndCreationTie() {
+        for bHubPressure in [false, true] {
+            let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+            let recordSerialOwner = frecordAdoptFixture(&mut dictRegistry,
+                "serial", "opaque-serial", "lease-A", "7", "serial-session");
+            let iLimit = if bHubPressure { I_SETTLED_START_RESULT_CAP_TOTAL } else { I_SETTLED_START_RESULT_CAP_PER_SESSION };
+            let mut listResults = Vec::new();
+            let recordSharedTime = Instant::now();
+            for iIndex in 0..=iLimit {
+                let recordOwner = if bHubPressure {
+                    frecordAdoptFixture(&mut dictRegistry, &format!("peer-{iIndex}"),
+                        &format!("opaque-peer-{iIndex}"), "lease-A", "7", &format!("session-{iIndex}"))
+                } else {
+                    recordSerialOwner.clone()
+                };
+                let recordStart = foptionalrecordReserveFixtureStart(&mut dictRegistry, &recordOwner).unwrap().unwrap();
+                assert_eq!(dictRegistry.fbSettleSuccessfulStart(&recordOwner, &recordStart), Ok(true));
+                let mut recordResult = dictRegistry.listSettledStartResults.pop().unwrap();
+                recordResult.recordCreated = recordSharedTime;
+                recordResult.recordSettled = recordSharedTime;
+                listResults.push(recordResult);
+            }
+            dictRegistry.listSettledStartResults = listResults;
+            dictRegistry.fnPruneSettledStartResults(recordSharedTime);
+            assert_eq!(dictRegistry.listSettledStartResults.len(), iLimit);
+            let iEvicted = if bHubPressure { 0 } else { iLimit as u128 };
+            assert!(dictRegistry.listSettledStartResults.iter().all(|recordResult|
+                *recordResult.iCreationOrder != iEvicted));
+        }
     }
 
     #[test]

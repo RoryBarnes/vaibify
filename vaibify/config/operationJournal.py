@@ -65,6 +65,7 @@ __all__ = [
     "OperationJournalError",
     "OperationJournalUnreadableError",
     "OperationJournalRecordError",
+    "OperationJournalReconciliationRequiredError",
     "fsJournalPathFor",
     "flistJournaledContainerNames",
     "fdictReadJournalOutcome",
@@ -179,6 +180,10 @@ class OperationJournalUnreadableError(OperationJournalError):
 
 class OperationJournalRecordError(OperationJournalError):
     """Raised for an unknown operation id, kind, or invalid transition."""
+
+
+class OperationJournalReconciliationRequiredError(OperationJournalRecordError):
+    """Raised when ordinary settlement meets an already quarantined record."""
 
 
 def _fnValidateContainerName(sContainerName):
@@ -609,7 +614,7 @@ def _fnRaiseNativeRefusal(sOperation, sReason, dictContext):
             "never rewrite it"
         )
     if sReason == "needs-reconciliation":
-        raise OperationJournalRecordError(
+        raise OperationJournalReconciliationRequiredError(
             f"Operation {sOperationId} needs reconciliation and cannot "
             "be settled by the ordinary completion path; run the "
             "reconciliation transaction instead"

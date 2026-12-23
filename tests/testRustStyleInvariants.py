@@ -34,7 +34,7 @@ DICT_EXPECTED_TYPE_FAMILIES = {
         "ParentJournalAdmission", "JournalResourceLease", "JournalPythonControl",
         "JournalMutationFixture", "JournalStoreStage", "JournalStoreReceipt",
         "PreparedJournalSnapshot", "OwnershipRegistryRecord", "OwnershipSnapshot", "JournalSessionVersion", "LoadedSessionJournal", "JournalSession",
-        "ReservationDaemonObservation",
+        "ReservationDaemonObservation", "FailedStartPhysicalSettlement", "CanonicalFailedStartSettlement",
         "BrowserLane", "BrowserActivity", "BrowserConnection", "BrowserSocketTask", "StartReservation",
         "ConfinedReadStage", "ConfinedReadCompletion", "ConfinedReadSource", "IntendedReadRoot", "ConfinedReadStream", "ConfinedLeafRead", "IntendedReadFixture",
         "BootstrapCapabilityState", "BootstrapIssuedSession", "BrowserBootstrapCapability", "BrowserBootstrapEngine",

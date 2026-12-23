@@ -1,4 +1,4 @@
-"""Lifecycle publication under controlled journal-callee BackendError.
+"""Lifecycle publication with journal failures and real ownership locks.
 
 The injected fault is an exception at the named journal API, not evidence
 of a Rust helper, wire or HTTP failure. Journals, owner/lifecycle locks,
@@ -11,6 +11,7 @@ import asyncio
 import fcntl
 import json
 import os
+import signal
 import subprocess
 import sys
 import threading
@@ -247,6 +248,193 @@ def testFailedStartJournalFaultPublishesFailureAndPreservesPhysicalUncertainty(
         if processOwned.poll() is None:
             processOwned.kill()
         processOwned.wait(timeout=5)
+
+
+@pytest.mark.falsification
+@pytest.mark.parametrize("sJournal,bSuccessor,sExpectedReason", [
+    ("clean", False, ""),
+    ("missing", False, ""),
+    ("poisoned-sibling", False, ""),
+    ("malformed", False, "the operation journal is unreadable"),
+    ("requires-upgrade", False, "the operation journal is unreadable"),
+    ("quarantined", False, "this start's journal record already needs reconciliation"),
+    ("malformed", True, "the operation journal is unreadable"),
+    ("quarantined", True, "this start's journal record already needs reconciliation"),
+])
+def testFailedStartPreservesJournalQuarantineAfterConfirmedCleanup(
+    dictLifecycle, monkeypatch, sJournal, bSuccessor, sExpectedReason,
+):
+    """Keep evidence from the exact journal operation despite a clean physical result.
+
+    Kills: discard the failed start's quarantine reason during journal settlement.
+    """
+    namespaceApp = dictLifecycle["namespaceApp"]
+    reservation = dictLifecycle["reservation"]
+    pathJournal = dictLifecycle["pathJournal"]
+    _fnSeedStartJournal(dictLifecycle, "IN_FLIGHT")
+    sSibling = operationJournal.fsPrepareOperation(S_NAME, "exec", "unrelated operation")
+    assert sSibling != S_OPERATION_ID
+    if sJournal == "poisoned-sibling":
+        operationJournal.fnMarkOperationNeedsReconciliation(S_NAME, sSibling, "unrelated note")
+    if sJournal == "missing":
+        operationJournal.fnSettleOperation(S_NAME, S_OPERATION_ID)
+    if sJournal == "quarantined":
+        operationJournal.fnMarkOperationNeedsReconciliation(S_NAME, S_OPERATION_ID, "original quarantine note")
+    dictCleanJournal = json.loads(pathJournal.read_bytes())
+    dictCleanJournal["dictOperations"].pop(S_OPERATION_ID, None)
+    if sJournal == "malformed":
+        pathJournal.write_bytes(b"{")
+    elif sJournal == "requires-upgrade":
+        pathJournal.write_bytes(b'{"iSchemaVersion":2,"dictOperations":{}}')
+    baJournalBefore = pathJournal.read_bytes()
+    recordCurrent = _frecordReplaceCurrentReservation(dictLifecycle) if bSuccessor else dictLifecycle["recordOwner"]
+    reservationCurrent = recordCurrent.reservation
+    listProbes = []
+
+    def ftAnswerEmptyReservation(saCommand):
+        assert saCommand == ["docker", "ps", "-a", "-q", "--filter", f"label=vaibify.reservation={S_RESERVATION_ID}"]
+        listProbes.append(tuple(saCommand))
+        return True, ""
+
+    monkeypatch.setattr(containerManager, "_ftRunProbeCommand", ftAnswerEmptyReservation)
+    asyncio.run(startReservation._fnSettleStartFailure(
+        namespaceApp, S_NAME, reservation, startReservation.StartCancelledError("fixture cancelled"),
+    ))
+    assert len(listProbes) == 2
+    recordResult = startResultStore.frecordStartResultById(namespaceApp, S_RESERVATION_ID)
+    iStatus, dictDelivered = startReservation._ftDeliverFailedResult(S_NAME, S_OLD_SESSION, recordResult)
+    assert iStatus == 200
+    assert dictDelivered["sState"] == "FAILED"
+    assert dictDelivered["bQuarantined"] is bool(sExpectedReason)
+    assert not ({"sLeaseId", "sContainerId", "sAgentToken"} & dictDelivered.keys())
+    if sExpectedReason:
+        assert "physical cleanup was conclusive" in dictDelivered["sError"]
+        assert sExpectedReason in dictDelivered["sError"]
+        assert pathJournal.read_bytes() == baJournalBefore
+        _fnAssertOwnerFlockRetained(dictLifecycle, recordCurrent)
+    else:
+        assert "vaibify reconcile" not in dictDelivered["sError"]
+        assert S_NAME not in namespaceApp.dictContainerOwners
+        assert dictLifecycle["fileOwner"].closed
+        assert json.loads(pathJournal.read_bytes()) == dictCleanJournal
+        if sJournal == "missing":
+            assert pathJournal.read_bytes() == baJournalBefore
+    if bSuccessor:
+        assert recordCurrent.poison is None
+        _fnAssertSuccessorReservationUnchanged(namespaceApp, recordCurrent, reservationCurrent)
+    else:
+        assert recordCurrent.reservation is None
+        if sExpectedReason:
+            assert recordCurrent.poison.sGuardedOperationId == S_OPERATION_ID
+        else:
+            assert recordCurrent.poison is None
+
+
+@pytest.mark.falsification
+def testFailedStartWaitsForTheSignalReportAfterTheOwnedChildExits(dictLifecycle, monkeypatch):
+    """An exited child can still have a pending termination report.
+
+    Kills: release the process lock before terminating and recording the signal.
+    """
+    namespaceApp = dictLifecycle["namespaceApp"]
+    reservation = dictLifecycle["reservation"]
+    recordTask = reservation.recordStartTask
+    pathJournal = dictLifecycle["pathJournal"]
+    sOperationId = operationJournal.fsPrepareOperation(S_NAME, "start", "create-start")
+    assert sOperationId != S_RESERVATION_ID
+    recordTask.sJournalOperationId = sOperationId
+    operationJournal.fnPromoteOperationToInFlight(S_NAME, sOperationId, {
+        "iHolderPid": os.getpid(), "sReservationLabel": S_RESERVATION_ID,
+    })
+    eventChildExited = threading.Event()
+    eventPublishSignal = threading.Event()
+    eventSecondAttempt = threading.Event()
+    listLockContention = []
+    listProbes = []
+    lockInner = threading.Lock()
+    ffdictTerminate = containerManager.fdictTerminateDockerProcess
+
+    class ObservedTerminationLock:
+        def __enter__(self):
+            bAcquired = lockInner.acquire(blocking=False)
+            listLockContention.append(not bAcquired)
+            if len(listLockContention) == 2:
+                eventSecondAttempt.set()
+            if not bAcquired:
+                assert lockInner.acquire(timeout=10.0)
+
+        def __exit__(self, *args):
+            lockInner.release()
+
+    def fdictHoldSignalReport(processChild):
+        assert processChild is processOwned
+        dictOutcome = ffdictTerminate(processChild)
+        assert dictOutcome["bExited"]
+        if dictOutcome["bTerminated"]:
+            dictRecord = json.loads(pathJournal.read_bytes())["dictOperations"][sOperationId]
+            assert dictRecord["sState"] == "CANCEL_REQUESTED"
+            eventChildExited.set()
+            assert eventPublishSignal.wait(10.0)
+        return dictOutcome
+
+    def ftAnswerEmptyReservation(saCommand):
+        assert saCommand == ["docker", "ps", "-a", "-q", "--filter", f"label=vaibify.reservation={S_RESERVATION_ID}"]
+        listProbes.append(recordTask.bProcessWasSignalled)
+        return True, ""
+
+    async def fnSettleAfterChildExit():
+        assert await asyncio.to_thread(eventChildExited.wait, 10.0)
+        await startReservation._fnSettleStartFailure(
+            namespaceApp, S_NAME, reservation, startReservation.StartCancelledError("fixture cancelled"),
+        )
+
+    async def ftCancelAndAllowSignalReport():
+        taskFailure = asyncio.create_task(fnSettleAfterChildExit())
+        namespaceApp.dictDurableTaskRecords[S_NAME] = SimpleNamespace(taskAsync=taskFailure)
+        taskCancel = asyncio.create_task(startReservation.ftCancelStart(
+            namespaceApp, S_NAME, S_OLD_SESSION, S_RESERVATION_ID,
+        ))
+        try:
+            assert await asyncio.to_thread(eventSecondAttempt.wait, 10.0)
+            assert processOwned.returncode == -signal.SIGTERM
+            assert not recordTask.bProcessWasSignalled
+            assert listLockContention == [False, True]
+            assert not listProbes
+        finally:
+            eventPublishSignal.set()
+            await asyncio.wait_for(asyncio.gather(taskFailure, taskCancel), 20.0)
+        return taskCancel.result()
+
+    monkeypatch.setattr(containerManager, "fdictTerminateDockerProcess", fdictHoldSignalReport)
+    monkeypatch.setattr(containerManager, "_ftRunProbeCommand", ftAnswerEmptyReservation)
+    monkeypatch.setattr(containerManager, "_F_SETTLEMENT_WINDOW_SECONDS", 0.0)
+    with subprocess.Popen(
+        [sys.executable, "-I", "-B", "-c", "import sys; sys.stdin.buffer.read()"],
+        stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    ) as processOwned:
+        recordTask.fnAdoptProcess(processOwned)
+        recordTask.lockProcess = ObservedTerminationLock()
+        try:
+            iStatus, dictReply = asyncio.run(ftCancelAndAllowSignalReport())
+        finally:
+            eventPublishSignal.set()
+            if processOwned.poll() is None:
+                processOwned.kill()
+            processOwned.wait(timeout=5)
+    assert listProbes == [True]
+    assert iStatus == 200
+    assert dictReply["sReservationId"] == S_RESERVATION_ID
+    assert dictReply["sState"] == "FAILED"
+    assert dictReply["bQuarantined"] is True
+    dictRecord = json.loads(pathJournal.read_bytes())["dictOperations"][sOperationId]
+    assert dictRecord["sState"] == "NEEDS_RECONCILIATION"
+    assert dictRecord["sReservationLabel"] == S_RESERVATION_ID
+    assert dictRecord["iHolderPid"] == os.getpid()
+    assert "the daemon may still create one" in dictRecord["sNote"]
+    recordOwner = dictLifecycle["recordOwner"]
+    assert recordOwner.reservation is None
+    assert recordOwner.poison.sGuardedOperationId == sOperationId
+    _fnAssertOwnerFlockRetained(dictLifecycle, recordOwner)
 
 
 @pytest.mark.parametrize("bReplaced", [False, True])

@@ -5926,14 +5926,34 @@ LIST_FALSIFICATIONS = [
     )""",
     ),
     Falsification(
+        nodeid='tests/testCoverageCoreStartReservation.py::testCapacityPressurePreservesTheLiveStartAndItsFinalPoll',
+        source='vaibify/gui/startResultStore.py',
+        old='        if recordResult.sState != S_RESULT_PENDING\n',
+        new='',
+    ),
+    Falsification(
+        nodeid='tests/testJournalNativeLifecycleFailures.py::testFailedStartPreservesJournalQuarantineAfterConfirmedCleanup',
+        source='vaibify/gui/startReservation.py',
+        old='        dictSettlement.update(bConclusive=False, sDetail=f"physical cleanup was conclusive. {sReason}")',
+        new='        return',
+    ),
+    Falsification(
+        nodeid='tests/testJournalNativeLifecycleFailures.py::testFailedStartWaitsForTheSignalReportAfterTheOwnedChildExits',
+        source='vaibify/gui/startReservation.py',
+        old='''            dictOutcome = containerManager.fdictTerminateDockerProcess(self.processDocker)
+            self.bProcessWasSignalled |= dictOutcome["bTerminated"]
+            return dictOutcome''',
+        new='''        dictOutcome = containerManager.fdictTerminateDockerProcess(self.processDocker)
+        self.bProcessWasSignalled |= dictOutcome["bTerminated"]
+        return dictOutcome''',
+    ),
+    Falsification(
         nodeid='tests/testStartReservationFalsification.py::testAnInconclusiveSettlementQuarantinesInsteadOfReleasing',
         source='vaibify/gui/startReservation.py',
         old='''    if dictSettlement["bConclusive"] and dictTermination["bExited"]:
-        _fnSettleJournalQuietly(sName, sOperationId)
-        return''',
+        _fnSettleJournalQuietly(sName, sOperationId, dictSettlement)''',
         new='''    if True:
-        _fnSettleJournalQuietly(sName, sOperationId)
-        return''',
+        _fnSettleJournalQuietly(sName, sOperationId, dictSettlement)''',
     ),
     Falsification(
         nodeid='tests/testStartReservationFalsification.py::testAFailedStartIsRetrievableAfterOwnershipIsReleased',

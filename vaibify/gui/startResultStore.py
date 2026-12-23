@@ -216,10 +216,15 @@ def _fbResultRecordHasExpired(recordResult, fNow):
 
 
 def _fnEnforceStartResultCaps(dictStore):
-    """Keep the ledger bounded per session and hub-wide, oldest out first."""
+    """Bound settled outcomes by settlement age, keeping live reservations."""
+    listSettled = [
+        recordResult for recordResult in dictStore.values()
+        if recordResult.sState != S_RESULT_PENDING
+    ]
     dictCountBySession = {}
     for recordResult in sorted(
-        dictStore.values(), key=lambda record: -record.fCreatedMonotonic,
+        listSettled,
+        key=lambda record: (-record.fSettledMonotonic, -record.fCreatedMonotonic),
     ):
         sSessionId = recordResult.sInitiatingSessionId
         dictCountBySession[sSessionId] = dictCountBySession.get(
@@ -227,8 +232,13 @@ def _fnEnforceStartResultCaps(dictStore):
         ) + 1
         if dictCountBySession[sSessionId] > I_RESULT_CAP_PER_SESSION:
             dictStore.pop(recordResult.sReservationId, None)
-    while len(dictStore) > I_RESULT_CAP_TOTAL:
-        sOldestId = min(
-            dictStore, key=lambda sKey: dictStore[sKey].fCreatedMonotonic,
-        )
-        dictStore.pop(sOldestId, None)
+    listRetained = [
+        recordResult for recordResult in listSettled
+        if recordResult.sReservationId in dictStore
+    ]
+    iExcess = len(listRetained) - I_RESULT_CAP_TOTAL
+    if iExcess > 0:
+        for recordResult in sorted(listRetained, key=lambda record: (
+            record.fSettledMonotonic, record.fCreatedMonotonic,
+        ))[:iExcess]:
+            dictStore.pop(recordResult.sReservationId, None)

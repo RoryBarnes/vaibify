@@ -14,10 +14,13 @@ use tokio::sync::Mutex;
 use vaibify_domain::operationJournal::{JournalRecord, OperationIdentity, PythonString};
 use vaibify_domain::ownershipIdentity::OwnershipIdentity;
 use vaibify_domain::resourceIdentity::{LeaseGeneration, ResourceName};
+use vaibify_domain::resourceIdentity::{BrowserSessionIdentity, LeaseIdentity};
 use vaibify_runtime::ownershipRegistry::{
     OwnershipRegistryError, OwnershipSnapshot, RuntimeOwnershipRegistry, StartReservation,
 };
+use crate::browserBootstrap::FailedStartPhysicalSettlement;
 use crate::journalResourceLease::JournalResourceError;
+use crate::journalDiskStore::JournalStoreReceipt;
 use crate::journalSession::{JournalSession, JournalSessionError};
 
 pub(crate) enum JournalOwnerError {
@@ -88,6 +91,7 @@ impl Drop for JournalOwnerFailure {
 pub(crate) struct CanonicalJournalOwner {
     optionalrecordSession: Option<JournalSession>,
     recordOwnership: OwnershipSnapshot,
+    optionaltStart: Option<(Arc<StartReservation>, OperationIdentity, PythonString)>,
 }
 
 impl fmt::Debug for CanonicalJournalOwner {
@@ -119,7 +123,7 @@ impl CanonicalJournalOwner {
             Err(errorRegistry) => return Err(JournalOwnerFailure::ferrorRetain(recordSession,
                 JournalOwnerError::Registry(errorRegistry), true)),
         };
-        Ok(Self { optionalrecordSession: Some(recordSession), recordOwnership })
+        Ok(Self { optionalrecordSession: Some(recordSession), recordOwnership, optionaltStart: None })
     }
 
     /// Adopt an already authorized fresh start after its canonical journal is prepared.
@@ -127,10 +131,11 @@ impl CanonicalJournalOwner {
         recordSession: JournalSession, dictRegistry: &mut RuntimeOwnershipRegistry,
         identityOwnership: OwnershipIdentity, identityOperation: &OperationIdentity,
     ) -> Result<(Self, Arc<StartReservation>), JournalOwnerFailure> {
-        if let Err(errorJournal) = recordSession.fnRequirePreparedStart(identityOperation) {
-            return Err(JournalOwnerFailure::ferrorRetain(recordSession,
-                JournalOwnerError::Journal(errorJournal), false));
-        }
+        let sPreparedIso = match recordSession.fsReadPreparedStartTime(identityOperation) {
+            Ok(sPreparedIso) => sPreparedIso,
+            Err(errorJournal) => return Err(JournalOwnerFailure::ferrorRetain(recordSession,
+                JournalOwnerError::Journal(errorJournal), false)),
+        };
         let (sName, identityResource) = recordSession.ftBorrowResourceIdentity();
         let (recordOwnership, recordReservation) = match dictRegistry.ftRecordAdoptedStart(
             sName.clone(), identityResource.clone(), identityOwnership,
@@ -140,7 +145,8 @@ impl CanonicalJournalOwner {
             Err(errorRegistry) => return Err(JournalOwnerFailure::ferrorRetain(recordSession,
                 JournalOwnerError::Registry(errorRegistry), false)),
         };
-        Ok((Self { optionalrecordSession: Some(recordSession), recordOwnership }, recordReservation))
+        let optionaltStart = Some((Arc::clone(&recordReservation), identityOperation.clone(), sPreparedIso));
+        Ok((Self { optionalrecordSession: Some(recordSession), recordOwnership, optionaltStart }, recordReservation))
     }
 
     pub(crate) fn frecordBorrowOwnership(&self) -> &OwnershipSnapshot { &self.recordOwnership }
@@ -247,6 +253,36 @@ impl CanonicalJournalOwner {
         Ok(())
     }
 
+    pub(crate) fn fnRequireCurrentStart(
+        &self, dictRegistry: &RuntimeOwnershipRegistry, recordReservation: &Arc<StartReservation>,
+        identityLease: &LeaseIdentity,
+    ) -> Result<(), OwnershipRegistryError> {
+        if !self.optionaltStart.as_ref().is_some_and(|(recordAdopted, _, _)|
+            Arc::ptr_eq(recordAdopted, recordReservation))
+        {
+            return Err(OwnershipRegistryError::StaleStartReservation);
+        }
+        dictRegistry.fnRequireCurrentStartReservation(&self.recordOwnership, recordReservation)?;
+        let (_, sBrowser) = self.recordOwnership.ftBorrowBrowserBinding();
+        let identityBrowser = BrowserSessionIdentity::fidentityCreateSession(sBrowser.into());
+        if !dictRegistry.fbBrowserSessionOwnsLease(&self.recordOwnership, &identityBrowser, identityLease)? {
+            return Err(OwnershipRegistryError::ForeignLease);
+        }
+        Ok(())
+    }
+
+    /// Blocking journal IO under retained canonical and registry authority.
+    pub(crate) fn frecordSettleStartJournal(
+        &mut self, dictRegistry: &RuntimeOwnershipRegistry, identityLease: &LeaseIdentity,
+        recordPhysical: &FailedStartPhysicalSettlement<'_>,
+    ) -> Result<Result<JournalStoreReceipt, JournalSessionError>, OwnershipRegistryError> {
+        self.fnRequireCurrentStart(dictRegistry, recordPhysical.frecordBorrowReservation(), identityLease)?;
+        let (_, identityOperation, sPreparedIso) = self.optionaltStart.as_ref()
+            .expect("current-start validation requires retained start identity");
+        Ok(self.optionalrecordSession.as_mut().expect("canonical owner retains its session")
+            .frecordSettleAdoptedStart(identityOperation, sPreparedIso, recordPhysical))
+    }
+
     /// Currency is separate from mutation admission, poison policy and release.
     pub(crate) fn frecordTakeCurrentSession(
         mut self, dictRegistry: &RuntimeOwnershipRegistry,
@@ -280,7 +316,8 @@ mod tests {
     use crate::dockerExecRead::DockerTerminalAssessment;
     use crate::ownedChild::journalProcess::{HostProcessDetail, HostProcessVerdict};
     use std::cell::{Cell, RefCell};
-    use std::fs;
+    use std::{fs, path::Path};
+    use tokio::process::Command;
     use std::time::Duration;
     use tokio::sync::oneshot;
     use tokio::task::JoinHandle;
@@ -292,12 +329,14 @@ mod tests {
         BrowserSessionIdentity, LeaseIdentity, ResourceId,
     };
     use vaibify_runtime::ownershipRegistry::BrowserLane;
-    use crate::journalDiskStore::JournalStoreError;
+    use crate::browserBootstrap::{BrowserBootstrapEngine, BrowserConnectionError, ReservationDaemonObservation};
+    use crate::journalDiskStore::{JournalStoreError, JournalStoreStage};
     use crate::journalJsonNumber::JournalIntegerDigitPolicy;
     use crate::journalResourceLease::{
         fixtures::JournalMutationFixture, JournalResourceRefusal, JournalResourceStage,
     };
     use crate::journalSnapshotClassification::JournalJsonDiagnosticProfile;
+    use crate::ownedChild::{OwnedChildCaptureLimits, OwnedChildRefusal, OwnedChildTiming, ReservedStartTask};
 
     fn fidentityCreateOwner() -> OwnershipIdentity {
         OwnershipIdentity::fidentityRecordOwnership(
@@ -973,6 +1012,318 @@ mod tests {
             let errorFailure = recordOwner.frecordTakeCurrentSession(&lockRegistry.into_inner()).err().unwrap();
             recordFixture.fnDisposeUncertainLease(errorFailure.frecordRecoverSession().frecordIntoLease());
             recordFixture.fnRemove();
+        }
+    }
+
+    fn ftIssueCanonicalStartFixture(
+        recordFixture: &JournalMutationFixture, bSibling: bool,
+    ) -> (RuntimeOwnershipRegistry, CanonicalJournalOwner, Arc<StartReservation>, ReservedStartTask) {
+        let (mut recordSession, identityOperation) = ftPrepareStartSession(recordFixture);
+        if bSibling {
+            recordSession.ftPrepareOperation(
+                PythonString::fsCreateFromUnicode("fixture-sibling"), KnownOperationKind::Exec,
+                PythonString::fsCreateFromUnicode("fixture-output"),
+                PythonString::fsCreateFromUnicode("2001-02-03T04:05:07+00:00")).unwrap();
+        }
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let (recordOwner, recordReservation) = CanonicalJournalOwner::ftAdoptCurrentStart(
+            recordSession, &mut dictRegistry, fidentityCreateOwner(), &identityOperation).unwrap();
+        let recordTask = ReservedStartTask::frecordIssue(
+            &mut dictRegistry, recordOwner.frecordBorrowOwnership(), Arc::clone(&recordReservation)).unwrap();
+        (dictRegistry, recordOwner, recordReservation, recordTask)
+    }
+
+    fn frecordObserveStartFixture<'a>(
+        recordTask: &ReservedStartTask, recordReservation: &'a Arc<StartReservation>,
+        optionalsaLookup: Option<&'a [&'a str]>, optionalsaRecheck: Option<&[&str]>,
+    ) -> ReservationDaemonObservation<'a> {
+        let mut recordDaemon = ReservationDaemonObservation::frecordCapture(recordTask, recordReservation, optionalsaLookup).unwrap();
+        recordDaemon.fnRecordRecheck(recordTask, recordReservation, optionalsaRecheck).unwrap();
+        recordDaemon
+    }
+
+    fn fnDisposeCanonicalStartFixture(recordFixture: JournalMutationFixture, mut recordOwner: CanonicalJournalOwner) {
+        let recordSession = recordOwner.optionalrecordSession.take().unwrap();
+        recordFixture.fnDisposeUncertainLease(recordSession.frecordIntoLease());
+        recordFixture.fnRemove();
+    }
+
+    async fn fiLaunchCanonicalStartFixture(
+        recordTask: &mut ReservedStartTask, recordReservation: &Arc<StartReservation>, pathReady: &Path,
+    ) -> u32 {
+        let mut processCommand = Command::new("/bin/sh");
+        processCommand.args(["-c", "printf '%s\\n' \"$$\" > \"$1\"; exec /bin/sleep 12", "fixture-child"]).arg(pathReady);
+        recordTask.fnLaunchChild(recordReservation, processCommand, Vec::new(),
+            OwnedChildCaptureLimits { iMaximumInputBytes: 0, iMaximumStdoutBytes: 64, iMaximumStderrBytes: 64 },
+            OwnedChildTiming { optionalrecordExecutionDeadline: None,
+                recordTerminateGrace: Duration::from_secs(1), recordFinalWaitGrace: Duration::from_secs(3),
+                recordPipeDrainGrace: Duration::from_secs(1) }).unwrap();
+        let resultReady = tokio::time::timeout(Duration::from_secs(4), async {
+            loop {
+                if let Ok(sReady) = tokio::fs::read_to_string(pathReady).await {
+                    if let Some(iPid) = sReady.strip_suffix('\n').and_then(|sPid| sPid.parse::<u32>().ok()) {
+                        return iPid;
+                    }
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        }).await;
+        if resultReady.is_err() {
+            recordTask.fnRequestCancel(recordReservation).unwrap();
+            let _ = tokio::time::timeout(Duration::from_secs(6),
+                recordTask.frecordSuperviseCurrent(recordReservation)).await;
+        }
+        resultReady.expect("real child must report its own PID before cancellation")
+    }
+
+    #[tokio::test]
+    async fn fnSettleTheCancelledStartOnlyAfterSeeingItsLabelAndConfirmingRemoval() {
+        for bFoundLabelledContainer in [false, true] {
+            let recordFixture = JournalMutationFixture::frecordCreate();
+            let (mut dictRegistry, mut recordOwner, recordReservation, mut recordTask) =
+                ftIssueCanonicalStartFixture(&recordFixture, true);
+            fnRequireCanonicalBusy(&recordFixture);
+            let iHolderPid = std::process::id();
+            let sOperationId = PythonString::fsCreateFromUnicode("fixture-start");
+            let mut recordHolder = HolderUpdate::frecordCreateEmpty();
+            recordHolder.fnInsert(HolderField::HolderPid(JournalInteger::fiCreateFromDecimal(&iHolderPid.to_string()).unwrap())).unwrap();
+            recordHolder.fnInsert(HolderField::ReservationLabel(
+                PythonString::fsCreateFromUnicode("1029384756abcdef1029384756abcdef"))).unwrap();
+            recordOwner.optionalrecordSession.as_mut().unwrap().frecordPromoteOperation(&sOperationId, &recordHolder,
+                PythonString::fsCreateFromUnicode("2001-02-03T04:05:08+00:00")).unwrap();
+            let pathJournal = recordFixture.pathControl.join("journal/fixture-owner.operationJournal");
+            let jsonPromoted: serde_json::Value = serde_json::from_slice(&fs::read(&pathJournal).unwrap()).unwrap();
+            assert_eq!(jsonPromoted["dictOperations"]["fixture-start"]["sState"], "IN_FLIGHT");
+            let pathReady = recordFixture.pathControl.join("fixture-start.ready");
+            let iChildPid = fiLaunchCanonicalStartFixture(&mut recordTask, &recordReservation, &pathReady).await;
+            assert_ne!(iChildPid, iHolderPid);
+            recordOwner.optionalrecordSession.as_mut().unwrap().frecordRequestCancel(&sOperationId).unwrap();
+            recordTask.fnRequestCancel(&recordReservation).unwrap();
+            let recordExit = tokio::time::timeout(Duration::from_secs(7),
+                recordTask.frecordSuperviseCurrent(&recordReservation)).await.unwrap().unwrap();
+            assert_eq!(recordExit.iSpawnedPid, iChildPid);
+            assert!(recordExit.bCancelRequested && (recordExit.bTerminateSent || recordExit.bKillRequested)
+                && recordExit.optionalprocessExit.is_some_and(|processExit| !processExit.success()));
+
+            let taskSettlement = tokio::task::spawn_blocking(move || {
+                let mut jsonExpected = serde_json::json!({
+                    "dictOperations": {
+                        "fixture-start": {
+                            "sKind": "start", "sPreparedIso": "2001-02-03T04:05:06+00:00",
+                            "sInFlightIso": "2001-02-03T04:05:08+00:00", "sState": "CANCEL_REQUESTED",
+                            "sTarget": "fixture-owner", "iHolderPid": iHolderPid,
+                            "sReservationLabel": "1029384756abcdef1029384756abcdef",
+                        },
+                        "fixture-sibling": {
+                            "sKind": "exec", "sPreparedIso": "2001-02-03T04:05:07+00:00",
+                            "sState": "PREPARED", "sTarget": "fixture-output",
+                        },
+                    },
+                    "iSchemaVersion": 1, "sContainerName": "fixture-owner",
+                });
+                let jsonCancelled: serde_json::Value = serde_json::from_slice(&fs::read(&pathJournal).unwrap()).unwrap();
+                assert_eq!(jsonCancelled, jsonExpected);
+                let saFound = ["labelled-container-id"];
+                let saLookup = if bFoundLabelledContainer { saFound.as_slice() } else { &[] };
+                let mut recordDaemon = ReservationDaemonObservation::frecordCapture(&recordTask, &recordReservation,
+                    Some(saLookup)).unwrap();
+                fnRequireCanonicalBusy(&recordFixture);
+                recordDaemon.fnRecordRecheck(&recordTask, &recordReservation, Some(&[])).unwrap();
+                fnRequireCanonicalBusy(&recordFixture);
+                if bFoundLabelledContainer {
+                    jsonExpected["dictOperations"].as_object_mut().unwrap().remove("fixture-start").unwrap();
+                } else {
+                    let jsonStart = &mut jsonExpected["dictOperations"]["fixture-start"];
+                    jsonStart["sState"] = serde_json::json!("NEEDS_RECONCILIATION");
+                    jsonStart["sNote"] = serde_json::json!(concat!(
+                        "start settlement inconclusive: the container create was killed mid-flight and no ",
+                        "labelled container appeared within the settlement window; the daemon may still create one"));
+                }
+                let recordEngine = BrowserBootstrapEngine::frecordCreate();
+                let identityLease = LeaseIdentity::fidentityCreateLease("literal-lease-distinct".into());
+                let recordSettled = recordEngine.frecordSettleCanonicalFailedStart(&mut dictRegistry, &mut recordOwner,
+                    &recordReservation, &recordTask, &identityLease, recordDaemon).unwrap();
+                assert_eq!(recordSettled.optionalresultOwnership, Some(Ok((true, bFoundLabelledContainer))));
+                assert!(recordSettled.resultJournal.unwrap().bPublished);
+                let jsonActual: serde_json::Value = serde_json::from_slice(&fs::read(pathJournal).unwrap()).unwrap();
+                assert_eq!(jsonActual, jsonExpected);
+                assert_eq!(dictRegistry.fbReadPoisonPresence(recordOwner.frecordBorrowOwnership()), Ok(!bFoundLabelledContainer));
+                fnRequireCanonicalBusy(&recordFixture);
+                fnDisposeCanonicalStartFixture(recordFixture, recordOwner);
+            });
+            tokio::time::timeout(Duration::from_secs(10), taskSettlement).await.unwrap().unwrap();
+        }
+    }
+
+    #[test]
+    fn fnSettleTheAdoptedStartAndPreserveTheSiblingUnderTheSameLock() {
+        let recordEngine = BrowserBootstrapEngine::frecordCreate();
+        let identityLease = LeaseIdentity::fidentityCreateLease("literal-lease-distinct".into());
+        let saRemaining = ["labelled-container"];
+        for (bSibling, optionalsaRecheck, optionalsExpectedNote) in [
+            (false, Some(&[][..]), None),
+            (true, Some(&[][..]), None),
+            (true, None, Some("start settlement inconclusive: the Docker daemon stopped answering before the removal could be confirmed")),
+            (true, Some(saRemaining.as_slice()), Some("start settlement inconclusive: a container bearing the reservation label survived removal")),
+        ] {
+            let recordFixture = JournalMutationFixture::frecordCreate();
+            let (mut dictRegistry, mut recordOwner, recordReservation, mut recordTask) =
+                ftIssueCanonicalStartFixture(&recordFixture, bSibling);
+            recordTask.fnRequestCancel(&recordReservation).unwrap();
+            let recordSnapshot = recordOwner.frecordBorrowOwnership().clone();
+            assert!(matches!(dictRegistry.frecordCaptureOwnership(&ResourceName::fsCreate("fixture-owner".into()),
+                &ResourceId::fidentityCreateId("fixture-owner".into())), Err(OwnershipRegistryError::WrongResource)));
+            fnRequireCanonicalBusy(&recordFixture);
+            let recordDaemon = frecordObserveStartFixture(&recordTask, &recordReservation, Some(&[]), optionalsaRecheck);
+            let recordSettled = recordEngine.frecordSettleCanonicalFailedStart(&mut dictRegistry, &mut recordOwner,
+                &recordReservation, &recordTask, &identityLease, recordDaemon).unwrap();
+            let bClean = optionalsExpectedNote.is_none();
+            assert_eq!(recordSettled.optionalresultOwnership, Some(Ok((true, bClean))));
+            assert_eq!(dictRegistry.fbReadPoisonPresence(&recordSnapshot), Ok(!bClean));
+            let pathJournal = recordFixture.pathControl.join("journal/fixture-owner.operationJournal");
+            let recordReceipt = recordSettled.resultJournal.unwrap();
+            if bSibling {
+                assert!(recordReceipt.bPublished && recordReceipt.bDirectorySyncSucceeded);
+                let jsonActual: serde_json::Value = serde_json::from_slice(&fs::read(&pathJournal).unwrap()).unwrap();
+                let mut jsonExpected = serde_json::json!({
+                    "dictOperations": {"fixture-sibling": {
+                        "sKind": "exec", "sPreparedIso": "2001-02-03T04:05:07+00:00",
+                        "sState": "PREPARED", "sTarget": "fixture-output",
+                    }},
+                    "iSchemaVersion": 1, "sContainerName": "fixture-owner",
+                });
+                if let Some(sNote) = optionalsExpectedNote {
+                    jsonExpected["dictOperations"]["fixture-start"] = serde_json::json!({
+                        "sKind": "start", "sPreparedIso": "2001-02-03T04:05:06+00:00",
+                        "sState": "NEEDS_RECONCILIATION", "sTarget": "fixture-owner", "sNote": sNote,
+                    });
+                }
+                assert_eq!(jsonActual, jsonExpected);
+            } else {
+                assert_eq!(recordReceipt.optionalbTargetAbsentAtUnlink, Some(true));
+                assert_eq!(fs::read(&pathJournal).unwrap_err().kind(), std::io::ErrorKind::NotFound);
+            }
+            fnRequireCanonicalBusy(&recordFixture);
+            fnDisposeCanonicalStartFixture(recordFixture, recordOwner);
+        }
+    }
+
+    #[test]
+    fn fnRefuseWrongStartCustodyBeforeChangingTheCanonicalFile() {
+        let recordEngine = BrowserBootstrapEngine::frecordCreate();
+        let recordFixture = JournalMutationFixture::frecordCreate();
+        let (mut dictRegistry, mut recordOwner, recordReservation, mut recordTask) = ftIssueCanonicalStartFixture(&recordFixture, false);
+        recordTask.fnRequestCancel(&recordReservation).unwrap();
+        let pathJournal = recordFixture.pathControl.join("journal/fixture-owner.operationJournal");
+        let baPrepared = fs::read(&pathJournal).unwrap();
+        let identityLease = LeaseIdentity::fidentityCreateLease("literal-lease-distinct".into());
+        let mut dictForeign = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let (recordForeign, recordForeignReservation) = dictForeign.ftRecordAdoptedStart(
+            ResourceName::fsCreate("fixture-owner".into()), ResourceId::fidentityCreateId("fixture-resource-id".into()),
+            fidentityCreateOwner(), PythonString::fsCreateFromUnicode("fixture-start")).unwrap();
+        let mut recordForeignTask = ReservedStartTask::frecordIssue(&mut dictForeign, &recordForeign, Arc::clone(&recordForeignReservation)).unwrap();
+        recordForeignTask.fnRequestCancel(&recordForeignReservation).unwrap();
+        let recordDaemon = frecordObserveStartFixture(&recordTask, &recordReservation, Some(&[]), Some(&[]));
+        assert!(matches!(recordEngine.frecordSettleCanonicalFailedStart(&mut dictRegistry, &mut recordOwner,
+            &recordReservation, &recordForeignTask, &identityLease, recordDaemon),
+            Err(BrowserConnectionError::StartTask(OwnedChildRefusal::WrongStartReservation))));
+        let recordDaemon = frecordObserveStartFixture(&recordForeignTask, &recordForeignReservation, Some(&[]), Some(&[]));
+        assert!(matches!(recordEngine.frecordSettleCanonicalFailedStart(&mut dictRegistry, &mut recordOwner,
+            &recordForeignReservation, &recordForeignTask, &identityLease, recordDaemon),
+            Err(BrowserConnectionError::Owner(OwnershipRegistryError::StaleStartReservation))));
+        let recordDaemon = frecordObserveStartFixture(&recordTask, &recordReservation, Some(&[]), Some(&[]));
+        assert!(matches!(recordEngine.frecordSettleCanonicalFailedStart(&mut dictRegistry, &mut recordOwner,
+            &recordReservation, &recordTask, &LeaseIdentity::fidentityCreateLease("foreign-lease".into()), recordDaemon),
+            Err(BrowserConnectionError::Owner(OwnershipRegistryError::ForeignLease))));
+        let recordSuccessor = dictRegistry.frecordReplaceAdoptedOwnership(recordOwner.frecordBorrowOwnership(),
+            fidentityCreateOwner()).unwrap();
+        let recordDaemon = frecordObserveStartFixture(&recordTask, &recordReservation, Some(&[]), Some(&[]));
+        assert!(matches!(recordEngine.frecordSettleCanonicalFailedStart(&mut dictRegistry, &mut recordOwner,
+            &recordReservation, &recordTask, &identityLease, recordDaemon),
+            Err(BrowserConnectionError::Owner(OwnershipRegistryError::StaleOwnership))));
+        assert_eq!(dictRegistry.fnRequireCurrentStartReservation(&recordSuccessor, &recordReservation), Ok(()));
+        assert_eq!(dictRegistry.fbReadPoisonPresence(&recordSuccessor), Ok(false));
+        assert_eq!(fs::read(&pathJournal).unwrap(), baPrepared);
+        fnRequireCanonicalBusy(&recordFixture);
+        fnDisposeCanonicalStartFixture(recordFixture, recordOwner);
+    }
+
+    #[test]
+    fn fnDistinguishMissingFailedStartsFromQuarantineAndStalePreparation() {
+        let recordEngine = BrowserBootstrapEngine::frecordCreate();
+        let identityLease = LeaseIdentity::fidentityCreateLease("literal-lease-distinct".into());
+        for sFault in ["missing", "missing-record", "malformed", "different-preparation", "needs-reconciliation"] {
+            let recordFixture = JournalMutationFixture::frecordCreate();
+            let (mut dictRegistry, mut recordOwner, recordReservation, mut recordTask) =
+                ftIssueCanonicalStartFixture(&recordFixture, sFault == "missing-record");
+            recordTask.fnRequestCancel(&recordReservation).unwrap();
+            let recordSnapshot = recordOwner.frecordBorrowOwnership().clone();
+            let pathJournal = recordFixture.pathControl.join("journal/fixture-owner.operationJournal");
+            let optionalbaExpected = match sFault {
+                "missing" => { fs::remove_file(&pathJournal).unwrap(); None }
+                "malformed" => { fs::write(&pathJournal, b"{").unwrap(); Some(b"{".to_vec()) }
+                _ => {
+                    let mut jsonJournal: serde_json::Value = serde_json::from_slice(&fs::read(&pathJournal).unwrap()).unwrap();
+                    if sFault == "missing-record" {
+                        jsonJournal["dictOperations"].as_object_mut().unwrap().remove("fixture-start").unwrap();
+                    } else if sFault == "different-preparation" {
+                        jsonJournal["dictOperations"]["fixture-start"]["sPreparedIso"] = serde_json::json!("2001-03-03T04:05:06+00:00");
+                    } else {
+                        jsonJournal["dictOperations"]["fixture-start"]["sState"] = serde_json::json!("NEEDS_RECONCILIATION");
+                    }
+                    let baChanged = serde_json::to_vec(&jsonJournal).unwrap();
+                    fs::write(&pathJournal, &baChanged).unwrap();
+                    Some(baChanged)
+                }
+            };
+            let recordDaemon = frecordObserveStartFixture(&recordTask, &recordReservation, Some(&[]), Some(&[]));
+            let recordSettled = recordEngine.frecordSettleCanonicalFailedStart(&mut dictRegistry, &mut recordOwner,
+                &recordReservation, &recordTask, &identityLease, recordDaemon).unwrap();
+            assert!(matches!((sFault, recordSettled.resultJournal),
+                ("missing" | "missing-record", Err(JournalSessionError::Decision(JournalDecisionRefusal::OperationMissing { .. })))
+                | ("malformed", Err(JournalSessionError::Unwritable(_)))
+                | ("different-preparation", Err(JournalSessionError::StartPreparationChanged))
+                | ("needs-reconciliation", Err(JournalSessionError::Decision(JournalDecisionRefusal::NeedsReconciliation { .. })))));
+            let bQuarantined = matches!(sFault, "malformed" | "needs-reconciliation");
+            let bStale = sFault == "different-preparation";
+            assert_eq!(recordSettled.optionalresultOwnership, (!bStale).then_some(Ok((true, !bQuarantined))));
+            assert_eq!(dictRegistry.fnRequireCurrentStartReservation(&recordSnapshot, &recordReservation),
+                if bStale { Ok(()) } else { Err(OwnershipRegistryError::StaleStartReservation) });
+            assert_eq!(dictRegistry.fbReadPoisonPresence(&recordSnapshot), Ok(bQuarantined));
+            match optionalbaExpected {
+                Some(baExpected) => assert_eq!(fs::read(&pathJournal).unwrap(), baExpected),
+                None => assert_eq!(fs::read(&pathJournal).unwrap_err().kind(), std::io::ErrorKind::NotFound),
+            }
+            fnRequireCanonicalBusy(&recordFixture);
+            fnDisposeCanonicalStartFixture(recordFixture, recordOwner);
+        }
+    }
+
+    #[test]
+    fn fnRetainTheReservationAndRealStoreErrorBeforeOwnershipCommit() {
+        let recordEngine = BrowserBootstrapEngine::frecordCreate();
+        let identityLease = LeaseIdentity::fidentityCreateLease("literal-lease-distinct".into());
+        for bPhysicalConclusive in [false, true] {
+            let recordFixture = JournalMutationFixture::frecordCreate();
+            let (mut dictRegistry, mut recordOwner, recordReservation, mut recordTask) = ftIssueCanonicalStartFixture(&recordFixture, true);
+            recordTask.fnRequestCancel(&recordReservation).unwrap();
+            let recordSnapshot = recordOwner.frecordBorrowOwnership().clone();
+            let pathJournal = recordFixture.pathControl.join("journal/fixture-owner.operationJournal");
+            let baPrepared = fs::read(&pathJournal).unwrap();
+            let pathTemporary = pathJournal.with_file_name(format!("fixture-owner.operationJournal.partialWrite.{}", std::process::id()));
+            fs::create_dir(&pathTemporary).unwrap();
+            let recordDaemon = frecordObserveStartFixture(&recordTask, &recordReservation, Some(&[]),
+                bPhysicalConclusive.then_some(&[]));
+            let recordSettled = recordEngine.frecordSettleCanonicalFailedStart(&mut dictRegistry, &mut recordOwner,
+                &recordReservation, &recordTask, &identityLease, recordDaemon).unwrap();
+            assert!(matches!(recordSettled.resultJournal, Err(JournalSessionError::Store(JournalStoreError::Io(errorStore)))
+                if errorStore.listIoIssues.iter().any(|errorIssue| errorIssue.recordStage == JournalStoreStage::CreateTemporary)));
+            assert_eq!(recordSettled.optionalresultOwnership, None);
+            assert_eq!(dictRegistry.fnRequireCurrentStartReservation(&recordSnapshot, &recordReservation), Ok(()));
+            assert_eq!(dictRegistry.fbReadPoisonPresence(&recordSnapshot), Ok(false));
+            assert_eq!(fs::read(&pathJournal).unwrap(), baPrepared);
+            fnRequireCanonicalBusy(&recordFixture);
+            fnDisposeCanonicalStartFixture(recordFixture, recordOwner);
         }
     }
 

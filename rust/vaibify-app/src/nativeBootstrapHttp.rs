@@ -515,6 +515,26 @@ mod tests {
 
     #[tokio::test]
     async fn fnHonorACapRaisedDuringTheReconnectWait() {
+        let recordCap = std::cell::Cell::new(0.0);
+        fnCheckCapRaisedDuringTheReconnectWait(
+            || recordCap.get(), || recordCap.set(f64::INFINITY),
+        ).await;
+    }
+
+    #[tokio::test]
+    async fn fnHonorTimeoutTextDuringTheReconnectWait() {
+        let recordCapPreference = std::cell::Cell::new("\u{10d40}");
+        let fdReadCap = || crate::sessionTimeout::fdResolveTimeoutSeconds(
+            Some("1__0"), Some(recordCapPreference.get()), 60.0);
+        assert_eq!(fdReadCap(), 0.0);
+        fnCheckCapRaisedDuringTheReconnectWait(
+            fdReadCap, || recordCapPreference.set("never"),
+        ).await;
+    }
+
+    async fn fnCheckCapRaisedDuringTheReconnectWait(
+        fdReadCap: impl Fn() -> f64, fnRaiseCap: impl Fn(),
+    ) {
         let (recordEngine, iPort, recordStop, taskServer) = ftStartHttp().await;
         let (recordIssued, baBody) = ftRedeemBrowserWithRequest(&recordEngine, iPort).await;
         let (mut dictRegistry, recordOwner, identityLease) = ftBindBrowserFixture(&recordIssued.sSessionId);
@@ -522,12 +542,11 @@ mod tests {
             &recordOwner, &recordIssued.sCredential, &identityLease, BrowserLane::Pipeline, false).unwrap();
         let lockRegistry = tokio::sync::Mutex::new(dictRegistry);
         let (recordCancel, recordShutdown) = oneshot::channel();
-        let recordCap = std::cell::Cell::new(0.0);
         let recordReads = std::cell::Cell::new(0);
         let futureRun = recordEngine.fnRunSessionEvaluator(&lockRegistry, recordShutdown,
             Duration::from_millis(5), 0.0, || {
                 recordReads.set(recordReads.get() + 1);
-                (recordCap.get(), f64::INFINITY)
+                (fdReadCap(), f64::INFINITY)
             }, || "now".into());
         tokio::pin!(futureRun);
         assert!(futures_util::poll!(&mut futureRun).is_pending());
@@ -535,7 +554,7 @@ mod tests {
         let lockHeld = lockRegistry.lock().await;
         tokio::time::sleep(Duration::from_millis(10)).await;
         assert!(futures_util::poll!(&mut futureRun).is_pending());
-        recordCap.set(f64::INFINITY);
+        fnRaiseCap();
         drop(lockHeld);
         assert!(lockRegistry.try_lock().is_err(), "the queued evaluator must be first in line");
         assert!(futures_util::poll!(&mut futureRun).is_pending());
@@ -545,7 +564,7 @@ mod tests {
         assert_eq!(ftPostBody(iPort, &format!("127.0.0.1:{iPort}"), &[], &baBody).await.0, 200);
         assert!(matches!(recordNotice.try_recv(), Err(tokio::sync::broadcast::error::TryRecvError::Empty)));
         let (jsonLifetime, optionalsWarningPrefix) = recordEngine.ftReadSessionExpiryView(
-            &recordIssued.sCredential, recordCap.get()).unwrap();
+            &recordIssued.sCredential, fdReadCap()).unwrap();
         assert_eq!(jsonLifetime, serde_json::json!({
             "bSessionKnown": true, "bNeverExpires": true, "fSecondsUntilSessionCap": null,
             "fCapSeconds": null, "fElapsedFraction": null, "fWarningFraction": null,

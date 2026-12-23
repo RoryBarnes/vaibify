@@ -17,6 +17,7 @@ pub(crate) mod journalSession;
 pub mod intendedRootRead;
 
 pub mod browserBootstrap;
+mod sessionTimeout;
 pub mod nativeBootstrapHttp;
 pub mod nativeApplication;
 pub(crate) mod requestJsonEncoding;

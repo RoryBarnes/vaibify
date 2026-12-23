@@ -428,6 +428,79 @@ def testPendingStartIsVisibleToTheCurrentOwnerOnly():
     assert iCode == 403
 
 
+@pytest.mark.falsification
+@pytest.mark.parametrize("bHubPressure", [False, True])
+def testCapacityPressurePreservesTheLiveStartAndItsFinalPoll(monkeypatch, bHubPressure):
+    """An older pending start must still publish its final outcome at capacity.
+
+    Kills: count live starts toward the settled result limits.
+    """
+    monkeypatch.setattr(startResultStore, "F_RESULT_TTL_SECONDS", 900.0)
+    reservation = freservationBuild()
+    recordOwner = frecordOwnerBuild(reservation=reservation)
+    appState = fappStateBuild(recordOwner)
+    sReservationId = reservation.sReservationId
+    startResultStore.fnOpenStartResult(appState, sReservationId, S_NAME, S_SESSION)
+    fNow = time.monotonic()
+    appState.dictStartResults[sReservationId].fCreatedMonotonic = fNow - 10
+    iCount = (
+        startResultStore.I_RESULT_CAP_TOTAL if bHubPressure
+        else startResultStore.I_RESULT_CAP_PER_SESSION
+    )
+    for iIndex in range(iCount):
+        sPeerId = f"settled-{iIndex}"
+        sPeerSession = f"peer-session-{iIndex}" if bHubPressure else S_SESSION
+        startResultStore.fnOpenStartResult(appState, sPeerId, f"peer-{iIndex}", sPeerSession)
+        startResultStore.fnCloseStartResult(appState, sPeerId, startResultStore.S_RESULT_SUCCEEDED)
+        recordPeer = appState.dictStartResults[sPeerId]
+        recordPeer.fCreatedMonotonic = fNow - 5 + iIndex / 100
+        recordPeer.fSettledMonotonic = fNow - 2 + iIndex / 100
+
+    iCode, dictBody = startReservation.ftPollStartStatus(appState, S_NAME, S_SESSION)
+    assert iCode == 200
+    assert dictBody["sState"] == startResultStore.S_RESULT_PENDING
+    assert dictBody["sReservationId"] == sReservationId
+    assert "sLeaseId" not in dictBody
+    assert len(appState.dictStartResults) == iCount + 1
+    assert recordOwner.reservation is reservation
+    assert startReservation.ftPollStartStatus(appState, S_NAME, S_OTHER_SESSION)[0] == 403
+
+    asyncio.run(startReservation._fnSettleStartSuccess(
+        appState, S_NAME, reservation, S_CREATED_ID,
+        SimpleNamespace(bNeverSleep=False),
+    ))
+    iCode, dictBody = startReservation.ftPollStartStatus(appState, S_NAME, S_SESSION)
+    assert iCode == 200
+    assert dictBody["sState"] == startResultStore.S_RESULT_SUCCEEDED
+    assert dictBody["sReservationId"] == sReservationId
+    assert dictBody["sLeaseId"] == recordOwner.sLeaseId
+    assert dictBody["sContainerId"] == S_CREATED_ID
+    assert len(appState.dictStartResults) == iCount
+    assert "settled-0" not in appState.dictStartResults
+    assert f"settled-{iCount - 1}" in appState.dictStartResults
+    assert recordOwner.reservation is None
+    assert fdictJournalOperations() == {}
+
+
+@pytest.mark.parametrize("bHubPressure", [False, True])
+def testSettledCapacityKeepsTheExistingCreationAndInsertionTies(monkeypatch, bHubPressure):
+    monkeypatch.setattr(startResultStore, "F_RESULT_TTL_SECONDS", 900.0)
+    monkeypatch.setattr(
+        startResultStore, "I_RESULT_CAP_TOTAL" if bHubPressure else "I_RESULT_CAP_PER_SESSION", 1,
+    )
+    appState = fappStateBuild()
+    fNow = time.monotonic()
+    for sReservationId, fCreated in [("older", fNow - 2), ("first", fNow - 1), ("second", fNow - 1)]:
+        sSession = sReservationId if bHubPressure else S_SESSION
+        startResultStore.fnOpenStartResult(appState, sReservationId, sReservationId, sSession)
+        appState.dictStartResults[sReservationId].fCreatedMonotonic = fCreated
+    for sReservationId in ["second", "first", "older"]:
+        startResultStore.fnCloseStartResult(appState, sReservationId, startResultStore.S_RESULT_SUCCEEDED)
+        appState.dictStartResults[sReservationId].fSettledMonotonic = fNow
+    startResultStore.frecordLatestResultForContainer(appState, "unrelated")
+    assert list(appState.dictStartResults) == (["second"] if bHubPressure else ["first"])
+
+
 def testSucceededStartAfterReleaseGivesNoLease():
     """With the ownership released, the initiator gets the outcome only."""
     appState = fappStateBuild()
