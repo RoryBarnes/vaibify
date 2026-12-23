@@ -3,7 +3,7 @@
 //! poison fencing and eventual settlement around this safe runtime state.
 #![forbid(unsafe_code)]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 use std::time::Instant;
 use vaibify_domain::operationJournal::PythonString;
@@ -128,11 +128,26 @@ impl OwnershipRegistryRecord {
 
 pub struct RuntimeOwnershipRegistry {
     dictOwners: BTreeMap<ResourceName, OwnershipRegistryRecord>,
+    dictLiveTerminalIds: BTreeMap<ResourceName, BTreeSet<PythonString>>,
 }
 
 impl RuntimeOwnershipRegistry {
     pub fn fdictCreateEmpty() -> Self {
-        Self { dictOwners: BTreeMap::new() }
+        Self { dictOwners: BTreeMap::new(), dictLiveTerminalIds: BTreeMap::new() }
+    }
+
+    /// Record an already observed terminal execution. It survives browser disconnects.
+    pub fn fnRecordLiveTerminal(&mut self, sName: ResourceName, sOperationId: PythonString) {
+        self.dictLiveTerminalIds.entry(sName).or_default().insert(sOperationId);
+    }
+
+    pub fn foptionalsetBorrowLiveTerminalIds(&self, sName: &ResourceName) -> Option<&BTreeSet<PythonString>> {
+        self.dictLiveTerminalIds.get(sName)
+    }
+
+    /// Snapshot the names whose terminal records still require retention at shutdown.
+    pub fn fsetReadNamesWithLiveTerminalRecords(&self) -> BTreeSet<ResourceName> {
+        self.dictLiveTerminalIds.keys().cloned().collect()
     }
 
     fn foptionaltFindBrowserOwner(
@@ -1091,6 +1106,31 @@ mod tests {
             assert_eq!(dictRegistry.ftSettleFailedStart(&recordOwner, &recordReservation, &identityLease, true, true),
                 Ok((true, bMayRelease)));
         }
+    }
+
+    #[test]
+    fn fnScopeLiveTerminalIdsByHubAndResourceName() {
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let mut dictOtherHub = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let sFirst = ResourceName::fsCreate("alpha-name".into());
+        let sSecond = ResourceName::fsCreate("opaque-id".into());
+        let sSharedOperation = PythonString::fsCreateFromUnicode("shared-terminal-operation");
+        let sFirstOperation = PythonString::fsCreateFromUnicode("additional-terminal-operation");
+        dictRegistry.fnRecordLiveTerminal(sFirst.clone(), sSharedOperation.clone());
+        dictRegistry.fnRecordLiveTerminal(sFirst.clone(), sFirstOperation.clone());
+        assert_eq!(dictRegistry.fsetReadNamesWithLiveTerminalRecords(), BTreeSet::from([sFirst.clone()]));
+        assert!(dictRegistry.foptionalsetBorrowLiveTerminalIds(&sSecond).is_none());
+        assert!(dictOtherHub.fsetReadNamesWithLiveTerminalRecords().is_empty());
+        dictRegistry.fnRecordLiveTerminal(sSecond.clone(), sSharedOperation.clone());
+        dictOtherHub.fnRecordLiveTerminal(sFirst.clone(), sSharedOperation.clone());
+        dictRegistry.fnRecordLiveTerminal(sFirst.clone(), sSharedOperation.clone());
+        assert_eq!(dictRegistry.foptionalsetBorrowLiveTerminalIds(&sFirst),
+            Some(&BTreeSet::from([sSharedOperation.clone(), sFirstOperation])));
+        assert_eq!(dictRegistry.foptionalsetBorrowLiveTerminalIds(&sSecond),
+            Some(&BTreeSet::from([sSharedOperation.clone()])));
+        assert_eq!(dictOtherHub.foptionalsetBorrowLiveTerminalIds(&sFirst), Some(&BTreeSet::from([sSharedOperation])));
+        assert_eq!(dictRegistry.fsetReadNamesWithLiveTerminalRecords(), BTreeSet::from([sFirst.clone(), sSecond]));
+        assert_eq!(dictOtherHub.fsetReadNamesWithLiveTerminalRecords(), BTreeSet::from([sFirst]));
     }
 
     #[test]
