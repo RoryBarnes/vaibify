@@ -4,7 +4,7 @@
 #![forbid(unsafe_code)]
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 use std::time::Instant;
 use vaibify_domain::operationJournal::PythonString;
 use vaibify_domain::ownershipIdentity::OwnershipIdentity;
@@ -21,6 +21,8 @@ pub enum OwnershipRegistryError {
     DuplicatePipeline,
     ConnectionCountOverflow,
     Poisoned,
+    StaleStartReservation,
+    StartTaskAlreadyIssued,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,6 +37,7 @@ pub struct StartReservation {
     identityResource: Arc<ResourceId>,
     sOperationId: PythonString,
     optionalidentityEstablished: Option<Arc<OwnershipIdentity>>,
+    recordTaskIssued: AtomicBool,
 }
 
 struct OwnershipRegistryRecord {
@@ -192,6 +195,7 @@ impl RuntimeOwnershipRegistry {
         let recordReservation = Arc::new(StartReservation {
             identityResource: Arc::clone(&recordOwner.identityResource), sOperationId,
             optionalidentityEstablished: Some(Arc::clone(&recordOwner.identityOwnership)),
+            recordTaskIssued: AtomicBool::new(false),
         });
         let recordSnapshot = recordOwner.frecordCaptureOwnership(&sName);
         recordOwner.optionalrecordStartReservation = Some(Arc::clone(&recordReservation));
@@ -301,9 +305,25 @@ impl RuntimeOwnershipRegistry {
         if recordOwner.optionalrecordStartReservation.is_some() { return Ok(None); }
         let recordReservation = Arc::new(StartReservation {
             identityResource: Arc::clone(&recordOwner.identityResource), sOperationId, optionalidentityEstablished: None,
+            recordTaskIssued: AtomicBool::new(false),
         });
         recordOwner.optionalrecordStartReservation = Some(Arc::clone(&recordReservation));
         Ok(Some(recordReservation))
+    }
+
+    /// Issue the sole task for the current reservation. The issuance stays with the
+    /// reservation across ownership transfer and is never reset on that allocation.
+    pub fn fnIssueStartTask(
+        &mut self, recordSnapshot: &OwnershipSnapshot, recordReservation: &Arc<StartReservation>,
+    ) -> Result<(), OwnershipRegistryError> {
+        let recordOwner = self.frecordReadCurrentOwnerMut(recordSnapshot)?;
+        if !recordOwner.fbMatchesStartReservation(recordReservation) {
+            return Err(OwnershipRegistryError::StaleStartReservation);
+        }
+        if recordReservation.recordTaskIssued.swap(true, Ordering::Relaxed) {
+            return Err(OwnershipRegistryError::StartTaskAlreadyIssued);
+        }
+        Ok(())
     }
 
     /// Clear a successful attempt and renew any existing grace for the current owner.
@@ -827,6 +847,39 @@ mod tests {
         dictRegistry: &mut RuntimeOwnershipRegistry, recordOwner: &OwnershipSnapshot,
     ) -> Result<Option<Arc<StartReservation>>, OwnershipRegistryError> {
         dictRegistry.foptionalrecordReserveStart(recordOwner, PythonString::fsCreateFromUnicode("fixture-start"))
+    }
+
+    #[test]
+    fn fnIssueEachCurrentStartTaskOnceAcrossOwnershipTransfer() {
+        for bIssuedBeforeTransfer in [false, true] {
+            let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+            let recordPrior = frecordAdoptFixture(&mut dictRegistry, "first", "opaque-a", "lease-A", "7", "browser-A");
+            let recordReservation = foptionalrecordReserveFixtureStart(&mut dictRegistry, &recordPrior).unwrap().unwrap();
+            let mut dictForeign = RuntimeOwnershipRegistry::fdictCreateEmpty();
+            let recordForeign = frecordAdoptFixture(&mut dictForeign, "first", "opaque-a", "lease-A", "7", "browser-A");
+            let recordForeignReservation = foptionalrecordReserveFixtureStart(&mut dictForeign, &recordForeign).unwrap().unwrap();
+            assert_eq!(dictRegistry.fnIssueStartTask(&recordPrior, &recordForeignReservation),
+                Err(OwnershipRegistryError::StaleStartReservation));
+            assert_eq!(dictRegistry.fnIssueStartTask(&recordForeign, &recordReservation),
+                Err(OwnershipRegistryError::StaleOwnership));
+            assert_eq!(dictForeign.fnIssueStartTask(&recordForeign, &recordForeignReservation), Ok(()));
+            if bIssuedBeforeTransfer {
+                assert_eq!(dictRegistry.fnIssueStartTask(&recordPrior, &recordReservation), Ok(()));
+            }
+            let recordSuccessor = dictRegistry.frecordReplaceAdoptedOwnership(
+                &recordPrior, fidentityCreateFixture("lease-B", "8", "browser-B")).unwrap();
+            assert_eq!(dictRegistry.fnIssueStartTask(&recordPrior, &recordReservation),
+                Err(OwnershipRegistryError::StaleOwnership));
+            let resultIssue = dictRegistry.fnIssueStartTask(&recordSuccessor, &recordReservation);
+            assert_eq!(resultIssue, if bIssuedBeforeTransfer { Err(OwnershipRegistryError::StartTaskAlreadyIssued) } else { Ok(()) });
+            assert_eq!(dictRegistry.fnIssueStartTask(&recordSuccessor, &Arc::clone(&recordReservation)),
+                Err(OwnershipRegistryError::StartTaskAlreadyIssued));
+            assert_eq!(dictRegistry.fbSettleSuccessfulStart(&recordSuccessor, &recordReservation), Ok(true));
+            let recordNewer = foptionalrecordReserveFixtureStart(&mut dictRegistry, &recordSuccessor).unwrap().unwrap();
+            assert_eq!(dictRegistry.fnIssueStartTask(&recordSuccessor, &recordReservation),
+                Err(OwnershipRegistryError::StaleStartReservation));
+            assert_eq!(dictRegistry.fnIssueStartTask(&recordSuccessor, &recordNewer), Ok(()));
+        }
     }
 
     fn ftAdoptStartFixture(

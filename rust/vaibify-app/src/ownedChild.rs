@@ -13,6 +13,9 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, ChildStdin, ChildStdout, ChildStderr, Command};
 use tokio::sync::Notify;
 use tokio::time::{Instant, sleep_until};
+use vaibify_runtime::ownershipRegistry::{
+    OwnershipRegistryError, OwnershipSnapshot, RuntimeOwnershipRegistry, StartReservation,
+};
 use crate::journalDiskCapture::operatingSystem;
 
 const I_OWNED_CHILD_CHUNK_BYTES: usize = 8192;
@@ -24,7 +27,10 @@ struct OwnedChildIdentityState;
 pub(crate) struct OwnedChildIdentity { recordIdentity: Arc<OwnedChildIdentityState> }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum OwnedChildRefusal { WrongChild, InputTooLarge, InvalidTiming }
+pub(crate) enum OwnedChildRefusal {
+    WrongChild, InputTooLarge, InvalidTiming, WrongStartReservation, StartCancelled,
+    UnsettledStartChild, MissingStartChild, StartAdmissionOpen,
+}
 
 #[derive(Debug)]
 pub(crate) enum OwnedChildSpawnFailure { Refused(OwnedChildRefusal), Io(io::Error) }
@@ -127,6 +133,17 @@ pub(crate) struct OwnedChildReceipt<'a> {
     pub listIssues: &'a [OwnedChildIoIssue],
 }
 
+impl OwnedChildReceipt<'_> {
+    fn fbIsDirectChildSettled(&self) -> bool {
+        self.optionalprocessExit.is_some() && !self.bWaitUncertain
+            && self.recordStdinClose == OwnedChildCloseState::CheckedClosed
+            && self.recordStdout.recordClose == OwnedChildCloseState::CheckedClosed
+            && self.recordStderr.recordClose == OwnedChildCloseState::CheckedClosed
+    }
+
+    fn fbWasSignalled(&self) -> bool { self.bTerminateSent || self.bKillRequested }
+}
+
 pub(crate) struct OwnedChildLaunch {
     pub recordChild: OwnedChild,
     pub identityChild: OwnedChildIdentity,
@@ -207,6 +224,95 @@ pub(crate) fn frecordSpawnOwnedChild(mut processCommand: Command, baInput: Vec<u
         bSignalUncertain: false, listIssues: Vec::new(),
     };
     Ok(OwnedChildLaunch { recordChild, identityChild, recordCancellation: OwnedChildCancellation { recordRequest } })
+}
+
+/// Owns sequential direct children for a single already admitted start attempt.
+#[must_use = "Retain the start task through supervision and direct-child settlement"]
+pub(crate) struct ReservedStartTask {
+    recordReservation: Arc<StartReservation>,
+    optionalrecordLaunch: Option<OwnedChildLaunch>,
+    bCancelRequested: bool,
+    bEarlierProcessWasSignalled: bool,
+}
+
+impl ReservedStartTask {
+    pub(crate) fn frecordIssue(
+        dictRegistry: &mut RuntimeOwnershipRegistry, recordOwner: &OwnershipSnapshot,
+        recordReservation: Arc<StartReservation>,
+    ) -> Result<Self, OwnershipRegistryError> {
+        dictRegistry.fnIssueStartTask(recordOwner, &recordReservation)?;
+        Ok(Self { recordReservation, optionalrecordLaunch: None, bCancelRequested: false, bEarlierProcessWasSignalled: false })
+    }
+
+    fn fnRequireReservation(&self, recordReservation: &Arc<StartReservation>) -> Result<(), OwnedChildRefusal> {
+        if !Arc::ptr_eq(&self.recordReservation, recordReservation) {
+            return Err(OwnedChildRefusal::WrongStartReservation);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn fnRequestCancel(&mut self, recordReservation: &Arc<StartReservation>) -> Result<(), OwnedChildRefusal> {
+        self.fnRequireReservation(recordReservation)?;
+        self.bCancelRequested = true;
+        if let Some(recordLaunch) = &self.optionalrecordLaunch {
+            recordLaunch.recordCancellation.fnRequestCancel(&recordLaunch.identityChild)?;
+        }
+        Ok(())
+    }
+
+    /// Check and adopt synchronously so an await cannot lose custody of a spawned child.
+    pub(crate) fn fnLaunchChild(
+        &mut self, recordReservation: &Arc<StartReservation>, processCommand: Command, baInput: Vec<u8>,
+        recordLimits: OwnedChildCaptureLimits, recordTiming: OwnedChildTiming,
+    ) -> Result<(), OwnedChildSpawnFailure> {
+        self.fnRequireReservation(recordReservation).map_err(OwnedChildSpawnFailure::Refused)?;
+        if self.bCancelRequested {
+            return Err(OwnedChildSpawnFailure::Refused(OwnedChildRefusal::StartCancelled));
+        }
+        if let Some(recordLaunch) = &self.optionalrecordLaunch {
+            let recordReceipt = recordLaunch.recordChild.frecordBorrowReceipt(&recordLaunch.identityChild)
+                .map_err(OwnedChildSpawnFailure::Refused)?;
+            if !recordReceipt.fbIsDirectChildSettled() {
+                return Err(OwnedChildSpawnFailure::Refused(OwnedChildRefusal::UnsettledStartChild));
+            }
+            self.bEarlierProcessWasSignalled |= recordReceipt.fbWasSignalled();
+        }
+        self.optionalrecordLaunch = Some(frecordSpawnOwnedChild(processCommand, baInput, recordLimits, recordTiming)?);
+        Ok(())
+    }
+
+    /// The caller can drop this wait to record cancellation, then resume on the same child.
+    pub(crate) async fn frecordSuperviseCurrent(
+        &mut self, recordReservation: &Arc<StartReservation>,
+    ) -> Result<OwnedChildReceipt<'_>, OwnedChildRefusal> {
+        self.fnRequireReservation(recordReservation)?;
+        let recordLaunch = self.optionalrecordLaunch.as_mut().ok_or(OwnedChildRefusal::MissingStartChild)?;
+        recordLaunch.recordChild.frecordSupervise(&recordLaunch.identityChild).await
+    }
+
+    /// Return the current child's observed exit and whether any direct child was signalled.
+    pub(crate) fn ftReadDirectChildFacts(
+        &self, recordReservation: &Arc<StartReservation>,
+    ) -> Result<(Option<ExitStatus>, bool), OwnedChildRefusal> {
+        self.fnRequireReservation(recordReservation)?;
+        let Some(recordLaunch) = &self.optionalrecordLaunch else { return Ok((None, false)); };
+        let recordReceipt = recordLaunch.recordChild.frecordBorrowReceipt(&recordLaunch.identityChild)?;
+        Ok((recordReceipt.optionalprocessExit,
+            self.bEarlierProcessWasSignalled || recordReceipt.fbWasSignalled()))
+    }
+
+    /// After cancellation closes launch admission, report (directly settled, any signal sent).
+    /// A task that never launched a child is directly settled once admission closes.
+    pub(crate) fn ftReadCancelledDirectSettlement(
+        &self, recordReservation: &Arc<StartReservation>,
+    ) -> Result<(bool, bool), OwnedChildRefusal> {
+        self.fnRequireReservation(recordReservation)?;
+        if !self.bCancelRequested { return Err(OwnedChildRefusal::StartAdmissionOpen); }
+        let Some(recordLaunch) = &self.optionalrecordLaunch else { return Ok((true, false)); };
+        let recordReceipt = recordLaunch.recordChild.frecordBorrowReceipt(&recordLaunch.identityChild)?;
+        Ok((recordReceipt.fbIsDirectChildSettled(),
+            self.bEarlierProcessWasSignalled || recordReceipt.fbWasSignalled()))
+    }
 }
 
 impl OwnedChild {
@@ -411,6 +517,11 @@ mod tests {
     use std::os::unix::fs::DirBuilderExt;
     use std::os::unix::process::ExitStatusExt;
     use std::sync::atomic::AtomicU64;
+    use vaibify_domain::operationJournal::{JournalInteger, PythonString};
+    use vaibify_domain::ownershipIdentity::{OwnershipIdentity, S_NO_PRIOR_OWNER};
+    use vaibify_domain::resourceIdentity::{
+        BrowserSessionIdentity, LeaseGeneration, LeaseIdentity, ResourceId, ResourceName,
+    };
 
     static I_NEXT_FIXTURE: AtomicU64 = AtomicU64::new(0);
 
@@ -441,6 +552,38 @@ mod tests {
             recordTerminateGrace: Duration::from_secs(1), recordFinalWaitGrace: Duration::from_secs(5), recordPipeDrainGrace: Duration::from_secs(2) }
     }
 
+    fn ftCreateStartReservation() -> (RuntimeOwnershipRegistry, OwnershipSnapshot, Arc<StartReservation>) {
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let identityOwnership = OwnershipIdentity::fidentityRecordOwnership(
+            LeaseIdentity::fidentityCreateLease(S_NO_PRIOR_OWNER.into()),
+            LeaseIdentity::fidentityCreateLease("fixture-lease".into()),
+            LeaseGeneration::fiCreateGeneration(JournalInteger::fiCreateFromDecimal("7").unwrap()),
+            BrowserSessionIdentity::fidentityCreateSession("fixture-browser".into()),
+        );
+        let (recordOwner, recordReservation) = dictRegistry.ftRecordAdoptedStart(
+            ResourceName::fsCreate("fixture-owner".into()),
+            ResourceId::fidentityCreateId("fixture-id".into()), identityOwnership,
+            PythonString::fsCreateFromUnicode("fixture-start")).unwrap();
+        (dictRegistry, recordOwner, recordReservation)
+    }
+
+    fn ftIssueFixtureStartTask() -> (ReservedStartTask, Arc<StartReservation>) {
+        let (mut dictRegistry, recordOwner, recordReservation) = ftCreateStartReservation();
+        let recordTask = ReservedStartTask::frecordIssue(
+            &mut dictRegistry, &recordOwner, Arc::clone(&recordReservation)).unwrap();
+        (recordTask, recordReservation)
+    }
+
+    fn fnLaunchStartFixture(
+        recordTask: &mut ReservedStartTask, recordReservation: &Arc<StartReservation>, sScript: &str,
+    ) -> Result<(), OwnedChildSpawnFailure> {
+        let mut processCommand = Command::new("/bin/sh");
+        processCommand.args(["-c", sScript]);
+        recordTask.fnLaunchChild(recordReservation, processCommand, Vec::new(),
+            OwnedChildCaptureLimits { iMaximumInputBytes: 0, iMaximumStdoutBytes: 64, iMaximumStderrBytes: 64 },
+            frecordTiming())
+    }
+
     fn fnAssertClosed(recordReceipt: &OwnedChildReceipt<'_>) {
         assert!(recordReceipt.optionalprocessExit.is_some());
         assert_eq!(recordReceipt.recordStdinClose, OwnedChildCloseState::CheckedClosed);
@@ -459,6 +602,147 @@ mod tests {
                 let _ = recordLaunch.recordChild.frecordObserveNext(&recordLaunch.identityChild).await.unwrap();
             }
         }).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn fnRememberCancellationBeforeTheFirstOrNextChildIsAdopted() {
+        for bFirstChildRan in [false, true] {
+            let (mut recordTask, recordReservation) = ftIssueFixtureStartTask();
+            let optionalprocessExit = if bFirstChildRan {
+                fnLaunchStartFixture(&mut recordTask, &recordReservation, "exit 0").unwrap();
+                let recordReceipt = recordTask.frecordSuperviseCurrent(&recordReservation).await.unwrap();
+                fnAssertClosed(&recordReceipt);
+                assert_eq!(recordReceipt.optionalprocessExit.unwrap().code(), Some(0));
+                recordReceipt.optionalprocessExit
+            } else { None };
+            assert_eq!(recordTask.ftReadCancelledDirectSettlement(&recordReservation), Err(OwnedChildRefusal::StartAdmissionOpen));
+            recordTask.fnRequestCancel(&recordReservation).unwrap();
+            assert!(matches!(fnLaunchStartFixture(&mut recordTask, &recordReservation, "exit 17"),
+                Err(OwnedChildSpawnFailure::Refused(OwnedChildRefusal::StartCancelled))));
+            assert_eq!(recordTask.ftReadDirectChildFacts(&recordReservation), Ok((optionalprocessExit, false)));
+            assert_eq!(recordTask.ftReadCancelledDirectSettlement(&recordReservation), Ok((true, false)));
+            if !bFirstChildRan {
+                assert!(matches!(recordTask.frecordSuperviseCurrent(&recordReservation).await,
+                    Err(OwnedChildRefusal::MissingStartChild)));
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn fnResumeTheSameReservedChildAfterDroppingSupervisionAndCancelIt() {
+        let (mut recordTask, recordReservation) = ftIssueFixtureStartTask();
+        let (_, _, recordForeign) = ftCreateStartReservation();
+        assert!(matches!(fnLaunchStartFixture(&mut recordTask, &recordForeign, "exit 17"),
+            Err(OwnedChildSpawnFailure::Refused(OwnedChildRefusal::WrongStartReservation))));
+        fnLaunchStartFixture(&mut recordTask, &recordReservation, "printf READY; exec /bin/sleep 10").unwrap();
+        let iSpawnedPid = recordTask.optionalrecordLaunch.as_ref().unwrap().recordChild.iSpawnedPid;
+        assert!(matches!(recordTask.ftReadDirectChildFacts(&recordForeign), Err(OwnedChildRefusal::WrongStartReservation)));
+        assert_eq!(recordTask.ftReadCancelledDirectSettlement(&recordForeign), Err(OwnedChildRefusal::WrongStartReservation));
+        assert!(matches!(recordTask.frecordSuperviseCurrent(&recordForeign).await, Err(OwnedChildRefusal::WrongStartReservation)));
+        assert_eq!(recordTask.fnRequestCancel(&recordForeign), Err(OwnedChildRefusal::WrongStartReservation));
+
+        let resultWait = tokio::time::timeout(Duration::from_millis(5),
+            recordTask.frecordSuperviseCurrent(&recordReservation)).await;
+        assert!(resultWait.is_err());
+        assert_eq!(recordTask.ftReadDirectChildFacts(&recordReservation), Ok((None, false)));
+        assert!(matches!(fnLaunchStartFixture(&mut recordTask, &recordReservation, "exit 17"),
+            Err(OwnedChildSpawnFailure::Refused(OwnedChildRefusal::UnsettledStartChild))));
+        fnAwaitReady(recordTask.optionalrecordLaunch.as_mut().unwrap()).await;
+
+        recordTask.fnRequestCancel(&recordReservation).unwrap();
+        assert_eq!(recordTask.ftReadDirectChildFacts(&recordReservation), Ok((None, false)));
+        assert_eq!(recordTask.ftReadCancelledDirectSettlement(&recordReservation), Ok((false, false)));
+        let recordReceipt = recordTask.frecordSuperviseCurrent(&recordReservation).await.unwrap();
+        fnAssertClosed(&recordReceipt);
+        assert_eq!(recordReceipt.iSpawnedPid, iSpawnedPid);
+        assert_eq!(recordReceipt.recordStdout.baRetained, b"READY");
+        assert_eq!(recordReceipt.optionalrecordStopReason, Some(OwnedChildStopReason::CancelRequested));
+        assert_eq!(recordReceipt.optionalprocessExit.unwrap().signal(), Some(libc::SIGTERM));
+        let optionalprocessExit = recordReceipt.optionalprocessExit;
+        assert_eq!(recordTask.ftReadDirectChildFacts(&recordReservation), Ok((optionalprocessExit, true)));
+        assert_eq!(recordTask.ftReadCancelledDirectSettlement(&recordReservation), Ok((true, true)));
+    }
+
+    #[tokio::test]
+    async fn fnUseOnlyTheCurrentReservedChildExitAcrossSequentialLaunches() {
+        let (mut recordTask, recordReservation) = ftIssueFixtureStartTask();
+        fnLaunchStartFixture(&mut recordTask, &recordReservation, "printf created; exit 0").unwrap();
+        let recordFirst = recordTask.frecordSuperviseCurrent(&recordReservation).await.unwrap();
+        fnAssertClosed(&recordFirst);
+        assert_eq!(recordFirst.optionalprocessExit.unwrap().code(), Some(0));
+        assert_eq!(recordFirst.recordStdout.baRetained, b"created");
+
+        fnLaunchStartFixture(&mut recordTask, &recordReservation, "printf started; exec /bin/sleep 10").unwrap();
+        assert_eq!(recordTask.ftReadDirectChildFacts(&recordReservation), Ok((None, false)));
+        assert!(matches!(fnLaunchStartFixture(&mut recordTask, &recordReservation, "exit 17"),
+            Err(OwnedChildSpawnFailure::Refused(OwnedChildRefusal::UnsettledStartChild))));
+        recordTask.fnRequestCancel(&recordReservation).unwrap();
+        assert_eq!(recordTask.ftReadDirectChildFacts(&recordReservation), Ok((None, false)));
+        assert_eq!(recordTask.ftReadCancelledDirectSettlement(&recordReservation), Ok((false, false)));
+        let recordSecond = recordTask.frecordSuperviseCurrent(&recordReservation).await.unwrap();
+        fnAssertClosed(&recordSecond);
+        assert_eq!(recordSecond.optionalprocessExit.unwrap().signal(), Some(libc::SIGTERM));
+        let optionalprocessExit = recordSecond.optionalprocessExit;
+        assert_eq!(recordTask.ftReadDirectChildFacts(&recordReservation), Ok((optionalprocessExit, true)));
+        assert_eq!(recordTask.ftReadCancelledDirectSettlement(&recordReservation), Ok((true, true)));
+    }
+
+    #[tokio::test]
+    async fn fnRefuseDuplicateStartTasksEvenWhileTheIssuedTaskOwnsALiveChild() {
+        let (mut dictRegistry, recordOwner, recordReservation) = ftCreateStartReservation();
+        let mut recordTask = ReservedStartTask::frecordIssue(
+            &mut dictRegistry, &recordOwner, Arc::clone(&recordReservation)).unwrap();
+        fnLaunchStartFixture(&mut recordTask, &recordReservation, "printf READY; exec /bin/sleep 10").unwrap();
+        fnAwaitReady(recordTask.optionalrecordLaunch.as_mut().unwrap()).await;
+        assert!(matches!(ReservedStartTask::frecordIssue(
+            &mut dictRegistry, &recordOwner, Arc::clone(&recordReservation)),
+            Err(OwnershipRegistryError::StartTaskAlreadyIssued)));
+        recordTask.fnRequestCancel(&recordReservation).unwrap();
+        assert_eq!(recordTask.ftReadCancelledDirectSettlement(&recordReservation), Ok((false, false)));
+        fnAssertClosed(&recordTask.frecordSuperviseCurrent(&recordReservation).await.unwrap());
+        assert_eq!(recordTask.ftReadCancelledDirectSettlement(&recordReservation), Ok((true, true)));
+    }
+
+    #[tokio::test]
+    async fn fnKeepCancelledStartUnsettledUntilAnIgnoringChildIsReaped() {
+        let (mut recordTask, recordReservation) = ftIssueFixtureStartTask();
+        fnLaunchStartFixture(&mut recordTask, &recordReservation,
+            "trap '' TERM; printf READY; exec /bin/sleep 10").unwrap();
+        fnAwaitReady(recordTask.optionalrecordLaunch.as_mut().unwrap()).await;
+        recordTask.fnRequestCancel(&recordReservation).unwrap();
+        {
+            let futureSupervise = recordTask.frecordSuperviseCurrent(&recordReservation);
+            tokio::pin!(futureSupervise);
+            assert!(futures_util::poll!(&mut futureSupervise).is_pending());
+        }
+        assert_eq!(recordTask.ftReadCancelledDirectSettlement(&recordReservation), Ok((false, true)));
+        let recordReceipt = recordTask.frecordSuperviseCurrent(&recordReservation).await.unwrap();
+        fnAssertClosed(&recordReceipt);
+        assert!(recordReceipt.bTerminateSent && recordReceipt.bKillRequested);
+        assert_eq!(recordReceipt.optionalprocessExit.unwrap().signal(), Some(libc::SIGKILL));
+        assert_eq!(recordTask.ftReadCancelledDirectSettlement(&recordReservation), Ok((true, true)));
+    }
+
+    #[tokio::test]
+    async fn fnRequirePipeClosureEvenAfterObservingTheReservedChildExit() {
+        let (mut recordTask, recordReservation) = ftIssueFixtureStartTask();
+        fnLaunchStartFixture(&mut recordTask, &recordReservation, "printf uncollected; exit 9").unwrap();
+        let recordLaunch = recordTask.optionalrecordLaunch.as_mut().unwrap();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while recordLaunch.recordChild.optionalprocessExit.is_none() {
+                recordLaunch.recordChild.fnObserveExit();
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        }).await.unwrap();
+        assert_eq!(recordTask.ftReadDirectChildFacts(&recordReservation).unwrap().0.unwrap().code(), Some(9));
+        assert!(matches!(fnLaunchStartFixture(&mut recordTask, &recordReservation, "exit 17"),
+            Err(OwnedChildSpawnFailure::Refused(OwnedChildRefusal::UnsettledStartChild))));
+        recordTask.fnRequestCancel(&recordReservation).unwrap();
+        assert_eq!(recordTask.ftReadCancelledDirectSettlement(&recordReservation), Ok((false, false)));
+        let recordReceipt = recordTask.frecordSuperviseCurrent(&recordReservation).await.unwrap();
+        fnAssertClosed(&recordReceipt);
+        assert_eq!(recordReceipt.recordStdout.baRetained, b"uncollected");
+        assert_eq!(recordTask.ftReadCancelledDirectSettlement(&recordReservation), Ok((true, false)));
     }
 
     #[tokio::test]

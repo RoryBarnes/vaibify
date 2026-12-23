@@ -152,18 +152,20 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::browserBootstrap::{BootstrapIssuedSession, BrowserConnectionError};
+    use crate::browserBootstrap::{BootstrapIssuedSession, BrowserConnectionError, ReservationDaemonObservation};
+    use crate::ownedChild::{OwnedChildCaptureLimits, OwnedChildRefusal, OwnedChildTiming, ReservedStartTask};
     use vaibify_domain::operationJournal::{JournalInteger, PythonString};
     use vaibify_domain::ownershipIdentity::{OwnershipIdentity, S_NO_PRIOR_OWNER};
     use vaibify_domain::resourceIdentity::{
         BrowserSessionIdentity, LeaseGeneration, LeaseIdentity, ResourceId, ResourceName,
     };
     use vaibify_runtime::ownershipRegistry::{
-        BrowserLane, OwnershipRegistryError, OwnershipSnapshot, RuntimeOwnershipRegistry,
+        BrowserLane, OwnershipRegistryError, OwnershipSnapshot, RuntimeOwnershipRegistry, StartReservation,
     };
     use std::time::Duration;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpStream;
+    use tokio::process::Command;
     use tokio::sync::oneshot::{self, Sender};
     use tokio::task::JoinHandle;
 
@@ -657,7 +659,7 @@ mod tests {
     async fn fnFenceOnlyTheQuarantinedPipelineAfterFailedStartSettlement() {
         use tokio::sync::broadcast::error::TryRecvError;
         let (recordEngine, iPort, recordStop, taskServer) = ftStartHttp().await;
-        for (bPhysical, bJournal, bNewer, bPoison) in [
+        for (bDaemonAnswered, bJournal, bNewer, bPoison) in [
             (false, false, false, true), (true, false, false, true), (true, true, false, false),
             (false, false, true, true), (true, false, true, false), (true, true, true, false),
         ] {
@@ -681,6 +683,9 @@ mod tests {
 
             let recordFailed = dictRegistry.foptionalrecordReserveStart(
                 &recordOwner, PythonString::fsCreateFromUnicode("failed-start")).unwrap().unwrap();
+            let mut recordTask = ReservedStartTask::frecordIssue(
+                &mut dictRegistry, &recordOwner, Arc::clone(&recordFailed)).unwrap();
+            recordTask.fnRequestCancel(&recordFailed).unwrap();
             let optionalrecordNewer = if bNewer {
                 assert_eq!(dictRegistry.fbSettleSuccessfulStart(&recordOwner, &recordFailed), Ok(true));
                 Some(dictRegistry.foptionalrecordReserveStart(
@@ -688,8 +693,11 @@ mod tests {
             } else { None };
             assert!(recordEngine.fbAuthorizeBrowserFrame(&dictRegistry, &recordPipeline,
                 &recordIssued.sCredential).unwrap());
+            let mut recordDaemon = ReservationDaemonObservation::frecordCapture(
+                &recordTask, &recordFailed, bDaemonAnswered.then_some(&[])).unwrap();
+            recordDaemon.fnRecordRecheck(&recordTask, &recordFailed, Some(&[])).unwrap();
             assert_eq!(recordEngine.ftSettleBrowserFailedStart(&mut dictRegistry, &recordOwner,
-                &recordFailed, &identityLease, bPhysical, bJournal), Ok((!bNewer, false)));
+                &recordFailed, &recordTask, &identityLease, recordDaemon, bJournal), Ok((!bNewer, false)));
             assert!(recordEngine.fbValidateCredential(&recordIssued.sCredential).unwrap());
             assert_eq!(recordEngine.fbAuthorizeBrowserFrame(&dictRegistry, &recordPipeline,
                 &recordIssued.sCredential).unwrap(), !bPoison);
@@ -715,6 +723,123 @@ mod tests {
         fnStopHttp(recordStop, taskServer).await;
     }
 
+    fn ftIssueFreshStartFixture() -> (RuntimeOwnershipRegistry, OwnershipSnapshot, LeaseIdentity, Arc<StartReservation>, ReservedStartTask) {
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let identityLease = LeaseIdentity::fidentityCreateLease("fixture-lease".into());
+        let identityOwnership = OwnershipIdentity::fidentityRecordOwnership(
+            LeaseIdentity::fidentityCreateLease(S_NO_PRIOR_OWNER.into()), identityLease.clone(),
+            LeaseGeneration::fiCreateGeneration(JournalInteger::fiCreateFromDecimal("7").unwrap()),
+            BrowserSessionIdentity::fidentityCreateSession("fixture-browser".into()),
+        );
+        let (recordOwner, recordReservation) = dictRegistry.ftRecordAdoptedStart(
+            ResourceName::fsCreate("fixture-name".into()), ResourceId::fidentityCreateId("distinct-id".into()),
+            identityOwnership, PythonString::fsCreateFromUnicode("fixture-start")).unwrap();
+        let recordTask = ReservedStartTask::frecordIssue(&mut dictRegistry, &recordOwner, Arc::clone(&recordReservation)).unwrap();
+        (dictRegistry, recordOwner, identityLease, recordReservation, recordTask)
+    }
+
+    fn fnLaunchSettlementFixture(recordTask: &mut ReservedStartTask, recordReservation: &Arc<StartReservation>, bWait: bool) {
+        let mut processCommand = if bWait { Command::new("/bin/sleep") } else { Command::new("/bin/sh") };
+        if bWait { processCommand.arg("10"); } else { processCommand.args(["-c", "exit 17"]); }
+        recordTask.fnLaunchChild(recordReservation, processCommand, Vec::new(),
+            OwnedChildCaptureLimits { iMaximumInputBytes: 0, iMaximumStdoutBytes: 64, iMaximumStderrBytes: 64 },
+            OwnedChildTiming { optionalrecordExecutionDeadline: None,
+                recordTerminateGrace: Duration::from_secs(1), recordFinalWaitGrace: Duration::from_secs(3),
+                recordPipeDrainGrace: Duration::from_secs(1) }).unwrap();
+    }
+
+    #[tokio::test]
+    async fn fnHoldFreshOwnershipUntilChildExitLabelAbsenceAndJournalSettlementAgree() {
+        let recordEngine = BrowserBootstrapEngine::frecordCreate();
+        let saAbsent: [&str; 0] = [];
+        let saFound = ["labelled-container"];
+        let optionalsaAbsent = Some(saAbsent.as_slice());
+        let optionalsaFound = Some(saFound.as_slice());
+        for (bSignalChild, bEarlierLookup, optionalsaLookup, bRechecked, optionalsaRecheck, bJournal, bMayRelease) in [
+            (false, false, optionalsaAbsent, true, optionalsaAbsent, true, true),
+            (true, false, optionalsaAbsent, true, optionalsaAbsent, true, false),
+            (true, false, optionalsaFound, true, optionalsaAbsent, true, true),
+            (true, true, optionalsaFound, true, optionalsaAbsent, true, false),
+            (true, false, None, true, optionalsaAbsent, true, false),
+            (true, false, optionalsaFound, false, None, true, false),
+            (true, false, optionalsaFound, true, None, true, false),
+            (true, false, optionalsaFound, true, optionalsaFound, true, false),
+            (true, false, optionalsaFound, true, optionalsaAbsent, false, false),
+        ] {
+            let (mut dictRegistry, recordOwner, identityLease, recordReservation, mut recordTask) = ftIssueFreshStartFixture();
+            fnLaunchSettlementFixture(&mut recordTask, &recordReservation, bSignalChild);
+            if bSignalChild {
+                recordTask.fnRequestCancel(&recordReservation).unwrap();
+            }
+            let optionalrecordEarlierLookup = bEarlierLookup.then(|| ReservationDaemonObservation::frecordCapture(
+                &recordTask, &recordReservation, optionalsaLookup).unwrap());
+            let recordExit = tokio::time::timeout(Duration::from_secs(7),
+                recordTask.frecordSuperviseCurrent(&recordReservation)).await.unwrap().unwrap();
+            assert!(recordExit.optionalprocessExit.is_some());
+            assert_eq!(recordExit.bTerminateSent || recordExit.bKillRequested, bSignalChild);
+            if !bSignalChild {
+                assert_eq!(recordExit.optionalprocessExit.unwrap().code(), Some(17));
+                recordTask.fnRequestCancel(&recordReservation).unwrap();
+            }
+            let mut recordDaemon = optionalrecordEarlierLookup.unwrap_or_else(||
+                ReservationDaemonObservation::frecordCapture(&recordTask, &recordReservation, optionalsaLookup).unwrap());
+            if bRechecked {
+                recordDaemon.fnRecordRecheck(&recordTask, &recordReservation, optionalsaRecheck).unwrap();
+                assert_eq!(recordDaemon.fnRecordRecheck(&recordTask, &recordReservation, optionalsaAbsent),
+                    Err(BrowserConnectionError::DaemonRecheckAlreadyRecorded));
+            }
+            assert_eq!(recordEngine.ftSettleBrowserFailedStart(&mut dictRegistry, &recordOwner, &recordReservation,
+                &recordTask, &identityLease, recordDaemon, bJournal), Ok((true, bMayRelease)));
+            assert_eq!(dictRegistry.fbReadPoisonPresence(&recordOwner), Ok(!bMayRelease));
+        }
+    }
+
+    #[tokio::test]
+    async fn fnHoldFreshOwnershipWhileChildExitIsUnconfirmed() {
+        let recordEngine = BrowserBootstrapEngine::frecordCreate();
+        let (mut dictRegistry, recordOwner, identityLease, recordReservation, mut recordTask) = ftIssueFreshStartFixture();
+        fnLaunchSettlementFixture(&mut recordTask, &recordReservation, true);
+        recordTask.fnRequestCancel(&recordReservation).unwrap();
+        let tChildBefore = recordTask.ftReadCancelledDirectSettlement(&recordReservation);
+        let mut recordDaemon = ReservationDaemonObservation::frecordCapture(&recordTask, &recordReservation, Some(&[])).unwrap();
+        recordDaemon.fnRecordRecheck(&recordTask, &recordReservation, Some(&[])).unwrap();
+        let resultSettlement = recordEngine.ftSettleBrowserFailedStart(&mut dictRegistry, &recordOwner, &recordReservation,
+            &recordTask, &identityLease, recordDaemon, true);
+        let recordExit = tokio::time::timeout(Duration::from_secs(7),
+            recordTask.frecordSuperviseCurrent(&recordReservation)).await.unwrap().unwrap();
+        assert!(recordExit.optionalprocessExit.is_some());
+        assert_eq!(tChildBefore, Ok((false, false)));
+        assert_eq!(resultSettlement, Ok((true, false)));
+        assert_eq!(dictRegistry.fbReadPoisonPresence(&recordOwner), Ok(true));
+    }
+
+    #[test]
+    fn fnRefuseOpenAdmissionForeignTasksAndForeignDaemonObservationsBeforeMutation() {
+        let recordEngine = BrowserBootstrapEngine::frecordCreate();
+        let (mut dictRegistry, recordOwner, identityLease, recordReservation, mut recordTask) = ftIssueFreshStartFixture();
+        let (_, _, _, recordForeign, mut recordForeignTask) = ftIssueFreshStartFixture();
+        recordForeignTask.fnRequestCancel(&recordForeign).unwrap();
+        let frecordObserveForeign = || ReservationDaemonObservation::frecordCapture(&recordForeignTask, &recordForeign, Some(&[])).unwrap();
+        assert_eq!(recordEngine.ftSettleBrowserFailedStart(&mut dictRegistry, &recordOwner, &recordReservation, &recordTask,
+            &identityLease, frecordObserveForeign(), false),
+            Err(BrowserConnectionError::StartTask(OwnedChildRefusal::StartAdmissionOpen)));
+        assert_eq!(recordEngine.ftSettleBrowserFailedStart(&mut dictRegistry, &recordOwner, &recordReservation, &recordForeignTask,
+            &identityLease, frecordObserveForeign(), false),
+            Err(BrowserConnectionError::StartTask(OwnedChildRefusal::WrongStartReservation)));
+        recordTask.fnRequestCancel(&recordReservation).unwrap();
+        assert_eq!(recordEngine.ftSettleBrowserFailedStart(&mut dictRegistry, &recordOwner, &recordReservation,
+            &recordTask, &identityLease, frecordObserveForeign(), false), Err(BrowserConnectionError::WrongDaemonReservation));
+        let mut recordDaemon = ReservationDaemonObservation::frecordCapture(&recordTask, &recordReservation, Some(&[])).unwrap();
+        assert_eq!(recordDaemon.fnRecordRecheck(&recordForeignTask, &recordForeign, Some(&[])),
+            Err(BrowserConnectionError::WrongDaemonReservation));
+        assert_eq!(dictRegistry.fbReadPoisonPresence(&recordOwner), Ok(false));
+        assert!(dictRegistry.foptionalrecordReserveStart(&recordOwner,
+            PythonString::fsCreateFromUnicode("unexpected-start")).unwrap().is_none());
+        recordDaemon.fnRecordRecheck(&recordTask, &recordReservation, Some(&[])).unwrap();
+        assert_eq!(recordEngine.ftSettleBrowserFailedStart(&mut dictRegistry, &recordOwner, &recordReservation, &recordTask,
+            &identityLease, recordDaemon, true), Ok((true, true)));
+    }
+
     #[tokio::test]
     async fn fnCloseLaggedPipelineAndLaterTerminalWhenQuarantinePrecedesExpiry() {
         use tokio::sync::broadcast::error::TryRecvError;
@@ -727,8 +852,13 @@ mod tests {
             &recordOwner, &recordIssued.sCredential, &identityLease, BrowserLane::Pipeline, false).unwrap();
         let recordFailed = dictRegistry.foptionalrecordReserveStart(
             &recordOwner, PythonString::fsCreateFromUnicode("failed-start")).unwrap().unwrap();
+        let mut recordTask = ReservedStartTask::frecordIssue(
+            &mut dictRegistry, &recordOwner, Arc::clone(&recordFailed)).unwrap();
+        recordTask.fnRequestCancel(&recordFailed).unwrap();
+        let mut recordDaemon = ReservationDaemonObservation::frecordCapture(&recordTask, &recordFailed, None).unwrap();
+        recordDaemon.fnRecordRecheck(&recordTask, &recordFailed, None).unwrap();
         assert_eq!(recordEngine.ftSettleBrowserFailedStart(&mut dictRegistry, &recordOwner,
-            &recordFailed, &identityLease, false, false), Ok((true, false)));
+            &recordFailed, &recordTask, &identityLease, recordDaemon, false), Ok((true, false)));
         let mut recordPipelineProbe = recordPipelineNotice.resubscribe();
         assert!(matches!(recordPipelineProbe.try_recv(), Err(TryRecvError::Empty)));
         let (recordTerminalClient, recordTerminalSocket) = tokio::time::timeout(
