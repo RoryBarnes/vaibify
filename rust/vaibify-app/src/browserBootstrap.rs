@@ -316,11 +316,43 @@ impl BrowserBootstrapEngine {
         Ok(self.foptionalsAuthenticateCredential(sCredential)?.is_some())
     }
 
+    /// The caller supplies in-memory settings and owns this future. Shutdown
+    /// cancels either a sleep or a lock wait, never a synchronous commit.
+    pub(crate) async fn fnRunSessionEvaluator(
+        &self, lockRegistry: &tokio::sync::Mutex<RuntimeOwnershipRegistry>,
+        recordShutdown: tokio::sync::oneshot::Receiver<()>, recordCadence: Duration,
+        dReconnectSeconds: f64, ftReadLimits: impl Fn() -> (f64, f64),
+        fsDescribeDisconnect: impl Fn(&str) -> String,
+        ftDescribeExpiry: impl Fn(&BrowserSessionExpiry) -> (String, String),
+        fsWallClockIso: impl Fn() -> String,
+    ) -> Result<(), BrowserBootstrapError> {
+        let futureEvaluate = async {
+            loop {
+                tokio::time::sleep(recordCadence).await;
+                let listExpired = {
+                    let mut lockHeld = lockRegistry.lock().await;
+                    self.flistBeginSessionSweep(&mut lockHeld, dReconnectSeconds,
+                        &ftReadLimits, &fsDescribeDisconnect, &fsWallClockIso())?
+                };
+                for recordObserved in listExpired {
+                    let (sCap, sIdle) = ftDescribeExpiry(&recordObserved);
+                    let _ = self.foptionalrecordCommitSessionExpiry(
+                        lockRegistry, &recordObserved, &sCap, &sIdle, &fsWallClockIso).await?;
+                }
+            }
+        };
+        tokio::select! {
+            biased;
+            _ = recordShutdown => Ok(()),
+            resultEvaluation = futureEvaluate => resultEvaluation,
+        }
+    }
+
     /// End disconnected sessions first. Only the remaining expiry observations
     /// need a later commit and possible socket closure by the caller.
     pub(crate) fn flistBeginSessionSweep(
         &self, dictRegistry: &mut RuntimeOwnershipRegistry, dWindowSeconds: f64,
-        dCapSeconds: f64, dIdleLimitSeconds: f64, fsDescribeDisconnect: impl Fn(&str) -> String,
+        ftReadLimits: impl Fn() -> (f64, f64), fsDescribeDisconnect: impl Fn(&str) -> String,
         sWallClockIso: &str,
     ) -> Result<Vec<BrowserSessionExpiry>, BrowserBootstrapError> {
         for recordOwner in dictRegistry.flistCaptureReconnectTimeouts(dWindowSeconds) {
@@ -328,6 +360,7 @@ impl BrowserBootstrapEngine {
             let sMessage = fsDescribeDisconnect(sName);
             self.fbOrphanAfterDisconnect(dictRegistry, &recordOwner, sSessionId, dWindowSeconds, &sMessage, sWallClockIso)?;
         }
+        let (dCapSeconds, dIdleLimitSeconds) = ftReadLimits();
         self.flistDetectSessionExpiries(dictRegistry, dCapSeconds, dIdleLimitSeconds)
     }
 

@@ -53,13 +53,21 @@ impl OwnershipIdentity {
             && self.identityLease == *identityLease
     }
 
+    /// Reclaim and release also accept the lease of an unbound owner.
+    /// Socket admission always requires a bound session.
+    pub fn fbMatchesPresentedLease(
+        &self, identityBrowserSession: &BrowserSessionIdentity, identityLease: &LeaseIdentity,
+    ) -> bool {
+        self.fbBrowserSessionOwnsLease(identityBrowserSession, identityLease)
+            || (self.identityBrowserSession.fbIsEmpty() && !identityLease.fbIsEmpty()
+                && self.identityLease == *identityLease)
+    }
+
     pub fn fbReleaseWouldBePermitted(
         &self, bPoisoned: bool, identityBrowserSession: &BrowserSessionIdentity,
         identityLease: &LeaseIdentity,
     ) -> bool {
-        !bPoisoned && (self.fbBrowserSessionOwnsLease(identityBrowserSession, identityLease)
-            || (self.identityBrowserSession.fbIsEmpty() && !identityLease.fbIsEmpty()
-                && self.identityLease == *identityLease))
+        !bPoisoned && self.fbMatchesPresentedLease(identityBrowserSession, identityLease)
     }
 }
 

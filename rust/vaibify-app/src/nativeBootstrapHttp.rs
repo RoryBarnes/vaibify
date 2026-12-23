@@ -294,7 +294,7 @@ mod tests {
             assert!(dictRegistry.fnRecordBrowserDisconnect(recordSocket).is_ok());
             listDetached.push((recordOwner, baBody));
         }
-        let listExpired = recordEngine.flistBeginSessionSweep(&mut dictRegistry, 0.0, 0.0, 0.0, |sName| {
+        let listExpired = recordEngine.flistBeginSessionSweep(&mut dictRegistry, 0.0, || (0.0, 0.0), |sName| {
             assert!(matches!(sName, "first" | "second"));
             format!("disconnected from {sName}")
         }, "now").unwrap();
@@ -309,6 +309,111 @@ mod tests {
         assert!(recordEngine.foptionalrecordCommitSessionExpiry(
             &lockRegistry, &listExpired[0], "cap", "idle", || "now".into()).await.unwrap().is_some());
         assert!(!recordEngine.fbValidateCredential(&recordPicker.sCredential).unwrap());
+        fnStopHttp(recordStop, taskServer).await;
+    }
+
+    #[tokio::test]
+    async fn fnApplyFreshSessionLimitsOnTheNextTickToEveryRemainingSession() {
+        let (recordEngine, iPort, recordStop, taskServer) = ftStartHttp().await;
+        let (recordGone, baGone) = ftRedeemBrowserWithRequest(&recordEngine, iPort).await;
+        let (recordLive, baLive) = ftRedeemBrowserWithRequest(&recordEngine, iPort).await;
+        let recordPicker = frecordRedeemBrowser(&recordEngine, iPort).await;
+        let (mut dictRegistry, recordOwner, identityLease) = ftBindBrowserFixture(&recordGone.sSessionId);
+        let (recordOther, identityOther) = ftAdoptBrowserFixture(&mut dictRegistry, &recordLive.sSessionId,
+            "connected", "second-id", "second-lease");
+        let (recordSocket, _) = recordEngine.ftOpenBrowserConnection(&mut dictRegistry,
+            &recordOwner, &recordGone.sCredential, &identityLease, BrowserLane::Pipeline, false).unwrap();
+        assert!(dictRegistry.fnRecordBrowserDisconnect(recordSocket).is_ok());
+        let (recordConnected, mut recordNotice) = recordEngine.ftOpenBrowserConnection(&mut dictRegistry,
+            &recordOther, &recordLive.sCredential, &identityOther, BrowserLane::Terminal, false).unwrap();
+        let mut lockRegistry = tokio::sync::Mutex::new(dictRegistry);
+        let (recordCancel, recordShutdown) = oneshot::channel();
+        let recordReads = std::cell::Cell::new(0);
+        let ftResolve = || {
+            recordReads.set(recordReads.get() + 1);
+            assert!(!recordEngine.fbValidateCredential(&recordGone.sCredential).unwrap());
+            if recordReads.get() == 1 { return (f64::INFINITY, f64::INFINITY); }
+            assert_eq!(recordReads.get(), 2);
+            assert!(recordEngine.fbValidateCredential(&recordLive.sCredential).unwrap());
+            assert!(recordEngine.fbValidateCredential(&recordPicker.sCredential).unwrap());
+            (0.0, f64::INFINITY)
+        };
+        let futureRun = recordEngine.fnRunSessionEvaluator(&lockRegistry, recordShutdown,
+            Duration::from_millis(5), 0.0, ftResolve, |sName| format!("gone {sName}"),
+            |_| ("cap".into(), "idle".into()), || "now".into());
+        tokio::time::timeout(Duration::from_secs(5), async {
+            let futureStop = async {
+                recordNotice.recv().await.unwrap();
+                recordCancel.send(()).unwrap();
+            };
+            let ((), resultRun) = tokio::join!(biased; futureStop, futureRun);
+            resultRun.unwrap();
+        }).await.unwrap();
+        assert_eq!(recordReads.get(), 2);
+        assert!(!recordEngine.fbValidateCredential(&recordPicker.sCredential).unwrap());
+        for baBody in [baGone, baLive] {
+            assert_eq!(ftPostBody(iPort, &format!("127.0.0.1:{iPort}"), &[], &baBody).await.0, 401);
+        }
+        assert!(lockRegistry.get_mut().fnRecordBrowserDisconnect(recordConnected).is_ok());
+        fnStopHttp(recordStop, taskServer).await;
+    }
+
+    #[tokio::test]
+    async fn fnHonorACapRaisedDuringTheReconnectWait() {
+        let (recordEngine, iPort, recordStop, taskServer) = ftStartHttp().await;
+        let (recordIssued, baBody) = ftRedeemBrowserWithRequest(&recordEngine, iPort).await;
+        let (mut dictRegistry, recordOwner, identityLease) = ftBindBrowserFixture(&recordIssued.sSessionId);
+        let (recordSocket, mut recordNotice) = recordEngine.ftOpenBrowserConnection(&mut dictRegistry,
+            &recordOwner, &recordIssued.sCredential, &identityLease, BrowserLane::Pipeline, false).unwrap();
+        let lockRegistry = tokio::sync::Mutex::new(dictRegistry);
+        let (recordCancel, recordShutdown) = oneshot::channel();
+        let recordCap = std::cell::Cell::new(0.0);
+        let recordReads = std::cell::Cell::new(0);
+        let futureRun = recordEngine.fnRunSessionEvaluator(&lockRegistry, recordShutdown,
+            Duration::from_millis(5), 0.0, || {
+                recordReads.set(recordReads.get() + 1);
+                (recordCap.get(), f64::INFINITY)
+            }, |_| unreachable!(), |_| ("cap".into(), "idle".into()), || "now".into());
+        tokio::pin!(futureRun);
+        assert!(futures_util::poll!(&mut futureRun).is_pending());
+        assert!(lockRegistry.try_lock().is_ok());
+        let lockHeld = lockRegistry.lock().await;
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        assert!(futures_util::poll!(&mut futureRun).is_pending());
+        recordCap.set(f64::INFINITY);
+        drop(lockHeld);
+        assert!(lockRegistry.try_lock().is_err(), "the queued evaluator must be first in line");
+        assert!(futures_util::poll!(&mut futureRun).is_pending());
+        assert_eq!(recordReads.get(), 1);
+        recordCancel.send(()).unwrap();
+        tokio::time::timeout(Duration::from_secs(5), futureRun).await.unwrap().unwrap();
+        assert_eq!(ftPostBody(iPort, &format!("127.0.0.1:{iPort}"), &[], &baBody).await.0, 200);
+        assert!(matches!(recordNotice.try_recv(), Err(tokio::sync::broadcast::error::TryRecvError::Empty)));
+        let mut lockHeld = lockRegistry.lock().await;
+        assert!(recordEngine.fbAuthorizeBrowserFrame(&lockHeld, &recordSocket, &recordIssued.sCredential).unwrap());
+        assert!(lockHeld.fnRecordBrowserDisconnect(recordSocket).is_ok());
+        drop(lockHeld);
+        fnStopHttp(recordStop, taskServer).await;
+    }
+
+    #[tokio::test]
+    async fn fnStopTheEvaluatorDuringAnOwnershipWait() {
+        let (recordEngine, iPort, recordStop, taskServer) = ftStartHttp().await;
+        let recordIssued = frecordRedeemBrowser(&recordEngine, iPort).await;
+        let lockRegistry = tokio::sync::Mutex::new(RuntimeOwnershipRegistry::fdictCreateEmpty());
+        let lockHeld = lockRegistry.lock().await;
+        let (recordCancel, recordShutdown) = oneshot::channel();
+        let futureRun = recordEngine.fnRunSessionEvaluator(&lockRegistry, recordShutdown,
+            Duration::from_millis(5), 0.0, || unreachable!(),
+            |_| unreachable!(), |_| unreachable!(), || unreachable!());
+        tokio::pin!(futureRun);
+        assert!(futures_util::poll!(&mut futureRun).is_pending());
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        assert!(futures_util::poll!(&mut futureRun).is_pending());
+        recordCancel.send(()).unwrap();
+        tokio::time::timeout(Duration::from_secs(5), futureRun).await.unwrap().unwrap();
+        drop(lockHeld);
+        assert!(recordEngine.fbValidateCredential(&recordIssued.sCredential).unwrap());
         fnStopHttp(recordStop, taskServer).await;
     }
 
