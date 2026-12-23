@@ -939,23 +939,42 @@ impl FreshStartupRootCustody {
     pub(crate) fn fnAcquireFreshCanonicalExclusion(&mut self, iPort: u16, optionalrecordCoordinatorDeadline: Option<Instant>)
         -> Result<(), ResourceAcquisitionError>
     {
+        self.fnAcquireFreshCanonicalExclusionChecked(iPort, optionalrecordCoordinatorDeadline, |_| Ok(()))
+    }
+
+    pub(crate) fn fnAcquireFreshCanonicalExclusionForSelection(
+        &mut self, iPort: u16, optionalrecordDeadline: Option<Instant>,
+        listSelected: &[(PathBuf, PathBuf, (u64, u64))],
+    ) -> Result<(), ResourceAcquisitionError> {
+        self.fnAcquireFreshCanonicalExclusionChecked(iPort, optionalrecordDeadline,
+            |recordCustody| recordCustody.fnRequireSelectedRootAssociations(listSelected))
+    }
+
+    fn fnAcquireFreshCanonicalExclusionChecked(
+        &mut self, iPort: u16, optionalrecordDeadline: Option<Instant>,
+        fnRequireSelection: impl Fn(&Self) -> Result<(), ResourceAcquisitionError>,
+    ) -> Result<(), ResourceAcquisitionError>
+    {
         if self.bCanonicalCreationAttempted {
             return Err(ResourceAcquisitionError::ferrorRefuse(ResourceAcquisitionRefusal::CanonicalCreationAttempted));
         }
         let (fileCoordinator, pathCoordinator) = self.ftOpenFreshCoordinator()?;
-        let fileCoordinator = self.ffileTakeFreshCoordinator(fileCoordinator, &pathCoordinator, optionalrecordCoordinatorDeadline)?;
-        let resultAcquire = self.fnCreateFreshCanonicalUnderCoordinator(iPort, &fileCoordinator);
+        let fileCoordinator = self.ffileTakeFreshCoordinator(fileCoordinator, &pathCoordinator, optionalrecordDeadline)?;
+        let resultAcquire = self.fnCreateFreshCanonicalUnderCoordinator(iPort, &fileCoordinator, fnRequireSelection);
         let resultRelease = fgenericReleaseFreshCoordinator(fileCoordinator, &pathCoordinator, resultAcquire);
         self.bCanonicalExclusionVerified = resultRelease.is_ok();
         resultRelease
     }
 
-    fn fnCreateFreshCanonicalUnderCoordinator(&mut self, iPort: u16, fileCoordinator: &File)
-        -> Result<(), ResourceAcquisitionError>
+    fn fnCreateFreshCanonicalUnderCoordinator(
+        &mut self, iPort: u16, fileCoordinator: &File,
+        fnRequireSelection: impl Fn(&Self) -> Result<(), ResourceAcquisitionError>,
+    ) -> Result<(), ResourceAcquisitionError>
     {
         self.ftReadFreshSource(fileCoordinator, None)?;
         let baHolder = self.fbaBuildCanonicalHolderPayload(iPort)?;
         let recordLeaf = self.frecordBuildFreshLeaf(".lock")?;
+        fnRequireSelection(self)?;
         let (recordLocks, _, optionalfileRoot) = &self.listRoots[3];
         let pathLock = recordLocks.fpathBorrowRoot().join(recordLeaf.fsBorrowName());
         self.bCanonicalCreationAttempted = true;
@@ -971,6 +990,7 @@ impl FreshStartupRootCustody {
             ResourceAcquisitionError::ferrorKeepIo(ResourceAcquisitionStage::FlushHolder, &pathLock, errorIo))?;
         self.ftCheckNamedCoordinator(fileCoordinator)?;
         self.fnVerifyFreshCanonical(&recordLeaf, &baHolder)?;
+        fnRequireSelection(self)?;
         self.baCanonicalHolder = baHolder;
         Ok(())
     }
@@ -1053,6 +1073,23 @@ impl FreshStartupRootCustody {
         &self, recordPolicy: JournalIntegerDigitPolicy, recordProfile: JournalJsonDiagnosticProfile,
         optionalrecordCoordinatorDeadline: Option<Instant>,
     ) -> Result<JournalDiskSnapshot, ResourceAcquisitionError> {
+        self.frecordReadFreshPriorJournalChecked(
+            recordPolicy, recordProfile, optionalrecordCoordinatorDeadline, |_| Ok(()))
+    }
+
+    pub(crate) fn frecordReadFreshPriorJournalForSelection(
+        &self, recordPolicy: JournalIntegerDigitPolicy, recordProfile: JournalJsonDiagnosticProfile,
+        optionalrecordDeadline: Option<Instant>, listSelected: &[(PathBuf, PathBuf, (u64, u64))],
+    ) -> Result<JournalDiskSnapshot, ResourceAcquisitionError> {
+        self.frecordReadFreshPriorJournalChecked(recordPolicy, recordProfile, optionalrecordDeadline,
+            |recordCustody| recordCustody.fnRequireSelectedRootAssociations(listSelected))
+    }
+
+    fn frecordReadFreshPriorJournalChecked(
+        &self, recordPolicy: JournalIntegerDigitPolicy, recordProfile: JournalJsonDiagnosticProfile,
+        optionalrecordDeadline: Option<Instant>,
+        fnRequireSelection: impl Fn(&Self) -> Result<(), ResourceAcquisitionError>,
+    ) -> Result<JournalDiskSnapshot, ResourceAcquisitionError> {
         if self.iProcessPid != std::process::id() {
             return Err(ResourceAcquisitionError::ferrorRefuse(ResourceAcquisitionRefusal::WrongProcess));
         }
@@ -1067,11 +1104,11 @@ impl FreshStartupRootCustody {
         }
         let recordHeldLeaf = self.frecordBuildFreshLeaf(".lock")?;
         let recordJournalLeaf = self.frecordBuildFreshLeaf(".operationJournal")?;
-        self.fnCheckFreshJournalCustody(&recordHeldLeaf, optionalrecordCoordinatorDeadline)?;
+        self.fnCheckFreshJournalCustody(&recordHeldLeaf, optionalrecordDeadline, &fnRequireSelection)?;
         let recordCapture = frecordCaptureFromRetainedRoot(
             fileRoot, recordIdentity.iDevice, recordIdentity.iInode, recordRoot, &recordJournalLeaf);
         if let Err(mut errorChanged) =
-            self.fnCheckFreshJournalCustody(&recordHeldLeaf, optionalrecordCoordinatorDeadline)
+            self.fnCheckFreshJournalCustody(&recordHeldLeaf, optionalrecordDeadline, &fnRequireSelection)
         {
             if let JournalDiskCapture::Unreadable(mut errorRead) = recordCapture {
                 if let Some(errorRoot) = errorChanged.optionalerrorRead.take() {
@@ -1090,12 +1127,14 @@ impl FreshStartupRootCustody {
     }
 
     fn fnCheckFreshJournalCustody(&self, recordHeldLeaf: &JournalDiskLeaf,
-        optionalrecordCoordinatorDeadline: Option<Instant>,
+        optionalrecordDeadline: Option<Instant>,
+        fnRequireSelection: impl Fn(&Self) -> Result<(), ResourceAcquisitionError>,
     ) -> Result<(), ResourceAcquisitionError> {
         let (fileCoordinator, pathCoordinator) = self.ftOpenFreshCoordinator()?;
         let fileCoordinator = self.ffileTakeFreshCoordinator(
-            fileCoordinator, &pathCoordinator, optionalrecordCoordinatorDeadline)?;
-        let resultCheck = self.ftReadFreshSource(&fileCoordinator, Some(recordHeldLeaf)).map(|_| ());
+            fileCoordinator, &pathCoordinator, optionalrecordDeadline)?;
+        let resultCheck = self.ftReadFreshSource(&fileCoordinator, Some(recordHeldLeaf))
+            .and_then(|_| fnRequireSelection(self));
         fgenericReleaseFreshCoordinator(fileCoordinator, &pathCoordinator, resultCheck)
     }
 
@@ -1173,6 +1212,117 @@ mod freshStartupTests {
             JournalJsonDiagnosticProfile::Cpython313Plus, None)
     }
 
+    fn flistSelectFixtureRoots(pathControl: &Path, pathProjectAlias: &Path)
+        -> Vec<(PathBuf, PathBuf, (u64, u64))>
+    {
+        symlink(pathControl.join("project"), pathProjectAlias).unwrap();
+        [pathControl.to_owned(), pathProjectAlias.to_owned(), pathControl.join("journal"), pathControl.join("locks")]
+            .into_iter().map(|pathOriginal| {
+                let pathPhysical = pathOriginal.canonicalize().unwrap();
+                let recordMetadata = fs::metadata(&pathPhysical).unwrap();
+                (pathOriginal, pathPhysical, (recordMetadata.dev(), recordMetadata.ino()))
+            }).collect()
+    }
+
+    fn fnRetargetFixtureProjectAlias(pathControl: &Path, pathProjectAlias: &Path) {
+        fs::remove_file(pathProjectAlias).unwrap();
+        symlink(pathControl.join("journal"), pathProjectAlias).unwrap();
+    }
+
+    #[test]
+    fn fnRefuseChangedOrEmptySelectionWithoutCreatingCanonicalMetadata() {
+        let pathControl = fpathCreateFreshStartupFixture();
+        let pathProjectAlias = pathControl.join("project-alias");
+        let pathCanonical = pathControl.join("locks/Fresh Name.lock");
+        let pathRegistry = pathControl.join("registry.json");
+        let baRegistry = fs::read(&pathRegistry).unwrap();
+        let listSelected = flistSelectFixtureRoots(&pathControl, &pathProjectAlias);
+        let mut recordCustody = frecordCaptureFixture(&pathControl).unwrap();
+        recordCustody.fnRequireSelectedRootAssociations(&listSelected).unwrap();
+        fnRetargetFixtureProjectAlias(&pathControl, &pathProjectAlias);
+        for listAttempt in [listSelected.as_slice(), &[]] {
+            assert!(matches!(recordCustody.fnAcquireFreshCanonicalExclusionForSelection(4711, None, listAttempt),
+                Err(errorChanged) if errorChanged.optionalerrorRefusal == Some(ResourceAcquisitionRefusal::RootChanged)));
+            assert!(!recordCustody.bCanonicalCreationAttempted);
+            assert!(!pathCanonical.exists());
+        }
+        assert_eq!(fs::read(&pathRegistry).unwrap(), baRegistry);
+        fs::remove_file(&pathProjectAlias).unwrap();
+        symlink(pathControl.join("project"), &pathProjectAlias).unwrap();
+        recordCustody.fnAcquireFreshCanonicalExclusionForSelection(4711, None, &listSelected).unwrap();
+        let recordPolicy = JournalIntegerDigitPolicy::frecordCreate(4300).unwrap();
+        let recordProfile = JournalJsonDiagnosticProfile::Cpython313Plus;
+        assert!(matches!(recordCustody.frecordReadFreshPriorJournalForSelection(recordPolicy, recordProfile, None, &listSelected),
+            Ok(JournalDiskSnapshot::Unclassified(JournalDiskCapture::Absent))));
+        fnRetargetFixtureProjectAlias(&pathControl, &pathProjectAlias);
+        for listAttempt in [listSelected.as_slice(), &[]] {
+            assert!(matches!(recordCustody.frecordReadFreshPriorJournalForSelection(recordPolicy, recordProfile, None, listAttempt),
+                Err(errorChanged) if errorChanged.optionalerrorRefusal == Some(ResourceAcquisitionRefusal::RootChanged)));
+        }
+        recordCustody.fnClose().unwrap();
+        fs::remove_dir_all(pathControl).unwrap();
+    }
+
+    #[test]
+    fn fnRecheckSelectedAliasAfterClaimWhileCoordinatorIsHeld() {
+        let pathControl = fpathCreateFreshStartupFixture();
+        let pathProjectAlias = pathControl.join("project-alias");
+        let pathCanonical = pathControl.join("locks/Fresh Name.lock");
+        let listSelected = flistSelectFixtureRoots(&pathControl, &pathProjectAlias);
+        let mut recordCustody = frecordCaptureFixture(&pathControl).unwrap();
+        let filePeerCoordinator = OpenOptions::new().read(true).write(true)
+            .open(pathControl.join("registry.lock")).unwrap();
+        let recordChecks = std::cell::Cell::new(0);
+        let errorChanged = recordCustody.fnAcquireFreshCanonicalExclusionChecked(4711, None, |recordCustody| {
+            assert_eq!(fnAcquireCanonicalLock(&filePeerCoordinator).unwrap_err().kind(), io::ErrorKind::WouldBlock);
+            let iCheck = recordChecks.get();
+            assert_eq!(pathCanonical.exists(), iCheck == 1);
+            if iCheck == 1 { fnRetargetFixtureProjectAlias(&pathControl, &pathProjectAlias); }
+            recordChecks.set(iCheck + 1);
+            recordCustody.fnRequireSelectedRootAssociations(&listSelected)
+        }).unwrap_err();
+        assert_eq!(errorChanged.optionalerrorRefusal, Some(ResourceAcquisitionRefusal::RootChanged));
+        assert_eq!(recordChecks.get(), 2);
+        assert!(!recordCustody.bCanonicalExclusionVerified);
+        let filePeerCanonical = OpenOptions::new().read(true).write(true).open(&pathCanonical).unwrap();
+        assert_eq!(fnAcquireCanonicalLock(&filePeerCanonical).unwrap_err().kind(), io::ErrorKind::WouldBlock);
+        diskSystem::fnCloseFile(filePeerCanonical).unwrap();
+        diskSystem::fnCloseFile(filePeerCoordinator).unwrap();
+        recordCustody.fnClose().unwrap();
+        fs::remove_dir_all(pathControl).unwrap();
+    }
+
+    #[test]
+    fn fnRejectCapturedJournalWhenSelectedAliasChangesBeforeThePostcheck() {
+        let pathControl = fpathCreateFreshStartupFixture();
+        let pathProjectAlias = pathControl.join("project-alias");
+        let pathJournal = pathControl.join("journal/Fresh Name.operationJournal");
+        let listSelected = flistSelectFixtureRoots(&pathControl, &pathProjectAlias);
+        let baOriginal = br#"{"iSchemaVersion":1,"dictOperations":{}}"#;
+        fs::write(&pathJournal, baOriginal).unwrap();
+        let mut recordCustody = frecordCaptureFixture(&pathControl).unwrap();
+        recordCustody.fnAcquireFreshCanonicalExclusionForSelection(4711, None, &listSelected).unwrap();
+        let filePeerCoordinator = OpenOptions::new().read(true).write(true)
+            .open(pathControl.join("registry.lock")).unwrap();
+        let recordChecks = std::cell::Cell::new(0);
+        let resultRead = recordCustody.frecordReadFreshPriorJournalChecked(
+            JournalIntegerDigitPolicy::frecordCreate(4300).unwrap(),
+            JournalJsonDiagnosticProfile::Cpython313Plus, None, |recordCustody| {
+                assert_eq!(fnAcquireCanonicalLock(&filePeerCoordinator).unwrap_err().kind(), io::ErrorKind::WouldBlock);
+                let iCheck = recordChecks.get();
+                if iCheck == 1 { fnRetargetFixtureProjectAlias(&pathControl, &pathProjectAlias); }
+                recordChecks.set(iCheck + 1);
+                recordCustody.fnRequireSelectedRootAssociations(&listSelected)
+            });
+        assert!(matches!(resultRead, Err(errorChanged)
+            if errorChanged.optionalerrorRefusal == Some(ResourceAcquisitionRefusal::RootChanged)));
+        assert_eq!(recordChecks.get(), 2);
+        assert_eq!(fs::read(&pathJournal).unwrap(), baOriginal);
+        diskSystem::fnCloseFile(filePeerCoordinator).unwrap();
+        recordCustody.fnClose().unwrap();
+        fs::remove_dir_all(pathControl).unwrap();
+    }
+
     #[test]
     fn fnObservePriorJournalByNameAndBindBytesToDistinctResourceId() {
         use crate::journalReadBoundary::I_MAXIMUM_JOURNAL_READ_BYTES;
@@ -1242,7 +1392,7 @@ mod freshStartupTests {
             if errorMissing.optionalerrorRefusal == Some(ResourceAcquisitionRefusal::CanonicalExclusionUnverified)));
         let (fileCoordinator, pathCoordinator) = recordCustody.ftOpenFreshCoordinator().unwrap();
         let fileCoordinator = recordCustody.ffileTakeFreshCoordinator(fileCoordinator, &pathCoordinator, None).unwrap();
-        recordCustody.fnCreateFreshCanonicalUnderCoordinator(4711, &fileCoordinator).unwrap();
+        recordCustody.fnCreateFreshCanonicalUnderCoordinator(4711, &fileCoordinator, |_| Ok(())).unwrap();
         fgenericReleaseFreshCoordinator(fileCoordinator, &pathCoordinator, Ok(())).unwrap();
         assert!(recordCustody.optionalfileCanonicalExclusion.is_some());
         assert!(!recordCustody.baCanonicalHolder.is_empty());

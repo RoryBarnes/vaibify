@@ -12,9 +12,12 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::net::TcpListener;
 use tokio::signal::unix::{signal, SignalKind};
+use tokio::sync::Mutex;
 use tokio::sync::oneshot::{self, Receiver};
 use crate::browserBootstrap::{BootstrapLaunchCapability, BrowserBootstrapEngine, BrowserBootstrapError};
+use crate::journalDiskCapture::JournalDiskSnapshot;
 use crate::journalJsonNumber::JournalIntegerDigitPolicy;
+use crate::journalSnapshotClassification::JournalJsonDiagnosticProfile;
 use crate::nativeBootstrapHttp::{fnServeBootstrapHttp, NativeBootstrapHttpError};
 
 pub enum NativeApplicationError {
@@ -354,6 +357,28 @@ pub(crate) struct NativeFreshStartupApplication {
     optionalrecordCoordinatorDeadline: Option<Instant>,
 }
 
+#[must_use]
+pub(crate) struct NativeFreshStartupObservation {
+    recordPrepared: NativeFreshStartupApplication,
+    optionalresultObservation: Option<Result<JournalDiskSnapshot, crate::resourceAcquisition::ResourceAcquisitionError>>,
+}
+
+impl NativeFreshStartupObservation {
+    /// Recover the real custody and completed outcome. A busy handle is returned intact.
+    pub(crate) fn ftRecover(lockObservation: Arc<Mutex<Self>>) -> Result<(
+        crate::resourceAcquisition::FreshStartupRootCustody,
+        Result<JournalDiskSnapshot, crate::resourceAcquisition::ResourceAcquisitionError>,
+    ), Arc<Mutex<Self>>> {
+        let recordObservation = Arc::try_unwrap(lockObservation)?.into_inner();
+        let recordCustody = recordObservation.recordPrepared.recordCustody;
+        let resultObservation = recordObservation.optionalresultObservation.unwrap_or_else(|| Err(
+            crate::resourceAcquisition::ResourceAcquisitionError::ferrorKeepFreshStartupWorkerFailure(
+                recordCustody.fpathBorrowControlRoot(), io::Error::other("fresh canonical observation worker did not complete"))
+        ));
+        Ok((recordCustody, resultObservation))
+    }
+}
+
 pub struct NativeFreshStartupFailure {
     optionalrecordApplication: Option<NativeBootstrapApplication>,
     optionalrecordCustody: Option<crate::resourceAcquisition::FreshStartupRootCustody>,
@@ -410,6 +435,54 @@ impl NativeBootstrapApplication {
 }
 
 impl NativeFreshStartupApplication {
+    /// Submit a single explicit observation. Readiness leaves custody with the returned handle.
+    pub(crate) fn ftStartFreshCanonicalObservation(
+        self, recordProfile: JournalJsonDiagnosticProfile, recordCoordinatorDeadline: Instant,
+    ) -> (Arc<Mutex<NativeFreshStartupObservation>>, Receiver<()>) {
+        let recordDeadline = recordCoordinatorDeadline.min(Instant::now() + Duration::from_secs(1));
+        let recordDeadline = self.optionalrecordCoordinatorDeadline.map_or(recordDeadline,
+            |recordPrior| recordPrior.min(recordDeadline));
+        let lockObservation = Arc::new(Mutex::new(NativeFreshStartupObservation {
+            recordPrepared: self, optionalresultObservation: None,
+        }));
+        let mut lockWorker = Arc::clone(&lockObservation).try_lock_owned().expect("new observation handle is unlocked");
+        let taskWorker = tokio::task::spawn_blocking(move || {
+            let resultObservation = lockWorker.recordPrepared.frecordObserveFreshCanonicalJournal(recordProfile, recordDeadline);
+            lockWorker.optionalresultObservation = Some(resultObservation);
+        });
+        let (recordReady, recordWaitReady) = oneshot::channel();
+        let lockReporter = Arc::clone(&lockObservation);
+        tokio::spawn(async move {
+            if let Err(errorWorker) = taskWorker.await {
+                let mut lockResult = lockReporter.lock().await;
+                let pathControl = lockResult.recordPrepared.recordCustody.fpathBorrowControlRoot();
+                let errorObservation = crate::resourceAcquisition::ResourceAcquisitionError::ferrorKeepFreshStartupWorkerFailure(
+                    pathControl, io::Error::other(errorWorker));
+                lockResult.optionalresultObservation = Some(Err(errorObservation));
+            }
+            drop(lockReporter);
+            let _ = recordReady.send(());
+        });
+        (lockObservation, recordWaitReady)
+    }
+
+    fn frecordObserveFreshCanonicalJournal(
+        &mut self, recordProfile: JournalJsonDiagnosticProfile, recordDeadline: Instant,
+    ) -> Result<JournalDiskSnapshot, crate::resourceAcquisition::ResourceAcquisitionError> {
+        let recordSelection = self.optionalrecordSelection.as_ref().ok_or_else(||
+            crate::resourceAcquisition::ResourceAcquisitionError::ferrorKeepFreshStartupWorkerFailure(
+                self.recordCustody.fpathBorrowControlRoot(),
+                io::Error::new(io::ErrorKind::InvalidInput, "fresh canonical observation requires original selected paths")))?;
+        self.recordCustody.fnRequireSelectedRootAssociations(&recordSelection.listRoots)?;
+        self.recordCustody.fnAcquireFreshCanonicalExclusionForSelection(
+            self.recordApplication.iPort, Some(recordDeadline), &recordSelection.listRoots)?;
+        self.recordCustody.fnRequireSelectedRootAssociations(&recordSelection.listRoots)?;
+        let recordSnapshot = self.recordCustody.frecordReadFreshPriorJournalForSelection(
+            self.recordApplication.recordPolicy, recordProfile, Some(recordDeadline), &recordSelection.listRoots)?;
+        self.recordCustody.fnRequireSelectedRootAssociations(&recordSelection.listRoots)?;
+        Ok(recordSnapshot)
+    }
+
     fn fnCheckSelectedRootAssociations(&self) -> Result<(), crate::resourceAcquisition::ResourceAcquisitionError> {
         if let Some(recordSelection) = &self.optionalrecordSelection {
             self.recordCustody.fnRequireSelectedRootAssociations(&recordSelection.listRoots)?;
@@ -575,6 +648,135 @@ mod freshHostEntryTests {
     fn frecordSelectStartupFixture(pathControl: &Path) -> FreshHostRootSelection {
         FreshHostRootSelection::frecordCapture(
             "Fresh Name".into(), pathControl.to_path_buf(), pathControl.join("project")).unwrap()
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn fnRetainAFreshObservationAfterTheWaitingObserverIsCanceled() {
+        use crate::journalSnapshotClassification::JournalCaptureOutcome;
+        use crate::journalResourceLease::operatingSystem::fnAcquireCanonicalLock;
+        let pathControl = crate::resourceAcquisition::fpathCreateFreshStartupFixture();
+        let pathJournal = pathControl.join("journal/Fresh Name.operationJournal");
+        let baJournal = format!(r#"{{"iSchemaVersion":1,"dictOperations":{{"prior":{{
+            "sState":"PREPARED","sKind":"exec","sTarget":"a","sPreparedIso":"before","iHolderPid":{}
+        }}}}}}"#, "1".repeat(641)).into_bytes();
+        std::fs::write(&pathJournal, &baJournal).unwrap();
+        let recordApplication = NativeBootstrapApplication::frecordBind(
+            0, JournalIntegerDigitPolicy::frecordCreate(640).unwrap()).await.unwrap();
+        let iPort = recordApplication.recordListener.local_addr().unwrap().port();
+        let recordDeadline = Instant::now() + Duration::from_secs(4);
+        let recordPrepared = frecordSelectStartupFixture(&pathControl)
+            .frecordPrepareBeforeStartup(recordApplication).await.unwrap();
+        let fileCoordinator = ffileHoldStartupCoordinator(&pathControl);
+        let (lockObservation, recordWaitReady) = recordPrepared.ftStartFreshCanonicalObservation(
+            JournalJsonDiagnosticProfile::Cpython39To310, recordDeadline);
+        let taskObserver = tokio::spawn(recordWaitReady);
+        let Err(mut lockObservation) = NativeFreshStartupObservation::ftRecover(lockObservation) else {
+            panic!("the occupied handle must remain with the caller");
+        };
+        tokio::time::sleep(Duration::from_millis(40)).await;
+        let pathCanonical = pathControl.join("locks/Fresh Name.lock");
+        assert!(!pathCanonical.exists());
+        assert!(!taskObserver.is_finished());
+        assert_eq!(std::net::TcpListener::bind(("127.0.0.1", iPort)).unwrap_err().kind(), io::ErrorKind::AddrInUse);
+        taskObserver.abort();
+        assert!(taskObserver.await.unwrap_err().is_cancelled());
+        fileCoordinator.unlock().unwrap();
+        drop(fileCoordinator);
+
+        let (mut recordCustody, resultObservation) = tokio::time::timeout(Duration::from_secs(3), async {
+            loop {
+                match NativeFreshStartupObservation::ftRecover(lockObservation) {
+                    Ok(tRecovered) => break tRecovered,
+                    Err(lockPending) => lockObservation = lockPending,
+                }
+                tokio::task::yield_now().await;
+            }
+        }).await.unwrap();
+        let JournalDiskSnapshot::Classified { recordCapture, .. } = resultObservation.unwrap()
+        else { panic!("expected the original journal bytes"); };
+        drop(std::net::TcpListener::bind(("127.0.0.1", iPort)).unwrap());
+        assert_eq!(recordCapture.fbaBorrowCapturedBytes(), baJournal.as_slice());
+        assert!(matches!(recordCapture.frecordBorrowOutcome(), JournalCaptureOutcome::MalformedJson(sDetail)
+            if sDetail.fbEqualsUnicode(
+                "journal is not valid JSON: Exceeds the limit (640) for integer string conversion: value has 641 digits; use sys.set_int_max_str_digits() to increase the limit")));
+        let baHolder = std::fs::read(&pathCanonical).unwrap();
+        let jsonHolder: serde_json::Value = serde_json::from_slice(&baHolder).unwrap();
+        assert_eq!(jsonHolder["iPort"].as_u64(), Some(u64::from(iPort)));
+        assert_eq!(jsonHolder["sProjectName"], "Fresh Name");
+        let filePeer = OpenOptions::new().read(true).write(true).open(&pathCanonical).unwrap();
+        assert_eq!(fnAcquireCanonicalLock(&filePeer).unwrap_err().kind(), io::ErrorKind::WouldBlock);
+        recordCustody.fnClose().unwrap();
+        fnAcquireCanonicalLock(&filePeer).unwrap();
+        filePeer.unlock().unwrap();
+        assert_eq!(std::fs::read(&pathCanonical).unwrap(), baHolder);
+        assert_eq!(std::fs::read(&pathJournal).unwrap(), baJournal);
+        std::fs::remove_dir_all(pathControl).unwrap();
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn fnRefuseRetargetedOriginalPathsWithoutCreatingACanonicalFile() {
+        use crate::resourceAcquisition::ResourceAcquisitionRefusal;
+        use std::os::unix::fs::symlink;
+        for bRetargetDuringWait in [false, true] {
+            let pathControl = crate::resourceAcquisition::fpathCreateFreshStartupFixture();
+            let pathAlias = pathControl.join("original-project");
+            symlink(pathControl.join("project"), &pathAlias).unwrap();
+            let recordSelection = FreshHostRootSelection::frecordCapture(
+                "Fresh Name".into(), pathControl.clone(), pathAlias.clone()).unwrap();
+            let recordApplication = NativeBootstrapApplication::frecordBind(
+                0, JournalIntegerDigitPolicy::frecordCreate(0).unwrap()).await.unwrap();
+            let recordDeadline = Instant::now() + Duration::from_secs(4);
+            let recordPrepared = recordSelection.frecordPrepareBeforeStartup(recordApplication).await.unwrap();
+            let fnRetarget = || {
+                std::fs::remove_file(&pathAlias).unwrap();
+                symlink(pathControl.join("journal"), &pathAlias).unwrap();
+            };
+            let optionalfileCoordinator = bRetargetDuringWait.then(|| ffileHoldStartupCoordinator(&pathControl));
+            if !bRetargetDuringWait { fnRetarget(); }
+            let (lockObservation, mut recordWaitReady) = recordPrepared.ftStartFreshCanonicalObservation(
+                JournalJsonDiagnosticProfile::Cpython313Plus, recordDeadline);
+            if let Some(fileCoordinator) = optionalfileCoordinator {
+                tokio::time::sleep(Duration::from_millis(40)).await;
+                assert!(matches!(recordWaitReady.try_recv(), Err(oneshot::error::TryRecvError::Empty)));
+                fnRetarget();
+                fileCoordinator.unlock().unwrap();
+            }
+            tokio::time::timeout(Duration::from_secs(3), recordWaitReady).await.unwrap().unwrap();
+            let Ok((mut recordCustody, resultObservation)) = NativeFreshStartupObservation::ftRecover(lockObservation)
+            else { panic!("readiness must permit recovery"); };
+            assert!(matches!(resultObservation, Err(errorObservation)
+                if errorObservation.optionalerrorRefusal == Some(ResourceAcquisitionRefusal::RootChanged)));
+            assert!(!pathControl.join("locks/Fresh Name.lock").exists());
+            assert!(!pathControl.join("journal/Fresh Name.operationJournal").exists());
+            recordCustody.fnClose().unwrap();
+            std::fs::remove_dir_all(pathControl).unwrap();
+        }
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn fnBoundTheCoordinatorWaitWithoutARetainedStartupDeadline() {
+        use crate::resourceAcquisition::ResourceAcquisitionStage;
+
+        let pathControl = crate::resourceAcquisition::fpathCreateFreshStartupFixture();
+        let recordApplication = NativeBootstrapApplication::frecordBind(
+            0, JournalIntegerDigitPolicy::frecordCreate(0).unwrap()).await.unwrap();
+        let recordPrepared = frecordSelectStartupFixture(&pathControl).frecordPrepare(recordApplication, None).unwrap();
+        let fileCoordinator = ffileHoldStartupCoordinator(&pathControl);
+        let (lockObservation, recordWaitReady) = recordPrepared.ftStartFreshCanonicalObservation(
+            JournalJsonDiagnosticProfile::Cpython313Plus, Instant::now() + Duration::from_secs(10));
+        let taskHeartbeat = tokio::spawn(tokio::time::sleep(Duration::from_millis(40)));
+        tokio::time::timeout(Duration::from_secs(2), recordWaitReady).await.unwrap().unwrap();
+        assert!(taskHeartbeat.is_finished());
+        let Ok((mut recordCustody, resultObservation)) = NativeFreshStartupObservation::ftRecover(lockObservation)
+        else { panic!("readiness must permit recovery"); };
+        assert!(matches!(resultObservation, Err(errorObservation) if errorObservation.listIssues.iter().any(|errorIssue|
+            errorIssue.recordStage == ResourceAcquisitionStage::AcquireRegistryLock
+                && errorIssue.errorIo.kind() == io::ErrorKind::WouldBlock)));
+        assert!(!pathControl.join("locks/Fresh Name.lock").exists());
+        fileCoordinator.unlock().unwrap();
+        drop(fileCoordinator);
+        recordCustody.fnClose().unwrap();
+        std::fs::remove_dir_all(pathControl).unwrap();
     }
 
     #[tokio::test(flavor = "current_thread")]
