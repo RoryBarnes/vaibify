@@ -463,34 +463,56 @@ fn fsJoinPosixPath(sBase: &str, sPath: &str) -> String {
     else { format!("{sBase}/{sPath}") }
 }
 
-/// List the files whose times a check compares for each step: data outputs,
-/// plots, then inputs. Outputs belong to the step's directory and inputs to
-/// the repository. An input that keeps a token or has no root is left out.
-/// Path spelling is unchanged, and the result grants no file access.
-pub fn flistResolveCheckedPaths(jsonWorkflow: &Value, jsonVariables: &Value) -> Result<Vec<(usize, Vec<String>)>, String> {
-    let dictWorkflow = jsonWorkflow.as_object().ok_or("UnsupportedWorkflowObject")?;
+/// Locate a step's declared data outputs, plots and inputs, in that order.
+/// Outputs belong to the step's directory and inputs to the repository. An
+/// input that keeps a token or has no root is left out. Path spelling is
+/// unchanged, and the result grants no file access.
+pub fn ftResolveDeclaredPaths(jsonStep: &Value, jsonVariables: &Value) -> Result<(Vec<String>, Vec<String>, Vec<String>), String> {
+    if !jsonStep.is_object() { return Err("UnsupportedStepObject".into()); }
     let dictVariables = fdictReadWorkflowVariables(jsonVariables)?;
     let sRepoRoot = dictVariables.get("sRepoRoot").map(String::as_str).unwrap_or("");
+    let sDirectory = match jsonStep.get("sDirectory") {
+        Some(Value::Null) => String::new(),
+        _ => fsReadStepString(jsonStep, "sDirectory")?,
+    };
+    let fsLocateOutput = |sOutput: &String| {
+        let sFile = fsSubstituteWorkflowVariables(sOutput, &dictVariables);
+        fsJoinPosixPath(sRepoRoot, &fsJoinPosixPath(&sDirectory, &sFile))
+    };
+    let saData = flistReadFieldStrings(jsonStep, "saOutputDataFiles")?.iter().map(fsLocateOutput).collect();
+    let saPlots = flistReadFieldStrings(jsonStep, "saPlotFiles")?.iter().map(fsLocateOutput).collect();
+    let mut saInputs = Vec::new();
+    for sInput in flistReadFieldStrings(jsonStep, "saInputDataFiles")? {
+        let sFile = fsSubstituteWorkflowVariables(&sInput, &dictVariables);
+        if sFile.contains('{') || (sRepoRoot.is_empty() && !sFile.starts_with('/')) { continue; }
+        saInputs.push(fsJoinPosixPath(sRepoRoot, &sFile));
+    }
+    Ok((saData, saPlots, saInputs))
+}
+
+/// List the files whose times a check compares for each step: data outputs,
+/// plots, then inputs.
+pub fn flistResolveCheckedPaths(jsonWorkflow: &Value, jsonVariables: &Value) -> Result<Vec<(usize, Vec<String>)>, String> {
+    let dictWorkflow = jsonWorkflow.as_object().ok_or("UnsupportedWorkflowObject")?;
+    let _ = fdictReadWorkflowVariables(jsonVariables)?;
     let Some(jsonSteps) = dictWorkflow.get("listSteps") else { return Ok(Vec::new()); };
     jsonSteps.as_array().ok_or("UnsupportedStepsArray")?.iter().enumerate().map(|(iIndex, jsonStep)| {
-        if !jsonStep.is_object() { return Err("UnsupportedStepObject".into()); }
-        let sDirectory = match jsonStep.get("sDirectory") {
-            Some(Value::Null) => String::new(),
-            _ => fsReadStepString(jsonStep, "sDirectory")?,
-        };
-        let mut saOutputs = flistReadFieldStrings(jsonStep, "saOutputDataFiles")?;
-        saOutputs.extend(flistReadFieldStrings(jsonStep, "saPlotFiles")?);
-        let mut saPaths: Vec<String> = saOutputs.iter().map(|sOutput| {
-            let sFile = fsSubstituteWorkflowVariables(sOutput, &dictVariables);
-            fsJoinPosixPath(sRepoRoot, &fsJoinPosixPath(&sDirectory, &sFile))
-        }).collect();
-        for sInput in flistReadFieldStrings(jsonStep, "saInputDataFiles")? {
-            let sFile = fsSubstituteWorkflowVariables(&sInput, &dictVariables);
-            if sFile.contains('{') || (sRepoRoot.is_empty() && !sFile.starts_with('/')) { continue; }
-            saPaths.push(fsJoinPosixPath(sRepoRoot, &sFile));
-        }
+        let (mut saPaths, saPlots, saInputs) = ftResolveDeclaredPaths(jsonStep, jsonVariables)?;
+        saPaths.extend(saPlots);
+        saPaths.extend(saInputs);
         Ok((iIndex, saPaths))
     }).collect()
+}
+
+/// Locate the file where a step's test runs are recorded, or nothing without
+/// a repository, a workflow file or a step directory. Each workflow has its own
+/// folder, because two workflows can share a step directory.
+pub fn foptionalsLocateTestMarker(sProjectRepoPath: &str, sWorkflowPath: &str, sStepDirectory: &str) -> Option<String> {
+    let sWorkflowFile = sWorkflowPath.rsplit('/').next().unwrap_or_default();
+    let sSlug = sWorkflowFile.strip_suffix(".json").unwrap_or(sWorkflowFile);
+    if sProjectRepoPath.is_empty() || sSlug.is_empty() || sStepDirectory.is_empty() { return None; }
+    let sMarkerName = sStepDirectory.trim_matches('/').replace('/', "_");
+    Some(fsJoinPosixPath(sProjectRepoPath, &format!(".vaibify/test_markers/{sSlug}/{sMarkerName}.json")))
 }
 
 /// Express a path from the repository root, as the manifest records it. Any
