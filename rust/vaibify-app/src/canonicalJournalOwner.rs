@@ -3368,6 +3368,7 @@ mod tests {
         fnSettleSupervisedStartFixture(&recordEngine, &mut dictRegistry, &mut recordNext,
             &recordNextStart, &recordNextTask, &identityNextLease, &["replacement-labelled-id"]);
         recordNext.fnReleaseDrainedFixture(&mut dictRegistry, &identityBrowser, &identityNextLease).unwrap().unwrap();
+        drop(dictRegistry);
         recordFixture.fnRemove();
 
         let recordReport = resultReport.expect("the original must await its own finalization").unwrap();
@@ -3376,6 +3377,15 @@ mod tests {
         assert!(recordReport.bCancelled);
         assert_eq!(resultNextCancellation, Err(OwnedChildRefusal::StartAdmissionOpen));
         assert_eq!(resultNextCurrent, Ok(true));
+        crate::nativeBootstrapHttp::fnRequireStartCancelReply(recordTimed, serde_json::json!({
+            "sName": "fixture-owner", "sReservationId": sLabel, "bCancelled": false,
+            "sState": "FAILED", "sMessage": "The start is still terminating; poll its status for the outcome.",
+            "bQuarantined": false,
+        })).await;
+        crate::nativeBootstrapHttp::fnRequireStartCancelReply(recordReport, serde_json::json!({
+            "sName": "fixture-owner", "sReservationId": sLabel, "bCancelled": true,
+            "sState": "FAILED", "sMessage": "", "bQuarantined": false,
+        })).await;
     }
 
     #[tokio::test]

@@ -22,7 +22,9 @@ use vaibify_domain::resourceIdentity::LeaseIdentity;
 use vaibify_runtime::ownershipRegistry::{
     BrowserConnection, BrowserLane, OwnershipRegistryError, OwnershipSnapshot, RuntimeOwnershipRegistry,
 };
-use crate::browserBootstrap::{BrowserBootstrapEngine, BrowserBootstrapError, BrowserConnectionError};
+use crate::browserBootstrap::{
+    BrowserBootstrapEngine, BrowserBootstrapError, BrowserConnectionError, BrowserStartCancelReport,
+};
 use crate::hostHeaderBoundary::fbIsAllowedHostHeader;
 use crate::journalJsonNumber::JournalIntegerDigitPolicy;
 use crate::requestJsonEncoding::fjsonDecodeRequestJsonBytes;
@@ -73,6 +75,32 @@ fn foptionalsReadPostedCapability(baBody: &[u8], recordPolicy: JournalIntegerDig
 
 fn frecordJsonError(iStatus: u16, sDetail: &str) -> Response {
     (StatusCode::from_u16(iStatus).expect("fixed HTTP status"), Json(serde_json::json!({"detail":sDetail}))).into_response()
+}
+
+/// Render the authorized reply from the original Start, even after its name is reused.
+pub(crate) fn frecordBuildStartCancelResponse(recordReport: &BrowserStartCancelReport) -> Response {
+    use vaibify_runtime::ownershipRegistry::StartResultState;
+
+    #[derive(serde::Serialize)]
+    struct StartCancelBody<'a> {
+        sName: &'a str,
+        sReservationId: &'a str,
+        bCancelled: bool,
+        sState: &'static str,
+        sMessage: &'static str,
+        bQuarantined: bool,
+    }
+
+    let sState = match recordReport.recordOutcome.recordState {
+        StartResultState::Pending => "PENDING",
+        StartResultState::Succeeded => "SUCCEEDED",
+        StartResultState::Failed => "FAILED",
+    };
+    Json(StartCancelBody {
+        sName: recordReport.sName.fsBorrowName(), sReservationId: &recordReport.sReservationLabel,
+        bCancelled: recordReport.bCancelled, sState, sMessage: recordReport.sMessage,
+        bQuarantined: recordReport.recordOutcome.bQuarantined,
+    }).into_response()
 }
 
 async fn frecordRedeemBootstrapHttp(
@@ -278,6 +306,9 @@ where
 }
 
 #[cfg(test)]
+pub(crate) use tests::fnRequireStartCancelReply;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::browserBootstrap::{BootstrapIssuedSession, ReservationDaemonObservation};
@@ -309,8 +340,14 @@ mod tests {
     }
 
     async fn ftPostBody(iPort: u16, sHost: &str, taExtraHeaders: &[(&str, &str)], baBody: &[u8]) -> (u16, String, Vec<u8>) {
+        ftPostToPath(iPort, sHost, "/api/bootstrap", taExtraHeaders, baBody).await
+    }
+
+    async fn ftPostToPath(
+        iPort: u16, sHost: &str, sPath: &str, taExtraHeaders: &[(&str, &str)], baBody: &[u8],
+    ) -> (u16, String, Vec<u8>) {
         let mut recordSocket = TcpStream::connect(("127.0.0.1", iPort)).await.unwrap();
-        let mut sHeaders = format!("POST /api/bootstrap HTTP/1.1\r\nHost: {sHost}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n", baBody.len());
+        let mut sHeaders = format!("POST {sPath} HTTP/1.1\r\nHost: {sHost}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n", baBody.len());
         for (sName, sValue) in taExtraHeaders { sHeaders.push_str(&format!("{sName}: {sValue}\r\n")); }
         sHeaders.push_str("\r\n");
         recordSocket.write_all(sHeaders.as_bytes()).await.unwrap();
@@ -1762,6 +1799,51 @@ mod tests {
         fnStopHttp(recordStop, taskServer).await;
     }
 
+    /// Exercise the response over loopback. The fixture owns no Start or mutation handler.
+    pub(crate) async fn fnRequireStartCancelReply(recordReport: BrowserStartCancelReport, jsonExpected: serde_json::Value) {
+        let sPath = format!("/api/containers/{}/start/cancel", jsonExpected["sName"].as_str().unwrap());
+        let recordListener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let iPort = recordListener.local_addr().unwrap().port();
+        let recordReport = Arc::new(recordReport);
+        let recordRouter = Router::new().route(&sPath,
+            post(move || std::future::ready(frecordBuildStartCancelResponse(&recordReport))));
+        let (recordStop, recordShutdown) = oneshot::channel();
+        let taskServer = tokio::spawn(async move {
+            axum::serve(recordListener, recordRouter)
+                .with_graceful_shutdown(async move { let _ = recordShutdown.await; })
+                .await.map_err(NativeBootstrapHttpError::Listener)
+        });
+        let (iStatus, sHeaders, baReply) = ftPostToPath(iPort, &format!("127.0.0.1:{iPort}"), &sPath, &[], &[]).await;
+        fnStopHttp(recordStop, taskServer).await;
+        assert_eq!(iStatus, 200);
+        assert!(sHeaders.to_ascii_lowercase().contains("\r\ncontent-type: application/json\r\n"));
+        assert_eq!(serde_json::from_slice::<serde_json::Value>(&baReply).unwrap(), jsonExpected);
+    }
+
+    #[tokio::test]
+    async fn fnKeepStartQuarantineSeparateFromCancelCompletionInTheReply() {
+        let (recordEngine, iPort, recordStop, taskServer) = ftStartHttp().await;
+        let recordIssued = frecordRedeemBrowser(&recordEngine, iPort).await;
+        for bExited in [false, true] {
+            let (mut dictRegistry, recordOwner, identityLease) = ftBindBrowserFixture(recordIssued.fsBorrowSessionId());
+            let recordStart = dictRegistry.foptionalrecordReserveStart(&recordOwner,
+                PythonString::fsCreateFromUnicode("fixture-operation")).unwrap().unwrap();
+            let mut recordTask = recordEngine.frecordIssueBrowserStartTask(
+                &mut dictRegistry, &recordOwner, recordIssued.fsBorrowCredential(), Arc::clone(&recordStart)).unwrap();
+            let sLabel = recordTask.fsBorrowReservationLabel(&recordStart).unwrap().to_owned();
+            let recordWait = recordEngine.frecordMarkBrowserStartCancelRequested(&dictRegistry, &recordOwner,
+                recordIssued.fsBorrowCredential(), &recordStart, &mut recordTask, Some(&sLabel)).unwrap();
+            assert_eq!(dictRegistry.ftSettleFailedStart(&recordOwner, &recordStart, &identityLease, bExited, false),
+                Ok((true, false)));
+            let sMessage = if bExited { "" } else { "The start is still terminating; poll its status for the outcome." };
+            fnRequireStartCancelReply(recordWait.frecordAwaitOutcome(Duration::ZERO).await, serde_json::json!({
+                "sName": "fixture-name", "sReservationId": sLabel, "bCancelled": bExited,
+                "sState": "FAILED", "sMessage": sMessage, "bQuarantined": true,
+            })).await;
+        }
+        fnStopHttp(recordStop, taskServer).await;
+    }
+
     #[tokio::test]
     async fn fnReportOnlyTheCancelledStartWhileAnAuthenticatedSameNameRetryRuns() {
         use StartPollObservation::{Failed, Owned, Pending};
@@ -1838,6 +1920,10 @@ mod tests {
             assert_eq!(resultSecond, Err(OwnedChildRefusal::StartAdmissionOpen));
             assert_eq!(resultCurrent, Ok(true));
             assert!(bSecondStillRunning);
+            fnRequireStartCancelReply(recordReport, serde_json::json!({
+                "sName": "fixture-name", "sReservationId": sFirstLabel, "bCancelled": true,
+                "sState": "FAILED", "sMessage": "", "bQuarantined": false,
+            })).await;
         }
         fnStopHttp(recordStop, taskServer).await;
     }
@@ -1873,6 +1959,16 @@ mod tests {
         });
         assert!(!recordReport.bCancelled);
         assert_eq!(recordReport.sMessage, "The start succeeded. The cancellation request arrived too late.");
+        fnRequireStartCancelReply(recordPending, serde_json::json!({
+            "sName": "fixture-name", "sReservationId": sLabel, "bCancelled": false,
+            "sState": "PENDING", "sMessage": "The start is still terminating; poll its status for the outcome.",
+            "bQuarantined": false,
+        })).await;
+        fnRequireStartCancelReply(recordReport, serde_json::json!({
+            "sName": "fixture-name", "sReservationId": sLabel, "bCancelled": false,
+            "sState": "SUCCEEDED", "sMessage": "The start succeeded. The cancellation request arrived too late.",
+            "bQuarantined": false,
+        })).await;
         fnStopHttp(recordStop, taskServer).await;
     }
 
