@@ -6,7 +6,7 @@ use std::ffi::OsString;
 use std::sync::Arc;
 use std::time::Duration;
 use bollard::Docker;
-use bollard::models::ContainerSummary;
+use bollard::models::{ContainerInspectResponse, ContainerSummary};
 use bollard::query_parameters::{InspectImageOptions, ListContainersOptionsBuilder};
 use tokio::time::Instant;
 use vaibify_domain::resourceIdentity::ResourceName;
@@ -72,8 +72,9 @@ pub(crate) async fn frecordInspectSelectedDockerContainer(
 ) -> Result<DockerContainerObservation, DockerContainerReadError> {
     let recordDocker = crate::dockerDaemon::frecordPrepareDockerReadClient(recordDocker).await
         .map_err(|_| DockerContainerReadError::VersionNegotiation)?;
-    frecordInspectPreparedDockerContainer(&recordDocker, sContainerIdentifier).await
-        .map_err(DockerContainerReloadError::ferrorReadPhase)
+    let optionalrecordReply = foptionalrecordInspectPreparedContainer(&recordDocker, sContainerIdentifier).await
+        .map_err(DockerContainerReloadError::ferrorReadPhase)?;
+    Ok(frecordDescribeContainerState(sContainerIdentifier, optionalrecordReply))
 }
 
 pub(crate) enum DockerContainerReloadError {
@@ -92,35 +93,40 @@ impl DockerContainerReloadError {
     }
 }
 
-async fn frecordInspectPreparedDockerContainer(
+async fn foptionalrecordInspectPreparedContainer(
     recordDocker: &Docker, sContainerIdentifier: &str,
-) -> Result<DockerContainerObservation, DockerContainerReloadError> {
+) -> Result<Option<ContainerInspectResponse>, DockerContainerReloadError> {
     match recordDocker.inspect_container(sContainerIdentifier, None).await {
-        Err(bollard::errors::Error::DockerResponseServerError { status_code: 404, .. }) => {
-            Ok(DockerContainerObservation::Absent { sRequestedContainer: sContainerIdentifier.to_string() })
-        }
+        Err(bollard::errors::Error::DockerResponseServerError { status_code: 404, .. }) => Ok(None),
         Err(bollard::errors::Error::DockerResponseServerError { .. }) => Err(DockerContainerReloadError::Response),
         Err(bollard::errors::Error::RequestTimeoutError) => Err(DockerContainerReloadError::Timeout),
         Err(_) => Err(DockerContainerReloadError::Unanswered),
-        Ok(recordInspection) => {
-            let optionalrecordState = recordInspection.state;
-            Ok(DockerContainerObservation::Present(DockerContainerSnapshot {
-                sRequestedContainer: sContainerIdentifier.to_string(),
-                optionalsContainerId: recordInspection.id,
-                optionalsDaemonName: recordInspection.name,
-                bStateBlockPresent: optionalrecordState.is_some(),
-                optionalbRunning: optionalrecordState.as_ref().and_then(|recordState| recordState.running),
-                bReportedRunning: optionalrecordState.as_ref().is_some_and(|recordState|
-                    recordState.status == Some(bollard::models::ContainerStateStatusEnum::RUNNING)),
-                bReportedExited: optionalrecordState.as_ref().is_some_and(|recordState|
-                    recordState.status == Some(bollard::models::ContainerStateStatusEnum::EXITED)),
-                optionalbOomKilled: optionalrecordState.as_ref().and_then(|recordState| recordState.oom_killed),
-                optionaliExitCode: optionalrecordState.as_ref().and_then(|recordState| recordState.exit_code),
-                optionalsStartedAt: optionalrecordState.as_ref().and_then(|recordState| recordState.started_at.clone()),
-                optionalsFinishedAt: optionalrecordState.as_ref().and_then(|recordState| recordState.finished_at.clone()),
-            }))
-        }
+        Ok(recordInspection) => Ok(Some(recordInspection)),
     }
+}
+
+fn frecordDescribeContainerState(
+    sContainerIdentifier: &str, optionalrecordInspection: Option<ContainerInspectResponse>,
+) -> DockerContainerObservation {
+    let Some(recordInspection) = optionalrecordInspection else {
+        return DockerContainerObservation::Absent { sRequestedContainer: sContainerIdentifier.to_string() };
+    };
+    let optionalrecordState = recordInspection.state;
+    DockerContainerObservation::Present(DockerContainerSnapshot {
+        sRequestedContainer: sContainerIdentifier.to_string(),
+        optionalsContainerId: recordInspection.id,
+        optionalsDaemonName: recordInspection.name,
+        bStateBlockPresent: optionalrecordState.is_some(),
+        optionalbRunning: optionalrecordState.as_ref().and_then(|recordState| recordState.running),
+        bReportedRunning: optionalrecordState.as_ref().is_some_and(|recordState|
+            recordState.status == Some(bollard::models::ContainerStateStatusEnum::RUNNING)),
+        bReportedExited: optionalrecordState.as_ref().is_some_and(|recordState|
+            recordState.status == Some(bollard::models::ContainerStateStatusEnum::EXITED)),
+        optionalbOomKilled: optionalrecordState.as_ref().and_then(|recordState| recordState.oom_killed),
+        optionaliExitCode: optionalrecordState.as_ref().and_then(|recordState| recordState.exit_code),
+        optionalsStartedAt: optionalrecordState.as_ref().and_then(|recordState| recordState.started_at.clone()),
+        optionalsFinishedAt: optionalrecordState.as_ref().and_then(|recordState| recordState.finished_at.clone()),
+    })
 }
 
 pub async fn frecordReadDockerContainerState(
@@ -350,24 +356,47 @@ fn fnRequireExactContainerId(optionalsObservedId: Option<&str>, sExpectedId: &st
     Ok(())
 }
 
+async fn foptionalrecordInspectExactContainer(
+    recordDocker: &Docker, sContainerId: &str,
+) -> Result<Option<ContainerInspectResponse>, DockerContainerReloadError> {
+    let optionalrecordInspection = foptionalrecordInspectPreparedContainer(recordDocker, sContainerId).await?;
+    if let Some(recordInspection) = &optionalrecordInspection {
+        fnRequireExactContainerId(recordInspection.id.as_deref(), sContainerId)
+            .map_err(DockerContainerReloadError::Identity)?;
+    }
+    Ok(optionalrecordInspection)
+}
+
 /// Fetch each exact ID once per client cache, then refresh its state on every read.
+async fn foptionalrecordReloadInspection(
+    recordDocker: &Docker, sContainerId: &str, setFetchedContainerIds: &mut BTreeSet<String>,
+) -> Result<Option<ContainerInspectResponse>, DockerContainerReloadError> {
+    if !setFetchedContainerIds.contains(sContainerId) {
+        if foptionalrecordInspectExactContainer(recordDocker, sContainerId).await?.is_none() { return Ok(None); }
+        setFetchedContainerIds.insert(sContainerId.to_owned());
+    }
+    foptionalrecordInspectExactContainer(recordDocker, sContainerId).await
+}
+
 pub(crate) async fn frecordReloadDockerContainer(
     recordDocker: &Docker, sContainerId: &str, setFetchedContainerIds: &mut BTreeSet<String>,
 ) -> Result<DockerContainerObservation, DockerContainerReloadError> {
-    if !setFetchedContainerIds.contains(sContainerId) {
-        let recordInitial = frecordInspectPreparedDockerContainer(recordDocker, sContainerId).await?;
-        fnRequireExactContainerInspection(&recordInitial, sContainerId).map_err(DockerContainerReloadError::Identity)?;
-        if matches!(&recordInitial, DockerContainerObservation::Absent { .. }) {
-            return Ok(recordInitial);
-        }
-        setFetchedContainerIds.insert(sContainerId.to_owned());
-    }
-    let recordReloaded = frecordInspectPreparedDockerContainer(recordDocker, sContainerId).await?;
-    fnRequireExactContainerInspection(&recordReloaded, sContainerId).map_err(DockerContainerReloadError::Identity)?;
-    if matches!(&recordReloaded, DockerContainerObservation::Absent { .. }) {
-        setFetchedContainerIds.remove(sContainerId);
-    }
-    Ok(recordReloaded)
+    let optionalrecordReply = foptionalrecordReloadInspection(recordDocker, sContainerId, setFetchedContainerIds).await?;
+    // Only the state reader evicts an absent handle. The limits reader retries its refresh.
+    if optionalrecordReply.is_none() { setFetchedContainerIds.remove(sContainerId); }
+    Ok(frecordDescribeContainerState(sContainerId, optionalrecordReply))
+}
+
+/// The caller supplies the selected client and the live projects for this exact container.
+/// Failed inspections leave the limits unknown while preserving the sharing warning.
+pub(crate) async fn foptionaljsonReadConcurrentRunNotice(
+    recordDocker: &Docker, sContainerId: &str, setFetchedContainerIds: &mut BTreeSet<String>,
+    taLiveProjects: &[(&str, &str)], sRunProject: &str,
+) -> Option<serde_json::Value> {
+    crate::containerLimits::concurrentRun::foptionaljsonDescribeConcurrentRun(taLiveProjects, sRunProject, async || {
+        if !fbIsLowercaseHexIdentifier(sContainerId, 64) { return None; }
+        foptionalrecordReloadInspection(recordDocker, sContainerId, setFetchedContainerIds).await.ok().flatten()
+    }).await
 }
 
 /// An empty successful list is an answered observation. None is inconclusive.
@@ -493,6 +522,100 @@ pub(crate) mod tests {
         assert_eq!(recordContainer.fnRequireHostName(&sName), Err(ClaimTargetChange::HostModeRequired));
         assert_eq!(recordHost.fnRequireHostName(&ResourceName::fsCreate("another-project".into())),
             Err(ClaimTargetChange::Name));
+    }
+
+    #[tokio::test]
+    async fn fnShowOnlyFreshLimitsAcrossNoticeAndStateReads() {
+        let sId = "19fa".repeat(16);
+        let listReplies = vec![
+            Some((200, r#"{"ApiVersion":"1.24"}"#.into())),
+            Some((200, serde_json::json!({"Id":sId, "HostConfig":{"NanoCpus":3000000000_i64}}).to_string())),
+            Some((200, serde_json::json!({"Id":sId, "HostConfig":{
+                "CpuQuota":150000, "CpuPeriod":100000, "Memory":1342177280, "Binds":["unused"]}}).to_string())),
+            Some((200, serde_json::json!({"Id":sId, "State":{"Running":true,"Status":"running"}}).to_string())),
+            Some((200, serde_json::json!({"Id":sId, "HostConfig":{"NanoCpus":500000000}}).to_string())),
+        ];
+        let (recordClient, taskProtocol) = ftStartContainerProtocolFixture(listReplies).await;
+        let recordDocker = crate::dockerDaemon::frecordPrepareDockerReadClient(recordClient).await.unwrap();
+        let mut setFetched = BTreeSet::new();
+        let taProjects = [("live", "/live")];
+        assert!(foptionaljsonReadConcurrentRunNotice(&recordDocker, &sId, &mut setFetched, &taProjects, "/live")
+            .await.is_none());
+        assert!(setFetched.is_empty());
+        let jsonUnknown = foptionaljsonReadConcurrentRunNotice(&recordDocker, "name", &mut setFetched, &taProjects, "/new")
+            .await.unwrap();
+        assert_eq!(jsonUnknown["dictContainerLimits"], serde_json::json!({"fCpuLimit":null,"fMemoryGigabytes":null}));
+        assert!(setFetched.is_empty());
+        let jsonFirst = foptionaljsonReadConcurrentRunNotice(&recordDocker, &sId, &mut setFetched, &taProjects, "/new")
+            .await.unwrap();
+        assert_eq!(jsonFirst["dictContainerLimits"], serde_json::json!({"fCpuLimit":1.5, "fMemoryGigabytes":1.25}));
+        assert!(!jsonFirst.to_string().contains("unused"));
+        assert!(setFetched.contains(&sId));
+        let recordState = frecordReloadDockerContainer(&recordDocker, &sId, &mut setFetched).await.ok().unwrap();
+        assert!(matches!(recordState, DockerContainerObservation::Present(recordSnapshot) if recordSnapshot.bReportedRunning));
+        let jsonNext = foptionaljsonReadConcurrentRunNotice(&recordDocker, &sId, &mut setFetched, &taProjects, "/new")
+            .await.unwrap();
+        assert_eq!(jsonNext["dictContainerLimits"], serde_json::json!({"fCpuLimit":0.5, "fMemoryGigabytes":null}));
+        let saRequests = flistFinishContainerProtocolFixture(taskProtocol).await;
+        assert_eq!(saRequests[1..], vec![format!("GET /v1.24/containers/{sId}/json HTTP/1.1"); 4]);
+    }
+
+    #[tokio::test]
+    async fn fnKeepTheNoticeAndWithholdUnconfirmedLimitsAtBothInspections() {
+        let sId = "1a".repeat(32);
+        let sOther = "2b".repeat(32);
+        let sCurrent = serde_json::json!({"Id":sId, "HostConfig":{"Memory":1073741824}}).to_string();
+        for (iStatus, sReply) in [
+            (200, serde_json::json!({"Id":sOther,"HostConfig":{"Memory":1073741824}}).to_string()),
+            (200, r#"{"HostConfig":{"NanoCpus":500000000}}"#.to_owned()),
+            (404, r#"{"message":"gone"}"#.to_owned()), (500, r#"{"message":"unavailable"}"#.to_owned()),
+        ] {
+            for bOnRefresh in [false, true] {
+                let mut listReplies = vec![Some((200, r#"{"ApiVersion":"1.24"}"#.into()))];
+                if bOnRefresh { listReplies.push(Some((200, sCurrent.clone()))); }
+                listReplies.push(Some((iStatus, sReply.clone())));
+                let (recordClient, taskProtocol) = ftStartContainerProtocolFixture(listReplies).await;
+                let recordDocker = crate::dockerDaemon::frecordPrepareDockerReadClient(recordClient).await.unwrap();
+                let mut setFetched = BTreeSet::new();
+                let jsonNotice = foptionaljsonReadConcurrentRunNotice(
+                    &recordDocker, &sId, &mut setFetched, &[("other", "/other")], "/new").await.unwrap();
+                assert_eq!(jsonNotice["dictContainerLimits"], serde_json::json!({"fCpuLimit":null,"fMemoryGigabytes":null}));
+                assert_eq!(jsonNotice["iRunningProjectCount"], 1);
+                assert_eq!(setFetched.contains(&sId), bOnRefresh);
+                let saRequests = flistFinishContainerProtocolFixture(taskProtocol).await;
+                assert_eq!(saRequests[1..], vec![format!("GET /v1.24/containers/{sId}/json HTTP/1.1");
+                    1 + usize::from(bOnRefresh)]);
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn fnRefreshAfterAMissingLimitReplyButFetchAgainAfterAMissingState() {
+        let sId = "a2".repeat(32);
+        let sCurrent = serde_json::json!({"Id":sId, "HostConfig":{"NanoCpus":2000000000}}).to_string();
+        let sMissing = r#"{"message":"gone"}"#;
+        let (recordClient, taskProtocol) = ftStartContainerProtocolFixture(vec![
+            Some((200, r#"{"ApiVersion":"1.24"}"#.into())),
+            Some((200, sCurrent.clone())), Some((404, sMissing.into())),
+            Some((200, sCurrent.clone())), Some((404, sMissing.into())),
+            Some((200, sCurrent.clone())), Some((200, sCurrent)),
+        ]).await;
+        let recordDocker = crate::dockerDaemon::frecordPrepareDockerReadClient(recordClient).await.unwrap();
+        let mut setFetched = BTreeSet::new();
+        for (iIndex, jsonExpected) in [serde_json::Value::Null, serde_json::json!(2.0), serde_json::json!(2.0)]
+            .into_iter().enumerate()
+        {
+            let jsonNotice = foptionaljsonReadConcurrentRunNotice(
+                &recordDocker, &sId, &mut setFetched, &[("other", "/other")], "/new").await.unwrap();
+            assert_eq!(jsonNotice["dictContainerLimits"]["fCpuLimit"], jsonExpected);
+            if iIndex == 1 {
+                assert!(matches!(frecordReloadDockerContainer(&recordDocker, &sId, &mut setFetched).await,
+                    Ok(DockerContainerObservation::Absent { .. })));
+                assert!(setFetched.is_empty());
+            }
+        }
+        let saRequests = flistFinishContainerProtocolFixture(taskProtocol).await;
+        assert_eq!(saRequests[1..], vec![format!("GET /v1.24/containers/{sId}/json HTTP/1.1"); 6]);
     }
 
     pub(crate) async fn ftBindContainerProtocolFixture() -> (Docker, TcpListener) {

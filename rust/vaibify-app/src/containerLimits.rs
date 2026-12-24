@@ -2,6 +2,8 @@
 //! These observations only describe differences. They never authorize a live update.
 #![forbid(unsafe_code)]
 
+pub(crate) mod concurrentRun;
+
 use bollard::models::ContainerInspectResponse;
 use crate::containerMemory::current::{fsFormatBytes, fsFormatByteAmount};
 
@@ -17,20 +19,38 @@ pub(crate) struct DesiredContainerLimits {
     pub(crate) iCpuCount: usize,
 }
 
-// Python uses the default six significant digits of :g for both
-// the memory argument parsed by Docker and the CPU count on screen.
-fn fsFormatSixDigits(dValue: f64) -> String {
-    let sScientific = format!("{dValue:.5e}");
+// Match Python's :g, including the switch to scientific notation after rounding.
+fn fsFormatSignificantDigits(dValue: f64, iDigits: usize) -> String {
+    let iPlaces = iDigits - 1;
+    let sScientific = format!("{dValue:.iPlaces$e}");
     let (sMantissa, sExponent) = sScientific.split_once('e').expect("finite positive quantity");
     let iExponent: i32 = sExponent.parse().expect("decimal exponent");
-    if !(-4..6).contains(&iExponent) {
+    if !(-4..iDigits as i32).contains(&iExponent) {
         let sNumber = sMantissa.trim_end_matches('0').trim_end_matches('.');
         return format!("{sNumber}e{iExponent:+03}");
     }
-    let iDecimals = (5 - iExponent) as usize;
+    let iDecimals = (iPlaces as i32 - iExponent) as usize;
     let sFixed = format!("{dValue:.iDecimals$}");
     if iDecimals == 0 { return sFixed; }
     sFixed.trim_end_matches('0').trim_end_matches('.').to_owned()
+}
+
+// Python divides positive integers before rounding the result to binary64.
+// Above 2^53 converting either input first can change the reported quota.
+fn fdCalculateCpuLimit(iQuota: i64, iPeriod: i64) -> f64 {
+    if iQuota <= 1 << 53 && iPeriod <= 1 << 53 { return iQuota as f64 / iPeriod as f64; }
+    let mut iScale = 52 + iPeriod.ilog2() as i32 - iQuota.ilog2() as i32;
+    let mut iDividend = (iQuota as u128) << iScale.max(0);
+    let iDivisor = (iPeriod as u128) << (-iScale).max(0);
+    // Normalize to 53 significant bits, then round to nearest, ties to even.
+    if iDividend < iDivisor << 52 {
+        iDividend <<= 1;
+        iScale += 1;
+    }
+    let iQuotient = iDividend / iDivisor;
+    let iTwiceRemainder = 2 * (iDividend % iDivisor);
+    let bRoundUp = iTwiceRemainder > iDivisor || (iTwiceRemainder == iDivisor && iQuotient % 2 == 1);
+    (iQuotient + u128::from(bRoundUp)) as f64 * 2.0_f64.powi(-iScale)
 }
 
 impl DesiredContainerLimits {
@@ -47,7 +67,7 @@ impl DesiredContainerLimits {
         let optionaldMemoryBytes = if dMemoryLimitGigabytes == 0.0 {
             None
         } else {
-            let dArgument = fsFormatSixDigits(dMemoryLimitGigabytes).parse::<f64>().ok()?;
+            let dArgument = fsFormatSignificantDigits(dMemoryLimitGigabytes, 6).parse::<f64>().ok()?;
             let dBytes = dArgument * I_BYTES_PER_GIGABYTE as f64;
             if !dBytes.is_finite() { return None; }
             Some(dBytes.trunc())
@@ -89,8 +109,8 @@ impl DesiredContainerLimits {
         // The quota/period form is deliberately outside the NanoCpus comparison.
         if let Some(iNanoCpus) = recordHost.nano_cpus.filter(|&iValue| iValue > 0) {
             if i128::from(iNanoCpus) != self.iCpuCount as i128 * I_NANO_CPUS_PER_CPU {
-                let dCpus = format!("{iNanoCpus}e-9").parse::<f64>().expect("finite nanocpu count");
-                let sNumber = fsFormatSixDigits(dCpus);
+                let dCpus = fdCalculateCpuLimit(iNanoCpus, I_NANO_CPUS_PER_CPU as i64);
+                let sNumber = fsFormatSignificantDigits(dCpus, 6);
                 let sUnit = if sNumber == "1" { "CPU" } else { "CPUs" };
                 saLines.push(format!("This container runs with {sNumber} {sUnit}, but vaibify.yml asks for {0}; \
                     the next Restart will apply {0}.", self.iCpuCount));
@@ -162,7 +182,7 @@ mod tests {
         assert!(saDrift[0].contains("1000000000000000019884624838656 GB"));
         assert!(saDrift[1].contains("vaibify.yml asks for 8"));
         assert!(recordLimits.fsaDescribeAdvisories(true).is_empty());
-        assert_eq!(fsFormatSixDigits(1.015625), "1.01562");
+        assert_eq!(fsFormatSignificantDigits(1.015625, 6), "1.01562");
         for sInvalid in ["", "-1", "1.5"] {
             assert!(DesiredContainerLimits::foptionalrecordResolve(sInvalid, 8, 1.0).is_none());
         }
