@@ -25,6 +25,7 @@ use crate::dockerContainerRead::fbIsLowercaseHexIdentifier;
 use crate::journalDiskCapture::operatingSystem;
 
 mod claimClock;
+mod hostReap;
 pub(crate) mod journalProcess;
 pub(crate) mod processStartClock;
 pub(crate) use signalSystem::{fbProbeProcessGroupEmpty, fbProbeProcessPresence, fiReadCurrentProcessGroup};

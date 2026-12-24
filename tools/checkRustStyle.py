@@ -55,7 +55,7 @@ DICT_RUST_TYPE_FAMILIES = {
         "NativeBootstrapApplication", "Runtime", "Signal", "SocketAddr",
         "JournalJsonText", "RequestJsonEncoding", "Metadata", "ResourceAcquisitionStage",
         "AcquisitionRootIdentity", "ClaimLifecycleRoot", "AcquiredResourceSnapshot", "OwnedChildIdentityState", "OwnedChildCaptureLimits",
-        "OwnedChildTiming", "OwnedChildRequest", "OwnedChildCancellation", "OwnedChildCloseState",
+        "HostChildWait", "OwnedChildTiming", "OwnedChildRequest", "OwnedChildCancellation", "OwnedChildCloseState",
         "OwnedChildStopReason", "OwnedChildIoStage", "OwnedChildCapture", "OwnedChildReceipt",
         "OwnedChildLaunch", "OwnedChild", "ReservedStartTask", "OwnedChildPipe", "OwnedChildObservation",
         "ReservedStartControl", "ReservedStartLaunchControl",
