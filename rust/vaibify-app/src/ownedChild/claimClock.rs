@@ -1,97 +1,16 @@
 //! UTC conversion for the modern claim timestamp format.
 
-const I_MICROSECONDS_PER_SECOND: i64 = 1_000_000;
-const I_MICROSECONDS_PER_MINUTE: i64 = 60 * I_MICROSECONDS_PER_SECOND;
-const I_MICROSECONDS_PER_DAY: i64 = 1_440 * I_MICROSECONDS_PER_MINUTE;
+use crate::calendarClock::{
+    I_MICROSECONDS_PER_SECOND, I_MICROSECONDS_PER_MINUTE, I_MICROSECONDS_PER_DAY,
+    fiCountDaysBeforeYear, fiReadMonthLength, foptionaltReadLocalTime,
+};
+
 pub(super) const I_UNIX_EPOCH_MICROSECONDS: i64 = fiCountDaysBeforeYear(1970) * I_MICROSECONDS_PER_DAY;
 const I_UTC_LIMIT_MICROSECONDS: i64 = fiCountDaysBeforeYear(10_000) * I_MICROSECONDS_PER_DAY;
 
-fn foptionaliReadDecimal(baDigits: &[u8]) -> Option<i64> {
-    baDigits.iter().try_fold(0, |iValue, &iByte| {
-        let iDigit = iByte.checked_sub(b'0')?;
-        (iDigit < 10).then_some(iValue * 10 + i64::from(iDigit))
-    })
-}
-
-const fn fiCountDaysBeforeYear(iYear: i64) -> i64 {
-    let iPriorYear = iYear - 1;
-    iPriorYear * 365 + iPriorYear / 4 - iPriorYear / 100 + iPriorYear / 400
-}
-
-fn fiReadMonthLength(iYear: i64, iMonth: i64) -> i64 {
-    match iMonth {
-        2 => {
-            let bLeapYear = iYear % 4 == 0 && (iYear % 100 != 0 || iYear % 400 == 0);
-            if bLeapYear { 29 } else { 28 }
-        }
-        4 | 6 | 9 | 11 => 30,
-        _ => 31,
-    }
-}
-
-fn foptionaliReadCalendarDay(baDate: &[u8]) -> Option<i64> {
-    if baDate[4] != b'-' || baDate[7] != b'-' {
-        return None;
-    }
-    let iYear = foptionaliReadDecimal(&baDate[..4])?;
-    if iYear == 0 {
-        return None;
-    }
-    let iMonth = foptionaliReadDecimal(&baDate[5..7])?;
-    if !(1..=12).contains(&iMonth) {
-        return None;
-    }
-    let iDay = foptionaliReadDecimal(&baDate[8..10])?;
-    if !(1..=fiReadMonthLength(iYear, iMonth)).contains(&iDay) {
-        return None;
-    }
-    let iDaysBeforeMonth = (1..iMonth).map(|iPriorMonth| fiReadMonthLength(iYear, iPriorMonth)).sum::<i64>();
-    Some(fiCountDaysBeforeYear(iYear) + iDaysBeforeMonth + iDay - 1)
-}
-
-fn foptionaliReadHoursAndMinutes(baClock: &[u8]) -> Option<i64> {
-    if baClock[2] != b':' {
-        return None;
-    }
-    let iHour = foptionaliReadDecimal(&baClock[..2])?;
-    let iMinute = foptionaliReadDecimal(&baClock[3..5])?;
-    (iHour < 24 && iMinute < 60).then_some(iHour * 60 + iMinute)
-}
-
-fn foptionaliReadLocalClock(baClock: &[u8]) -> Option<i64> {
-    let (baTime, baFraction) = baClock.split_at(8);
-    if baTime[5] != b':' {
-        return None;
-    }
-    let iMinuteOfDay = foptionaliReadHoursAndMinutes(&baTime[..5])?;
-    let iSecond = foptionaliReadDecimal(&baTime[6..8])?;
-    if iSecond >= 60 {
-        return None;
-    }
-    let iMicrosecond = match baFraction {
-        [] => 0,
-        [b'.', baDigits @ ..] if (1..=6).contains(&baDigits.len()) =>
-            foptionaliReadDecimal(baDigits)? * 10_i64.pow((6 - baDigits.len()) as u32),
-        _ => return None,
-    };
-    Some(iMinuteOfDay * I_MICROSECONDS_PER_MINUTE + iSecond * I_MICROSECONDS_PER_SECOND + iMicrosecond)
-}
-
 /// Read an explicit-offset journal claim as signed UTC Unix microseconds.
 pub(super) fn foptionaliReadClaimMicroseconds(sClaim: &str) -> Option<i64> {
-    let baClaim = sClaim.as_bytes();
-    if !(25..=32).contains(&baClaim.len()) || baClaim[10] != b'T' {
-        return None;
-    }
-    let (baLocal, baOffset) = baClaim.split_at(baClaim.len() - 6);
-    let iOffsetSign = match baOffset[0] {
-        b'+' => 1,
-        b'-' => -1,
-        _ => return None,
-    };
-    let iLocalDay = foptionaliReadCalendarDay(&baLocal[..10])?;
-    let iLocalClock = foptionaliReadLocalClock(&baLocal[11..])?;
-    let iOffsetMinutes = iOffsetSign * foptionaliReadHoursAndMinutes(&baOffset[1..])?;
+    let (iLocalDay, iLocalClock, iOffsetMinutes) = foptionaltReadLocalTime(sClaim)?;
     let iUtc = iLocalDay * I_MICROSECONDS_PER_DAY + iLocalClock - iOffsetMinutes * I_MICROSECONDS_PER_MINUTE;
     (0..I_UTC_LIMIT_MICROSECONDS).contains(&iUtc).then_some(iUtc - I_UNIX_EPOCH_MICROSECONDS)
 }

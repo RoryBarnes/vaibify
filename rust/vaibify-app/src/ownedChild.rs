@@ -20,6 +20,7 @@ use vaibify_runtime::ownershipRegistry::{
 };
 use crate::browserBootstrap::fsMintStartReservationLabel;
 use crate::canonicalJournalOwner::AdmittedStartLaunch;
+use crate::containerMemory::{ContainerMemoryStore, ExitedMemoryEvidence};
 use crate::dockerContainerRead::fbIsLowercaseHexIdentifier;
 use crate::journalDiskCapture::operatingSystem;
 
@@ -342,6 +343,8 @@ impl ReservedStartControl {
 /// Owns sequential direct children for a single already admitted start attempt.
 #[must_use = "Retain the start task through supervision and direct-child settlement"]
 pub(crate) struct ReservedStartTask {
+    optionalrecordMemory: Option<Arc<ContainerMemoryStore>>,
+    optionalrecordPriorExit: Option<ExitedMemoryEvidence>,
     recordControl: Arc<ReservedStartControl>,
     optionaltCreateChild: Option<(Arc<JournalRecord>, OwnedChildIdentity)>,
     optionalidentityStartChild: Option<OwnedChildIdentity>,
@@ -371,6 +374,7 @@ impl ReservedStartTask {
             lockLaunch: Mutex::default(), optionalrecordCompletion: None });
         Ok(Self { recordControl, optionaltCreateChild: None, optionalsCreatedContainerId: None,
             optionalidentityStartChild: None, optionalrecordLaunch: None,
+            optionalrecordMemory: None, optionalrecordPriorExit: None,
             bEarlierProcessWasSignalled: false })
     }
 
@@ -386,10 +390,36 @@ impl ReservedStartTask {
 
     pub(crate) fn frecordBorrowControl(&self) -> &ReservedStartControl { &self.recordControl }
 
-    pub(crate) fn frecordBindSupervisor(&mut self, recordTicket: watch::Receiver<bool>) -> Arc<ReservedStartControl> {
+    pub(crate) fn frecordBindSupervisor(
+        &mut self, recordTicket: watch::Receiver<bool>, recordMemory: Arc<ContainerMemoryStore>,
+    ) -> Arc<ReservedStartControl> {
         let recordControl = Arc::get_mut(&mut self.recordControl).expect("first admitted registration owns its control");
         recordControl.optionalrecordCompletion = Some(recordTicket);
+        self.optionalrecordMemory = Some(recordMemory);
         Arc::clone(&self.recordControl)
+    }
+
+    /// The lifecycle owner has found a stopped incarnation and still holds it by name.
+    pub(crate) async fn frecordCapturePriorExit(
+        &mut self, recordReservation: &Arc<StartReservation>, recordDocker: bollard::Docker,
+        recordPrior: &crate::dockerContainerRead::DockerContainerSnapshot,
+    ) -> Result<&ExitedMemoryEvidence, OwnedChildRefusal> {
+        self.fsBorrowUnlaunchedStartLabel(recordReservation)?;
+        if self.optionalrecordMemory.is_none() { return Err(OwnedChildRefusal::StartControlUnavailable); }
+        if recordReservation.ftReadHeartbeat().0 != StartProgress::Reserved {
+            return Err(OwnedChildRefusal::StartAlreadyLaunched);
+        }
+        if self.optionalrecordPriorExit.is_none() {
+            let recordEvidence = ExitedMemoryEvidence::frecordRead(recordDocker, &self.recordControl.sName, recordPrior).await;
+            self.optionalrecordPriorExit = Some(recordEvidence);
+        }
+        Ok(self.optionalrecordPriorExit.as_ref().expect("the inspection retains even an unanswered observation"))
+    }
+
+    pub(crate) fn fnRecordPriorExit(&self) {
+        if let (Some(recordMemory), Some(recordEvidence)) = (&self.optionalrecordMemory, &self.optionalrecordPriorExit) {
+            recordMemory.fnRecordExitedEvidence(&self.recordControl.sName, recordEvidence);
+        }
     }
 
     pub(crate) fn fsBorrowUnlaunchedStartLabel(

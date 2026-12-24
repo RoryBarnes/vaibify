@@ -151,6 +151,7 @@ struct BrowserBootstrapStore {
 }
 
 pub struct BrowserBootstrapEngine {
+    pub(crate) recordMemory: Arc<crate::containerMemory::ContainerMemoryStore>,
     lockStore: Mutex<BrowserBootstrapStore>,
     lockServingBrowserCount: Arc<Mutex<usize>>,
 }
@@ -514,7 +515,7 @@ impl BrowserBootstrapEngine {
         Self { lockStore: Mutex::new(BrowserBootstrapStore {
             dictCapabilities: BTreeMap::new(), dictSessionsByCredential: BTreeMap::new(), bClosed: false,
             optionalrecordQuitAdmissionGate: None, bMutationAdmissionsClosed: false, listMutationSupervisors: Vec::new(),
-        }), lockServingBrowserCount: Arc::new(Mutex::new(0)) }
+        }), lockServingBrowserCount: Arc::new(Mutex::new(0)), recordMemory: Arc::default() }
     }
 
     pub(crate) fn fiReadServingBrowserCount(&self) -> usize {
@@ -648,6 +649,7 @@ impl BrowserBootstrapEngine {
         recordDaemon: ReservationDaemonObservation<'_>, tFailure: (StartFailure<'_>, DockerRuntime<'_>),
     ) -> Result<CanonicalFailedStartSettlement, BrowserConnectionError> {
         let recordPhysical = FailedStartPhysicalSettlement::frecordCheck(recordDaemon, recordTask, recordReservation)?;
+        recordTask.fnRecordPriorExit();
         let resultJournal = recordCanonical.frecordSettleStartJournal(
             dictRegistry, identityLease, &recordPhysical,
         ).map_err(BrowserConnectionError::Owner)?;

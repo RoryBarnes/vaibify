@@ -76,7 +76,7 @@ impl BrowserBootstrapEngine {
             return Err((errorRegistration, recordCanonical, recordTask));
         }
         let (recordDone, recordTicket) = watch::channel(false);
-        let recordControl = recordTask.frecordBindSupervisor(recordTicket);
+        let recordControl = recordTask.frecordBindSupervisor(recordTicket, Arc::clone(&self.recordMemory));
         let (recordReply, recordOutcome) = oneshot::channel();
         recordRuntime.spawn(async move {
             let genericOutcome = genericRun(recordCanonical, recordTask).await;

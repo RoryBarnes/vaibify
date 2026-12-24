@@ -19,6 +19,8 @@ pub mod intendedRootRead;
 pub mod browserBootstrap;
 mod pythonCharacters;
 mod sessionTimeout;
+mod calendarClock;
+mod containerMemory;
 pub mod nativeBootstrapHttp;
 pub mod nativeApplication;
 pub(crate) mod requestJsonEncoding;

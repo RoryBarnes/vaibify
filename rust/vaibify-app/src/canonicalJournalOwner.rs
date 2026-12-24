@@ -1109,6 +1109,7 @@ impl CanonicalJournalOwner {
         let (sTarget, bTaskCancellationRequested) = recordTask.ftRequireStartedContainer(recordReservation, recordPromoted)
             .map_err(JournalOwnerError::StartTask)?;
         self.fnRequireRetainedStartContainerId(sTarget)?;
+        recordTask.fnRecordPriorExit();
         let recordCommit = StartedContainerCommit {
             recordSession: self.optionalrecordSession.as_mut().expect("canonical owner retains its session"),
             recordPromoted, sAmendedContainerId,
@@ -3768,6 +3769,73 @@ mod tests {
                 format!("GET /v1.24/containers/{sCreatedId}/json HTTP/1.1")]);
         }
         resultObserved
+    }
+
+    #[tokio::test]
+    async fn fnRetainThePriorExitThroughBothCanonicalStartOutcomes() {
+        for bSucceed in [true, false] {
+            let recordEngine = Arc::new(BrowserBootstrapEngine::frecordCreate());
+            let recordFixture = JournalMutationFixture::frecordCreate();
+            let (mut dictRegistry, recordOwner, recordReservation, recordTask) = ftPrepareLabeledStartFixture(&recordFixture, false);
+            let sName = recordOwner.frecordBorrowOwnership().fsBorrowResourceName().clone();
+            let identityLease = LeaseIdentity::fidentityCreateLease("literal-lease-distinct".into());
+            let recordStart = Arc::clone(&recordReservation);
+            let recordWorker = Arc::clone(&recordEngine);
+            let identityWorker = identityLease.clone();
+            let (recordSupply, recordReceive) = oneshot::channel();
+            let (_, recordReply) = recordEngine.ftSuperviseAdmittedStart(
+                &mut dictRegistry, recordOwner, &recordReservation, recordTask, &identityLease,
+                move |mut recordOwner, mut recordTask| async move {
+                    let mut dictRegistry = recordReceive.await.unwrap();
+                    recordOwner.frecordPromoteStartJournal(&dictRegistry, &recordStart, &recordTask, &identityWorker,
+                        PythonString::fsCreateFromUnicode("2001-02-03T04:05:08+00:00")).unwrap();
+                    let jsonPrior = serde_json::json!({"Id":"ab".repeat(32), "Name":"/fixture-owner",
+                        "State":{"Status":"exited","Running":false}});
+                    let jsonOld = serde_json::json!({"Id":"ab".repeat(32), "Name":"/fixture-owner",
+                        "State":{"Status":"exited","Running":false,"OOMKilled":true,"ExitCode":9}});
+                    let (recordDocker, taskProtocol) = ftStartContainerProtocolFixture(vec![
+                        Some((200, r#"{"ApiVersion":"1.24"}"#.into())), Some((200, jsonPrior.to_string())),
+                        Some((200, r#"{"ApiVersion":"1.24"}"#.into())), Some((200, jsonOld.to_string()))]).await;
+                    let DockerContainerObservation::Present(recordPrior) =
+                        crate::dockerContainerRead::frecordInspectSelectedDockerContainer(recordDocker.clone(), "fixture-owner")
+                            .await.unwrap() else { panic!("missing prior incarnation") };
+                    recordTask.frecordCapturePriorExit(&recordStart, recordDocker.clone(), &recordPrior).await.unwrap();
+                    assert_eq!(flistFinishContainerProtocolFixture(taskProtocol).await,
+                        ["GET /version HTTP/1.1", "GET /v1.24/containers/fixture-owner/json HTTP/1.1",
+                         "GET /version HTTP/1.1", "GET /v1.24/containers/fixture-owner/json HTTP/1.1"]);
+                    assert!(recordWorker.recordMemory.flistReadExitedIncidents(
+                        recordOwner.frecordBorrowOwnership().fsBorrowResourceName()).is_empty());
+                    if !bSucceed {
+                        recordTask.fnRequestCancel(&recordStart).unwrap();
+                        fnSettleSupervisedStartFixture(&recordWorker, &mut dictRegistry, &mut recordOwner, &recordStart,
+                            &recordTask, &identityWorker, &[]);
+                        return recordOwner;
+                    }
+                    let sNew = "cd".repeat(32);
+                    fnLaunchCanonicalCreateFixture(&recordOwner, &dictRegistry, &recordStart, &mut recordTask,
+                        &identityWorker, fprocessPrintCreateFixture(&sNew), 96).unwrap().unwrap();
+                    fnSuperviseCreateFixture(&mut recordTask, &recordStart).await;
+                    assert!(matches!(recordTask.frecordCapturePriorExit(&recordStart, recordDocker, &recordPrior).await,
+                        Err(OwnedChildRefusal::StartAlreadyLaunched)));
+                    recordOwner.frecordAmendCreatedContainerId(&dictRegistry, &recordStart, &mut recordTask, &identityWorker).unwrap();
+                    fnLaunchAmendedStartFixture(&recordOwner, &dictRegistry, &recordStart, &mut recordTask, &identityWorker, false);
+                    fnSuperviseCreateFixture(&mut recordTask, &recordStart).await;
+                    let recordOwner = Arc::new(recordOwner);
+                    let lockRegistry = Mutex::new(dictRegistry);
+                    let recordEvidence = frecordObserveStartCompletionFixture(&recordOwner, &lockRegistry,
+                        &recordStart, &recordTask, &identityWorker, &sNew, "running").await.unwrap();
+                    let mut recordOwner = Arc::try_unwrap(recordOwner).unwrap();
+                    recordOwner.ftCommitSuccessfulStart(&mut lockRegistry.into_inner(), &recordStart, &recordTask,
+                        &identityWorker, recordEvidence).unwrap();
+                    recordOwner
+                }).unwrap_or_else(|(errorRegistration, _, _)| panic!("fixture registration refused: {errorRegistration:?}"));
+            assert!(recordSupply.send(dictRegistry).is_ok());
+            let recordOwner = tokio::time::timeout(Duration::from_secs(12), recordReply).await.unwrap().unwrap();
+            let listIncidents = recordEngine.recordMemory.flistReadExitedIncidents(&sName);
+            assert_eq!(listIncidents.len(), 1, "success = {bSucceed}");
+            assert_eq!(listIncidents[0]["sContainerId"], "ab".repeat(32));
+            fnDisposeCanonicalStartFixture(recordFixture, recordOwner);
+        }
     }
 
     #[tokio::test]

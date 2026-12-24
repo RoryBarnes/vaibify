@@ -52,6 +52,7 @@ pub struct DockerContainerSnapshot {
     pub optionalsDaemonName: Option<String>,
     pub bStateBlockPresent: bool,
     pub optionalbRunning: Option<bool>,
+    pub bReportedExited: bool,
     pub optionalbOomKilled: Option<bool>,
     pub optionaliExitCode: Option<i64>,
     pub optionalsFinishedAt: Option<String>,
@@ -63,7 +64,7 @@ pub enum DockerContainerObservation {
     Present(DockerContainerSnapshot),
 }
 
-async fn frecordInspectSelectedDockerContainer(
+pub(crate) async fn frecordInspectSelectedDockerContainer(
     recordDocker: Docker,
     sContainerIdentifier: &str,
 ) -> Result<DockerContainerObservation, DockerContainerReadError> {
@@ -88,6 +89,8 @@ async fn frecordInspectPreparedDockerContainer(
                 optionalsDaemonName: recordInspection.name,
                 bStateBlockPresent: optionalrecordState.is_some(),
                 optionalbRunning: optionalrecordState.as_ref().and_then(|recordState| recordState.running),
+                bReportedExited: optionalrecordState.as_ref().is_some_and(|recordState|
+                    recordState.status == Some(bollard::models::ContainerStateStatusEnum::EXITED)),
                 optionalbOomKilled: optionalrecordState.as_ref().and_then(|recordState| recordState.oom_killed),
                 optionaliExitCode: optionalrecordState.as_ref().and_then(|recordState| recordState.exit_code),
                 optionalsFinishedAt: optionalrecordState.as_ref().and_then(|recordState| recordState.finished_at.clone()),
