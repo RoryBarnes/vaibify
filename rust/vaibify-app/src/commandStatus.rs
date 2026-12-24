@@ -6,6 +6,7 @@ use std::io;
 use std::time::{Duration, SystemTime};
 use serde_json::{Value, json};
 use vaibify_domain::stepExitExplanation::fsExplainExitCode;
+use vaibify_runtime::workflowPlanning::fsResolveWorkflowVariables;
 
 const RECORD_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(15);
 
@@ -64,11 +65,134 @@ where
     Ok((iExitCode, optionaldCpuSeconds))
 }
 
+/// Report an ordinary command list using normalized string variables.
+/// The caller owns execution, its environment and each final output drain.
+/// This excludes attestation reruns, which require per-invocation evidence.
+pub(crate) async fn ftReportCommandList<F, G, H>(
+    saCommands: &[String], jsonVariables: &Value, sDirectory: &str, bHostProject: bool,
+    genericDeliver: F, mut genericReport: G, mut genericRun: H,
+) -> io::Result<(i64, Option<f64>)>
+where
+    F: AsyncFn(Value) -> io::Result<()>,
+    G: FnMut(io::Error),
+    H: AsyncFnMut(&str) -> io::Result<(i64, Option<f64>)>,
+{
+    let mut optionaldTotal = Some(0.0);
+    for sOriginal in saCommands {
+        let sResolved = fsResolveWorkflowVariables(sOriginal, jsonVariables)
+            .map_err(|sReason| io::Error::new(io::ErrorKind::InvalidInput, sReason))?;
+        let (iExitCode, optionaldSeconds) = ftReportCommandStatus(
+            sOriginal, &sResolved, sDirectory, bHostProject, &genericDeliver, &mut genericReport,
+            async || genericRun(&sResolved).await,
+        ).await?;
+        optionaldTotal = optionaldTotal.zip(optionaldSeconds).map(|(dTotal, dSeconds)| dTotal + dSeconds);
+        if iExitCode != 0 { return Ok((iExitCode, optionaldTotal)); }
+    }
+    Ok((0, optionaldTotal))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::cell::{Cell, RefCell};
     use tokio::sync::Notify;
+
+    #[tokio::test]
+    async fn fnReportAnEmptyCommandListWithoutRunningOrEmittingAnything() {
+        let tResult = ftReportCommandList(&[], &json!({}), "work", false,
+            async |_| panic!("unexpected header"), |errorDelivery| panic!("{errorDelivery}"),
+            async |_: &str| panic!("unexpected command")).await.unwrap();
+        assert_eq!(tResult, (0, Some(0.0)));
+    }
+
+    #[tokio::test]
+    async fn fnStopTheCommandListAfterCountingTheFirstFailedCommand() {
+        let recordEvents = RefCell::new(Vec::new());
+        let fnDeliver = async |jsonEvent| { recordEvents.borrow_mut().push(jsonEvent); Ok(()) };
+        let saCommands = ["read {step:src.input}".into(), "check".into(), "unused".into()];
+        let tResult = ftReportCommandList(&saCommands, &json!({"step:src.input":"file α"}), "work dir", true,
+            &fnDeliver, |errorDelivery| panic!("{errorDelivery}"), async |sCommand: &str| {
+                let mut baOutput = sCommand.as_bytes();
+                let mut baError = &b""[..];
+                crate::executionOutput::fnDeliverHostCommandOutput(&mut baOutput, &mut baError, 32,
+                    &fnDeliver, |errorDelivery| panic!("{errorDelivery}")).await?;
+                match sCommand {
+                    "read file α" => Ok((0, Some(1.25))),
+                    "check" => Ok((42, Some(0.5))),
+                    _ => panic!("unexpected command"),
+                }
+            }).await.unwrap();
+        assert_eq!(tResult, (42, Some(1.75)));
+        assert_eq!(recordEvents.into_inner(), [
+            json!({"sType":"output", "sLine":"$ read {step:src.input}"}),
+            json!({"sType":"output", "sLine":"  => read file α"}),
+            json!({"sType":"outputBatch", "listLines":["read file α"]}),
+            json!({"sType":"output", "sLine":"$ check"}),
+            json!({"sType":"outputBatch", "listLines":["check"]}),
+            json!({"sType":"commandFailed", "sCommand":"check", "sDirectory":"work dir",
+                   "iExitCode":42, "sExitExplanation":""}),
+        ]);
+    }
+
+    #[tokio::test]
+    async fn fnKeepMissingCpuReadingsAbsentThroughoutTheCommandList() {
+        for iMissing in 0..=3 {
+            let mut iRuns = 0;
+            let tResult = ftReportCommandList(&["".into(), " ".into(), "last".into()], &json!({}), "work", true,
+                async |_| Ok(()), |errorDelivery| panic!("{errorDelivery}"), async |sCommand: &str| {
+                    assert_eq!(sCommand, ["", " ", "last"][iRuns]);
+                    let optionaldSeconds = (iRuns != iMissing).then_some([0.0, 0.25, 1.5][iRuns]);
+                    iRuns += 1;
+                    Ok((0, optionaldSeconds))
+                }).await.unwrap();
+            assert_eq!(iRuns, 3);
+            assert_eq!(tResult, (0, if iMissing < 3 { None } else { Some(1.75) }));
+        }
+    }
+
+    #[tokio::test]
+    async fn fnKeepTheContainerExplanationAndTheMissingReadingOnFailure() {
+        let recordEvents = RefCell::new(Vec::new());
+        let tResult = ftReportCommandList(&["one".into(), "{program} --check".into()],
+            &json!({"program":"absent"}), "work", false,
+            async |jsonEvent| { recordEvents.borrow_mut().push(jsonEvent); Ok(()) },
+            |errorDelivery| panic!("{errorDelivery}"), async |sCommand: &str| {
+                if sCommand == "one" { return Ok((0, Some(2.0))); }
+                Ok((127, None))
+            }).await.unwrap();
+        assert_eq!(tResult, (127, None));
+        let listEvents = recordEvents.into_inner();
+        assert_eq!(listEvents.len(), 4);
+        assert_eq!(listEvents[3]["sCommand"], "absent --check");
+        assert!(listEvents[3]["sExitExplanation"].as_str().unwrap().contains("in the container"));
+    }
+
+    #[tokio::test]
+    async fn fnRefuseUnnormalizedCommandVariablesBeforeAnyHeaderOrRun() {
+        let errorInput = ftReportCommandList(&["{label}".into()], &json!({"label":3}), "work", false,
+            async |_| panic!("unexpected header"), |errorDelivery| panic!("{errorDelivery}"),
+            async |_: &str| panic!("unexpected command")).await.unwrap_err();
+        assert_eq!(errorInput.kind(), io::ErrorKind::InvalidInput);
+    }
+
+    #[tokio::test]
+    async fn fnPropagateACommandListErrorWithoutReportingAnExitOrStartingTheNextCommand() {
+        let recordEvents = RefCell::new(Vec::new());
+        let mut iRuns = 0;
+        let resultWork = ftReportCommandList(&["one".into(), "two".into(), "three".into()],
+            &json!({}), "work", false, async |jsonEvent| { recordEvents.borrow_mut().push(jsonEvent); Ok(()) },
+            |errorDelivery| panic!("{errorDelivery}"), async |sCommand: &str| {
+                iRuns += 1;
+                if sCommand == "two" { return Err(io::Error::other("incomplete output")); }
+                Ok((0, Some(1.0)))
+            }).await;
+        assert_eq!(resultWork.unwrap_err().to_string(), "incomplete output");
+        assert_eq!(iRuns, 2);
+        assert_eq!(recordEvents.into_inner(), [
+            json!({"sType":"output", "sLine":"$ one"}),
+            json!({"sType":"output", "sLine":"$ two"}),
+        ]);
+    }
 
     #[tokio::test]
     async fn fnEmitOneOriginalHeaderAndReturnTheExactSuccessReading() {
