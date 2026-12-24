@@ -5605,34 +5605,41 @@ mod tests {
         });
     }
 
-    #[tokio::test]
-    async fn fnKeepStartedProbeCustodyAndSkipACanceledRefresh() {
-        let recordEngine = Arc::new(BrowserBootstrapEngine::frecordCreate());
-        let (recordFixture, lockProject, lockRegistry, recordExpected, recordIssued, identityLease) =
-            ftCreateSameLeaseClaimFixture(&recordEngine);
-        let recordBefore = lockRegistry.lock().await.frecordReadBrowserActivity(&recordExpected).unwrap();
-        let pathLifecycle = recordFixture.pathControl.join("lifecycleLocks/fixture-owner.lock");
-        let mut futureClaim = Box::pin(CanonicalJournalOwner::fnClaimWithSameBrowserLease(
-            &lockProject, &lockRegistry, &recordExpected, &recordEngine, recordIssued.fsBorrowCredential(), &identityLease, None,
-        ));
-        assert!(futures_util::poll!(&mut futureClaim).is_pending());
-        tokio::time::timeout(Duration::from_secs(3), async {
-            while !pathLifecycle.exists() {
-                assert!(lockProject.try_lock().is_err());
-                assert!(lockRegistry.try_lock().is_err());
-                tokio::time::sleep(Duration::from_millis(1)).await;
-            }
-        }).await.unwrap();
-        assert!(lockProject.try_lock().is_err());
-        assert!(lockRegistry.try_lock().is_err());
-        drop(futureClaim);
-        let lockOwner = tokio::time::timeout(Duration::from_secs(3), lockProject.lock()).await.unwrap();
-        let jsonHolder: serde_json::Value = serde_json::from_slice(&fs::read(&pathLifecycle).unwrap()).unwrap();
-        assert_eq!(jsonHolder["sOperation"], "checked");
-        assert_eq!(lockRegistry.lock().await.frecordReadBrowserActivity(&recordExpected), Ok(recordBefore));
-        fnRequireCanonicalBusy(&recordFixture);
-        drop(lockOwner);
-        fnDisposeCanonicalStartFixture(recordFixture, Arc::try_unwrap(lockProject).unwrap().into_inner());
+    #[test]
+    fn fnKeepStartedProbeCustodyAndSkipACanceledRefresh() {
+        let recordRuntime = frecordCreateSingleWorkerRuntime();
+        recordRuntime.block_on(async {
+            let recordEngine = Arc::new(BrowserBootstrapEngine::frecordCreate());
+            let (recordFixture, lockProject, lockRegistry, recordExpected, recordIssued, identityLease) =
+                ftCreateSameLeaseClaimFixture(&recordEngine);
+            let recordBefore = lockRegistry.lock().await.frecordReadBrowserActivity(&recordExpected).unwrap();
+            let pathLifecycle = recordFixture.pathControl.join("lifecycleLocks/fixture-owner.lock");
+            let (taskBlocking, recordRelease) = ftOccupyJournalWorker().await;
+            let mut futureClaim = Box::pin(CanonicalJournalOwner::fnClaimWithSameBrowserLease(
+                &lockProject, &lockRegistry, &recordExpected, &recordEngine, recordIssued.fsBorrowCredential(), &identityLease, None,
+            ));
+            assert!(futures_util::poll!(&mut futureClaim).is_pending());
+            assert!(!pathLifecycle.exists());
+            recordRelease.send(()).unwrap();
+            taskBlocking.await.unwrap();
+            tokio::time::timeout(Duration::from_secs(3), async {
+                while !pathLifecycle.exists() {
+                    assert!(lockProject.try_lock().is_err());
+                    assert!(lockRegistry.try_lock().is_err());
+                    tokio::time::sleep(Duration::from_millis(1)).await;
+                }
+            }).await.unwrap();
+            assert!(lockProject.try_lock().is_err());
+            assert!(lockRegistry.try_lock().is_err());
+            drop(futureClaim);
+            let lockOwner = tokio::time::timeout(Duration::from_secs(3), lockProject.lock()).await.unwrap();
+            let jsonHolder: serde_json::Value = serde_json::from_slice(&fs::read(&pathLifecycle).unwrap()).unwrap();
+            assert_eq!(jsonHolder["sOperation"], "checked");
+            assert_eq!(lockRegistry.lock().await.frecordReadBrowserActivity(&recordExpected), Ok(recordBefore));
+            fnRequireCanonicalBusy(&recordFixture);
+            drop(lockOwner);
+            fnDisposeCanonicalStartFixture(recordFixture, Arc::try_unwrap(lockProject).unwrap().into_inner());
+        });
     }
 
     #[test]
@@ -5645,12 +5652,16 @@ mod tests {
                     ftCreateSameLeaseClaimFixture(&recordEngine);
                 let recordBefore = lockRegistry.lock().await.frecordReadBrowserActivity(&recordExpected).unwrap();
                 let pathLifecycle = recordFixture.pathControl.join("lifecycleLocks/fixture-owner.lock");
+                let (taskBlocking, recordRelease) = ftOccupyJournalWorker().await;
                 let recordDeadline = Instant::now() + Duration::from_secs(1);
                 let mut futureClaim = Box::pin(CanonicalJournalOwner::fnClaimWithSameBrowserLease(
                     &lockProject, &lockRegistry, &recordExpected, &recordEngine, recordIssued.fsBorrowCredential(),
                     &identityLease, Some(recordDeadline),
                 ));
                 assert!(futures_util::poll!(&mut futureClaim).is_pending());
+                assert!(!pathLifecycle.exists());
+                recordRelease.send(()).unwrap();
+                taskBlocking.await.unwrap();
                 // The only blocking worker must finish the queued probe before running this sentinel.
                 tokio::time::timeout(Duration::from_secs(3), tokio::task::spawn_blocking(|| ())).await.unwrap().unwrap();
                 let jsonHolder: serde_json::Value = serde_json::from_slice(&fs::read(&pathLifecycle).unwrap()).unwrap();
