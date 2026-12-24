@@ -8,6 +8,9 @@ socket serves the REAL handlers, and the REAL CLI entry function
 drives the round trip.
 """
 
+from vaibify.config import registryManager as moduleRegistryCoordinator
+from vaibify.config import operationJournal as moduleParentJournal
+
 import asyncio
 import multiprocessing
 import os
@@ -45,6 +48,9 @@ def fixtureIsolateJournalAndLockDirs(tmp_path, monkeypatch):
     monkeypatch.setattr(
         containerLock, "_S_LOCK_DIRECTORY", str(tmp_path / "locks"),
     )
+    monkeypatch.setattr(moduleRegistryCoordinator, "_S_LOCK_PATH", str(tmp_path / "registry.lock"))
+    monkeypatch.setattr(moduleRegistryCoordinator, "_S_REGISTRY_DIRECTORY", str(tmp_path))
+    monkeypatch.setattr(moduleRegistryCoordinator, "_S_REGISTRY_PATH", str(tmp_path / "registry.json"))
     return tmp_path
 
 
@@ -213,11 +219,17 @@ def test_force_abandon_without_a_live_hub_exits_2(capsys):
 # ---------------------------------------------------------------------
 
 def fnHoldContainerFlockInChild(
-    sLockDirectory, sProjectName, iPort, eventRelease,
+    sLockDirectory, sProjectName, iPort, eventRelease, sCoordinatorPath, sJournalDirectory, sRegistryDirectory, sRegistryPath,
 ):
     """Child: hold the container flock as a live foreign process."""
     import vaibify.config.containerLock as childLockModule
     childLockModule._S_LOCK_DIRECTORY = sLockDirectory
+    from vaibify.config import registryManager as moduleRegistryCoordinator
+    moduleRegistryCoordinator._S_LOCK_PATH = sCoordinatorPath
+    moduleRegistryCoordinator._S_REGISTRY_DIRECTORY = sRegistryDirectory
+    moduleRegistryCoordinator._S_REGISTRY_PATH = sRegistryPath
+    from vaibify.config import operationJournal as moduleChildJournal
+    moduleChildJournal._S_JOURNAL_DIRECTORY = sJournalDirectory
     fileHandleLock = childLockModule.ffileAcquireContainerLock(
         sProjectName, iPort,
     )
@@ -233,8 +245,9 @@ def _fprocessStartForeignFlockHolder():
         target=fnHoldContainerFlockInChild,
         args=(
             containerLock._S_LOCK_DIRECTORY, S_PROJECT, I_HUB_PORT,
-            eventRelease,
-        ),
+            eventRelease, moduleRegistryCoordinator._S_LOCK_PATH,
+              moduleParentJournal._S_JOURNAL_DIRECTORY,
+              moduleRegistryCoordinator._S_REGISTRY_DIRECTORY, moduleRegistryCoordinator._S_REGISTRY_PATH),
     )
     processHolder.start()
     for _ in range(300):
@@ -272,25 +285,76 @@ async def _fiServeHubAndRunCommand(app, tArguments, dictKeywordArguments):
             await fnShutdown(app)
 
 
+def _fnServeOwnedHubInChild(
+    sLockDirectory, sJournalDirectory, sCoordinatorPath,
+    sRegistryDirectory, sRegistryPath, sControlDirectory, eventReady, eventRelease,
+):
+    containerLock._S_LOCK_DIRECTORY = sLockDirectory
+    operationJournal._S_JOURNAL_DIRECTORY = sJournalDirectory
+    moduleRegistryCoordinator._S_LOCK_PATH = sCoordinatorPath
+    moduleRegistryCoordinator._S_REGISTRY_DIRECTORY = sRegistryDirectory
+    moduleRegistryCoordinator._S_REGISTRY_PATH = sRegistryPath
+    hostControlChannel._S_CONTROL_DIRECTORY = sControlDirectory
+    async def fnServe():
+        fileHandle = containerLock.ffileAcquireReconciliationLock(S_PROJECT, I_HUB_PORT)
+        app = _fappBuildFakeHubApplication()
+        app.state.dictContainerOwners[S_PROJECT] = containerOwnership.OwnerRecord(
+            sLeaseId="LEASE-A", fileHandleLock=fileHandle,
+        )
+        hostControlChannel.fnRegisterHostControlChannel(app, {})
+        try:
+            for fnStartup in app.state.listLifespanStartup:
+                await fnStartup(app)
+            eventReady.set()
+            if not await asyncio.to_thread(eventRelease.wait, 30):
+                raise TimeoutError("parent did not release actual child hub")
+        finally:
+            for fnShutdown in app.state.listLifespanShutdown:
+                await fnShutdown(app)
+            containerLock.fnReleaseContainerLock(fileHandle)
+    asyncio.run(fnServe())
+
+
+def _ftStartOwnedControlHub():
+    contextSpawn = multiprocessing.get_context("spawn")
+    eventReady = contextSpawn.Event()
+    eventRelease = contextSpawn.Event()
+    processHub = contextSpawn.Process(target=_fnServeOwnedHubInChild, args=(
+        containerLock._S_LOCK_DIRECTORY, operationJournal._S_JOURNAL_DIRECTORY,
+        moduleRegistryCoordinator._S_LOCK_PATH,
+        moduleRegistryCoordinator._S_REGISTRY_DIRECTORY, moduleRegistryCoordinator._S_REGISTRY_PATH,
+        hostControlChannel._S_CONTROL_DIRECTORY, eventReady, eventRelease,
+    ))
+    processHub.start()
+    if not eventReady.wait(15):
+        eventRelease.set()
+        processHub.join(10)
+        if processHub.is_alive():
+            processHub.kill()
+            processHub.join(10)
+        raise AssertionError("actual child hub never held its canonical flock and served control")
+    return processHub, eventRelease
+
+
 def test_a_live_holder_routes_over_its_host_control_socket(
     fixtureShortControlDirectory, capsys,
 ):
-    """Real child flock holder + real socket + real handlers, end to end."""
-    processHolder, eventRelease = _fprocessStartForeignFlockHolder()
+    """The child hub holds its own real flock and serves the actual private socket."""
     sOperationId = _fnJournalDeadHelperRecord()
+    processHolder, eventRelease = _ftStartOwnedControlHub()
     try:
-        app = _fappBuildFakeHubApplication()
-        app.state.dictContainerOwners[S_PROJECT] = (
-            containerOwnership.OwnerRecord(
-                sLeaseId="LEASE-A", fileHandleLock=object(),
-            )
-        )
-        iExitCode = asyncio.run(
-            _fiServeHubAndRunCommand(app, (S_PROJECT, True), {}),
-        )
+        iExitCode = fiRunReconcileCommand(S_PROJECT, True)
     finally:
         eventRelease.set()
         processHolder.join(timeout=30)
+        if processHolder.is_alive():
+            processHolder.terminate()
+            processHolder.join(timeout=10)
+            if processHolder.is_alive():
+                processHolder.kill()
+                processHolder.join(timeout=10)
+            raise AssertionError("actual child hub did not settle; forced fixture cleanup is not success")
+        assert processHolder.exitcode == 0
     assert iExitCode == 0
     sOutput = capsys.readouterr().out
     assert "routing over" in sOutput
@@ -301,23 +365,24 @@ def test_a_live_holder_routes_over_its_host_control_socket(
 def test_a_hub_refusal_is_reported_and_the_quarantine_stands(
     fixtureShortControlDirectory, capsys,
 ):
-    """A stale force-abandon routed to the live hub is refused."""
-    processHolder, eventRelease = _fprocessStartForeignFlockHolder()
+    """A stale force-abandon reaches the actual child owner and retains its journal."""
     _fnJournalDeadHelperRecord()
+    processHolder, eventRelease = _ftStartOwnedControlHub()
     try:
-        app = _fappBuildFakeHubApplication()
-        app.state.dictContainerOwners[S_PROJECT] = (
-            containerOwnership.OwnerRecord(
-                sLeaseId="LEASE-A", fileHandleLock=object(),
-            )
+        iExitCode = fiRunReconcileCommand(
+            S_PROJECT, True, sForceAbandonOperationId="a-stale-id",
         )
-        iExitCode = asyncio.run(_fiServeHubAndRunCommand(
-            app, (S_PROJECT, True),
-            {"sForceAbandonOperationId": "a-stale-id"},
-        ))
     finally:
         eventRelease.set()
         processHolder.join(timeout=30)
+        if processHolder.is_alive():
+            processHolder.terminate()
+            processHolder.join(timeout=10)
+            if processHolder.is_alive():
+                processHolder.kill()
+                processHolder.join(timeout=10)
+            raise AssertionError("actual child hub did not settle; forced fixture cleanup is not success")
+        assert processHolder.exitcode == 0
     assert iExitCode == 1
     assert "Refused by the hub" in capsys.readouterr().err
     assert os.path.exists(operationJournal.fsJournalPathFor(S_PROJECT))

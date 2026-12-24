@@ -63,6 +63,49 @@ its own image, container, and workspace volume. The **Create New**
 wizard (the **+** on the environments page) registers a project, and
 the hub then lists it whichever directory you start it from.
 
+### Native journal backend
+
+The package includes the fixed `vaibify-journal` executable. It is an
+internal one-shot journal backend; `vaibify` and `vaib` remain the public
+commands. Vaibify checks the helper against the imported distribution's
+installed `RECORD`, then checks its protocol before sending journal values.
+A missing, ambiguous, modified or unsupported installation fails with a
+reinstall message. Vaibify never searches `PATH`, downloads a helper,
+compiles at runtime or falls back to Python journal semantics.
+
+Use a matching wheel when one is available. The initial wheel-validation
+profile is Linux x86_64 on Ubuntu 22.04/24.04 and native macOS ARM on
+macOS 15/26, each with Python 3.9–3.14. Linux wheel publication requires
+actual ABI audit and repair for the `manylinux_2_35_x86_64` floor; a
+`linux_x86_64` filename alone establishes no portable ABI. Other targets
+need their own build, installation and runtime evidence.
+
+A source or editable installation needs Rustup, Rust 1.92.0 and the
+platform's native linker and SDK or C development tools. On macOS install
+the Xcode command-line tools; on Linux install the distribution's compiler,
+linker and development headers. The repository and source archive carry
+`rust-toolchain.toml`, the Cargo workspace and lockfile, `.cargo/config.toml`
+and the complete `vendor/` inputs. Cargo uses those frozen dependencies
+with `--locked --offline`; missing inputs are an error, not a network fallback.
+Rustup may install the pinned compiler when it is not already available,
+so compiler setup is separate from Cargo's offline dependency policy.
+
+Prefer native ARM Python on an Apple Silicon Mac. Building for a translated
+Intel interpreter additionally needs Rust's `x86_64-apple-darwin` standard
+library and a matching linker/SDK. If Rust reports `E0463` for that target,
+install its standard library with
+`rustup target add --toolchain 1.92.0 x86_64-apple-darwin`, then reinstall.
+This is a source-build prerequisite, not a claim that translated-interpreter
+installations have passed the native ARM validation profile.
+
+Wheel installs in a virtual environment or pipx, editable virtual environments,
+ordinary user installs and pip's POSIX `--target` layout each have an explicit
+RECORD ownership check. Unknown layouts, missing helper hashes and ambiguous
+package ownership are refused. Reinstall into a supported isolated environment
+rather than substituting an executable from another installation. Rust, Cargo
+or build-configuration edits require reinstalling even with `pip install -e .`;
+Python editability does not rebuild native code automatically.
+
 ### For developers
 
 ```bash

@@ -2447,12 +2447,10 @@ var VaibifyContainerManager = (function () {
         elDot.className = "status-dot status-pending";
     }
 
-    /* Reservation ids of failed starts this tab has already SHOWN the
-       researcher, keyed by container name. Naming one is how the next
-       start says "I read that failure and mean to try again" -- the
-       server refuses a start that would silently relaunch after an
-       unacknowledged failure (design 10b). */
-    var _dictAcknowledgedStartFailure = {};
+    /* Each accepted Start gets its own retry record. A delayed poll
+       or Cancel must never replace a newer failure shown by this tab.
+       Only a displayed failure is acknowledged on retry (design 10b). */
+    var _dictStartRetries = Object.create(null);
 
     var _I_START_POLL_INTERVAL_MILLISECONDS = 1000;
     var _I_START_POLL_LIMIT = 900;
@@ -2501,8 +2499,10 @@ var VaibifyContainerManager = (function () {
         }
         if (!sName) return;
         fnSetTilePending(sName);
+        var dictRetry = {};
+        _dictStartRetries[sName] = dictRetry;
         try {
-            if (await _fnFollowStartToItsOutcome(sName, {})) {
+            if (await _fnFollowStartToItsOutcome(sName, dictRetry)) {
                 await _fnCopyPendingFilesIntoContainer(sName);
             }
         } catch (error) {
@@ -2521,11 +2521,19 @@ var VaibifyContainerManager = (function () {
         fnSetTilePending(sName);
         _fnRememberPendingStart(sName);
         try {
+            var dictBody = _fdictStartBody(sName);
+            var dictPending = _dictStartRetries[sName];
             var dictStart = await VaibifyApi.fdictPost(
-                _fsContainerUrl(sName, "/start"),
-                _fdictStartBody(sName)
+                _fsContainerUrl(sName, "/start"), dictBody
             );
-            if (await _fnFollowStartToItsOutcome(sName, dictStart)) {
+            var dictRetry = {sReservationId: dictStart.sReservationId};
+            if (dictPending.sFailureId === dictStart.sReservationId) {
+                dictRetry.sFailureId = dictPending.sFailureId;
+            }
+            if (_dictStartRetries[sName] === dictPending) {
+                _dictStartRetries[sName] = dictRetry;
+            }
+            if (await _fnFollowStartToItsOutcome(sName, dictRetry)) {
                 await _fnCopyPendingFilesIntoContainer(sName);
                 await _fnReleaseClaimUnlessInside(sName);
                 return true;
@@ -2673,10 +2681,12 @@ var VaibifyContainerManager = (function () {
     }
 
     function _fdictStartBody(sName) {
-        var sAcknowledged = _dictAcknowledgedStartFailure[sName];
-        delete _dictAcknowledgedStartFailure[sName];
-        return sAcknowledged
-            ? {sAcknowledgeReservationId: sAcknowledged} : {};
+        var dictPrevious = _dictStartRetries[sName];
+        /* A refused request without an acknowledgement leaves the
+           original Start in charge of recording its failure. */
+        if (!dictPrevious || dictPrevious.sFailureId) _dictStartRetries[sName] = {};
+        return dictPrevious && dictPrevious.sFailureId
+            ? {sAcknowledgeReservationId: dictPrevious.sFailureId} : {};
     }
 
     /* The start is a server-owned reservation: the POST only reserves
@@ -2684,7 +2694,7 @@ var VaibifyContainerManager = (function () {
        the status poll. Reporting "started" on the 202 would tell the
        researcher a container is running when it may still be pulling,
        or may have already failed. */
-    async function _fnFollowStartToItsOutcome(sName, dictStart) {
+    async function _fnFollowStartToItsOutcome(sName, dictRetry) {
         VaibifyApp.fnShowToast("Starting container...", "info");
         var iAttempt = 0;
         var iConsecutiveErrors = 0;
@@ -2709,7 +2719,7 @@ var VaibifyContainerManager = (function () {
                 continue;
             }
             if (dictStatus.sState !== "PENDING") {
-                return _fbReportStartOutcome(sName, dictStatus);
+                return _fbReportStartOutcome(sName, dictStatus, dictRetry);
             }
             _fnWarnOnStalledStart(sName, dictStatus, iAttempt);
             await _fnSleepMilliseconds(_I_START_POLL_INTERVAL_MILLISECONDS);
@@ -2722,10 +2732,17 @@ var VaibifyContainerManager = (function () {
         return false;
     }
 
-    function _fbReportStartOutcome(sName, dictStatus) {
+    function _fbReportStartOutcome(sName, dictStatus, dictRetry) {
         /* Returns whether the container is now running and this tab
            holds it -- what the pending file copy needs to know. */
         _fnForgetPendingStart();
+        if (_dictStartRetries[sName] === dictRetry) {
+            if (dictStatus.sState === "FAILED") {
+                _dictStartRetries[sName] = {sFailureId: dictStatus.sReservationId};
+            } else {
+                delete _dictStartRetries[sName];
+            }
+        }
         if (dictStatus.sState === "SUCCEEDED") {
             if (dictStatus.sLeaseId) {
                 VaibifyApp.fnRecordClaimedLease(sName, dictStatus.sLeaseId);
@@ -2747,7 +2764,6 @@ var VaibifyContainerManager = (function () {
                 "success");
             return true;
         }
-        _dictAcknowledgedStartFailure[sName] = dictStatus.sReservationId;
         VaibifyDiagnosis.fnReportFailure(
             VaibifyUtilities.fsSanitizeErrorForUser(
                 dictStatus.sError
@@ -2848,11 +2864,13 @@ var VaibifyContainerManager = (function () {
     }
 
     async function fnCancelStartContainer(sName) {
+        var dictRetry = _dictStartRetries[sName] || {};
+        _dictStartRetries[sName] = dictRetry;
         try {
             var dictCancel = await VaibifyApi.fdictPostRaw(
                 _fsContainerUrl(sName, "/start/cancel")
             );
-            _fnReportCancelOutcome(sName, dictCancel);
+            _fnReportCancelOutcome(sName, dictCancel, dictRetry);
         } catch (error) {
             VaibifyDiagnosis.fnReportFailureFromError(error);
         } finally {
@@ -2860,14 +2878,19 @@ var VaibifyContainerManager = (function () {
         }
     }
 
-    function _fnReportCancelOutcome(sName, dictCancel) {
-        if (dictCancel.sReservationId) {
-            _dictAcknowledgedStartFailure[sName] = dictCancel.sReservationId;
+    function _fnReportCancelOutcome(sName, dictCancel, dictRetry) {
+        if (dictCancel.sState === "FAILED" && dictCancel.sReservationId) {
+            var dictCurrent = _dictStartRetries[sName];
+            if (dictCurrent === dictRetry || (dictCurrent
+                    && dictCurrent.sReservationId === dictCancel.sReservationId)) {
+                dictCurrent.sFailureId = dictCancel.sReservationId;
+            }
         }
         if (dictCancel.bQuarantined) {
             VaibifyApp.fnShowToast(
-                "The start was stopped, but the container could not be "
-                + "proven clean, so it is quarantined. Run 'vaibify "
+                (dictCancel.sMessage ? dictCancel.sMessage + " " : "")
+                + "The container is quarantined and may still be running. "
+                + "Run 'vaibify "
                 + "reconcile " + sName + "' before starting it again.",
                 "warning");
             return;

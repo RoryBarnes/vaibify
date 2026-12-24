@@ -1,0 +1,400 @@
+{
+  "sSchema": "docker-container-read-literal-cases-v1",
+  "saSupportedStateKeys": [
+    "Running",
+    "OOMKilled",
+    "ExitCode",
+    "FinishedAt"
+  ],
+  "listCases": [
+    {
+      "sCase": "distinct-id-name-and-present-falsey-values",
+      "sContainerIdentifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "iVersionStatus": 200,
+      "sVersionBody": "{\"ApiVersion\":\"1.24\"}",
+      "bExpectInspectRequest": true,
+      "iInspectStatus": 200,
+      "sInspectBody": "{\"Id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"Name\":\"/resource-name-distinct-from-id\",\"State\":{\"Running\":true,\"OOMKilled\":false,\"ExitCode\":0,\"FinishedAt\":\"\"}}",
+      "dictExpected": {
+        "sOutcome": "present",
+        "sRequestedContainer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "optionalsContainerId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "optionalsDaemonName": "/resource-name-distinct-from-id",
+        "bStateBlockPresent": true,
+        "dictState": {
+          "Running": true,
+          "OOMKilled": false,
+          "ExitCode": 0,
+          "FinishedAt": ""
+        }
+      }
+    },
+    {
+      "sCase": "paused-still-running",
+      "sContainerIdentifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "iVersionStatus": 200,
+      "sVersionBody": "{\"ApiVersion\":\"1.24\"}",
+      "bExpectInspectRequest": true,
+      "iInspectStatus": 200,
+      "sInspectBody": "{\"Id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"Name\":\"/resource-name-distinct-from-id\",\"State\":{\"Running\":true,\"Paused\":true,\"OOMKilled\":false}}",
+      "dictExpected": {
+        "sOutcome": "present",
+        "sRequestedContainer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "optionalsContainerId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "optionalsDaemonName": "/resource-name-distinct-from-id",
+        "bStateBlockPresent": true,
+        "dictState": {
+          "Running": true,
+          "OOMKilled": false,
+          "ExitCode": null,
+          "FinishedAt": null
+        }
+      }
+    },
+    {
+      "sCase": "stopped-oom-values-retained",
+      "sContainerIdentifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "iVersionStatus": 200,
+      "sVersionBody": "{\"ApiVersion\":\"1.24\"}",
+      "bExpectInspectRequest": true,
+      "iInspectStatus": 200,
+      "sInspectBody": "{\"Id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"Name\":\"/resource-name-distinct-from-id\",\"State\":{\"Running\":false,\"OOMKilled\":true,\"ExitCode\":137,\"FinishedAt\":\"2020-01-02T03:04:05.123456789Z\"}}",
+      "dictExpected": {
+        "sOutcome": "present",
+        "sRequestedContainer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "optionalsContainerId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "optionalsDaemonName": "/resource-name-distinct-from-id",
+        "bStateBlockPresent": true,
+        "dictState": {
+          "Running": false,
+          "OOMKilled": true,
+          "ExitCode": 137,
+          "FinishedAt": "2020-01-02T03:04:05.123456789Z"
+        }
+      }
+    },
+    {
+      "sCase": "missing-running-is-unknown-not-stopped",
+      "sContainerIdentifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "iVersionStatus": 200,
+      "sVersionBody": "{\"ApiVersion\":\"1.24\"}",
+      "bExpectInspectRequest": true,
+      "iInspectStatus": 200,
+      "sInspectBody": "{\"Id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"Name\":\"/resource-name-distinct-from-id\",\"State\":{\"OOMKilled\":false,\"ExitCode\":0,\"FinishedAt\":\"\"}}",
+      "dictExpected": {
+        "sOutcome": "present",
+        "sRequestedContainer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "optionalsContainerId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "optionalsDaemonName": "/resource-name-distinct-from-id",
+        "bStateBlockPresent": true,
+        "dictState": {
+          "Running": null,
+          "OOMKilled": false,
+          "ExitCode": 0,
+          "FinishedAt": ""
+        }
+      }
+    },
+    {
+      "sCase": "missing-state-block",
+      "sContainerIdentifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "iVersionStatus": 200,
+      "sVersionBody": "{\"ApiVersion\":\"1.24\"}",
+      "bExpectInspectRequest": true,
+      "iInspectStatus": 200,
+      "sInspectBody": "{\"Id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"Name\":\"/resource-name-distinct-from-id\"}",
+      "dictExpected": {
+        "sOutcome": "present",
+        "sRequestedContainer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "optionalsContainerId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "optionalsDaemonName": "/resource-name-distinct-from-id",
+        "bStateBlockPresent": false,
+        "dictState": {
+          "Running": null,
+          "OOMKilled": null,
+          "ExitCode": null,
+          "FinishedAt": null
+        }
+      }
+    },
+    {
+      "sCase": "null-state-block",
+      "sContainerIdentifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "iVersionStatus": 200,
+      "sVersionBody": "{\"ApiVersion\":\"1.24\"}",
+      "bExpectInspectRequest": true,
+      "iInspectStatus": 200,
+      "sInspectBody": "{\"Id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"Name\":\"/resource-name-distinct-from-id\",\"State\":null}",
+      "dictExpected": {
+        "sOutcome": "present",
+        "sRequestedContainer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "optionalsContainerId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "optionalsDaemonName": "/resource-name-distinct-from-id",
+        "bStateBlockPresent": false,
+        "dictState": {
+          "Running": null,
+          "OOMKilled": null,
+          "ExitCode": null,
+          "FinishedAt": null
+        }
+      }
+    },
+    {
+      "sCase": "empty-state-block-is-present",
+      "sContainerIdentifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "iVersionStatus": 200,
+      "sVersionBody": "{\"ApiVersion\":\"1.24\"}",
+      "bExpectInspectRequest": true,
+      "iInspectStatus": 200,
+      "sInspectBody": "{\"Id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"Name\":\"/resource-name-distinct-from-id\",\"State\":{}}",
+      "dictExpected": {
+        "sOutcome": "present",
+        "sRequestedContainer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "optionalsContainerId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "optionalsDaemonName": "/resource-name-distinct-from-id",
+        "bStateBlockPresent": true,
+        "dictState": {
+          "Running": null,
+          "OOMKilled": null,
+          "ExitCode": null,
+          "FinishedAt": null
+        }
+      }
+    },
+    {
+      "sCase": "explicit-null-supported-fields-remain-unknown",
+      "sContainerIdentifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "iVersionStatus": 200,
+      "sVersionBody": "{\"ApiVersion\":\"1.24\"}",
+      "bExpectInspectRequest": true,
+      "iInspectStatus": 200,
+      "sInspectBody": "{\"Id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"Name\":\"/resource-name-distinct-from-id\",\"State\":{\"Running\":null,\"OOMKilled\":null,\"ExitCode\":null,\"FinishedAt\":null}}",
+      "dictExpected": {
+        "sOutcome": "present",
+        "sRequestedContainer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "optionalsContainerId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "optionalsDaemonName": "/resource-name-distinct-from-id",
+        "bStateBlockPresent": true,
+        "dictState": {
+          "Running": null,
+          "OOMKilled": null,
+          "ExitCode": null,
+          "FinishedAt": null
+        }
+      }
+    },
+    {
+      "sCase": "false-zero-empty-stay-present",
+      "sContainerIdentifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "iVersionStatus": 200,
+      "sVersionBody": "{\"ApiVersion\":\"1.24\"}",
+      "bExpectInspectRequest": true,
+      "iInspectStatus": 200,
+      "sInspectBody": "{\"Id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"Name\":\"/resource-name-distinct-from-id\",\"State\":{\"Running\":false,\"OOMKilled\":false,\"ExitCode\":0,\"FinishedAt\":\"\"}}",
+      "dictExpected": {
+        "sOutcome": "present",
+        "sRequestedContainer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "optionalsContainerId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "optionalsDaemonName": "/resource-name-distinct-from-id",
+        "bStateBlockPresent": true,
+        "dictState": {
+          "Running": false,
+          "OOMKilled": false,
+          "ExitCode": 0,
+          "FinishedAt": ""
+        }
+      }
+    },
+    {
+      "sCase": "unprojected-state-fields-not-claimed-supported",
+      "sContainerIdentifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "iVersionStatus": 200,
+      "sVersionBody": "{\"ApiVersion\":\"1.24\"}",
+      "bExpectInspectRequest": true,
+      "iInspectStatus": 200,
+      "sInspectBody": "{\"Id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"Name\":\"/resource-name-distinct-from-id\",\"State\":{\"Running\":true,\"futureDaemonField\":{\"opaque\":[1,2]}}}",
+      "dictExpected": {
+        "sOutcome": "present",
+        "sRequestedContainer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "optionalsContainerId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "optionalsDaemonName": "/resource-name-distinct-from-id",
+        "bStateBlockPresent": true,
+        "dictState": {
+          "Running": true,
+          "OOMKilled": null,
+          "ExitCode": null,
+          "FinishedAt": null
+        }
+      }
+    },
+    {
+      "sCase": "positive-inspect404-only",
+      "sContainerIdentifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "iVersionStatus": 200,
+      "sVersionBody": "{\"ApiVersion\":\"1.24\"}",
+      "bExpectInspectRequest": true,
+      "iInspectStatus": 404,
+      "sInspectBody": "{\"message\":\"private missing-container detail\"}",
+      "dictExpected": {
+        "sOutcome": "absent",
+        "sRequestedContainer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "sCase": "inspect500-is-unanswered",
+      "sContainerIdentifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "iVersionStatus": 200,
+      "sVersionBody": "{\"ApiVersion\":\"1.24\"}",
+      "bExpectInspectRequest": true,
+      "iInspectStatus": 500,
+      "sInspectBody": "{\"message\":\"private daemon failure detail\"}",
+      "dictExpected": {
+        "sOutcome": "unanswered",
+        "sFailureStage": "inspection",
+        "sRequestedContainer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "sCase": "inspect403-is-unanswered",
+      "sContainerIdentifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "iVersionStatus": 200,
+      "sVersionBody": "{\"ApiVersion\":\"1.24\"}",
+      "bExpectInspectRequest": true,
+      "iInspectStatus": 403,
+      "sInspectBody": "{\"message\":\"private authorization detail\"}",
+      "dictExpected": {
+        "sOutcome": "unanswered",
+        "sFailureStage": "inspection",
+        "sRequestedContainer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "sCase": "version404-is-not-container-absence",
+      "sContainerIdentifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "iVersionStatus": 404,
+      "sVersionBody": "{\"message\":\"private version route detail\"}",
+      "bExpectInspectRequest": false,
+      "iInspectStatus": 200,
+      "sInspectBody": "",
+      "dictExpected": {
+        "sOutcome": "unanswered",
+        "sFailureStage": "version-negotiation",
+        "sRequestedContainer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "sCase": "invalid-version-stops-before-inspect",
+      "sContainerIdentifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "iVersionStatus": 200,
+      "sVersionBody": "{\"ApiVersion\":\"invalid\"}",
+      "bExpectInspectRequest": false,
+      "iInspectStatus": 200,
+      "sInspectBody": "",
+      "dictExpected": {
+        "sOutcome": "unanswered",
+        "sFailureStage": "version-negotiation",
+        "sRequestedContainer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "sCase": "inspect-malformed-json-remains-unanswered",
+      "sContainerIdentifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "iVersionStatus": 200,
+      "sVersionBody": "{\"ApiVersion\":\"1.24\"}",
+      "bExpectInspectRequest": true,
+      "iInspectStatus": 200,
+      "sInspectBody": "{\"State\":",
+      "dictExpected": {
+        "sOutcome": "unanswered",
+        "sFailureStage": "inspection",
+        "sRequestedContainer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "sCase": "typed-running-error-remains-unanswered",
+      "sContainerIdentifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "iVersionStatus": 200,
+      "sVersionBody": "{\"ApiVersion\":\"1.24\"}",
+      "bExpectInspectRequest": true,
+      "iInspectStatus": 200,
+      "sInspectBody": "{\"Id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"Name\":\"/resource-name-distinct-from-id\",\"State\":{\"Running\":\"false\"}}",
+      "dictExpected": {
+        "sOutcome": "unanswered",
+        "sFailureStage": "inspection",
+        "sRequestedContainer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "sCase": "unknown-modeled-status-is-unanswered",
+      "sContainerIdentifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "iVersionStatus": 200,
+      "sVersionBody": "{\"ApiVersion\":\"1.24\"}",
+      "bExpectInspectRequest": true,
+      "iInspectStatus": 200,
+      "sInspectBody": "{\"Id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"Name\":\"/resource-name-distinct-from-id\",\"State\":{\"Running\":true,\"Status\":\"future-not-modeled\"}}",
+      "dictExpected": {
+        "sOutcome": "unanswered",
+        "sFailureStage": "inspection",
+        "sRequestedContainer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    {
+      "sCase": "missing-daemon-identities-stay-unknown",
+      "sContainerIdentifier": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "iVersionStatus": 200,
+      "sVersionBody": "{\"ApiVersion\":\"1.24\"}",
+      "bExpectInspectRequest": true,
+      "iInspectStatus": 200,
+      "sInspectBody": "{\"State\":{\"Running\":true}}",
+      "dictExpected": {
+        "sOutcome": "present",
+        "sRequestedContainer": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "optionalsContainerId": null,
+        "optionalsDaemonName": null,
+        "bStateBlockPresent": true,
+        "dictState": {
+          "Running": true,
+          "OOMKilled": null,
+          "ExitCode": null,
+          "FinishedAt": null
+        }
+      }
+    },
+    {
+      "sCase": "dot-segment-refusal-is-not-absence",
+      "sContainerIdentifier": "..",
+      "iVersionStatus": 200,
+      "sVersionBody": "{\"ApiVersion\":\"1.24\"}",
+      "bExpectInspectRequest": false,
+      "iInspectStatus": 200,
+      "sInspectBody": "",
+      "dictExpected": {
+        "sOutcome": "unanswered",
+        "sFailureStage": "inspection",
+        "sRequestedContainer": ".."
+      }
+    },
+    {
+      "sCase": "requested-alias-daemon-id-and-raw-name-all-distinct",
+      "sContainerIdentifier": "friendly-alias-a",
+      "iVersionStatus": 200,
+      "sVersionBody": "{\"ApiVersion\":\"1.24\"}",
+      "bExpectInspectRequest": true,
+      "iInspectStatus": 200,
+      "sInspectBody": "{\"Id\":\"canonical-id-b\",\"Name\":\"/display-name-c\",\"State\":{\"Running\":true,\"OOMKilled\":false,\"ExitCode\":0,\"FinishedAt\":\"\"}}",
+      "dictExpected": {
+        "sOutcome": "present",
+        "sRequestedContainer": "friendly-alias-a",
+        "optionalsContainerId": "canonical-id-b",
+        "optionalsDaemonName": "/display-name-c",
+        "bStateBlockPresent": true,
+        "dictState": {
+          "Running": true,
+          "OOMKilled": false,
+          "ExitCode": 0,
+          "FinishedAt": ""
+        }
+      }
+    }
+  ]
+}

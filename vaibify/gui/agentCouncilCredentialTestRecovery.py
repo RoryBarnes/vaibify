@@ -13,6 +13,8 @@ It changes on the hub's lifecycle, not with the checks, which is why it
 is its own module beside ``agentCouncilCredentialTest``.
 """
 
+import logging
+
 from . import agentCouncilCredentialGate
 from . import agentCouncilCredentialStore
 from . import agentCouncilCredentialTest
@@ -46,7 +48,13 @@ def fdictSweepOrphanedCredentialTests(dockerCouncil=None):
                   "iStagedCopiesRemoved":
                       agentCouncilStagedCopies.fiSweepOrphanedStagedCopies()}
     for dictJob in flistReadRunningJobRecords():
-        if containerLock.fdictReadLockHolder(dictJob.get("sResourceName", "")):
+        try:
+            bHeld = bool(containerLock.fdictReadLockHolder(dictJob.get("sResourceName", "")))
+        except containerLock.ContainerCoordinationError as error:
+            logging.getLogger(__name__).warning("Credential-test recovery held: %s", error)
+            dictReport["listSpared"].append(dictJob["sJobId"])
+            continue
+        if bHeld:
             dictReport["listSpared"].append(dictJob["sJobId"])
             continue
         fileJobLock = agentCouncilCredentialStore.ffileTryAcquireTestLock(

@@ -280,7 +280,7 @@ def testFailedWorkerThatCannotBePoisonedIsLogged(caplog):
     """A missing journal record is logged; the outcome is still recorded."""
     supervisor = fsupervisorBuild(sOperationId="operationNeverJournaled")
     with caplog.at_level(logging.WARNING, logger="vaibify"):
-        commitCarrier._fnSettleAfterFailedWorker(supervisor, RuntimeError("x"))
+        asyncio.run(commitCarrier._fnSettleAfterFailedWorker(supervisor, RuntimeError("x")))
     assert supervisor.dictOutcome["bCommitted"] is False
     assert supervisor.dictOutcome["sError"] == "x"
     assert any("Could not poison journal record" in r.getMessage()

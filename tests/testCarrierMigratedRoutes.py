@@ -41,6 +41,7 @@ import logging
 import os
 import posixpath
 import shlex
+import tempfile as moduleTemporaryFiles
 import threading
 import time
 from types import SimpleNamespace
@@ -5977,9 +5978,46 @@ class DockerDoubleServingASyncBoundWorkflow(
 
 
 @pytest.fixture
-def tclientSyncBound():
+def tclientSyncBound(monkeypatch, fnIsolateVaibifyStateDirectories):
     """The gated client over an Overleaf-bound, Zenodo-bound workflow."""
+    from vaibify.gui import syncDispatcher as moduleSyncDispatcher
+    sScratchRoot = os.path.join(
+        fnIsolateVaibifyStateDirectories, "hostArchiveScratch",
+    )
+    os.makedirs(sScratchRoot, mode=0o700)
+    monkeypatch.setattr(
+        moduleSyncDispatcher, "_fsCreateHostScratchDirectory",
+        lambda: moduleTemporaryFiles.mkdtemp(dir=sScratchRoot),
+    )
     return _tConnectGatedClient(DockerDoubleServingASyncBoundWorkflow())
+
+
+def testTheSyncCarrierUsesPrivatePerOperationScratch(
+    tclientSyncBound, fnIsolateVaibifyStateDirectories, monkeypatch,
+):
+    """Local staging stays in the test home and keeps operations separate."""
+    from vaibify.gui import syncDispatcher as moduleSyncDispatcher
+    from vaibify.reproducibility import imageDeposit as moduleImageDeposit
+    del tclientSyncBound
+
+    def fsRefuseDefaultArchiveScratch():
+        raise AssertionError("Test staging reached the default archive resolver")
+
+    monkeypatch.setattr(
+        moduleImageDeposit, "fsResolveDepositScratchDirectory",
+        fsRefuseDefaultArchiveScratch,
+    )
+    sFirstDirectory = moduleSyncDispatcher._fsCreateHostScratchDirectory()
+    sSecondDirectory = moduleSyncDispatcher._fsCreateHostScratchDirectory()
+    sExpectedRoot = os.path.join(
+        fnIsolateVaibifyStateDirectories, "hostArchiveScratch",
+    )
+    assert sFirstDirectory != sSecondDirectory
+    for sDirectory in (sFirstDirectory, sSecondDirectory):
+        assert os.path.dirname(sDirectory) == sExpectedRoot
+        assert os.path.isdir(sDirectory)
+        assert os.stat(sDirectory).st_mode & 0o777 == 0o700
+    assert os.stat(sExpectedRoot).st_mode & 0o777 == 0o700
 
 
 @contextlib.contextmanager

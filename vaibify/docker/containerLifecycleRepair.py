@@ -241,6 +241,7 @@ def fdictRepairDirectlyUnderFlock(
     except (
         containerLock.ContainerQuarantinedError,
         containerLock.ContainerBusyOperationError,
+        containerLock.ContainerCoordinationError,
     ) as errorJournalRefusal:
         raise RepairRefusedError(str(errorJournalRefusal))
     except containerLock.ContainerLockedError as errorLocked:

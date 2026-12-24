@@ -85,13 +85,13 @@ def processHelper():
     The helper starts a real hub that inherits its environment, and a
     hub runs the secret sweep and writes its session state under
     ``HOME``. The suite's in-process redirects cannot reach a child, so
-    the child gets a home of its own: short, under ``/tmp``, because the
-    hub's control socket lives beneath it and macOS caps a Unix socket
-    path at 104 bytes.
+    the child gets a home beneath the process-start temporary root.
+    That root must stay short because the hub's control socket lives
+    beneath it and macOS limits Unix socket path lengths.
     """
     if not _fbPortIsFree(I_TEST_PORT):
         pytest.skip(f"port {I_TEST_PORT} is already in use")
-    sHome = tempfile.mkdtemp(prefix="vrh", dir="/tmp")
+    sHome = tempfile.mkdtemp(prefix="vrh")
     process = subprocess.Popen(
         [sys.executable, "-m", "vaibify", "remote-helper",
          "--port", str(I_TEST_PORT)],

@@ -22,7 +22,7 @@ import click
 
 from vaibify.config.containerLock import (
     fbIsValidProjectName,
-    fdictReadLockHolder,
+    ContainerCoordinationError, fdictReadLockHolder,
 )
 
 F_TRANSFER_REDEEM_TIMEOUT_SECONDS = 60.0
@@ -30,7 +30,11 @@ F_TRANSFER_REDEEM_TIMEOUT_SECONDS = 60.0
 
 def _fiResolveHubPortOrExplain(sContainerName):
     """Return the owning hub's port, or 0 after printing the way out."""
-    dictHolder = fdictReadLockHolder(sContainerName)
+    try:
+        dictHolder = fdictReadLockHolder(sContainerName)
+    except ContainerCoordinationError as error:
+        click.echo(f"Refused: {error}", err=True)
+        return 0
     if not dictHolder:
         return _fiExplainUnownedContainer(sContainerName)
     iHubPort = dictHolder.get("iPort") or 0

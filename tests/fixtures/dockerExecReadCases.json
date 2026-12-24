@@ -1,0 +1,331 @@
+{
+  "sSchema": "docker-exec-read-literal-cases-v1",
+  "saSupportedExecKeys": [
+    "ID",
+    "ContainerID",
+    "Running",
+    "ExitCode",
+    "Pid"
+  ],
+  "listCases": [
+    {
+      "sCase": "running-exec-id-container-id-pid-distinct",
+      "sExecIdentifier": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "iVersionStatus": 200,
+      "sVersionBody": "{\"ApiVersion\":\"1.24\"}",
+      "bExpectInspectRequest": true,
+      "iInspectStatus": 200,
+      "sInspectBody": "{\"ID\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"ContainerID\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"Running\":true,\"ExitCode\":null,\"Pid\":12345}",
+      "dictExpected": {
+        "sOutcome": "present",
+        "sRequestedExec": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "dictExec": {
+          "ID": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "ContainerID": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "Running": true,
+          "ExitCode": null,
+          "Pid": 12345
+        }
+      }
+    },
+    {
+      "sCase": "exited-and-zero-fields-preserved",
+      "sExecIdentifier": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "iVersionStatus": 200,
+      "sVersionBody": "{\"ApiVersion\":\"1.24\"}",
+      "bExpectInspectRequest": true,
+      "iInspectStatus": 200,
+      "sInspectBody": "{\"ID\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"ContainerID\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"Running\":false,\"ExitCode\":0,\"Pid\":0}",
+      "dictExpected": {
+        "sOutcome": "present",
+        "sRequestedExec": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "dictExec": {
+          "ID": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "ContainerID": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "Running": false,
+          "ExitCode": 0,
+          "Pid": 0
+        }
+      }
+    },
+    {
+      "sCase": "missing-running-not-exited-from-zero-exit",
+      "sExecIdentifier": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "iVersionStatus": 200,
+      "sVersionBody": "{\"ApiVersion\":\"1.24\"}",
+      "bExpectInspectRequest": true,
+      "iInspectStatus": 200,
+      "sInspectBody": "{\"ID\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"ContainerID\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"ExitCode\":0,\"Pid\":0}",
+      "dictExpected": {
+        "sOutcome": "present",
+        "sRequestedExec": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "dictExec": {
+          "ID": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "ContainerID": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "Running": null,
+          "ExitCode": 0,
+          "Pid": 0
+        }
+      }
+    },
+    {
+      "sCase": "null-running-not-exited-from-nonzero-exit",
+      "sExecIdentifier": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "iVersionStatus": 200,
+      "sVersionBody": "{\"ApiVersion\":\"1.24\"}",
+      "bExpectInspectRequest": true,
+      "iInspectStatus": 200,
+      "sInspectBody": "{\"Running\":null,\"ExitCode\":137,\"Pid\":null}",
+      "dictExpected": {
+        "sOutcome": "present",
+        "sRequestedExec": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "dictExec": {
+          "ID": null,
+          "ContainerID": null,
+          "Running": null,
+          "ExitCode": 137,
+          "Pid": null
+        }
+      }
+    },
+    {
+      "sCase": "empty-metadata-remains-present-unknown",
+      "sExecIdentifier": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "iVersionStatus": 200,
+      "sVersionBody": "{\"ApiVersion\":\"1.24\"}",
+      "bExpectInspectRequest": true,
+      "iInspectStatus": 200,
+      "sInspectBody": "{}",
+      "dictExpected": {
+        "sOutcome": "present",
+        "sRequestedExec": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "dictExec": {
+          "ID": null,
+          "ContainerID": null,
+          "Running": null,
+          "ExitCode": null,
+          "Pid": null
+        }
+      }
+    },
+    {
+      "sCase": "running-true-not-overridden-by-exit-code",
+      "sExecIdentifier": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "iVersionStatus": 200,
+      "sVersionBody": "{\"ApiVersion\":\"1.24\"}",
+      "bExpectInspectRequest": true,
+      "iInspectStatus": 200,
+      "sInspectBody": "{\"Running\":true,\"ExitCode\":0,\"Pid\":99}",
+      "dictExpected": {
+        "sOutcome": "present",
+        "sRequestedExec": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "dictExec": {
+          "ID": null,
+          "ContainerID": null,
+          "Running": true,
+          "ExitCode": 0,
+          "Pid": 99
+        }
+      }
+    },
+    {
+      "sCase": "daemon-identities-never-substituted-with-request",
+      "sExecIdentifier": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "iVersionStatus": 200,
+      "sVersionBody": "{\"ApiVersion\":\"1.24\"}",
+      "bExpectInspectRequest": true,
+      "iInspectStatus": 200,
+      "sInspectBody": "{\"ID\":\"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\"ContainerID\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"Running\":false,\"ExitCode\":137,\"Pid\":-1}",
+      "dictExpected": {
+        "sOutcome": "present",
+        "sRequestedExec": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "dictExec": {
+          "ID": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+          "ContainerID": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "Running": false,
+          "ExitCode": 137,
+          "Pid": -1
+        }
+      }
+    },
+    {
+      "sCase": "unprojected-process-config-not-published",
+      "sExecIdentifier": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "iVersionStatus": 200,
+      "sVersionBody": "{\"ApiVersion\":\"1.24\"}",
+      "bExpectInspectRequest": true,
+      "iInspectStatus": 200,
+      "sInspectBody": "{\"ID\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"ContainerID\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"Running\":true,\"ProcessConfig\":{\"arguments\":[\"private-canary-value\"],\"entrypoint\":\"private-command\",\"tty\":false,\"user\":\"private-user\"}}",
+      "dictExpected": {
+        "sOutcome": "present",
+        "sRequestedExec": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "dictExec": {
+          "ID": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "ContainerID": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+          "Running": true,
+          "ExitCode": null,
+          "Pid": null
+        }
+      }
+    },
+    {
+      "sCase": "exec-inspect404-positive-absence",
+      "sExecIdentifier": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "iVersionStatus": 200,
+      "sVersionBody": "{\"ApiVersion\":\"1.24\"}",
+      "bExpectInspectRequest": true,
+      "iInspectStatus": 404,
+      "sInspectBody": "{\"message\":\"private missing-exec detail\"}",
+      "dictExpected": {
+        "sOutcome": "absent",
+        "sRequestedExec": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    },
+    {
+      "sCase": "inspect-400-is-unanswered",
+      "sExecIdentifier": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "iVersionStatus": 200,
+      "sVersionBody": "{\"ApiVersion\":\"1.24\"}",
+      "bExpectInspectRequest": true,
+      "iInspectStatus": 400,
+      "sInspectBody": "{\"message\":\"private daemon detail\"}",
+      "dictExpected": {
+        "sOutcome": "unanswered",
+        "sRequestedExec": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "sFailureStage": "inspection"
+      }
+    },
+    {
+      "sCase": "inspect-403-is-unanswered",
+      "sExecIdentifier": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "iVersionStatus": 200,
+      "sVersionBody": "{\"ApiVersion\":\"1.24\"}",
+      "bExpectInspectRequest": true,
+      "iInspectStatus": 403,
+      "sInspectBody": "{\"message\":\"private daemon detail\"}",
+      "dictExpected": {
+        "sOutcome": "unanswered",
+        "sRequestedExec": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "sFailureStage": "inspection"
+      }
+    },
+    {
+      "sCase": "inspect-500-is-unanswered",
+      "sExecIdentifier": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "iVersionStatus": 200,
+      "sVersionBody": "{\"ApiVersion\":\"1.24\"}",
+      "bExpectInspectRequest": true,
+      "iInspectStatus": 500,
+      "sInspectBody": "{\"message\":\"private daemon detail\"}",
+      "dictExpected": {
+        "sOutcome": "unanswered",
+        "sRequestedExec": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "sFailureStage": "inspection"
+      }
+    },
+    {
+      "sCase": "version404-never-exec-absence",
+      "sExecIdentifier": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "iVersionStatus": 404,
+      "sVersionBody": "{\"message\":\"private version detail\"}",
+      "bExpectInspectRequest": false,
+      "iInspectStatus": 200,
+      "sInspectBody": "",
+      "dictExpected": {
+        "sOutcome": "unanswered",
+        "sRequestedExec": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "sFailureStage": "version-negotiation"
+      }
+    },
+    {
+      "sCase": "invalid-version-stops-before-exec",
+      "sExecIdentifier": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "iVersionStatus": 200,
+      "sVersionBody": "{\"ApiVersion\":\"bad\"}",
+      "bExpectInspectRequest": false,
+      "iInspectStatus": 200,
+      "sInspectBody": "",
+      "dictExpected": {
+        "sOutcome": "unanswered",
+        "sRequestedExec": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "sFailureStage": "version-negotiation"
+      }
+    },
+    {
+      "sCase": "malformed-inspection-json",
+      "sExecIdentifier": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "iVersionStatus": 200,
+      "sVersionBody": "{\"ApiVersion\":\"1.24\"}",
+      "bExpectInspectRequest": true,
+      "iInspectStatus": 200,
+      "sInspectBody": "{\"Running\":",
+      "dictExpected": {
+        "sOutcome": "unanswered",
+        "sRequestedExec": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "sFailureStage": "inspection"
+      }
+    },
+    {
+      "sCase": "malformed-running-not-coerced",
+      "sExecIdentifier": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "iVersionStatus": 200,
+      "sVersionBody": "{\"ApiVersion\":\"1.24\"}",
+      "bExpectInspectRequest": true,
+      "iInspectStatus": 200,
+      "sInspectBody": "{\"Running\":\"false\"}",
+      "dictExpected": {
+        "sOutcome": "unanswered",
+        "sRequestedExec": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "sFailureStage": "inspection"
+      }
+    },
+    {
+      "sCase": "vendor-int64-boundary-visible-not-normalized",
+      "sExecIdentifier": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "iVersionStatus": 200,
+      "sVersionBody": "{\"ApiVersion\":\"1.24\"}",
+      "bExpectInspectRequest": true,
+      "iInspectStatus": 200,
+      "sInspectBody": "{\"Running\":false,\"ExitCode\":36893488147419103232}",
+      "dictExpected": {
+        "sOutcome": "unanswered",
+        "sRequestedExec": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "sFailureStage": "inspection"
+      }
+    },
+    {
+      "sCase": "dot-segment-refusal-is-not-absence",
+      "sExecIdentifier": "..",
+      "iVersionStatus": 200,
+      "sVersionBody": "{\"ApiVersion\":\"1.24\"}",
+      "bExpectInspectRequest": false,
+      "iInspectStatus": 200,
+      "sInspectBody": "",
+      "dictExpected": {
+        "sOutcome": "unanswered",
+        "sRequestedExec": "..",
+        "sFailureStage": "inspection"
+      }
+    },
+    {
+      "sCase": "requested-exec-and-returned-exec-and-container-identities-distinct",
+      "sExecIdentifier": "requested-exec-a",
+      "iVersionStatus": 200,
+      "sVersionBody": "{\"ApiVersion\":\"1.24\"}",
+      "bExpectInspectRequest": true,
+      "iInspectStatus": 200,
+      "sInspectBody": "{\"ID\":\"canonical-exec-b\",\"ContainerID\":\"canonical-container-c\",\"Running\":false,\"ExitCode\":7,\"Pid\":24680}",
+      "dictExpected": {
+        "sOutcome": "present",
+        "sRequestedExec": "requested-exec-a",
+        "dictExec": {
+          "ID": "canonical-exec-b",
+          "ContainerID": "canonical-container-c",
+          "Running": false,
+          "ExitCode": 7,
+          "Pid": 24680
+        }
+      }
+    }
+  ]
+}

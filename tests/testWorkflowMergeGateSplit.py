@@ -16,8 +16,16 @@ Prose could not hold this. The duplication is one line of YAML to
 reintroduce and is invisible in review, so the rule lives here.
 """
 
+import ast
+import base64
+import hashlib
 import json
+import os
 import re
+import subprocess
+import sys
+import tempfile
+import zlib
 from pathlib import Path
 
 import pytest
@@ -523,6 +531,13 @@ def testTheMergeStatusDumpIsWrittenOutsideTheCheckout():
 # `ubuntu-24.04:python-3.14` was emitted by two workflows and could not
 # be required independently. Both stayed out of the required set while
 # appearing to gate every pull request.
+_DICT_MANUAL_ONLY_JOBS = {
+    ("falsification.yml", "falsification-prepush"): (
+        "github.event_name == 'workflow_dispatch' && "
+        "(inputs.prepush_request != '' || inputs.prepush_patch != '')"
+    ),
+}
+
 _T_MATRIX_TOKENS = (
     ("${{ matrix.os }}", "os"),
     ("${{ matrix.python-version }}", "python-version"),
@@ -713,10 +728,180 @@ def testTheRequiredCheckToolAgreesWithThisSuite():
     setFromSuite = set()
     for sWorkflow in T_PRE_MERGE_WORKFLOWS:
         setFromSuite.update(_flistExpandJobNames(sWorkflow))
+    assert moduleTool.DICT_MANUAL_ONLY_JOBS == _DICT_MANUAL_ONLY_JOBS
+    for (sWorkflow, sJob), sCondition in _DICT_MANUAL_ONLY_JOBS.items():
+        dictWorkflow = yaml.safe_load((_PATH_WORKFLOWS / sWorkflow).read_text())
+        assert sJob in dictWorkflow["jobs"], "the manual-only catalog is stale"
+        dictManual = dictWorkflow["jobs"][sJob]
+        assert dictManual.get("if") == sCondition, "the manual-only condition drifted"
+        setFromSuite.remove(dictManual["name"])
     assert set(moduleTool.flistRequiredContexts()) == setFromSuite, (
         "the tool and this suite expand the gate workflows to different "
         "check names; the ruleset would be written from the wrong set."
     )
+
+
+def testPrepushMarkerSnapshotIncludesAsyncAndCollectionDecorators():
+    dictWorkflow = yaml.safe_load((_PATH_WORKFLOWS / "falsification.yml").read_text())
+    dictStep = next(dictStep for dictStep in dictWorkflow["jobs"]["falsification-prepush"]["steps"]
+        if dictStep.get("id") == "validation")
+    sSource = dictStep["run"].split("python - <<'PY'\n", 1)[1].rsplit("\nPY", 1)[0]
+    nodeFunction = next(node for node in ast.parse(sSource).body
+        if isinstance(node, ast.FunctionDef) and node.name == "flistReadMarkers")
+    dictNamespace = {"ast": ast}
+    exec(compile(ast.Module(body=[nodeFunction], type_ignores=[]), "<prepush-marker-snapshot>", "exec"), dictNamespace)
+    flistReadMarkers = dictNamespace["flistReadMarkers"]
+    sOriginal = ("pytestmark = pytest.mark.browser\n"
+        "@pytest.mark.browser\nclass TestGroup:\n"
+        "    @pytest.mark.falsification\n    def test_sync(self):\n        assert 1\n"
+        "    @pytest.mark.falsification\n    async def test_async(self):\n        assert 2\n")
+    listOriginal = flistReadMarkers(sOriginal)
+    assert len(listOriginal) == 4 and isinstance(listOriginal[0], str)
+    assert [tMarker[0] for tMarker in listOriginal[1:]] == ["TestGroup", "test_sync", "test_async"]
+    listChanges = [
+        ("assert 1", "assert 3", True),
+        ("assert 2", "assert 4", True),
+        ("    @pytest.mark.falsification\n    async", "    async", False),
+        ("    @pytest.mark.falsification\n    async", "    @pytest.mark.browser\n    async", False),
+        ("    @pytest.mark.falsification\n    def", "    def", False),
+        ("@pytest.mark.browser\nclass", "@pytest.mark.docker\nclass", False),
+        ("pytestmark = pytest.mark.browser", "pytestmark = pytest.mark.docker", False),
+        ("pytestmark = pytest.mark.browser", "pytestmark: object = pytest.mark.browser", False),
+    ]
+    for sOld, sNew, bEqual in listChanges:
+        assert sOriginal.count(sOld) == 1
+        assert (flistReadMarkers(sOriginal.replace(sOld, sNew)) == listOriginal) is bEqual
+    assert flistReadMarkers("pytestmark: object = pytest.mark.browser\n") != flistReadMarkers(
+        "pytestmark: object = pytest.mark.docker\n")
+
+
+@pytest.mark.parametrize("sScenario", ["clean", "pending-test", "unstaged-production",
+    "staged-production", "staged-test", "advanced-head", "assume-unchanged", "skip-worktree"])
+def testPrepushSourceClosureUsesFixedHeadAndCleanIndex(monkeypatch, sScenario):
+    dictWorkflow = yaml.safe_load((_PATH_WORKFLOWS / "falsification.yml").read_text())
+    dictStep = next(dictStep for dictStep in dictWorkflow["jobs"]["falsification-prepush"]["steps"]
+        if dictStep.get("id") == "validation")
+    sSource = dictStep["run"].split("python - <<'PY'\n", 1)[1].rsplit("\nPY", 1)[0]
+    nodeSource = ast.parse(sSource)
+    nodeGit = next(node for node in nodeSource.body if isinstance(node, ast.Assign)
+        and any(isinstance(nodeTarget, ast.Name) and nodeTarget.id == "GIT" for nodeTarget in node.targets))
+    listFunctions = [node for node in nodeSource.body if isinstance(node, ast.FunctionDef)
+        and node.name in {"fnRequire", "fbaReadGit", "fnRequireSourceState"}]
+    assert len(listFunctions) == 3 and all(type(sPart) is str for sPart in ast.literal_eval(nodeGit.value))
+    dictNamespace = {"subprocess": subprocess}
+    exec(compile(ast.Module(body=[nodeGit, *listFunctions], type_ignores=[]),
+        "<prepush-source-closure>", "exec"), dictNamespace)
+    listGit = dictNamespace["GIT"]
+    fnRequireSourceState = dictNamespace["fnRequireSourceState"]
+    with tempfile.TemporaryDirectory() as sDirectory:
+        pathDirectory = Path(sDirectory)
+        pathRepository, pathHome = pathDirectory / "repository", pathDirectory / "home"
+        pathRepository.mkdir()
+        pathHome.mkdir()
+        pathPrevious = Path.cwd()
+        try:
+            monkeypatch.chdir(pathRepository)
+            for sKey in list(os.environ):
+                if sKey.startswith("GIT_"):
+                    monkeypatch.delenv(sKey)
+            for sKey, sValue in {"HOME": str(pathHome), "XDG_CONFIG_HOME": str(pathHome),
+                "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull,
+                "GIT_TERMINAL_PROMPT": "0", "GIT_AUTHOR_NAME": "Source closure test",
+                "GIT_COMMITTER_NAME": "Source closure test", "GIT_AUTHOR_EMAIL": "source-closure@example.invalid",
+                "GIT_COMMITTER_EMAIL": "source-closure@example.invalid"}.items():
+                monkeypatch.setenv(sKey, sValue)
+
+            def fnRunGit(listArguments):
+                subprocess.run(listGit + listArguments, check=True, timeout=60,
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+
+            fnRunGit(["init", "-q", "--template=" + str(pathHome)])
+            (pathRepository / "tests").mkdir()
+            pathTest, pathProduction = pathRepository / "tests/testExample.py", pathRepository / "production.py"
+            pathTest.write_text("assert 1\n")
+            pathProduction.write_text("setting = 1\n")
+            fnRunGit(["add", "--", "tests/testExample.py", "production.py"])
+            fnRunGit(["commit", "-q", "-m", "Initial source"])
+            sHead = subprocess.check_output(listGit + ["rev-parse", "HEAD"], timeout=60).decode().strip()
+            baExpectedDiff = b""
+            if sScenario not in {"clean", "advanced-head"}:
+                pathTest.write_text("assert 2\n")
+                baExpectedDiff = subprocess.check_output(listGit + ["diff", "--no-ext-diff", "--no-textconv",
+                    "--binary", sHead, "--", "tests/testExample.py"], timeout=60)
+                assert baExpectedDiff
+            if sScenario in {"unstaged-production", "staged-production"}:
+                pathProduction.write_text("setting = 2\n")
+                if sScenario == "staged-production":
+                    fnRunGit(["add", "--", "production.py"])
+                    pathProduction.write_text("setting = 1\n")
+            elif sScenario == "staged-test":
+                fnRunGit(["add", "--", "tests/testExample.py"])
+            elif sScenario in {"assume-unchanged", "skip-worktree"}:
+                fnRunGit(["update-index", "--assume-unchanged" if sScenario == "assume-unchanged" else "--skip-worktree",
+                    "--", "production.py"])
+                pathProduction.write_text("setting = 2\n")
+                assert not subprocess.check_output(listGit + ["diff", "--no-ext-diff", "--no-textconv",
+                    sHead, "--", "production.py"], timeout=60)
+            elif sScenario == "advanced-head":
+                fnRunGit(["commit", "-q", "--allow-empty", "-m", "Advance without a source delta"])
+                assert subprocess.check_output(listGit + ["rev-parse", "HEAD"], timeout=60).decode().strip() != sHead
+                assert not subprocess.check_output(listGit + ["status", "--porcelain"], timeout=60)
+            if sScenario in {"clean", "pending-test"}:
+                fnRequireSourceState(sHead, baExpectedDiff)
+            else:
+                with pytest.raises(ValueError):
+                    fnRequireSourceState(sHead, baExpectedDiff)
+        finally:
+            monkeypatch.chdir(pathPrevious)
+
+
+def testOnlyTheCatalogedManualJobIsExcludedFromRequiredChecks(monkeypatch):
+    moduleTool = _fmoduleLoadRequiredCheckTool()
+    sCondition = _DICT_MANUAL_ONLY_JOBS[("falsification.yml", "falsification-prepush")]
+    dictWorkflow = {"jobs": {
+        "ordinary": {"name": "ordinary-check", "if": "false"},
+        "falsification-prepush": {"name": "manual-check", "if": sCondition},
+    }}
+    with tempfile.TemporaryDirectory() as sDirectory:
+        pathDirectory = Path(sDirectory)
+        (pathDirectory / "falsification.yml").write_text(yaml.safe_dump(dictWorkflow))
+        monkeypatch.setattr(moduleTool, "_PATH_WORKFLOWS", pathDirectory)
+        assert moduleTool.flistExpandJobNames("falsification.yml") == ["ordinary-check"]
+
+
+@pytest.mark.parametrize("sCondition", [None, "true", "github.event_name == 'pull_request'",
+    "github.event_name == 'workflow_dispatch' && (inputs.prepush_request != '' || inputs.prepush_patch != '') "])
+def testManualOnlyRequiredCheckExclusionRefusesAChangedCondition(monkeypatch, sCondition):
+    moduleTool = _fmoduleLoadRequiredCheckTool()
+    dictManual = {"name": "manual-check"}
+    if sCondition is not None:
+        dictManual["if"] = sCondition
+    with tempfile.TemporaryDirectory() as sDirectory:
+        pathDirectory = Path(sDirectory)
+        (pathDirectory / "falsification.yml").write_text(yaml.safe_dump({
+            "jobs": {"falsification-prepush": dictManual}}))
+        monkeypatch.setattr(moduleTool, "_PATH_WORKFLOWS", pathDirectory)
+        with pytest.raises(SystemExit, match="exact dispatch-only condition"):
+            moduleTool.flistExpandJobNames("falsification.yml")
+
+
+def testManualOnlyRequiredCheckCatalogRefusesAMissingJob(monkeypatch):
+    moduleTool = _fmoduleLoadRequiredCheckTool()
+    with tempfile.TemporaryDirectory() as sDirectory:
+        pathDirectory = Path(sDirectory)
+        (pathDirectory / "falsification.yml").write_text(yaml.safe_dump({
+            "jobs": {"ordinary": {"name": "ordinary-check"}}}))
+        monkeypatch.setattr(moduleTool, "_PATH_WORKFLOWS", pathDirectory)
+        with pytest.raises(SystemExit, match="missing cataloged manual-only job"):
+            moduleTool.flistExpandJobNames("falsification.yml")
+
+
+def testManualOnlyRequiredCheckCatalogRefusesAnUnknownWorkflow(monkeypatch):
+    moduleTool = _fmoduleLoadRequiredCheckTool()
+    monkeypatch.setattr(moduleTool, "DICT_MANUAL_ONLY_JOBS", {
+        ("retired.yml", "falsification-prepush"): "github.event_name == 'workflow_dispatch'"})
+    with pytest.raises(SystemExit, match="unknown gate workflow"):
+        moduleTool.flistRequiredContexts()
 
 
 def testNoDerivedCheckNameCarriesAnUnexpandedMatrixToken():
@@ -869,3 +1054,436 @@ def testTheNightlyMacosMatrixCoversWhatThePullRequestLeavesOut():
     )
     assert not any(sName.startswith("unit:") for sName in listNightlyNames)
     assert "tests-macos-nightly.yml" not in T_PRE_MERGE_WORKFLOWS
+
+
+def _fdictLoadCallerPatchDecoder():
+    dictWorkflow = yaml.safe_load((_PATH_WORKFLOWS / "falsification.yml").read_text())
+    dictStep = next(dictStep for dictStep in dictWorkflow["jobs"]["falsification-prepush"]["steps"]
+        if dictStep.get("id") == "validation")
+    sSource = dictStep["run"].split("python - <<'PY'\n", 1)[1].rsplit("\nPY", 1)[0]
+    listNodes = [node for node in ast.parse(sSource).body if (
+        isinstance(node, ast.FunctionDef) and node.name in {"fnRequire", "fbaDecodeCallerPatch"}) or (
+        isinstance(node, ast.Assign) and any(isinstance(nodeTarget, ast.Name)
+            and nodeTarget.id in {"I_CALLER_PATCH_LIMIT", "I_CALLER_COMPRESSED_LIMIT"} for nodeTarget in node.targets))]
+    assert len(listNodes) == 4
+    dictNamespace = {"base64": base64, "zlib": zlib, "hashlib": hashlib, "re": re}
+    exec(compile(ast.Module(body=listNodes, type_ignores=[]), "<caller-patch-decoder>", "exec"), dictNamespace)
+    return dictNamespace
+
+
+@pytest.mark.parametrize("sScenario", ["valid", "bad-base64", "noncanonical-base64", "bad-zlib",
+    "truncated", "trailing", "concatenated", "expansion-bound", "decoded-size", "decoded-hash",
+    "compressed-size", "compressed-hash", "bool-size", "unknown-key", "compressed-bound"])
+def testCallerPatchDecoderRejectsUnboundedOrUnboundStreams(sScenario):
+    dictNamespace = _fdictLoadCallerPatchDecoder()
+    ffbaDecode = dictNamespace["fbaDecodeCallerPatch"]
+    baPatch = b"diff --git a/tests/testExample.py b/tests/testExample.py\n"
+    baCompressed = zlib.compress(baPatch)
+    dictPin = {"iBytes": len(baPatch), "sSha256": hashlib.sha256(baPatch).hexdigest(),
+        "iCompressedBytes": len(baCompressed), "sCompressedSha256": hashlib.sha256(baCompressed).hexdigest()}
+    sEncoded = base64.b64encode(baCompressed).decode("ascii")
+    if sScenario == "bad-base64":
+        sEncoded = "!"
+    elif sScenario == "noncanonical-base64":
+        sEncoded += "\n"
+    elif sScenario in {"bad-zlib", "truncated", "trailing", "concatenated", "expansion-bound"}:
+        baCompressed = {"bad-zlib": b"not-zlib", "truncated": baCompressed[:-1],
+            "trailing": baCompressed + b"x", "concatenated": baCompressed + zlib.compress(b""),
+            "expansion-bound": zlib.compress(b"x" * (dictNamespace["I_CALLER_PATCH_LIMIT"] + 1))}[sScenario]
+        sEncoded = base64.b64encode(baCompressed).decode("ascii")
+        dictPin["iCompressedBytes"] = len(baCompressed)
+        dictPin["sCompressedSha256"] = hashlib.sha256(baCompressed).hexdigest()
+    elif sScenario == "decoded-size":
+        dictPin["iBytes"] += 1
+    elif sScenario == "decoded-hash":
+        dictPin["sSha256"] = "0" * 64
+    elif sScenario == "compressed-size":
+        dictPin["iCompressedBytes"] += 1
+    elif sScenario == "compressed-hash":
+        dictPin["sCompressedSha256"] = "0" * 64
+    elif sScenario == "bool-size":
+        dictPin["iBytes"] = True
+    elif sScenario == "unknown-key":
+        dictPin["sUrl"] = "unavailable"
+    elif sScenario == "compressed-bound":
+        dictPin["iCompressedBytes"] = dictNamespace["I_CALLER_COMPRESSED_LIMIT"] + 1
+    if sScenario == "valid":
+        assert ffbaDecode(sEncoded, dictPin) == baPatch
+    else:
+        with pytest.raises((ValueError, zlib.error)):
+            ffbaDecode(sEncoded, dictPin)
+
+
+def testCallerModeKeepsTheSingleManualJobAndFixedValidationBoundary():
+    dictWorkflow = yaml.safe_load((_PATH_WORKFLOWS / "falsification.yml").read_text())
+    dictJob = dictWorkflow["jobs"]["falsification-prepush"]
+    assert dictJob["if"] == _DICT_MANUAL_ONLY_JOBS[("falsification.yml", "falsification-prepush")]
+    assert dictJob["runs-on"] == "ubuntu-24.04" and dictJob["timeout-minutes"] == 90
+    assert dictJob["permissions"] == {"contents": "read"}
+    dictCheckout = next(dictStep for dictStep in dictJob["steps"] if dictStep.get("uses", "").startswith("actions/checkout@"))
+    assert dictCheckout["with"]["persist-credentials"] is False
+    dictStep = next(dictStep for dictStep in dictJob["steps"] if dictStep.get("id") == "validation")
+    sSource = dictStep["run"].split("python - <<'PY'\n", 1)[1].rsplit("\nPY", 1)[0]
+    nodeSource = ast.parse(sSource)
+    dictConstants = {node.targets[0].id: ast.literal_eval(node.value) for node in nodeSource.body
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)
+        and node.targets[0].id in {"T_CALLER_FILES", "T_CALLER_NODES", "T_GENERATED_LEDGERS"}}
+    assert len(dictConstants["T_CALLER_FILES"]) == len(set(dictConstants["T_CALLER_FILES"])) == 12
+    assert len(dictConstants["T_CALLER_NODES"]) == 5
+    assert dictConstants["T_GENERATED_LEDGERS"] == ("styleInventory.json", "hostCapabilityInventory.json", "mutationInventory.json")
+    assert "single-existing-falsification-test-v1" in sSource and "reviewed-caller-source-v1" in sSource
+    assert "ACTIONS_JOB_LOG_REQUIRED_SEPARATE_CUSTODY" in sSource and "UNASSESSED" in sSource
+    nodeDecoder = next(node for node in nodeSource.body if isinstance(node, ast.FunctionDef)
+        and node.name == "fbaDecodeCallerPatch")
+    assert not any(isinstance(node, ast.Attribute) and node.attr == "flush" for node in ast.walk(nodeDecoder))
+
+
+
+def testPrepushGitPatchChildrenKeepPublicSourceAndPrivateEvidence():
+    """Run real Git and tar staging with public source and private evidence."""
+    dictWorkflow = yaml.safe_load((_PATH_WORKFLOWS / "falsification.yml").read_text())
+    dictStep = next(dictStep for dictStep in dictWorkflow["jobs"]["falsification-prepush"]["steps"]
+        if dictStep.get("id") == "validation")
+    sSource = dictStep["run"].split("python - <<'PY'\n", 1)[1].rsplit("\nPY", 1)[0]
+    listNodes = [node for node in ast.parse(sSource).body if (
+        isinstance(node, ast.FunctionDef) and node.name in {
+            "fnRequire", "fnWriteJson", "fiRunCommand", "fdictReadSource"}) or (
+        isinstance(node, ast.Assign) and any(isinstance(nodeTarget, ast.Name)
+            and nodeTarget.id == "GIT" for nodeTarget in node.targets))]
+    assert len(listNodes) == 5
+    sExtracted = ast.unparse(ast.Module(body=listNodes, type_ignores=[]))
+    sChild = r"""
+import datetime, hashlib, json, os, pathlib, stat, subprocess, sys
+
+class BoundedCommandRunner:
+    @staticmethod
+    def run(listArgv, **dictKeywords):
+        assert listArgv[:3] == ['/usr/bin/timeout', '--signal=TERM', '--kill-after=30s']
+        assert listArgv[3].endswith('s')
+        iSeconds = int(listArgv[3][:-1])
+        assert 0 < iSeconds <= 60 and dictKeywords['check'] is False
+        return subprocess.run(listArgv[4:], timeout=iSeconds, **dictKeywords)
+
+pathWorkspace = pathlib.Path(sys.argv[1]).resolve()
+pathRepository = pathWorkspace / 'repository'
+pathRepository.mkdir(mode=0o700)
+os.chdir(pathRepository)
+pathEvidence = pathRepository / 'evidence'
+pathEvidence.mkdir(mode=0o700)
+dictNamespace = dict(globals(), subprocess=BoundedCommandRunner,
+    PATH_EVIDENCE=pathEvidence, LIST_OPERATIONS=[])
+""" + "\nexec(" + repr(sExtracted) + ", dictNamespace)\n" + r"""
+listGit = dictNamespace['GIT']
+pathTemplate = pathRepository / 'empty-template'
+pathTemplate.mkdir(mode=0o700)
+subprocess.run(listGit + ['init', '-q', '--template=' + str(pathTemplate)],
+    check=True, timeout=60)
+(pathRepository / 'tests').mkdir(mode=0o700)
+pathSource = pathRepository / 'tests/testExample.py'
+pathSource.write_bytes(b'assert 1\n')
+pathSource.chmod(0o644)
+pathPatch = pathEvidence / 'test.patch'
+pathPatch.write_bytes(b'diff --git a/tests/testExample.py b/tests/testExample.py\n'
+    b'--- a/tests/testExample.py\n+++ b/tests/testExample.py\n'
+    b'@@ -1 +1 @@\n-assert 1\n+assert 2\n')
+for sApply, sRemove in [('apply-patch', 'remove-test-patch'),
+        ('apply-caller-patch', 'remove-caller-patch')]:
+    assert dictNamespace['fiRunCommand'](sApply,
+        listGit + ['apply', '--whitespace=error', '--', str(pathPatch)], 60) == 0
+    dictNamespace['fdictReadSource']('tests/testExample.py')
+    assert pathSource.read_bytes() == b'assert 2\n'
+    assert stat.S_IMODE(pathSource.stat().st_mode) == 0o644
+    assert dictNamespace['fiRunCommand'](sRemove,
+        listGit + ['apply', '--reverse', '--whitespace=error', '--', str(pathPatch)], 60) == 0
+    dictNamespace['fdictReadSource']('tests/testExample.py')
+    assert pathSource.read_bytes() == b'assert 1\n'
+    assert stat.S_IMODE(pathSource.stat().st_mode) == 0o644
+pathUntouched = pathRepository / 'tests/testUnchanged.py'
+pathUntouched.write_bytes(b'assert 3\n')
+pathUntouched.chmod(0o644)
+subprocess.run(listGit + ['add', '--', 'tests/testExample.py', 'tests/testUnchanged.py'],
+    check=True, timeout=60)
+subprocess.run(listGit + ['-c', 'user.name=Source regression',
+    '-c', 'user.email=source-regression@example.invalid', 'commit', '-qm', 'Baseline source'],
+    check=True, timeout=60)
+pathArchive = pathEvidence / 'ledger-source.tar'
+assert dictNamespace['fiRunCommand']('archive-ledger-baseline',
+    listGit + ['archive', '--format=tar', '--output=' + str(pathArchive), 'HEAD'], 60) == 0
+pathPrivateSource = pathRepository.parent / 'private-tar-source'
+pathPrivateSource.mkdir(mode=0o700)
+assert dictNamespace['fiRunCommand']('probe-private-tar',
+    ['tar', '--no-same-owner', '-xf', str(pathArchive), '-C', str(pathPrivateSource)], 60) == 0
+assert stat.S_IMODE((pathPrivateSource / 'tests/testUnchanged.py').stat().st_mode) == 0o600
+try:
+    dictNamespace['fdictReadSource']('tests/testUnchanged.py', pathRoot=pathPrivateSource)
+except ValueError as errorSource:
+    assert str(errorSource) == 'Existing regular test required'
+else:
+    raise AssertionError('Private tar source was accepted as public source')
+pathLedgerSource = pathRepository.parent / 'ledger-source'
+pathLedgerSource.mkdir(mode=0o700)
+assert dictNamespace['fiRunCommand']('extract-ledger-baseline',
+    ['tar', '--no-same-owner', '-xf', str(pathArchive), '-C', str(pathLedgerSource)], 60) == 0
+for sName in ['tests/testExample.py', 'tests/testUnchanged.py']:
+    dictNamespace['fdictReadSource'](sName, pathRoot=pathLedgerSource)
+assert dictNamespace['fiRunCommand']('check-ledger-copy-patch',
+    listGit + ['-C', str(pathLedgerSource), 'apply', '--check', '--whitespace=error', '--', str(pathPatch)], 60) == 0
+assert dictNamespace['fiRunCommand']('apply-ledger-copy-patch',
+    listGit + ['-C', str(pathLedgerSource), 'apply', '--whitespace=error', '--', str(pathPatch)], 60) == 0
+for sName in ['tests/testExample.py', 'tests/testUnchanged.py']:
+    dictNamespace['fdictReadSource'](sName, pathRoot=pathLedgerSource)
+assert (pathLedgerSource / 'tests/testExample.py').read_bytes() == b'assert 2\n'
+assert (pathLedgerSource / 'tests/testUnchanged.py').read_bytes() == b'assert 3\n'
+assert pathSource.read_bytes() == b'assert 1\n'
+assert stat.S_IMODE(pathLedgerSource.stat().st_mode) == 0o700
+assert stat.S_IMODE(pathPrivateSource.stat().st_mode) == 0o700
+assert stat.S_IMODE(pathArchive.stat().st_mode) == 0o600
+assert dictNamespace['fiRunCommand']('probe-private-mask',
+    [sys.executable, '-I', '-S', '-B', '-c',
+        "import pathlib; pathlib.Path('private-child.bin').write_bytes(b'private')"], 60) == 0
+assert stat.S_IMODE((pathRepository / 'private-child.bin').stat().st_mode) == 0o600
+assert stat.S_IMODE(pathPatch.stat().st_mode) == 0o600
+assert stat.S_IMODE((pathEvidence / 'operations.json').stat().st_mode) == 0o600
+assert stat.S_IMODE(pathEvidence.stat().st_mode) == 0o700
+assert os.umask(0o077) == 0o077
+assert [dictOperation['sStage'] for dictOperation in dictNamespace['LIST_OPERATIONS']] == [
+    'apply-patch', 'remove-test-patch', 'apply-caller-patch', 'remove-caller-patch',
+    'archive-ledger-baseline', 'probe-private-tar', 'extract-ledger-baseline',
+    'check-ledger-copy-patch', 'apply-ledger-copy-patch', 'probe-private-mask']
+print(json.dumps({'iStages': 10, 'iParentMask': 0o077}))
+"""
+    dictEnvironment = {sKey: sValue for sKey, sValue in os.environ.items() if not sKey.startswith("GIT_")}
+    dictEnvironment.update({"GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
+        "GIT_CONFIG_SYSTEM": os.devnull, "GIT_TERMINAL_PROMPT": "0"})
+    with tempfile.TemporaryDirectory() as sDirectory:
+        processChild = subprocess.run([sys.executable, "-I", "-S", "-B", "-c", sChild, sDirectory],
+            cwd=Path(sDirectory).resolve(), env=dictEnvironment, umask=0o077, timeout=180,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=False)
+    assert processChild.returncode == 0, processChild.stdout + processChild.stderr
+    assert json.loads(processChild.stdout) == {"iStages": 10, "iParentMask": 0o077}
+
+
+def _fdictLoadHandoverPrepushHelpers():
+    dictWorkflow = yaml.safe_load((_PATH_WORKFLOWS / "falsification.yml").read_text())
+    dictStep = next(dictStep for dictStep in dictWorkflow["jobs"]["falsification-prepush"]["steps"]
+        if dictStep.get("id") == "validation")
+    sSource = dictStep["run"].split("python - <<'PY'\n", 1)[1].rsplit("\nPY", 1)[0]
+    listNodes = [node for node in ast.parse(sSource).body if (
+        isinstance(node, ast.FunctionDef) and node.name in {
+            "fnRequire", "fbaDecodeHandoverPatch", "fnRequireHandoverRegistry"}) or (
+        isinstance(node, ast.Assign) and any(isinstance(nodeTarget, ast.Name)
+            and nodeTarget.id in {"I_HANDOVER_PATCH_LIMIT", "S_HANDOVER_NODE"} for nodeTarget in node.targets))]
+    assert len(listNodes) == 5
+    dictNamespace = {"ast": ast, "base64": base64, "zlib": zlib, "hashlib": hashlib, "re": re}
+    exec(compile(ast.Module(body=listNodes, type_ignores=[]), "<handover-prepush-helpers>", "exec"), dictNamespace)
+    return dictNamespace
+
+
+@pytest.mark.parametrize("sScenario", ["larger-than-caller", "truncated", "trailing", "concatenated",
+    "expansion-bound", "decoded-size", "decoded-hash", "compressed-size", "compressed-hash",
+    "bool-size", "unknown-key", "noncanonical-base64", "invalid-utf8"])
+def testHandoverPatchDecoderKeepsItsOwnClosedExpansionBoundary(sScenario):
+    dictNamespace = _fdictLoadHandoverPrepushHelpers()
+    baPatch = b"x" * 100000
+    if sScenario == "expansion-bound":
+        baPatch = b"x" * (dictNamespace["I_HANDOVER_PATCH_LIMIT"] + 1)
+    elif sScenario == "invalid-utf8":
+        baPatch = b"\xff"
+    baCompressed = zlib.compress(baPatch)
+    if sScenario == "truncated":
+        baCompressed = baCompressed[:-1]
+    elif sScenario == "trailing":
+        baCompressed += b"x"
+    elif sScenario == "concatenated":
+        baCompressed += zlib.compress(b"")
+    dictPin = {"iBytes": min(len(baPatch), dictNamespace["I_HANDOVER_PATCH_LIMIT"]),
+        "sSha256": hashlib.sha256(baPatch).hexdigest(), "iCompressedBytes": len(baCompressed),
+        "sCompressedSha256": hashlib.sha256(baCompressed).hexdigest()}
+    sEncoded = base64.b64encode(baCompressed).decode("ascii")
+    if sScenario in {"decoded-size", "compressed-size"}:
+        dictPin["iBytes" if sScenario == "decoded-size" else "iCompressedBytes"] -= 1
+    elif sScenario in {"decoded-hash", "compressed-hash"}:
+        dictPin["sSha256" if sScenario == "decoded-hash" else "sCompressedSha256"] = "0" * 64
+    elif sScenario == "bool-size":
+        dictPin["iBytes"] = True
+    elif sScenario == "unknown-key":
+        dictPin["sUrl"] = "unavailable"
+    elif sScenario == "noncanonical-base64":
+        sEncoded += "\n"
+    if sScenario == "larger-than-caller":
+        assert dictNamespace["fbaDecodeHandoverPatch"](sEncoded, dictPin) == baPatch
+        with pytest.raises(ValueError):
+            _fdictLoadCallerPatchDecoder()["fbaDecodeCallerPatch"](sEncoded, dictPin)
+    else:
+        with pytest.raises((ValueError, zlib.error)):
+            dictNamespace["fbaDecodeHandoverPatch"](sEncoded, dictPin)
+
+
+def testHandoverRegistryAllowsOnlyTheExactCredentialAnchor():
+    dictNamespace = _fdictLoadHandoverPrepushHelpers()
+    sNode = dictNamespace["S_HANDOVER_NODE"]
+    sOld = '        if containerLock.fdictReadLockHolder(dictJob.get("sResourceName", "")):\n'
+    sOriginal = "guard = 'held'\nFalsification(nodeid=" + repr(sNode) + ", source=" + repr(
+        "vaibify/gui/agentCouncilCredentialTestRecovery.py") + ", old=" + repr(sOld) + ", new='        if False:\\n')\n"
+    sProposed = sOriginal.replace(repr(sOld), repr("        if bHeld:\n"))
+    dictNamespace["fnRequireHandoverRegistry"](sOriginal.encode(), sProposed.encode())
+    for sInvalid in (
+        sProposed.replace("guard = 'held'", "guard = 'removed'"),
+        sProposed + sProposed,
+        sProposed.replace("if False", "if True"),
+        sProposed.replace("if bHeld", "if True"),
+        sProposed.replace("agentCouncilCredentialTestRecovery.py", "different.py"),
+    ):
+        with pytest.raises(ValueError):
+            dictNamespace["fnRequireHandoverRegistry"](sOriginal.encode(), sInvalid.encode())
+
+
+def testHandoverGeneratorCopyHasItsOwnCompleteFixedInputRoots():
+    dictWorkflow = yaml.safe_load((_PATH_WORKFLOWS / "falsification.yml").read_text())
+    dictJob = dictWorkflow["jobs"]["falsification-prepush"]
+    dictStep = next(dictStep for dictStep in dictJob["steps"] if dictStep.get("id") == "validation")
+    sSource = dictStep["run"].split("python - <<'PY'\n", 1)[1].rsplit("\nPY", 1)[0]
+    nodeSource = ast.parse(sSource)
+    nodeGenerator = next(node for node in nodeSource.body if isinstance(node, ast.FunctionDef)
+        and node.name == "fnGenerateHandoverLedgers")
+    nodeArchive = next(node for node in ast.walk(nodeGenerator) if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name) and node.func.id == "fiRunPhase"
+        and isinstance(node.args[0], ast.Constant) and node.args[0].value == "archive-ledger-baseline")
+    assert isinstance(nodeArchive.args[1], ast.BinOp)
+    assert [ast.literal_eval(node) for node in nodeArchive.args[1].right.elts[-4:]] == ["--", "vaibify", "tools", "tests"]
+    sGenerator = ast.get_source_segment(sSource, nodeGenerator)
+    assert "fdictReadInventorySource(pathSource)" in sGenerator
+    assert "Generator changed non-ledger source" in sGenerator
+    assert "generator-only snapshot, not full repository/runtime proof" in sGenerator
+    assert "134217728" in sGenerator and "1048576" in sGenerator
+    nodeInventory = next(node for node in nodeSource.body if isinstance(node, ast.FunctionDef)
+        and node.name == "fdictReadInventorySource")
+    setBounds = {node.value for node in ast.walk(nodeInventory)
+        if isinstance(node, ast.Constant) and type(node.value) is int}
+    assert {5000, 16777216, 134217728} <= setBounds
+    dictConstants = {node.targets[0].id: ast.literal_eval(node.value) for node in nodeSource.body
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)
+        and node.targets[0].id in {"T_HANDOVER_FILES", "T_HANDOVER_NEW_FILES"}}
+    assert len(dictConstants["T_HANDOVER_FILES"]) == len(set(dictConstants["T_HANDOVER_FILES"])) == 36
+    assert dictConstants["T_HANDOVER_NEW_FILES"] == ("tests/testCanonicalMetadataCoordination.py",
+        "tests/testNativeHostHandover.py", "vaibify/gui/nativeHostHandover.py")
+    assert all(sName.startswith(("vaibify/", "tests/")) for sName in dictConstants["T_HANDOVER_FILES"])
+
+
+def testHandoverModeStagesAndRestoresTheExactNewFilesWithRealGit():
+    dictWorkflow = yaml.safe_load((_PATH_WORKFLOWS / "falsification.yml").read_text())
+    dictJob = dictWorkflow["jobs"]["falsification-prepush"]
+    assert dictJob["permissions"] == {"contents": "read"} and dictJob["runs-on"] == "ubuntu-24.04"
+    assert dictJob["if"] == _DICT_MANUAL_ONLY_JOBS[("falsification.yml", "falsification-prepush")]
+    dictStep = next(dictStep for dictStep in dictJob["steps"] if dictStep.get("id") == "validation")
+    sSource = dictStep["run"].split("python - <<'PY'\n", 1)[1].rsplit("\nPY", 1)[0]
+    sChild = r'''
+import ast, base64, datetime, hashlib, json, os, pathlib, re, stat, subprocess, sys, zlib
+pathRoot = pathlib.Path(sys.argv[1])
+pathEvidence = pathRoot.parent / 'evidence'
+pathEvidence.mkdir(mode=0o700)
+os.chdir(pathRoot)
+os.umask(0o077)
+nodeSource = ast.parse(sys.argv[2])
+setFunctions = {'fnRequire','fnWriteJson','fiRunCommand','fbaReadGit','fdictReadSource',
+    'fnRequireCallerPin','fbaDecodeHandoverPatch','ftReadHandoverRequest','fnRequireHandoverSource'}
+setConstants = {'GIT','I_HANDOVER_PATCH_LIMIT','T_HANDOVER_FILES','T_HANDOVER_NEW_FILES'}
+listNodes = [node for node in nodeSource.body if (
+    isinstance(node, ast.FunctionDef) and node.name in setFunctions) or (
+    isinstance(node, ast.Assign) and any(isinstance(nodeTarget, ast.Name) and nodeTarget.id in setConstants for nodeTarget in node.targets))]
+assert len(listNodes) == len(setFunctions) + len(setConstants)
+class BoundedCommandRunner:
+    check_output = staticmethod(subprocess.check_output)
+    @staticmethod
+    def run(listArgv, **dictKeywords):
+        assert listArgv[:3] == ['/usr/bin/timeout','--signal=TERM','--kill-after=30s']
+        assert listArgv[3].endswith('s')
+        return subprocess.run(listArgv[4:], timeout=int(listArgv[3][:-1]), **dictKeywords)
+dictNamespace = dict(globals(), subprocess=BoundedCommandRunner, PATH_EVIDENCE=pathEvidence, LIST_OPERATIONS=[])
+exec(compile(ast.Module(body=listNodes,type_ignores=[]),'<actual-handover-staging-helpers>','exec'),dictNamespace)
+listGit = dictNamespace['GIT']
+subprocess.run(listGit + ['init','-q'],check=True)
+subprocess.run(listGit + ['config','user.name','Fixture'],check=True)
+subprocess.run(listGit + ['config','user.email','fixture@example.invalid'],check=True)
+dictOriginal = {}
+dictProposed = {}
+for iIndex, sName in enumerate(dictNamespace['T_HANDOVER_FILES']):
+    pathFile = pathRoot / sName
+    pathFile.parent.mkdir(parents=True, exist_ok=True)
+    dictProposed[sName] = ('# proposed-' + str(iIndex) + '\n').encode()
+    if sName not in dictNamespace['T_HANDOVER_NEW_FILES']:
+        dictOriginal[sName] = ('# original-' + str(iIndex) + '\n').encode()
+        pathFile.write_bytes(dictOriginal[sName]);pathFile.chmod(0o644)
+subprocess.run(listGit + ['add','--all'],check=True)
+subprocess.run(listGit + ['commit','-qm','Fixture'],check=True)
+sHead = subprocess.check_output(listGit + ['rev-parse','HEAD']).decode().strip()
+os.environ['GITHUB_SHA'] = sHead
+for sName, baValue in dictProposed.items():
+    (pathRoot/sName).write_bytes(baValue)
+listDiff = listGit + ['diff','--no-ext-diff','--no-textconv']
+baTracked = subprocess.check_output(listDiff + ['--binary','HEAD','--'])
+dictChunks = {}
+for baChunk in baTracked.split(b'diff --git ')[1:]:
+    sName = baChunk.splitlines()[0].split(b' b/',1)[1].decode()
+    dictChunks[sName] = b'diff --git ' + baChunk
+for sName in dictNamespace['T_HANDOVER_NEW_FILES']:
+    processDiff = subprocess.run(listDiff + ['--no-index','--','/dev/null',sName],capture_output=True,check=False)
+    assert processDiff.returncode == 1
+    dictChunks[sName] = processDiff.stdout
+baPatch = b''.join(dictChunks[sName] for sName in dictNamespace['T_HANDOVER_FILES'])
+for sName, baValue in dictOriginal.items():
+    (pathRoot/sName).write_bytes(baValue)
+for sName in dictNamespace['T_HANDOVER_NEW_FILES']:
+    (pathRoot/sName).unlink()
+def fdictMakePin(baValue):
+    return {'iBytes':len(baValue),'sSha256':hashlib.sha256(baValue).hexdigest(),
+        'sGitObject':hashlib.sha1(b'blob '+str(len(baValue)).encode()+b'\0'+baValue).hexdigest()}
+listFiles = [{'sPath':sName,'dictOriginal':fdictMakePin(dictOriginal[sName]) if sName in dictOriginal else None,
+    'dictProposed':fdictMakePin(dictProposed[sName])} for sName in dictNamespace['T_HANDOVER_FILES']]
+baCompressed = zlib.compress(baPatch)
+dictPatch = {'iBytes':len(baPatch),'sSha256':hashlib.sha256(baPatch).hexdigest(),
+    'iCompressedBytes':len(baCompressed),'sCompressedSha256':hashlib.sha256(baCompressed).hexdigest()}
+dictInputs = {'prepush_patch':base64.b64encode(baCompressed).decode()}
+dictRequest = {'sSchema':'reviewed-native-handover-source-v1','sHead':sHead,'dictPatch':dictPatch,'listFiles':listFiles}
+assert dictNamespace['ftReadHandoverRequest'](dictInputs,dictRequest) == (sHead,listFiles,baPatch)
+for sFault in ('unknown-key','reordered','new-original','wrong-head'):
+    dictInvalid = json.loads(json.dumps(dictRequest))
+    if sFault == 'unknown-key':dictInvalid['sUrl']='unavailable'
+    elif sFault == 'reordered':dictInvalid['listFiles'].reverse()
+    elif sFault == 'wrong-head':dictInvalid['sHead']='0'*40
+    else:
+        next(dictFile for dictFile in dictInvalid['listFiles'] if dictFile['sPath'] in dictNamespace['T_HANDOVER_NEW_FILES'])['dictOriginal']=fdictMakePin(b'x')
+    try:dictNamespace['ftReadHandoverRequest'](dictInputs,dictInvalid)
+    except ValueError:pass
+    else:raise AssertionError(sFault)
+dictNamespace['fnRequireHandoverSource'](sHead,listFiles,False,b'')
+pathPatch = pathEvidence/'test.patch';pathPatch.write_bytes(baPatch)
+dictNamespace['fiRunCommand']('apply-handover-patch',listGit+['apply','--whitespace=error','--',str(pathPatch)],60)
+baDelta = subprocess.check_output(listDiff + ['--binary',sHead,'--'])
+dictNamespace['fnRequireHandoverSource'](sHead,listFiles,True,baDelta)
+assert all(stat.S_IMODE((pathRoot/sName).stat().st_mode)==0o644 for sName in dictNamespace['T_HANDOVER_NEW_FILES'])
+pathExtra = pathRoot/'unexpected.py';pathExtra.write_bytes(b'# extra\n')
+try:dictNamespace['fnRequireHandoverSource'](sHead,listFiles,True,baDelta)
+except ValueError:pass
+else:raise AssertionError('Extra untracked source accepted')
+pathExtra.unlink()
+sOld = next(iter(dictOriginal))
+subprocess.run(listGit+['update-index','--skip-worktree','--',sOld],check=True)
+try:dictNamespace['fnRequireHandoverSource'](sHead,listFiles,True,baDelta)
+except ValueError:pass
+else:raise AssertionError('Skip-worktree source accepted')
+subprocess.run(listGit+['update-index','--no-skip-worktree','--',sOld],check=True)
+dictNamespace['fiRunCommand']('remove-handover-patch',listGit+['apply','--reverse','--whitespace=error','--',str(pathPatch)],60)
+dictNamespace['fnRequireHandoverSource'](sHead,listFiles,False,b'')
+assert all(not os.path.lexists(pathRoot/sName) for sName in dictNamespace['T_HANDOVER_NEW_FILES'])
+assert all(stat.S_IMODE(pathFile.stat().st_mode)==0o600 for pathFile in pathEvidence.iterdir())
+assert os.umask(0o077)==0o077
+'''
+    with tempfile.TemporaryDirectory() as sTemporary:
+        pathRoot = Path(sTemporary) / "source"
+        pathRoot.mkdir()
+        dictEnvironment = {sName: sValue for sName, sValue in os.environ.items() if not sName.startswith("GIT_")}
+        dictEnvironment.update({"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "GIT_TERMINAL_PROMPT": "0"})
+        processChild = subprocess.run([sys.executable, "-I", "-S", "-B", "-c", sChild, str(pathRoot), sSource],
+            env=dictEnvironment, capture_output=True, text=True, timeout=90, check=False)
+        assert processChild.returncode == 0, processChild.stdout + processChild.stderr

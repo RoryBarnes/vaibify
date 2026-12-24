@@ -1,0 +1,925 @@
+{
+  "sScope": "ordered entry projection of exact current ordinary-string mapping and normalized decoded-JSON producer registry",
+  "listCases": [
+    {
+      "sCase": "empty",
+      "sOperation": "stems",
+      "saOutputFiles": [],
+      "listExpectedEntries": []
+    },
+    {
+      "sCase": "unique-bare-stems",
+      "sOperation": "stems",
+      "saOutputFiles": [
+        "data/value.json",
+        "plots/view.pdf"
+      ],
+      "listExpectedEntries": [
+        [
+          "value",
+          "data/value.json"
+        ],
+        [
+          "view",
+          "plots/view.pdf"
+        ]
+      ]
+    },
+    {
+      "sCase": "extension-is-last-only",
+      "sOperation": "stems",
+      "saOutputFiles": [
+        "archive.tar.gz",
+        "plain"
+      ],
+      "listExpectedEntries": [
+        [
+          "archive.tar",
+          "archive.tar.gz"
+        ],
+        [
+          "plain",
+          "plain"
+        ]
+      ]
+    },
+    {
+      "sCase": "hidden-leading-dots",
+      "sOperation": "stems",
+      "saOutputFiles": [
+        ".config",
+        "..hidden",
+        "..."
+      ],
+      "listExpectedEntries": [
+        [
+          ".config",
+          ".config"
+        ],
+        [
+          "..hidden",
+          "..hidden"
+        ],
+        [
+          "...",
+          "..."
+        ]
+      ]
+    },
+    {
+      "sCase": "hidden-last-extension",
+      "sOperation": "stems",
+      "saOutputFiles": [
+        ".config.json",
+        "..hidden.txt"
+      ],
+      "listExpectedEntries": [
+        [
+          ".config",
+          ".config.json"
+        ],
+        [
+          "..hidden",
+          "..hidden.txt"
+        ]
+      ]
+    },
+    {
+      "sCase": "trailing-dot",
+      "sOperation": "stems",
+      "saOutputFiles": [
+        "item.",
+        "...name."
+      ],
+      "listExpectedEntries": [
+        [
+          "item",
+          "item."
+        ],
+        [
+          "...name",
+          "...name."
+        ]
+      ]
+    },
+    {
+      "sCase": "backslash-tokenization-original-value",
+      "sOperation": "stems",
+      "saOutputFiles": [
+        "alpha\\beta\\result.json"
+      ],
+      "listExpectedEntries": [
+        [
+          "result",
+          "alpha\\beta\\result.json"
+        ]
+      ]
+    },
+    {
+      "sCase": "trailing-slash",
+      "sOperation": "stems",
+      "saOutputFiles": [
+        "dir/"
+      ],
+      "listExpectedEntries": [
+        [
+          "",
+          "dir/"
+        ]
+      ]
+    },
+    {
+      "sCase": "empty-path",
+      "sOperation": "stems",
+      "saOutputFiles": [
+        ""
+      ],
+      "listExpectedEntries": [
+        [
+          "",
+          ""
+        ]
+      ]
+    },
+    {
+      "sCase": "leading-directory-qualification",
+      "sOperation": "stems",
+      "saOutputFiles": [
+        "red/out.dat",
+        "blue/out.csv"
+      ],
+      "listExpectedEntries": [
+        [
+          "red_out",
+          "red/out.dat"
+        ],
+        [
+          "blue_out",
+          "blue/out.csv"
+        ]
+      ]
+    },
+    {
+      "sCase": "same-leading-directory-full-qualification",
+      "sOperation": "stems",
+      "saOutputFiles": [
+        "output/run1/x.json",
+        "output/run2/x.json"
+      ],
+      "listExpectedEntries": [
+        [
+          "output_run1_x",
+          "output/run1/x.json"
+        ],
+        [
+          "output_run2_x",
+          "output/run2/x.json"
+        ]
+      ]
+    },
+    {
+      "sCase": "duplicate-path-overwrites-without-duplicate-entry",
+      "sOperation": "stems",
+      "saOutputFiles": [
+        "a/x.json",
+        "a/x.json"
+      ],
+      "listExpectedEntries": [
+        [
+          "a_x",
+          "a/x.json"
+        ]
+      ]
+    },
+    {
+      "sCase": "bare-duplicate-last-value",
+      "sOperation": "stems",
+      "saOutputFiles": [
+        "x.json",
+        "x.csv"
+      ],
+      "listExpectedEntries": [
+        [
+          "x",
+          "x.csv"
+        ]
+      ]
+    },
+    {
+      "sCase": "full-directory-sanitization-collision-remains",
+      "sOperation": "stems",
+      "saOutputFiles": [
+        "out/a-b/x.json",
+        "out/a_b/x.json"
+      ],
+      "listExpectedEntries": [
+        [
+          "out_a_b_x",
+          "out/a_b/x.json"
+        ]
+      ]
+    },
+    {
+      "sCase": "qualified-overwrites-earlier-plain-key",
+      "sOperation": "stems",
+      "saOutputFiles": [
+        "red_a.log",
+        "red/a.txt",
+        "blue/a.csv"
+      ],
+      "listExpectedEntries": [
+        [
+          "red_a",
+          "red/a.txt"
+        ],
+        [
+          "blue_a",
+          "blue/a.csv"
+        ]
+      ]
+    },
+    {
+      "sCase": "plain-overwrites-earlier-qualified-key",
+      "sOperation": "stems",
+      "saOutputFiles": [
+        "red/a.txt",
+        "blue/a.csv",
+        "red_a.log"
+      ],
+      "listExpectedEntries": [
+        [
+          "red_a",
+          "red_a.log"
+        ],
+        [
+          "blue_a",
+          "blue/a.csv"
+        ]
+      ]
+    },
+    {
+      "sCase": "case-sensitive-stems",
+      "sOperation": "stems",
+      "saOutputFiles": [
+        "a/X.json",
+        "b/x.json"
+      ],
+      "listExpectedEntries": [
+        [
+          "X",
+          "a/X.json"
+        ],
+        [
+          "x",
+          "b/x.json"
+        ]
+      ]
+    },
+    {
+      "sCase": "unique-stem-punctuation-preserved",
+      "sOperation": "stems",
+      "saOutputFiles": [
+        "a/a-b.c.json",
+        "a/two words.txt"
+      ],
+      "listExpectedEntries": [
+        [
+          "a-b.c",
+          "a/a-b.c.json"
+        ],
+        [
+          "two words",
+          "a/two words.txt"
+        ]
+      ]
+    },
+    {
+      "sCase": "qualified-punctuation-sanitized",
+      "sOperation": "stems",
+      "saOutputFiles": [
+        "a-b/x.y.json",
+        "c d/x.y.txt"
+      ],
+      "listExpectedEntries": [
+        [
+          "a_b_x_y",
+          "a-b/x.y.json"
+        ],
+        [
+          "c_d_x_y",
+          "c d/x.y.txt"
+        ]
+      ]
+    },
+    {
+      "sCase": "unicode-plain-preserved",
+      "sOperation": "stems",
+      "saOutputFiles": [
+        "dir/caf\u00e9.txt",
+        "dir/\ud83d\ude80.json"
+      ],
+      "listExpectedEntries": [
+        [
+          "caf\u00e9",
+          "dir/caf\u00e9.txt"
+        ],
+        [
+          "\ud83d\ude80",
+          "dir/\ud83d\ude80.json"
+        ]
+      ]
+    },
+    {
+      "sCase": "unicode-qualified-per-codepoint",
+      "sOperation": "stems",
+      "saOutputFiles": [
+        "\u00e9/x.json",
+        "\ud83d\ude80/x.txt"
+      ],
+      "listExpectedEntries": [
+        [
+          "__x",
+          "\ud83d\ude80/x.txt"
+        ]
+      ]
+    },
+    {
+      "sCase": "unicode-full-qualification-after-leading-collision",
+      "sOperation": "stems",
+      "saOutputFiles": [
+        "\u00e9/a/x.json",
+        "\ud83d\ude80/b/x.txt"
+      ],
+      "listExpectedEntries": [
+        [
+          "__a_x",
+          "\u00e9/a/x.json"
+        ],
+        [
+          "__b_x",
+          "\ud83d\ude80/b/x.txt"
+        ]
+      ]
+    },
+    {
+      "sCase": "absolute-leading-empty-qualifier",
+      "sOperation": "stems",
+      "saOutputFiles": [
+        "/red/x.json",
+        "/blue/x.txt"
+      ],
+      "listExpectedEntries": [
+        [
+          "_red_x",
+          "/red/x.json"
+        ],
+        [
+          "_blue_x",
+          "/blue/x.txt"
+        ]
+      ]
+    },
+    {
+      "sCase": "repeated-leading-separators",
+      "sOperation": "stems",
+      "saOutputFiles": [
+        "//red/x.json",
+        "///blue/x.txt"
+      ],
+      "listExpectedEntries": [
+        [
+          "__red_x",
+          "//red/x.json"
+        ],
+        [
+          "___blue_x",
+          "///blue/x.txt"
+        ]
+      ]
+    },
+    {
+      "sCase": "dirname-trims-trailing-repeated-separators",
+      "sOperation": "stems",
+      "saOutputFiles": [
+        "out//a//x.json",
+        "out//b//x.txt"
+      ],
+      "listExpectedEntries": [
+        [
+          "out__a_x",
+          "out//a//x.json"
+        ],
+        [
+          "out__b_x",
+          "out//b//x.txt"
+        ]
+      ]
+    },
+    {
+      "sCase": "root-only-duplicate",
+      "sOperation": "stems",
+      "saOutputFiles": [
+        "/",
+        "//"
+      ],
+      "listExpectedEntries": [
+        [
+          "__",
+          "/"
+        ],
+        [
+          "___",
+          "//"
+        ]
+      ]
+    },
+    {
+      "sCase": "dot-and-dotdot-not-normalized",
+      "sOperation": "stems",
+      "saOutputFiles": [
+        "a/../x.json",
+        "a/./x.txt"
+      ],
+      "listExpectedEntries": [
+        [
+          "a____x",
+          "a/../x.json"
+        ],
+        [
+          "a___x",
+          "a/./x.txt"
+        ]
+      ]
+    },
+    {
+      "sCase": "nul-is-data-not-filesystem-admission",
+      "sOperation": "stems",
+      "saOutputFiles": [
+        "a\u0000b.json"
+      ],
+      "listExpectedEntries": [
+        [
+          "a\u0000b",
+          "a\u0000b.json"
+        ]
+      ]
+    },
+    {
+      "sCase": "no-parent-qualifier",
+      "sOperation": "stems",
+      "saOutputFiles": [
+        "x.json",
+        "dir/x.txt"
+      ],
+      "listExpectedEntries": [
+        [
+          "x",
+          "x.json"
+        ],
+        [
+          "dir_x",
+          "dir/x.txt"
+        ]
+      ]
+    },
+    {
+      "sCase": "mixed-separator-full-qualification",
+      "sOperation": "stems",
+      "saOutputFiles": [
+        "out\\one\\x.json",
+        "out/two/x.txt"
+      ],
+      "listExpectedEntries": [
+        [
+          "out_one_x",
+          "out\\one\\x.json"
+        ],
+        [
+          "out_two_x",
+          "out/two/x.txt"
+        ]
+      ]
+    },
+    {
+      "sCase": "no-steps",
+      "sOperation": "registry",
+      "dictWorkflow": {
+        "listSteps": []
+      },
+      "listExpectedEntries": []
+    },
+    {
+      "sCase": "one-step-positional-before-symbolic",
+      "sOperation": "registry",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "prepare",
+            "saOutputDataFiles": [
+              "data/x.json"
+            ],
+            "saPlotFiles": [
+              "plots/y.svg"
+            ]
+          }
+        ]
+      },
+      "listExpectedEntries": [
+        [
+          "Step01.x",
+          1
+        ],
+        [
+          "step:prepare.x",
+          1
+        ],
+        [
+          "Step01.y",
+          1
+        ],
+        [
+          "step:prepare.y",
+          1
+        ]
+      ]
+    },
+    {
+      "sCase": "missing-fields-and-empty-ids",
+      "sOperation": "registry",
+      "dictWorkflow": {
+        "listSteps": [
+          {},
+          {
+            "sStepId": "",
+            "saPlotFiles": [
+              "plot.svg"
+            ]
+          },
+          {
+            "sStepId": null,
+            "saOutputDataFiles": [
+              "z.txt"
+            ]
+          }
+        ]
+      },
+      "listExpectedEntries": [
+        [
+          "Step02.plot",
+          2
+        ],
+        [
+          "Step03.z",
+          3
+        ]
+      ]
+    },
+    {
+      "sCase": "duplicate-symbolic-id-last-step-value-first-position",
+      "sOperation": "registry",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "same",
+            "saOutputDataFiles": [
+              "x.json"
+            ]
+          },
+          {
+            "sStepId": "same",
+            "saOutputDataFiles": [
+              "x.csv"
+            ]
+          }
+        ]
+      },
+      "listExpectedEntries": [
+        [
+          "Step01.x",
+          1
+        ],
+        [
+          "step:same.x",
+          2
+        ],
+        [
+          "Step02.x",
+          2
+        ]
+      ]
+    },
+    {
+      "sCase": "output-data-before-plot-and-shared-collision-counts",
+      "sOperation": "registry",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "build",
+            "saOutputDataFiles": [
+              "red/x.json"
+            ],
+            "saPlotFiles": [
+              "blue/x.pdf"
+            ]
+          }
+        ]
+      },
+      "listExpectedEntries": [
+        [
+          "Step01.red_x",
+          1
+        ],
+        [
+          "step:build.red_x",
+          1
+        ],
+        [
+          "Step01.blue_x",
+          1
+        ],
+        [
+          "step:build.blue_x",
+          1
+        ]
+      ]
+    },
+    {
+      "sCase": "literal-symbolic-id-no-new-validation",
+      "sOperation": "registry",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "A.B /\u00e9",
+            "saOutputDataFiles": [
+              "x.txt"
+            ]
+          }
+        ]
+      },
+      "listExpectedEntries": [
+        [
+          "Step01.x",
+          1
+        ],
+        [
+          "step:A.B /\u00e9.x",
+          1
+        ]
+      ]
+    },
+    {
+      "sCase": "duplicate-output-across-fields-single-entry",
+      "sOperation": "registry",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "saOutputDataFiles": [
+              "a/x.json"
+            ],
+            "saPlotFiles": [
+              "a/x.json"
+            ]
+          }
+        ]
+      },
+      "listExpectedEntries": [
+        [
+          "Step01.a_x",
+          1
+        ]
+      ]
+    },
+    {
+      "sCase": "step-number-width-is-minimum",
+      "sOperation": "registry",
+      "dictWorkflow": {
+        "listSteps": [
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {
+            "saOutputDataFiles": [
+              "x.txt"
+            ]
+          }
+        ]
+      },
+      "listExpectedEntries": [
+        [
+          "Step100.x",
+          100
+        ]
+      ]
+    },
+    {
+      "sCase": "qualified-counts-span-distinct-plain-stems",
+      "sOperation": "stems",
+      "saOutputFiles": [
+        "out/aa/a-b.json",
+        "else/aa/a-b.txt",
+        "out/bb/a_b.json",
+        "else/bb/a_b.txt"
+      ],
+      "listExpectedEntries": [
+        [
+          "out_aa_a_b",
+          "out/aa/a-b.json"
+        ],
+        [
+          "else_aa_a_b",
+          "else/aa/a-b.txt"
+        ],
+        [
+          "out_bb_a_b",
+          "out/bb/a_b.json"
+        ],
+        [
+          "else_bb_a_b",
+          "else/bb/a_b.txt"
+        ]
+      ]
+    }
+  ],
+  "listCandidateRefusals": [
+    {
+      "sCase": "workflow-not-object",
+      "jsonWorkflow": [],
+      "sExpectedError": "UnsupportedWorkflowObject"
+    },
+    {
+      "sCase": "missing-steps",
+      "jsonWorkflow": {},
+      "sExpectedError": "UnsupportedStepsArray"
+    },
+    {
+      "sCase": "steps-null",
+      "jsonWorkflow": {
+        "listSteps": null
+      },
+      "sExpectedError": "UnsupportedStepsArray"
+    },
+    {
+      "sCase": "steps-not-array",
+      "jsonWorkflow": {
+        "listSteps": {}
+      },
+      "sExpectedError": "UnsupportedStepsArray"
+    },
+    {
+      "sCase": "step-not-object",
+      "jsonWorkflow": {
+        "listSteps": [
+          0
+        ]
+      },
+      "sExpectedError": "UnsupportedStepObject"
+    },
+    {
+      "sCase": "outputs-null",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "saOutputDataFiles": null
+          }
+        ]
+      },
+      "sExpectedError": "saOutputDataFiles must be an array of strings"
+    },
+    {
+      "sCase": "plots-not-array",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "saPlotFiles": "x"
+          }
+        ]
+      },
+      "sExpectedError": "saPlotFiles must be an array of strings"
+    },
+    {
+      "sCase": "output-not-string",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "saOutputDataFiles": [
+              1
+            ]
+          }
+        ]
+      },
+      "sExpectedError": "saOutputDataFiles must be an array of strings"
+    },
+    {
+      "sCase": "id-not-string",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": true
+          }
+        ]
+      },
+      "sExpectedError": "UnsupportedStepId"
+    }
+  ],
+  "iSchemaVersion": 1,
+  "dictPythonSourceSha256": {
+    "pipelineUtils": "2b528be87ff7c6de7f3fa56c5c0cb8fdb2d32188c6e4507cbc490b71e62a0b1e",
+    "workflowManager": "0f0307d970af2a1d636e4bbbdfdf1b05e3aa578adf3e25bd055f75b0fa7afa22"
+  }
+}

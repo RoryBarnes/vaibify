@@ -24,8 +24,10 @@ policy.
 import contextlib
 import fcntl
 import os
+import logging
+import stat
 
-from vaibify.config import operationJournal, pidFileRegistry
+from vaibify.config import operationJournal, pidFileRegistry, registryManager
 from vaibify.config.processLiveness import (
     fbIsProcessAliveSince, fbIsUsablePid, fsNowClaimIso,
 )
@@ -53,6 +55,100 @@ class ContainerLockedError(RuntimeError):
             f"vaibify pid={iHolderPid} on port={iHolderPort}."
         )
         super().__init__(sMessage)
+
+
+class ContainerCoordinationError(ContainerLockedError):
+    """Metadata contention or uncertainty, without an attributed live holder."""
+
+    def __init__(self, sProjectName, error):
+        self.sProjectName = sProjectName
+        self.iHolderPid = None
+        self.iHolderPort = None
+        self.bBusy = error.bBusy
+        RuntimeError.__init__(self, str(error))
+
+
+@contextlib.contextmanager
+def _fcontextHoldCanonicalMetadata(sProjectName):
+    """Hold only registry/canonical metadata, never a journal probe or claim."""
+    try:
+        with registryManager.fcontextHoldRegistryCoordinator():
+            try:
+                iDirectory = os.open(_S_LOCK_DIRECTORY, os.O_RDONLY | os.O_DIRECTORY)
+            except FileNotFoundError:
+                yield None
+                return
+            try:
+                _fnAssertLockDirectoryCurrent(iDirectory)
+                yield iDirectory
+                _fnAssertLockDirectoryCurrent(iDirectory)
+            finally:
+                os.close(iDirectory)
+    except registryManager.RegistryCoordinationError as error:
+        raise ContainerCoordinationError(sProjectName, error) from error
+    except OSError as error:
+        raise ContainerCoordinationError(
+            sProjectName, registryManager.RegistryCoordinationError(
+                "Canonical lock directory could not be verified; "
+                "ownership remains unknown."
+            ),
+        ) from error
+
+
+def _fnAssertLockDirectoryCurrent(iDirectory):
+    """Keep metadata changes on the fresh directory opened for this operation."""
+    tOpened = os.fstat(iDirectory)
+    tNamed = os.stat(_S_LOCK_DIRECTORY)
+    if (tOpened.st_dev, tOpened.st_ino) != (tNamed.st_dev, tNamed.st_ino):
+        raise registryManager.RegistryCoordinationError(
+            "Canonical lock directory identity changed; ownership remains unknown."
+        )
+
+
+def _ffileOpenCanonicalMetadata(sPath, iDirectory, bCreate=False):
+    """Open one regular canonical file relative to the held directory."""
+    if iDirectory is None:
+        raise registryManager.RegistryCoordinationError("Canonical lock directory is absent.")
+    sName = os.path.basename(sPath)
+    if sPath != os.path.join(_S_LOCK_DIRECTORY, sName):
+        raise registryManager.RegistryCoordinationError("Invalid canonical metadata path.")
+    iFlags = os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK
+    if bCreate:
+        iFlags |= os.O_CREAT
+    iDescriptor = os.open(sName, iFlags, 0o600, dir_fd=iDirectory)
+    try:
+        tOpened = os.fstat(iDescriptor)
+        if not stat.S_ISREG(tOpened.st_mode) or tOpened.st_nlink != 1:
+            raise registryManager.RegistryCoordinationError(
+                "Canonical lock metadata is not a single-link regular file."
+            )
+        return os.fdopen(iDescriptor, "r+", encoding="utf-8")
+    except BaseException:
+        os.close(iDescriptor)
+        raise
+
+
+def _fbCanonicalMetadataCurrent(fileHandle, sPath, iDirectory):
+    """Compare the held canonical inode with its non-following directory entry."""
+    _fnAssertLockDirectoryCurrent(iDirectory)
+    tOpened = os.fstat(fileHandle.fileno())
+    tNamed = os.stat(os.path.basename(sPath), dir_fd=iDirectory, follow_symlinks=False)
+    return stat.S_ISREG(tNamed.st_mode) and tOpened.st_nlink == 1 and (
+        tOpened.st_dev, tOpened.st_ino,
+    ) == (tNamed.st_dev, tNamed.st_ino)
+
+
+def _fdictReapOrReadCanonicalMetadata(fileHandle, sPath, iDirectory):
+    """Re-read liveness and named identity under the coordinator before unlink."""
+    dictHolder = _fdictReadHolderFromHandle(fileHandle)
+    if not _fbClaimIsStale(dictHolder):
+        return dictHolder
+    if not _fbCanonicalMetadataCurrent(fileHandle, sPath, iDirectory):
+        raise registryManager.RegistryCoordinationError(
+            "Canonical lock inode changed before stale unlink; no absence established."
+        )
+    os.unlink(os.path.basename(sPath), dir_fd=iDirectory)
+    return {}
 
 
 class ContainerQuarantinedError(ContainerLockedError):
@@ -285,40 +381,41 @@ def ffileAcquireReconciliationLock(sProjectName, iPort):
 
 
 def _ffileTryAcquireFlock(sPath, sProjectName, iPort):
-    """Attempt one flock acquisition; return None when a retry is due.
-
-    Raises ``ContainerLockedError`` when a live process holds the
-    flock. Returns None after reaping a dead holder's lock file, or
-    when the locked inode was unlinked by a concurrent reaper. The
-    holder payload is written before the inode check so a concurrent
-    reaper sees a live PID as early as possible.
-    """
-    fileHandle = _ffileOpenLockFileNoFollow(sPath)
+    """Publish a claim or inspect/reap its holder under the short coordinator."""
+    fileHandle = None
+    bRetained = False
     try:
-        fcntl.flock(fileHandle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        _fnReapDeadHolderOrRaise(fileHandle, sPath, sProjectName)
-        return None
-    pidFileRegistry.fnWritePayload(
-        fileHandle, _fdictBuildHolderPayload(sProjectName, iPort),
-    )
-    if _fbHandleMatchesPath(fileHandle, sPath):
+        with _fcontextHoldCanonicalMetadata(sProjectName) as iDirectory:
+            fileHandle = _ffileOpenCanonicalMetadata(sPath, iDirectory, bCreate=True)
+            try:
+                fcntl.flock(fileHandle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                _fnReapDeadHolderOrRaise(fileHandle, sPath, sProjectName, iDirectory)
+                return None
+            if not _fbCanonicalMetadataCurrent(fileHandle, sPath, iDirectory):
+                return None
+            pidFileRegistry.fnWritePayload(
+                fileHandle, _fdictBuildHolderPayload(sProjectName, iPort),
+            )
+            if not _fbCanonicalMetadataCurrent(fileHandle, sPath, iDirectory):
+                return None
+        bRetained = True
         return fileHandle
-    fileHandle.close()
-    return None
+    finally:
+        if fileHandle is not None and not bRetained:
+            fileHandle.close()
 
 
-def _fnReapDeadHolderOrRaise(fileHandle, sPath, sProjectName):
-    """Unlink a dead holder's lock file or raise for a live holder."""
-    dictHolder = _fdictReadHolderFromHandle(fileHandle)
-    fileHandle.close()
-    if not _fbClaimIsStale(dictHolder):
-        raise ContainerLockedError(
-            sProjectName,
-            dictHolder.get("iPid", 0),
-            dictHolder.get("iPort", 0),
-        )
-    pidFileRegistry.fnUnlinkQuietly(sPath)
+def _fnReapDeadHolderOrRaise(fileHandle, sPath, sProjectName, iDirectory):
+    """Retain the descriptor through stale revalidation and any canonical unlink."""
+    try:
+        dictHolder = _fdictReapOrReadCanonicalMetadata(fileHandle, sPath, iDirectory)
+        if dictHolder:
+            raise ContainerLockedError(
+                sProjectName, dictHolder.get("iPid", 0), dictHolder.get("iPort", 0),
+            )
+    finally:
+        fileHandle.close()
 
 
 def _fbClaimIsStale(dictHolder):
@@ -373,12 +470,35 @@ def fnReapStaleContainerLocks(
     with proof, instead of holding the container "busy" forever. It
     is injected because this module must not import the gui package.
     """
-    pidFileRegistry.fnReapStaleFilesIn(
-        _S_LOCK_DIRECTORY, _fbLockFileIsStale, _S_LOCK_SUFFIX,
-    )
+    try:
+        _fnReapCanonicalMetadata()
+    except ContainerCoordinationError as error:
+        logging.getLogger(__name__).warning(
+            "Canonical metadata reap and journal probe held: %s", error,
+        )
+        return
     _fnAutoProbeJournaledContainers(
         connectionDocker, fnTerminateOrphanedTerminals,
     )
+
+
+def _fnReapCanonicalMetadata():
+    """Re-read each stale candidate under the same metadata coordinator."""
+    with _fcontextHoldCanonicalMetadata("") as iDirectory:
+        if iDirectory is None:
+            return
+        for sName in sorted(os.listdir(iDirectory)):
+            if not sName.endswith(_S_LOCK_SUFFIX):
+                continue
+            sPath = os.path.join(_S_LOCK_DIRECTORY, sName)
+            try:
+                fileHandle = _ffileOpenCanonicalMetadata(sPath, iDirectory)
+            except FileNotFoundError:
+                continue
+            try:
+                _fdictReapOrReadCanonicalMetadata(fileHandle, sPath, iDirectory)
+            finally:
+                fileHandle.close()
 
 
 def _fnAutoProbeJournaledContainers(
@@ -396,43 +516,27 @@ def _fnAutoProbeJournaledContainers(
 def _fnAutoProbeOneJournaledContainer(
     sProjectName, connectionDocker, fnTerminateOrphanedTerminals=None,
 ):
-    """Resolve one container's journal, under its flock when one exists.
+    """Hold the reconciliation flock through orphan cleanup and resolution.
 
-    A held flock means a live vaibify process owns the container and
-    manages its own journal, so the probe skips it; a free flock is
-    taken for the duration of the resolution so the probe can never
-    race an acquisition examining the same records. When no lock file
-    exists at all there is no holder to race beyond the atomicity the
-    journal's own writes provide, so the resolution runs directly
-    rather than creating a lock file as a side effect.
-
-    The orphan terminator runs BETWEEN taking the flock and the
-    resolve, never inside it: the resolve holds the journal's
-    non-reentrant write lock, and settling a record takes it again.
+    A missing lock file can be created by a competing claim at any time.
+    Publish the probe's own holder under the short registry coordinator,
+    then release the coordinator before any terminal or journal work.
     """
-    sPath = fsLockPathFor(sProjectName)
-    if not os.path.exists(sPath):
+    try:
+        fileHandle = ffileAcquireReconciliationLock(sProjectName, 0)
+    except (ContainerCoordinationError, OSError) as error:
+        logging.getLogger(__name__).warning(
+            "Automatic journal probe deferred for %s: %s", sProjectName, error,
+        )
+        return
+    except ContainerLockedError:
+        return
+    try:
         _fnTerminateOrphansThenResolve(
             sProjectName, connectionDocker, fnTerminateOrphanedTerminals,
         )
-        return
-    try:
-        fileHandle = _ffileOpenLockFileNoFollow(sPath)
-    except OSError:
-        return
-    try:
-        try:
-            fcntl.flock(fileHandle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            return
-        try:
-            _fnTerminateOrphansThenResolve(
-                sProjectName, connectionDocker, fnTerminateOrphanedTerminals,
-            )
-        finally:
-            fcntl.flock(fileHandle, fcntl.LOCK_UN)
     finally:
-        fileHandle.close()
+        fnReleaseContainerLock(fileHandle)
 
 
 def _fnTerminateOrphansThenResolve(
@@ -473,23 +577,20 @@ def _fdictReadHolderFromHandle(fileHandle):
 
 
 def flistReadAllLockHolders():
-    """Return holder info for every live container lock on the host.
-
-    Each entry is ``{sProjectName, iPid, iPort, sStartedIso}`` for a
-    lock file whose recorded holder passes the hardened
-    ``_fbClaimIsStale`` check (stale claims are skipped, not reported).
-    Used by ``vaibify sessions`` to show which containers each live
-    session holds. Returns an empty list on any directory error.
-    """
+    """Return a complete holder observation, or explicitly refuse metadata contention."""
     listHolders = []
-    for sPath in sorted(pidFileRegistry.flistRegistryFiles(
-        _S_LOCK_DIRECTORY, _S_LOCK_SUFFIX,
-    )):
-        _fnAppendLockHolderRecord(listHolders, sPath)
+    with _fcontextHoldCanonicalMetadata("") as iDirectory:
+        if iDirectory is None:
+            return []
+        for sName in sorted(os.listdir(iDirectory)):
+            if sName.endswith(_S_LOCK_SUFFIX):
+                _fnAppendLockHolderRecord(
+                    listHolders, os.path.join(_S_LOCK_DIRECTORY, sName), iDirectory,
+                )
     return listHolders
 
 
-def _fnAppendLockHolderRecord(listHolders, sPath):
+def _fnAppendLockHolderRecord(listHolders, sPath, iDirectory=None):
     """Append a record only for a lock genuinely held by a live process.
 
     Held-ness is decided by the flock (matching ``fdictReadLockHolder``
@@ -497,7 +598,10 @@ def _fnAppendLockHolderRecord(listHolders, sPath):
     reported, so ``vaibify sessions`` never shows a freed container as
     held.
     """
-    dictHolder = _fdictHeldLockHolder(sPath)
+    dictHolder = (
+        _fdictHeldLockHolder(sPath) if iDirectory is None
+        else _fdictHeldCanonicalMetadata(sPath, iDirectory)
+    )
     if not dictHolder:
         return
     listHolders.append({
@@ -520,8 +624,6 @@ def fdictReadLockHolder(sProjectName):
     if not fbIsValidProjectName(sProjectName):
         return {}
     sPath = fsLockPathFor(sProjectName)
-    if not os.path.isfile(sPath):
-        return {}
     dictHolder = _fdictHeldLockHolder(sPath)
     if dictHolder.get("iPid") == os.getpid():
         return {}
@@ -529,42 +631,37 @@ def fdictReadLockHolder(sProjectName):
 
 
 def _fdictHeldLockHolder(sPath):
-    """Return the holder payload only when a live process holds the flock.
+    """Read a holder under the coordinator; contention is explicitly unknown."""
+    with _fcontextHoldCanonicalMetadata(os.path.basename(sPath)[:-len(_S_LOCK_SUFFIX)]) as iDirectory:
+        if iDirectory is None:
+            return {}
+        return _fdictHeldCanonicalMetadata(sPath, iDirectory)
 
-    The flock is the source of truth for held-ness: acquiring it means
-    the lock is free (released, or its file merely lingers) and the
-    function returns ``{}``; a ``BlockingIOError`` means the lock is
-    genuinely held, and the holder is returned unless its recorded PID
-    is stale (then reaped).
-    """
+
+def _fdictHeldCanonicalMetadata(sPath, iDirectory):
+    """Inspect the current canonical inode under an already-held coordinator."""
     try:
-        fileHandle = _ffileOpenLockFileNoFollow(sPath)
-    except OSError:
+        fileHandle = _ffileOpenCanonicalMetadata(sPath, iDirectory)
+    except FileNotFoundError:
         return {}
     try:
+        if not _fbCanonicalMetadataCurrent(fileHandle, sPath, iDirectory):
+            raise registryManager.RegistryCoordinationError(
+                "Canonical lock identity changed; holder remains unknown."
+            )
         try:
             fcntl.flock(fileHandle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
-            return _fdictHolderUnlessStale(fileHandle, sPath)
+            return _fdictHolderUnlessStale(fileHandle, sPath, iDirectory)
         fcntl.flock(fileHandle, fcntl.LOCK_UN)
         return {}
     finally:
         fileHandle.close()
 
 
-def _fdictHolderUnlessStale(fileHandle, sPath):
-    """Return the holder payload, reaping it first when its PID is dead.
-
-    Reports the holder regardless of identity; the GUI's
-    ``fdictReadLockHolder`` applies the self-process exemption on top so
-    a hub does not treat its own container as locked, while the
-    host-wide ``vaibify sessions`` enumerator lists every held lock.
-    """
-    dictHolder = _fdictReadHolderFromHandle(fileHandle)
-    if _fbClaimIsStale(dictHolder):
-        pidFileRegistry.fnUnlinkQuietly(sPath)
-        return {}
-    return dictHolder
+def _fdictHolderUnlessStale(fileHandle, sPath, iDirectory):
+    """Use fresh liveness/identity; stale holder removal never escapes the coordinator."""
+    return _fdictReapOrReadCanonicalMetadata(fileHandle, sPath, iDirectory)
 
 
 def fbContainerLockIsHeld(sProjectName):

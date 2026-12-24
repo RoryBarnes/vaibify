@@ -402,14 +402,14 @@ async def _ftRunSingleCommand(
     # step would fail. The container branch keeps it, guarded by its
     # own ``-x`` test for the same reason in reverse. Host CPU comes
     # from the ``os.wait4`` reap instead (ExecResult.fCpuSeconds).
+    bHostProject = fbIsHostProject(sContainerId)
     sTimedCmd = fsRunMarkerPrefix(sContainerId) + sEnvPrefix + (
-        sResolved if fbIsHostProject(sContainerId)
-        else _fsWrapWithTime(sResolved)
+        sResolved if bHostProject else _fsWrapWithTime(sResolved)
     )
     loopMain = asyncio.get_running_loop()
     dictAccum = {"fCpu": 0.0}
     fnEmitChunk, fnDrainPending = _ftBuildBatchingEmitter(
-        fnStatusCallback, loopMain, dictAccum,
+        fnStatusCallback, loopMain, dictAccum, bHostProject=bHostProject,
     )
     # The overlay kwarg travels only when an overlay exists (host lane
     # with determinism data); the container call stays byte-identical,
@@ -440,11 +440,10 @@ async def _ftRunSingleCommand(
             # diagnoses. Empty for codes carrying no standard
             # meaning, where the program's own output is the answer.
             "sExitExplanation": fsExplainExitCode(
-                tExecResult.iExitCode, sResolved,
-                fbIsHostProject(sContainerId),
+                tExecResult.iExitCode, sResolved, bHostProject,
             ),
         })
-    if fbIsHostProject(sContainerId):
+    if bHostProject:
         return (tExecResult.iExitCode, tExecResult.fCpuSeconds)
     return (tExecResult.iExitCode, dictAccum["fCpu"])
 
@@ -458,7 +457,7 @@ F_BACKGROUND_THREAD_JOIN_SECONDS = 120.0
 F_BATCH_MAX_INTERVAL_SECONDS = 0.1
 
 
-def _ftBuildBatchingEmitter(fnStatusCallback, loopMain, dictAccum):
+def _ftBuildBatchingEmitter(fnStatusCallback, loopMain, dictAccum, bHostProject=False):
     """Build a ``(fnEmitChunk, fnDrainPending)`` pair that coalesces lines.
 
     Lines arriving on the worker thread are accumulated into a buffer
@@ -487,7 +486,8 @@ def _ftBuildBatchingEmitter(fnStatusCallback, loopMain, dictAccum):
     lockBuffer = threading.Lock()
 
     def fnEmitChunk(sStream, sLine):
-        sLine = _fsAbsorbCpuMarker(sLine, dictAccum)
+        if not bHostProject:
+            sLine = _fsAbsorbCpuMarker(sLine, dictAccum)
         if sLine is None or dictBatch["bDisabled"]:
             return
         listToSend, bFirstLine = _ftAppendAndMaybeDrainBatch(

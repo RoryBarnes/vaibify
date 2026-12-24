@@ -80,6 +80,7 @@ __all__ = [
     "S_START_REFUSED",
     "fbReleaseExplicit",
     "ftReleaseExplicit",
+    "fdictReleaseHostOwnerForNativeHandover",
     "S_RELEASE_RELEASED",
     "S_RELEASE_NOT_OWNER",
     "S_RELEASE_BUSY",
@@ -100,6 +101,8 @@ __all__ = [
 ]
 
 import asyncio
+
+from vaibify.config.journalRustBridge import fgenericAwaitJournalIo
 import logging
 import math
 import os
@@ -398,20 +401,14 @@ def flockSessionCardinalityForAppState(appState):
 async def ftClaimWithCardinality(
     appState, sName, sLeaseId, iPort, sContainerId="",
     fbPipelineRunning=None, sBrowserSessionId="", connectionDocker=None,
+    fnRecheckClaim=None,
 ):
     """Commit a claim under the canonical lock order (design §9).
 
-    The sole claim path for routes: acquires the container-mutation lock
-    (the drain), then the hub-wide cardinality lock, and only then runs
-    the synchronous :func:`containerOwnership.ftClaim`, whose
-    cardinality read-check-write on ``dictSessionOwner`` therefore
-    executes atomically against every other creation path. Two
-    concurrent claims by one session on two DIFFERENT containers take
-    two different container-mutation locks but serialize on the single
-    cardinality lock, so they resolve to exactly one owner record.
-    Returns the primitive's ``(iStatusCode, dictPayload)`` verdict
-    unchanged. A claim is new work, so a Quit's closed admission gate
-    refuses it before any lock is taken.
+    Take the container drain before the hub-wide cardinality lock.
+    Even claims on different containers must serialize the reverse
+    index update. Recheck a waiting caller under both locks, with no
+    intervening await before the synchronous ownership decision.
     """
     mutationAdmission.fnAssertAdmissionGateOpen("A claim of this environment")
     dictLockStore = _fdictLockStoreForAppState(appState)
@@ -419,6 +416,8 @@ async def ftClaimWithCardinality(
     dictSessionOwner = getattr(appState, "dictSessionOwner", None)
     async with _flockObtainContainerMutation(dictLockStore, sName):
         async with _flockObtainSessionCardinality(dictLockStore):
+            if fnRecheckClaim is not None:
+                fnRecheckClaim()
             tClaimVerdict = containerOwnership.ftClaim(
                 dictContainerOwners, sName, sLeaseId, iPort,
                 sContainerId=sContainerId,
@@ -469,18 +468,12 @@ def _ftAnnotateBusyRefusalDuringReaperPass(appState, tClaimVerdict):
 
 async def ftReserveContainerForStart(
     appState, sName, sBrowserSessionId, iPort, connectionDocker,
-    fnMintReservation, fsRefusalForPriorOutcome=None,
+    fnMintReservation, fsRefusalForPriorOutcome=None, fnRecheckClaim=None,
 ):
     """Acquire a container for a start and mint its reservation (§10b).
 
-    The start's creation path, committed here for the same reason every
-    other one is: the ownership acquisition and the one-container-per-
-    session read-check-write must be atomic against a concurrent claim on
-    a DIFFERENT container, which only the hub-wide cardinality lock can
-    make them. The claim primitive is reused deliberately — it is the
-    single place that arbitrates the flock, the journal quarantine, the
-    cross-hub refusal, and the reverse index together, so a start can
-    never open a second door into ownership.
+    Serialize starts against claims on every container. Reuse claim
+    arbitration for the flock, journal quarantine and reverse index.
 
     ``fnMintReservation(recordOwner)`` runs synchronously inside the held
     locks: the start authority owns what a reservation IS, this module
@@ -495,15 +488,17 @@ async def ftReserveContainerForStart(
         async with _flockObtainSessionCardinality(dictLockStore):
             return _ftReserveForStartUnderLocks(
                 appState, sName, sBrowserSessionId, iPort, connectionDocker,
-                fnMintReservation, fsRefusalForPriorOutcome,
+                fnMintReservation, fsRefusalForPriorOutcome, fnRecheckClaim,
             )
 
 
 def _ftReserveForStartUnderLocks(
     appState, sName, sBrowserSessionId, iPort, connectionDocker,
-    fnMintReservation, fsRefusalForPriorOutcome,
+    fnMintReservation, fsRefusalForPriorOutcome, fnRecheckClaim,
 ):
     """Arbitrate one start synchronously under both held locks."""
+    if fnRecheckClaim is not None:
+        fnRecheckClaim()
     dictOwners = getattr(appState, "dictContainerOwners", {})
     recordOwner = dictOwners.get(sName)
     if recordOwner is not None and getattr(
@@ -561,6 +556,7 @@ def _fdictStartInUse(sName):
 
 async def ftSettleFailedStartOwnership(
     appState, sName, identityOwnership, fbCommitSettlement,
+    fnPrepareJournal=None,
 ):
     """Commit a failed start's settlement, freeing the flock only if clean.
 
@@ -590,6 +586,8 @@ async def ftSettleFailedStartOwnership(
     dictLockStore = _fdictLockStoreForAppState(appState)
     async with _flockObtainContainerMutation(dictLockStore, sName):
         async with _flockObtainSessionCardinality(dictLockStore):
+            if fnPrepareJournal is not None:
+                await fnPrepareJournal()
             dictOwners = getattr(appState, "dictContainerOwners", {})
             recordOwner = dictOwners.get(sName)
             bMayRelease = _fbStartMayFreeOwnership(
@@ -1037,7 +1035,16 @@ async def _ftTransferUnderDrain(
     hand-over must not do.
     """
     tRefusal = _ftRefusalBeforePremint(
+        appState, dictStore, sCapability, sName, iExpectedGen, bCheckJournal=False,
+    )
+    if tRefusal is not None:
+        return tRefusal
+    dictJournalOutcome = await fgenericAwaitJournalIo(
+        operationJournal.fdictReadJournalOutcome, sName,
+    )
+    tRefusal = _ftRefusalBeforePremint(
         appState, dictStore, sCapability, sName, iExpectedGen,
+        dictJournalOutcome=dictJournalOutcome,
     )
     if tRefusal is not None:
         return tRefusal
@@ -1064,6 +1071,7 @@ async def _ftTransferUnderDrain(
 
 def _ftRefusalBeforePremint(
     appState, dictStore, sCapability, sName, iExpectedGen,
+    dictJournalOutcome=None, bCheckJournal=True,
 ):
     """Return the pre-mint refusal outcome, or None to proceed.
 
@@ -1104,7 +1112,9 @@ def _ftRefusalBeforePremint(
                         "cancellation is in progress; retry once it has "
                         "settled.",
         })
-    sJournalReason = _fsUnadoptableJournalReason(appState, sName, recordTask)
+    sJournalReason = _fsUnadoptableJournalReason(
+        appState, sName, recordTask, dictJournalOutcome,
+    ) if bCheckJournal else ""
     if sJournalReason:
         return (S_TRANSFER_REFUSED, {"sMessage": sJournalReason})
     return None
@@ -1120,7 +1130,7 @@ def _frecordLiveDurableTask(appState, sName):
     return recordTask
 
 
-def _fsUnadoptableJournalReason(appState, sName, recordTask):
+def _fsUnadoptableJournalReason(appState, sName, recordTask, dictOutcomeRead=None):
     """Return why the journal blocks a transfer, or '' when adoptable.
 
     The §8 identity-gate exception applied to transfer: an unsettled
@@ -1132,7 +1142,8 @@ def _fsUnadoptableJournalReason(appState, sName, recordTask):
     record, an unreadable journal, an orphaned unsettled operation —
     refuses, fail closed.
     """
-    dictOutcomeRead = operationJournal.fdictReadJournalOutcome(sName)
+    if dictOutcomeRead is None:
+        dictOutcomeRead = operationJournal.fdictReadJournalOutcome(sName)
     if dictOutcomeRead["sReadState"] not in ("absent", "valid"):
         return (
             f"Container '{sName}'s operation journal is "
@@ -1580,21 +1591,12 @@ async def fnEvaluateSessionLifecycle(appState):
 
 
 async def fnExpireIdleBrowserSessions(appState):
-    """Expire every browser session past its window — owner-aware.
+    """Detect candidates once, then recheck each before committing.
 
-    The §11 session sweep. A session that bootstraps and browses the
-    picker without ever claiming has a credential and no owner record,
-    so owner-record orphaning (§5) alone would let it live forever;
-    this pass is what bounds it. It must be OWNER-AWARE, though: an
-    expired session that OWNS a container is committed through
-    :func:`fnOrphanSession`, never a bare revoke, because a bare revoke
-    would strand an ACTIVE record whose owner can no longer
-    authenticate and which the orphan-only reaper conditions cannot
-    release.
-
-    Expiry is re-evaluated under the container-mutation lock through
-    ``fbStillWarranted``, so a record that was transferred or already
-    orphaned between detection and commit is left to its new owner.
+    An ownerless session needs only revocation. An owning one must be
+    orphaned under its mutation lock so running work retains exclusion.
+    A prior lock wait or socket close can make even the next candidate's
+    clocks stale. Use one pair of host settings for the whole sweep.
     """
     dictStore = getattr(appState, "dictBrowserSessions", None)
     if not dictStore:
@@ -1615,20 +1617,9 @@ async def fnExpireIdleBrowserSessions(appState):
             fIdleSeconds,
         ):
             continue
-        logger.info(
-            "SESSION %s expired (age %.0fs, idle %.0fs%s; %s); revoking",
-            sSessionId[:8], dictLifetime["fAgeSeconds"],
-            dictLifetime["fIdleSeconds"],
-            f", owner of container {sName!r}" if sName else "",
-            _fsDescribeWarningReported(
-                dictLifetime["fReportedWarningFraction"],
-            ),
-        )
         await _fnCommitSessionExpiry(
             appState, dictStore, sName, recordOwner, sSessionId,
-            _fsExpiryEndedMessage(
-                dictLifetime, fHostGlobalCapSeconds, sName,
-            ),
+            fHostGlobalCapSeconds, fIdleSeconds,
         )
 
 
@@ -1950,22 +1941,45 @@ def fdictRenewSessionExpiry(appState, sCredential, sSource=""):
 
 
 async def _fnCommitSessionExpiry(
-    appState, dictStore, sName, recordOwner, sSessionId, sEndedMessage="",
+    appState, dictStore, sName, recordOwner, sSessionId, fCapSeconds, fIdleSeconds,
 ):
-    """Commit one expired session: orphan its owner, or revoke it bare."""
-    if not _fbOwnerRecordIsOwnedByActiveSession(recordOwner, sSessionId):
+    """Read current activity at the synchronous revoke or orphan commit."""
+    def flistCommitIfExpired(bOrphan):
+        dictLifetime = browserSession.fdictActiveSessionLifetimes(dictStore).get(sSessionId)
+        if dictLifetime is None or not _fbBrowserSessionHasExpired(
+            dictLifetime, recordOwner, fCapSeconds, fIdleSeconds,
+        ):
+            return []
+        logger.info(
+            "SESSION %s expired (age %.0fs, idle %.0fs%s; %s); revoking",
+            sSessionId[:8], dictLifetime["fAgeSeconds"],
+            dictLifetime["fIdleSeconds"],
+            f", owner of container {sName!r}" if sName else "",
+            _fsDescribeWarningReported(
+                dictLifetime["fReportedWarningFraction"],
+            ),
+        )
+        sEndedMessage = _fsExpiryEndedMessage(dictLifetime, fCapSeconds, sName)
+        if bOrphan:
+            return _flistCommitOrphanSynchronously(appState, sName, None, sEndedMessage)
         browserSession.fbRevokeSessionById(
             dictStore, sSessionId, sEndedMessage=sEndedMessage,
         )
+        return []
+
+    if not _fbOwnerRecordIsOwnedByActiveSession(recordOwner, sSessionId):
+        flistCommitIfExpired(False)
         return
-
-    def fbStillOwnedByThisSession(recordAny):
-        return _fbOwnerRecordIsOwnedByActiveSession(recordAny, sSessionId)
-
-    await fnOrphanSession(
-        appState, sName, fbStillWarranted=fbStillOwnedByThisSession,
-        sEndedMessage=sEndedMessage,
-    )
+    iGeneration, sLeaseId = recordOwner.iOwnerGeneration, recordOwner.sLeaseId
+    async with flockContainerMutationForAppState(appState, sName):
+        if (
+            appState.dictContainerOwners.get(sName) is not recordOwner
+            or not _fbOwnerRecordIsOwnedByActiveSession(recordOwner, sSessionId)
+            or recordOwner.iOwnerGeneration != iGeneration or recordOwner.sLeaseId != sLeaseId
+        ):
+            return
+        listConnections = flistCommitIfExpired(True)
+    await _fnCloseDetachedConnections(listConnections)
 
 
 def _fbOwnerRecordIsOwnedByActiveSession(recordOwner, sSessionId):
@@ -2004,3 +2018,127 @@ def fnScheduleConnectionFencing(listConnections):
         return
     fnKeepTaskReferenced(
         loopRunning.create_task(_fnCloseDetachedConnections(listConnections)))
+
+
+async def fdictReleaseHostOwnerForNativeHandover(app, dictCtx, dictTransition):
+    """Keep the real drain owned when its requesting task is cancelled."""
+    sName = dictTransition["sName"]
+    lockMutation = flockContainerMutationForAppState(app.state, sName)
+    dictTransition["futurePhysicalReady"] = asyncio.get_running_loop().create_future()
+    taskRelease = asyncio.create_task(_fdictReleaseStoppedHostOwner(
+        app, dictCtx, dictTransition, lockMutation))
+    dictTransition["taskRelease"] = taskRelease
+    dictTransition["lockMutation"] = lockMutation
+
+    def fnRecordCompletion(taskCompleted):
+        try:
+            errorPhysicalFailure = taskCompleted.exception()
+        except asyncio.CancelledError as errorCancelled:
+            errorPhysicalFailure = errorCancelled
+        if errorPhysicalFailure is None:
+            dictTransition["dictReleaseResult"] = taskCompleted.result()
+        else:
+            dictTransition["errorPhysicalFailure"] = errorPhysicalFailure
+
+    taskRelease.add_done_callback(fnRecordCompletion)
+    dictTransition["futurePhysicalReady"].set_result(None)
+    try:
+        return await asyncio.shield(taskRelease)
+    except asyncio.CancelledError:
+        dictTransition["bCallerCancelled"] = True
+        raise
+
+
+async def _fdictReleaseStoppedHostOwner(app, dictCtx, dictTransition, lockMutation):
+    """Drain and reconcile under the app's mutation lock for handover only.
+    Interrupted transitions retain ownership. Nothing here admits native IO.
+    """
+    from vaibify.config import operationJournal
+    from . import hostControlChannel, nativeHostHandover
+    sName = dictTransition["sName"]
+    await dictTransition["futurePhysicalReady"]
+    try:
+        if dictTransition["bCallerCancelled"]:
+            raise asyncio.CancelledError()
+        nativeHostHandover.fnAssertHandoverOwnerCurrent(app, dictTransition)
+        dictTransition["sPhysicalStage"] = "DRAINING_ACCEPTED_HOST_CONTROL_HANDLERS"
+        try:
+            await hostControlChannel.fnStopAndDrainHostControlForHandover(
+                app, dictTransition["dictHostControlLifetime"])
+        except hostControlChannel.HostControlError as errorControl:
+            raise nativeHostHandover.HostHandoverRefusedError(str(errorControl)) from errorControl
+        dictTransition["bHostControlHandlersSettled"] = True
+        dictTransition["sPhysicalStage"] = "WAITING_FOR_CONTAINER_MUTATION"
+        await asyncio.wait_for(
+            lockMutation.acquire(), hostControlChannel.F_RECONCILE_DRAIN_WAIT_SECONDS)
+        dictTransition["bMutationLockAcquired"] = True
+        if dictTransition["bCallerCancelled"]:
+            raise asyncio.CancelledError()
+        nativeHostHandover.fnAssertHandoverOwnerCurrent(app, dictTransition)
+        sRefusal = _fsReleaseBusyReason(app.state, sName, False)
+        if sRefusal:
+            raise nativeHostHandover.HostHandoverRefusedError(sRefusal)
+        sRefusal = _fsCloseCouncilAdmissionBeforeRelease(app.state, sName)
+        if sRefusal:
+            raise nativeHostHandover.HostHandoverRefusedError(sRefusal)
+        sRefusal = await _fsSettleCouncilStateBeforeRelease(app.state, sName)
+        if sRefusal:
+            raise nativeHostHandover.HostHandoverRefusedError(sRefusal)
+        dictTransition["bPhysicalTransitionStarted"] = True
+        await _fnDrainAndCloseBeforeRelease(app.state, sName)
+        nativeHostHandover.fnAssertHandoverOwnerCurrent(app, dictTransition)
+        dictRead = await fgenericAwaitJournalIo(
+            operationJournal.fdictReadJournalOutcome, sName)
+        if dictRead["sReadState"] not in ("absent", "valid"):
+            raise nativeHostHandover.HostHandoverRefusedError(
+                "The journal cannot be reconciled automatically: " + dictRead["sDetail"])
+        recordPoison = getattr(dictTransition["recordOwner"], "poison", None)
+        if recordPoison is not None and getattr(
+                recordPoison, "sGuardedOperationId", None) not in dictRead["dictOperations"]:
+            raise nativeHostHandover.HostHandoverRefusedError(
+                "Poison has no matching journal record to prove settled; ownership is retained.")
+        listExpectedIds = list(dictRead["dictOperations"])
+        dictTransition["listObservedOperationIds"] = listExpectedIds
+        nativeHostHandover.fnAssertHandoverOwnerCurrent(app, dictTransition)
+        tExpectedAuthority = hostControlChannel._ftCaptureHeldReconciliationAuthority(
+            app.state, sName)
+        if tExpectedAuthority is None:
+            raise nativeHostHandover.HostHandoverRefusedError(
+                "The current canonical reconciliation authority could not be captured.")
+        dictReconciled = await hostControlChannel._fdictProveAndClearOnHub(
+            app, dictCtx, sName, listExpectedIds, tExpectedAuthority)
+        dictTransition["dictReconciliation"] = dictReconciled
+        if not dictReconciled["bAccepted"]:
+            raise nativeHostHandover.HostHandoverRefusedError(dictReconciled["sError"])
+        nativeHostHandover.fnAssertHandoverOwnerCurrent(app, dictTransition)
+        dictRead = await fgenericAwaitJournalIo(
+            operationJournal.fdictReadJournalOutcome, sName)
+        if (dictRead["sReadState"] not in ("absent", "valid")
+                or dictRead["dictOperations"]):
+            raise nativeHostHandover.HostHandoverRefusedError(
+                "The reconciled journal is not observed clear; Python ownership is retained.")
+        sRefusal = _fsReleaseBusyReason(app.state, sName, False)
+        if sRefusal:
+            raise nativeHostHandover.HostHandoverRefusedError(sRefusal)
+        async with _flockObtainSessionCardinality(_fdictLockStoreForAppState(app.state)):
+            nativeHostHandover.fnAssertHandoverOwnerCurrent(app, dictTransition)
+            recordOwner = dictTransition["recordOwner"]
+            dictTransition["sPhysicalStage"] = "RELEASING_PYTHON_CANONICAL_FLOCK"
+            bReleased = containerOwnership.fbReleaseOwnership(
+                app.state.dictContainerOwners, sName, recordOwner.sLeaseId,
+                sBrowserSessionId=recordOwner.sBrowserSessionId,
+                dictSessionOwner=getattr(app.state, "dictSessionOwner", None))
+        if not bReleased:
+            raise nativeHostHandover.HostHandoverRefusedError(
+                "The Python ownership release was refused; no native admission was granted.")
+        return {"bPythonOwnerReleased": True, "bNativeAdmissionGranted": False,
+                "sRefusal": ""}
+    except BaseException as errorPhysicalFailure:
+        dictTransition["errorPhysicalFailure"] = errorPhysicalFailure
+        if dictTransition["bPhysicalTransitionStarted"] and dictTransition["bMutationLockAcquired"]:
+            dictTransition["bMutationLockRetained"] = True
+        raise
+    finally:
+        dictTransition["bPhysicalTaskSettled"] = not dictTransition["bMutationLockRetained"]
+        if dictTransition["bMutationLockAcquired"] and not dictTransition["bMutationLockRetained"]:
+            lockMutation.release()

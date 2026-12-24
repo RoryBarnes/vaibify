@@ -592,14 +592,18 @@ def _fnRecheckBeforeCommit(dictRecord, dockerDisposable):
 def _fnRefuseIfBusy(sHostName):
     """The switch renames the lock, lease and journal key: nobody may hold it."""
     from vaibify.config import operationJournal
-    from vaibify.config.containerLock import fdictReadLockHolder
+    from vaibify.config.containerLock import ContainerCoordinationError, fdictReadLockHolder
     app = _DICT_HUB["app"]
     if app is not None and getattr(app.state, "dictContainerOwners", {}).get(sHostName):
         raise ConversionBusyError(
             f"'{sHostName}' is open in a browser session. Close the project "
             "to finish containerizing it."
         )
-    if fdictReadLockHolder(sHostName):
+    try:
+        dictHolder = fdictReadLockHolder(sHostName)
+    except ContainerCoordinationError as error:
+        raise ConversionBusyError(str(error)) from error
+    if dictHolder:
         raise ConversionBusyError(
             f"'{sHostName}' is in use by another vaibify session. Close it "
             "there to finish containerizing it."

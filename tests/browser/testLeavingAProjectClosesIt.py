@@ -42,6 +42,9 @@ from tests.browser.testALostClaimRecoversWhereverItIsMet import (
     _fnRouteThePipelineSocket,
     _fnStopTheDashboardPollers,
 )
+from tests.browser.testLostClaimIsRecoverable import (  # noqa: F401
+    fixtureDropClaimsBetweenJourneys,
+)
 from tests.browser.testTheLevelColorHasOneHome import (
     DICT_LEVEL_COLORS,
     S_SET_LEVEL_THROUGH_THE_APP,
@@ -272,7 +275,7 @@ def test_a_run_event_that_arrives_in_the_project_hub_repaints_nothing(
     open, so a run completing after departure restarted the closed
     project's file poll and repainted its step list.
     """
-    listRoutes = _fnRouteThePipelineSocket(pageDashboard)
+    listRoutes = _fnRouteThePipelineSocket(pageDashboard, bHoldClose=False)
     fnOpenTheSeededHostWorkflow(pageDashboard, serverHub)
     pageDashboard.evaluate(
         "() => VaibifyPipelineRunner.fnConnectPipelineWebSocket()")

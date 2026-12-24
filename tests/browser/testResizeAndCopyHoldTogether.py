@@ -45,14 +45,18 @@ The pane here is a host project's REAL PTY on this machine, so the
 streamed bytes are written by a real program through a real terminal,
 not modelled by the browser lane's Docker fake.
 
-Kills (confirmed -- each mutation was applied to scriptTerminal.js,
-this test run, and the named assertion observed to fail):
+Historical kill confirmations (each mutation was applied to
+scriptTerminal.js and the named assertion observed to fail):
   - the ``hasSelection()`` deferral removed from
     ``fnRefitTabPreservingSelection``, so a fit takes a held selection
     -> "the fit landed while a selection was held".
   - ``fnFlushDeferredFit`` no longer fitting, so deferring becomes
     dropping -> "the deferred fit never landed after the selection
     cleared".
+
+Those historical outcomes do not establish sensitivity after later
+changes. The socket assertion below must be reconfirmed against the
+registered mutation on the selected source.
 
 NOT confirmed, and said plainly rather than left to be assumed:
 property (1) has NO kill. Reflow churn was driven deliberately -- an
@@ -67,6 +71,7 @@ where one should. Property (1) therefore stands as a regression guard
 on d4978e6c's own symptom, not as a proof about the repaint case.
 """
 
+import json
 import re
 import time
 
@@ -299,12 +304,36 @@ def test_a_resize_during_output_neither_duplicates_nor_breaks_copy(
     pageDashboard, serverHub,
 ):
     """A width change mid-stream, then a selection held across one.
-    Kills: the `hasSelection()` deferral removed from
-    `fnRefitTabPreservingSelection`, so a fit takes a held
-    selection. (A second mutation -- `fnFlushDeferredFit` never
+    Kills: the initial `hasSelection()` deferral removed from
+    `fnRefitTabPreservingSelection`, so the PTY receives a resize
+    while the frontend still holds a selection. (A second mutation -- `fnFlushDeferredFit` never
     fitting -- was also kill-confirmed against this test; the
     registry admits one entry per nodeid, so it is recorded here.)
     """
+    listResizeFrames = []
+    listResizeAcknowledgements = []
+
+    def fnRecordTerminalFrame(genericFrame, listFrames, sExpectedType):
+        if not isinstance(genericFrame, str):
+            return
+        try:
+            jsonFrame = json.loads(genericFrame)
+        except json.JSONDecodeError:
+            return
+        if isinstance(jsonFrame, dict) and jsonFrame.get("sType") == sExpectedType:
+            listFrames.append(jsonFrame)
+
+    def fnWatchTerminalSocket(genericSocket):
+        if "/ws/terminal/" not in genericSocket.url:
+            return
+        genericSocket.on("framesent", lambda genericFrame: fnRecordTerminalFrame(
+            genericFrame, listResizeFrames, "resize",
+        ))
+        genericSocket.on("framereceived", lambda genericFrame: fnRecordTerminalFrame(
+            genericFrame, listResizeAcknowledgements, "resizeApplied",
+        ))
+
+    pageDashboard.on("websocket", fnWatchTerminalSocket)
     pageDashboard.context.grant_permissions(
         ["clipboard-read", "clipboard-write"],
     )
@@ -312,6 +341,9 @@ def test_a_resize_during_output_neither_duplicates_nor_breaks_copy(
         {"width": T_VIEWPORT_NARROW[0], "height": T_VIEWPORT_NARROW[1]},
     )
     _fnOpenAHostShell(pageDashboard, serverHub)
+    assert listResizeFrames, "the real terminal socket's opening resize was not observed"
+    iColumnsBefore = listResizeFrames[-1]["iColumns"]
+    iResizeFramesBeforeStreaming = len(listResizeFrames)
 
     # --- (1) a resize while output is streaming -------------------
     iRowsBefore = _fiVisibleRowCount(pageDashboard)
@@ -339,6 +371,21 @@ def test_a_resize_during_output_neither_duplicates_nor_breaks_copy(
         "fit landed and this test would prove nothing about reflow; "
         f"rows stayed at {iRowsBefore}"
     )
+
+    listWidthResizes = [
+        dictFrame for dictFrame in listResizeFrames[iResizeFramesBeforeStreaming:]
+        if dictFrame.get("iSequence", 0) > 0
+        and dictFrame["iColumns"] != iColumnsBefore
+        and dictFrame["iRows"] == iRowsAfter
+    ]
+    assert listWidthResizes, "the first width change sent no new terminal resize frame"
+    dictWidthResize = listWidthResizes[-1]
+    assert any(
+        dictAcknowledgement.get("iSequence") == dictWidthResize["iSequence"]
+        and dictAcknowledgement["iRows"] == dictWidthResize["iRows"]
+        and dictAcknowledgement["iColumns"] == dictWidthResize["iColumns"]
+        for dictAcknowledgement in listResizeAcknowledgements
+    ), "the first width change has not reached its real resize acknowledgment"
 
     dictCounts = _fdictCountTokens(sWholeBuffer)
     assert len(dictCounts) == I_STREAMED_LINE_COUNT, (
@@ -370,11 +417,12 @@ def test_a_resize_during_output_neither_duplicates_nor_breaks_copy(
     )
 
     iRowsHeld = _fiVisibleRowCount(pageDashboard)
+    iResizeFramesBeforeHeld = len(listResizeFrames)
     pageDashboard.set_viewport_size(
         {"width": T_VIEWPORT_SHORTER[0],
          "height": T_VIEWPORT_SHORTER[1]},
     )
-    time.sleep(F_RESIZE_SETTLE_SECONDS)
+    pageDashboard.wait_for_timeout(F_RESIZE_SETTLE_SECONDS * 1000)
 
     assert _fbSelectionIsHeld(pageDashboard), (
         "a resize took the selection away from under the researcher, "
@@ -385,6 +433,11 @@ def test_a_resize_during_output_neither_duplicates_nor_breaks_copy(
         "that protects a drag is gone; rows moved "
         f"{iRowsHeld} -> {_fiVisibleRowCount(pageDashboard)}"
     )
+    listHeldResizeFrames = listResizeFrames[iResizeFramesBeforeHeld:]
+    assert not listHeldResizeFrames, (
+        "a terminal resize request was sent while a selection was held: "
+        f"{listHeldResizeFrames}"
+    )
     listSelectedDuplicated = _flistDescribeDuplicates(dictSelected)
     assert not listSelectedDuplicated, (
         "the copied selection carried a line more than once -- the "
@@ -393,11 +446,12 @@ def test_a_resize_during_output_neither_duplicates_nor_breaks_copy(
     )
 
     # --- (3) the held fit lands once the selection clears ---------
+    iResizeFramesBeforeRelease = len(listResizeFrames)
     dictScreenBox = pageDashboard.locator(".xterm-screen").bounding_box()
     pageDashboard.mouse.click(
         dictScreenBox["x"] + 30, dictScreenBox["y"] + 6,
     )
-    time.sleep(F_RESIZE_SETTLE_SECONDS)
+    pageDashboard.wait_for_timeout(F_RESIZE_SETTLE_SECONDS * 1000)
     assert not _fbSelectionIsHeld(pageDashboard), (
         "the click did not clear the selection, so the release below "
         "was never actually exercised"
@@ -407,3 +461,10 @@ def test_a_resize_during_output_neither_duplicates_nor_breaks_copy(
         "so deferring has become dropping and the pane is now the "
         f"wrong size for its container; rows still {iRowsHeld}"
     )
+    iRowsReleased = _fiVisibleRowCount(pageDashboard)
+    assert any(
+        dictFrame.get("iSequence", 0) > dictWidthResize["iSequence"]
+        and dictFrame["iRows"] == iRowsReleased
+        and dictFrame["iRows"] != iRowsHeld
+        for dictFrame in listResizeFrames[iResizeFramesBeforeRelease:]
+    ), "clearing the selection sent no fresh resize for the changed pane height"

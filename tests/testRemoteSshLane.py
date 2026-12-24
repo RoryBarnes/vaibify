@@ -37,9 +37,11 @@ tests/testRemoteClient.py.
 
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -50,16 +52,15 @@ from vaibify.cli.commandRemote import fsaBuildSshCommand
 from vaibify.cli.remoteProtocol import fdictParseStartupRecord
 
 
-def _flistCommandWithoutTheSelfForward(iPort):
-    """Return the product's ssh argv with its -L pair removed.
+def _flistCommandWithoutTheSelfForward(iPort, sHome):
+    """Drop the self-forward and isolate the helper on the remote side.
 
-    Everything else is the real thing: the same options, the same
-    fixed remote command, the same destination handling. Only the
-    forward is dropped, because on one host it would forward a port to
-    itself. See the module docstring -- the forward is proven
-    separately, with the distinct ports a single machine allows.
+    The localhost login shell gets a fresh environment from sshd.
+    Set HOME there so the helper and its detached hub share only
+    the disposable test home. Leave the client's SSH setup intact.
     """
     listCommand = fsaBuildSshCommand("localhost", iPort)
+    listCommand[-1] = f"env HOME={shlex.quote(sHome)} {listCommand[-1]}"
     iFlag = listCommand.index("-L")
     return listCommand[:iFlag] + listCommand[iFlag + 2:]
 
@@ -127,21 +128,22 @@ def processRemoteTunnel():
     """Run the real ssh argv the client builds; clean up both ends."""
     _fnRequireReachableSsh()
     _fnStopHubOnPort(I_TEST_PORT)
-    process = subprocess.Popen(
-        _flistCommandWithoutTheSelfForward(I_TEST_PORT),
-        stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE, text=True,
-    )
-    try:
-        yield process
-    finally:
+    with tempfile.TemporaryDirectory(prefix="vsh") as sHome:
+        process = subprocess.Popen(
+            _flistCommandWithoutTheSelfForward(I_TEST_PORT, sHome),
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE, text=True,
+        )
         try:
-            process.stdin.close()
-            process.wait(timeout=10)
-        except Exception:
-            process.kill()
-        _fnStopHubOnPort(I_TEST_PORT)
-        time.sleep(1.0)
+            yield process
+        finally:
+            try:
+                process.stdin.close()
+                process.wait(timeout=10)
+            except Exception:
+                process.kill()
+            _fnStopHubOnPort(I_TEST_PORT)
+            time.sleep(1.0)
 
 
 def test_the_forwarded_tunnel_signs_a_browser_in(processRemoteTunnel):

@@ -134,6 +134,7 @@ var VaibifyDirectoryBrowser = (function () {
         _fnUpdateSelectButton(
             dictResult.sCurrentPath, dictResult.bHasConfig
         );
+        document.getElementById("btnDirectoryNewFolder").disabled = false;
     }
 
     async function fnBrowseDirectory(sPath) {
@@ -144,6 +145,7 @@ var VaibifyDirectoryBrowser = (function () {
            directory being left, so a confirm in that gap chose the
            parent of the folder the researcher had just opened. */
         document.getElementById("btnAddContainerConfirm").disabled = true;
+        document.getElementById("btnDirectoryNewFolder").disabled = true;
         try {
             var sUrl = "/api/host-directories";
             if (sPath) sUrl += "?sPath=" + encodeURIComponent(sPath);

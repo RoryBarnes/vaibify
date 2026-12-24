@@ -1,0 +1,786 @@
+{
+  "iSchemaVersion": 1,
+  "dictPythonSourceSha256": {
+    "workflowManager": "0f0307d970af2a1d636e4bbbdfdf1b05e3aa578adf3e25bd055f75b0fa7afa22",
+    "pipelineUtils": "2b528be87ff7c6de7f3fa56c5c0cb8fdb2d32188c6e4507cbc490b71e62a0b1e"
+  },
+  "listCases": [
+    {
+      "sCase": "empty-template",
+      "sOperation": "resolve",
+      "sTemplate": "",
+      "dictVariables": {},
+      "jsonExpected": ""
+    },
+    {
+      "sCase": "plain-text",
+      "sOperation": "resolve",
+      "sTemplate": "plain",
+      "dictVariables": {
+        "x": "A"
+      },
+      "jsonExpected": "plain"
+    },
+    {
+      "sCase": "known-token",
+      "sOperation": "resolve",
+      "sTemplate": "{x}",
+      "dictVariables": {
+        "x": "A"
+      },
+      "jsonExpected": "A"
+    },
+    {
+      "sCase": "repeated-token",
+      "sOperation": "resolve",
+      "sTemplate": "{x}/{x}",
+      "dictVariables": {
+        "x": "A"
+      },
+      "jsonExpected": "A/A"
+    },
+    {
+      "sCase": "unknown-token-held",
+      "sOperation": "resolve",
+      "sTemplate": "{x}/{y}",
+      "dictVariables": {
+        "x": "A"
+      },
+      "jsonExpected": "A/{y}"
+    },
+    {
+      "sCase": "empty-braces-not-token",
+      "sOperation": "resolve",
+      "sTemplate": "{}",
+      "dictVariables": {
+        "": "A"
+      },
+      "jsonExpected": "{}"
+    },
+    {
+      "sCase": "one-pass-replacement",
+      "sOperation": "resolve",
+      "sTemplate": "{x}",
+      "dictVariables": {
+        "x": "{y}",
+        "y": "B"
+      },
+      "jsonExpected": "{y}"
+    },
+    {
+      "sCase": "literal-backreference-text",
+      "sOperation": "resolve",
+      "sTemplate": "{x}",
+      "dictVariables": {
+        "x": "\\1\\g<name>$1"
+      },
+      "jsonExpected": "\\1\\g<name>$1"
+    },
+    {
+      "sCase": "nested-opening-unknown-key",
+      "sOperation": "resolve",
+      "sTemplate": "{{x}",
+      "dictVariables": {
+        "x": "A"
+      },
+      "jsonExpected": "{{x}"
+    },
+    {
+      "sCase": "nested-opening-explicit-key",
+      "sOperation": "resolve",
+      "sTemplate": "{{x}",
+      "dictVariables": {
+        "{x": "A"
+      },
+      "jsonExpected": "A"
+    },
+    {
+      "sCase": "unknown-outer-not-rescanned",
+      "sOperation": "resolve",
+      "sTemplate": "{left{x}}",
+      "dictVariables": {
+        "x": "A"
+      },
+      "jsonExpected": "{left{x}}"
+    },
+    {
+      "sCase": "newline-token",
+      "sOperation": "resolve",
+      "sTemplate": "{a\nb}",
+      "dictVariables": {
+        "a\nb": "line"
+      },
+      "jsonExpected": "line"
+    },
+    {
+      "sCase": "unicode-text",
+      "sOperation": "resolve",
+      "sTemplate": "[{\u03b1}]",
+      "dictVariables": {
+        "\u03b1": "\u96ea"
+      },
+      "jsonExpected": "[\u96ea]"
+    },
+    {
+      "sCase": "nul-as-data",
+      "sOperation": "resolve",
+      "sTemplate": "x\u0000{k}",
+      "dictVariables": {
+        "k": "\u0000v"
+      },
+      "jsonExpected": "x\u0000\u0000v"
+    },
+    {
+      "sCase": "unclosed-token",
+      "sOperation": "resolve",
+      "sTemplate": "{x",
+      "dictVariables": {
+        "x": "A"
+      },
+      "jsonExpected": "{x"
+    },
+    {
+      "sCase": "shell-braces-held",
+      "sOperation": "resolve",
+      "sTemplate": "awk '{print $1}' {}",
+      "dictVariables": {
+        "x": "A"
+      },
+      "jsonExpected": "awk '{print $1}' {}"
+    },
+    {
+      "sCase": "empty-value-and-unmatched-close",
+      "sOperation": "resolve",
+      "sTemplate": "}x{a}z",
+      "dictVariables": {
+        "a": ""
+      },
+      "jsonExpected": "}xz"
+    },
+    {
+      "sCase": "replacement-braces-not-rescanned",
+      "sOperation": "resolve",
+      "sTemplate": "{x}",
+      "dictVariables": {
+        "x": "A}B{C",
+        "C": "D"
+      },
+      "jsonExpected": "A}B{C"
+    },
+    {
+      "sCase": "opaque-symbolic-key",
+      "sOperation": "resolve",
+      "sTemplate": "{step:not canonical.value}",
+      "dictVariables": {
+        "step:not canonical.value": "v"
+      },
+      "jsonExpected": "v"
+    },
+    {
+      "sCase": "no-trim-or-case-fold",
+      "sOperation": "resolve",
+      "sTemplate": "{ x }/{X}",
+      "dictVariables": {
+        " x ": "a",
+        "X": "B"
+      },
+      "jsonExpected": "a/B"
+    },
+    {
+      "sCase": "empty-steps",
+      "sOperation": "stepVariables",
+      "dictWorkflow": {
+        "listSteps": []
+      },
+      "dictVariables": {},
+      "jsonExpected": {}
+    },
+    {
+      "sCase": "root-dir-and-symbolic",
+      "sOperation": "stepVariables",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "collect",
+            "sDirectory": "run",
+            "saOutputDataFiles": [
+              "file.txt"
+            ]
+          }
+        ]
+      },
+      "dictVariables": {
+        "sRepoRoot": "/repo"
+      },
+      "jsonExpected": {
+        "Step01.file": "/repo/run/file.txt",
+        "step:collect.file": "/repo/run/file.txt"
+      }
+    },
+    {
+      "sCase": "data-and-plots",
+      "sOperation": "stepVariables",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "run",
+            "saOutputDataFiles": [
+              "data.csv"
+            ],
+            "saPlotFiles": [
+              "plot.svg"
+            ]
+          }
+        ]
+      },
+      "dictVariables": {
+        "sRepoRoot": "/r"
+      },
+      "jsonExpected": {
+        "Step01.data": "/r/run/data.csv",
+        "Step01.plot": "/r/run/plot.svg"
+      }
+    },
+    {
+      "sCase": "absolute-output-overrides",
+      "sOperation": "stepVariables",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "ignored",
+            "saOutputDataFiles": [
+              "/else/f.txt"
+            ]
+          }
+        ]
+      },
+      "dictVariables": {
+        "sRepoRoot": "/r"
+      },
+      "jsonExpected": {
+        "Step01.f": "/else/f.txt"
+      }
+    },
+    {
+      "sCase": "absolute-directory-resets-root",
+      "sOperation": "stepVariables",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "/else",
+            "saOutputDataFiles": [
+              "f.txt"
+            ]
+          }
+        ]
+      },
+      "dictVariables": {
+        "sRepoRoot": "/r"
+      },
+      "jsonExpected": {
+        "Step01.f": "/else/f.txt"
+      }
+    },
+    {
+      "sCase": "empty-root-not-absolute",
+      "sOperation": "stepVariables",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "saOutputDataFiles": [
+              "f.txt"
+            ]
+          }
+        ]
+      },
+      "dictVariables": {},
+      "jsonExpected": {
+        "Step01.f": "f.txt"
+      }
+    },
+    {
+      "sCase": "relative-root-kept",
+      "sOperation": "stepVariables",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "run",
+            "saOutputDataFiles": [
+              "f.txt"
+            ]
+          }
+        ]
+      },
+      "dictVariables": {
+        "sRepoRoot": "repo"
+      },
+      "jsonExpected": {
+        "Step01.f": "repo/run/f.txt"
+      }
+    },
+    {
+      "sCase": "dotdot-not-normalized",
+      "sOperation": "stepVariables",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "a/../b",
+            "saOutputDataFiles": [
+              "../c.txt"
+            ]
+          }
+        ]
+      },
+      "dictVariables": {
+        "sRepoRoot": "/r"
+      },
+      "jsonExpected": {
+        "Step01.c": "/r/a/../b/../c.txt"
+      }
+    },
+    {
+      "sCase": "duplicate-slashes-kept",
+      "sOperation": "stepVariables",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "run/",
+            "saOutputDataFiles": [
+              "a//f.txt"
+            ]
+          }
+        ]
+      },
+      "dictVariables": {
+        "sRepoRoot": "/r//"
+      },
+      "jsonExpected": {
+        "Step01.f": "/r//run/a//f.txt"
+      }
+    },
+    {
+      "sCase": "empty-output-has-empty-stem",
+      "sOperation": "stepVariables",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "run",
+            "saOutputDataFiles": [
+              ""
+            ]
+          }
+        ]
+      },
+      "dictVariables": {
+        "sRepoRoot": "/r"
+      },
+      "jsonExpected": {
+        "Step01.": "/r/run/"
+      }
+    },
+    {
+      "sCase": "backslash-stem-vs-path",
+      "sOperation": "stepVariables",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "run",
+            "saOutputDataFiles": [
+              "left\\file.dat"
+            ]
+          }
+        ]
+      },
+      "dictVariables": {
+        "sRepoRoot": "/r"
+      },
+      "jsonExpected": {
+        "Step01.file": "/r/run/left\\file.dat"
+      }
+    },
+    {
+      "sCase": "template-stem-before-expansion",
+      "sOperation": "stepVariables",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "run",
+            "saOutputDataFiles": [
+              "plot.{ext}"
+            ]
+          }
+        ]
+      },
+      "dictVariables": {
+        "sRepoRoot": "/r",
+        "ext": "csv"
+      },
+      "jsonExpected": {
+        "Step01.plot": "/r/run/plot.csv"
+      }
+    },
+    {
+      "sCase": "unresolved-original-stem-key",
+      "sOperation": "stepVariables",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "run",
+            "saOutputDataFiles": [
+              "{name}.dat"
+            ]
+          }
+        ]
+      },
+      "dictVariables": {
+        "sRepoRoot": "/r",
+        "name": "sample"
+      },
+      "jsonExpected": {
+        "Step01.{name}": "/r/run/sample.dat"
+      }
+    },
+    {
+      "sCase": "directory-one-pass",
+      "sOperation": "stepVariables",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "{dir}",
+            "saOutputDataFiles": [
+              "f.txt"
+            ]
+          }
+        ]
+      },
+      "dictVariables": {
+        "sRepoRoot": "/r",
+        "dir": "{later}",
+        "later": "run"
+      },
+      "jsonExpected": {
+        "Step01.f": "/r/{later}/f.txt"
+      }
+    },
+    {
+      "sCase": "repo-root-not-expanded-again",
+      "sOperation": "stepVariables",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "run",
+            "saOutputDataFiles": [
+              "f.txt"
+            ]
+          }
+        ]
+      },
+      "dictVariables": {
+        "sRepoRoot": "{base}",
+        "base": "/r"
+      },
+      "jsonExpected": {
+        "Step01.f": "{base}/run/f.txt"
+      }
+    },
+    {
+      "sCase": "duplicate-id-final-symbolic-value",
+      "sOperation": "stepVariables",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "same",
+            "sDirectory": "a",
+            "saOutputDataFiles": [
+              "x.dat"
+            ]
+          },
+          {
+            "sStepId": "same",
+            "sDirectory": "b",
+            "saOutputDataFiles": [
+              "x.dat"
+            ]
+          }
+        ]
+      },
+      "dictVariables": {
+        "sRepoRoot": "/r"
+      },
+      "jsonExpected": {
+        "Step01.x": "/r/a/x.dat",
+        "step:same.x": "/r/b/x.dat",
+        "Step02.x": "/r/b/x.dat"
+      }
+    },
+    {
+      "sCase": "qualified-token-collision",
+      "sOperation": "stepVariables",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "run",
+            "saOutputDataFiles": [
+              "left/value.txt",
+              "right/value.dat"
+            ]
+          }
+        ]
+      },
+      "dictVariables": {
+        "sRepoRoot": "/r"
+      },
+      "jsonExpected": {
+        "Step01.left_value": "/r/run/left/value.txt",
+        "Step01.right_value": "/r/run/right/value.dat"
+      }
+    },
+    {
+      "sCase": "residual-collision-last-output",
+      "sOperation": "stepVariables",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "run",
+            "saOutputDataFiles": [
+              "dir/a.txt",
+              "dir/a.csv"
+            ]
+          }
+        ]
+      },
+      "dictVariables": {
+        "sRepoRoot": "/r"
+      },
+      "jsonExpected": {
+        "Step01.dir_a": "/r/run/dir/a.csv"
+      }
+    },
+    {
+      "sCase": "null-id-no-symbolic-alias",
+      "sOperation": "stepVariables",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": null,
+            "saPlotFiles": [
+              "f.svg"
+            ]
+          }
+        ]
+      },
+      "dictVariables": {
+        "sRepoRoot": "/r"
+      },
+      "jsonExpected": {
+        "Step01.f": "/r/f.svg"
+      }
+    },
+    {
+      "sCase": "no-normalize-double-root",
+      "sOperation": "stepVariables",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "run",
+            "saOutputDataFiles": [
+              "f.txt"
+            ]
+          }
+        ]
+      },
+      "dictVariables": {
+        "sRepoRoot": "//host"
+      },
+      "jsonExpected": {
+        "Step01.f": "//host/run/f.txt"
+      }
+    }
+  ],
+  "listRefusals": [
+    {
+      "sCase": "null-vars",
+      "sOperation": "resolve",
+      "jsonWorkflow": null,
+      "jsonVariables": null,
+      "sTemplate": "{x}",
+      "sExpectedError": "workflow variables must be an object of strings",
+      "sPythonGap": "Pythonmayfail or str-coerce matchedrawvalues; normalizedstringmap refuses, includingunusednonstringvalues."
+    },
+    {
+      "sCase": "array-vars",
+      "sOperation": "resolve",
+      "jsonWorkflow": null,
+      "jsonVariables": [],
+      "sTemplate": "{x}",
+      "sExpectedError": "workflow variables must be an object of strings",
+      "sPythonGap": "Pythonmayfail or str-coerce matchedrawvalues; normalizedstringmap refuses, includingunusednonstringvalues."
+    },
+    {
+      "sCase": "numeric-vars",
+      "sOperation": "resolve",
+      "jsonWorkflow": null,
+      "jsonVariables": {
+        "x": 7
+      },
+      "sTemplate": "{x}",
+      "sExpectedError": "workflow variables must be an object of strings",
+      "sPythonGap": "Pythonmayfail or str-coerce matchedrawvalues; normalizedstringmap refuses, includingunusednonstringvalues."
+    },
+    {
+      "sCase": "unused-nonstring-var",
+      "sOperation": "resolve",
+      "jsonWorkflow": null,
+      "jsonVariables": {
+        "unused": false
+      },
+      "sTemplate": "{x}",
+      "sExpectedError": "workflow variables must be an object of strings",
+      "sPythonGap": "Pythonmayfail or str-coerce matchedrawvalues; normalizedstringmap refuses, includingunusednonstringvalues."
+    },
+    {
+      "sCase": "null-workflow",
+      "sOperation": "stepVariables",
+      "jsonWorkflow": null,
+      "jsonVariables": {},
+      "sTemplate": "{x}",
+      "sExpectedError": "UnsupportedWorkflowObject",
+      "sPythonGap": "Python listSteps indexing onNonefails; typedrefusal."
+    },
+    {
+      "sCase": "missing-steps",
+      "sOperation": "stepVariables",
+      "jsonWorkflow": {},
+      "jsonVariables": {},
+      "sTemplate": "{x}",
+      "sExpectedError": "UnsupportedStepsArray",
+      "sPythonGap": "PythonmissinglistSteps raisesKeyError."
+    },
+    {
+      "sCase": "null-steps",
+      "sOperation": "stepVariables",
+      "jsonWorkflow": {
+        "listSteps": null
+      },
+      "jsonVariables": {},
+      "sTemplate": "{x}",
+      "sExpectedError": "UnsupportedStepsArray",
+      "sPythonGap": "Python cannotenumerateNone."
+    },
+    {
+      "sCase": "scalar-step",
+      "sOperation": "stepVariables",
+      "jsonWorkflow": {
+        "listSteps": [
+          7
+        ]
+      },
+      "jsonVariables": {},
+      "sTemplate": "{x}",
+      "sExpectedError": "UnsupportedStepObject",
+      "sPythonGap": "Python .get missing."
+    },
+    {
+      "sCase": "null-directory",
+      "sOperation": "stepVariables",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": null,
+            "saOutputDataFiles": [
+              "/absolute.txt"
+            ]
+          }
+        ]
+      },
+      "jsonVariables": {},
+      "sTemplate": "{x}",
+      "sExpectedError": "sDirectory must be a string",
+      "sPythonGap": "Pythonmaybypass unusedbad directoryforabsoluteoutput; normalizedschema refuses."
+    },
+    {
+      "sCase": "numeric-id",
+      "sOperation": "stepVariables",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": 7,
+            "saOutputDataFiles": [
+              "f.txt"
+            ]
+          }
+        ]
+      },
+      "jsonVariables": {},
+      "sTemplate": "{x}",
+      "sExpectedError": "UnsupportedStepId",
+      "sPythonGap": "Pythontruthyid f-string conversionoutsidechosenstring/null domain."
+    },
+    {
+      "sCase": "null-output-array",
+      "sOperation": "stepVariables",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "saOutputDataFiles": null
+          }
+        ]
+      },
+      "jsonVariables": {},
+      "sTemplate": "{x}",
+      "sExpectedError": "saOutputDataFiles must be an array of strings",
+      "sPythonGap": "Pythonlistconcatenation fails."
+    },
+    {
+      "sCase": "nonstring-output",
+      "sOperation": "stepVariables",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "saOutputDataFiles": [
+              7
+            ]
+          }
+        ]
+      },
+      "jsonVariables": {},
+      "sTemplate": "{x}",
+      "sExpectedError": "saOutputDataFiles must be an array of strings",
+      "sPythonGap": "Pythonpathstringmethods fail."
+    },
+    {
+      "sCase": "bad-plot-array",
+      "sOperation": "stepVariables",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "saPlotFiles": "f.svg"
+          }
+        ]
+      },
+      "jsonVariables": {},
+      "sTemplate": "{x}",
+      "sExpectedError": "saPlotFiles must be an array of strings",
+      "sPythonGap": "Pythonlist+str fails."
+    },
+    {
+      "sCase": "later-step-invalid",
+      "sOperation": "stepVariables",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "saOutputDataFiles": [
+              "ok.txt"
+            ]
+          },
+          null
+        ]
+      },
+      "jsonVariables": {},
+      "sTemplate": "{x}",
+      "sExpectedError": "UnsupportedStepObject",
+      "sPythonGap": "No partialmapreturned from typedRusterror; Pythonwouldraise afterlocalpartialconstruction."
+    }
+  ],
+  "sScope": "Literalexpectedtext/mappings handderivedbeforeRustbody. Mappingkeyorder/serializedbytes notclaimed; onlyJSONobjectkey/value equality. No fs/path/shell/verificationadmission."
+}

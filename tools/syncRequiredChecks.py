@@ -62,6 +62,13 @@ T_GATE_WORKFLOWS = (
     "remoteSsh.yml",
 )
 
+DICT_MANUAL_ONLY_JOBS = {
+    ("falsification.yml", "falsification-prepush"): (
+        "github.event_name == 'workflow_dispatch' && "
+        "(inputs.prepush_request != '' || inputs.prepush_patch != '')"
+    ),
+}
+
 T_MATRIX_TOKENS = (
     ("${{ matrix.os }}", "os"),
     ("${{ matrix.python-version }}", "python-version"),
@@ -126,7 +133,7 @@ def flistExpandMatrixCells(sWorkflowName, sJobKey, dictMatrix):
 
 
 def flistExpandJobNames(sWorkflowName):
-    """Return the concrete check names one workflow's jobs produce.
+    """Return PR-required check names, excluding exact cataloged manual jobs.
 
     Refuses rather than guesses on the two shapes it cannot expand. A
     job without a ``name:`` would be reported to GitHub under its job
@@ -139,8 +146,17 @@ def flistExpandJobNames(sWorkflowName):
     dictWorkflow = yaml.safe_load(
         (_PATH_WORKFLOWS / sWorkflowName).read_text(encoding="utf-8")
     )
+    dictJobs = dictWorkflow.get("jobs", {})
+    for sCatalogWorkflow, sCatalogJob in DICT_MANUAL_ONLY_JOBS:
+        if sCatalogWorkflow == sWorkflowName and sCatalogJob not in dictJobs:
+            raise SystemExit(f"{sWorkflowName}: missing cataloged manual-only job {sCatalogJob!r}")
     listNames = []
-    for sJobKey, dictJob in dictWorkflow.get("jobs", {}).items():
+    for sJobKey, dictJob in dictJobs.items():
+        if (sWorkflowName, sJobKey) in DICT_MANUAL_ONLY_JOBS:
+            sExpected = DICT_MANUAL_ONLY_JOBS[(sWorkflowName, sJobKey)]
+            if not isinstance(sExpected, str) or not sExpected or dictJob.get("if") != sExpected:
+                raise SystemExit(f"{sWorkflowName}: manual-only job {sJobKey!r} requires its exact dispatch-only condition")
+            continue
         sName = dictJob.get("name")
         if not sName:
             raise SystemExit(
@@ -167,6 +183,9 @@ def flistExpandJobNames(sWorkflowName):
 
 def flistRequiredContexts():
     """Return every check name the merge gate reports, sorted."""
+    for sWorkflow, sJob in DICT_MANUAL_ONLY_JOBS:
+        if sWorkflow not in T_GATE_WORKFLOWS:
+            raise SystemExit(f"Manual-only catalog has unknown gate workflow {sWorkflow!r}")
     setContexts = set()
     for sWorkflow in T_GATE_WORKFLOWS:
         setContexts.update(flistExpandJobNames(sWorkflow))

@@ -163,6 +163,7 @@ DICT_TIER_TWO_REGISTRY = {
     "executor": {"ThreadPoolExecutor", "ProcessPoolExecutor"},
     "admission": {"MutationAdmission"},
     "module": {"ModuleType"},
+    "selector": {"BaseSelector"},
     # Approved 2026-08-21. An abstract-syntax-tree node, as yielded by
     # ast.walk and carried by ast.Import/ast.ImportFrom. It was already
     # the codebase's live convention -- determinismGate.py's node,

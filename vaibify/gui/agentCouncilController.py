@@ -37,6 +37,7 @@ import asyncio
 import hashlib
 import logging
 
+from vaibify.config import containerLock
 from . import agentCouncilCampaign
 from . import agentCouncilCharter
 from . import agentCouncilRegistry
@@ -737,13 +738,7 @@ def _fnReproveQuarantinedReservationsBlocking(dictRegistry, sCampaignId):
 
 def _fnRefuseUnsettledCampaignWork(dictRegistry, dictCampaign,
                                    sCampaignId, sAction):
-    """Refuse over ANY unsettled reservation, request, or peer claim.
-
-    Not only quarantined (continuation plan 4.2.1): pending and live
-    reservations equally represent runners the hub cannot prove gone,
-    an active API request is spend nobody accounted for, and a
-    campaign held by a live peer hub is not this hub's to drive.
-    """
+    """Require settled runners and requests and a verifiable peer check."""
     listUnsettled = [
         dictReservation for dictReservation
         in dictRegistry["dictReservationsById"].values()
@@ -763,7 +758,12 @@ def _fnRefuseUnsettledCampaignWork(dictRegistry, dictCampaign,
             "Restart the hub — its startup reconciliation re-asks the "
             "daemon and settles whatever is already gone — then try "
             "again.")
-    if agentCouncilRegistry.fbCampaignBelongsToALivePeerHub(dictCampaign):
+    try:
+        bPeerHeld = agentCouncilRegistry.fbCampaignBelongsToALivePeerHub(dictCampaign)
+    except containerLock.ContainerCoordinationError as error:
+        raise CouncilCommandError(
+            f"cannot {sAction}: cannot verify project ownership. {error}") from error
+    if bPeerHeld:
         raise CouncilCommandError(
             f"cannot {sAction}: another live hub holds this campaign's "
             "project; resume it from that hub, or release it there "
@@ -1972,7 +1972,7 @@ def fiClassifyInterruptedCampaignsOnStartup(dictStore):
         if dictCampaign is None or dictCampaign["sState"] != (
                 agentCouncilCampaign.S_STATE_PLANNING):
             continue
-        if agentCouncilRegistry.fbCampaignBelongsToALivePeerHub(dictCampaign):
+        if agentCouncilRegistry.fbShouldDeferCampaignRecovery(dictCampaign):
             continue
         if _fbCampaignStoppedAtAProvenBoundary(dictCampaign):
             continue

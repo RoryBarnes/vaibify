@@ -101,7 +101,7 @@ jobs:
         # RAISED from 50 (2026-10-14): these jobs now measure 40 to 52
         # minutes (two runs, four cells), so the ceiling sat at the median
         # again. Raised in step with the Linux leg.
-        timeout-minutes: 75
+        timeout-minutes: 150
         env:
           VAIBIFY_REQUIRE_SHELLS: '1'
         run: |

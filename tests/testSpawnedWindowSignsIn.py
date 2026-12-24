@@ -61,13 +61,13 @@ def realSpawnedHub(monkeypatch):
 
     The child gets its own home so it never registers in a developer's
     real one. The control-socket directory is fixed when the module is
-    imported, so the parent is pointed at the child's, and the home is
-    short because a Unix socket path is limited to about a hundred bytes.
+    imported, so the parent is pointed at the child's. The home follows
+    the process-start temporary root, which must fit Unix socket limits.
     """
     from vaibify.gui import hostControlChannel
     if not _fbPortIsFree(I_TEST_PORT):
         pytest.skip(f"port {I_TEST_PORT} is already in use")
-    sHome = tempfile.mkdtemp(prefix="vb", dir="/tmp")
+    sHome = tempfile.mkdtemp(prefix="vb")
     monkeypatch.setenv("HOME", sHome)
     monkeypatch.setattr(
         hostControlChannel, "_S_CONTROL_DIRECTORY",

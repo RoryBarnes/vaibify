@@ -1,0 +1,47 @@
+[package]
+name = "vaibify-app"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license-file = "../LICENSE"
+build = false
+autobins = false
+autotests = false
+autoexamples = false
+autobenches = false
+
+[lib]
+path = "src/lib.rs"
+crate-type = ["rlib"]
+
+[dependencies]
+vaibify-domain = { path = "../vaibify-domain" }
+vaibify-runtime = { path = "../vaibify-runtime" }
+tokio = { version = "=1.54.2", default-features = false, features = ["fs", "io-std", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
+axum = { version = "=0.8.9", default-features = false, features = ["form", "http1", "json", "matched-path", "multipart", "original-uri", "query", "tokio", "ws"] }
+clap = { version = "=4.6.10", default-features = false, features = ["derive", "error-context", "help", "std", "string", "usage"] }
+bollard = { version = "=0.22.0", default-features = false, features = ["http", "pipe", "ssh", "ssl"] }
+serde = { version = "=1.0.230", default-features = false, features = ["derive", "std"] }
+serde_json = { version = "=1.0.149", default-features = false, features = ["std"] }
+futures-util = { version = "=0.3.34", default-features = false, features = ["std", "async-await", "sink"] }
+libc = { version = "=0.2.191", default-features = false, features = ["std"] }
+
+[[bin]]
+name = "vaibify-journal"
+path = "src/journalMain.rs"
+
+[[bin]]
+name = "vaibify-native-candidate"
+path = "src/nativeCandidateMain.rs"
+
+[[test]]
+name = "stepNamesCli"
+path = "tests/stepNamesCli.rs"
+
+[[test]]
+name = "workflowDependenciesCli"
+path = "tests/workflowDependenciesCli.rs"
+
+[[test]]
+name = "hostHeaderBoundary"
+path = "tests/hostHeaderBoundary.rs"

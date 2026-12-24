@@ -1,0 +1,2162 @@
+{
+  "listAccepted": [
+    {
+      "sName": "source-001",
+      "dictWorkflow": {},
+      "sExpected": ""
+    },
+    {
+      "sName": "source-002",
+      "dictWorkflow": {
+        "iNumberOfCores": null,
+        "fTolerance": null,
+        "fDefaultWallClockBudgetSeconds": null
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "source-003",
+      "dictWorkflow": {
+        "iNumberOfCores": -1
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "source-004",
+      "dictWorkflow": {
+        "iNumberOfCores": 0
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "source-005",
+      "dictWorkflow": {
+        "iNumberOfCores": 8
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "source-006",
+      "dictWorkflow": {
+        "iNumberOfCores": true
+      },
+      "sExpected": "'iNumberOfCores' must be a whole number"
+    },
+    {
+      "sName": "source-007",
+      "dictWorkflow": {
+        "iNumberOfCores": false
+      },
+      "sExpected": "'iNumberOfCores' must be a whole number"
+    },
+    {
+      "sName": "source-008",
+      "dictWorkflow": {
+        "iNumberOfCores": 1.0
+      },
+      "sExpected": "'iNumberOfCores' must be a whole number"
+    },
+    {
+      "sName": "source-009",
+      "dictWorkflow": {
+        "iNumberOfCores": "8"
+      },
+      "sExpected": "'iNumberOfCores' must be a whole number"
+    },
+    {
+      "sName": "source-010",
+      "dictWorkflow": {
+        "iNumberOfCores": []
+      },
+      "sExpected": "'iNumberOfCores' must be a whole number"
+    },
+    {
+      "sName": "source-011",
+      "dictWorkflow": {
+        "fTolerance": 1
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "source-012",
+      "dictWorkflow": {
+        "fTolerance": 1e-06
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "source-013",
+      "dictWorkflow": {
+        "fTolerance": 0
+      },
+      "sExpected": "'fTolerance' must be a number greater than zero"
+    },
+    {
+      "sName": "source-014",
+      "dictWorkflow": {
+        "fTolerance": -0.0
+      },
+      "sExpected": "'fTolerance' must be a number greater than zero"
+    },
+    {
+      "sName": "source-015",
+      "dictWorkflow": {
+        "fTolerance": -1
+      },
+      "sExpected": "'fTolerance' must be a number greater than zero"
+    },
+    {
+      "sName": "source-016",
+      "dictWorkflow": {
+        "fTolerance": true
+      },
+      "sExpected": "'fTolerance' must be a number greater than zero"
+    },
+    {
+      "sName": "source-017",
+      "dictWorkflow": {
+        "fDefaultWallClockBudgetSeconds": 0
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "source-018",
+      "dictWorkflow": {
+        "fDefaultWallClockBudgetSeconds": -0.0
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "source-019",
+      "dictWorkflow": {
+        "fDefaultWallClockBudgetSeconds": 12.5
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "source-020",
+      "dictWorkflow": {
+        "fDefaultWallClockBudgetSeconds": -1
+      },
+      "sExpected": "'fDefaultWallClockBudgetSeconds' must be a number, zero or more"
+    },
+    {
+      "sName": "source-021",
+      "dictWorkflow": {
+        "fDefaultWallClockBudgetSeconds": false
+      },
+      "sExpected": "'fDefaultWallClockBudgetSeconds' must be a number, zero or more"
+    },
+    {
+      "sName": "source-022",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "fWallClockBudgetSeconds": "30"
+          }
+        ]
+      },
+      "sExpected": "Step01 'fWallClockBudgetSeconds' must be a number, zero or more"
+    },
+    {
+      "sName": "source-023",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": null
+          }
+        ]
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "source-024",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": false
+          }
+        ]
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "source-025",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": 0
+          }
+        ]
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "source-026",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": ""
+          }
+        ]
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "source-027",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": []
+          }
+        ]
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "source-028",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {}
+          }
+        ]
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "source-029",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": [
+              1
+            ]
+          }
+        ]
+      },
+      "sExpected": "Step01 'dictVerification' must be an object"
+    },
+    {
+      "sName": "source-030",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": "bad"
+          }
+        ]
+      },
+      "sExpected": "Step01 'dictVerification' must be an object"
+    },
+    {
+      "sName": "source-031",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sUser": null
+            }
+          }
+        ]
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "source-032",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sUser": "passed"
+            }
+          }
+        ]
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "source-033",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sUser": "made-up-state"
+            }
+          }
+        ]
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "source-034",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sUser": "passed\n"
+            }
+          }
+        ]
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "source-035",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sUser": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          }
+        ]
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "source-036",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sUser": "Passed"
+            }
+          }
+        ]
+      },
+      "sExpected": "Step01 'dictVerification.sUser' must be a lowercase state word such as 'passed'"
+    },
+    {
+      "sName": "source-037",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sUser": "-a"
+            }
+          }
+        ]
+      },
+      "sExpected": "Step01 'dictVerification.sUser' must be a lowercase state word such as 'passed'"
+    },
+    {
+      "sName": "source-038",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sUser": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          }
+        ]
+      },
+      "sExpected": "Step01 'dictVerification.sUser' must be a lowercase state word such as 'passed'"
+    },
+    {
+      "sName": "source-039",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sUser": "a\n\n"
+            }
+          }
+        ]
+      },
+      "sExpected": "Step01 'dictVerification.sUser' must be a lowercase state word such as 'passed'"
+    },
+    {
+      "sName": "source-040",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sUser": "\u00e9"
+            }
+          }
+        ]
+      },
+      "sExpected": "Step01 'dictVerification.sUser' must be a lowercase state word such as 'passed'"
+    },
+    {
+      "sName": "source-041",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sUser": false
+            }
+          }
+        ]
+      },
+      "sExpected": "Step01 'dictVerification.sUser' must be a lowercase state word such as 'passed'"
+    },
+    {
+      "sName": "source-042",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "unrecognized": {
+                "arbitrary": "value"
+              }
+            }
+          }
+        ]
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "source-043",
+      "dictWorkflow": {
+        "fTolerance": 0,
+        "iNumberOfCores": true
+      },
+      "sExpected": "'iNumberOfCores' must be a whole number"
+    },
+    {
+      "sName": "source-044",
+      "dictWorkflow": {
+        "fTolerance": 0,
+        "fDefaultWallClockBudgetSeconds": -1
+      },
+      "sExpected": "'fTolerance' must be a number greater than zero"
+    },
+    {
+      "sName": "source-045",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "fWallClockBudgetSeconds": -1,
+            "dictVerification": "bad"
+          }
+        ]
+      },
+      "sExpected": "Step01 'fWallClockBudgetSeconds' must be a number, zero or more"
+    },
+    {
+      "sName": "source-046",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sUnitTest": "Bad",
+              "sUser": "Bad"
+            }
+          }
+        ]
+      },
+      "sExpected": "Step01 'dictVerification.sUser' must be a lowercase state word such as 'passed'"
+    },
+    {
+      "sName": "source-047",
+      "dictWorkflow": {
+        "listSteps": [
+          {},
+          {
+            "dictVerification": {
+              "sIntegrity": "Bad"
+            }
+          }
+        ]
+      },
+      "sExpected": "Step02 'dictVerification.sIntegrity' must be a lowercase state word such as 'passed'"
+    },
+    {
+      "sName": "source-048",
+      "dictWorkflow": {
+        "listSteps": [
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {
+            "dictVerification": {
+              "sUser": "Bad"
+            }
+          }
+        ]
+      },
+      "sExpected": "Step100 'dictVerification.sUser' must be a lowercase state word such as 'passed'"
+    },
+    {
+      "sName": "independentA-001",
+      "dictWorkflow": {},
+      "sExpected": ""
+    },
+    {
+      "sName": "independentA-002",
+      "dictWorkflow": {
+        "iNumberOfCores": -7
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentA-003",
+      "dictWorkflow": {
+        "iNumberOfCores": null
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentA-004",
+      "dictWorkflow": {
+        "iNumberOfCores": true
+      },
+      "sExpected": "'iNumberOfCores' must be a whole number"
+    },
+    {
+      "sName": "independentA-005",
+      "dictWorkflow": {
+        "iNumberOfCores": 2.0
+      },
+      "sExpected": "'iNumberOfCores' must be a whole number"
+    },
+    {
+      "sName": "independentA-006",
+      "dictWorkflow": {
+        "iNumberOfCores": false,
+        "fTolerance": 0
+      },
+      "sExpected": "'iNumberOfCores' must be a whole number"
+    },
+    {
+      "sName": "independentA-007",
+      "dictWorkflow": {
+        "fTolerance": 0
+      },
+      "sExpected": "'fTolerance' must be a number greater than zero"
+    },
+    {
+      "sName": "independentA-008",
+      "dictWorkflow": {
+        "fTolerance": -0.0
+      },
+      "sExpected": "'fTolerance' must be a number greater than zero"
+    },
+    {
+      "sName": "independentA-009",
+      "dictWorkflow": {
+        "fTolerance": false
+      },
+      "sExpected": "'fTolerance' must be a number greater than zero"
+    },
+    {
+      "sName": "independentA-010",
+      "dictWorkflow": {
+        "fTolerance": "1"
+      },
+      "sExpected": "'fTolerance' must be a number greater than zero"
+    },
+    {
+      "sName": "independentA-011",
+      "dictWorkflow": {
+        "fTolerance": 0.125
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentA-012",
+      "dictWorkflow": {
+        "fTolerance": null
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentA-013",
+      "dictWorkflow": {
+        "fDefaultWallClockBudgetSeconds": -1
+      },
+      "sExpected": "'fDefaultWallClockBudgetSeconds' must be a number, zero or more"
+    },
+    {
+      "sName": "independentA-014",
+      "dictWorkflow": {
+        "fDefaultWallClockBudgetSeconds": -0.0
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentA-015",
+      "dictWorkflow": {
+        "fDefaultWallClockBudgetSeconds": false
+      },
+      "sExpected": "'fDefaultWallClockBudgetSeconds' must be a number, zero or more"
+    },
+    {
+      "sName": "independentA-016",
+      "dictWorkflow": {
+        "fTolerance": 0,
+        "listSteps": [
+          {
+            "fWallClockBudgetSeconds": -1
+          }
+        ]
+      },
+      "sExpected": "'fTolerance' must be a number greater than zero"
+    },
+    {
+      "sName": "independentA-017",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "fWallClockBudgetSeconds": -1
+          }
+        ]
+      },
+      "sExpected": "Step01 'fWallClockBudgetSeconds' must be a number, zero or more"
+    },
+    {
+      "sName": "independentA-018",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "fWallClockBudgetSeconds": false,
+            "dictVerification": "bad"
+          }
+        ]
+      },
+      "sExpected": "Step01 'fWallClockBudgetSeconds' must be a number, zero or more"
+    },
+    {
+      "sName": "independentA-019",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": "passed"
+          }
+        ]
+      },
+      "sExpected": "Step01 'dictVerification' must be an object"
+    },
+    {
+      "sName": "independentA-020",
+      "dictWorkflow": {
+        "arbitrary": "<script>",
+        "listSteps": [
+          {
+            "dictVerification": {
+              "unknown": "<script>"
+            }
+          }
+        ]
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentA-021",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": null
+          }
+        ]
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentA-022",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": false
+          }
+        ]
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentA-023",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": 0
+          }
+        ]
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentA-024",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": 0.0
+          }
+        ]
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentA-025",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": ""
+          }
+        ]
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentA-026",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": []
+          }
+        ]
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentA-027",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {}
+          }
+        ]
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentA-028",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sUser": "unreviewed"
+            }
+          }
+        ]
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentA-029",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sUser": "a--"
+            }
+          }
+        ]
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentA-030",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sUser": "passed\n"
+            }
+          }
+        ]
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentA-031",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sUser": "passed\n\n"
+            }
+          }
+        ]
+      },
+      "sExpected": "Step01 'dictVerification.sUser' must be a lowercase state word such as 'passed'"
+    },
+    {
+      "sName": "independentA-032",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sUser": "passed\r\n"
+            }
+          }
+        ]
+      },
+      "sExpected": "Step01 'dictVerification.sUser' must be a lowercase state word such as 'passed'"
+    },
+    {
+      "sName": "independentA-033",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sUser": "a-------------------------------"
+            }
+          }
+        ]
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentA-034",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sUser": "a-------------------------------\n"
+            }
+          }
+        ]
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentA-035",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sUser": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          }
+        ]
+      },
+      "sExpected": "Step01 'dictVerification.sUser' must be a lowercase state word such as 'passed'"
+    },
+    {
+      "sName": "independentA-036",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sUser": "Passed"
+            }
+          }
+        ]
+      },
+      "sExpected": "Step01 'dictVerification.sUser' must be a lowercase state word such as 'passed'"
+    },
+    {
+      "sName": "independentA-037",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sUser": "passed2"
+            }
+          }
+        ]
+      },
+      "sExpected": "Step01 'dictVerification.sUser' must be a lowercase state word such as 'passed'"
+    },
+    {
+      "sName": "independentA-038",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sUser": "\u00e9"
+            }
+          }
+        ]
+      },
+      "sExpected": "Step01 'dictVerification.sUser' must be a lowercase state word such as 'passed'"
+    },
+    {
+      "sName": "independentA-039",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sUser": ""
+            }
+          }
+        ]
+      },
+      "sExpected": "Step01 'dictVerification.sUser' must be a lowercase state word such as 'passed'"
+    },
+    {
+      "sName": "independentA-040",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sUser": null
+            }
+          }
+        ]
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentA-041",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sUser": false
+            }
+          }
+        ]
+      },
+      "sExpected": "Step01 'dictVerification.sUser' must be a lowercase state word such as 'passed'"
+    },
+    {
+      "sName": "independentA-042",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sUser": 0
+            }
+          }
+        ]
+      },
+      "sExpected": "Step01 'dictVerification.sUser' must be a lowercase state word such as 'passed'"
+    },
+    {
+      "sName": "independentA-043",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sUnitTest": "BAD",
+              "sUser": "BAD"
+            }
+          }
+        ]
+      },
+      "sExpected": "Step01 'dictVerification.sUser' must be a lowercase state word such as 'passed'"
+    },
+    {
+      "sName": "independentA-044",
+      "dictWorkflow": {
+        "listSteps": [
+          {},
+          {
+            "dictVerification": {
+              "sIntegrity": "UP"
+            }
+          }
+        ]
+      },
+      "sExpected": "Step02 'dictVerification.sIntegrity' must be a lowercase state word such as 'passed'"
+    },
+    {
+      "sName": "independentA-045",
+      "dictWorkflow": {
+        "listSteps": [
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {
+            "fWallClockBudgetSeconds": -1
+          }
+        ]
+      },
+      "sExpected": "Step100 'fWallClockBudgetSeconds' must be a number, zero or more"
+    },
+    {
+      "sName": "independentB-001",
+      "dictWorkflow": {},
+      "sExpected": ""
+    },
+    {
+      "sName": "independentB-002",
+      "dictWorkflow": {
+        "fDefaultWallClockBudgetSeconds": null,
+        "fTolerance": null,
+        "iNumberOfCores": null,
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sUser": null
+            },
+            "fWallClockBudgetSeconds": null
+          }
+        ]
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentB-003",
+      "dictWorkflow": {
+        "fOther": true,
+        "iNumberOfCore": "bad",
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sOther": "<bad>",
+              "sPlotStandards": 7
+            },
+            "sLabel": "A77",
+            "unknown": "<bad>"
+          }
+        ]
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentB-004",
+      "dictWorkflow": {
+        "iNumberOfCores": -1
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentB-005",
+      "dictWorkflow": {
+        "iNumberOfCores": 0
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentB-006",
+      "dictWorkflow": {
+        "iNumberOfCores": 8
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentB-007",
+      "dictWorkflow": {
+        "iNumberOfCores": 18446744073709551615
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentB-008",
+      "dictWorkflow": {
+        "iNumberOfCores": true
+      },
+      "sExpected": "'iNumberOfCores' must be a whole number"
+    },
+    {
+      "sName": "independentB-009",
+      "dictWorkflow": {
+        "iNumberOfCores": false
+      },
+      "sExpected": "'iNumberOfCores' must be a whole number"
+    },
+    {
+      "sName": "independentB-010",
+      "dictWorkflow": {
+        "iNumberOfCores": 1.0
+      },
+      "sExpected": "'iNumberOfCores' must be a whole number"
+    },
+    {
+      "sName": "independentB-011",
+      "dictWorkflow": {
+        "iNumberOfCores": 2.5
+      },
+      "sExpected": "'iNumberOfCores' must be a whole number"
+    },
+    {
+      "sName": "independentB-012",
+      "dictWorkflow": {
+        "iNumberOfCores": "8"
+      },
+      "sExpected": "'iNumberOfCores' must be a whole number"
+    },
+    {
+      "sName": "independentB-013",
+      "dictWorkflow": {
+        "iNumberOfCores": [
+          4
+        ]
+      },
+      "sExpected": "'iNumberOfCores' must be a whole number"
+    },
+    {
+      "sName": "independentB-014",
+      "dictWorkflow": {
+        "iNumberOfCores": {}
+      },
+      "sExpected": "'iNumberOfCores' must be a whole number"
+    },
+    {
+      "sName": "independentB-015",
+      "dictWorkflow": {
+        "fTolerance": 5e-324
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentB-016",
+      "dictWorkflow": {
+        "fTolerance": 0.5
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentB-017",
+      "dictWorkflow": {
+        "fTolerance": 2
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentB-018",
+      "dictWorkflow": {
+        "fTolerance": 1e+308
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentB-019",
+      "dictWorkflow": {
+        "fTolerance": 18446744073709551615
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentB-020",
+      "dictWorkflow": {
+        "fTolerance": 0
+      },
+      "sExpected": "'fTolerance' must be a number greater than zero"
+    },
+    {
+      "sName": "independentB-021",
+      "dictWorkflow": {
+        "fTolerance": -0.0
+      },
+      "sExpected": "'fTolerance' must be a number greater than zero"
+    },
+    {
+      "sName": "independentB-022",
+      "dictWorkflow": {
+        "fTolerance": -1
+      },
+      "sExpected": "'fTolerance' must be a number greater than zero"
+    },
+    {
+      "sName": "independentB-023",
+      "dictWorkflow": {
+        "fTolerance": -0.25
+      },
+      "sExpected": "'fTolerance' must be a number greater than zero"
+    },
+    {
+      "sName": "independentB-024",
+      "dictWorkflow": {
+        "fTolerance": true
+      },
+      "sExpected": "'fTolerance' must be a number greater than zero"
+    },
+    {
+      "sName": "independentB-025",
+      "dictWorkflow": {
+        "fTolerance": "0.5"
+      },
+      "sExpected": "'fTolerance' must be a number greater than zero"
+    },
+    {
+      "sName": "independentB-026",
+      "dictWorkflow": {
+        "fTolerance": []
+      },
+      "sExpected": "'fTolerance' must be a number greater than zero"
+    },
+    {
+      "sName": "independentB-027",
+      "dictWorkflow": {
+        "fTolerance": {}
+      },
+      "sExpected": "'fTolerance' must be a number greater than zero"
+    },
+    {
+      "sName": "independentB-028",
+      "dictWorkflow": {
+        "fDefaultWallClockBudgetSeconds": 0
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentB-029",
+      "dictWorkflow": {
+        "fDefaultWallClockBudgetSeconds": -0.0
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentB-030",
+      "dictWorkflow": {
+        "fDefaultWallClockBudgetSeconds": 0.25
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentB-031",
+      "dictWorkflow": {
+        "fDefaultWallClockBudgetSeconds": 100
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentB-032",
+      "dictWorkflow": {
+        "fDefaultWallClockBudgetSeconds": 1e+308
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentB-033",
+      "dictWorkflow": {
+        "fDefaultWallClockBudgetSeconds": -5
+      },
+      "sExpected": "'fDefaultWallClockBudgetSeconds' must be a number, zero or more"
+    },
+    {
+      "sName": "independentB-034",
+      "dictWorkflow": {
+        "fDefaultWallClockBudgetSeconds": false
+      },
+      "sExpected": "'fDefaultWallClockBudgetSeconds' must be a number, zero or more"
+    },
+    {
+      "sName": "independentB-035",
+      "dictWorkflow": {
+        "fDefaultWallClockBudgetSeconds": "60"
+      },
+      "sExpected": "'fDefaultWallClockBudgetSeconds' must be a number, zero or more"
+    },
+    {
+      "sName": "independentB-036",
+      "dictWorkflow": {
+        "fDefaultWallClockBudgetSeconds": []
+      },
+      "sExpected": "'fDefaultWallClockBudgetSeconds' must be a number, zero or more"
+    },
+    {
+      "sName": "independentB-037",
+      "dictWorkflow": {
+        "fDefaultWallClockBudgetSeconds": {}
+      },
+      "sExpected": "'fDefaultWallClockBudgetSeconds' must be a number, zero or more"
+    },
+    {
+      "sName": "independentB-038",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "fWallClockBudgetSeconds": 0
+          }
+        ]
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentB-039",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "fWallClockBudgetSeconds": -0.0
+          }
+        ]
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentB-040",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "fWallClockBudgetSeconds": -0.25
+          }
+        ]
+      },
+      "sExpected": "Step01 'fWallClockBudgetSeconds' must be a number, zero or more"
+    },
+    {
+      "sName": "independentB-041",
+      "dictWorkflow": {
+        "listSteps": [
+          {},
+          {
+            "fWallClockBudgetSeconds": true,
+            "sLabel": "A77"
+          }
+        ]
+      },
+      "sExpected": "Step02 'fWallClockBudgetSeconds' must be a number, zero or more"
+    },
+    {
+      "sName": "independentB-042",
+      "dictWorkflow": {
+        "listSteps": [
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {},
+          {
+            "fWallClockBudgetSeconds": -1
+          }
+        ]
+      },
+      "sExpected": "Step101 'fWallClockBudgetSeconds' must be a number, zero or more"
+    },
+    {
+      "sName": "independentB-043",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": null
+          }
+        ]
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentB-044",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": false
+          }
+        ]
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentB-045",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": 0
+          }
+        ]
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentB-046",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": -0.0
+          }
+        ]
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentB-047",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": ""
+          }
+        ]
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentB-048",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": []
+          }
+        ]
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentB-049",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {}
+          }
+        ]
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentB-050",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": true
+          }
+        ]
+      },
+      "sExpected": "Step01 'dictVerification' must be an object"
+    },
+    {
+      "sName": "independentB-051",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": 1
+          }
+        ]
+      },
+      "sExpected": "Step01 'dictVerification' must be an object"
+    },
+    {
+      "sName": "independentB-052",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": "x"
+          }
+        ]
+      },
+      "sExpected": "Step01 'dictVerification' must be an object"
+    },
+    {
+      "sName": "independentB-053",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": [
+              0
+            ]
+          }
+        ]
+      },
+      "sExpected": "Step01 'dictVerification' must be an object"
+    },
+    {
+      "sName": "independentB-054",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sUser": "a"
+            }
+          }
+        ]
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentB-055",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sUser": "a-"
+            }
+          }
+        ]
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentB-056",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sUser": "passed"
+            }
+          }
+        ]
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentB-057",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sUser": "passed-from-marker"
+            }
+          }
+        ]
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentB-058",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sUser": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          }
+        ]
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentB-059",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sUser": "a\n"
+            }
+          }
+        ]
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentB-060",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sUser": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"
+            }
+          }
+        ]
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentB-061",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sUser": ""
+            }
+          }
+        ]
+      },
+      "sExpected": "Step01 'dictVerification.sUser' must be a lowercase state word such as 'passed'"
+    },
+    {
+      "sName": "independentB-062",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sUser": "-a"
+            }
+          }
+        ]
+      },
+      "sExpected": "Step01 'dictVerification.sUser' must be a lowercase state word such as 'passed'"
+    },
+    {
+      "sName": "independentB-063",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sUser": "Passed"
+            }
+          }
+        ]
+      },
+      "sExpected": "Step01 'dictVerification.sUser' must be a lowercase state word such as 'passed'"
+    },
+    {
+      "sName": "independentB-064",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sUser": "a0"
+            }
+          }
+        ]
+      },
+      "sExpected": "Step01 'dictVerification.sUser' must be a lowercase state word such as 'passed'"
+    },
+    {
+      "sName": "independentB-065",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sUser": "a b"
+            }
+          }
+        ]
+      },
+      "sExpected": "Step01 'dictVerification.sUser' must be a lowercase state word such as 'passed'"
+    },
+    {
+      "sName": "independentB-066",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sUser": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            }
+          }
+        ]
+      },
+      "sExpected": "Step01 'dictVerification.sUser' must be a lowercase state word such as 'passed'"
+    },
+    {
+      "sName": "independentB-067",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sUser": "a\n\n"
+            }
+          }
+        ]
+      },
+      "sExpected": "Step01 'dictVerification.sUser' must be a lowercase state word such as 'passed'"
+    },
+    {
+      "sName": "independentB-068",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sUser": "a\r\n"
+            }
+          }
+        ]
+      },
+      "sExpected": "Step01 'dictVerification.sUser' must be a lowercase state word such as 'passed'"
+    },
+    {
+      "sName": "independentB-069",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sUser": "a\u0000"
+            }
+          }
+        ]
+      },
+      "sExpected": "Step01 'dictVerification.sUser' must be a lowercase state word such as 'passed'"
+    },
+    {
+      "sName": "independentB-070",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sUser": "\u00e9"
+            }
+          }
+        ]
+      },
+      "sExpected": "Step01 'dictVerification.sUser' must be a lowercase state word such as 'passed'"
+    },
+    {
+      "sName": "independentB-071",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sUser": "a_b"
+            }
+          }
+        ]
+      },
+      "sExpected": "Step01 'dictVerification.sUser' must be a lowercase state word such as 'passed'"
+    },
+    {
+      "sName": "independentB-072",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sUser": false
+            }
+          }
+        ]
+      },
+      "sExpected": "Step01 'dictVerification.sUser' must be a lowercase state word such as 'passed'"
+    },
+    {
+      "sName": "independentB-073",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sUnitTest": false
+            }
+          }
+        ]
+      },
+      "sExpected": "Step01 'dictVerification.sUnitTest' must be a lowercase state word such as 'passed'"
+    },
+    {
+      "sName": "independentB-074",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sIntegrity": false
+            }
+          }
+        ]
+      },
+      "sExpected": "Step01 'dictVerification.sIntegrity' must be a lowercase state word such as 'passed'"
+    },
+    {
+      "sName": "independentB-075",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sQualitative": false
+            }
+          }
+        ]
+      },
+      "sExpected": "Step01 'dictVerification.sQualitative' must be a lowercase state word such as 'passed'"
+    },
+    {
+      "sName": "independentB-076",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sQuantitative": false
+            }
+          }
+        ]
+      },
+      "sExpected": "Step01 'dictVerification.sQuantitative' must be a lowercase state word such as 'passed'"
+    },
+    {
+      "sName": "independentB-077",
+      "dictWorkflow": {
+        "fDefaultWallClockBudgetSeconds": -1,
+        "fTolerance": 0,
+        "iNumberOfCores": true,
+        "listSteps": [
+          {
+            "dictVerification": true,
+            "fWallClockBudgetSeconds": -1
+          }
+        ]
+      },
+      "sExpected": "'iNumberOfCores' must be a whole number"
+    },
+    {
+      "sName": "independentB-078",
+      "dictWorkflow": {
+        "fDefaultWallClockBudgetSeconds": -1,
+        "fTolerance": 0
+      },
+      "sExpected": "'fTolerance' must be a number greater than zero"
+    },
+    {
+      "sName": "independentB-079",
+      "dictWorkflow": {
+        "fDefaultWallClockBudgetSeconds": true,
+        "listSteps": [
+          {
+            "fWallClockBudgetSeconds": -1
+          }
+        ]
+      },
+      "sExpected": "'fDefaultWallClockBudgetSeconds' must be a number, zero or more"
+    },
+    {
+      "sName": "independentB-080",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": true,
+            "fWallClockBudgetSeconds": -1
+          }
+        ]
+      },
+      "sExpected": "Step01 'fWallClockBudgetSeconds' must be a number, zero or more"
+    },
+    {
+      "sName": "independentB-081",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sQuantitative": "",
+              "sUnitTest": "",
+              "sUser": ""
+            }
+          }
+        ]
+      },
+      "sExpected": "Step01 'dictVerification.sUser' must be a lowercase state word such as 'passed'"
+    },
+    {
+      "sName": "independentB-082",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sIntegrity": 7,
+              "sUnitTest": "Passed",
+              "sUser": null
+            }
+          }
+        ]
+      },
+      "sExpected": "Step01 'dictVerification.sUnitTest' must be a lowercase state word such as 'passed'"
+    },
+    {
+      "sName": "independentB-083",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sQuantitative": ""
+            }
+          },
+          {
+            "fWallClockBudgetSeconds": -1
+          }
+        ]
+      },
+      "sExpected": "Step01 'dictVerification.sQuantitative' must be a lowercase state word such as 'passed'"
+    }
+  ],
+  "listShapeRefusals": [
+    {
+      "sName": "root-null",
+      "jsonWorkflow": null
+    },
+    {
+      "sName": "root-list",
+      "jsonWorkflow": []
+    },
+    {
+      "sName": "root-string",
+      "jsonWorkflow": ""
+    },
+    {
+      "sName": "root-integer",
+      "jsonWorkflow": 1
+    },
+    {
+      "sName": "steps-null",
+      "jsonWorkflow": {
+        "listSteps": null
+      }
+    },
+    {
+      "sName": "steps-empty-object",
+      "jsonWorkflow": {
+        "listSteps": {}
+      }
+    },
+    {
+      "sName": "steps-text",
+      "jsonWorkflow": {
+        "listSteps": "abc"
+      }
+    },
+    {
+      "sName": "steps-bool",
+      "jsonWorkflow": {
+        "listSteps": false
+      }
+    },
+    {
+      "sName": "step-null",
+      "jsonWorkflow": {
+        "listSteps": [
+          null
+        ]
+      }
+    },
+    {
+      "sName": "step-array",
+      "jsonWorkflow": {
+        "listSteps": [
+          []
+        ]
+      }
+    }
+  ]
+}

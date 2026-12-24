@@ -39,7 +39,9 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 import time
+from select import select as ftSelectReady
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -198,13 +200,10 @@ def testTheListingMarksARecycledIdentityUnproven(monkeypatch):
     recycling. Stubbed, the recycle comparison is what is measured,
     every time.
 
-    Kills: proving liveness with the bare existence check — the
-    shortcut a developer reaches for when a start-clock read looks
-    like overhead. (It also fails
-    ``testARecycledIdentityIsRefusedAndItsProcessSurvives``, because
-    the property has one implementation and two observers; that test
-    is the one that proves the CONSEQUENCE, a live process left
-    alone.)
+    Kills: removing the readable start-clock/claim comparison, so a
+    recycled identity is incorrectly marked proven. The separate
+    ``testARecycledIdentityIsRefusedAndItsProcessSurvives`` test drives
+    the consequence: an unproven live process must remain untouched.
     """
     # A start clock LATER than the hour-old claim: the pid is worn by
     # a process that began after the record named it.
@@ -226,6 +225,72 @@ def testTheListingMarksARecycledIdentityUnproven(monkeypatch):
     )
 
 
+@pytest.mark.falsification
+def testAnUnreadableStartClockNeverAuthorizesCancellation(monkeypatch):
+    """Kills: treating an unreadable live identity as signalling proof."""
+    monkeypatch.setattr(
+        processLiveness, "fdatetimeReadProcessStartClock", lambda iPid: None,
+    )
+    _fsJournalHostExecRecord(S_HOST_PROJECT, os.getpid(), os.getpgrp())
+    listSignals = []
+    monkeypatch.setattr(
+        hostCancellation, "fnTerminateProcessGroup", listSignals.append,
+    )
+    monkeypatch.setattr(
+        hostCancellation, "fbProcessGroupProvedEmpty", lambda iGroup: False,
+    )
+    assert processLiveness.fbIsProcessAliveSince(os.getpid(), None) is True
+    dictOutcome = hostCancellation.fdictCancelJournaledHostRun(S_HOST_PROJECT)
+    assert listSignals == []
+    assert dictOutcome["iGroupsTerminated"] == 0
+    assert len(dictOutcome["listRefused"]) == 1
+
+
+@pytest.mark.falsification
+@pytest.mark.parametrize("sClaimIso", [None, "", "not-a-date"])
+def testAClaimWithoutAReadableTimestampNeverProvesIdentity(
+    monkeypatch, sClaimIso,
+):
+    """Kills: accepting a missing or malformed journal identity claim."""
+    monkeypatch.setattr(
+        processLiveness, "fdatetimeReadProcessStartClock",
+        lambda iPid: datetime.datetime.now(datetime.timezone.utc),
+    )
+    dictHolder = operationJournal._fdictDescribeHostExecHolder(
+        "identity-without-a-claim", {
+            "iHolderPid": os.getpid(),
+            "iHolderProcessGroup": os.getpgrp(),
+            "sInFlightIso": sClaimIso,
+        },
+    )
+    assert dictHolder["bHolderProven"] is False
+
+
+@pytest.mark.falsification
+def testADeniedSignalNeverReportsTheGroupTerminated(monkeypatch):
+    """Kills: reporting termination without observing the group's exit."""
+    dictHolder = {
+        "iHolderProcessGroup": os.getpgrp(), "bHolderProven": True,
+    }
+    monkeypatch.setattr(
+        operationJournal, "flistDescribeHostExecHolders",
+        lambda sProject: [dictHolder],
+    )
+    listSignals = []
+
+    def fnDenySignal(iGroup, iSignal):
+        listSignals.append((iGroup, iSignal))
+        raise PermissionError("signalling refused by the operating system")
+
+    monkeypatch.setattr(os, "killpg", fnDenySignal)
+    dictOutcome = hostCancellation.fdictCancelJournaledHostRun(S_HOST_PROJECT)
+    assert listSignals[0] == (os.getpgrp(), signal.SIGTERM)
+    assert dictOutcome["iGroupsTerminated"] == 0
+    assert dictOutcome["listTerminated"] == []
+    assert len(dictOutcome["listRefused"]) == 1
+    assert "reconcile" in dictOutcome["listRefused"][0]["sReason"]
+
+
 # ── The terminator itself, against live processes ────────────────────
 
 
@@ -237,6 +302,8 @@ def testAProvenGroupIsTerminated():
     Cancel a button that reports success and stops nothing.
     """
     processSleeper = _fprocessStartSleeperInItsOwnGroup()
+    threadReaper = threading.Thread(target=processSleeper.wait)
+    threadReaper.start()
     try:
         _fsJournalHostExecRecord(
             S_HOST_PROJECT, processSleeper.pid, processSleeper.pid,
@@ -256,6 +323,51 @@ def testAProvenGroupIsTerminated():
         )
     finally:
         _fnKillLeftoverSleeper(processSleeper)
+        threadReaper.join(timeout=10)
+        assert not threadReaper.is_alive()
+
+
+def testATermIgnoringGroupIsProvedTerminatedAfterKill():
+    """A ready TERM-ignoring holder needs observed post-KILL group exit.
+
+    This real-process integration check belongs to ordinary CI. It
+    does not claim a deterministic falsification kill from scheduling.
+    """
+    processSleeper = subprocess.Popen(
+        [sys.executable, "-c", (
+            "import signal, time; "
+            "signal.signal(signal.SIGTERM, signal.SIG_IGN); "
+            "print('TERM_IGNORED', flush=True); time.sleep(120)"
+        )],
+        start_new_session=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+    )
+    threadReaper = threading.Thread(target=processSleeper.wait)
+    threadReaper.start()
+    try:
+        fileStdout = processSleeper.stdout
+        assert fileStdout is not None
+        listReady, _, _ = ftSelectReady([fileStdout], [], [], 5.0)
+        assert listReady == [fileStdout], "holder readiness timed out"
+        assert fileStdout.readline() == b"TERM_IGNORED\n"
+        _fsJournalHostExecRecord(
+            S_HOST_PROJECT, processSleeper.pid, processSleeper.pid,
+        )
+        dictOutcome = hostCancellation.fdictCancelJournaledHostRun(
+            S_HOST_PROJECT,
+        )
+        assert dictOutcome["iGroupsTerminated"] == 1, dictOutcome
+        assert dictOutcome["listRefused"] == []
+        assert dictOutcome["listTerminated"][0]["bGroupProvedEmpty"] is True
+        assert processSleeper.wait(timeout=10) == -signal.SIGKILL
+        assert hostCancellation.fbProcessGroupProvedEmpty(processSleeper.pid)
+    finally:
+        _fnKillLeftoverSleeper(processSleeper)
+        threadReaper.join(timeout=10)
+        assert not threadReaper.is_alive()
+        if processSleeper.stdout is not None:
+            processSleeper.stdout.close()
 
 
 @pytest.mark.falsification
@@ -472,6 +584,8 @@ def testKillingAHostProjectSignalsTheJournalAndNeverTheProcessTable(
     """
     _fnRegisterProject(tmp_path, S_HOST_PROJECT, "host")
     processSleeper = _fprocessStartSleeperInItsOwnGroup()
+    threadReaper = threading.Thread(target=processSleeper.wait)
+    threadReaper.start()
     try:
         _fsJournalHostExecRecord(
             S_HOST_PROJECT, processSleeper.pid, processSleeper.pid,
@@ -488,6 +602,8 @@ def testKillingAHostProjectSignalsTheJournalAndNeverTheProcessTable(
         assert processSleeper.wait(timeout=10) != 0
     finally:
         _fnKillLeftoverSleeper(processSleeper)
+        threadReaper.join(timeout=10)
+        assert not threadReaper.is_alive()
 
 
 @pytest.mark.falsification

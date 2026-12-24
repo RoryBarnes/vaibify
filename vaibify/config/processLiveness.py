@@ -155,11 +155,8 @@ def fdatetimeReadProcessStartClock(iPid):
     if not fbIsUsablePid(iPid):
         return None
     sElapsed = _fsReadElapsedTimeFromProcessStatus(iPid)
-    dElapsedSeconds = fdParseElapsedSeconds(sElapsed)
-    if dElapsedSeconds is None:
-        return None
     datetimeNow = datetime.datetime.now(datetime.timezone.utc)
-    return datetimeNow - datetime.timedelta(seconds=dElapsedSeconds)
+    return _fdatetimeStartFromElapsed(datetimeNow, sElapsed)
 
 
 def fdParseElapsedSeconds(sElapsed):
@@ -169,10 +166,13 @@ def fdParseElapsedSeconds(sElapsed):
     )
     if matchElapsed is None:
         return None
-    iDays, iHours, iMinutes, iSeconds = (
-        int(sPart or 0) for sPart in matchElapsed.groups()
-    )
-    return float(((iDays * 24 + iHours) * 60 + iMinutes) * 60 + iSeconds)
+    try:
+        iDays, iHours, iMinutes, iSeconds = (
+            int(sPart or 0) for sPart in matchElapsed.groups()
+        )
+        return float(((iDays * 24 + iHours) * 60 + iMinutes) * 60 + iSeconds)
+    except (ValueError, OverflowError):
+        return None
 
 
 def _fsReadElapsedTimeFromProcessStatus(iPid):
@@ -313,7 +313,11 @@ def _fdatetimeStartFromElapsed(datetimeNow, sElapsed):
     dElapsedSeconds = fdParseElapsedSeconds(sElapsed)
     if dElapsedSeconds is None:
         return None
-    return datetimeNow - datetime.timedelta(seconds=dElapsedSeconds)
+    # Even a newborn process can have a ps elapsed field older than year one.
+    try:
+        return datetimeNow - datetime.timedelta(seconds=dElapsedSeconds)
+    except OverflowError:
+        return None
 
 
 def fdictEnumerateStartClocks():

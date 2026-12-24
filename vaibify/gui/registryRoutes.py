@@ -13,6 +13,8 @@ __all__ = [
 ]
 
 import asyncio
+
+from vaibify.config.journalRustBridge import fgenericAwaitJournalIo
 import json
 import logging
 import math
@@ -25,7 +27,7 @@ from pydantic import BaseModel
 import yaml
 from typing import List, Optional
 
-from vaibify.config import dashboardRecords
+from vaibify.config import dashboardRecords, registryManager
 from vaibify.config.containerLock import (
     LifecycleLockedError,
     fcontextHoldLifecycleLock,
@@ -286,15 +288,12 @@ def _fnRegisterGetRegistry(app, dictCtx):
         # param, which would leak into logs); it is used only to grey tiles
         # another session holds, never as authorization.
         sLeaseId = fsLeaseFromRequest(request)
-        _fnReapStaleContainerClaims(dictCtx)
-        listRegistered = flistGetAllProjectsWithStatus()
-        listVaibify, listUnrecognized = (
-            _ftDiscoverAllContainers(dictCtx)
-        )
-        listContainers = _flistMergeProjectsAndContainers(
-            listRegistered, listVaibify,
-        )
-        _fnAnnotateLockState(listContainers, dictCtx)
+        with registryManager.fcontextLimitCoordinatorWait():
+            await fgenericAwaitJournalIo(_fnReapStaleContainerClaims, dictCtx)
+            listRegistered = flistGetAllProjectsWithStatus()
+            listVaibify, listUnrecognized = _ftDiscoverAllContainers(dictCtx)
+            listContainers = _flistMergeProjectsAndContainers(listRegistered, listVaibify)
+            await fgenericAwaitJournalIo(_fnAnnotateLockState, listContainers, dictCtx)
         _fnAnnotateOwnershipState(
             listContainers, app.state.dictContainerOwners, sLeaseId,
             _fsBrowserSessionFor(app, request),
@@ -315,27 +314,23 @@ def _fnRegisterGetRegistry(app, dictCtx):
 
 
 def _fnReapStaleContainerClaims(dictCtx):
-    """Reap claims whose holder PID is dead before listing containers.
-
-    Runs on every GET /api/registry (the container-picker refresh
-    path) so a claim orphaned by a killed vaibify server is released
-    without restarting the hub. Also runs the operation journal's
-    automatic probe tier (with the live Docker connection, so exec and
-    start records can be verified rather than failing closed).
-    """
+    """Reap dead claims and probe journaled work with the live Docker connection."""
     from vaibify.config.containerLock import fnReapStaleContainerLocks
     fnReapStaleContainerLocks(connectionDocker=dictCtx.get("docker"))
 
 
 def _fnAnnotateLockState(listContainers, dictCtx):
     """Populate bLocked / iLockedBy* / journal fields on each container."""
-    from vaibify.config.containerLock import fdictReadLockHolder
+    from vaibify.config.containerLock import ContainerCoordinationError, fdictReadLockHolder
     for dictContainer in listContainers:
         sName = dictContainer.get("sName")
         if not sName:
             dictContainer["bLocked"] = False
             continue
-        dictHolder = fdictReadLockHolder(sName)
+        try:
+            dictHolder = fdictReadLockHolder(sName)
+        except ContainerCoordinationError as error:
+            raise HTTPException(409, detail={"sMessage": str(error), "bCoordinationUnknown": True}) from error
         if dictHolder:
             dictContainer["bLocked"] = True
             dictContainer["iLockedByPid"] = dictHolder.get("iPid")
@@ -447,35 +442,49 @@ def _fnRegisterQuarantineDetail(app, dictCtx):
     async def fdictExplainQuarantine(sName: str):
         from vaibify.config.registryManager import fbIsHostProject
         _fnRejectInvalidProjectName(sName)
-        dictResolution = operationJournal.fdictResolveContainerJournal(
-            sName, dictCtx.get("docker"), bPersistResolution=False,
-        )
-        sResolution = dictResolution["sResolution"]
         try:
-            listRecords = flistDescribeJournalRecords(sName)
-            sReadState = "valid"
-        except ReconciliationRefusedError as errorRefused:
-            listRecords = []
-            sReadState = errorRefused.sReadState or "malformed"
-        return {
-            "sName": sName,
-            "sJournalState": sResolution,
-            "bQuarantined": (
-                sResolution == operationJournal.S_RESOLUTION_QUARANTINED
-            ),
-            "sReadState": sReadState,
-            "listRecords": listRecords,
-            "sRemedy": f"vaibify reconcile {sName}",
-            # A VALID journal with records can be reconciled from the
-            # modal; a malformed one cannot — its exits (break-glass,
-            # abandon) are destructive judgements that stay on the
-            # host CLI. The host flag decides whether the modal may
-            # offer the container-only stop-and-certify escalation.
-            "bReconcilableHere": (
-                sReadState == "valid" and bool(listRecords)
-            ),
-            "bHostProject": fbIsHostProject(sName),
-        }
+            return await fgenericAwaitJournalIo(
+                _fdictReadQuarantineExplanation, sName, dictCtx.get("docker"),
+            )
+        except operationJournal.OperationJournalBackendError as errorBackend:
+            raise HTTPException(503, str(errorBackend)) from errorBackend
+
+
+def _fdictReadQuarantineExplanation(sName, connectionDocker):
+    from vaibify.config import operationJournal
+    from vaibify.config.registryManager import fbIsHostProject
+    from vaibify.config.reconciliation import (
+        ReconciliationRefusedError, flistDescribeJournalRecords,
+    )
+    dictResolution = operationJournal.fdictResolveContainerJournal(
+        sName, connectionDocker, bPersistResolution=False,
+    )
+    sResolution = dictResolution["sResolution"]
+    try:
+        listRecords = flistDescribeJournalRecords(sName)
+        sReadState = "valid"
+    except ReconciliationRefusedError as errorRefused:
+        listRecords = []
+        sReadState = errorRefused.sReadState or "malformed"
+    return {
+        "sName": sName,
+        "sJournalState": sResolution,
+        "bQuarantined": (
+            sResolution == operationJournal.S_RESOLUTION_QUARANTINED
+        ),
+        "sReadState": sReadState,
+        "listRecords": listRecords,
+        "sRemedy": f"vaibify reconcile {sName}",
+        # A VALID journal with records can be reconciled from the
+        # modal; a malformed one cannot — its exits (break-glass,
+        # abandon) are destructive judgements that stay on the
+        # host CLI. The host flag decides whether the modal may
+        # offer the container-only stop-and-certify escalation.
+        "bReconcilableHere": (
+            sReadState == "valid" and bool(listRecords)
+        ),
+        "bHostProject": fbIsHostProject(sName),
+    }
 
 
 class ReconcileQuarantineRequest(BaseModel):
@@ -537,7 +546,7 @@ def _fnRegisterReconcileQuarantine(app, dictCtx):
                 "listRecordNotes": dictOutcome.get("listRecordNotes", []),
             }
         try:
-            dictProven = await asyncio.to_thread(
+            dictProven = await fgenericAwaitJournalIo(
                 reconciliation.fdictReconcileCrashTimeJournal,
                 sName, dictCtx.get("docker"), set(listExpectedIds),
             )
@@ -549,55 +558,80 @@ def _fnRegisterReconcileQuarantine(app, dictCtx):
         }
 
 
+class _MetadataWaitExpired(Exception):
+    """A queued retry must return the original coordinator refusal."""
+
+
+async def _ftAwaitMetadataForOwnership(app, request, sName, ftAttempt):
+    """Only a busy coordinator before the project flock permits another attempt."""
+    from vaibify.config import mutationAdmission
+    from vaibify.gui import browserSession
+    sBrowserSessionId = _fsBrowserSessionFor(app, request)
+    dictPayload = None
+
+    def fnRecheckClaim():
+        if dictPayload is not None and time.monotonic() >= fDeadline:
+            raise _MetadataWaitExpired
+        if getattr(app.state, "bMutationAdmissionsClosed", False):
+            raise mutationAdmission.AdmissionsClosedError(mutationAdmission.S_SHUTTING_DOWN_REFUSAL)
+        mutationAdmission.fnAssertAdmissionGateOpen("A claim of this environment")
+        _fnRefuseWhileLifecycleOperation(sName)
+        if sBrowserSessionId and browserSession.fdictLifetimeForCredential(
+            app.state.dictBrowserSessions, request.headers.get("x-session-token", ""),
+        ) is None:
+            raise HTTPException(401, "The claiming browser session expired.")
+
+    with registryManager.fcontextLimitCoordinatorWait() as fDeadline:
+        while True:
+            try:
+                iStatusCode, dictPayload = await ftAttempt(
+                    sBrowserSessionId, fnRecheckClaim, dictPayload is not None,
+                )
+            except _MetadataWaitExpired:
+                return 409, dictPayload
+            if not (iStatusCode == 409 and dictPayload.get("bCoordinationUnknown")
+                    and dictPayload.get("bBusy") and time.monotonic() < fDeadline):
+                break
+            try:
+                await fgenericAwaitJournalIo(registryManager.fnWaitForRegistryCoordinator)
+            except registryManager.RegistryCoordinationError as error:
+                dictPayload.update(bBusy=error.bBusy, sMessage=str(error))
+                break
+            if time.monotonic() >= fDeadline:
+                break
+    return iStatusCode, dictPayload
+
+
 def _fnRegisterClaimContainer(app, dictCtx):
     """Register POST /api/registry/{sName}/claim."""
 
     @app.post("/api/registry/{sName}/claim")
     async def fdictClaimContainer(request: Request, sName: str):
-        from vaibify.gui import browserSession, sessionLifecycle
+        from vaibify.gui import sessionLifecycle
         _fnRejectInvalidProjectName(sName)
         _fnRefuseWhileLifecycleOperation(sName)
-        # The re-claim lease rides the X-Vaibify-Lease header so a reloaded
-        # tab re-asserting its sessionStorage lease is idempotent without the
-        # lease ever appearing in a query string.
-        sLeaseId = fsLeaseFromRequest(request)
-        iPort = getattr(app.state, "iHubPort", 0)
         sContainerId = _fsResolveContainerId(dictCtx, sName)
-        # Bind the lease to the claiming browser session. A shared-token
-        # (transitional) request resolves to '' and records no binding.
-        sBrowserSessionId = browserSession.fsSessionIdForCredential(
-            getattr(app.state, "dictBrowserSessions", {}),
-            request.headers.get("x-session-token", ""),
-        )
-        # The commit goes through the sessionLifecycle authority (never
-        # containerOwnership.ftClaim directly), whose canonical lock
-        # order makes the one-container-per-session read-check-write
-        # atomic across concurrent claims on different containers.
-        iStatusCode, dictPayload = (
-            await sessionLifecycle.ftClaimWithCardinality(
-                app.state, sName, sLeaseId, iPort,
-                sContainerId=sContainerId,
-                fbPipelineRunning=lambda sOwned: _fbNameHasRunningPipeline(
-                    dictCtx, app.state, sOwned,
-                ),
-                sBrowserSessionId=sBrowserSessionId,
-                connectionDocker=dictCtx.get("docker"),
+
+        async def ftTryClaim(sSessionId, fnRecheckClaim, bRetry):
+            if bRetry:
+                sCurrentId = await asyncio.to_thread(_fsResolveContainerId, dictCtx, sName)
+                if sCurrentId != sContainerId:
+                    raise HTTPException(409, "The project changed during the claim.")
+            return await sessionLifecycle.ftClaimWithCardinality(
+                app.state, sName, fsLeaseFromRequest(request), getattr(app.state, "iHubPort", 0),
+                sContainerId=sContainerId, sBrowserSessionId=sSessionId,
+                fbPipelineRunning=lambda sOwned: _fbNameHasRunningPipeline(dictCtx, app.state, sOwned),
+                connectionDocker=dictCtx.get("docker"), fnRecheckClaim=fnRecheckClaim,
             )
-        )
+
+        iStatusCode, dictPayload = await _ftAwaitMetadataForOwnership(app, request, sName, ftTryClaim)
         if iStatusCode != 200:
             raise HTTPException(status_code=iStatusCode, detail=dictPayload)
         return dictPayload
 
 
 def _fsResolveContainerId(dictCtx, sName):
-    """Return the running Docker id for a project name, or '' when absent.
-
-    Stored on the owner record at claim time so the per-container agent
-    token can be scoped to this exact container without a Docker call on
-    every request. A host project's resource id IS its registry name
-    (host-mode plan §9), so the Docker query is skipped entirely — a
-    claim on a host project must succeed with no daemon at all.
-    """
+    """Scope the owner to a running Docker id, or a host name without Docker."""
     from vaibify.config.registryManager import fbIsHostProject
     if fbIsHostProject(sName):
         return sName
@@ -793,27 +827,13 @@ def _fnRegisterRemoveProject(app, dictCtx):
 
 
 class StartContainerRequest(BaseModel):
-    """The optional body of a start request.
-
-    ``sAcknowledgeReservationId`` names the FAILED start whose outcome
-    the client has actually read. It is the explicit new-attempt action
-    of design §10b: a client that never polled cannot name it, so a
-    silent automatic retry cannot clear a failure the researcher never
-    saw.
-    """
+    """Only an explicit retry naming the failure can acknowledge its outcome."""
 
     sAcknowledgeReservationId: str = ""
 
 
 def _fnRegisterStartContainer(app, dictCtx):
-    """Register POST /api/containers/{sName}/start and its status poll.
-
-    Start is no longer request-scoped (design §10b). It arbitrates
-    ownership, mints a server-owned reservation under the host flock and
-    the cardinality lock, and answers ``202`` with a status-poll
-    location — never a lease, because nothing is running yet to
-    authorize. The outcome is delivered ONLY by the poll.
-    """
+    """Reserve on POST, return 202 and deliver the outcome only through the poll."""
 
     @app.post("/api/containers/{sName}/start")
     async def fresponseStartContainer(
@@ -822,25 +842,27 @@ def _fnRegisterStartContainer(app, dictCtx):
     ):
         from fastapi.responses import JSONResponse
         from vaibify.gui import startReservation
-        # Ahead of the daemon check: a host-only hub has no daemon, and
-        # "Docker is unavailable" is the wrong answer to give about a
-        # project that has no container by design.
+        # A host project has no container, regardless of daemon availability.
         fnRefuseContainerOnlyForHostProject(sName, "Starting a container")
         dictCtx["require"]()
         _fnRejectInvalidProjectName(sName)
         dictProject = _fdictRequireProject(sName)
-        _fnRefuseWhileLifecycleOperation(sName)
-        _fnRefuseWhileRenamePending(sName)
-        iStatusCode, dictBody = await startReservation.ftBeginStart(
-            app.state, sName, _fsBrowserSessionFor(app, request),
-            _fconfigLoadForProject(dictProject),
-            getattr(app.state, "iHubPort", 0),
-            connectionDocker=dictCtx.get("docker"),
-            sAcknowledgeReservationId=(
-                requestStart.sAcknowledgeReservationId
-                if requestStart else ""
-            ),
-        )
+
+        async def ftTryStart(sSessionId, fnRecheckClaim, bRetry):
+            if bRetry and _fdictRequireProject(sName) != dictProject:
+                raise HTTPException(409, "The project changed during the start.")
+            _fnRefuseWhileLifecycleOperation(sName)
+            _fnRefuseWhileRenamePending(sName)
+            return await startReservation.ftBeginStart(
+                app.state, sName, sSessionId, _fconfigLoadForProject(dictProject),
+                getattr(app.state, "iHubPort", 0), connectionDocker=dictCtx.get("docker"),
+                sAcknowledgeReservationId=(
+                    requestStart.sAcknowledgeReservationId if requestStart else ""
+                ),
+                fnRecheckClaim=fnRecheckClaim,
+            )
+
+        iStatusCode, dictBody = await _ftAwaitMetadataForOwnership(app, request, sName, ftTryStart)
         if iStatusCode == 409:
             return JSONResponse(status_code=409, content=dict(
                 dictBody,
@@ -894,12 +916,7 @@ def _fnRegisterStartContainer(app, dictCtx):
 
 
 def _fnRefuseWhileLifecycleOperation(sName):
-    """Answer 409 at once while another operation holds the name.
-
-    A courtesy for an entry point whose real work runs later: the work
-    itself takes the lifecycle lock, so this only spares the researcher
-    a start that would be refused a moment afterwards.
-    """
+    """Answer 409 while another lifecycle operation holds the name."""
     try:
         fnRefuseWhileLifecycleLockHeld(sName)
     except LifecycleLockedError as error:
@@ -2261,33 +2278,25 @@ F_JOURNAL_SETTLE_POLL_SECONDS = 0.05
 
 
 async def _fnRefuseBusyProject(app, sName, dictCtx, sVerb="convert"):
-    """409 when the project is open, locked, or has unsettled operations.
+    """Refuse the requested action while the current project key is in use.
 
-    Conversion renames the lock/lease/journal key and deletion destroys
-    what the key names, so both must run only when nobody holds the
-    project. For conversion the caller's own open session has already
-    been released by
-    :func:`_fnReleaseCallerOwnedSession`, so an owner
-    record surviving to this check belongs to some OTHER session -- the
-    refusal tells the researcher to close it there. All three axes are
-    checked: the in-process owner map (this hub's live session), the
-    host flock (another vaibify process), and the operation journal (an
-    unsettled or quarantined operation on the current name).
-
-    ``sVerb`` names the action being refused. It is a parameter rather
-    than a hard-coded "convert" because the third caller made the
-    single wording wrong for two of them: a researcher told to close a
-    tab "then convert it" when they asked to delete has been answered
-    about a different action than the one they took.
+    Conversion renames the key and deletion destroys its target. After
+    :func:`_fnReleaseCallerOwnedSession`, a remaining owner belongs to
+    another session. Check that owner, the cross-process lock and the
+    journal before proceeding. Use sVerb in each recovery instruction.
     """
     from vaibify.config import operationJournal
-    from vaibify.config.containerLock import fdictReadLockHolder
+    from vaibify.config.containerLock import ContainerCoordinationError, fdictReadLockHolder
     if app.state.dictContainerOwners.get(sName):
         raise HTTPException(409, detail={"sMessage": (
             f"'{sName}' is open in a browser session right now. Close "
             f"it, then {sVerb} it."
         )})
-    if fdictReadLockHolder(sName):
+    try:
+        dictHolder = fdictReadLockHolder(sName)
+    except ContainerCoordinationError as error:
+        raise HTTPException(409, detail={"sMessage": str(error), "bCoordinationUnknown": True}) from error
+    if dictHolder:
         raise HTTPException(409, detail={"sMessage": (
             f"'{sName}' is in use by another vaibify session. Close it "
             f"there, then {sVerb} it."
@@ -2315,7 +2324,8 @@ async def _fbWaitForJournalToSettle(sName, dictCtx):
     from vaibify.config import operationJournal
     fDeadline = time.monotonic() + F_JOURNAL_SETTLE_DEADLINE_SECONDS
     while True:
-        dictResolution = operationJournal.fdictResolveContainerJournal(
+        dictResolution = await fgenericAwaitJournalIo(
+            operationJournal.fdictResolveContainerJournal,
             sName, dictCtx.get("docker"), bPersistResolution=False,
         )
         if dictResolution["sResolution"] == (

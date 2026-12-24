@@ -1,0 +1,1554 @@
+{
+  "listAccepted": [
+    {
+      "sName": "source-001",
+      "dictInput": {
+        "iExitCode": 0,
+        "sCommand": "solver arg",
+        "bHostProject": false
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "source-002",
+      "dictInput": {
+        "iExitCode": 1,
+        "sCommand": "solver arg",
+        "bHostProject": true
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "source-003",
+      "dictInput": {
+        "iExitCode": 2,
+        "sCommand": "solver arg",
+        "bHostProject": false
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "source-004",
+      "dictInput": {
+        "iExitCode": 125,
+        "sCommand": "solver arg",
+        "bHostProject": false
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "source-005",
+      "dictInput": {
+        "iExitCode": 128,
+        "sCommand": "solver arg",
+        "bHostProject": false
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "source-006",
+      "dictInput": {
+        "iExitCode": 193,
+        "sCommand": "solver arg",
+        "bHostProject": false
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "source-007",
+      "dictInput": {
+        "iExitCode": 200,
+        "sCommand": "solver arg",
+        "bHostProject": true
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "source-008",
+      "dictInput": {
+        "iExitCode": -9,
+        "sCommand": "solver arg",
+        "bHostProject": true
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "source-009",
+      "dictInput": {
+        "iExitCode": -9223372036854775808,
+        "sCommand": "solver arg",
+        "bHostProject": false
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "source-010",
+      "dictInput": {
+        "iExitCode": 9223372036854775807,
+        "sCommand": "solver arg",
+        "bHostProject": false
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "source-011",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "solver arg",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find solver on this machine. Run `which solver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "source-012",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "solver arg",
+        "bHostProject": false
+      },
+      "sExpected": "Exit 127 means the shell could not find solver in the container. Run `which solver` in the terminal to check; if it is missing, add it to the project's packages and rebuild the image."
+    },
+    {
+      "sName": "source-013",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "./solver arg",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell found no file at ./solver. That path is relative to the step's own directory, not the repository root -- check the file exists there and is built."
+    },
+    {
+      "sName": "source-014",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "/bin/solver arg",
+        "bHostProject": false
+      },
+      "sExpected": "Exit 127 means the shell found no file at /bin/solver. That path is relative to the step's own directory, not the repository root -- check the file exists there and is built."
+    },
+    {
+      "sName": "source-015",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "bin\\solver arg",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find bin\\solver on this machine. Run `which bin\\solver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "source-016",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find the program on this machine. Run `which the program` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "source-017",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\u001csolver\u001farg",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find solver on this machine. Run `which solver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "source-018",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "run\u200barg",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find run\u200barg on this machine. Run `which run\u200barg` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "source-019",
+      "dictInput": {
+        "iExitCode": 126,
+        "sCommand": "\u03b4run arg",
+        "bHostProject": false
+      },
+      "sExpected": "Exit 126 means \u03b4run was found in the container but could not be run -- usually a missing execute bit, or a script whose interpreter line names something absent."
+    },
+    {
+      "sName": "source-020",
+      "dictInput": {
+        "iExitCode": 126,
+        "sCommand": "solver arg",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 126 means solver was found on this machine but could not be run -- usually a missing execute bit, or a script whose interpreter line names something absent."
+    },
+    {
+      "sName": "source-021",
+      "dictInput": {
+        "iExitCode": 129,
+        "sCommand": "solver arg",
+        "bHostProject": false
+      },
+      "sExpected": "Exit 129 means the command was killed by signal 1. For SIGKILL this is most often the memory limit; vaibify does not distinguish an out-of-memory kill from any other, so this names the signal and not a cause."
+    },
+    {
+      "sName": "source-022",
+      "dictInput": {
+        "iExitCode": 130,
+        "sCommand": "solver arg",
+        "bHostProject": false
+      },
+      "sExpected": "Exit 130 means the command was killed by SIGINT. For SIGKILL this is most often the memory limit; vaibify does not distinguish an out-of-memory kill from any other, so this names the signal and not a cause."
+    },
+    {
+      "sName": "source-023",
+      "dictInput": {
+        "iExitCode": 137,
+        "sCommand": "solver arg",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 137 means the command was killed by SIGKILL. For SIGKILL this is most often the memory limit; vaibify does not distinguish an out-of-memory kill from any other, so this names the signal and not a cause."
+    },
+    {
+      "sName": "source-024",
+      "dictInput": {
+        "iExitCode": 143,
+        "sCommand": "solver arg",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 143 means the command was killed by SIGTERM. For SIGKILL this is most often the memory limit; vaibify does not distinguish an out-of-memory kill from any other, so this names the signal and not a cause."
+    },
+    {
+      "sName": "source-025",
+      "dictInput": {
+        "iExitCode": 192,
+        "sCommand": "solver arg",
+        "bHostProject": false
+      },
+      "sExpected": "Exit 192 means the command was killed by signal 64. For SIGKILL this is most often the memory limit; vaibify does not distinguish an out-of-memory kill from any other, so this names the signal and not a cause."
+    },
+    {
+      "sName": "independentA-001",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "",
+        "bHostProject": false
+      },
+      "sExpected": "Exit 127 means the shell could not find the program in the container. Run `which the program` in the terminal to check; if it is missing, add it to the project's packages and rebuild the image."
+    },
+    {
+      "sName": "independentA-002",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find the program on this machine. Run `which the program` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "independentA-003",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": " \t\n",
+        "bHostProject": false
+      },
+      "sExpected": "Exit 127 means the shell could not find the program in the container. Run `which the program` in the terminal to check; if it is missing, add it to the project's packages and rebuild the image."
+    },
+    {
+      "sName": "independentA-004",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": " \t\n",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find the program on this machine. Run `which the program` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "independentA-005",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\u001crunner\u001farg",
+        "bHostProject": false
+      },
+      "sExpected": "Exit 127 means the shell could not find runner in the container. Run `which runner` in the terminal to check; if it is missing, add it to the project's packages and rebuild the image."
+    },
+    {
+      "sName": "independentA-006",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\u001crunner\u001farg",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find runner on this machine. Run `which runner` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "independentA-007",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\u200brunner arg",
+        "bHostProject": false
+      },
+      "sExpected": "Exit 127 means the shell could not find \u200brunner in the container. Run `which \u200brunner` in the terminal to check; if it is missing, add it to the project's packages and rebuild the image."
+    },
+    {
+      "sName": "independentA-008",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\u200brunner arg",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find \u200brunner on this machine. Run `which \u200brunner` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "independentA-009",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "runner\u00a0arg",
+        "bHostProject": false
+      },
+      "sExpected": "Exit 127 means the shell could not find runner in the container. Run `which runner` in the terminal to check; if it is missing, add it to the project's packages and rebuild the image."
+    },
+    {
+      "sName": "independentA-010",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "runner\u00a0arg",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find runner on this machine. Run `which runner` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "independentA-011",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\"two words\" args",
+        "bHostProject": false
+      },
+      "sExpected": "Exit 127 means the shell could not find \"two in the container. Run `which \"two` in the terminal to check; if it is missing, add it to the project's packages and rebuild the image."
+    },
+    {
+      "sName": "independentA-012",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\"two words\" args",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find \"two on this machine. Run `which \"two` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "independentA-013",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "a\\b --opt",
+        "bHostProject": false
+      },
+      "sExpected": "Exit 127 means the shell could not find a\\b in the container. Run `which a\\b` in the terminal to check; if it is missing, add it to the project's packages and rebuild the image."
+    },
+    {
+      "sName": "independentA-014",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "a\\b --opt",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find a\\b on this machine. Run `which a\\b` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "independentA-015",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\u03c0\u03c1\u03cc\u03b3\u03c1\u03b1\u03bc\u03bc\u03b1 --version",
+        "bHostProject": false
+      },
+      "sExpected": "Exit 127 means the shell could not find \u03c0\u03c1\u03cc\u03b3\u03c1\u03b1\u03bc\u03bc\u03b1 in the container. Run `which \u03c0\u03c1\u03cc\u03b3\u03c1\u03b1\u03bc\u03bc\u03b1` in the terminal to check; if it is missing, add it to the project's packages and rebuild the image."
+    },
+    {
+      "sName": "independentA-016",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\u03c0\u03c1\u03cc\u03b3\u03c1\u03b1\u03bc\u03bc\u03b1 --version",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find \u03c0\u03c1\u03cc\u03b3\u03c1\u03b1\u03bc\u03bc\u03b1 on this machine. Run `which \u03c0\u03c1\u03cc\u03b3\u03c1\u03b1\u03bc\u03bc\u03b1` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "independentA-017",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "./runner arg",
+        "bHostProject": false
+      },
+      "sExpected": "Exit 127 means the shell found no file at ./runner. That path is relative to the step's own directory, not the repository root -- check the file exists there and is built."
+    },
+    {
+      "sName": "independentA-018",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "./runner arg",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell found no file at ./runner. That path is relative to the step's own directory, not the repository root -- check the file exists there and is built."
+    },
+    {
+      "sName": "independentA-019",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "/opt/program --help",
+        "bHostProject": false
+      },
+      "sExpected": "Exit 127 means the shell found no file at /opt/program. That path is relative to the step's own directory, not the repository root -- check the file exists there and is built."
+    },
+    {
+      "sName": "independentA-020",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "/opt/program --help",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell found no file at /opt/program. That path is relative to the step's own directory, not the repository root -- check the file exists there and is built."
+    },
+    {
+      "sName": "independentA-021",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "bin/../runner",
+        "bHostProject": false
+      },
+      "sExpected": "Exit 127 means the shell found no file at bin/../runner. That path is relative to the step's own directory, not the repository root -- check the file exists there and is built."
+    },
+    {
+      "sName": "independentA-022",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "bin/../runner",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell found no file at bin/../runner. That path is relative to the step's own directory, not the repository root -- check the file exists there and is built."
+    },
+    {
+      "sName": "independentA-023",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "x/y\\z",
+        "bHostProject": false
+      },
+      "sExpected": "Exit 127 means the shell found no file at x/y\\z. That path is relative to the step's own directory, not the repository root -- check the file exists there and is built."
+    },
+    {
+      "sName": "independentA-024",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "x/y\\z",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell found no file at x/y\\z. That path is relative to the step's own directory, not the repository root -- check the file exists there and is built."
+    },
+    {
+      "sName": "independentA-025",
+      "dictInput": {
+        "iExitCode": 126,
+        "sCommand": " runner args",
+        "bHostProject": false
+      },
+      "sExpected": "Exit 126 means runner was found in the container but could not be run -- usually a missing execute bit, or a script whose interpreter line names something absent."
+    },
+    {
+      "sName": "independentA-026",
+      "dictInput": {
+        "iExitCode": 126,
+        "sCommand": " runner args",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 126 means runner was found on this machine but could not be run -- usually a missing execute bit, or a script whose interpreter line names something absent."
+    },
+    {
+      "sName": "independentA-027",
+      "dictInput": {
+        "iExitCode": 129,
+        "sCommand": "",
+        "bHostProject": false
+      },
+      "sExpected": "Exit 129 means the command was killed by signal 1. For SIGKILL this is most often the memory limit; vaibify does not distinguish an out-of-memory kill from any other, so this names the signal and not a cause."
+    },
+    {
+      "sName": "independentA-028",
+      "dictInput": {
+        "iExitCode": 130,
+        "sCommand": "",
+        "bHostProject": false
+      },
+      "sExpected": "Exit 130 means the command was killed by SIGINT. For SIGKILL this is most often the memory limit; vaibify does not distinguish an out-of-memory kill from any other, so this names the signal and not a cause."
+    },
+    {
+      "sName": "independentA-029",
+      "dictInput": {
+        "iExitCode": 137,
+        "sCommand": "",
+        "bHostProject": false
+      },
+      "sExpected": "Exit 137 means the command was killed by SIGKILL. For SIGKILL this is most often the memory limit; vaibify does not distinguish an out-of-memory kill from any other, so this names the signal and not a cause."
+    },
+    {
+      "sName": "independentA-030",
+      "dictInput": {
+        "iExitCode": 143,
+        "sCommand": "",
+        "bHostProject": false
+      },
+      "sExpected": "Exit 143 means the command was killed by SIGTERM. For SIGKILL this is most often the memory limit; vaibify does not distinguish an out-of-memory kill from any other, so this names the signal and not a cause."
+    },
+    {
+      "sName": "independentA-031",
+      "dictInput": {
+        "iExitCode": 192,
+        "sCommand": "",
+        "bHostProject": false
+      },
+      "sExpected": "Exit 192 means the command was killed by signal 64. For SIGKILL this is most often the memory limit; vaibify does not distinguish an out-of-memory kill from any other, so this names the signal and not a cause."
+    },
+    {
+      "sName": "independentA-032",
+      "dictInput": {
+        "iExitCode": -9223372036854775808,
+        "sCommand": "/ignored",
+        "bHostProject": true
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentA-033",
+      "dictInput": {
+        "iExitCode": -1,
+        "sCommand": "/ignored",
+        "bHostProject": true
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentA-034",
+      "dictInput": {
+        "iExitCode": 0,
+        "sCommand": "/ignored",
+        "bHostProject": true
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentA-035",
+      "dictInput": {
+        "iExitCode": 1,
+        "sCommand": "/ignored",
+        "bHostProject": true
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentA-036",
+      "dictInput": {
+        "iExitCode": 125,
+        "sCommand": "/ignored",
+        "bHostProject": true
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentA-037",
+      "dictInput": {
+        "iExitCode": 128,
+        "sCommand": "/ignored",
+        "bHostProject": true
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentA-038",
+      "dictInput": {
+        "iExitCode": 193,
+        "sCommand": "/ignored",
+        "bHostProject": true
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentA-039",
+      "dictInput": {
+        "iExitCode": 255,
+        "sCommand": "/ignored",
+        "bHostProject": true
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentA-040",
+      "dictInput": {
+        "iExitCode": 9223372036854775807,
+        "sCommand": "/ignored",
+        "bHostProject": true
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentB-001",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "solver analysis.in",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find solver on this machine. Run `which solver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "independentB-002",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "solver analysis.in",
+        "bHostProject": false
+      },
+      "sExpected": "Exit 127 means the shell could not find solver in the container. Run `which solver` in the terminal to check; if it is missing, add it to the project's packages and rebuild the image."
+    },
+    {
+      "sName": "independentB-003",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "Rscript fit.R",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find Rscript on this machine. Run `which Rscript` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "independentB-004",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "./solver input.in",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell found no file at ./solver. That path is relative to the step's own directory, not the repository root -- check the file exists there and is built."
+    },
+    {
+      "sName": "independentB-005",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "bin/solver input.in",
+        "bHostProject": false
+      },
+      "sExpected": "Exit 127 means the shell found no file at bin/solver. That path is relative to the step's own directory, not the repository root -- check the file exists there and is built."
+    },
+    {
+      "sName": "independentB-006",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "/opt/model/solver input.in",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell found no file at /opt/model/solver. That path is relative to the step's own directory, not the repository root -- check the file exists there and is built."
+    },
+    {
+      "sName": "independentB-007",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "solver /tmp/input.in",
+        "bHostProject": false
+      },
+      "sExpected": "Exit 127 means the shell could not find solver in the container. Run `which solver` in the terminal to check; if it is missing, add it to the project's packages and rebuild the image."
+    },
+    {
+      "sName": "independentB-008",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find the program on this machine. Run `which the program` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "independentB-009",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": " \t\r\n",
+        "bHostProject": false
+      },
+      "sExpected": "Exit 127 means the shell could not find the program in the container. Run `which the program` in the terminal to check; if it is missing, add it to the project's packages and rebuild the image."
+    },
+    {
+      "sName": "independentB-010",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\t solver  input.in \n",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find solver on this machine. Run `which solver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "independentB-011",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\"solver name\" input.in",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find \"solver on this machine. Run `which \"solver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "independentB-012",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "MODE=fast solver",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find MODE=fast on this machine. Run `which MODE=fast` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "independentB-013",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "bin\\solver input.in",
+        "bHostProject": false
+      },
+      "sExpected": "Exit 127 means the shell could not find bin\\solver in the container. Run `which bin\\solver` in the terminal to check; if it is missing, add it to the project's packages and rebuild the image."
+    },
+    {
+      "sName": "independentB-014",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "solver;next input.in",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find solver;next on this machine. Run `which solver;next` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "independentB-015",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "solver\u0000next input.in",
+        "bHostProject": false
+      },
+      "sExpected": "Exit 127 means the shell could not find solver\u0000next in the container. Run `which solver\u0000next` in the terminal to check; if it is missing, add it to the project's packages and rebuild the image."
+    },
+    {
+      "sName": "independentB-016",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\u89e3\u304f\ud83e\ude90 arg",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find \u89e3\u304f\ud83e\ude90 on this machine. Run `which \u89e3\u304f\ud83e\ude90` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "independentB-017",
+      "dictInput": {
+        "iExitCode": 126,
+        "sCommand": "solver arg",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 126 means solver was found on this machine but could not be run -- usually a missing execute bit, or a script whose interpreter line names something absent."
+    },
+    {
+      "sName": "independentB-018",
+      "dictInput": {
+        "iExitCode": 126,
+        "sCommand": "solver arg",
+        "bHostProject": false
+      },
+      "sExpected": "Exit 126 means solver was found in the container but could not be run -- usually a missing execute bit, or a script whose interpreter line names something absent."
+    },
+    {
+      "sName": "independentB-019",
+      "dictInput": {
+        "iExitCode": 126,
+        "sCommand": "./solver arg",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 126 means ./solver was found on this machine but could not be run -- usually a missing execute bit, or a script whose interpreter line names something absent."
+    },
+    {
+      "sName": "independentB-020",
+      "dictInput": {
+        "iExitCode": 126,
+        "sCommand": " \n",
+        "bHostProject": false
+      },
+      "sExpected": "Exit 126 means the program was found in the container but could not be run -- usually a missing execute bit, or a script whose interpreter line names something absent."
+    },
+    {
+      "sName": "independentB-021",
+      "dictInput": {
+        "iExitCode": 129,
+        "sCommand": "solver arg",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 129 means the command was killed by signal 1. For SIGKILL this is most often the memory limit; vaibify does not distinguish an out-of-memory kill from any other, so this names the signal and not a cause."
+    },
+    {
+      "sName": "independentB-022",
+      "dictInput": {
+        "iExitCode": 130,
+        "sCommand": "solver arg",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 130 means the command was killed by SIGINT. For SIGKILL this is most often the memory limit; vaibify does not distinguish an out-of-memory kill from any other, so this names the signal and not a cause."
+    },
+    {
+      "sName": "independentB-023",
+      "dictInput": {
+        "iExitCode": 131,
+        "sCommand": "solver arg",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 131 means the command was killed by signal 3. For SIGKILL this is most often the memory limit; vaibify does not distinguish an out-of-memory kill from any other, so this names the signal and not a cause."
+    },
+    {
+      "sName": "independentB-024",
+      "dictInput": {
+        "iExitCode": 137,
+        "sCommand": "solver arg",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 137 means the command was killed by SIGKILL. For SIGKILL this is most often the memory limit; vaibify does not distinguish an out-of-memory kill from any other, so this names the signal and not a cause."
+    },
+    {
+      "sName": "independentB-025",
+      "dictInput": {
+        "iExitCode": 143,
+        "sCommand": "solver arg",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 143 means the command was killed by SIGTERM. For SIGKILL this is most often the memory limit; vaibify does not distinguish an out-of-memory kill from any other, so this names the signal and not a cause."
+    },
+    {
+      "sName": "independentB-026",
+      "dictInput": {
+        "iExitCode": 191,
+        "sCommand": "solver arg",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 191 means the command was killed by signal 63. For SIGKILL this is most often the memory limit; vaibify does not distinguish an out-of-memory kill from any other, so this names the signal and not a cause."
+    },
+    {
+      "sName": "independentB-027",
+      "dictInput": {
+        "iExitCode": 192,
+        "sCommand": "solver arg",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 192 means the command was killed by signal 64. For SIGKILL this is most often the memory limit; vaibify does not distinguish an out-of-memory kill from any other, so this names the signal and not a cause."
+    },
+    {
+      "sName": "independentB-028",
+      "dictInput": {
+        "iExitCode": -9223372036854775808,
+        "sCommand": "solver x",
+        "bHostProject": false
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentB-029",
+      "dictInput": {
+        "iExitCode": -137,
+        "sCommand": "solver x",
+        "bHostProject": false
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentB-030",
+      "dictInput": {
+        "iExitCode": -9,
+        "sCommand": "solver x",
+        "bHostProject": false
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentB-031",
+      "dictInput": {
+        "iExitCode": 0,
+        "sCommand": "solver x",
+        "bHostProject": false
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentB-032",
+      "dictInput": {
+        "iExitCode": 1,
+        "sCommand": "solver x",
+        "bHostProject": false
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentB-033",
+      "dictInput": {
+        "iExitCode": 2,
+        "sCommand": "solver x",
+        "bHostProject": false
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentB-034",
+      "dictInput": {
+        "iExitCode": 125,
+        "sCommand": "solver x",
+        "bHostProject": false
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentB-035",
+      "dictInput": {
+        "iExitCode": 128,
+        "sCommand": "solver x",
+        "bHostProject": false
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentB-036",
+      "dictInput": {
+        "iExitCode": 193,
+        "sCommand": "solver x",
+        "bHostProject": false
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentB-037",
+      "dictInput": {
+        "iExitCode": 200,
+        "sCommand": "solver x",
+        "bHostProject": false
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentB-038",
+      "dictInput": {
+        "iExitCode": 9223372036854775807,
+        "sCommand": "solver x",
+        "bHostProject": false
+      },
+      "sExpected": ""
+    },
+    {
+      "sName": "independentB-039",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f \u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find the program on this machine. Run `which the program` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "independentB-040",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\t\n\u000b\f\r\u001c\u001d\u001e\u001f \u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000solver\t\n\u000b\f\r\u001c\u001d\u001e\u001f \u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000argument\t\n\u000b\f\r\u001c\u001d\u001e\u001f \u0085\u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000",
+        "bHostProject": false
+      },
+      "sExpected": "Exit 127 means the shell could not find solver in the container. Run `which solver` in the terminal to check; if it is missing, add it to the project's packages and rebuild the image."
+    },
+    {
+      "sName": "independentB-041",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\u001bsolver arg",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find \u001bsolver on this machine. Run `which \u001bsolver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "independentB-042",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\u0084solver arg",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find \u0084solver on this machine. Run `which \u0084solver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "independentB-043",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\u200bsolver arg",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find \u200bsolver on this machine. Run `which \u200bsolver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "independentB-044",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\u2060solver arg",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find \u2060solver on this machine. Run `which \u2060solver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "independentB-045",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\ufeffsolver arg",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find \ufeffsolver on this machine. Run `which \ufeffsolver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "independentB-046",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\udbff\udfffsolver arg",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find \udbff\udfffsolver on this machine. Run `which \udbff\udfffsolver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "whitespace-01",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\tsolver\targument\t",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find solver on this machine. Run `which solver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "whitespace-02",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\nsolver\nargument\n",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find solver on this machine. Run `which solver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "whitespace-03",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\u000bsolver\u000bargument\u000b",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find solver on this machine. Run `which solver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "whitespace-04",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\fsolver\fargument\f",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find solver on this machine. Run `which solver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "whitespace-05",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\rsolver\rargument\r",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find solver on this machine. Run `which solver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "whitespace-06",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\u001csolver\u001cargument\u001c",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find solver on this machine. Run `which solver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "whitespace-07",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\u001dsolver\u001dargument\u001d",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find solver on this machine. Run `which solver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "whitespace-08",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\u001esolver\u001eargument\u001e",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find solver on this machine. Run `which solver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "whitespace-09",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\u001fsolver\u001fargument\u001f",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find solver on this machine. Run `which solver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "whitespace-10",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": " solver argument ",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find solver on this machine. Run `which solver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "whitespace-11",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\u0085solver\u0085argument\u0085",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find solver on this machine. Run `which solver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "whitespace-12",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\u00a0solver\u00a0argument\u00a0",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find solver on this machine. Run `which solver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "whitespace-13",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\u1680solver\u1680argument\u1680",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find solver on this machine. Run `which solver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "whitespace-14",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\u2000solver\u2000argument\u2000",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find solver on this machine. Run `which solver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "whitespace-15",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\u2001solver\u2001argument\u2001",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find solver on this machine. Run `which solver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "whitespace-16",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\u2002solver\u2002argument\u2002",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find solver on this machine. Run `which solver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "whitespace-17",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\u2003solver\u2003argument\u2003",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find solver on this machine. Run `which solver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "whitespace-18",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\u2004solver\u2004argument\u2004",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find solver on this machine. Run `which solver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "whitespace-19",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\u2005solver\u2005argument\u2005",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find solver on this machine. Run `which solver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "whitespace-20",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\u2006solver\u2006argument\u2006",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find solver on this machine. Run `which solver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "whitespace-21",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\u2007solver\u2007argument\u2007",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find solver on this machine. Run `which solver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "whitespace-22",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\u2008solver\u2008argument\u2008",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find solver on this machine. Run `which solver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "whitespace-23",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\u2009solver\u2009argument\u2009",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find solver on this machine. Run `which solver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "whitespace-24",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\u200asolver\u200aargument\u200a",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find solver on this machine. Run `which solver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "whitespace-25",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\u2028solver\u2028argument\u2028",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find solver on this machine. Run `which solver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "whitespace-26",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\u2029solver\u2029argument\u2029",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find solver on this machine. Run `which solver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "whitespace-27",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\u202fsolver\u202fargument\u202f",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find solver on this machine. Run `which solver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "whitespace-28",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\u205fsolver\u205fargument\u205f",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find solver on this machine. Run `which solver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "whitespace-29",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\u3000solver\u3000argument\u3000",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find solver on this machine. Run `which solver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "neighbor-01",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\bsolver argument",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find \bsolver on this machine. Run `which \bsolver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "neighbor-02",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\u000esolver argument",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find \u000esolver on this machine. Run `which \u000esolver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "neighbor-03",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\u001bsolver argument",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find \u001bsolver on this machine. Run `which \u001bsolver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "neighbor-04",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "!solver argument",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find !solver on this machine. Run `which !solver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "neighbor-05",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\u0084solver argument",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find \u0084solver on this machine. Run `which \u0084solver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "neighbor-06",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\u0086solver argument",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find \u0086solver on this machine. Run `which \u0086solver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "neighbor-07",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\u009fsolver argument",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find \u009fsolver on this machine. Run `which \u009fsolver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "neighbor-08",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\u00a1solver argument",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find \u00a1solver on this machine. Run `which \u00a1solver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "neighbor-09",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\u167fsolver argument",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find \u167fsolver on this machine. Run `which \u167fsolver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "neighbor-10",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\u1681solver argument",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find \u1681solver on this machine. Run `which \u1681solver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "neighbor-11",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\u1fffsolver argument",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find \u1fffsolver on this machine. Run `which \u1fffsolver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "neighbor-12",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\u200bsolver argument",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find \u200bsolver on this machine. Run `which \u200bsolver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "neighbor-13",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\u2027solver argument",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find \u2027solver on this machine. Run `which \u2027solver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "neighbor-14",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\u202asolver argument",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find \u202asolver on this machine. Run `which \u202asolver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "neighbor-15",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\u202esolver argument",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find \u202esolver on this machine. Run `which \u202esolver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "neighbor-16",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\u2030solver argument",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find \u2030solver on this machine. Run `which \u2030solver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "neighbor-17",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\u205esolver argument",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find \u205esolver on this machine. Run `which \u205esolver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "neighbor-18",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\u2060solver argument",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find \u2060solver on this machine. Run `which \u2060solver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "neighbor-19",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\u2fffsolver argument",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find \u2fffsolver on this machine. Run `which \u2fffsolver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "neighbor-20",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\u3001solver argument",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find \u3001solver on this machine. Run `which \u3001solver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "neighbor-21",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\ufeffsolver argument",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find \ufeffsolver on this machine. Run `which \ufeffsolver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "neighbor-22",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\uffffsolver argument",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find \uffffsolver on this machine. Run `which \uffffsolver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "neighbor-23",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\udbff\udffesolver argument",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find \udbff\udffesolver on this machine. Run `which \udbff\udffesolver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    },
+    {
+      "sName": "neighbor-24",
+      "dictInput": {
+        "iExitCode": 127,
+        "sCommand": "\udbff\udfffsolver argument",
+        "bHostProject": true
+      },
+      "sExpected": "Exit 127 means the shell could not find \udbff\udfffsolver on this machine. Run `which \udbff\udfffsolver` to check, then install it or put it on PATH. A command written for a container can fail here, because the image provides programs your machine may not."
+    }
+  ],
+  "listTypedRefusals": [
+    {
+      "sName": "bool-code",
+      "sInputJson": "{\"bHostProject\":true,\"iExitCode\":true,\"sCommand\":\"solver\"}"
+    },
+    {
+      "sName": "null-code",
+      "sInputJson": "{\"bHostProject\":true,\"iExitCode\":null,\"sCommand\":\"solver\"}"
+    },
+    {
+      "sName": "string-code",
+      "sInputJson": "{\"bHostProject\":true,\"iExitCode\":\"127\",\"sCommand\":\"solver\"}"
+    },
+    {
+      "sName": "float127-source-raw-equality-gap",
+      "sInputJson": "{\"bHostProject\":true,\"iExitCode\":127.0,\"sCommand\":\"solver\"}"
+    },
+    {
+      "sName": "float126-source-raw-equality-gap",
+      "sInputJson": "{\"bHostProject\":false,\"iExitCode\":126.0,\"sCommand\":\"solver\"}"
+    },
+    {
+      "sName": "float137-no-raw-signal",
+      "sInputJson": "{\"bHostProject\":true,\"iExitCode\":137.0,\"sCommand\":\"solver\"}"
+    },
+    {
+      "sName": "above-i64",
+      "sInputJson": "{\"bHostProject\":true,\"iExitCode\":9223372036854775808,\"sCommand\":\"solver\"}"
+    },
+    {
+      "sName": "below-i64",
+      "sInputJson": "{\"bHostProject\":true,\"iExitCode\":-9223372036854775809,\"sCommand\":\"solver\"}"
+    },
+    {
+      "sName": "null-command",
+      "sInputJson": "{\"bHostProject\":true,\"iExitCode\":127,\"sCommand\":null}"
+    },
+    {
+      "sName": "number-command",
+      "sInputJson": "{\"bHostProject\":true,\"iExitCode\":127,\"sCommand\":3}"
+    },
+    {
+      "sName": "surrogate-command",
+      "sInputJson": "{\"bHostProject\":true,\"iExitCode\":127,\"sCommand\":\"\\ud800\"}"
+    },
+    {
+      "sName": "string-host-raw-truthiness-gap",
+      "sInputJson": "{\"bHostProject\":\"false\",\"iExitCode\":127,\"sCommand\":\"solver\"}"
+    },
+    {
+      "sName": "integer-host-raw-truthiness-gap",
+      "sInputJson": "{\"bHostProject\":1,\"iExitCode\":127,\"sCommand\":\"solver\"}"
+    },
+    {
+      "sName": "null-host",
+      "sInputJson": "{\"bHostProject\":null,\"iExitCode\":127,\"sCommand\":\"solver\"}"
+    },
+    {
+      "sName": "root-null",
+      "sInputJson": "null"
+    },
+    {
+      "sName": "root-list",
+      "sInputJson": "[]"
+    },
+    {
+      "sName": "missing-command",
+      "sInputJson": "{\"iExitCode\":127,\"bHostProject\":false}"
+    },
+    {
+      "sName": "unknown-field",
+      "sInputJson": "{\"iExitCode\":127,\"sCommand\":\"solver\",\"bHostProject\":false,\"bRun\":true}"
+    }
+  ]
+}

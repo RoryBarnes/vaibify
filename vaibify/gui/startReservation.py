@@ -55,6 +55,8 @@ __all__ = [
 ]
 
 import asyncio
+
+from vaibify.config.journalRustBridge import fgenericAwaitJournalIo
 import logging
 import os
 import secrets
@@ -143,19 +145,15 @@ class StartTaskRecord:
             self.fdictTerminateLaunch()
 
     def fdictTerminateLaunch(self):
-        """Signal the live launch to death and confirm it exited."""
+        """Terminate and publish the signal report before another worker checks exit."""
         with self.lockProcess:
             self.bCancelRequested = True
-            processDocker = self.processDocker
-        if processDocker is None:
-            return {"bExited": True, "bTerminated": False, "bKilled": False,
-                    "iReturnCode": None}
-        dictOutcome = containerManager.fdictTerminateDockerProcess(
-            processDocker,
-        )
-        if dictOutcome["bTerminated"]:
-            self.bProcessWasSignalled = True
-        return dictOutcome
+            if self.processDocker is None:
+                return {"bExited": True, "bTerminated": False, "bKilled": False,
+                        "iReturnCode": None}
+            dictOutcome = containerManager.fdictTerminateDockerProcess(self.processDocker)
+            self.bProcessWasSignalled |= dictOutcome["bTerminated"]
+            return dictOutcome
 
 
 @dataclass(eq=False)
@@ -173,6 +171,7 @@ class StartReservation:
     # containerOwnership.OwnershipIdentity for why a Boolean cannot
     # answer this.
     identityOwnership: Optional["OwnershipIdentity"] = None
+    taskStart: Optional[asyncio.Task] = field(default=None, repr=False)
 
 
 def fsMintReservationId():
@@ -218,7 +217,7 @@ def fdictRefusalDetail(dictBody):
 
 async def ftBeginStart(
     appState, sName, sBrowserSessionId, configProject, iPort,
-    connectionDocker=None, sAcknowledgeReservationId="",
+    connectionDocker=None, sAcknowledgeReservationId="", fnRecheckClaim=None,
 ):
     """Arbitrate a start and launch it; return ``(iStatusCode, dictBody)``.
 
@@ -228,23 +227,19 @@ async def ftBeginStart(
     is the idempotent recovery — the same 202, the same reservation, no
     second launch. Every refusal is a 409 naming what to do next.
 
-    Ordering (design §10b, hardened): INSPECT, then take the lifecycle
-    locks, then compare-and-reserve, then launch. The already-running
-    refusal has to come before the reservation, because it is not a
-    failure of the start — it is a request that should never have been
-    accepted, and accepting it means arbitrating ownership and then
-    unwinding it, which is where a valid owner's lease used to die. The
-    inspection is unlocked ON PURPOSE: no daemon call may be made while
-    the hub-wide cardinality lock is held. That leaves a race, so the
-    check is repeated authoritatively inside the launch, where losing
-    the race is an ordinary start failure rather than a lost lease.
+    Check the daemon outside the cardinality lock, before reserving.
+    Unwinding a start for an already running container used to destroy
+    the valid owner's lease. Launch checks again to cover the race
+    between inspection and reservation.
     """
-    sRunningRefusal = _fsRefusalForAlreadyRunningContainer(
-        connectionDocker, sName,
+    sRunningRefusal = await asyncio.to_thread(
+        _fsRefusalForAlreadyRunningContainer, connectionDocker, sName,
     )
     if sRunningRefusal:
         return (409, {"sName": sName, "sMessage": sRunningRefusal})
-    sUnbuiltRefusal = _fsRefusalForUnbuiltImage(connectionDocker, sName)
+    sUnbuiltRefusal = await asyncio.to_thread(
+        _fsRefusalForUnbuiltImage, connectionDocker, sName,
+    )
     if sUnbuiltRefusal:
         return (409, {
             "sName": sName, "sMessage": sUnbuiltRefusal, "sAction": "build",
@@ -267,6 +262,7 @@ async def ftBeginStart(
                 appState, sName, sBrowserSessionId,
                 sAcknowledgeReservationId,
             ),
+            fnRecheckClaim=fnRecheckClaim,
         )
     )
     if sOutcome == sessionLifecycle.S_START_REFUSED:
@@ -506,6 +502,7 @@ async def _fnLaunchStartTask(appState, sName, reservation, configProject):
             dictLaunch["sReason"],
         ))
         return
+    reservation.taskStart = dictLaunch["taskAsync"]
     _fnPublishActiveOperationId(appState, sName, reservation)
 
 
@@ -703,10 +700,19 @@ async def _fnSettleStartSuccess(
     """Clear the reservation, keep the ownership, publish SUCCEEDED."""
     containerMemoryWatch.fnRecordExitedEvidenceForApp(
         appState, sName, reservation.recordStartTask.dictExitedOomEvidence)
-    await asyncio.to_thread(
-        _fnSettleJournalQuietly, sName,
-        reservation.recordStartTask.sJournalOperationId,
-    )
+    try:
+        await fgenericAwaitJournalIo(
+            _fnSettleJournalQuietly, sName,
+            reservation.recordStartTask.sJournalOperationId,
+        )
+    except operationJournal.OperationJournalBackendError as errorBackend:
+        await sessionLifecycle.ftSettleFailedStartOwnership(
+            appState, sName, reservation.identityOwnership,
+            lambda recordOwner, errorBackend=errorBackend: _fbCommitStartedJournalFailure(
+                appState, sName, recordOwner, reservation, sContainerId, errorBackend,
+            ),
+        )
+        return
     async with sessionLifecycle.flockContainerMutationForAppState(
         appState, sName,
     ):
@@ -747,18 +753,60 @@ async def _fnSettleStartFailure(appState, sName, reservation, errorStart):
         reservation.sReservationId,
         reservation.recordStartTask.bProcessWasSignalled,
     )
+    bPhysicalStartUncertain = not dictSettlement["bConclusive"] or not dictTermination["bExited"]
+    sPhysicalCleanupDetail = dictSettlement["sDetail"]
+    bPhysicalCleanupConclusive = dictSettlement["bConclusive"]
+    dictSettlement = _fdictNormalizeStartSettlement(dictSettlement, dictTermination)
+
+    async def fnPrepareJournal():
+        nonlocal dictSettlement
+        try:
+            await fgenericAwaitJournalIo(
+                _fnPrepareFailedStartJournal,
+                sName, reservation.recordStartTask.sJournalOperationId,
+                dictSettlement, dictTermination,
+            )
+        except operationJournal.OperationJournalBackendError as errorBackend:
+            dictSettlement = dict(dictSettlement, bConclusive=False, sDetail=(
+                f"physical cleanup conclusive={bPhysicalCleanupConclusive} "
+                f"({sPhysicalCleanupDetail}); launch exited={dictTermination['bExited']}; "
+                f"journal settlement failed: {errorBackend}"
+            ))
+
     await sessionLifecycle.ftSettleFailedStartOwnership(
         appState, sName, reservation.identityOwnership,
         lambda recordOwner: _fbCommitFailedStart(
             appState, sName, recordOwner, reservation, errorStart,
-            dictSettlement, dictTermination,
+            dictSettlement, dictTermination, bPhysicalStartUncertain,
         ),
+        fnPrepareJournal=fnPrepareJournal,
     )
+
+
+def _fdictNormalizeStartSettlement(dictSettlement, dictTermination):
+    if not dictTermination["bExited"]:
+        return dict(dictSettlement, bConclusive=False, sDetail=(
+            "the launch process could not be confirmed exited"
+        ))
+    return dictSettlement
+
+
+def _fnPrepareFailedStartJournal(sName, sOperationId, dictSettlement, dictTermination):
+    if dictSettlement["bConclusive"] and dictTermination["bExited"]:
+        _fnSettleJournalQuietly(sName, sOperationId, dictSettlement)
+        return
+    try:
+        operationJournal.fnMarkOperationNeedsReconciliation(
+            sName, sOperationId,
+            sNote=f"start settlement inconclusive: {dictSettlement['sDetail']}",
+        )
+    except operationJournal.OperationJournalError as errorJournal:
+        logger.warning("Could not quarantine the start record for container '%s': %s", sName, errorJournal)
 
 
 def _fbCommitFailedStart(
     appState, sName, recordOwner, reservation, errorStart, dictSettlement,
-    dictTermination,
+    dictTermination, bPhysicalStartUncertain=None,
 ):
     """Commit one failed start under the authority's held locks.
 
@@ -766,21 +814,16 @@ def _fbCommitFailedStart(
     condition under which the lifecycle authority frees its flock.
     """
     sSafeError = _fsExplainedStartError(sName, errorStart)
-    if not dictTermination["bExited"]:
-        dictSettlement = dict(dictSettlement, bConclusive=False, sDetail=(
-            "the launch process could not be confirmed exited"
-        ))
-    if dictSettlement["bConclusive"]:
-        _fnSettleJournalQuietly(
-            sName, reservation.recordStartTask.sJournalOperationId,
-        )
-    else:
-        _fnQuarantineFailedStart(
-            appState, sName, recordOwner, reservation, dictSettlement,
-        )
+    if bPhysicalStartUncertain is None:
+        dictSettlement = _fdictNormalizeStartSettlement(dictSettlement, dictTermination)
+        bPhysicalStartUncertain = not dictSettlement["bConclusive"]
     bReservationStillOurs = recordOwner is not None and (
         recordOwner.reservation is reservation
     )
+    if not dictSettlement["bConclusive"] and (bReservationStillOurs or bPhysicalStartUncertain):
+        _fnQuarantineFailedStart(
+            appState, sName, recordOwner, reservation, dictSettlement,
+        )
     if bReservationStillOurs:
         # Compare-and-delete on the reservation identity: a NEWER
         # reservation on this record belongs to a later attempt, and a
@@ -791,8 +834,29 @@ def _fbCommitFailedStart(
         startResultStore.S_RESULT_FAILED,
         sSafeError=_fsCombineFailureDetail(sSafeError, dictSettlement),
         bQuarantined=not dictSettlement["bConclusive"],
+        sContainerId=reservation.recordStartTask.sCreatedContainerId,
     )
     return bReservationStillOurs and dictSettlement["bConclusive"]
+
+
+def _fbCommitStartedJournalFailure(
+    appState, sName, recordOwner, reservation, sContainerId, errorBackend,
+):
+    """Retain a real completed start with uncertain journal settlement."""
+    if recordOwner is not None and recordOwner.reservation is reservation:
+        recordOwner.sContainerId = sContainerId
+        _fnQuarantineFailedStart(appState, sName, recordOwner, reservation, {})
+        recordOwner.reservation = None
+    startResultStore.fnCloseStartResult(
+        appState, reservation.sReservationId, startResultStore.S_RESULT_FAILED,
+        sSafeError=(
+            "Container creation/start returned and running confirmation completed, "
+            f"but journal settlement failed: {errorBackend} "
+            "The journal is unresolved; reconcile before another attempt."
+        ),
+        bQuarantined=True, sContainerId=sContainerId,
+    )
+    return False
 
 
 def _fnQuarantineFailedStart(
@@ -806,19 +870,6 @@ def _fnQuarantineFailedStart(
     this hub nor the next hands the container to a second owner while a
     late create may still be landing.
     """
-    try:
-        operationJournal.fnMarkOperationNeedsReconciliation(
-            sName, reservation.recordStartTask.sJournalOperationId,
-            sNote=(
-                "start settlement inconclusive: "
-                f"{dictSettlement['sDetail']}"
-            ),
-        )
-    except operationJournal.OperationJournalError as errorJournal:
-        logger.warning(
-            "Could not quarantine the start record for container '%s': %s",
-            sName, errorJournal,
-        )
     if recordOwner is None:
         return
     listFenced = containerOwnership.flistPoisonAndFenceConnections(
@@ -839,8 +890,8 @@ def _fnQuarantineFailedStart(
     sessionLifecycle.fnScheduleConnectionFencing(listFenced)
 
 
-def _fnSettleJournalQuietly(sName, sOperationId):
-    """Settle a start's journal record; report, never mask, a failure."""
+def _fnSettleJournalQuietly(sName, sOperationId, dictSettlement=None):
+    """Keep journal quarantine visible when a failed launch was physically cleaned up."""
     try:
         operationJournal.fnSettleOperation(sName, sOperationId)
     except operationJournal.OperationJournalError as errorJournal:
@@ -848,6 +899,15 @@ def _fnSettleJournalQuietly(sName, sOperationId):
             "Could not settle the start journal record for container "
             "'%s': %s", sName, errorJournal,
         )
+        if dictSettlement is None:
+            return
+        if isinstance(errorJournal, operationJournal.OperationJournalUnreadableError):
+            sReason = "the operation journal is unreadable"
+        elif isinstance(errorJournal, operationJournal.OperationJournalReconciliationRequiredError):
+            sReason = "this start's journal record already needs reconciliation"
+        else:
+            return
+        dictSettlement.update(bConclusive=False, sDetail=f"physical cleanup was conclusive. {sReason}")
 
 
 def _fsSafeStartError(errorStart):
@@ -896,32 +956,39 @@ def _fsCombineFailureDetail(sSafeError, dictSettlement):
 async def ftCancelStart(
     appState, sName, sBrowserSessionId, sReservationId="",
 ):
-    """Cancel an in-flight start; return ``(iStatusCode, dictBody)``.
+    """Request cancellation and report how the start actually settled.
 
-    A DISTINCT explicit operation (§10b): a host transfer adopts a
-    running start and never doubles as a cancel, so "hand this to my new
-    session" and "kill this" can never be the same ambiguous call. The
-    signal is delivered out of band — the start task itself remains the
-    single party that settles the journal, clears the reservation, and
-    frees the flock, after its process is confirmed exited.
+    A transfer adopts the task without cancelling it (§10b). Only the start
+    task settles the journal, clears the reservation and releases the flock
+    after confirmed process exit.
     """
-    async with sessionLifecycle.flockContainerMutationForAppState(
-        appState, sName,
-    ):
-        iCode, dictBody, reservation = _ftMarkCancelRequested(
-            appState, sName, sBrowserSessionId, sReservationId,
-        )
-    if reservation is None:
-        return (iCode, dictBody)
-    await asyncio.to_thread(reservation.recordStartTask.fdictTerminateLaunch)
-    bSettled = await _fbAwaitStartTaskSettlement(appState, sName)
-    return (200, _fdictCancelOutcome(
-        appState, sName, reservation, bSettled,
-    ))
+    reservation = None
+    try:
+        async with sessionLifecycle.flockContainerMutationForAppState(
+            appState, sName,
+        ):
+            iCode, dictBody, reservation = _ftMarkCancelRequested(
+                appState, sName, sBrowserSessionId, sReservationId,
+                bWriteJournal=False,
+            )
+            if reservation is None:
+                return (iCode, dictBody)
+            # Keep the record through settlement even if a poll prunes it.
+            sReservationId = reservation.sReservationId
+            recordResult = startResultStore.frecordStartResultById(appState, sReservationId)
+            await fgenericAwaitJournalIo(
+                _fnRequestJournalCancelQuietly,
+                sName, reservation.recordStartTask.sJournalOperationId,
+            )
+    finally:
+        if reservation is not None:
+            await asyncio.to_thread(reservation.recordStartTask.fdictTerminateLaunch)
+    bSettled = await _fbAwaitStartTaskSettlement(reservation.taskStart)
+    return (200, _fdictCancelOutcome(sName, sReservationId, recordResult, bSettled))
 
 
 def _ftMarkCancelRequested(
-    appState, sName, sBrowserSessionId, sReservationId,
+    appState, sName, sBrowserSessionId, sReservationId, bWriteJournal=True,
 ):
     """Authorize the cancel and flag the task, under the mutation lock."""
     recordOwner = getattr(appState, "dictContainerOwners", {}).get(sName)
@@ -948,9 +1015,10 @@ def _ftMarkCancelRequested(
             ),
         }, None)
     reservation.recordStartTask.bCancelRequested = True
-    _fnRequestJournalCancelQuietly(
-        sName, reservation.recordStartTask.sJournalOperationId,
-    )
+    if bWriteJournal:
+        _fnRequestJournalCancelQuietly(
+            sName, reservation.recordStartTask.sJournalOperationId,
+        )
     return (200, {}, reservation)
 
 
@@ -964,14 +1032,13 @@ def _fnRequestJournalCancelQuietly(sName, sOperationId):
         pass
 
 
-async def _fbAwaitStartTaskSettlement(appState, sName):
-    """Wait, bounded, for the start task to finish settling itself."""
-    recordTask = getattr(appState, "dictDurableTaskRecords", {}).get(sName)
-    if recordTask is None or recordTask.taskAsync is None:
+async def _fbAwaitStartTaskSettlement(taskStart):
+    """Wait only for the requested start, even if its name has been reused."""
+    if taskStart is None:
         return True
     try:
         await asyncio.wait_for(
-            asyncio.shield(recordTask.taskAsync),
+            asyncio.shield(taskStart),
             _F_CANCEL_SETTLE_WAIT_SECONDS,
         )
     except (asyncio.TimeoutError, asyncio.CancelledError):
@@ -981,24 +1048,23 @@ async def _fbAwaitStartTaskSettlement(appState, sName):
     return True
 
 
-def _fdictCancelOutcome(appState, sName, reservation, bSettled):
-    """Return the honest cancel report — never "done" for still-running."""
-    recordResult = startResultStore.frecordStartResultById(
-        appState, reservation.sReservationId,
-    )
+def _fdictCancelOutcome(sName, sReservationId, recordResult, bSettled):
+    """A completed task can have succeeded before cancellation took effect."""
+    sState = recordResult.sState if recordResult else startResultStore.S_RESULT_PENDING
+    bCancelled = bSettled and sState == startResultStore.S_RESULT_FAILED
+    sMessage = ""
+    if sState == startResultStore.S_RESULT_SUCCEEDED:
+        sMessage = "The start succeeded. The cancellation request arrived too late."
+    elif not bSettled:
+        sMessage = "The start is still terminating; poll its status for the outcome."
+    elif not bCancelled:
+        sMessage = "The start outcome is still pending. Check its status again."
     return {
         "sName": sName,
-        "sReservationId": reservation.sReservationId,
-        "bCancelled": bSettled,
-        "sState": (
-            recordResult.sState if recordResult
-            else startResultStore.S_RESULT_PENDING
-        ),
-        "sMessage": (
-            "" if bSettled else
-            "The start is still terminating; poll its status for the "
-            "outcome."
-        ),
+        "sReservationId": sReservationId,
+        "bCancelled": bCancelled,
+        "sState": sState,
+        "sMessage": sMessage,
         "bQuarantined": bool(recordResult and recordResult.bQuarantined),
     }
 

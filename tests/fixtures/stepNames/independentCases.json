@@ -1,0 +1,2055 @@
+{
+  "iSchemaVersion": 1,
+  "listCases": [
+    {
+      "dictExpected": {
+        "sOutcome": "VALUE",
+        "sSlug": "A",
+        "sTrimmedName": "a"
+      },
+      "listCodepoints": [
+        97
+      ],
+      "sCase": "single-letter"
+    },
+    {
+      "dictExpected": {
+        "sOutcome": "VALUE",
+        "sSlug": "ABCD",
+        "sTrimmedName": "aB   cD"
+      },
+      "listCodepoints": [
+        32,
+        32,
+        97,
+        66,
+        32,
+        32,
+        32,
+        99,
+        68,
+        32,
+        32
+      ],
+      "sCase": "preserve-interior-case"
+    },
+    {
+      "dictExpected": {
+        "sOutcome": "VALUE",
+        "sSlug": "AB-12XY",
+        "sTrimmedName": "AB-12 xY"
+      },
+      "listCodepoints": [
+        65,
+        66,
+        45,
+        49,
+        50,
+        32,
+        120,
+        89
+      ],
+      "sCase": "hyphen-interior"
+    },
+    {
+      "dictExpected": {
+        "sOutcome": "VALUE",
+        "sSlug": "123Abc",
+        "sTrimmedName": "123 abc"
+      },
+      "listCodepoints": [
+        49,
+        50,
+        51,
+        32,
+        97,
+        98,
+        99
+      ],
+      "sCase": "leading-digit"
+    },
+    {
+      "dictExpected": {
+        "sOutcome": "VALUE",
+        "sSlug": "-abc",
+        "sTrimmedName": "-abc"
+      },
+      "listCodepoints": [
+        32,
+        45,
+        97,
+        98,
+        99,
+        32
+      ],
+      "sCase": "leading-hyphen-does-not-capitalize-next"
+    },
+    {
+      "dictExpected": {
+        "sOutcome": "VALUE",
+        "sSlug": "-A-",
+        "sTrimmedName": "- a -"
+      },
+      "listCodepoints": [
+        32,
+        45,
+        32,
+        97,
+        32,
+        45,
+        32
+      ],
+      "sCase": "hyphen-only-word"
+    },
+    {
+      "dictExpected": {
+        "sOutcome": "VALUE",
+        "sSlug": "Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sTrimmedName": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "listCodepoints": [
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97
+      ],
+      "sCase": "length100"
+    },
+    {
+      "dictExpected": {
+        "sOutcome": "VALUE",
+        "sSlug": "Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "sTrimmedName": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "listCodepoints": [
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32,
+        32
+      ],
+      "sCase": "trim-before-length"
+    },
+    {
+      "dictExpected": {
+        "sExceptionType": "ValueError",
+        "sMessage": "The step name must not be empty",
+        "sOutcome": "REFUSED"
+      },
+      "listCodepoints": [],
+      "sCase": "empty"
+    },
+    {
+      "dictExpected": {
+        "sExceptionType": "ValueError",
+        "sMessage": "The step name must not be empty",
+        "sOutcome": "REFUSED"
+      },
+      "listCodepoints": [
+        32,
+        9,
+        160
+      ],
+      "sCase": "whitespace-only"
+    },
+    {
+      "dictExpected": {
+        "sExceptionType": "ValueError",
+        "sMessage": "Step names are limited to 100 characters",
+        "sOutcome": "REFUSED"
+      },
+      "listCodepoints": [
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97
+      ],
+      "sCase": "101ascii"
+    },
+    {
+      "dictExpected": {
+        "sExceptionType": "ValueError",
+        "sMessage": "Step names are limited to 100 characters",
+        "sOutcome": "REFUSED"
+      },
+      "listCodepoints": [
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512
+      ],
+      "sCase": "101invalid-codepoints"
+    },
+    {
+      "dictExpected": {
+        "sExceptionType": "ValueError",
+        "sMessage": "Step names may contain only letters, digits, spaces, and hyphens \u2014 the name becomes the step's directory name",
+        "sOutcome": "REFUSED"
+      },
+      "listCodepoints": [
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512,
+        128512
+      ],
+      "sCase": "100invalid-codepoints"
+    },
+    {
+      "dictExpected": {
+        "sExceptionType": "ValueError",
+        "sMessage": "Step names may contain only letters, digits, spaces, and hyphens \u2014 the name becomes the step's directory name",
+        "sOutcome": "REFUSED"
+      },
+      "listCodepoints": [
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233
+      ],
+      "sCase": "100nonascii"
+    },
+    {
+      "dictExpected": {
+        "sExceptionType": "ValueError",
+        "sMessage": "Step names are limited to 100 characters",
+        "sOutcome": "REFUSED"
+      },
+      "listCodepoints": [
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233,
+        233
+      ],
+      "sCase": "101nonascii"
+    },
+    {
+      "dictExpected": {
+        "sExceptionType": "ValueError",
+        "sMessage": "Step names may contain only letters, digits, spaces, and hyphens \u2014 the name becomes the step's directory name",
+        "sOutcome": "REFUSED"
+      },
+      "listCodepoints": [
+        97,
+        55296
+      ],
+      "sCase": "lone-surrogate"
+    },
+    {
+      "dictExpected": {
+        "sExceptionType": "ValueError",
+        "sMessage": "Step names are limited to 100 characters",
+        "sOutcome": "REFUSED"
+      },
+      "listCodepoints": [
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296,
+        55296
+      ],
+      "sCase": "101surrogates"
+    },
+    {
+      "dictExpected": {
+        "sExceptionType": "ValueError",
+        "sMessage": "Step names may contain only letters, digits, spaces, and hyphens \u2014 the name becomes the step's directory name",
+        "sOutcome": "REFUSED"
+      },
+      "listCodepoints": [
+        97,
+        0,
+        98
+      ],
+      "sCase": "nul"
+    },
+    {
+      "dictExpected": {
+        "sExceptionType": "ValueError",
+        "sMessage": "Step names may contain only letters, digits, spaces, and hyphens \u2014 the name becomes the step's directory name",
+        "sOutcome": "REFUSED"
+      },
+      "listCodepoints": [
+        97,
+        47,
+        98
+      ],
+      "sCase": "slash"
+    },
+    {
+      "dictExpected": {
+        "sExceptionType": "ValueError",
+        "sMessage": "Step names may contain only letters, digits, spaces, and hyphens \u2014 the name becomes the step's directory name",
+        "sOutcome": "REFUSED"
+      },
+      "listCodepoints": [
+        97,
+        92,
+        98
+      ],
+      "sCase": "backslash"
+    },
+    {
+      "dictExpected": {
+        "sExceptionType": "ValueError",
+        "sMessage": "Step names may contain only letters, digits, spaces, and hyphens \u2014 the name becomes the step's directory name",
+        "sOutcome": "REFUSED"
+      },
+      "listCodepoints": [
+        97,
+        95,
+        98
+      ],
+      "sCase": "underscore"
+    },
+    {
+      "dictExpected": {
+        "sExceptionType": "ValueError",
+        "sMessage": "Step names may contain only letters, digits, spaces, and hyphens \u2014 the name becomes the step's directory name",
+        "sOutcome": "REFUSED"
+      },
+      "listCodepoints": [
+        111,
+        110,
+        101,
+        39,
+        115,
+        32,
+        115,
+        116,
+        101,
+        112
+      ],
+      "sCase": "quote"
+    },
+    {
+      "dictExpected": {
+        "sExceptionType": "ValueError",
+        "sMessage": "Step names may contain only letters, digits, spaces, and hyphens \u2014 the name becomes the step's directory name",
+        "sOutcome": "REFUSED"
+      },
+      "listCodepoints": [
+        97,
+        46,
+        98
+      ],
+      "sCase": "dot"
+    },
+    {
+      "dictExpected": {
+        "sExceptionType": "ValueError",
+        "sMessage": "Step names need at least one letter or digit",
+        "sOutcome": "REFUSED"
+      },
+      "listCodepoints": [
+        45,
+        45,
+        45
+      ],
+      "sCase": "only-hyphens"
+    },
+    {
+      "dictExpected": {
+        "sExceptionType": "ValueError",
+        "sMessage": "Step names need at least one letter or digit",
+        "sOutcome": "REFUSED"
+      },
+      "listCodepoints": [
+        45,
+        45,
+        45,
+        32,
+        45,
+        45,
+        45
+      ],
+      "sCase": "only-hyphens-and-spaces"
+    },
+    {
+      "dictExpected": {
+        "sExceptionType": "ValueError",
+        "sMessage": "Step names may contain only letters, digits, spaces, and hyphens \u2014 the name becomes the step's directory name",
+        "sOutcome": "REFUSED"
+      },
+      "listCodepoints": [
+        97,
+        9,
+        98
+      ],
+      "sCase": "internal-tab"
+    },
+    {
+      "dictExpected": {
+        "sExceptionType": "ValueError",
+        "sMessage": "Step names may contain only letters, digits, spaces, and hyphens \u2014 the name becomes the step's directory name",
+        "sOutcome": "REFUSED"
+      },
+      "listCodepoints": [
+        8203,
+        97,
+        8203
+      ],
+      "sCase": "zero-width-space"
+    },
+    {
+      "dictExpected": {
+        "sExceptionType": "ValueError",
+        "sMessage": "Step names may contain only letters, digits, spaces, and hyphens \u2014 the name becomes the step's directory name",
+        "sOutcome": "REFUSED"
+      },
+      "listCodepoints": [
+        65279,
+        97
+      ],
+      "sCase": "byte-order-mark"
+    },
+    {
+      "dictExpected": {
+        "sExceptionType": "ValueError",
+        "sMessage": "Step names may contain only letters, digits, spaces, and hyphens \u2014 the name becomes the step's directory name",
+        "sOutcome": "REFUSED"
+      },
+      "listCodepoints": [
+        6158,
+        97
+      ],
+      "sCase": "mongolian-vowel-separator"
+    },
+    {
+      "dictExpected": {
+        "sExceptionType": "ValueError",
+        "sMessage": "Step names may contain only letters, digits, spaces, and hyphens \u2014 the name becomes the step's directory name",
+        "sOutcome": "REFUSED"
+      },
+      "listCodepoints": [
+        27,
+        97
+      ],
+      "sCase": "escape-not-whitespace"
+    },
+    {
+      "dictExpected": {
+        "sOutcome": "VALUE",
+        "sSlug": "A",
+        "sTrimmedName": "a"
+      },
+      "listCodepoints": [
+        9,
+        97,
+        9
+      ],
+      "sCase": "trim-0009"
+    },
+    {
+      "dictExpected": {
+        "sExceptionType": "ValueError",
+        "sMessage": "Step names may contain only letters, digits, spaces, and hyphens \u2014 the name becomes the step's directory name",
+        "sOutcome": "REFUSED"
+      },
+      "listCodepoints": [
+        97,
+        9,
+        98
+      ],
+      "sCase": "interior-reject-0009"
+    },
+    {
+      "dictExpected": {
+        "sOutcome": "VALUE",
+        "sSlug": "A",
+        "sTrimmedName": "a"
+      },
+      "listCodepoints": [
+        10,
+        97,
+        10
+      ],
+      "sCase": "trim-000a"
+    },
+    {
+      "dictExpected": {
+        "sExceptionType": "ValueError",
+        "sMessage": "Step names may contain only letters, digits, spaces, and hyphens \u2014 the name becomes the step's directory name",
+        "sOutcome": "REFUSED"
+      },
+      "listCodepoints": [
+        97,
+        10,
+        98
+      ],
+      "sCase": "interior-reject-000a"
+    },
+    {
+      "dictExpected": {
+        "sOutcome": "VALUE",
+        "sSlug": "A",
+        "sTrimmedName": "a"
+      },
+      "listCodepoints": [
+        11,
+        97,
+        11
+      ],
+      "sCase": "trim-000b"
+    },
+    {
+      "dictExpected": {
+        "sExceptionType": "ValueError",
+        "sMessage": "Step names may contain only letters, digits, spaces, and hyphens \u2014 the name becomes the step's directory name",
+        "sOutcome": "REFUSED"
+      },
+      "listCodepoints": [
+        97,
+        11,
+        98
+      ],
+      "sCase": "interior-reject-000b"
+    },
+    {
+      "dictExpected": {
+        "sOutcome": "VALUE",
+        "sSlug": "A",
+        "sTrimmedName": "a"
+      },
+      "listCodepoints": [
+        12,
+        97,
+        12
+      ],
+      "sCase": "trim-000c"
+    },
+    {
+      "dictExpected": {
+        "sExceptionType": "ValueError",
+        "sMessage": "Step names may contain only letters, digits, spaces, and hyphens \u2014 the name becomes the step's directory name",
+        "sOutcome": "REFUSED"
+      },
+      "listCodepoints": [
+        97,
+        12,
+        98
+      ],
+      "sCase": "interior-reject-000c"
+    },
+    {
+      "dictExpected": {
+        "sOutcome": "VALUE",
+        "sSlug": "A",
+        "sTrimmedName": "a"
+      },
+      "listCodepoints": [
+        13,
+        97,
+        13
+      ],
+      "sCase": "trim-000d"
+    },
+    {
+      "dictExpected": {
+        "sExceptionType": "ValueError",
+        "sMessage": "Step names may contain only letters, digits, spaces, and hyphens \u2014 the name becomes the step's directory name",
+        "sOutcome": "REFUSED"
+      },
+      "listCodepoints": [
+        97,
+        13,
+        98
+      ],
+      "sCase": "interior-reject-000d"
+    },
+    {
+      "dictExpected": {
+        "sOutcome": "VALUE",
+        "sSlug": "A",
+        "sTrimmedName": "a"
+      },
+      "listCodepoints": [
+        28,
+        97,
+        28
+      ],
+      "sCase": "trim-001c"
+    },
+    {
+      "dictExpected": {
+        "sExceptionType": "ValueError",
+        "sMessage": "Step names may contain only letters, digits, spaces, and hyphens \u2014 the name becomes the step's directory name",
+        "sOutcome": "REFUSED"
+      },
+      "listCodepoints": [
+        97,
+        28,
+        98
+      ],
+      "sCase": "interior-reject-001c"
+    },
+    {
+      "dictExpected": {
+        "sOutcome": "VALUE",
+        "sSlug": "A",
+        "sTrimmedName": "a"
+      },
+      "listCodepoints": [
+        29,
+        97,
+        29
+      ],
+      "sCase": "trim-001d"
+    },
+    {
+      "dictExpected": {
+        "sExceptionType": "ValueError",
+        "sMessage": "Step names may contain only letters, digits, spaces, and hyphens \u2014 the name becomes the step's directory name",
+        "sOutcome": "REFUSED"
+      },
+      "listCodepoints": [
+        97,
+        29,
+        98
+      ],
+      "sCase": "interior-reject-001d"
+    },
+    {
+      "dictExpected": {
+        "sOutcome": "VALUE",
+        "sSlug": "A",
+        "sTrimmedName": "a"
+      },
+      "listCodepoints": [
+        30,
+        97,
+        30
+      ],
+      "sCase": "trim-001e"
+    },
+    {
+      "dictExpected": {
+        "sExceptionType": "ValueError",
+        "sMessage": "Step names may contain only letters, digits, spaces, and hyphens \u2014 the name becomes the step's directory name",
+        "sOutcome": "REFUSED"
+      },
+      "listCodepoints": [
+        97,
+        30,
+        98
+      ],
+      "sCase": "interior-reject-001e"
+    },
+    {
+      "dictExpected": {
+        "sOutcome": "VALUE",
+        "sSlug": "A",
+        "sTrimmedName": "a"
+      },
+      "listCodepoints": [
+        31,
+        97,
+        31
+      ],
+      "sCase": "trim-001f"
+    },
+    {
+      "dictExpected": {
+        "sExceptionType": "ValueError",
+        "sMessage": "Step names may contain only letters, digits, spaces, and hyphens \u2014 the name becomes the step's directory name",
+        "sOutcome": "REFUSED"
+      },
+      "listCodepoints": [
+        97,
+        31,
+        98
+      ],
+      "sCase": "interior-reject-001f"
+    },
+    {
+      "dictExpected": {
+        "sOutcome": "VALUE",
+        "sSlug": "A",
+        "sTrimmedName": "a"
+      },
+      "listCodepoints": [
+        32,
+        97,
+        32
+      ],
+      "sCase": "trim-0020"
+    },
+    {
+      "dictExpected": {
+        "sOutcome": "VALUE",
+        "sSlug": "AB",
+        "sTrimmedName": "a b"
+      },
+      "listCodepoints": [
+        97,
+        32,
+        98
+      ],
+      "sCase": "interior-space"
+    },
+    {
+      "dictExpected": {
+        "sOutcome": "VALUE",
+        "sSlug": "A",
+        "sTrimmedName": "a"
+      },
+      "listCodepoints": [
+        133,
+        97,
+        133
+      ],
+      "sCase": "trim-0085"
+    },
+    {
+      "dictExpected": {
+        "sExceptionType": "ValueError",
+        "sMessage": "Step names may contain only letters, digits, spaces, and hyphens \u2014 the name becomes the step's directory name",
+        "sOutcome": "REFUSED"
+      },
+      "listCodepoints": [
+        97,
+        133,
+        98
+      ],
+      "sCase": "interior-reject-0085"
+    },
+    {
+      "dictExpected": {
+        "sOutcome": "VALUE",
+        "sSlug": "A",
+        "sTrimmedName": "a"
+      },
+      "listCodepoints": [
+        160,
+        97,
+        160
+      ],
+      "sCase": "trim-00a0"
+    },
+    {
+      "dictExpected": {
+        "sExceptionType": "ValueError",
+        "sMessage": "Step names may contain only letters, digits, spaces, and hyphens \u2014 the name becomes the step's directory name",
+        "sOutcome": "REFUSED"
+      },
+      "listCodepoints": [
+        97,
+        160,
+        98
+      ],
+      "sCase": "interior-reject-00a0"
+    },
+    {
+      "dictExpected": {
+        "sOutcome": "VALUE",
+        "sSlug": "A",
+        "sTrimmedName": "a"
+      },
+      "listCodepoints": [
+        5760,
+        97,
+        5760
+      ],
+      "sCase": "trim-1680"
+    },
+    {
+      "dictExpected": {
+        "sExceptionType": "ValueError",
+        "sMessage": "Step names may contain only letters, digits, spaces, and hyphens \u2014 the name becomes the step's directory name",
+        "sOutcome": "REFUSED"
+      },
+      "listCodepoints": [
+        97,
+        5760,
+        98
+      ],
+      "sCase": "interior-reject-1680"
+    },
+    {
+      "dictExpected": {
+        "sOutcome": "VALUE",
+        "sSlug": "A",
+        "sTrimmedName": "a"
+      },
+      "listCodepoints": [
+        8192,
+        97,
+        8192
+      ],
+      "sCase": "trim-2000"
+    },
+    {
+      "dictExpected": {
+        "sExceptionType": "ValueError",
+        "sMessage": "Step names may contain only letters, digits, spaces, and hyphens \u2014 the name becomes the step's directory name",
+        "sOutcome": "REFUSED"
+      },
+      "listCodepoints": [
+        97,
+        8192,
+        98
+      ],
+      "sCase": "interior-reject-2000"
+    },
+    {
+      "dictExpected": {
+        "sOutcome": "VALUE",
+        "sSlug": "A",
+        "sTrimmedName": "a"
+      },
+      "listCodepoints": [
+        8193,
+        97,
+        8193
+      ],
+      "sCase": "trim-2001"
+    },
+    {
+      "dictExpected": {
+        "sExceptionType": "ValueError",
+        "sMessage": "Step names may contain only letters, digits, spaces, and hyphens \u2014 the name becomes the step's directory name",
+        "sOutcome": "REFUSED"
+      },
+      "listCodepoints": [
+        97,
+        8193,
+        98
+      ],
+      "sCase": "interior-reject-2001"
+    },
+    {
+      "dictExpected": {
+        "sOutcome": "VALUE",
+        "sSlug": "A",
+        "sTrimmedName": "a"
+      },
+      "listCodepoints": [
+        8194,
+        97,
+        8194
+      ],
+      "sCase": "trim-2002"
+    },
+    {
+      "dictExpected": {
+        "sExceptionType": "ValueError",
+        "sMessage": "Step names may contain only letters, digits, spaces, and hyphens \u2014 the name becomes the step's directory name",
+        "sOutcome": "REFUSED"
+      },
+      "listCodepoints": [
+        97,
+        8194,
+        98
+      ],
+      "sCase": "interior-reject-2002"
+    },
+    {
+      "dictExpected": {
+        "sOutcome": "VALUE",
+        "sSlug": "A",
+        "sTrimmedName": "a"
+      },
+      "listCodepoints": [
+        8195,
+        97,
+        8195
+      ],
+      "sCase": "trim-2003"
+    },
+    {
+      "dictExpected": {
+        "sExceptionType": "ValueError",
+        "sMessage": "Step names may contain only letters, digits, spaces, and hyphens \u2014 the name becomes the step's directory name",
+        "sOutcome": "REFUSED"
+      },
+      "listCodepoints": [
+        97,
+        8195,
+        98
+      ],
+      "sCase": "interior-reject-2003"
+    },
+    {
+      "dictExpected": {
+        "sOutcome": "VALUE",
+        "sSlug": "A",
+        "sTrimmedName": "a"
+      },
+      "listCodepoints": [
+        8196,
+        97,
+        8196
+      ],
+      "sCase": "trim-2004"
+    },
+    {
+      "dictExpected": {
+        "sExceptionType": "ValueError",
+        "sMessage": "Step names may contain only letters, digits, spaces, and hyphens \u2014 the name becomes the step's directory name",
+        "sOutcome": "REFUSED"
+      },
+      "listCodepoints": [
+        97,
+        8196,
+        98
+      ],
+      "sCase": "interior-reject-2004"
+    },
+    {
+      "dictExpected": {
+        "sOutcome": "VALUE",
+        "sSlug": "A",
+        "sTrimmedName": "a"
+      },
+      "listCodepoints": [
+        8197,
+        97,
+        8197
+      ],
+      "sCase": "trim-2005"
+    },
+    {
+      "dictExpected": {
+        "sExceptionType": "ValueError",
+        "sMessage": "Step names may contain only letters, digits, spaces, and hyphens \u2014 the name becomes the step's directory name",
+        "sOutcome": "REFUSED"
+      },
+      "listCodepoints": [
+        97,
+        8197,
+        98
+      ],
+      "sCase": "interior-reject-2005"
+    },
+    {
+      "dictExpected": {
+        "sOutcome": "VALUE",
+        "sSlug": "A",
+        "sTrimmedName": "a"
+      },
+      "listCodepoints": [
+        8198,
+        97,
+        8198
+      ],
+      "sCase": "trim-2006"
+    },
+    {
+      "dictExpected": {
+        "sExceptionType": "ValueError",
+        "sMessage": "Step names may contain only letters, digits, spaces, and hyphens \u2014 the name becomes the step's directory name",
+        "sOutcome": "REFUSED"
+      },
+      "listCodepoints": [
+        97,
+        8198,
+        98
+      ],
+      "sCase": "interior-reject-2006"
+    },
+    {
+      "dictExpected": {
+        "sOutcome": "VALUE",
+        "sSlug": "A",
+        "sTrimmedName": "a"
+      },
+      "listCodepoints": [
+        8199,
+        97,
+        8199
+      ],
+      "sCase": "trim-2007"
+    },
+    {
+      "dictExpected": {
+        "sExceptionType": "ValueError",
+        "sMessage": "Step names may contain only letters, digits, spaces, and hyphens \u2014 the name becomes the step's directory name",
+        "sOutcome": "REFUSED"
+      },
+      "listCodepoints": [
+        97,
+        8199,
+        98
+      ],
+      "sCase": "interior-reject-2007"
+    },
+    {
+      "dictExpected": {
+        "sOutcome": "VALUE",
+        "sSlug": "A",
+        "sTrimmedName": "a"
+      },
+      "listCodepoints": [
+        8200,
+        97,
+        8200
+      ],
+      "sCase": "trim-2008"
+    },
+    {
+      "dictExpected": {
+        "sExceptionType": "ValueError",
+        "sMessage": "Step names may contain only letters, digits, spaces, and hyphens \u2014 the name becomes the step's directory name",
+        "sOutcome": "REFUSED"
+      },
+      "listCodepoints": [
+        97,
+        8200,
+        98
+      ],
+      "sCase": "interior-reject-2008"
+    },
+    {
+      "dictExpected": {
+        "sOutcome": "VALUE",
+        "sSlug": "A",
+        "sTrimmedName": "a"
+      },
+      "listCodepoints": [
+        8201,
+        97,
+        8201
+      ],
+      "sCase": "trim-2009"
+    },
+    {
+      "dictExpected": {
+        "sExceptionType": "ValueError",
+        "sMessage": "Step names may contain only letters, digits, spaces, and hyphens \u2014 the name becomes the step's directory name",
+        "sOutcome": "REFUSED"
+      },
+      "listCodepoints": [
+        97,
+        8201,
+        98
+      ],
+      "sCase": "interior-reject-2009"
+    },
+    {
+      "dictExpected": {
+        "sOutcome": "VALUE",
+        "sSlug": "A",
+        "sTrimmedName": "a"
+      },
+      "listCodepoints": [
+        8202,
+        97,
+        8202
+      ],
+      "sCase": "trim-200a"
+    },
+    {
+      "dictExpected": {
+        "sExceptionType": "ValueError",
+        "sMessage": "Step names may contain only letters, digits, spaces, and hyphens \u2014 the name becomes the step's directory name",
+        "sOutcome": "REFUSED"
+      },
+      "listCodepoints": [
+        97,
+        8202,
+        98
+      ],
+      "sCase": "interior-reject-200a"
+    },
+    {
+      "dictExpected": {
+        "sOutcome": "VALUE",
+        "sSlug": "A",
+        "sTrimmedName": "a"
+      },
+      "listCodepoints": [
+        8232,
+        97,
+        8232
+      ],
+      "sCase": "trim-2028"
+    },
+    {
+      "dictExpected": {
+        "sExceptionType": "ValueError",
+        "sMessage": "Step names may contain only letters, digits, spaces, and hyphens \u2014 the name becomes the step's directory name",
+        "sOutcome": "REFUSED"
+      },
+      "listCodepoints": [
+        97,
+        8232,
+        98
+      ],
+      "sCase": "interior-reject-2028"
+    },
+    {
+      "dictExpected": {
+        "sOutcome": "VALUE",
+        "sSlug": "A",
+        "sTrimmedName": "a"
+      },
+      "listCodepoints": [
+        8233,
+        97,
+        8233
+      ],
+      "sCase": "trim-2029"
+    },
+    {
+      "dictExpected": {
+        "sExceptionType": "ValueError",
+        "sMessage": "Step names may contain only letters, digits, spaces, and hyphens \u2014 the name becomes the step's directory name",
+        "sOutcome": "REFUSED"
+      },
+      "listCodepoints": [
+        97,
+        8233,
+        98
+      ],
+      "sCase": "interior-reject-2029"
+    },
+    {
+      "dictExpected": {
+        "sOutcome": "VALUE",
+        "sSlug": "A",
+        "sTrimmedName": "a"
+      },
+      "listCodepoints": [
+        8239,
+        97,
+        8239
+      ],
+      "sCase": "trim-202f"
+    },
+    {
+      "dictExpected": {
+        "sExceptionType": "ValueError",
+        "sMessage": "Step names may contain only letters, digits, spaces, and hyphens \u2014 the name becomes the step's directory name",
+        "sOutcome": "REFUSED"
+      },
+      "listCodepoints": [
+        97,
+        8239,
+        98
+      ],
+      "sCase": "interior-reject-202f"
+    },
+    {
+      "dictExpected": {
+        "sOutcome": "VALUE",
+        "sSlug": "A",
+        "sTrimmedName": "a"
+      },
+      "listCodepoints": [
+        8287,
+        97,
+        8287
+      ],
+      "sCase": "trim-205f"
+    },
+    {
+      "dictExpected": {
+        "sExceptionType": "ValueError",
+        "sMessage": "Step names may contain only letters, digits, spaces, and hyphens \u2014 the name becomes the step's directory name",
+        "sOutcome": "REFUSED"
+      },
+      "listCodepoints": [
+        97,
+        8287,
+        98
+      ],
+      "sCase": "interior-reject-205f"
+    },
+    {
+      "dictExpected": {
+        "sOutcome": "VALUE",
+        "sSlug": "A",
+        "sTrimmedName": "a"
+      },
+      "listCodepoints": [
+        12288,
+        97,
+        12288
+      ],
+      "sCase": "trim-3000"
+    },
+    {
+      "dictExpected": {
+        "sExceptionType": "ValueError",
+        "sMessage": "Step names may contain only letters, digits, spaces, and hyphens \u2014 the name becomes the step's directory name",
+        "sOutcome": "REFUSED"
+      },
+      "listCodepoints": [
+        97,
+        12288,
+        98
+      ],
+      "sCase": "interior-reject-3000"
+    }
+  ],
+  "sScope": "Proposed shared literal independent-oracle cases; not candidate/Python outputs and no tests executed."
+}

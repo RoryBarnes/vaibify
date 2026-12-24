@@ -70,7 +70,7 @@ from dataclasses import dataclass, field
 from vaibify.config import pidFileRegistry
 from vaibify.config.containerLock import (
     ContainerBusyOperationError,
-    ContainerLockedError,
+    ContainerLockedError, ContainerCoordinationError,
     ContainerQuarantinedError,
     ffileAcquireContainerLock,
     fnReleaseContainerLock,
@@ -456,16 +456,15 @@ def _ftClaimUnowned(
     dictContainerOwners, sName, iPort, sContainerId, sBrowserSessionId="",
     dictSessionOwner=None, connectionDocker=None,
 ):
-    """Acquire the host flock for an unowned container and mint a lease.
-
-    A container whose operation journal is quarantined is refused even
-    though its flock is free: the write-ahead record of an unsettled
-    past operation outlives the process that held the flock.
-    """
+    """Mint a lease only after locking and checking for surviving journal records."""
     try:
         fileHandleLock = ffileAcquireContainerLock(sName, iPort, connectionDocker)
     except ContainerQuarantinedError as error:
         return (409, _fdictQuarantineRefused(sName, error))
+    except ContainerCoordinationError as error:
+        logger.info("CLAIM held for %r: %s", sName, error)
+        return (409, {"sName": sName, "bClaimed": False, "bBusy": error.bBusy,
+                      "bCoordinationUnknown": True, "sMessage": str(error)})
     except ContainerLockedError as error:
         return (409, _fdictCrossHubRefused(sName, error))
     sLeaseId = _fsRecordNewOwner(

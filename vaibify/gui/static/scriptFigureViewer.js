@@ -784,6 +784,8 @@ const VaibifyFigureViewer = (function () {
            viewers already belong to keeps them as they are, the graph
            included, which no saved entry describes. */
         if (!dictSaved || typeof dictSaved !== "object") return;
+        if (fdictGetCurrentEntry(dictViewerA) ||
+                fdictGetCurrentEntry(dictViewerB)) return;
         if (_fbAnyViewerShowsSomething()) return;
         listHistory = _flistValidNavigation(dictSaved.listHistory).map(
             function (dictEntry, iPosition) {

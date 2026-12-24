@@ -603,6 +603,9 @@ def _fnRecoverOneJournal(dictJournal):
     """Leave a live rename alone; settle a dead one or report it."""
     try:
         tLocks = _ftTakeRecoveryLocks(dictJournal)
+    except containerLock.ContainerCoordinationError as error:
+        logger.warning("Rename recovery held: %s", error)
+        return
     except (containerLock.LifecycleLockedError,
             containerLock.ContainerLockedError):
         return

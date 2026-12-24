@@ -1,0 +1,4018 @@
+{
+  "listUnicode16ReferenceFacts": [
+    {
+      "sName": "Unicode16-U00019B",
+      "sOperation": "rawSlug",
+      "iaInput": [
+        411,
+        116,
+        97,
+        105,
+        108
+      ],
+      "iaExpected": [
+        42972,
+        116,
+        97,
+        105,
+        108
+      ]
+    },
+    {
+      "sName": "Unicode16-U000264",
+      "sOperation": "rawSlug",
+      "iaInput": [
+        612,
+        116,
+        97,
+        105,
+        108
+      ],
+      "iaExpected": [
+        42955,
+        116,
+        97,
+        105,
+        108
+      ]
+    },
+    {
+      "sName": "Unicode16-U001C8A",
+      "sOperation": "rawSlug",
+      "iaInput": [
+        7306,
+        116,
+        97,
+        105,
+        108
+      ],
+      "iaExpected": [
+        7305,
+        116,
+        97,
+        105,
+        108
+      ]
+    },
+    {
+      "sName": "Unicode16-U00A7CD",
+      "sOperation": "rawSlug",
+      "iaInput": [
+        42957,
+        116,
+        97,
+        105,
+        108
+      ],
+      "iaExpected": [
+        42956,
+        116,
+        97,
+        105,
+        108
+      ]
+    },
+    {
+      "sName": "Unicode16-U00A7DB",
+      "sOperation": "rawSlug",
+      "iaInput": [
+        42971,
+        116,
+        97,
+        105,
+        108
+      ],
+      "iaExpected": [
+        42970,
+        116,
+        97,
+        105,
+        108
+      ]
+    },
+    {
+      "sName": "Unicode16-U010D70",
+      "sOperation": "rawSlug",
+      "iaInput": [
+        68976,
+        116,
+        97,
+        105,
+        108
+      ],
+      "iaExpected": [
+        68944,
+        116,
+        97,
+        105,
+        108
+      ]
+    },
+    {
+      "sName": "Unicode16-U010D71",
+      "sOperation": "rawSlug",
+      "iaInput": [
+        68977,
+        116,
+        97,
+        105,
+        108
+      ],
+      "iaExpected": [
+        68945,
+        116,
+        97,
+        105,
+        108
+      ]
+    },
+    {
+      "sName": "Unicode16-U010D72",
+      "sOperation": "rawSlug",
+      "iaInput": [
+        68978,
+        116,
+        97,
+        105,
+        108
+      ],
+      "iaExpected": [
+        68946,
+        116,
+        97,
+        105,
+        108
+      ]
+    },
+    {
+      "sName": "Unicode16-U010D73",
+      "sOperation": "rawSlug",
+      "iaInput": [
+        68979,
+        116,
+        97,
+        105,
+        108
+      ],
+      "iaExpected": [
+        68947,
+        116,
+        97,
+        105,
+        108
+      ]
+    },
+    {
+      "sName": "Unicode16-U010D74",
+      "sOperation": "rawSlug",
+      "iaInput": [
+        68980,
+        116,
+        97,
+        105,
+        108
+      ],
+      "iaExpected": [
+        68948,
+        116,
+        97,
+        105,
+        108
+      ]
+    },
+    {
+      "sName": "Unicode16-U010D75",
+      "sOperation": "rawSlug",
+      "iaInput": [
+        68981,
+        116,
+        97,
+        105,
+        108
+      ],
+      "iaExpected": [
+        68949,
+        116,
+        97,
+        105,
+        108
+      ]
+    },
+    {
+      "sName": "Unicode16-U010D76",
+      "sOperation": "rawSlug",
+      "iaInput": [
+        68982,
+        116,
+        97,
+        105,
+        108
+      ],
+      "iaExpected": [
+        68950,
+        116,
+        97,
+        105,
+        108
+      ]
+    },
+    {
+      "sName": "Unicode16-U010D77",
+      "sOperation": "rawSlug",
+      "iaInput": [
+        68983,
+        116,
+        97,
+        105,
+        108
+      ],
+      "iaExpected": [
+        68951,
+        116,
+        97,
+        105,
+        108
+      ]
+    },
+    {
+      "sName": "Unicode16-U010D78",
+      "sOperation": "rawSlug",
+      "iaInput": [
+        68984,
+        116,
+        97,
+        105,
+        108
+      ],
+      "iaExpected": [
+        68952,
+        116,
+        97,
+        105,
+        108
+      ]
+    },
+    {
+      "sName": "Unicode16-U010D79",
+      "sOperation": "rawSlug",
+      "iaInput": [
+        68985,
+        116,
+        97,
+        105,
+        108
+      ],
+      "iaExpected": [
+        68953,
+        116,
+        97,
+        105,
+        108
+      ]
+    },
+    {
+      "sName": "Unicode16-U010D7A",
+      "sOperation": "rawSlug",
+      "iaInput": [
+        68986,
+        116,
+        97,
+        105,
+        108
+      ],
+      "iaExpected": [
+        68954,
+        116,
+        97,
+        105,
+        108
+      ]
+    },
+    {
+      "sName": "Unicode16-U010D7B",
+      "sOperation": "rawSlug",
+      "iaInput": [
+        68987,
+        116,
+        97,
+        105,
+        108
+      ],
+      "iaExpected": [
+        68955,
+        116,
+        97,
+        105,
+        108
+      ]
+    },
+    {
+      "sName": "Unicode16-U010D7C",
+      "sOperation": "rawSlug",
+      "iaInput": [
+        68988,
+        116,
+        97,
+        105,
+        108
+      ],
+      "iaExpected": [
+        68956,
+        116,
+        97,
+        105,
+        108
+      ]
+    },
+    {
+      "sName": "Unicode16-U010D7D",
+      "sOperation": "rawSlug",
+      "iaInput": [
+        68989,
+        116,
+        97,
+        105,
+        108
+      ],
+      "iaExpected": [
+        68957,
+        116,
+        97,
+        105,
+        108
+      ]
+    },
+    {
+      "sName": "Unicode16-U010D7E",
+      "sOperation": "rawSlug",
+      "iaInput": [
+        68990,
+        116,
+        97,
+        105,
+        108
+      ],
+      "iaExpected": [
+        68958,
+        116,
+        97,
+        105,
+        108
+      ]
+    },
+    {
+      "sName": "Unicode16-U010D7F",
+      "sOperation": "rawSlug",
+      "iaInput": [
+        68991,
+        116,
+        97,
+        105,
+        108
+      ],
+      "iaExpected": [
+        68959,
+        116,
+        97,
+        105,
+        108
+      ]
+    },
+    {
+      "sName": "Unicode16-U010D80",
+      "sOperation": "rawSlug",
+      "iaInput": [
+        68992,
+        116,
+        97,
+        105,
+        108
+      ],
+      "iaExpected": [
+        68960,
+        116,
+        97,
+        105,
+        108
+      ]
+    },
+    {
+      "sName": "Unicode16-U010D81",
+      "sOperation": "rawSlug",
+      "iaInput": [
+        68993,
+        116,
+        97,
+        105,
+        108
+      ],
+      "iaExpected": [
+        68961,
+        116,
+        97,
+        105,
+        108
+      ]
+    },
+    {
+      "sName": "Unicode16-U010D82",
+      "sOperation": "rawSlug",
+      "iaInput": [
+        68994,
+        116,
+        97,
+        105,
+        108
+      ],
+      "iaExpected": [
+        68962,
+        116,
+        97,
+        105,
+        108
+      ]
+    },
+    {
+      "sName": "Unicode16-U010D83",
+      "sOperation": "rawSlug",
+      "iaInput": [
+        68995,
+        116,
+        97,
+        105,
+        108
+      ],
+      "iaExpected": [
+        68963,
+        116,
+        97,
+        105,
+        108
+      ]
+    },
+    {
+      "sName": "Unicode16-U010D84",
+      "sOperation": "rawSlug",
+      "iaInput": [
+        68996,
+        116,
+        97,
+        105,
+        108
+      ],
+      "iaExpected": [
+        68964,
+        116,
+        97,
+        105,
+        108
+      ]
+    },
+    {
+      "sName": "Unicode16-U010D85",
+      "sOperation": "rawSlug",
+      "iaInput": [
+        68997,
+        116,
+        97,
+        105,
+        108
+      ],
+      "iaExpected": [
+        68965,
+        116,
+        97,
+        105,
+        108
+      ]
+    }
+  ],
+  "listTypedRefusals": [
+    {
+      "sName": "workflow-array",
+      "sOperation": "warnings",
+      "jsonWorkflow": [],
+      "sExpectedError": "workflow must be an object"
+    },
+    {
+      "sName": "steps-text",
+      "sOperation": "warnings",
+      "jsonWorkflow": {
+        "listSteps": ""
+      },
+      "sExpectedError": "listSteps must be an array or null"
+    },
+    {
+      "sName": "steps-object",
+      "sOperation": "warnings",
+      "jsonWorkflow": {
+        "listSteps": {}
+      },
+      "sExpectedError": "listSteps must be an array or null"
+    },
+    {
+      "sName": "directory-false",
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sDirectory": false
+      },
+      "sExpectedError": "sDirectory must be a string or null"
+    },
+    {
+      "sName": "directory-number",
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sDirectory": 1
+      },
+      "sExpectedError": "sDirectory must be a string or null"
+    },
+    {
+      "sName": "consumed-name-false",
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sDirectory": "X",
+        "sName": false
+      },
+      "sExpectedError": "sName must be a string or null"
+    },
+    {
+      "sName": "consumed-name-array",
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sDirectory": "X",
+        "sName": []
+      },
+      "sExpectedError": "sName must be a string or null"
+    },
+    {
+      "sName": "mismatch-label-number",
+      "sOperation": "warnings",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "X",
+            "sName": "Y",
+            "sLabel": 1
+          }
+        ]
+      },
+      "sExpectedError": "sLabel must be a string or null"
+    },
+    {
+      "sName": "warning-directory-shape",
+      "sOperation": "warnings",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": []
+          }
+        ]
+      },
+      "sExpectedError": "sDirectory must be a string or null"
+    },
+    {
+      "sName": "warning-consumed-name-shape",
+      "sOperation": "warnings",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "X",
+            "sName": {}
+          }
+        ]
+      },
+      "sExpectedError": "sName must be a string or null"
+    }
+  ],
+  "listCodepointRefusals": [
+    {
+      "iaInput": [
+        1114112
+      ],
+      "iExpectedBadIndex": 0,
+      "iExpectedBadCodepoint": 1114112
+    }
+  ],
+  "iSchemaVersion": 1,
+  "sReferencePythonVersion": "3.14.10",
+  "sReferenceUnicodeVersion": "16.0.0",
+  "listCommonAccepted": [
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [],
+      "iaExpected": [],
+      "sName": "common-001-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        97,
+        66,
+        67,
+        32,
+        119,
+        111,
+        114,
+        100
+      ],
+      "iaExpected": [
+        65,
+        66,
+        67,
+        87,
+        111,
+        114,
+        100
+      ],
+      "sName": "common-002-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        65,
+        66,
+        45,
+        49,
+        32,
+        110,
+        97,
+        109,
+        101
+      ],
+      "iaExpected": [
+        65,
+        66,
+        45,
+        49,
+        78,
+        97,
+        109,
+        101
+      ],
+      "sName": "common-003-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        32,
+        32,
+        97,
+        9,
+        98,
+        32,
+        32
+      ],
+      "iaExpected": [
+        65,
+        66
+      ],
+      "sName": "common-004-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        97,
+        28,
+        98
+      ],
+      "iaExpected": [
+        65,
+        66
+      ],
+      "sName": "common-005-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        97,
+        95,
+        98
+      ],
+      "iaExpected": [
+        65,
+        95,
+        98
+      ],
+      "sName": "common-006-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        45,
+        45,
+        45
+      ],
+      "iaExpected": [
+        45,
+        45,
+        45
+      ],
+      "sName": "common-007-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        0,
+        120
+      ],
+      "iaExpected": [
+        0,
+        120
+      ],
+      "sName": "common-008-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        223,
+        101,
+        116,
+        97
+      ],
+      "iaExpected": [
+        83,
+        83,
+        101,
+        116,
+        97
+      ],
+      "sName": "common-009-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        496,
+        117,
+        109,
+        112
+      ],
+      "iaExpected": [
+        74,
+        780,
+        117,
+        109,
+        112
+      ],
+      "sName": "common-010-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        233,
+        108,
+        97,
+        110
+      ],
+      "iaExpected": [
+        201,
+        108,
+        97,
+        110
+      ],
+      "sName": "common-011-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        101,
+        769,
+        108,
+        97,
+        110
+      ],
+      "iaExpected": [
+        69,
+        769,
+        108,
+        97,
+        110
+      ],
+      "sName": "common-012-rawSlug"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": null,
+      "bExpected": true,
+      "sName": "common-013-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sName": "A",
+        "sDirectory": "A"
+      },
+      "bExpected": true,
+      "sName": "common-014-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sName": "A",
+        "sDirectory": "groups/A"
+      },
+      "bExpected": true,
+      "sName": "common-015-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sName": "A",
+        "sDirectory": "///groups/A///"
+      },
+      "bExpected": true,
+      "sName": "common-016-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sName": "A",
+        "sDirectory": "a"
+      },
+      "bExpected": false,
+      "sName": "common-017-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sName": "A",
+        "sDirectory": "A/."
+      },
+      "bExpected": false,
+      "sName": "common-018-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sName": "A",
+        "sDirectory": "A/.."
+      },
+      "bExpected": false,
+      "sName": "common-019-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sName": "A",
+        "sDirectory": "A "
+      },
+      "bExpected": false,
+      "sName": "common-020-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sName": "A",
+        "sDirectory": "////"
+      },
+      "bExpected": true,
+      "sName": "common-021-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sName": "A",
+        "sDirectory": ""
+      },
+      "bExpected": true,
+      "sName": "common-022-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sName": "A",
+        "sDirectory": "groups/{unclosed"
+      },
+      "bExpected": true,
+      "sName": "common-023-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sName": "A",
+        "sDirectory": "}"
+      },
+      "bExpected": false,
+      "sName": "common-024-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sName": "A",
+        "sDirectory": "groups\\A"
+      },
+      "bExpected": false,
+      "sName": "common-025-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sName": "A",
+        "sDirectory": "../../A"
+      },
+      "bExpected": true,
+      "sName": "common-026-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sName": "a_b",
+        "sDirectory": "A_b"
+      },
+      "bExpected": true,
+      "sName": "common-027-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sName": "\u00dfeta",
+        "sDirectory": "SSeta"
+      },
+      "bExpected": true,
+      "sName": "common-028-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sDirectory": "A"
+      },
+      "bExpected": false,
+      "sName": "common-029-conformance"
+    },
+    {
+      "sOperation": "warnings",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sName": "A",
+            "sDirectory": "B",
+            "sLabel": "A77"
+          }
+        ]
+      },
+      "saExpected": [
+        "A77: directory 'B' does not match the step name \u2014 the contract derives 'A'. Rename the step or run align-step-directories."
+      ],
+      "sName": "common-030-warnings"
+    },
+    {
+      "sOperation": "warnings",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sName": "A",
+            "sDirectory": "/groups/B/",
+            "sLabel": ""
+          }
+        ]
+      },
+      "saExpected": [
+        "Step01: directory '/groups/B/' does not match the step name \u2014 the contract derives 'A'. Rename the step or run align-step-directories."
+      ],
+      "sName": "common-031-warnings"
+    },
+    {
+      "sOperation": "warnings",
+      "jsonWorkflow": {
+        "listSteps": [
+          null,
+          {
+            "sName": "A",
+            "sDirectory": "B"
+          }
+        ]
+      },
+      "saExpected": [
+        "Step02: directory 'B' does not match the step name \u2014 the contract derives 'A'. Rename the step or run align-step-directories."
+      ],
+      "sName": "common-032-warnings"
+    },
+    {
+      "sOperation": "warnings",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sName": "A",
+            "sDirectory": "B"
+          },
+          {
+            "sName": "C",
+            "sDirectory": "D"
+          }
+        ]
+      },
+      "saExpected": [
+        "Step01: directory 'B' does not match the step name \u2014 the contract derives 'A'. Rename the step or run align-step-directories.",
+        "Step02: directory 'D' does not match the step name \u2014 the contract derives 'C'. Rename the step or run align-step-directories."
+      ],
+      "sName": "common-033-warnings"
+    },
+    {
+      "sOperation": "warnings",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sName": "A",
+            "sDirectory": "A"
+          },
+          {
+            "sName": "B",
+            "sDirectory": "{root}/wrong"
+          }
+        ]
+      },
+      "saExpected": [],
+      "sName": "common-034-warnings"
+    },
+    {
+      "sOperation": "warnings",
+      "jsonWorkflow": {
+        "listSteps": null
+      },
+      "saExpected": [],
+      "sName": "common-035-warnings"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [],
+      "iaExpected": [],
+      "sName": "common-036-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": true,
+      "iaInput": [],
+      "iaExpected": [],
+      "sName": "common-037-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        109,
+        97,
+        107,
+        101,
+        32,
+        110,
+        117,
+        109,
+        98,
+        101,
+        114,
+        115
+      ],
+      "iaExpected": [
+        77,
+        97,
+        107,
+        101,
+        78,
+        117,
+        109,
+        98,
+        101,
+        114,
+        115
+      ],
+      "sName": "common-038-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        32,
+        32,
+        109,
+        65,
+        75,
+        69,
+        32,
+        32,
+        32,
+        110,
+        85,
+        77,
+        66,
+        69,
+        82,
+        83,
+        32,
+        32
+      ],
+      "iaExpected": [
+        77,
+        65,
+        75,
+        69,
+        78,
+        85,
+        77,
+        66,
+        69,
+        82,
+        83
+      ],
+      "sName": "common-039-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        111,
+        110,
+        101,
+        45,
+        116,
+        119,
+        111,
+        32,
+        116,
+        104,
+        114,
+        101,
+        101
+      ],
+      "iaExpected": [
+        79,
+        110,
+        101,
+        45,
+        116,
+        119,
+        111,
+        84,
+        104,
+        114,
+        101,
+        101
+      ],
+      "sName": "common-040-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        111,
+        110,
+        101,
+        95,
+        116,
+        119,
+        111
+      ],
+      "iaExpected": [
+        79,
+        110,
+        101,
+        95,
+        116,
+        119,
+        111
+      ],
+      "sName": "common-041-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        102,
+        111,
+        111,
+        47,
+        98,
+        97,
+        114
+      ],
+      "iaExpected": [
+        70,
+        111,
+        111,
+        47,
+        98,
+        97,
+        114
+      ],
+      "sName": "common-042-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        49,
+        32,
+        111,
+        110,
+        101
+      ],
+      "iaExpected": [
+        49,
+        79,
+        110,
+        101
+      ],
+      "sName": "common-043-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        97,
+        46,
+        98
+      ],
+      "iaExpected": [
+        65,
+        46,
+        98
+      ],
+      "sName": "common-044-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        97,
+        92,
+        98
+      ],
+      "iaExpected": [
+        65,
+        92,
+        98
+      ],
+      "sName": "common-045-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        9,
+        97,
+        108,
+        112,
+        104,
+        97,
+        10,
+        32,
+        98,
+        101,
+        116,
+        97,
+        13,
+        10
+      ],
+      "iaExpected": [
+        65,
+        108,
+        112,
+        104,
+        97,
+        66,
+        101,
+        116,
+        97
+      ],
+      "sName": "common-046-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        97,
+        28,
+        98
+      ],
+      "iaExpected": [
+        65,
+        66
+      ],
+      "sName": "common-047-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        97,
+        160,
+        98
+      ],
+      "iaExpected": [
+        65,
+        66
+      ],
+      "sName": "common-048-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        97,
+        8203,
+        98
+      ],
+      "iaExpected": [
+        65,
+        8203,
+        98
+      ],
+      "sName": "common-049-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        97,
+        65279,
+        98
+      ],
+      "iaExpected": [
+        65,
+        65279,
+        98
+      ],
+      "sName": "common-050-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        223,
+        101,
+        116,
+        97,
+        32,
+        116,
+        101,
+        115,
+        116
+      ],
+      "iaExpected": [
+        83,
+        83,
+        101,
+        116,
+        97,
+        84,
+        101,
+        115,
+        116
+      ],
+      "sName": "common-051-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        64259,
+        108,
+        101,
+        32,
+        116,
+        101,
+        115,
+        116
+      ],
+      "iaExpected": [
+        70,
+        70,
+        73,
+        108,
+        101,
+        84,
+        101,
+        115,
+        116
+      ],
+      "sName": "common-052-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        233,
+        99,
+        111,
+        108,
+        101,
+        32,
+        116,
+        114,
+        232,
+        115
+      ],
+      "iaExpected": [
+        201,
+        99,
+        111,
+        108,
+        101,
+        84,
+        114,
+        232,
+        115
+      ],
+      "sName": "common-053-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        305,
+        115,
+        116,
+        97,
+        110,
+        98,
+        117,
+        108
+      ],
+      "iaExpected": [
+        73,
+        115,
+        116,
+        97,
+        110,
+        98,
+        117,
+        108
+      ],
+      "sName": "common-054-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        97,
+        769,
+        32,
+        98
+      ],
+      "iaExpected": [
+        65,
+        769,
+        66
+      ],
+      "sName": "common-055-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        7838,
+        69,
+        84,
+        65
+      ],
+      "iaExpected": [
+        7838,
+        69,
+        84,
+        65
+      ],
+      "sName": "common-056-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        46,
+        46
+      ],
+      "iaExpected": [
+        46,
+        46
+      ],
+      "sName": "common-057-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        123,
+        115,
+        116,
+        101,
+        112,
+        58,
+        120,
+        46,
+        121,
+        125
+      ],
+      "iaExpected": [
+        123,
+        115,
+        116,
+        101,
+        112,
+        58,
+        120,
+        46,
+        121,
+        125
+      ],
+      "sName": "common-058-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97
+      ],
+      "iaExpected": [
+        65,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97,
+        97
+      ],
+      "sName": "common-059-rawSlug"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {},
+      "bExpected": true,
+      "sName": "common-060-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sName": "make numbers"
+      },
+      "bExpected": true,
+      "sName": "common-061-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sName": "make numbers",
+        "sDirectory": null
+      },
+      "bExpected": true,
+      "sName": "common-062-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sName": "make numbers",
+        "sDirectory": "///"
+      },
+      "bExpected": true,
+      "sName": "common-063-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sName": "make numbers",
+        "sDirectory": "MakeNumbers"
+      },
+      "bExpected": true,
+      "sName": "common-064-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sName": "make numbers",
+        "sDirectory": "///MakeNumbers///"
+      },
+      "bExpected": true,
+      "sName": "common-065-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sName": "make numbers",
+        "sDirectory": "parent/MakeNumbers"
+      },
+      "bExpected": true,
+      "sName": "common-066-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sName": "make numbers",
+        "sDirectory": "parent/../MakeNumbers"
+      },
+      "bExpected": true,
+      "sName": "common-067-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sName": "make numbers",
+        "sDirectory": "../MakeNumbers"
+      },
+      "bExpected": true,
+      "sName": "common-068-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sName": "make numbers",
+        "sDirectory": "parent\\MakeNumbers"
+      },
+      "bExpected": false,
+      "sName": "common-069-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sName": "make numbers",
+        "sDirectory": "parent//MakeNumbers//"
+      },
+      "bExpected": true,
+      "sName": "common-070-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sName": "make numbers",
+        "sDirectory": " MakeNumbers "
+      },
+      "bExpected": false,
+      "sName": "common-071-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sName": "make numbers",
+        "sDirectory": "makenumbers"
+      },
+      "bExpected": false,
+      "sName": "common-072-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sName": "make numbers",
+        "sDirectory": "{anything"
+      },
+      "bExpected": true,
+      "sName": "common-073-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sName": "make numbers",
+        "sDirectory": "bad{suffix"
+      },
+      "bExpected": true,
+      "sName": "common-074-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sName": "make numbers",
+        "sDirectory": "bad}"
+      },
+      "bExpected": false,
+      "sName": "common-075-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sName": "make numbers",
+        "sDirectory": "/"
+      },
+      "bExpected": true,
+      "sName": "common-076-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sName": "make numbers",
+        "sDirectory": "./"
+      },
+      "bExpected": false,
+      "sName": "common-077-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sName": null,
+        "sDirectory": "nonempty"
+      },
+      "bExpected": false,
+      "sName": "common-078-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sName": "..",
+        "sDirectory": "a/.."
+      },
+      "bExpected": true,
+      "sName": "common-079-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sName": "\u00dfeta test",
+        "sDirectory": "SSetaTest"
+      },
+      "bExpected": true,
+      "sName": "common-080-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sName": "foo/bar",
+        "sDirectory": "Foo/bar"
+      },
+      "bExpected": false,
+      "sName": "common-081-conformance"
+    },
+    {
+      "sOperation": "warnings",
+      "jsonWorkflow": {},
+      "saExpected": [],
+      "sName": "common-082-warnings"
+    },
+    {
+      "sOperation": "warnings",
+      "jsonWorkflow": {
+        "listSteps": null
+      },
+      "saExpected": [],
+      "sName": "common-083-warnings"
+    },
+    {
+      "sOperation": "warnings",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sName": "first step",
+            "sDirectory": "FirstStep"
+          },
+          {
+            "sName": "second step",
+            "sDirectory": "wrong"
+          },
+          {
+            "sName": "third step",
+            "sDirectory": "thirdstep",
+            "sLabel": "A09"
+          },
+          {
+            "sName": "fourth step",
+            "sDirectory": "{unresolved"
+          }
+        ]
+      },
+      "saExpected": [
+        "Step02: directory 'wrong' does not match the step name \u2014 the contract derives 'SecondStep'. Rename the step or run align-step-directories.",
+        "A09: directory 'thirdstep' does not match the step name \u2014 the contract derives 'ThirdStep'. Rename the step or run align-step-directories."
+      ],
+      "sName": "common-084-warnings"
+    },
+    {
+      "sOperation": "warnings",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sName": "make data",
+            "sDirectory": "/wrong/",
+            "sLabel": ""
+          }
+        ]
+      },
+      "saExpected": [
+        "Step01: directory '/wrong/' does not match the step name \u2014 the contract derives 'MakeData'. Rename the step or run align-step-directories."
+      ],
+      "sName": "common-085-warnings"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [],
+      "iaExpected": [],
+      "sName": "common-086-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": true,
+      "iaInput": [],
+      "iaExpected": [],
+      "sName": "common-087-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        32,
+        32,
+        97,
+        78,
+        97,
+        108,
+        121,
+        115,
+        105,
+        115,
+        32,
+        32,
+        114,
+        117,
+        110,
+        32
+      ],
+      "iaExpected": [
+        65,
+        78,
+        97,
+        108,
+        121,
+        115,
+        105,
+        115,
+        82,
+        117,
+        110
+      ],
+      "sName": "common-088-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        65,
+        66,
+        32,
+        49,
+        50,
+        32,
+        88,
+        89,
+        90
+      ],
+      "iaExpected": [
+        65,
+        66,
+        49,
+        50,
+        88,
+        89,
+        90
+      ],
+      "sName": "common-089-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        97,
+        108,
+        112,
+        104,
+        97,
+        45,
+        98,
+        101,
+        116,
+        97,
+        32,
+        103,
+        97,
+        109,
+        109,
+        97
+      ],
+      "iaExpected": [
+        65,
+        108,
+        112,
+        104,
+        97,
+        45,
+        98,
+        101,
+        116,
+        97,
+        71,
+        97,
+        109,
+        109,
+        97
+      ],
+      "sName": "common-090-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        48,
+        49,
+        50,
+        32,
+        97,
+        108,
+        112,
+        104,
+        97
+      ],
+      "iaExpected": [
+        48,
+        49,
+        50,
+        65,
+        108,
+        112,
+        104,
+        97
+      ],
+      "sName": "common-091-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        223,
+        101,
+        116,
+        97,
+        32,
+        114,
+        117,
+        110
+      ],
+      "iaExpected": [
+        83,
+        83,
+        101,
+        116,
+        97,
+        82,
+        117,
+        110
+      ],
+      "sName": "common-092-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        233,
+        108,
+        97,
+        110
+      ],
+      "iaExpected": [
+        201,
+        108,
+        97,
+        110
+      ],
+      "sName": "common-093-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        945,
+        946
+      ],
+      "iaExpected": [
+        913,
+        946
+      ],
+      "sName": "common-094-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        305,
+        115,
+        116,
+        97,
+        110,
+        98,
+        117,
+        108
+      ],
+      "iaExpected": [
+        73,
+        115,
+        116,
+        97,
+        110,
+        98,
+        117,
+        108
+      ],
+      "sName": "common-095-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        64259,
+        108,
+        101
+      ],
+      "iaExpected": [
+        70,
+        70,
+        73,
+        108,
+        101
+      ],
+      "sName": "common-096-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        496,
+        117,
+        109,
+        112
+      ],
+      "iaExpected": [
+        74,
+        780,
+        117,
+        109,
+        112
+      ],
+      "sName": "common-097-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        101,
+        769,
+        108,
+        97,
+        110
+      ],
+      "iaExpected": [
+        69,
+        769,
+        108,
+        97,
+        110
+      ],
+      "sName": "common-098-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        49,
+        223
+      ],
+      "iaExpected": [
+        49,
+        223
+      ],
+      "sName": "common-099-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        97,
+        223
+      ],
+      "iaExpected": [
+        65,
+        223
+      ],
+      "sName": "common-100-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        769,
+        97
+      ],
+      "iaExpected": [
+        769,
+        97
+      ],
+      "sName": "common-101-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        128640,
+        32,
+        114,
+        117,
+        110
+      ],
+      "iaExpected": [
+        128640,
+        82,
+        117,
+        110
+      ],
+      "sName": "common-102-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        46,
+        32,
+        104,
+        105,
+        100,
+        100,
+        101,
+        110
+      ],
+      "iaExpected": [
+        46,
+        72,
+        105,
+        100,
+        100,
+        101,
+        110
+      ],
+      "sName": "common-103-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        46,
+        46,
+        47,
+        110,
+        97,
+        109,
+        101
+      ],
+      "iaExpected": [
+        46,
+        46,
+        47,
+        110,
+        97,
+        109,
+        101
+      ],
+      "sName": "common-104-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        97,
+        47,
+        98
+      ],
+      "iaExpected": [
+        65,
+        47,
+        98
+      ],
+      "sName": "common-105-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        97,
+        92,
+        98
+      ],
+      "iaExpected": [
+        65,
+        92,
+        98
+      ],
+      "sName": "common-106-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        97,
+        95,
+        98
+      ],
+      "iaExpected": [
+        65,
+        95,
+        98
+      ],
+      "sName": "common-107-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        97,
+        0,
+        98
+      ],
+      "iaExpected": [
+        65,
+        0,
+        98
+      ],
+      "sName": "common-108-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120
+      ],
+      "iaExpected": [
+        88,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120,
+        120
+      ],
+      "sName": "common-109-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        97,
+        8203,
+        98
+      ],
+      "iaExpected": [
+        65,
+        8203,
+        98
+      ],
+      "sName": "common-110-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        65279,
+        97,
+        32,
+        98
+      ],
+      "iaExpected": [
+        65279,
+        97,
+        66
+      ],
+      "sName": "common-111-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        9,
+        97,
+        108,
+        112,
+        104,
+        97,
+        9,
+        98,
+        101,
+        116,
+        97,
+        9
+      ],
+      "iaExpected": [
+        65,
+        108,
+        112,
+        104,
+        97,
+        66,
+        101,
+        116,
+        97
+      ],
+      "sName": "common-112-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        10,
+        97,
+        108,
+        112,
+        104,
+        97,
+        10,
+        98,
+        101,
+        116,
+        97,
+        10
+      ],
+      "iaExpected": [
+        65,
+        108,
+        112,
+        104,
+        97,
+        66,
+        101,
+        116,
+        97
+      ],
+      "sName": "common-113-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        11,
+        97,
+        108,
+        112,
+        104,
+        97,
+        11,
+        98,
+        101,
+        116,
+        97,
+        11
+      ],
+      "iaExpected": [
+        65,
+        108,
+        112,
+        104,
+        97,
+        66,
+        101,
+        116,
+        97
+      ],
+      "sName": "common-114-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        12,
+        97,
+        108,
+        112,
+        104,
+        97,
+        12,
+        98,
+        101,
+        116,
+        97,
+        12
+      ],
+      "iaExpected": [
+        65,
+        108,
+        112,
+        104,
+        97,
+        66,
+        101,
+        116,
+        97
+      ],
+      "sName": "common-115-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        13,
+        97,
+        108,
+        112,
+        104,
+        97,
+        13,
+        98,
+        101,
+        116,
+        97,
+        13
+      ],
+      "iaExpected": [
+        65,
+        108,
+        112,
+        104,
+        97,
+        66,
+        101,
+        116,
+        97
+      ],
+      "sName": "common-116-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        28,
+        97,
+        108,
+        112,
+        104,
+        97,
+        28,
+        98,
+        101,
+        116,
+        97,
+        28
+      ],
+      "iaExpected": [
+        65,
+        108,
+        112,
+        104,
+        97,
+        66,
+        101,
+        116,
+        97
+      ],
+      "sName": "common-117-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        29,
+        97,
+        108,
+        112,
+        104,
+        97,
+        29,
+        98,
+        101,
+        116,
+        97,
+        29
+      ],
+      "iaExpected": [
+        65,
+        108,
+        112,
+        104,
+        97,
+        66,
+        101,
+        116,
+        97
+      ],
+      "sName": "common-118-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        30,
+        97,
+        108,
+        112,
+        104,
+        97,
+        30,
+        98,
+        101,
+        116,
+        97,
+        30
+      ],
+      "iaExpected": [
+        65,
+        108,
+        112,
+        104,
+        97,
+        66,
+        101,
+        116,
+        97
+      ],
+      "sName": "common-119-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        31,
+        97,
+        108,
+        112,
+        104,
+        97,
+        31,
+        98,
+        101,
+        116,
+        97,
+        31
+      ],
+      "iaExpected": [
+        65,
+        108,
+        112,
+        104,
+        97,
+        66,
+        101,
+        116,
+        97
+      ],
+      "sName": "common-120-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        32,
+        97,
+        108,
+        112,
+        104,
+        97,
+        32,
+        98,
+        101,
+        116,
+        97,
+        32
+      ],
+      "iaExpected": [
+        65,
+        108,
+        112,
+        104,
+        97,
+        66,
+        101,
+        116,
+        97
+      ],
+      "sName": "common-121-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        133,
+        97,
+        108,
+        112,
+        104,
+        97,
+        133,
+        98,
+        101,
+        116,
+        97,
+        133
+      ],
+      "iaExpected": [
+        65,
+        108,
+        112,
+        104,
+        97,
+        66,
+        101,
+        116,
+        97
+      ],
+      "sName": "common-122-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        160,
+        97,
+        108,
+        112,
+        104,
+        97,
+        160,
+        98,
+        101,
+        116,
+        97,
+        160
+      ],
+      "iaExpected": [
+        65,
+        108,
+        112,
+        104,
+        97,
+        66,
+        101,
+        116,
+        97
+      ],
+      "sName": "common-123-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        5760,
+        97,
+        108,
+        112,
+        104,
+        97,
+        5760,
+        98,
+        101,
+        116,
+        97,
+        5760
+      ],
+      "iaExpected": [
+        65,
+        108,
+        112,
+        104,
+        97,
+        66,
+        101,
+        116,
+        97
+      ],
+      "sName": "common-124-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        8192,
+        97,
+        108,
+        112,
+        104,
+        97,
+        8192,
+        98,
+        101,
+        116,
+        97,
+        8192
+      ],
+      "iaExpected": [
+        65,
+        108,
+        112,
+        104,
+        97,
+        66,
+        101,
+        116,
+        97
+      ],
+      "sName": "common-125-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        8193,
+        97,
+        108,
+        112,
+        104,
+        97,
+        8193,
+        98,
+        101,
+        116,
+        97,
+        8193
+      ],
+      "iaExpected": [
+        65,
+        108,
+        112,
+        104,
+        97,
+        66,
+        101,
+        116,
+        97
+      ],
+      "sName": "common-126-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        8194,
+        97,
+        108,
+        112,
+        104,
+        97,
+        8194,
+        98,
+        101,
+        116,
+        97,
+        8194
+      ],
+      "iaExpected": [
+        65,
+        108,
+        112,
+        104,
+        97,
+        66,
+        101,
+        116,
+        97
+      ],
+      "sName": "common-127-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        8195,
+        97,
+        108,
+        112,
+        104,
+        97,
+        8195,
+        98,
+        101,
+        116,
+        97,
+        8195
+      ],
+      "iaExpected": [
+        65,
+        108,
+        112,
+        104,
+        97,
+        66,
+        101,
+        116,
+        97
+      ],
+      "sName": "common-128-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        8196,
+        97,
+        108,
+        112,
+        104,
+        97,
+        8196,
+        98,
+        101,
+        116,
+        97,
+        8196
+      ],
+      "iaExpected": [
+        65,
+        108,
+        112,
+        104,
+        97,
+        66,
+        101,
+        116,
+        97
+      ],
+      "sName": "common-129-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        8197,
+        97,
+        108,
+        112,
+        104,
+        97,
+        8197,
+        98,
+        101,
+        116,
+        97,
+        8197
+      ],
+      "iaExpected": [
+        65,
+        108,
+        112,
+        104,
+        97,
+        66,
+        101,
+        116,
+        97
+      ],
+      "sName": "common-130-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        8198,
+        97,
+        108,
+        112,
+        104,
+        97,
+        8198,
+        98,
+        101,
+        116,
+        97,
+        8198
+      ],
+      "iaExpected": [
+        65,
+        108,
+        112,
+        104,
+        97,
+        66,
+        101,
+        116,
+        97
+      ],
+      "sName": "common-131-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        8199,
+        97,
+        108,
+        112,
+        104,
+        97,
+        8199,
+        98,
+        101,
+        116,
+        97,
+        8199
+      ],
+      "iaExpected": [
+        65,
+        108,
+        112,
+        104,
+        97,
+        66,
+        101,
+        116,
+        97
+      ],
+      "sName": "common-132-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        8200,
+        97,
+        108,
+        112,
+        104,
+        97,
+        8200,
+        98,
+        101,
+        116,
+        97,
+        8200
+      ],
+      "iaExpected": [
+        65,
+        108,
+        112,
+        104,
+        97,
+        66,
+        101,
+        116,
+        97
+      ],
+      "sName": "common-133-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        8201,
+        97,
+        108,
+        112,
+        104,
+        97,
+        8201,
+        98,
+        101,
+        116,
+        97,
+        8201
+      ],
+      "iaExpected": [
+        65,
+        108,
+        112,
+        104,
+        97,
+        66,
+        101,
+        116,
+        97
+      ],
+      "sName": "common-134-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        8202,
+        97,
+        108,
+        112,
+        104,
+        97,
+        8202,
+        98,
+        101,
+        116,
+        97,
+        8202
+      ],
+      "iaExpected": [
+        65,
+        108,
+        112,
+        104,
+        97,
+        66,
+        101,
+        116,
+        97
+      ],
+      "sName": "common-135-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        8232,
+        97,
+        108,
+        112,
+        104,
+        97,
+        8232,
+        98,
+        101,
+        116,
+        97,
+        8232
+      ],
+      "iaExpected": [
+        65,
+        108,
+        112,
+        104,
+        97,
+        66,
+        101,
+        116,
+        97
+      ],
+      "sName": "common-136-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        8233,
+        97,
+        108,
+        112,
+        104,
+        97,
+        8233,
+        98,
+        101,
+        116,
+        97,
+        8233
+      ],
+      "iaExpected": [
+        65,
+        108,
+        112,
+        104,
+        97,
+        66,
+        101,
+        116,
+        97
+      ],
+      "sName": "common-137-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        8239,
+        97,
+        108,
+        112,
+        104,
+        97,
+        8239,
+        98,
+        101,
+        116,
+        97,
+        8239
+      ],
+      "iaExpected": [
+        65,
+        108,
+        112,
+        104,
+        97,
+        66,
+        101,
+        116,
+        97
+      ],
+      "sName": "common-138-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        8287,
+        97,
+        108,
+        112,
+        104,
+        97,
+        8287,
+        98,
+        101,
+        116,
+        97,
+        8287
+      ],
+      "iaExpected": [
+        65,
+        108,
+        112,
+        104,
+        97,
+        66,
+        101,
+        116,
+        97
+      ],
+      "sName": "common-139-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        12288,
+        97,
+        108,
+        112,
+        104,
+        97,
+        12288,
+        98,
+        101,
+        116,
+        97,
+        12288
+      ],
+      "iaExpected": [
+        65,
+        108,
+        112,
+        104,
+        97,
+        66,
+        101,
+        116,
+        97
+      ],
+      "sName": "common-140-rawSlug"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": null,
+      "bExpected": true,
+      "sName": "common-141-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": [],
+      "bExpected": true,
+      "sName": "common-142-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": "bad",
+      "bExpected": true,
+      "sName": "common-143-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": false,
+      "bExpected": true,
+      "sName": "common-144-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": 1,
+      "bExpected": true,
+      "sName": "common-145-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {},
+      "bExpected": true,
+      "sName": "common-146-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sDirectory": "",
+        "sName": "analysis"
+      },
+      "bExpected": true,
+      "sName": "common-147-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sDirectory": null,
+        "sName": "analysis"
+      },
+      "bExpected": true,
+      "sName": "common-148-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sDirectory": "///",
+        "sName": "analysis"
+      },
+      "bExpected": true,
+      "sName": "common-149-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sDirectory": "Anything"
+      },
+      "bExpected": false,
+      "sName": "common-150-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sDirectory": "Analysis",
+        "sName": "analysis"
+      },
+      "bExpected": true,
+      "sName": "common-151-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sDirectory": "ANalysis",
+        "sName": "aNalysis"
+      },
+      "bExpected": true,
+      "sName": "common-152-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sDirectory": "Analysis",
+        "sName": "aNalysis"
+      },
+      "bExpected": false,
+      "sName": "common-153-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sDirectory": "group/Analysis///",
+        "sName": "analysis"
+      },
+      "bExpected": true,
+      "sName": "common-154-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sDirectory": "../Analysis",
+        "sName": "analysis"
+      },
+      "bExpected": true,
+      "sName": "common-155-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sDirectory": "/outside/Analysis",
+        "sName": "analysis"
+      },
+      "bExpected": true,
+      "sName": "common-156-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sDirectory": "something{notclosed",
+        "sName": "analysis"
+      },
+      "bExpected": true,
+      "sName": "common-157-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sDirectory": "}",
+        "sName": "analysis"
+      },
+      "bExpected": false,
+      "sName": "common-158-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sDirectory": ".",
+        "sName": "."
+      },
+      "bExpected": true,
+      "sName": "common-159-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sDirectory": "..",
+        "sName": ".."
+      },
+      "bExpected": true,
+      "sName": "common-160-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sDirectory": "A/b",
+        "sName": "a/b"
+      },
+      "bExpected": false,
+      "sName": "common-161-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sDirectory": "A\\b",
+        "sName": "a\\b"
+      },
+      "bExpected": true,
+      "sName": "common-162-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sDirectory": "\u00c9lan",
+        "sName": "\u00e9lan"
+      },
+      "bExpected": true,
+      "sName": "common-163-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sDirectory": "\u00c9lan",
+        "sName": "e\u0301lan"
+      },
+      "bExpected": false,
+      "sName": "common-164-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sDirectory": "A\u0000b",
+        "sName": "a\u0000b"
+      },
+      "bExpected": true,
+      "sName": "common-165-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sDirectory": " Analysis",
+        "sName": "analysis"
+      },
+      "bExpected": false,
+      "sName": "common-166-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sDirectory": "Analysis ",
+        "sName": "analysis"
+      },
+      "bExpected": false,
+      "sName": "common-167-conformance"
+    },
+    {
+      "sOperation": "warnings",
+      "jsonWorkflow": {},
+      "saExpected": [],
+      "sName": "common-168-warnings"
+    },
+    {
+      "sOperation": "warnings",
+      "jsonWorkflow": {
+        "listSteps": null
+      },
+      "saExpected": [],
+      "sName": "common-169-warnings"
+    },
+    {
+      "sOperation": "warnings",
+      "jsonWorkflow": {
+        "listSteps": [
+          null,
+          {
+            "sDirectory": "Analysis",
+            "sName": "analysis"
+          }
+        ]
+      },
+      "saExpected": [],
+      "sName": "common-170-warnings"
+    },
+    {
+      "sOperation": "warnings",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "old",
+            "sLabel": "A07",
+            "sName": "analysis"
+          }
+        ]
+      },
+      "saExpected": [
+        "A07: directory 'old' does not match the step name \u2014 the contract derives 'Analysis'. Rename the step or run align-step-directories."
+      ],
+      "sName": "common-171-warnings"
+    },
+    {
+      "sOperation": "warnings",
+      "jsonWorkflow": {
+        "listSteps": [
+          null,
+          {
+            "sDirectory": "/group/old///",
+            "sLabel": "",
+            "sName": "aNalysis run"
+          }
+        ]
+      },
+      "saExpected": [
+        "Step02: directory '/group/old///' does not match the step name \u2014 the contract derives 'ANalysisRun'. Rename the step or run align-step-directories."
+      ],
+      "sName": "common-172-warnings"
+    },
+    {
+      "sOperation": "warnings",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "wrong1",
+            "sLabel": "M02",
+            "sName": "first"
+          },
+          {
+            "sDirectory": "{unclosed",
+            "sName": "ignored"
+          },
+          {
+            "sDirectory": "wrong3",
+            "sName": "third"
+          }
+        ]
+      },
+      "saExpected": [
+        "M02: directory 'wrong1' does not match the step name \u2014 the contract derives 'First'. Rename the step or run align-step-directories.",
+        "Step03: directory 'wrong3' does not match the step name \u2014 the contract derives 'Third'. Rename the step or run align-step-directories."
+      ],
+      "sName": "common-173-warnings"
+    },
+    {
+      "sOperation": "warnings",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "Bad",
+            "sLabel": null,
+            "sName": null
+          }
+        ]
+      },
+      "saExpected": [
+        "Step01: directory 'Bad' does not match the step name \u2014 the contract derives ''. Rename the step or run align-step-directories."
+      ],
+      "sName": "common-174-warnings"
+    },
+    {
+      "sOperation": "warnings",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "\u00c9lan",
+            "sName": "e\u0301lan"
+          }
+        ]
+      },
+      "saExpected": [
+        "Step01: directory '\u00c9lan' does not match the step name \u2014 the contract derives 'E\u0301lan'. Rename the step or run align-step-directories."
+      ],
+      "sName": "common-175-warnings"
+    },
+    {
+      "sOperation": "warnings",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "Wrong",
+            "sLabel": "A02",
+            "sName": "\u00dfeta run"
+          }
+        ]
+      },
+      "saExpected": [
+        "A02: directory 'Wrong' does not match the step name \u2014 the contract derives 'SSetaRun'. Rename the step or run align-step-directories."
+      ],
+      "sName": "common-176-warnings"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        55296
+      ],
+      "iaExpected": [
+        55296
+      ],
+      "sName": "common-177-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        57343
+      ],
+      "iaExpected": [
+        57343
+      ],
+      "sName": "common-178-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        55296,
+        32,
+        97
+      ],
+      "iaExpected": [
+        55296,
+        65
+      ],
+      "sName": "common-179-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        55357,
+        56832
+      ],
+      "iaExpected": [
+        55357,
+        56832
+      ],
+      "sName": "common-180-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        1114111
+      ],
+      "iaExpected": [
+        1114111
+      ],
+      "sName": "common-181-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        97,
+        612
+      ],
+      "iaExpected": [
+        65,
+        612
+      ],
+      "sName": "common-182-rawSlug"
+    },
+    {
+      "sOperation": "rawSlug",
+      "bNullSource": false,
+      "iaInput": [
+        68998
+      ],
+      "iaExpected": [
+        68998
+      ],
+      "sName": "common-183-rawSlug"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sDirectory": "",
+        "sName": []
+      },
+      "bExpected": true,
+      "sName": "common-184-conformance"
+    },
+    {
+      "sOperation": "conformance",
+      "jsonStep": {
+        "sDirectory": "{",
+        "sName": false
+      },
+      "bExpected": true,
+      "sName": "common-185-conformance"
+    },
+    {
+      "sOperation": "warnings",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "A",
+            "sName": "A",
+            "sLabel": {}
+          }
+        ]
+      },
+      "saExpected": [],
+      "sName": "common-186-warnings"
+    }
+  ]
+}

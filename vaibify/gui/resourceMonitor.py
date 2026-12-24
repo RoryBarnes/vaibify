@@ -21,6 +21,7 @@ __all__ = [
 
 import concurrent.futures
 import json
+import math
 import subprocess
 
 
@@ -91,33 +92,50 @@ def _fsClassifyDockerError(sStderr):
 
 
 def _fdictParseStatsJson(sRawOutput):
-    """Parse the JSON line from docker stats into a stats dict."""
+    """Report availability only for a complete CPU and memory reading."""
     try:
         dictRaw = json.loads(sRawOutput)
-    except (json.JSONDecodeError, TypeError):
+    except (ValueError, TypeError, RecursionError):
+        return _fdictUnavailableStats(_S_REASON_PARSE)
+    if not isinstance(dictRaw, dict):
+        return _fdictUnavailableStats(_S_REASON_PARSE)
+    fCpuPercent = _ffParsePercent(dictRaw.get("CPUPerc"), math.nan)
+    fMemoryPercent = _ffParsePercent(dictRaw.get("MemPerc"), math.nan)
+    sMemory = dictRaw.get("MemUsage")
+    if not math.isfinite(fCpuPercent) or not math.isfinite(fMemoryPercent):
+        return _fdictUnavailableStats(_S_REASON_PARSE)
+    if not isinstance(sMemory, str) or sMemory.count("/") != 1:
+        return _fdictUnavailableStats(_S_REASON_PARSE)
+    sUsage = _fsSplitMemoryUsage(sMemory)
+    sLimit = _fsSplitMemoryLimit(sMemory)
+    if not _fbIsReadableMemorySize(sUsage) or not _fbIsReadableMemorySize(sLimit):
         return _fdictUnavailableStats(_S_REASON_PARSE)
     return {
-        "bAvailable": True,
-        "sReason": "",
-        "fCpuPercent": _ffParsePercent(dictRaw.get("CPUPerc", "0%")),
-        "fMemoryPercent": _ffParsePercent(
-            dictRaw.get("MemPerc", "0%")
-        ),
-        "sMemoryUsage": _fsSplitMemoryUsage(
-            dictRaw.get("MemUsage", "0B / 0B")
-        ),
-        "sMemoryLimit": _fsSplitMemoryLimit(
-            dictRaw.get("MemUsage", "0B / 0B")
-        ),
+        "bAvailable": True, "sReason": "",
+        "fCpuPercent": fCpuPercent, "fMemoryPercent": fMemoryPercent,
+        "sMemoryUsage": sUsage, "sMemoryLimit": sLimit,
     }
 
 
-def _ffParsePercent(sPercent):
+def _ffParsePercent(sPercent, fFallback=0.0):
     """Convert a percentage string like '12.34%' to a float."""
     try:
         return float(sPercent.rstrip("%"))
     except (ValueError, AttributeError):
-        return 0.0
+        return fFallback
+
+
+def _fbIsReadableMemorySize(sText):
+    sUpper = sText.upper()
+    for sUnit in ("KIB", "MIB", "GIB", "TIB", "PIB", "EIB",
+                  "KB", "MB", "GB", "TB", "PB", "EB", "B"):
+        if sUpper.endswith(sUnit):
+            try:
+                fAmount = float(sText[:-len(sUnit)])
+            except ValueError:
+                return False
+            return math.isfinite(fAmount) and fAmount >= 0.0
+    return False
 
 
 def _fsSplitMemoryUsage(sMemoryUsage):

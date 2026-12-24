@@ -46,14 +46,9 @@ def _fbIsProjectSave(response):
 
 
 def _fdictProjectRecord(page):
-    """Read this project's record exactly as the page would."""
-    return page.evaluate("""async () => {
-        const dictKey = VaibifyApp.fdictGetProjectRecordKey();
-        return VaibifyApi.fdictGet('/api/dashboard-state/' +
-            encodeURIComponent(dictKey.sContainerId) + '/project' +
-            '?sProjectRepoPath=' + encodeURIComponent(dictKey.sProjectRepoPath) +
-            '&sWorkflowPath=' + encodeURIComponent(dictKey.sWorkflowPath));
-    }""")
+    """Read the stored record after this project's queued saves settle."""
+    return page.evaluate(
+        "() => VaibifyDashboardMemory.fdictReadRecord('project')")
 
 
 def _fiWriteProjectRecordAsAnotherWindow(page, dictState):
@@ -168,6 +163,9 @@ def test_a_save_that_lost_the_race_is_discarded_and_the_next_change_saves(
         _fnClickLeftTab(pageDashboard, "files")
     assert info.value.status == 200, info.value.text()
     assert info.value.json()["iRevision"] == iOther + 1
+    dictSaved = _fdictProjectRecord(pageDashboard)
+    assert dictSaved["iRevision"] == iOther + 1
+    assert dictSaved["dictState"]["sLeftTab"] == "files"
 
 
 def test_a_restore_saves_nothing_until_it_has_finished(
