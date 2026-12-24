@@ -21,6 +21,36 @@ pub(crate) fn foptionaliReadDecimalDigit(iCodepoint: u32) -> Option<u32> {
     })
 }
 
+// Python's isdigit also accepts digit characters that int cannot parse.
+pub(crate) fn fbIsPythonDigit(iCodepoint: u32) -> bool {
+    matches!(iCodepoint, 0x30..=0x39 | 0xB2..=0xB3 | 0xB9 | 0x1369..=0x1371 | 0x19DA | 0x2070
+        | 0x2074..=0x2079 | 0x2080..=0x2089 | 0x2460..=0x2468 | 0x2474..=0x247C | 0x2488..=0x2490
+        | 0x24EA | 0x24F5..=0x24FD | 0x24FF | 0x2776..=0x277E | 0x2780..=0x2788 | 0x278A..=0x2792
+        | 0x10A40..=0x10A43 | 0x10E60..=0x10E68 | 0x11052..=0x1105A | 0x1F100..=0x1F10A)
+        || foptionaliReadDecimalDigit(iCodepoint).is_some()
+}
+
+pub(crate) fn foptionalsNormalizePythonNumber(sText: &str) -> Option<String> {
+    let mut iterCharacters = sText.chars().map(|sCharacter| {
+        if sCharacter.is_ascii() { return sCharacter; }
+        foptionaliReadDecimalDigit(sCharacter as u32).map_or(sCharacter, |iDigit|
+            char::from_u32(u32::from('0') + iDigit).expect("decimal digit maps to ASCII"))
+    }).peekable();
+    let mut sNumeric = String::with_capacity(sText.len());
+    let mut bPreviousDigit = false;
+    while let Some(sCharacter) = iterCharacters.next() {
+        if sCharacter == '_' {
+            if !bPreviousDigit || !iterCharacters.peek().is_some_and(char::is_ascii_digit) {
+                return None;
+            }
+        } else {
+            sNumeric.push(sCharacter);
+        }
+        bPreviousDigit = sCharacter.is_ascii_digit();
+    }
+    Some(sNumeric)
+}
+
 // Python 3.14, Unicode 16.0.0. Alternate inclusive starts and exclusive ends.
 // For i in 0..0x110000, emit each change in (unicodedata.category(chr(i))[0] in "LN" or i == 95).
 const IA_WORD_BOUNDARIES: &[u32] = &[

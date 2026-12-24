@@ -21,6 +21,7 @@ mod pythonCharacters;
 mod sessionTimeout;
 mod calendarClock;
 mod containerMemory;
+mod cgroupMemory;
 pub mod nativeBootstrapHttp;
 pub mod nativeApplication;
 pub(crate) mod requestJsonEncoding;

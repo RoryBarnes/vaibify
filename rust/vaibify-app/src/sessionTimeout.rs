@@ -1,6 +1,6 @@
 //! Pure parsing and precedence for host-global timeout text.
 
-use crate::pythonCharacters::foptionaliReadDecimalDigit;
+use crate::pythonCharacters::foptionalsNormalizePythonNumber;
 use vaibify_domain::pythonWhitespace::fbIsPythonWhitespace;
 
 pub(crate) fn fdResolveTimeoutSeconds(
@@ -20,31 +20,10 @@ fn foptionaldParseTimeoutSeconds(sValue: &str) -> Option<f64> {
     let sNumber = if sTrimmed.is_ascii() && !sTrimmed.contains('_') {
         sTrimmed
     } else {
-        sNormalized = foptionalsNormalizeTimeoutNumber(sTrimmed)?;
+        sNormalized = foptionalsNormalizePythonNumber(sTrimmed)?;
         sNormalized.as_str()
     };
     sNumber.parse::<f64>().ok().filter(|&dSeconds| dSeconds >= 0.0)
-}
-
-fn foptionalsNormalizeTimeoutNumber(sText: &str) -> Option<String> {
-    let mut iterCharacters = sText.chars().map(|sCharacter| {
-        if sCharacter.is_ascii() { return sCharacter; }
-        foptionaliReadDecimalDigit(sCharacter as u32).map_or(sCharacter, |iDigit|
-            char::from_u32(u32::from('0') + iDigit).expect("decimal digit maps to ASCII"))
-    }).peekable();
-    let mut sNumeric = String::with_capacity(sText.len());
-    let mut bPreviousDigit = false;
-    while let Some(sCharacter) = iterCharacters.next() {
-        if sCharacter == '_' {
-            if !bPreviousDigit || !iterCharacters.peek().is_some_and(char::is_ascii_digit) {
-                return None;
-            }
-        } else {
-            sNumeric.push(sCharacter);
-        }
-        bPreviousDigit = sCharacter.is_ascii_digit();
-    }
-    Some(sNumeric)
 }
 
 #[cfg(test)]

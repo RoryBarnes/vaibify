@@ -61,6 +61,7 @@ DICT_EXPECTED_TYPE_FAMILIES = {
         "Notify", "AtomicBool", "Docker", "DockerDaemonStatus",
         "ContainerInspectResponse", "ContainerState", "DockerContainerSnapshot", "DockerContainerObservation",
         "ContainerMemoryStore", "ExitedMemoryEvidence",
+        "CgroupMemorySample",
         "ClaimProjectMode", "ClaimContainerResolution", "ClaimTargetObservation",
         "ExecInspectResponse", "DockerExecSnapshot", "DockerExecObservation",
         "CanonicalJournalOwner", "FreshStartupRootCustody", "NativeFreshStartupApplication",
@@ -82,6 +83,7 @@ DICT_EXPECTED_TYPE_FAMILIES = {
         "ResourceAcquisitionRefusal", "ResourceAcquisitionIssue", "ResourceAcquisitionError", "OwnedChildRefusal",
         "ClaimCoordinatorRetryError", "ClaimLifecycleLockError",
         "OwnedChildSpawnFailure", "OwnedChildIoIssue", "DockerDaemonError", "DockerContainerReadError", "DockerExecReadError",
+        "CgroupMemoryError",
         "ClaimTargetChange",
         "JournalOwnerError", "JournalOwnerFailure", "NativeFreshStartupFailure"},
     "formatter": {"Formatter"}, "serializer": {"Serializer"},
@@ -1237,6 +1239,10 @@ LIST_DOCKER_CONTAINER_READ_NOMINAL_EXAMPLES = [
     ('fn ferrorObserve() -> ExitedMemoryEvidence { todo!() }', False),
     ('fn fnUse(recordValue: ExitedMemoryEvidence) {}', True),
     ('fn fnUse(errorValue: ExitedMemoryEvidence) {}', False),
+    ('fn frecordRead() -> CgroupMemorySample { todo!() }', True),
+    ('fn ferrorRead() -> CgroupMemorySample { todo!() }', False),
+    ('fn fnUse(recordValue: CgroupMemorySample) {}', True),
+    ('fn fnUse(errorValue: CgroupMemorySample) {}', False),
     ('fn frecordObserve() -> DockerContainerObservation { todo!() }', True),
     ('fn ferrorObserve() -> DockerContainerObservation { todo!() }', False),
     ('fn fnUse(recordValue: DockerContainerObservation) {}', True),
@@ -1261,6 +1267,10 @@ LIST_DOCKER_CONTAINER_READ_NOMINAL_EXAMPLES = [
     ('fn frecordObserve() -> DockerContainerReadError { todo!() }', False),
     ('fn fnUse(errorValue: DockerContainerReadError) {}', True),
     ('fn fnUse(recordValue: DockerContainerReadError) {}', False),
+    ('fn ferrorRead() -> CgroupMemoryError { todo!() }', True),
+    ('fn frecordRead() -> CgroupMemoryError { todo!() }', False),
+    ('fn fnUse(errorValue: CgroupMemoryError) {}', True),
+    ('fn fnUse(recordValue: CgroupMemoryError) {}', False),
 ]
 
 
