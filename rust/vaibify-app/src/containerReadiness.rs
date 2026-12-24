@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 pub(crate) mod banner;
+pub(crate) mod bindMountDrift;
 mod startupObservations;
 
 use std::future::Future;
