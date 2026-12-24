@@ -1198,6 +1198,25 @@ impl FreshStartupRootCustody {
         fgenericReleaseFreshCoordinator(fileCoordinator, &pathCoordinator, resultCheck)
     }
 
+    pub(crate) fn fnRevalidateHeldFreshSelection(
+        &self, listSelected: &[(PathBuf, PathBuf, (u64, u64))],
+    ) -> Result<(), ResourceAcquisitionError> {
+        if self.iProcessPid != std::process::id() {
+            return Err(ResourceAcquisitionError::ferrorRefuse(ResourceAcquisitionRefusal::WrongProcess));
+        }
+        if !self.bCanonicalExclusionVerified || self.optionalfileCanonicalExclusion.is_none() {
+            return Err(ResourceAcquisitionError::ferrorRefuse(ResourceAcquisitionRefusal::CanonicalExclusionUnverified));
+        }
+        let recordLeaf = self.frecordBuildFreshLeaf(".lock")?;
+        self.fnCheckFreshJournalCustody(&recordLeaf, None,
+            |recordCustody| recordCustody.fnRequireSelectedRootAssociations(listSelected))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn ffileDuplicateFreshExclusionForFixture(&self) -> File {
+        self.optionalfileCanonicalExclusion.as_ref().unwrap().try_clone().unwrap()
+    }
+
     fn fnCloseOwnedRoots(&mut self, errorClose: &mut ResourceAcquisitionError) {
         for (recordRoot, _, optionalfile) in self.listRoots.iter_mut().rev() {
             if let Some(fileRoot) = optionalfile.take() {
@@ -1225,6 +1244,28 @@ impl FreshStartupRootCustody {
 
     pub(crate) fn ftBorrowResource(&self) -> (&ResourceName, &ResourceId) {
         (&self.sResourceName, &self.identityResource)
+    }
+
+    pub(crate) fn fbMatchesParentRootsAndRegistry(
+        &self, listExpected: [(&ConfiguredJournalRoot, (u64, u64)); 4],
+        tRegistry: (u64, u64), baRegistry: &[u8],
+    ) -> bool {
+        self.optionaltRegistry == Some(tRegistry) && self.baRegistry.as_slice() == baRegistry
+            && self.listRoots.len() == listExpected.len()
+            && self.listRoots.iter().zip(listExpected).all(
+                |((recordRoot, recordIdentity, _), (recordExpected, tExpected))| {
+                    recordRoot.fpathBorrowRoot() == recordExpected.fpathBorrowRoot()
+                        && recordRoot.fsBorrowResourceId() == recordExpected.fsBorrowResourceId()
+                        && (recordIdentity.iDevice, recordIdentity.iInode) == tExpected
+                })
+    }
+
+    /// Inspect the same held descriptor after the selection-aware journal recheck.
+    pub(crate) fn foptionaltInspectVerifiedFreshHolder(&self) -> io::Result<Option<((u64, u64), &[u8])>> {
+        let Some(fileLock) = self.optionalfileCanonicalExclusion.as_ref().filter(|_| self.bCanonicalExclusionVerified)
+        else { return Ok(None); };
+        let recordMetadata = fileLock.metadata()?;
+        Ok(Some(((recordMetadata.dev(), recordMetadata.ino()), &self.baCanonicalHolder)))
     }
 
     pub(crate) fn fpathBorrowControlRoot(&self) -> &Path {

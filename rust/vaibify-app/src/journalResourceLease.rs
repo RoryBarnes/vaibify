@@ -15,6 +15,8 @@ use crate::journalDiskCapture::{
 };
 use crate::journalJsonNumber::JournalIntegerDigitPolicy;
 use crate::journalSnapshotClassification::{JournalCaptureOutcome, JournalJsonDiagnosticProfile};
+use crate::nativeApplication::{FreshHostRootSelection, NativeBootstrapApplication, NativeFreshHandoff};
+use crate::resourceAcquisition::{FreshStartupRootCustody, ResourceAcquisitionError};
 use crate::resourceAcquisition::lifecycleLock::{fnProbeBoundClaimLifecycleLock, ClaimLifecycleLockError};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,6 +44,7 @@ pub(crate) struct JournalResourceIoIssue {
 pub(crate) struct JournalResourceError {
     pub optionalerrorRefusal: Option<JournalResourceRefusal>,
     pub optionalerrorRead: Option<JournalDiskReadFailure>,
+    pub optionalerrorFresh: Option<Box<ResourceAcquisitionError>>,
     pub optionaltIdentityMismatch: Option<((u64, u64), (u64, u64))>,
     pub listIoIssues: Vec<JournalResourceIoIssue>,
 }
@@ -49,11 +52,11 @@ pub(crate) struct JournalResourceError {
 impl JournalResourceError {
     fn ferrorRefuse(errorRefusal: JournalResourceRefusal) -> Self {
         Self { optionalerrorRefusal: Some(errorRefusal), optionalerrorRead: None,
-            optionaltIdentityMismatch: None, listIoIssues: Vec::new() }
+            optionalerrorFresh: None, optionaltIdentityMismatch: None, listIoIssues: Vec::new() }
     }
 
     fn ferrorKeepIo(recordStage: JournalResourceStage, pathOperand: &Path, errorIo: io::Error) -> Self {
-        Self { optionalerrorRefusal: None, optionalerrorRead: None, optionaltIdentityMismatch: None,
+        Self { optionalerrorRefusal: None, optionalerrorRead: None, optionalerrorFresh: None, optionaltIdentityMismatch: None,
             listIoIssues: vec![JournalResourceIoIssue {
                 recordStage, pathOperand: pathOperand.to_path_buf(), errorIo,
                 optionaliUncertainDescriptor: None,
@@ -62,6 +65,11 @@ impl JournalResourceError {
 
     fn ferrorKeepRead(errorRead: JournalDiskReadFailure) -> Self {
         Self { optionalerrorRefusal: None, optionalerrorRead: Some(errorRead),
+            optionalerrorFresh: None, optionaltIdentityMismatch: None, listIoIssues: Vec::new() }
+    }
+
+    fn ferrorKeepFresh(errorFresh: ResourceAcquisitionError) -> Self {
+        Self { optionalerrorRefusal: None, optionalerrorRead: None, optionalerrorFresh: Some(Box::new(errorFresh)),
             optionaltIdentityMismatch: None, listIoIssues: Vec::new() }
     }
 
@@ -146,15 +154,23 @@ pub(crate) struct ParentJournalAdmission {
 
 pub(crate) struct JournalResourceLease {
     recordAdmission: ParentJournalAdmission,
-    optionalfileLock: Option<File>,
+    optionalrecordExclusion: Option<JournalResourceExclusion>,
     bWriteUncertain: bool,
+}
+
+enum JournalResourceExclusion {
+    Parent(File),
+    Fresh {
+        recordCustody: Box<FreshStartupRootCustody>,
+        recordSelection: Box<FreshHostRootSelection>,
+    },
 }
 
 fn fnCloseChecked(
     fileOwned: File, recordStage: JournalResourceStage, pathOperand: &Path,
 ) -> Result<(), JournalResourceError> {
     let mut errorClose = JournalResourceError {
-        optionalerrorRefusal: None, optionalerrorRead: None, optionaltIdentityMismatch: None,
+        optionalerrorRefusal: None, optionalerrorRead: None, optionalerrorFresh: None, optionaltIdentityMismatch: None,
         listIoIssues: Vec::new(),
     };
     errorClose.fnCloseFile(fileOwned, recordStage, pathOperand);
@@ -235,16 +251,49 @@ fn fbaReadBoundLeaf(
 }
 
 impl ParentJournalAdmission {
+    /// Join the fixture parent's independent binding to the already verified fresh custody.
+    pub(crate) fn fnRequireFreshBinding(
+        &self, recordCustody: &crate::resourceAcquisition::FreshStartupRootCustody,
+    ) -> Result<(), JournalResourceError> {
+        let recordBinding = &self.recordBinding;
+        let (sName, identityResource) = recordCustody.ftBorrowResource();
+        if &recordBinding.sResourceName != sName || &recordBinding.identityResource != identityResource {
+            return Err(JournalResourceError::ferrorRefuse(JournalResourceRefusal::WrongResource));
+        }
+        if !recordCustody.fbMatchesParentRootsAndRegistry([
+                (&recordBinding.recordControl, recordBinding.tControl),
+                (&recordBinding.recordProject, recordBinding.tProject),
+                (&recordBinding.recordJournal, recordBinding.tJournal),
+                (&recordBinding.recordLocks, recordBinding.tLocks),
+            ], recordBinding.tRegistry, &recordBinding.baRegistry) {
+            return Err(JournalResourceError::ferrorRefuse(JournalResourceRefusal::StaleAdmission));
+        }
+        let (tLock, baHolder) = recordCustody.foptionaltInspectVerifiedFreshHolder().map_err(|errorIo|
+            JournalResourceError::ferrorKeepIo(JournalResourceStage::InspectLock,
+                &recordBinding.recordLocks.fpathBorrowRoot().join(recordBinding.recordLockLeaf.fsBorrowName()), errorIo))?
+            .ok_or_else(|| JournalResourceError::ferrorRefuse(JournalResourceRefusal::StaleAdmission))?;
+        if recordBinding.tLock != tLock {
+            return Err(JournalResourceError::ferrorRefuse(JournalResourceRefusal::LockChanged));
+        }
+        if recordBinding.baHolder.as_slice() != baHolder {
+            return Err(JournalResourceError::ferrorRefuse(JournalResourceRefusal::HolderChanged));
+        }
+        self.fnRevalidate()?;
+        self.fnRequireLiveFixtureState()
+    }
+
+    fn fnRequireLiveFixtureState(&self) -> Result<(), JournalResourceError> {
+        let lockState = self.lockState.lock()
+            .map_err(|_| JournalResourceError::ferrorRefuse(JournalResourceRefusal::StaleAdmission))?;
+        self.fnRequireCurrentFixtureState(&lockState)
+    }
+
     fn fnRevalidate(&self) -> Result<(), JournalResourceError> {
         let recordBinding = &self.recordBinding;
         if recordBinding.iOwnerPid != std::process::id() {
             return Err(JournalResourceError::ferrorRefuse(JournalResourceRefusal::WrongProcess));
         }
-        {
-            let lockState = self.lockState.lock()
-                .map_err(|_| JournalResourceError::ferrorRefuse(JournalResourceRefusal::StaleAdmission))?;
-            self.fnRequireCurrentFixtureState(&lockState)?;
-        }
+        self.fnRequireLiveFixtureState()?;
         for (recordRoot, tExpected) in [
             (&recordBinding.recordControl, recordBinding.tControl),
             (&recordBinding.recordProject, recordBinding.tProject),
@@ -277,6 +326,31 @@ impl ParentJournalAdmission {
 }
 
 impl JournalResourceLease {
+    /// The sealed custody comes only from the completed observation's borrowed checks.
+    pub(crate) fn ftAdoptFreshExclusion(
+        recordHandoff: NativeFreshHandoff,
+    ) -> Result<(Self, NativeBootstrapApplication, JournalDiskSnapshot, JournalJsonDiagnosticProfile),
+        (NativeFreshHandoff, JournalResourceError)>
+    {
+        let lockState = Arc::clone(&recordHandoff.frecordBorrowAdmission().lockState);
+        let Ok(recordState) = lockState.lock() else {
+            return Err((recordHandoff, JournalResourceError::ferrorRefuse(JournalResourceRefusal::StaleAdmission)));
+        };
+        if let Err(errorAdmission) = recordHandoff.frecordBorrowAdmission().fnRequireCurrentFixtureState(&recordState) {
+            return Err((recordHandoff, errorAdmission));
+        }
+        // Keep the admission state fixed through the checked coordinator release and ownership move.
+        if let Err(errorFresh) = recordHandoff.fnRevalidateHeldCustody() {
+            return Err((recordHandoff, JournalResourceError::ferrorKeepFresh(errorFresh)));
+        }
+        let (recordAdmission, recordCustody, recordSelection, recordApplication, recordInitial, recordProfile) =
+            recordHandoff.ftIntoParts();
+        let recordLease = Self { recordAdmission,
+            optionalrecordExclusion: Some(JournalResourceExclusion::Fresh { recordCustody, recordSelection }),
+            bWriteUncertain: false };
+        Ok((recordLease, recordApplication, recordInitial, recordProfile))
+    }
+
     pub(crate) fn fnProbeBoundClaimLifecycle(&self) -> Result<(), ClaimLifecycleLockError> {
         self.fnRevalidate().map_err(ClaimLifecycleLockError::Canonical)?;
         let recordBinding = &self.recordAdmission.recordBinding;
@@ -334,11 +408,12 @@ impl JournalResourceLease {
             errorBusy.fnCloseFile(fileLock, JournalResourceStage::CloseLock, &pathLock);
             return Err(errorBusy);
         }
-        let mut recordLease = Self { recordAdmission, optionalfileLock: Some(fileLock), bWriteUncertain: false };
+        let mut recordLease = Self { recordAdmission,
+            optionalrecordExclusion: Some(JournalResourceExclusion::Parent(fileLock)), bWriteUncertain: false };
         let resultValidate = recordLease.fnRequireInitialJournalClear(recordPolicy, recordProfile)
             .and_then(|_| recordLease.fnRevalidate());
         if let Err(mut errorRefusal) = resultValidate {
-            if let Some(fileLock) = recordLease.optionalfileLock.take() {
+            if let Some(JournalResourceExclusion::Parent(fileLock)) = recordLease.optionalrecordExclusion.take() {
                 errorRefusal.fnReleaseCanonicalLock(fileLock, &pathLock);
             }
             return Err(errorRefusal);
@@ -376,8 +451,15 @@ impl JournalResourceLease {
     /// Identity observation only; this never clears write/close uncertainty.
     pub(crate) fn fnRevalidateForRead(&self) -> Result<(), JournalResourceError> {
         self.recordAdmission.fnRevalidate()?;
-        let fileLock = self.optionalfileLock.as_ref().ok_or_else(||
+        let recordExclusion = self.optionalrecordExclusion.as_ref().ok_or_else(||
             JournalResourceError::ferrorRefuse(JournalResourceRefusal::Closed))?;
+        let fileLock = match recordExclusion {
+            JournalResourceExclusion::Parent(fileLock) => fileLock,
+            JournalResourceExclusion::Fresh { recordCustody, recordSelection } => {
+                recordSelection.fnRevalidateHeldCustody(recordCustody).map_err(JournalResourceError::ferrorKeepFresh)?;
+                return self.recordAdmission.fnRequireLiveFixtureState();
+            }
+        };
         let recordBinding = &self.recordAdmission.recordBinding;
         let pathLock = recordBinding.recordLocks.fpathBorrowRoot().join(recordBinding.recordLockLeaf.fsBorrowName());
         let recordMetadata = fileLock.metadata().map_err(|errorIo|
@@ -428,12 +510,18 @@ impl JournalResourceLease {
 
     pub(crate) fn fnRelease(&mut self) -> Result<(), JournalResourceError> {
         self.fnRevalidate()?;
-        let fileLock = self.optionalfileLock.take().ok_or_else(||
+        let recordExclusion = self.optionalrecordExclusion.take().ok_or_else(||
             JournalResourceError::ferrorRefuse(JournalResourceRefusal::Closed))?;
+        let fileLock = match recordExclusion {
+            JournalResourceExclusion::Parent(fileLock) => fileLock,
+            JournalResourceExclusion::Fresh { mut recordCustody, .. } => {
+                return recordCustody.fnClose().map_err(JournalResourceError::ferrorKeepFresh);
+            }
+        };
         let pathLock = self.recordAdmission.recordBinding.recordLocks.fpathBorrowRoot()
             .join(self.recordAdmission.recordBinding.recordLockLeaf.fsBorrowName());
         let mut errorRelease = JournalResourceError {
-            optionalerrorRefusal: None, optionalerrorRead: None, optionaltIdentityMismatch: None,
+            optionalerrorRefusal: None, optionalerrorRead: None, optionalerrorFresh: None, optionaltIdentityMismatch: None,
             listIoIssues: Vec::new(),
         };
         errorRelease.fnReleaseCanonicalLock(fileLock, &pathLock);
@@ -462,7 +550,7 @@ pub(crate) mod fixtures {
     use super::*;
     use std::fs::{self, DirBuilder};
     use std::io::Write;
-    use std::os::unix::fs::DirBuilderExt;
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
     use std::process::{Child, Command, Stdio};
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::mpsc;
@@ -671,6 +759,24 @@ if sAction in ('hold', 'hold-lifecycle'):
 
     impl JournalMutationFixture {
         pub(crate) fn frecordCreate() -> Self {
+            let mut recordFixture = Self::frecordCreateDirectories();
+            let recordControl = JournalPythonControl::frecordStart(&recordFixture.pathControl, "seed");
+            assert!(!recordControl.jsonObserved["sStartedIso"].as_str().unwrap().is_empty());
+            recordControl.fnFinish();
+            recordFixture.fnBindParentState();
+            recordFixture
+        }
+
+        pub(crate) fn frecordCreateFresh() -> Self {
+            let recordFixture = Self::frecordCreateDirectories();
+            for (sLeaf, baBytes) in [("registry.json", br#"{"listProjects":[]}"#.as_slice()), ("registry.lock", b"".as_slice())] {
+                fs::OpenOptions::new().write(true).create_new(true).mode(0o600)
+                    .open(recordFixture.pathControl.join(sLeaf)).unwrap().write_all(baBytes).unwrap();
+            }
+            recordFixture
+        }
+
+        fn frecordCreateDirectories() -> Self {
             let pathTemporary = std::env::temp_dir().canonicalize().unwrap();
             let pathControl = pathTemporary.join(format!("vaibify-journal-fixture-{}-{}",
                 std::process::id(), I_FIXTURE_SEQUENCE.fetch_add(1, Ordering::Relaxed)));
@@ -679,18 +785,13 @@ if sAction in ('hold', 'hold-lifecycle'):
                 DirBuilder::new().mode(0o700).create(pathControl.join(sLeaf)).unwrap();
             }
             fs::write(pathControl.join("project/vaibify.yml"), b"projectName: fixture-owner\n").unwrap();
-            let recordControl = JournalPythonControl::frecordStart(&pathControl, "seed");
-            assert!(!recordControl.jsonObserved["sStartedIso"].as_str().unwrap().is_empty());
-            recordControl.fnFinish();
-            let mut recordFixture = Self { pathControl, optionalrecordBinding: None,
+            Self { pathControl, optionalrecordBinding: None,
                 lockState: Arc::new(Mutex::new(JournalFixtureState {
                     iGeneration: 1, bRevoked: false, bPythonRegistered: false,
-                })) };
-            recordFixture.fnBindParentState();
-            recordFixture
+                })) }
         }
 
-        fn fnBindParentState(&mut self) {
+        pub(crate) fn fnBindParentState(&mut self) {
             let pathControl = &self.pathControl;
             let mut fileRegistry = File::open(pathControl.join("registry.json")).unwrap();
             let recordRegistry = fileRegistry.metadata().unwrap();
@@ -763,8 +864,12 @@ if sAction in ('hold', 'hold-lifecycle'):
         }
 
         pub(crate) fn fnRegisterPython(&mut self) {
-            JournalPythonControl::frecordStart(&self.pathControl, "register").fnFinish();
+            self.fnRegisterPythonWithoutRefreshingAdmission();
             self.fnBindParentState();
+        }
+
+        pub(crate) fn fnRegisterPythonWithoutRefreshingAdmission(&self) {
+            JournalPythonControl::frecordStart(&self.pathControl, "register").fnFinish();
         }
 
         pub(crate) fn frecordHoldPython(&self) -> JournalPythonControl {
@@ -779,9 +884,11 @@ if sAction in ('hold', 'hold-lifecycle'):
         pub(crate) fn fnRevoke(&self) { self.lockState.lock().unwrap().bRevoked = true; }
 
         pub(crate) fn fnDisposeUncertainLease(&self, mut recordLease: JournalResourceLease) {
-            let fileLock = recordLease.optionalfileLock.take().unwrap();
-            fnCloseChecked(fileLock, JournalResourceStage::CloseLock,
-                &self.pathControl.join("locks/fixture-owner.lock")).expect("explicit fixture-only owner disposal");
+            match recordLease.optionalrecordExclusion.take().expect("fixture retains its exclusion") {
+                JournalResourceExclusion::Parent(fileLock) => fnCloseChecked(fileLock, JournalResourceStage::CloseLock,
+                    &self.pathControl.join("locks/fixture-owner.lock")).expect("explicit fixture-only owner disposal"),
+                JournalResourceExclusion::Fresh { mut recordCustody, .. } => recordCustody.fnClose().unwrap(),
+            }
         }
 
         pub(crate) fn fnRemove(self) {
@@ -821,7 +928,9 @@ mod tests {
     fn fnReleaseTheCanonicalLockWhileADuplicateDescriptorSurvives() {
         let recordFixture = JournalMutationFixture::frecordCreate();
         let mut recordLease = recordFixture.frecordAcquire().unwrap();
-        let fileDuplicate = recordLease.optionalfileLock.as_ref().unwrap().try_clone().unwrap();
+        let Some(JournalResourceExclusion::Parent(fileLock)) = recordLease.optionalrecordExclusion.as_ref()
+        else { panic!("fixture expected a parent-acquired descriptor"); };
+        let fileDuplicate = fileLock.try_clone().unwrap();
         let errorBusy = ferrorRequireRefusal(recordFixture.frecordAcquire());
         assert_eq!(errorBusy.listIoIssues[0].recordStage, JournalResourceStage::AcquireLock);
         recordLease.fnRelease().unwrap();

@@ -18,7 +18,8 @@ use crate::browserBootstrap::{BootstrapLaunchCapability, BrowserBootstrapEngine,
 use crate::journalDiskCapture::JournalDiskSnapshot;
 use crate::journalJsonNumber::JournalIntegerDigitPolicy;
 use crate::journalResourceLease::{
-    JournalResourceError, JournalResourceRefusal, fnRequireInitialJournalSnapshotClear, foptionalerrorReadInitialJournalRefusal,
+    JournalResourceError, JournalResourceLease, JournalResourceRefusal, ParentJournalAdmission,
+    fnRequireInitialJournalSnapshotClear, foptionalerrorReadInitialJournalRefusal,
 };
 use crate::journalSnapshotClassification::JournalJsonDiagnosticProfile;
 use crate::nativeBootstrapHttp::{fnServeBootstrapHttp, NativeBootstrapHttpError};
@@ -373,8 +374,48 @@ pub(crate) struct NativeFreshStartupObservation {
     optionalresultHeldServe: Option<Result<(), NativeFreshHeldServeError>>,
 }
 
+/// This can only be formed by the completed observation after its borrowed checks.
+pub(crate) struct NativeFreshHandoff {
+    recordAdmission: ParentJournalAdmission,
+    recordCustody: Box<FreshStartupRootCustody>,
+    recordSelection: Box<FreshHostRootSelection>,
+    recordApplication: NativeBootstrapApplication,
+    recordInitial: JournalDiskSnapshot,
+    recordProfile: JournalJsonDiagnosticProfile,
+    recordDeadline: Instant,
+}
+
+impl NativeFreshHandoff {
+    pub(crate) fn frecordBorrowAdmission(&self) -> &ParentJournalAdmission {
+        &self.recordAdmission
+    }
+
+    pub(crate) fn fnRevalidateHeldCustody(&self) -> Result<(), ResourceAcquisitionError> {
+        self.recordSelection.fnRevalidateHeldCustody(&self.recordCustody)
+    }
+
+    pub(crate) fn ftIntoParts(self) -> (ParentJournalAdmission, Box<FreshStartupRootCustody>,
+        Box<FreshHostRootSelection>, NativeBootstrapApplication, JournalDiskSnapshot, JournalJsonDiagnosticProfile)
+    {
+        (self.recordAdmission, self.recordCustody, self.recordSelection, self.recordApplication,
+            self.recordInitial, self.recordProfile)
+    }
+
+    fn ftRecover(self) -> (Arc<Mutex<NativeFreshStartupObservation>>, ParentJournalAdmission) {
+        let recordObservation = NativeFreshStartupObservation {
+            optionalrecordApplication: Some(self.recordApplication), recordCustody: *self.recordCustody,
+            optionalrecordSelection: Some(*self.recordSelection), recordProfile: self.recordProfile,
+            recordDeadline: self.recordDeadline, optionalresultObservation: Some(Ok(self.recordInitial)),
+            bHeldServeRequested: false, optionalresultHeldServe: None,
+        };
+        (Arc::new(Mutex::new(recordObservation)), self.recordAdmission)
+    }
+}
+
 #[derive(Debug)]
 pub(crate) enum NativeFreshHeldServeError {
+    ObservationUnavailable,
+    ParentAdmission(JournalResourceError),
     InitialObservationFailed,
     InitialJournal(JournalResourceRefusal),
     Recheck(ResourceAcquisitionError),
@@ -442,6 +483,52 @@ impl NativeFreshStartupObservation {
         let recordObservation = Arc::try_unwrap(lockObservation)?.into_inner();
         Ok((recordObservation.recordCustody, recordObservation.optionalresultObservation,
             recordObservation.optionalresultHeldServe))
+    }
+
+    /// Match a completed unserved observation to an independently issued admission.
+    /// The result conveys no lease and leaves both the observation and admission intact.
+    pub(crate) fn fnRequireFreshParentAdmission(
+        &self, recordAdmission: &ParentJournalAdmission,
+    ) -> Result<(), NativeFreshHeldServeError> {
+        if self.bHeldServeRequested || self.optionalrecordApplication.is_none() {
+            return Err(NativeFreshHeldServeError::ObservationUnavailable);
+        }
+        self.fnRequireFreshClearJournal()?;
+        recordAdmission.fnRequireFreshBinding(&self.recordCustody)
+            .map_err(NativeFreshHeldServeError::ParentAdmission)
+    }
+
+    /// Consume an unserved observation without replacing its canonical exclusion or application.
+    pub(crate) fn ftHandoffFreshParentAdmission(
+        lockObservation: Arc<Mutex<Self>>, recordAdmission: ParentJournalAdmission,
+    ) -> Result<(JournalResourceLease, NativeBootstrapApplication, JournalDiskSnapshot, JournalJsonDiagnosticProfile),
+        (Arc<Mutex<Self>>, ParentJournalAdmission, NativeFreshHeldServeError)>
+    {
+        let recordHandoff = Self::frecordCheckFreshHandoff(lockObservation, recordAdmission)?;
+        JournalResourceLease::ftAdoptFreshExclusion(recordHandoff).map_err(|(recordHandoff, errorAdmission)| {
+            let (lockObservation, recordAdmission) = recordHandoff.ftRecover();
+            (lockObservation, recordAdmission, NativeFreshHeldServeError::ParentAdmission(errorAdmission))
+        })
+    }
+
+    fn frecordCheckFreshHandoff(
+        lockObservation: Arc<Mutex<Self>>, recordAdmission: ParentJournalAdmission,
+    ) -> Result<NativeFreshHandoff, (Arc<Mutex<Self>>, ParentJournalAdmission, NativeFreshHeldServeError)>
+    {
+        let mut recordObservation = match Arc::try_unwrap(lockObservation) {
+            Ok(lockOwned) => lockOwned.into_inner(),
+            Err(lockShared) => return Err((lockShared, recordAdmission, NativeFreshHeldServeError::ObservationUnavailable)),
+        };
+        if let Err(errorAdmission) = recordObservation.fnRequireFreshParentAdmission(&recordAdmission) {
+            return Err((Arc::new(Mutex::new(recordObservation)), recordAdmission, errorAdmission));
+        }
+        let recordApplication = recordObservation.optionalrecordApplication.take().expect("checked unserved application");
+        let recordSelection = recordObservation.optionalrecordSelection.take().expect("checked original selection");
+        let recordInitial = recordObservation.optionalresultObservation.take().expect("checked initial observation")
+            .expect("checked initial journal");
+        Ok(NativeFreshHandoff { recordAdmission, recordCustody: Box::new(recordObservation.recordCustody),
+            recordSelection: Box::new(recordSelection), recordApplication, recordInitial, recordProfile: recordObservation.recordProfile,
+            recordDeadline: recordObservation.recordDeadline })
     }
 
     fn fnRequireFreshClearJournal(&self) -> Result<(), NativeFreshHeldServeError> {
@@ -649,7 +736,7 @@ fn ftReadCandidateArguments(saArguments: &[OsString])
 }
 
 /// Point-in-time selection only; the existing startup object owns the actual four directory files.
-struct FreshHostRootSelection {
+pub(crate) struct FreshHostRootSelection {
     sName: String,
     listRoots: [(PathBuf, PathBuf, (u64, u64)); 4],
 }
@@ -665,6 +752,12 @@ fn ftResolveSelectedDirectory(pathOriginal: PathBuf) -> Result<(PathBuf, PathBuf
     Ok((pathOriginal, pathPhysical, (recordMetadata.dev(), recordMetadata.ino())))
 }
 impl FreshHostRootSelection {
+    pub(crate) fn fnRevalidateHeldCustody(&self, recordCustody: &FreshStartupRootCustody)
+        -> Result<(), ResourceAcquisitionError>
+    {
+        recordCustody.fnRevalidateHeldFreshSelection(&self.listRoots)
+    }
+
     fn frecordCapture(sName: String, pathControl: PathBuf, pathProject: PathBuf) -> Result<Self, NativeApplicationError> {
         if !crate::resourceAcquisition::fbIsValidResourceName(&sName) { return Err(NativeApplicationError::Arguments); }
         let pathJournal = pathControl.join("journal");
@@ -736,6 +829,604 @@ mod freshHostEntryTests {
     fn frecordSelectStartupFixture(pathControl: &Path) -> FreshHostRootSelection {
         FreshHostRootSelection::frecordCapture(
             "Fresh Name".into(), pathControl.to_path_buf(), pathControl.join("project")).unwrap()
+    }
+
+    async fn flockObserveFreshParentFixture(
+        pathControl: &Path, pathProject: &Path, sName: &str, sResourceId: &str, recordProfile: JournalJsonDiagnosticProfile,
+    ) -> Arc<Mutex<NativeFreshStartupObservation>> {
+        use crate::journalDiskCapture::ConfiguredJournalRoot;
+        use vaibify_domain::resourceIdentity::{ResourceId, ResourceName};
+        let recordSelection = FreshHostRootSelection::frecordCapture(
+            sName.into(), pathControl.to_owned(), pathProject.to_owned()).unwrap();
+        let frecordRoot = |iIndex: usize| ConfiguredJournalRoot::frecordCreate(
+            sResourceId.into(), recordSelection.listRoots[iIndex].1.clone()).unwrap();
+        let recordApplication = NativeBootstrapApplication::frecordBind(
+            0, JournalIntegerDigitPolicy::frecordCreate(0).unwrap()).await.unwrap();
+        let mut recordPrepared = recordApplication.frecordPrepareFreshHostResource(
+            ResourceName::fsCreate(sName.into()), ResourceId::fidentityCreateId(sResourceId.into()),
+            frecordRoot(0), frecordRoot(1), frecordRoot(2), frecordRoot(3), None,
+        ).unwrap();
+        recordPrepared.optionalrecordSelection = Some(recordSelection);
+        let (lockObservation, recordWaitReady) = recordPrepared.ftStartFreshCanonicalObservation(
+            recordProfile, Instant::now() + Duration::from_secs(1));
+        tokio::time::timeout(Duration::from_secs(3), recordWaitReady).await.unwrap().unwrap();
+        lockObservation
+    }
+
+    async fn frecordRedeemFreshBrowser(iPort: u16, sCapability: &str) -> crate::browserBootstrap::BootstrapIssuedSession {
+        let baReply = tokio::time::timeout(Duration::from_secs(3), super::tests::fbaPostCapability(
+            iPort, &format!("127.0.0.1:{iPort}"), sCapability)).await.unwrap().unwrap();
+        assert!(baReply.starts_with(b"HTTP/1.1 200 "));
+        let iBody = baReply.windows(4).position(|baPart| baPart == b"\r\n\r\n").unwrap() + 4;
+        let jsonReply: serde_json::Value = serde_json::from_slice(&baReply[iBody..]).ok().expect("bootstrap JSON");
+        crate::browserBootstrap::BootstrapIssuedSession {
+            sSessionId: jsonReply["sSessionId"].as_str().expect("bootstrap session").into(),
+            sCredential: jsonReply["sCredential"].as_str().expect("bootstrap credential").into(),
+        }
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn fnReconnectTheBrowserRedeemedOnTheHandedOffFreshListener() {
+        use crate::canonicalJournalOwner::{CanonicalJournalOwner, JournalOwnerError};
+        use crate::dockerContainerRead::{ClaimProjectMode, ClaimTargetObservation};
+        use crate::journalDiskCapture::{JournalDiskCapture, operatingSystem::fnCloseFile};
+        use crate::journalResourceLease::{fixtures::JournalMutationFixture, operatingSystem::fnAcquireCanonicalLock};
+        use crate::journalSession::JournalSession;
+        use vaibify_domain::resourceIdentity::{BrowserSessionIdentity, ResourceId, ResourceName};
+        use vaibify_runtime::ownershipRegistry::{BrowserLane, OwnershipRegistryError, RuntimeOwnershipRegistry};
+
+        let mut recordFixture = JournalMutationFixture::frecordCreateFresh();
+        let pathControl = &recordFixture.pathControl;
+        let sName = ResourceName::fsCreate("fixture-owner".into());
+        let identityResource = ResourceId::fidentityCreateId("fixture-resource-id".into());
+        let recordExpectedProfile = JournalJsonDiagnosticProfile::Cpython311To312;
+        let lockObservation = flockObserveFreshParentFixture(pathControl, &pathControl.join("project"),
+            sName.fsBorrowName(), identityResource.fsBorrowId(), recordExpectedProfile).await;
+        let (iPort, recordEngine, recordExpectedPolicy, sCapability, sPeerCapability) = {
+            let lockCurrent = lockObservation.lock().await;
+            let recordApplication = lockCurrent.optionalrecordApplication.as_ref().unwrap();
+            (recordApplication.iPort, Arc::clone(&recordApplication.recordEngine), recordApplication.recordPolicy,
+                recordApplication.foptionalsIssueBrowserCapability(false).unwrap().unwrap(),
+                recordApplication.foptionalsIssueBrowserCapability(false).unwrap().unwrap())
+        };
+        let fileContender = File::open(pathControl.join("locks/fixture-owner.lock")).unwrap();
+        assert_eq!(fnAcquireCanonicalLock(&fileContender).unwrap_err().kind(), io::ErrorKind::WouldBlock);
+        recordFixture.fnBindParentState();
+        let Ok((recordLease, recordApplication, recordInitial, recordProfile)) =
+            NativeFreshStartupObservation::ftHandoffFreshParentAdmission(lockObservation, recordFixture.frecordIssue())
+        else { panic!("fresh exclusion and listener should hand off together"); };
+        assert!(matches!(recordInitial, JournalDiskSnapshot::Unclassified(JournalDiskCapture::Absent)));
+        assert_eq!(recordProfile, recordExpectedProfile);
+        let recordPolicy = recordApplication.recordPolicy;
+        assert_eq!(recordPolicy, recordExpectedPolicy);
+        assert_eq!(recordApplication.iPort, iPort);
+        assert!(Arc::ptr_eq(&recordApplication.recordEngine, &recordEngine));
+        assert_eq!(fnAcquireCanonicalLock(&fileContender).unwrap_err().kind(), io::ErrorKind::WouldBlock);
+
+        let (recordStop, recordShutdown) = oneshot::channel();
+        let taskServer = tokio::spawn(recordApplication.fnServe(recordShutdown));
+        let recordIssued = frecordRedeemFreshBrowser(iPort, sCapability.fsBorrowCapability()).await;
+        let recordPeer = frecordRedeemFreshBrowser(iPort, sPeerCapability.fsBorrowCapability()).await;
+        let sCredential = recordIssued.fsBorrowCredential();
+        let sPeerCredential = recordPeer.fsBorrowCredential();
+        let sAuthenticated = recordEngine.foptionalsAuthenticateCredential(sCredential).unwrap().unwrap();
+        assert!(sAuthenticated == recordIssued.fsBorrowSessionId() && sCredential != sPeerCredential);
+        assert!(recordPeer.fsBorrowSessionId() != sAuthenticated.as_str());
+        assert!(recordEngine.foptionalsAuthenticateCredential(sPeerCredential).unwrap().as_deref()
+            == Some(recordPeer.fsBorrowSessionId()));
+        let identityBrowser = BrowserSessionIdentity::fidentityCreateSession(sAuthenticated);
+
+        let recordSession = JournalSession::frecordCreate(recordLease, recordPolicy, recordProfile);
+        assert_eq!(recordSession.ftBorrowResourceIdentity(), (&sName, &identityResource));
+        assert!(matches!(recordSession.frecordInspect().unwrap(), JournalDiskSnapshot::Unclassified(JournalDiskCapture::Absent)));
+        recordSession.fnProbeBoundClaimLifecycle().unwrap();
+        let recordTarget = ClaimTargetObservation::frecordObserve(sName.clone(), ClaimProjectMode::Host).await.unwrap();
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let (recordOwner, identityLease) = CanonicalJournalOwner::ftAdoptAuthenticatedHostClaim(
+            recordSession, &mut dictRegistry, &identityBrowser, &recordTarget, &recordEngine, sCredential,
+        ).unwrap();
+        let recordExpected = recordOwner.frecordBorrowOwnership().clone();
+        let (recordConnection, _) = recordEngine.ftOpenBrowserConnection(&mut dictRegistry, &recordExpected,
+            sCredential, &identityLease, BrowserLane::Pipeline, false).unwrap();
+        assert!(dictRegistry.fnRecordBrowserDisconnect(recordConnection).is_ok());
+        let recordDisconnected = dictRegistry.frecordReadBrowserActivity(&recordExpected).unwrap();
+        let lockProject = Arc::new(Mutex::new(recordOwner));
+        let lockRegistry = Arc::new(Mutex::new(dictRegistry));
+        let resultPeer = CanonicalJournalOwner::fnClaimWithSameBrowserLease(
+            &lockProject, &lockRegistry, &recordExpected, &recordEngine, sPeerCredential, &identityLease, None,
+        ).await;
+        assert!(matches!(resultPeer, Err(JournalOwnerError::Registry(OwnershipRegistryError::ForeignLease))));
+        assert_eq!(lockRegistry.lock().await.frecordReadBrowserActivity(&recordExpected), Ok(recordDisconnected));
+
+        tokio::time::sleep(Duration::from_millis(2)).await;
+        CanonicalJournalOwner::fnClaimWithSameBrowserLease(
+            &lockProject, &lockRegistry, &recordExpected, &recordEngine, sCredential, &identityLease, None,
+        ).await.unwrap();
+        let dictRegistry = Arc::try_unwrap(lockRegistry).ok().unwrap().into_inner();
+        let recordRefreshed = dictRegistry.frecordReadBrowserActivity(&recordExpected).unwrap();
+        assert!(recordRefreshed.optionalrecordLastChange > recordDisconnected.optionalrecordLastChange);
+        assert_eq!(dictRegistry.fbBrowserSessionOwnsLease(&recordExpected, &identityBrowser, &identityLease), Ok(true));
+
+        recordStop.send(()).unwrap();
+        assert!(matches!(tokio::time::timeout(Duration::from_secs(3), taskServer).await, Ok(Ok(Ok(())))));
+        assert!(!recordEngine.fbValidateCredential(sCredential).unwrap());
+        assert_eq!(fnAcquireCanonicalLock(&fileContender).unwrap_err().kind(), io::ErrorKind::WouldBlock);
+        let recordOwner = Arc::try_unwrap(lockProject).ok().unwrap().into_inner();
+        let recordSession = recordOwner.frecordTakeCurrentSession(&dictRegistry).unwrap();
+        drop(dictRegistry);
+        recordSession.frecordIntoLease().fnRelease().unwrap();
+        fnAcquireCanonicalLock(&fileContender).unwrap();
+        fileContender.unlock().unwrap();
+        fnCloseFile(fileContender).unwrap();
+        recordFixture.fnRemove();
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn fnHandoffTheExistingFreshFlockAndReleaseItWithADuplicateOpen() {
+        use crate::journalDiskCapture::JournalDiskCapture;
+        use crate::journalResourceLease::{fixtures::JournalMutationFixture, operatingSystem::fnAcquireCanonicalLock};
+        use crate::resourceAcquisition::ResourceAcquisitionRefusal;
+
+        let mut recordFixture = JournalMutationFixture::frecordCreateFresh();
+        let pathControl = recordFixture.pathControl.clone();
+        let pathProject = pathControl.join("project");
+        let pathAlias = pathControl.join("selected-project");
+        symlink(&pathProject, &pathAlias).unwrap();
+        let pathCanonical = pathControl.join("locks/fixture-owner.lock");
+        let lockObservation = flockObserveFreshParentFixture(&pathControl, &pathAlias,
+            "fixture-owner", "fixture-resource-id", JournalJsonDiagnosticProfile::Cpython311To312).await;
+        recordFixture.fnBindParentState();
+        let recordAdmission = recordFixture.frecordIssue();
+        let (fileDuplicate, recordEngine, recordAddress) = {
+            let lockCurrent = lockObservation.lock().await;
+            let recordApplication = lockCurrent.optionalrecordApplication.as_ref().unwrap();
+            (lockCurrent.recordCustody.ffileDuplicateFreshExclusionForFixture(),
+                Arc::clone(&recordApplication.recordEngine), recordApplication.recordListener.local_addr().unwrap())
+        };
+        let fileContender = File::open(&pathCanonical).unwrap();
+        let baHolder = std::fs::read(&pathCanonical).unwrap();
+        let iHeldInode = fileContender.metadata().unwrap().ino();
+        assert_eq!(fnAcquireCanonicalLock(&fileContender).unwrap_err().kind(), io::ErrorKind::WouldBlock);
+
+        let Ok((mut recordLease, recordApplication, recordInitial, recordProfile)) =
+            NativeFreshStartupObservation::ftHandoffFreshParentAdmission(lockObservation, recordAdmission)
+        else { panic!("unserved observation and independent admission must hand off"); };
+        assert!(matches!(recordInitial, JournalDiskSnapshot::Unclassified(JournalDiskCapture::Absent)));
+        assert_eq!(recordProfile, JournalJsonDiagnosticProfile::Cpython311To312);
+        assert!(Arc::ptr_eq(&recordApplication.recordEngine, &recordEngine));
+        assert_eq!(recordApplication.recordListener.local_addr().unwrap(), recordAddress);
+        assert_eq!(recordLease.fsBorrowResourceName().fsBorrowName(), "fixture-owner");
+        assert_eq!(recordLease.fidentityBorrowResourceId().fsBorrowId(), "fixture-resource-id");
+        assert_eq!(std::fs::read(&pathCanonical).unwrap(), baHolder);
+        assert_eq!(std::fs::metadata(&pathCanonical).unwrap().ino(), iHeldInode);
+        assert_eq!(fnAcquireCanonicalLock(&fileContender).unwrap_err().kind(), io::ErrorKind::WouldBlock);
+        assert!(matches!(recordLease.frecordReadBoundSnapshot(JournalIntegerDigitPolicy::frecordCreate(0).unwrap(),
+            recordProfile).unwrap(),
+            JournalDiskSnapshot::Unclassified(JournalDiskCapture::Absent)));
+
+        let pathCoordinator = pathControl.join("registry.lock");
+        let pathHeldCoordinator = pathControl.join("held-registry.lock");
+        std::fs::rename(&pathCoordinator, &pathHeldCoordinator).unwrap();
+        OpenOptions::new().write(true).create_new(true).mode(0o600).open(&pathCoordinator).unwrap();
+        let errorCoordinator = recordLease.fnRevalidateForRead().unwrap_err();
+        assert!(errorCoordinator.optionalerrorFresh.is_some_and(|errorFresh|
+            errorFresh.optionalerrorRefusal == Some(ResourceAcquisitionRefusal::NamedFileChanged)));
+        std::fs::rename(&pathHeldCoordinator, &pathCoordinator).unwrap();
+
+        std::fs::remove_file(&pathAlias).unwrap();
+        symlink(pathControl.join("locks"), &pathAlias).unwrap();
+        let errorAlias = recordLease.fnRelease().unwrap_err();
+        assert!(errorAlias.optionalerrorFresh.is_some_and(|errorFresh|
+            errorFresh.optionalerrorRefusal == Some(ResourceAcquisitionRefusal::RootChanged)));
+        assert_eq!(fnAcquireCanonicalLock(&fileContender).unwrap_err().kind(), io::ErrorKind::WouldBlock);
+        std::fs::remove_file(&pathAlias).unwrap();
+        symlink(&pathProject, &pathAlias).unwrap();
+
+        recordLease.fnRelease().unwrap();
+        fnAcquireCanonicalLock(&fileContender).unwrap();
+        fileContender.unlock().unwrap();
+        crate::journalDiskCapture::operatingSystem::fnCloseFile(fileDuplicate).unwrap();
+        assert_eq!(recordLease.fnRevalidateForRead().unwrap_err().optionalerrorRefusal, Some(JournalResourceRefusal::Closed));
+        assert_eq!(std::fs::read(&pathCanonical).unwrap(), baHolder);
+        drop(recordApplication);
+        recordFixture.fnRemove();
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn fnRecheckAdmissionAtTheFreshHandoffAndRetainCustodyOnRefusal() {
+        use crate::journalResourceLease::{fixtures::JournalMutationFixture, operatingSystem::fnAcquireCanonicalLock};
+        for errorExpected in [JournalResourceRefusal::StaleAdmission, JournalResourceRefusal::PythonRegistered] {
+            let mut recordFixture = JournalMutationFixture::frecordCreateFresh();
+            let pathControl = &recordFixture.pathControl;
+            let lockObservation = flockObserveFreshParentFixture(pathControl, &pathControl.join("project"),
+                "fixture-owner", "fixture-resource-id", JournalJsonDiagnosticProfile::Cpython313Plus).await;
+            let fileContender = File::open(pathControl.join("locks/fixture-owner.lock")).unwrap();
+            recordFixture.fnBindParentState();
+            let Ok(recordHandoff) = NativeFreshStartupObservation::frecordCheckFreshHandoff(
+                lockObservation, recordFixture.frecordIssue())
+            else { panic!("the borrowed handoff checks should pass before authority changes"); };
+            match errorExpected {
+                JournalResourceRefusal::StaleAdmission => recordFixture.fnRevoke(),
+                JournalResourceRefusal::PythonRegistered => recordFixture.fnRegisterPython(),
+                _ => unreachable!(),
+            }
+            let Err((recordHandoff, errorAdmission)) = JournalResourceLease::ftAdoptFreshExclusion(recordHandoff)
+            else { panic!("the final handoff decision ignored the changed authority"); };
+            assert_eq!(errorAdmission.optionalerrorRefusal, Some(errorExpected));
+            let (lockObservation, recordAdmission) = recordHandoff.ftRecover();
+            let mut lockCurrent = lockObservation.lock().await;
+            assert!(lockCurrent.optionalrecordApplication.is_some());
+            assert!(matches!(lockCurrent.optionalresultObservation, Some(Ok(_))));
+            assert!(lockCurrent.fnRequireFreshParentAdmission(&recordAdmission).is_err());
+            assert_eq!(fnAcquireCanonicalLock(&fileContender).unwrap_err().kind(), io::ErrorKind::WouldBlock);
+            lockCurrent.recordCustody.fnClose().unwrap();
+            fnAcquireCanonicalLock(&fileContender).unwrap();
+            fileContender.unlock().unwrap();
+            drop(lockCurrent);
+            recordFixture.fnRemove();
+        }
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn fnRefuseFreshHandoffAfterIndependentRegistrationOrCoordinatorContention() {
+        use crate::journalResourceLease::{fixtures::JournalMutationFixture, operatingSystem::fnAcquireCanonicalLock};
+        use crate::resourceAcquisition::{ResourceAcquisitionRefusal, ResourceAcquisitionStage};
+        for bRegistered in [true, false] {
+            let mut recordFixture = JournalMutationFixture::frecordCreateFresh();
+            let lockObservation = flockObserveFreshParentFixture(&recordFixture.pathControl,
+                &recordFixture.pathControl.join("project"), "fixture-owner", "fixture-resource-id",
+                JournalJsonDiagnosticProfile::Cpython313Plus).await;
+            let fileContender = File::open(recordFixture.pathControl.join("locks/fixture-owner.lock")).unwrap();
+            recordFixture.fnBindParentState();
+            let Ok(recordHandoff) = NativeFreshStartupObservation::frecordCheckFreshHandoff(
+                lockObservation, recordFixture.frecordIssue())
+            else { panic!("the selected unregistered fixture should pass the borrowed checks"); };
+            let optionalfileCoordinator = if bRegistered {
+                recordFixture.fnRegisterPythonWithoutRefreshingAdmission();
+                None
+            } else {
+                Some(ffileHoldStartupCoordinator(&recordFixture.pathControl))
+            };
+            let Err((recordHandoff, errorAdmission)) = JournalResourceLease::ftAdoptFreshExclusion(recordHandoff)
+            else { panic!("final handoff ignored the on-disk coordinator state"); };
+            let errorFresh = errorAdmission.optionalerrorFresh.expect("refusal must come from the final disk check");
+            assert_eq!(fnAcquireCanonicalLock(&fileContender).unwrap_err().kind(), io::ErrorKind::WouldBlock);
+            if let Some(fileCoordinator) = optionalfileCoordinator {
+                assert!(errorFresh.listIssues.iter().any(|errorIssue|
+                    errorIssue.recordStage == ResourceAcquisitionStage::AcquireRegistryLock
+                    && errorIssue.errorIo.kind() == io::ErrorKind::WouldBlock));
+                fileCoordinator.unlock().unwrap();
+                crate::journalDiskCapture::operatingSystem::fnCloseFile(fileCoordinator).unwrap();
+                let Ok((mut recordLease, recordApplication, _, _)) = JournalResourceLease::ftAdoptFreshExclusion(recordHandoff)
+                else { panic!("release of the coordinator should permit the same sealed handoff"); };
+                recordLease.fnRelease().unwrap();
+                drop(recordApplication);
+            } else {
+                assert_eq!(errorFresh.optionalerrorRefusal, Some(ResourceAcquisitionRefusal::PythonRegistered));
+                let (lockObservation, _recordAdmission) = recordHandoff.ftRecover();
+                let mut lockCurrent = lockObservation.lock().await;
+                assert!(lockCurrent.optionalrecordApplication.is_some());
+                assert!(matches!(lockCurrent.optionalresultObservation, Some(Ok(_))));
+                lockCurrent.recordCustody.fnClose().unwrap();
+            }
+            fnAcquireCanonicalLock(&fileContender).unwrap();
+            fileContender.unlock().unwrap();
+            recordFixture.fnRemove();
+        }
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn fnRefuseHandoffDuringAndAfterServingTheOriginalListener() {
+        use crate::journalResourceLease::{fixtures::JournalMutationFixture, operatingSystem::fnAcquireCanonicalLock};
+        let mut recordFixture = JournalMutationFixture::frecordCreateFresh();
+        let lockObservation = flockObserveFreshParentFixture(&recordFixture.pathControl, &recordFixture.pathControl.join("project"),
+            "fixture-owner", "fixture-resource-id", JournalJsonDiagnosticProfile::Cpython313Plus).await;
+        let fileContender = File::open(recordFixture.pathControl.join("locks/fixture-owner.lock")).unwrap();
+        recordFixture.fnBindParentState();
+        let (iPort, recordCapability) = {
+            let lockCurrent = lockObservation.lock().await;
+            let recordApplication = lockCurrent.optionalrecordApplication.as_ref().unwrap();
+            (recordApplication.iPort, recordApplication.foptionalsIssueBrowserCapability(false).unwrap().unwrap())
+        };
+        let (recordStop, recordShutdown) = oneshot::channel();
+        let recordFinished = NativeFreshStartupObservation::foptionalrecordStartHeldBootstrap(
+            &lockObservation, recordShutdown).unwrap();
+        let baReply = tokio::time::timeout(Duration::from_secs(3), super::tests::fbaPostCapability(
+            iPort, &format!("127.0.0.1:{iPort}"), recordCapability.fsBorrowCapability())).await.unwrap().unwrap();
+        assert!(baReply.starts_with(b"HTTP/1.1 200 "));
+        let Err((lockObservation, recordAdmission, NativeFreshHeldServeError::ObservationUnavailable)) =
+            NativeFreshStartupObservation::ftHandoffFreshParentAdmission(lockObservation, recordFixture.frecordIssue())
+        else { panic!("a serving observation cannot transfer its exclusion"); };
+        recordStop.send(()).unwrap();
+        tokio::time::timeout(Duration::from_secs(3), recordFinished).await.unwrap().unwrap();
+        let Err((lockObservation, _, NativeFreshHeldServeError::ObservationUnavailable)) =
+            NativeFreshStartupObservation::ftHandoffFreshParentAdmission(lockObservation, recordAdmission)
+        else { panic!("a previously served observation cannot transfer its exclusion"); };
+        let Ok((mut recordCustody, Some(Ok(_)), Some(Ok(())))) =
+            NativeFreshStartupObservation::ftRecoverHeldBootstrap(lockObservation)
+        else { panic!("served custody should remain available for checked recovery"); };
+        assert_eq!(fnAcquireCanonicalLock(&fileContender).unwrap_err().kind(), io::ErrorKind::WouldBlock);
+        recordCustody.fnClose().unwrap();
+        fnAcquireCanonicalLock(&fileContender).unwrap();
+        fileContender.unlock().unwrap();
+        recordFixture.fnRemove();
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn fnDisposeAFreshFixtureLeaseAfterItsAuthorityChanges() {
+        use crate::journalResourceLease::{fixtures::JournalMutationFixture, operatingSystem::fnAcquireCanonicalLock};
+        use crate::resourceAcquisition::ResourceAcquisitionRefusal;
+        for bRevoke in [false, true] {
+            let mut recordFixture = JournalMutationFixture::frecordCreateFresh();
+            let pathAlias = recordFixture.pathControl.join("selected-project");
+            symlink(recordFixture.pathControl.join("project"), &pathAlias).unwrap();
+            let lockObservation = flockObserveFreshParentFixture(&recordFixture.pathControl, &pathAlias,
+                "fixture-owner", "fixture-resource-id", JournalJsonDiagnosticProfile::Cpython313Plus).await;
+            let fileContender = File::open(recordFixture.pathControl.join("locks/fixture-owner.lock")).unwrap();
+            recordFixture.fnBindParentState();
+            let Ok((mut recordLease, recordApplication, _, _)) = NativeFreshStartupObservation::ftHandoffFreshParentAdmission(
+                lockObservation, recordFixture.frecordIssue())
+            else { panic!("current admission should hand off"); };
+            if bRevoke {
+                recordFixture.fnRevoke();
+                assert_eq!(recordLease.fnRelease().unwrap_err().optionalerrorRefusal, Some(JournalResourceRefusal::StaleAdmission));
+            } else {
+                std::fs::remove_file(&pathAlias).unwrap();
+                symlink(recordFixture.pathControl.join("locks"), &pathAlias).unwrap();
+                let errorAlias = recordLease.fnRelease().unwrap_err();
+                assert!(errorAlias.optionalerrorFresh.is_some_and(|errorFresh|
+                    errorFresh.optionalerrorRefusal == Some(ResourceAcquisitionRefusal::RootChanged)));
+            }
+            assert_eq!(fnAcquireCanonicalLock(&fileContender).unwrap_err().kind(), io::ErrorKind::WouldBlock);
+            recordFixture.fnDisposeUncertainLease(recordLease);
+            fnAcquireCanonicalLock(&fileContender).unwrap();
+            fileContender.unlock().unwrap();
+            drop(recordApplication);
+            recordFixture.fnRemove();
+        }
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn fnRetainFreshObservationAndAdmissionOnHandoffRefusal() {
+        use crate::journalResourceLease::{fixtures::JournalMutationFixture, operatingSystem::fnAcquireCanonicalLock};
+        use crate::resourceAcquisition::ResourceAcquisitionRefusal;
+        let baUnsettled = br#"{"iSchemaVersion":1,"dictOperations":{"old":{
+            "sState":"PREPARED","sKind":"exec","sTarget":"prior","sPreparedIso":"before"
+        }}}"#;
+        let recordOther = JournalMutationFixture::frecordCreate();
+        for sCase in ["stale", "foreign", "alias", "initial", "prior", "shared"] {
+            let mut recordFixture = JournalMutationFixture::frecordCreateFresh();
+            let pathControl = recordFixture.pathControl.clone();
+            let pathAlias = pathControl.join("selected-project");
+            let pathJournal = pathControl.join("journal/fixture-owner.operationJournal");
+            let pathCanonical = pathControl.join("locks/fixture-owner.lock");
+            symlink(pathControl.join("project"), &pathAlias).unwrap();
+            if sCase == "initial" { std::fs::write(&pathJournal, baUnsettled).unwrap(); }
+            let lockObservation = flockObserveFreshParentFixture(&pathControl, &pathAlias,
+                "fixture-owner", "fixture-resource-id", JournalJsonDiagnosticProfile::Cpython313Plus).await;
+            recordFixture.fnBindParentState();
+            let recordAdmission = if sCase == "foreign" { recordOther.frecordIssue() } else { recordFixture.frecordIssue() };
+            let optionallockShared = (sCase == "shared").then(|| Arc::clone(&lockObservation));
+            match sCase {
+                "stale" => recordFixture.fnRevoke(),
+                "alias" => {
+                    std::fs::remove_file(&pathAlias).unwrap();
+                    symlink(pathControl.join("locks"), &pathAlias).unwrap();
+                }
+                "initial" => std::fs::remove_file(&pathJournal).unwrap(),
+                "prior" => std::fs::write(&pathJournal, baUnsettled).unwrap(),
+                _ => (),
+            }
+            let fileContender = File::open(&pathCanonical).unwrap();
+            let Err((lockObservation, recordAdmission, errorHandoff)) =
+                NativeFreshStartupObservation::ftHandoffFreshParentAdmission(lockObservation, recordAdmission)
+            else { panic!("invalid {sCase} handoff was issued"); };
+            match (sCase, errorHandoff) {
+                ("stale" | "foreign", NativeFreshHeldServeError::ParentAdmission(errorAdmission))
+                    if errorAdmission.optionalerrorRefusal == Some(JournalResourceRefusal::StaleAdmission) => (),
+                ("alias", NativeFreshHeldServeError::Recheck(errorAlias))
+                    if errorAlias.optionalerrorRefusal == Some(ResourceAcquisitionRefusal::RootChanged) => (),
+                ("initial", NativeFreshHeldServeError::InitialJournal(JournalResourceRefusal::PriorJournalUnsettled)) => (),
+                ("prior", NativeFreshHeldServeError::RecheckedJournal(errorJournal))
+                    if errorJournal.optionalerrorRefusal == Some(JournalResourceRefusal::PriorJournalUnsettled) => (),
+                ("shared", NativeFreshHeldServeError::ObservationUnavailable) => (),
+                _ => panic!("unexpected {sCase} handoff refusal"),
+            }
+            drop(optionallockShared);
+            assert_eq!(fnAcquireCanonicalLock(&fileContender).unwrap_err().kind(), io::ErrorKind::WouldBlock);
+            {
+                let mut lockCurrent = lockObservation.lock().await;
+                assert!(lockCurrent.optionalrecordApplication.is_some());
+                assert!(matches!(lockCurrent.optionalresultObservation, Some(Ok(_))));
+                if sCase == "shared" { lockCurrent.fnRequireFreshParentAdmission(&recordAdmission).unwrap(); }
+                lockCurrent.recordCustody.fnClose().unwrap();
+            }
+            fnAcquireCanonicalLock(&fileContender).unwrap();
+            fileContender.unlock().unwrap();
+            recordFixture.fnRemove();
+        }
+        recordOther.fnRemove();
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn fnBorrowFreshParentAdmissionWithoutUnlockingOrChangingTheHolder() {
+        use crate::journalResourceLease::{fixtures::JournalMutationFixture, operatingSystem::fnAcquireCanonicalLock};
+        let mut recordFixture = JournalMutationFixture::frecordCreateFresh();
+        let pathControl = &recordFixture.pathControl;
+        let pathCanonical = pathControl.join("locks/fixture-owner.lock");
+        let pathRegistry = pathControl.join("registry.json");
+        let pathSaved = pathControl.join("locks/held.lock");
+        assert!(!pathCanonical.exists());
+        let lockObservation = flockObserveFreshParentFixture(pathControl, &pathControl.join("project"),
+            "fixture-owner", "fixture-resource-id", JournalJsonDiagnosticProfile::Cpython313Plus).await;
+        let mut lockObservation = lockObservation.lock().await;
+        let fileContender = File::open(&pathCanonical).unwrap();
+        let baHolder = std::fs::read(&pathCanonical).unwrap();
+        let baRegistry = std::fs::read(&pathRegistry).unwrap();
+        let iHeldInode = fileContender.metadata().unwrap().ino();
+        recordFixture.fnBindParentState();
+        let recordAdmission = recordFixture.frecordIssue();
+        lockObservation.fnRequireFreshParentAdmission(&recordAdmission).unwrap();
+
+        for (pathChanged, baOriginal, errorExpected) in [
+            (&pathCanonical, &baHolder, JournalResourceRefusal::HolderChanged),
+            (&pathRegistry, &baRegistry, JournalResourceRefusal::StaleAdmission),
+        ] {
+            let mut baDifferent = baOriginal.clone();
+            baDifferent.push(b'\n');
+            std::fs::write(pathChanged, baDifferent).unwrap();
+            recordFixture.fnBindParentState();
+            let recordDifferent = recordFixture.frecordIssue();
+            std::fs::write(pathChanged, baOriginal).unwrap();
+            assert!(matches!(lockObservation.fnRequireFreshParentAdmission(&recordDifferent),
+                Err(NativeFreshHeldServeError::ParentAdmission(errorAdmission))
+                    if errorAdmission.optionalerrorRefusal == Some(errorExpected)));
+        }
+
+        // Independently capture another inode with the exact same claim bytes, then restore the held file.
+        std::fs::rename(&pathCanonical, &pathSaved).unwrap();
+        OpenOptions::new().write(true).create_new(true).mode(0o600).open(&pathCanonical)
+            .unwrap().write_all(&baHolder).unwrap();
+        recordFixture.fnBindParentState();
+        let recordOtherInode = recordFixture.frecordIssue();
+        std::fs::rename(&pathSaved, &pathCanonical).unwrap();
+        assert!(matches!(lockObservation.fnRequireFreshParentAdmission(&recordOtherInode),
+            Err(NativeFreshHeldServeError::ParentAdmission(errorAdmission))
+                if errorAdmission.optionalerrorRefusal == Some(JournalResourceRefusal::LockChanged)));
+        lockObservation.fnRequireFreshParentAdmission(&recordAdmission).unwrap();
+
+        let fileCoordinator = ffileHoldStartupCoordinator(&recordFixture.pathControl);
+        lockObservation.recordDeadline = Instant::now();
+        assert!(matches!(lockObservation.fnRequireFreshParentAdmission(&recordAdmission),
+            Err(NativeFreshHeldServeError::Recheck(errorCheck)) if errorCheck.listIssues.iter().any(|errorIssue|
+                errorIssue.recordStage == crate::resourceAcquisition::ResourceAcquisitionStage::AcquireRegistryLock
+                    && errorIssue.errorIo.kind() == io::ErrorKind::WouldBlock)));
+        fileCoordinator.unlock().unwrap();
+        crate::journalDiskCapture::operatingSystem::fnCloseFile(fileCoordinator).unwrap();
+        lockObservation.fnRequireFreshParentAdmission(&recordAdmission).unwrap();
+        recordFixture.fnRevoke();
+        assert!(matches!(lockObservation.fnRequireFreshParentAdmission(&recordAdmission),
+            Err(NativeFreshHeldServeError::ParentAdmission(errorAdmission))
+                if errorAdmission.optionalerrorRefusal == Some(JournalResourceRefusal::StaleAdmission)));
+        assert_eq!(std::fs::read(&pathCanonical).unwrap(), baHolder);
+        assert_eq!(std::fs::metadata(&pathCanonical).unwrap().ino(), iHeldInode);
+        assert_eq!(fnAcquireCanonicalLock(&fileContender).unwrap_err().kind(), io::ErrorKind::WouldBlock);
+        lockObservation.recordCustody.fnClose().unwrap();
+        fnAcquireCanonicalLock(&fileContender).unwrap();
+        fileContender.unlock().unwrap();
+        recordFixture.fnRemove();
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn fnRefuseFreshParentAdmissionForWrongResourceOrSelectedRoots() {
+        use crate::journalResourceLease::{fixtures::JournalMutationFixture, operatingSystem::fnAcquireCanonicalLock};
+        use crate::resourceAcquisition::ResourceAcquisitionRefusal;
+
+        let recordOther = JournalMutationFixture::frecordCreate();
+        let recordOtherAdmission = recordOther.frecordIssue();
+        for (sName, sResourceId, errorExpected) in [
+            ("fixture-owner", "foreign-resource-id", JournalResourceRefusal::WrongResource),
+            ("foreign-project", "fixture-resource-id", JournalResourceRefusal::WrongResource),
+            ("fixture-owner", "fixture-resource-id", JournalResourceRefusal::StaleAdmission),
+        ] {
+            let mut recordFixture = JournalMutationFixture::frecordCreateFresh();
+            let pathControl = &recordFixture.pathControl;
+            let pathAlias = pathControl.join("selected-project");
+            symlink(pathControl.join("project"), &pathAlias).unwrap();
+            let pathCanonical = pathControl.join("locks").join(format!("{sName}.lock"));
+            let lockObservation = flockObserveFreshParentFixture(pathControl, &pathAlias, sName, sResourceId,
+                JournalJsonDiagnosticProfile::Cpython313Plus).await;
+            let mut lockObservation = lockObservation.lock().await;
+            assert!(matches!(lockObservation.fnRequireFreshParentAdmission(&recordOtherAdmission),
+                Err(NativeFreshHeldServeError::ParentAdmission(errorAdmission))
+                    if errorAdmission.optionalerrorRefusal == Some(errorExpected)));
+            if errorExpected == JournalResourceRefusal::StaleAdmission {
+                recordFixture.fnBindParentState();
+                let recordAdmission = recordFixture.frecordIssue();
+                lockObservation.fnRequireFreshParentAdmission(&recordAdmission).unwrap();
+                std::fs::remove_file(&pathAlias).unwrap();
+                symlink(recordFixture.pathControl.join("locks"), &pathAlias).unwrap();
+                assert!(matches!(lockObservation.fnRequireFreshParentAdmission(&recordAdmission),
+                    Err(NativeFreshHeldServeError::Recheck(errorCheck))
+                        if errorCheck.optionalerrorRefusal == Some(ResourceAcquisitionRefusal::RootChanged)));
+            }
+            let fileContender = File::open(&pathCanonical).unwrap();
+            assert_eq!(fnAcquireCanonicalLock(&fileContender).unwrap_err().kind(), io::ErrorKind::WouldBlock);
+            lockObservation.recordCustody.fnClose().unwrap();
+            recordFixture.fnRemove();
+        }
+        recordOther.fnRemove();
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn fnRequireBothInitialAndCurrentJournalClearForFreshParentAdmission() {
+        use crate::journalResourceLease::{fixtures::JournalMutationFixture, operatingSystem::fnAcquireCanonicalLock};
+        let baNonempty = br#"{"iSchemaVersion":1,"dictOperations":{"old":{
+            "sState":"PREPARED","sKind":"exec","sTarget":"prior","sPreparedIso":"before"
+        }}}"#;
+        for bInitialUnsettled in [true, false] {
+            let mut recordFixture = JournalMutationFixture::frecordCreateFresh();
+            let pathControl = &recordFixture.pathControl;
+            let pathJournal = pathControl.join("journal/fixture-owner.operationJournal");
+            if bInitialUnsettled { std::fs::write(&pathJournal, baNonempty).unwrap(); }
+            let lockObservation = flockObserveFreshParentFixture(pathControl, &pathControl.join("project"),
+                "fixture-owner", "fixture-resource-id", JournalJsonDiagnosticProfile::Cpython313Plus).await;
+            recordFixture.fnBindParentState();
+            let recordAdmission = recordFixture.frecordIssue();
+            if bInitialUnsettled {
+                std::fs::remove_file(&pathJournal).unwrap();
+            } else {
+                std::fs::write(&pathJournal, baNonempty).unwrap();
+            }
+            let mut lockObservation = lockObservation.lock().await;
+            let errorPreflight = lockObservation.fnRequireFreshParentAdmission(&recordAdmission).unwrap_err();
+            if bInitialUnsettled {
+                assert!(matches!(errorPreflight,
+                    NativeFreshHeldServeError::InitialJournal(JournalResourceRefusal::PriorJournalUnsettled)));
+            } else {
+                assert!(matches!(errorPreflight, NativeFreshHeldServeError::RecheckedJournal(errorJournal)
+                    if errorJournal.optionalerrorRefusal == Some(JournalResourceRefusal::PriorJournalUnsettled)));
+            }
+            let fileContender = File::open(recordFixture.pathControl.join("locks/fixture-owner.lock")).unwrap();
+            assert_eq!(fnAcquireCanonicalLock(&fileContender).unwrap_err().kind(), io::ErrorKind::WouldBlock);
+            lockObservation.recordCustody.fnClose().unwrap();
+            recordFixture.fnRemove();
+        }
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn fnRefuseParentAdmissionAfterARejectedBootstrapRetainsItsListener() {
+        use crate::journalResourceLease::{fixtures::JournalMutationFixture, operatingSystem::fnAcquireCanonicalLock};
+        let mut recordFixture = JournalMutationFixture::frecordCreateFresh();
+        let pathControl = &recordFixture.pathControl;
+        let pathCanonical = pathControl.join("locks/fixture-owner.lock");
+        let pathJournal = pathControl.join("journal/fixture-owner.operationJournal");
+        let lockObservation = flockObserveFreshParentFixture(pathControl, &pathControl.join("project"),
+            "fixture-owner", "fixture-resource-id", JournalJsonDiagnosticProfile::Cpython313Plus).await;
+        recordFixture.fnBindParentState();
+        let recordAdmission = recordFixture.frecordIssue();
+        lockObservation.lock().await.fnRequireFreshParentAdmission(&recordAdmission).unwrap();
+
+        symlink(&pathCanonical, &pathJournal).unwrap();
+        let (recordStop, recordShutdown) = oneshot::channel();
+        let recordFinished = NativeFreshStartupObservation::foptionalrecordStartHeldBootstrap(
+            &lockObservation, recordShutdown).unwrap();
+        tokio::time::timeout(Duration::from_secs(3), recordFinished).await.unwrap().unwrap();
+        drop(recordStop);
+        std::fs::remove_file(&pathJournal).unwrap();
+        let mut lockObservation = lockObservation.lock().await;
+        assert!(matches!(&lockObservation.optionalresultHeldServe,
+            Some(Err(NativeFreshHeldServeError::RecheckedJournal(_)))));
+        assert!(lockObservation.optionalrecordApplication.is_some());
+        lockObservation.fnRequireFreshClearJournal().unwrap();
+        assert!(matches!(lockObservation.fnRequireFreshParentAdmission(&recordAdmission),
+            Err(NativeFreshHeldServeError::ObservationUnavailable)));
+        let fileContender = File::open(&pathCanonical).unwrap();
+        assert_eq!(fnAcquireCanonicalLock(&fileContender).unwrap_err().kind(), io::ErrorKind::WouldBlock);
+        lockObservation.recordCustody.fnClose().unwrap();
+        fnAcquireCanonicalLock(&fileContender).unwrap();
+        fileContender.unlock().unwrap();
+        recordFixture.fnRemove();
     }
 
     #[tokio::test(flavor = "current_thread")]

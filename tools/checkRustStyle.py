@@ -55,6 +55,7 @@ DICT_RUST_TYPE_FAMILIES = {
         "ClaimProjectMode", "ClaimContainerResolution", "ClaimTargetObservation",
         "ExecInspectResponse", "DockerExecSnapshot", "DockerExecObservation",
         "CanonicalJournalOwner", "FreshStartupRootCustody", "NativeFreshStartupApplication",
+        "NativeFreshHandoff", "JournalResourceExclusion",
         "FreshHostRootSelection", "NativeCandidateService"},
     "identity": {"OperationIdentity", "JournalHolderIdentity", "ResourceId", "LeaseIdentity", "BrowserSessionIdentity", "OwnershipIdentity",
         "OwnedChildIdentity"},
