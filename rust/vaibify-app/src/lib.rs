@@ -17,6 +17,7 @@ pub(crate) mod journalSession;
 pub mod intendedRootRead;
 
 pub mod browserBootstrap;
+mod pythonCharacters;
 mod sessionTimeout;
 pub mod nativeBootstrapHttp;
 pub mod nativeApplication;
@@ -25,6 +26,7 @@ pub(crate) mod resourceAcquisition;
 pub(crate) mod ownedChild;
 
 pub mod dockerDaemon;
+pub(crate) mod containerFailure;
 
 pub mod dockerContainerRead;
 

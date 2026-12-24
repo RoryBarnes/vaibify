@@ -18,6 +18,7 @@ use vaibify_runtime::ownershipRegistry::{
     StartRetryObservation,
 };
 use crate::canonicalJournalOwner::{CanonicalJournalOwner, JournalOwnerError};
+use crate::containerFailure::{DockerRuntime, StartFailure, fsExplainStartFailure};
 use crate::dockerContainerRead::ClaimTargetObservation;
 use crate::journalDiskStore::JournalStoreReceipt;
 use crate::journalSession::{JournalSession, JournalSessionError};
@@ -644,25 +645,31 @@ impl BrowserBootstrapEngine {
     pub(crate) fn frecordSettleCanonicalFailedStart(
         &self, dictRegistry: &mut RuntimeOwnershipRegistry, recordCanonical: &mut CanonicalJournalOwner,
         recordReservation: &Arc<StartReservation>, recordTask: &ReservedStartTask, identityLease: &LeaseIdentity,
-        recordDaemon: ReservationDaemonObservation<'_>,
+        recordDaemon: ReservationDaemonObservation<'_>, tFailure: (StartFailure<'_>, DockerRuntime<'_>),
     ) -> Result<CanonicalFailedStartSettlement, BrowserConnectionError> {
         let recordPhysical = FailedStartPhysicalSettlement::frecordCheck(recordDaemon, recordTask, recordReservation)?;
         let resultJournal = recordCanonical.frecordSettleStartJournal(
             dictRegistry, identityLease, &recordPhysical,
         ).map_err(BrowserConnectionError::Owner)?;
         // A missing operation needs no write. Keep the original diagnostic in the receipt.
-        let optionalbJournalConclusive = match &resultJournal {
-            Ok(_) | Err(JournalSessionError::Decision(JournalDecisionRefusal::OperationMissing { .. })) => Some(true),
-            Err(JournalSessionError::Unwritable(_)
-                | JournalSessionError::Decision(JournalDecisionRefusal::NeedsReconciliation { .. })) => Some(false),
+        let optionaltJournalSettlement = match &resultJournal {
+            Ok(_) | Err(JournalSessionError::Decision(JournalDecisionRefusal::OperationMissing { .. })) => Some((true, None)),
+            Err(JournalSessionError::Unwritable(_)) =>
+                Some((false, Some("physical cleanup was conclusive. the operation journal is unreadable"))),
+            Err(JournalSessionError::Decision(JournalDecisionRefusal::NeedsReconciliation { .. })) =>
+                Some((false, Some("physical cleanup was conclusive. this start's journal record already needs reconciliation"))),
             // A store or authority failure leaves the reservation in place for recovery.
             Err(_) => None,
         };
-        let optionalresultOwnership = optionalbJournalConclusive.map(|bJournalConclusive| {
+        let optionalresultOwnership = optionaltJournalSettlement.map(|(bJournalConclusive, optionalsJournalDetail)| {
             recordCanonical.fnRequireCurrentStart(dictRegistry, recordReservation, identityLease)
                 .map_err(BrowserConnectionError::Owner)?;
-            self.ftCommitBrowserFailedStart(dictRegistry, recordCanonical.frecordBorrowOwnership(),
-                &recordPhysical, identityLease, bJournalConclusive)
+            let recordOwner = recordCanonical.frecordBorrowOwnership();
+            let (recordFailure, recordRuntime) = tFailure;
+            let sSafeError = fsExplainStartFailure(recordOwner.fsBorrowResourceName().fsBorrowName(), recordFailure,
+                recordRuntime, recordPhysical.foptionalsBorrowUncertainty().or(optionalsJournalDetail));
+            self.ftCommitBrowserFailedStart(dictRegistry, recordOwner,
+                &recordPhysical, identityLease, bJournalConclusive, Some(sSafeError))
         });
         Ok(CanonicalFailedStartSettlement { resultJournal, optionalresultOwnership })
     }
@@ -675,21 +682,22 @@ impl BrowserBootstrapEngine {
         bJournalSettlementConclusive: bool,
     ) -> Result<(bool, bool), BrowserConnectionError> {
         let recordPhysical = FailedStartPhysicalSettlement::frecordCheck(recordDaemon, recordTask, recordReservation)?;
-        self.ftCommitBrowserFailedStart(dictRegistry, recordOwner, &recordPhysical, identityLease, bJournalSettlementConclusive)
+        self.ftCommitBrowserFailedStart(dictRegistry, recordOwner, &recordPhysical, identityLease, bJournalSettlementConclusive, None)
     }
 
     /// Signal existing pipeline listeners in the quarantine transition without socket IO.
     fn ftCommitBrowserFailedStart(
         &self, dictRegistry: &mut RuntimeOwnershipRegistry, recordOwner: &OwnershipSnapshot,
         recordPhysical: &FailedStartPhysicalSettlement<'_>, identityLease: &LeaseIdentity,
-        bJournalSettlementConclusive: bool,
+        bJournalSettlementConclusive: bool, optionalsSafeError: Option<String>,
     ) -> Result<(bool, bool), BrowserConnectionError> {
         let recordReservation = recordPhysical.frecordBorrowReservation();
         let bPhysicalSettlementConclusive = recordPhysical.foptionalsBorrowUncertainty().is_none();
         let dictStore = self.lockStore.lock().map_err(|_| BrowserConnectionError::CredentialStoreUnavailable)?;
         let bWasPoisoned = dictRegistry.fbReadPoisonPresence(recordOwner).map_err(BrowserConnectionError::Owner)?;
-        let tSettlement = dictRegistry.ftSettleFailedStart(
+        let tSettlement = dictRegistry.ftSettleFailedStartWithExplanation(
             recordOwner, recordReservation, identityLease, bPhysicalSettlementConclusive, bJournalSettlementConclusive,
+            optionalsSafeError,
         ).map_err(BrowserConnectionError::Owner)?;
         if !bPhysicalSettlementConclusive && recordPhysical.bChildSettled {
             dictRegistry.fnFinishQuarantinedStartTask(recordOwner, recordReservation)

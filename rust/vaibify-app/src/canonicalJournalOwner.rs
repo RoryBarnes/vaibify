@@ -1182,6 +1182,7 @@ mod tests {
     };
     use vaibify_runtime::ownershipRegistry::{BrowserLane, StartCancelOutcome, StartPollObservation, StartResultState};
     use crate::browserBootstrap::{BootstrapIssuedSession, ReservationDaemonObservation};
+    use crate::containerFailure::{DockerRuntime, StartFailure};
     use crate::dockerContainerRead::{ClaimContainerResolution, ClaimProjectMode};
     use crate::journalDiskStore::{JournalStoreError, JournalStoreStage};
     use crate::journalJsonNumber::JournalIntegerDigitPolicy;
@@ -2948,7 +2949,7 @@ mod tests {
         recordTask.fnRequestCancel(&recordReservation).unwrap();
         let recordDaemon = frecordObserveStartFixture(&recordTask, &recordReservation, Some(&[]), Some(&[]));
         let recordSettled = recordEngine.frecordSettleCanonicalFailedStart(&mut dictRegistry, &mut recordOwner,
-            &recordReservation, &recordTask, &identityLease, recordDaemon).unwrap();
+            &recordReservation, &recordTask, &identityLease, recordDaemon, (StartFailure::Cancelled, DockerRuntime::Unknown)).unwrap();
         assert_eq!(recordSettled.optionalresultOwnership, Some(Ok((true, false))));
         assert!(recordSettled.resultJournal.unwrap().bDeletionAttempted);
         assert!(!pathJournal.exists());
@@ -3043,7 +3044,7 @@ mod tests {
         recordTask.fnRequestCancel(&recordReservation).unwrap();
         let recordEarly = frecordObserveStartFixture(&recordTask, &recordReservation, Some(&[]), Some(&[]));
         let resultEarly = recordEngine.frecordSettleCanonicalFailedStart(&mut dictRegistry, &mut recordOwner,
-            &recordReservation, &recordTask, &identityLease, recordEarly);
+            &recordReservation, &recordTask, &identityLease, recordEarly, (StartFailure::Cancelled, DockerRuntime::Unknown));
         let resultLive = dictRegistry.fbHasLiveDurableTask(&recordSnapshot);
         let recordEarlyOutcome = recordObservation.frecordReadOutcome();
         let recordExit = tokio::time::timeout(Duration::from_secs(7),
@@ -3114,7 +3115,7 @@ mod tests {
     ) {
         let recordDaemon = frecordObserveStartFixture(recordTask, recordReservation, Some(saFound), Some(&[]));
         let recordSettlement = recordEngine.frecordSettleCanonicalFailedStart(
-            dictRegistry, recordOwner, recordReservation, recordTask, identityLease, recordDaemon).unwrap();
+            dictRegistry, recordOwner, recordReservation, recordTask, identityLease, recordDaemon, (StartFailure::Cancelled, DockerRuntime::Unknown)).unwrap();
         assert!(recordSettlement.resultJournal.is_ok());
         assert_eq!(recordSettlement.optionalresultOwnership, Some(Ok((true, true))));
     }
@@ -3543,7 +3544,7 @@ mod tests {
                 let recordEngine = BrowserBootstrapEngine::frecordCreate();
                 let identityLease = LeaseIdentity::fidentityCreateLease("literal-lease-distinct".into());
                 let recordSettled = recordEngine.frecordSettleCanonicalFailedStart(&mut dictRegistry, &mut recordOwner,
-                    &recordReservation, &recordTask, &identityLease, recordDaemon).unwrap();
+                    &recordReservation, &recordTask, &identityLease, recordDaemon, (StartFailure::Cancelled, DockerRuntime::Unknown)).unwrap();
                 assert_eq!(recordSettled.optionalresultOwnership, Some(Ok((true, bFoundLabelledContainer))));
                 assert_eq!(dictRegistry.fbHasLiveDurableTask(recordOwner.frecordBorrowOwnership()), Ok(false));
                 assert!(recordSettled.resultJournal.unwrap().bPublished);
@@ -4634,7 +4635,7 @@ mod tests {
             fnRequireCanonicalBusy(&recordFixture);
             let recordDaemon = frecordObserveStartFixture(&recordTask, &recordReservation, Some(&[]), optionalsaRecheck);
             let recordSettled = recordEngine.frecordSettleCanonicalFailedStart(&mut dictRegistry, &mut recordOwner,
-                &recordReservation, &recordTask, &identityLease, recordDaemon).unwrap();
+                &recordReservation, &recordTask, &identityLease, recordDaemon, (StartFailure::Cancelled, DockerRuntime::Unknown)).unwrap();
             let bClean = optionalsExpectedNote.is_none();
             assert_eq!(recordSettled.optionalresultOwnership, Some(Ok((true, bClean))));
             assert_eq!(dictRegistry.fbReadPoisonPresence(&recordSnapshot), Ok(!bClean));
@@ -4684,21 +4685,21 @@ mod tests {
         recordForeignTask.fnRequestCancel(&recordForeignReservation).unwrap();
         let recordDaemon = frecordObserveStartFixture(&recordTask, &recordReservation, Some(&[]), Some(&[]));
         assert!(matches!(recordEngine.frecordSettleCanonicalFailedStart(&mut dictRegistry, &mut recordOwner,
-            &recordReservation, &recordForeignTask, &identityLease, recordDaemon),
+            &recordReservation, &recordForeignTask, &identityLease, recordDaemon, (StartFailure::Cancelled, DockerRuntime::Unknown)),
             Err(BrowserConnectionError::StartTask(OwnedChildRefusal::WrongStartReservation))));
         let recordDaemon = frecordObserveStartFixture(&recordForeignTask, &recordForeignReservation, Some(&[]), Some(&[]));
         assert!(matches!(recordEngine.frecordSettleCanonicalFailedStart(&mut dictRegistry, &mut recordOwner,
-            &recordForeignReservation, &recordForeignTask, &identityLease, recordDaemon),
+            &recordForeignReservation, &recordForeignTask, &identityLease, recordDaemon, (StartFailure::Cancelled, DockerRuntime::Unknown)),
             Err(BrowserConnectionError::Owner(OwnershipRegistryError::StaleStartReservation))));
         let recordDaemon = frecordObserveStartFixture(&recordTask, &recordReservation, Some(&[]), Some(&[]));
         assert!(matches!(recordEngine.frecordSettleCanonicalFailedStart(&mut dictRegistry, &mut recordOwner,
-            &recordReservation, &recordTask, &LeaseIdentity::fidentityCreateLease("foreign-lease".into()), recordDaemon),
+            &recordReservation, &recordTask, &LeaseIdentity::fidentityCreateLease("foreign-lease".into()), recordDaemon, (StartFailure::Cancelled, DockerRuntime::Unknown)),
             Err(BrowserConnectionError::Owner(OwnershipRegistryError::ForeignLease))));
         let recordSuccessor = dictRegistry.frecordReplaceAdoptedOwnership(recordOwner.frecordBorrowOwnership(),
             fidentityCreateOwner()).unwrap();
         let recordDaemon = frecordObserveStartFixture(&recordTask, &recordReservation, Some(&[]), Some(&[]));
         assert!(matches!(recordEngine.frecordSettleCanonicalFailedStart(&mut dictRegistry, &mut recordOwner,
-            &recordReservation, &recordTask, &identityLease, recordDaemon),
+            &recordReservation, &recordTask, &identityLease, recordDaemon, (StartFailure::Cancelled, DockerRuntime::Unknown)),
             Err(BrowserConnectionError::Owner(OwnershipRegistryError::StaleOwnership))));
         assert_eq!(dictRegistry.fnRequireCurrentStartReservation(&recordSuccessor, &recordReservation), Ok(()));
         assert_eq!(dictRegistry.fbReadPoisonPresence(&recordSuccessor), Ok(false));
@@ -4711,6 +4712,7 @@ mod tests {
     fn fnDistinguishMissingFailedStartsFromQuarantineAndStalePreparation() {
         let recordEngine = BrowserBootstrapEngine::frecordCreate();
         let identityLease = LeaseIdentity::fidentityCreateLease("literal-lease-distinct".into());
+        let identityBrowser = BrowserSessionIdentity::fidentityCreateSession("literal-browser-distinct".into());
         for sFault in ["missing", "missing-record", "malformed", "different-preparation", "needs-reconciliation"] {
             let recordFixture = JournalMutationFixture::frecordCreate();
             let (mut dictRegistry, mut recordOwner, recordReservation, mut recordTask) =
@@ -4737,7 +4739,7 @@ mod tests {
             };
             let recordDaemon = frecordObserveStartFixture(&recordTask, &recordReservation, Some(&[]), Some(&[]));
             let recordSettled = recordEngine.frecordSettleCanonicalFailedStart(&mut dictRegistry, &mut recordOwner,
-                &recordReservation, &recordTask, &identityLease, recordDaemon).unwrap();
+                &recordReservation, &recordTask, &identityLease, recordDaemon, (StartFailure::Cancelled, DockerRuntime::Unknown)).unwrap();
             assert!(matches!((sFault, recordSettled.resultJournal),
                 ("missing" | "missing-record", Err(JournalSessionError::Decision(JournalDecisionRefusal::OperationMissing { .. })))
                 | ("malformed", Err(JournalSessionError::Unwritable(_)))
@@ -4746,6 +4748,23 @@ mod tests {
             let bQuarantined = matches!(sFault, "malformed" | "needs-reconciliation");
             let bStale = sFault == "different-preparation";
             assert_eq!(recordSettled.optionalresultOwnership, (!bStale).then_some(Ok((true, !bQuarantined))));
+            let recordPoll = dictRegistry.frecordObserveStartPoll(recordSnapshot.fsBorrowResourceName(), Some(&identityBrowser));
+            let sLabel = recordTask.fsBorrowReservationLabel(&recordReservation).unwrap();
+            if bStale {
+                assert!(matches!(recordPoll, StartPollObservation::Pending { optionalsReservationLabel: Some(sCurrent), .. }
+                    if sCurrent == sLabel));
+            } else {
+                let optionalsReason = match sFault {
+                    "malformed" => Some("the operation journal is unreadable"),
+                    "needs-reconciliation" => Some("this start's journal record already needs reconciliation"),
+                    _ => None,
+                };
+                let sMessage = optionalsReason.map_or_else(|| "The start was cancelled.".to_owned(), |sReason|
+                    format!("The start was cancelled. The container could not be proven clean (physical cleanup was conclusive. {sReason}), so it is quarantined; run 'vaibify reconcile' before starting it again."));
+                assert_eq!(recordPoll, StartPollObservation::Failed {
+                    sReservationLabel: sLabel.into(), bQuarantined, optionalsSafeError: Some(sMessage),
+                });
+            }
             assert_eq!(dictRegistry.fnRequireCurrentStartReservation(&recordSnapshot, &recordReservation),
                 if bStale { Ok(()) } else { Err(OwnershipRegistryError::StaleStartReservation) });
             assert_eq!(dictRegistry.fbReadPoisonPresence(&recordSnapshot), Ok(bQuarantined));
@@ -4774,7 +4793,7 @@ mod tests {
             let recordDaemon = frecordObserveStartFixture(&recordTask, &recordReservation, Some(&[]),
                 bPhysicalConclusive.then_some(&[]));
             let recordSettled = recordEngine.frecordSettleCanonicalFailedStart(&mut dictRegistry, &mut recordOwner,
-                &recordReservation, &recordTask, &identityLease, recordDaemon).unwrap();
+                &recordReservation, &recordTask, &identityLease, recordDaemon, (StartFailure::Cancelled, DockerRuntime::Unknown)).unwrap();
             assert!(matches!(recordSettled.resultJournal, Err(JournalSessionError::Store(JournalStoreError::Io(errorStore)))
                 if errorStore.listIoIssues.iter().any(|errorIssue| errorIssue.recordStage == JournalStoreStage::CreateTemporary)));
             assert_eq!(recordSettled.optionalresultOwnership, None);
@@ -5023,6 +5042,56 @@ mod tests {
         assert_eq!(fs::read(&pathJournal).unwrap(), baPrepared);
         recordFixture.fnDisposeUncertainLease(errorFailure.frecordRecoverSession().frecordIntoLease());
         recordFixture.fnRemove();
+    }
+
+    #[tokio::test]
+    async fn fnDeliverSettledFailureOnlyToItsInitiatorUntilAcknowledged() {
+        use vaibify_runtime::ownershipRegistry::StartRetryObservation::{NoPriorFailure, UnacknowledgedFailure};
+
+        let recordEngine = BrowserBootstrapEngine::frecordCreate();
+        let recordIssued = frecordRedeemClaimFixture(&recordEngine);
+        let recordPeer = frecordRedeemClaimFixture(&recordEngine);
+        let sCredential = recordIssued.fsBorrowCredential();
+        let sOther = recordPeer.fsBorrowCredential();
+        let identityLease = LeaseIdentity::fidentityCreateLease("fixture-lease".into());
+        for bQuarantined in [false, true] {
+            let recordFixture = JournalMutationFixture::frecordCreate();
+            let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+            let (mut recordOwner, recordStart, mut recordTask) = ftAdoptSupervisedStartFixture(
+                &recordFixture, &mut dictRegistry, &recordEngine, &recordIssued, &identityLease);
+            recordEngine.fnRegisterAdmittedStart(&mut dictRegistry, &recordOwner, &recordStart, &recordTask, &identityLease).unwrap();
+            recordTask.fnRequestCancel(&recordStart).unwrap();
+            let sLabel = recordTask.fsBorrowReservationLabel(&recordStart).unwrap();
+            let recordDaemon = frecordObserveStartFixture(&recordTask, &recordStart,
+                if bQuarantined { None } else { Some(&[]) }, Some(&[]));
+            let recordFailure = StartFailure::Launch { sDisplayMessage: "  fixture failure  ", sExceptionName: "RuntimeError" };
+            let recordSettled = recordEngine.frecordSettleCanonicalFailedStart(&mut dictRegistry, &mut recordOwner,
+                &recordStart, &recordTask, &identityLease, recordDaemon, (recordFailure, DockerRuntime::Unknown)).unwrap();
+            assert_eq!(recordSettled.optionalresultOwnership, Some(Ok((true, !bQuarantined))));
+            let sName = recordOwner.frecordBorrowOwnership().fsBorrowResourceName();
+            let sError = if bQuarantined {
+                "Start of 'fixture-owner' failed: fixture failure The container could not be proven clean (the Docker daemon did not answer the reservation-label query), so it is quarantined; run 'vaibify reconcile' before starting it again."
+            } else { "Start of 'fixture-owner' failed: fixture failure" };
+            assert_eq!(recordEngine.ftCheckBrowserStartRetry(&mut dictRegistry, sName, sOther, Some(sLabel)),
+                Ok((NoPriorFailure, false)));
+            for _ in 0..2 {
+                assert_eq!(recordEngine.frecordObserveBrowserStartPoll(&mut dictRegistry, sName, sOther),
+                    Ok(StartPollObservation::Denied));
+                let recordPoll = recordEngine.frecordObserveBrowserStartPoll(&mut dictRegistry, sName, sCredential).unwrap();
+                crate::nativeBootstrapHttp::fnRequirePollHttpReply(sName, recordPoll, 200, serde_json::json!({
+                    "sName": "fixture-owner", "sState": "FAILED", "sReservationId": sLabel,
+                    "sError": sError, "bQuarantined": bQuarantined,
+                })).await;
+            }
+            assert_eq!(recordEngine.ftCheckBrowserStartRetry(&mut dictRegistry, sName, sCredential, None),
+                Ok((UnacknowledgedFailure, false)));
+            assert_eq!(recordEngine.ftCheckBrowserStartRetry(&mut dictRegistry, sName, sCredential, Some(sLabel)),
+                Ok((NoPriorFailure, true)));
+            assert!(matches!(recordEngine.frecordObserveBrowserStartPoll(&mut dictRegistry, sName, sCredential),
+                Ok(StartPollObservation::Owned { .. })));
+            assert_eq!(dictRegistry.fbReadPoisonPresence(recordOwner.frecordBorrowOwnership()), Ok(bQuarantined));
+            fnDisposeCanonicalStartFixture(recordFixture, recordOwner);
+        }
     }
 
     fn frecordRedeemClaimFixture(recordEngine: &BrowserBootstrapEngine) -> BootstrapIssuedSession {

@@ -77,6 +77,76 @@ fn frecordJsonError(iStatus: u16, sDetail: &str) -> Response {
     (StatusCode::from_u16(iStatus).expect("fixed HTTP status"), Json(serde_json::json!({"detail":sDetail}))).into_response()
 }
 
+fn frecordBuildStartPollError(optionalsName: Option<&str>, sMessage: &str) -> Response {
+    #[derive(serde::Serialize)]
+    struct StartPollError<'a> {
+        #[serde(rename = "sName", skip_serializing_if = "Option::is_none")]
+        optionalsName: Option<&'a str>,
+        #[serde(rename = "sState", skip_serializing_if = "Option::is_none")]
+        optionalsState: Option<&'static str>,
+        sMessage: &'a str,
+        #[serde(rename = "detail")]
+        jsonDetail: serde_json::Value,
+    }
+    let recordStatus = if optionalsName.is_some() { StatusCode::NOT_FOUND } else { StatusCode::FORBIDDEN };
+    (recordStatus, Json(StartPollError { optionalsName, optionalsState: optionalsName.map(|_| "NONE"),
+        sMessage, jsonDetail: serde_json::json!({"sMessage": sMessage}) })).into_response()
+}
+
+/// Render poll results that need no live lease and carry all required fields.
+/// An unissued reservation has no browser-visible result yet.
+pub(crate) fn foptionalrecordBuildStartPollResponse(
+    sName: &ResourceName, recordPoll: &vaibify_runtime::ownershipRegistry::StartPollObservation,
+) -> Option<Response> {
+    use vaibify_runtime::ownershipRegistry::StartPollObservation::*;
+
+    #[derive(serde::Serialize)]
+    struct PendingStartBody<'a> {
+        sName: &'a str,
+        sState: &'static str,
+        sReservationId: &'a str,
+        bHeartbeatStale: bool,
+    }
+    #[derive(serde::Serialize)]
+    struct FailedStartBody<'a> {
+        sName: &'a str,
+        sState: &'static str,
+        sReservationId: &'a str,
+        sError: &'a str,
+        bQuarantined: bool,
+    }
+    #[derive(serde::Serialize)]
+    struct ReleasedStartBody<'a> {
+        sName: &'a str,
+        sState: &'static str,
+        sReservationId: &'a str,
+        sContainerId: &'a str,
+        sLeaseId: &'static str,
+        sMessage: String,
+    }
+
+    let sName = sName.fsBorrowName();
+    Some(match recordPoll {
+        UnknownSession => frecordBuildStartPollError(None, "Unknown browser session."),
+        Denied => frecordBuildStartPollError(None,
+            &format!("The start of '{sName}' belongs to another browser session.")),
+        MissingResult => frecordBuildStartPollError(Some(sName),
+            &format!("No start has been requested for '{sName}'.")),
+        Pending { optionalsReservationLabel: Some(sLabel), bHeartbeatStale } => Json(PendingStartBody {
+            sName, sState: "PENDING", sReservationId: sLabel, bHeartbeatStale: *bHeartbeatStale,
+        }).into_response(),
+        SucceededReleased { sReservationLabel, sCreatedContainerId } => Json(ReleasedStartBody {
+            sName, sState: "SUCCEEDED", sReservationId: sReservationLabel, sContainerId: sCreatedContainerId,
+            sLeaseId: "", sMessage: format!("Container '{sName}' started, but its ownership was released before you collected the result; claim it from the dashboard."),
+        }).into_response(),
+        Failed { sReservationLabel, bQuarantined, optionalsSafeError: Some(sError) } => Json(FailedStartBody {
+            sName, sState: "FAILED", sReservationId: sReservationLabel, sError, bQuarantined: *bQuarantined,
+        }).into_response(),
+        Pending { optionalsReservationLabel: None, .. } | Failed { optionalsSafeError: None, .. }
+            | SucceededCurrent { .. } | Owned { .. } => return None,
+    })
+}
+
 /// Only explicit Cancel refusals have a public reply. A stale internal handle does not establish absence.
 pub(crate) fn foptionalrecordBuildStartCancelRefusal(
     sName: &ResourceName, errorCancel: &BrowserConnectionError,
@@ -337,7 +407,7 @@ where
 }
 
 #[cfg(test)]
-pub(crate) use tests::fnRequireStartCancelReply;
+pub(crate) use tests::{fnRequirePollHttpReply, fnRequireStartCancelReply};
 
 #[cfg(test)]
 mod tests {
@@ -371,14 +441,14 @@ mod tests {
     }
 
     async fn ftPostBody(iPort: u16, sHost: &str, taExtraHeaders: &[(&str, &str)], baBody: &[u8]) -> (u16, String, Vec<u8>) {
-        ftPostToPath(iPort, sHost, "/api/bootstrap", taExtraHeaders, baBody).await
+        ftSendToPath("POST", iPort, sHost, "/api/bootstrap", taExtraHeaders, baBody).await
     }
 
-    async fn ftPostToPath(
-        iPort: u16, sHost: &str, sPath: &str, taExtraHeaders: &[(&str, &str)], baBody: &[u8],
+    async fn ftSendToPath(
+        sMethod: &str, iPort: u16, sHost: &str, sPath: &str, taExtraHeaders: &[(&str, &str)], baBody: &[u8],
     ) -> (u16, String, Vec<u8>) {
         let mut recordSocket = TcpStream::connect(("127.0.0.1", iPort)).await.unwrap();
-        let mut sHeaders = format!("POST {sPath} HTTP/1.1\r\nHost: {sHost}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n", baBody.len());
+        let mut sHeaders = format!("{sMethod} {sPath} HTTP/1.1\r\nHost: {sHost}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n", baBody.len());
         for (sName, sValue) in taExtraHeaders { sHeaders.push_str(&format!("{sName}: {sValue}\r\n")); }
         sHeaders.push_str("\r\n");
         recordSocket.write_all(sHeaders.as_bytes()).await.unwrap();
@@ -1625,7 +1695,7 @@ mod tests {
             Ok((true, false)));
         assert_eq!(recordEngine.frecordObserveBrowserStartPoll(&mut dictRegistry, &sName, sPeerCredential), Ok(Denied));
         assert_eq!(recordEngine.frecordObserveBrowserStartPoll(&mut dictRegistry, &sName, sCredential),
-            Ok(Failed { sReservationLabel: sLabel.into(), bQuarantined: false }));
+            Ok(Failed { sReservationLabel: sLabel.into(), bQuarantined: false, optionalsSafeError: None }));
         fnStopHttp(recordStop, taskServer).await;
     }
 
@@ -1717,7 +1787,7 @@ mod tests {
         assert_eq!(dictRegistry.ftSettleFailedStart(&recordOwner, &recordStart, &identityLease, false, false), Ok((true, false)));
         for _ in 0..2 {
             assert_eq!(recordEngine.frecordObserveBrowserStartPoll(&mut dictRegistry, &sName, sCredential),
-                Ok(Failed { sReservationLabel: sLabel.into(), bQuarantined: true }));
+                Ok(Failed { sReservationLabel: sLabel.into(), bQuarantined: true, optionalsSafeError: None }));
             assert_eq!(recordEngine.frecordObserveBrowserStartPoll(&mut dictRegistry, &sName, recordPeer.fsBorrowCredential()), Ok(Denied));
             assert_eq!(recordEngine.ftCheckBrowserStartRetry(&mut dictRegistry, &sName, sCredential, None),
                 Ok((UnacknowledgedFailure, false)));
@@ -1900,20 +1970,111 @@ mod tests {
         F: Fn() -> Response + Clone + Send + Sync + 'static,
     {
         let sPath = format!("/api/containers/{sName}/start/cancel");
+        let recordRouter = Router::new().route(&sPath, post(move || std::future::ready(genericReply())));
+        fnRequireStartHttpReply("POST", &sPath, recordRouter, iExpectedStatus, jsonExpected).await;
+    }
+
+    pub(crate) async fn fnRequirePollHttpReply(
+        sName: &ResourceName, recordPoll: StartPollObservation, iExpectedStatus: u16, jsonExpected: serde_json::Value,
+    ) {
+        let sPath = format!("/api/containers/{}/start-status", sName.fsBorrowName());
+        let sName = sName.clone();
+        let recordRouter = Router::new().route(&sPath, axum::routing::get(move || std::future::ready(
+            foptionalrecordBuildStartPollResponse(&sName, &recordPoll).unwrap())));
+        fnRequireStartHttpReply("GET", &sPath, recordRouter, iExpectedStatus, jsonExpected).await;
+    }
+
+    async fn fnRequireStartHttpReply(
+        sMethod: &str, sPath: &str, recordRouter: Router, iExpectedStatus: u16, jsonExpected: serde_json::Value,
+    ) {
         let recordListener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
         let iPort = recordListener.local_addr().unwrap().port();
-        let recordRouter = Router::new().route(&sPath, post(move || std::future::ready(genericReply())));
         let (recordStop, recordShutdown) = oneshot::channel();
         let taskServer = tokio::spawn(async move {
             axum::serve(recordListener, recordRouter)
                 .with_graceful_shutdown(async move { let _ = recordShutdown.await; })
                 .await.map_err(NativeBootstrapHttpError::Listener)
         });
-        let (iStatus, sHeaders, baReply) = ftPostToPath(iPort, &format!("127.0.0.1:{iPort}"), &sPath, &[], &[]).await;
+        let (iStatus, sHeaders, baReply) = ftSendToPath(sMethod, iPort, &format!("127.0.0.1:{iPort}"), sPath, &[], &[]).await;
         fnStopHttp(recordStop, taskServer).await;
         assert_eq!(iStatus, iExpectedStatus);
         assert!(sHeaders.to_ascii_lowercase().contains("\r\ncontent-type: application/json\r\n"));
         assert_eq!(serde_json::from_slice::<serde_json::Value>(&baReply).unwrap(), jsonExpected);
+    }
+
+    #[tokio::test]
+    async fn fnRenderStartPollRefusalsWithoutImplyingOwnership() {
+        let (recordEngine, iPort, recordStop, taskServer) = ftStartHttp().await;
+        let recordIssued = frecordRedeemBrowser(&recordEngine, iPort).await;
+        let sName = ResourceName::fsCreate("fixture-name".into());
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let recordUnknown = dictRegistry.frecordObserveStartPoll(&sName, None);
+        fnRequirePollHttpReply(&sName, recordUnknown, 403, serde_json::json!({
+            "sMessage": "Unknown browser session.", "detail": {"sMessage": "Unknown browser session."},
+        })).await;
+        let recordMissing = recordEngine.frecordObserveBrowserStartPoll(
+            &mut dictRegistry, &sName, recordIssued.fsBorrowCredential()).unwrap();
+        let sMessage = "No start has been requested for 'fixture-name'.";
+        fnRequirePollHttpReply(&sName, recordMissing, 404, serde_json::json!({
+            "sName": "fixture-name", "sState": "NONE", "sMessage": sMessage, "detail": {"sMessage": sMessage},
+        })).await;
+        fnStopHttp(recordStop, taskServer).await;
+    }
+
+    #[tokio::test]
+    async fn fnRenderStartPollProgressAndReleasedSuccessOnlyForTheInitiator() {
+        const S_LABEL: &str = "11111111111111111111111111111111";
+        let (recordEngine, iPort, recordStop, taskServer) = ftStartHttp().await;
+        let recordIssued = frecordRedeemBrowser(&recordEngine, iPort).await;
+        let recordPeer = frecordRedeemBrowser(&recordEngine, iPort).await;
+        let sName = ResourceName::fsCreate("fixture-name".into());
+        let sCredential = recordIssued.fsBorrowCredential();
+        let identityBrowser = BrowserSessionIdentity::fidentityCreateSession(recordIssued.fsBorrowSessionId().into());
+        let sMessage = "The start of 'fixture-name' belongs to another browser session.";
+        for (dThreshold, bStale) in [(120.0, false), (0.0, true)] {
+            let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateWithStartTimings(900.0, 1800.0, dThreshold);
+            let (recordOwner, identityLease) = ftAdoptBrowserFixture(&mut dictRegistry,
+                recordIssued.fsBorrowSessionId(), "fixture-name", "distinct-id", "fixture-lease");
+            let recordStart = dictRegistry.foptionalrecordReserveStart(&recordOwner,
+                PythonString::fsCreateFromUnicode("fixture-operation")).unwrap().unwrap();
+            let recordUnissued = recordEngine.frecordObserveBrowserStartPoll(&mut dictRegistry, &sName, sCredential).unwrap();
+            assert!(foptionalrecordBuildStartPollResponse(&sName, &recordUnissued).is_none());
+            dictRegistry.fnIssueStartTask(&recordOwner, &recordStart, S_LABEL).unwrap();
+            let recordPending = recordEngine.frecordObserveBrowserStartPoll(&mut dictRegistry, &sName, sCredential).unwrap();
+            fnRequirePollHttpReply(&sName, recordPending, 200, serde_json::json!({
+                "sName": "fixture-name", "sState": "PENDING", "sReservationId": S_LABEL, "bHeartbeatStale": bStale,
+            })).await;
+            let recordDenied = recordEngine.frecordObserveBrowserStartPoll(
+                &mut dictRegistry, &sName, recordPeer.fsBorrowCredential()).unwrap();
+            fnRequirePollHttpReply(&sName, recordDenied, 403, serde_json::json!({
+                "sMessage": sMessage, "detail": {"sMessage": sMessage},
+            })).await;
+            assert_eq!(dictRegistry.fbSettleSuccessfulStart(&recordOwner, &recordStart, S_FIRST_CREATED_CONTAINER_ID), Ok(true));
+            let recordCurrent = recordEngine.frecordObserveBrowserStartPoll(&mut dictRegistry, &sName, sCredential).unwrap();
+            assert!(foptionalrecordBuildStartPollResponse(&sName, &recordCurrent).is_none());
+            assert_eq!(dictRegistry.fnCommitDrainedRelease(&recordOwner, &identityBrowser, &identityLease,
+                || Ok::<(), ()>(())), Ok(Ok(())));
+            for _ in 0..2 {
+                let recordReleased = recordEngine.frecordObserveBrowserStartPoll(&mut dictRegistry, &sName, sCredential).unwrap();
+                fnRequirePollHttpReply(&sName, recordReleased, 200, serde_json::json!({
+                    "sName": "fixture-name", "sState": "SUCCEEDED", "sReservationId": S_LABEL,
+                    "sContainerId": S_FIRST_CREATED_CONTAINER_ID, "sLeaseId": "",
+                    "sMessage": "Container 'fixture-name' started, but its ownership was released before you collected the result; claim it from the dashboard.",
+                })).await;
+            }
+        }
+        fnStopHttp(recordStop, taskServer).await;
+    }
+
+    #[test]
+    fn fnWithholdIncompleteStartPollReplies() {
+        let sName = ResourceName::fsCreate("fixture-name".into());
+        for recordPoll in [
+            StartPollObservation::Failed { sReservationLabel: "fixture-label".into(), bQuarantined: true, optionalsSafeError: None },
+            StartPollObservation::Owned { optionalsContainerId: Some(S_FIRST_CREATED_CONTAINER_ID.into()) },
+        ] {
+            assert!(foptionalrecordBuildStartPollResponse(&sName, &recordPoll).is_none());
+        }
     }
 
     #[tokio::test]
@@ -1974,7 +2135,7 @@ mod tests {
             let recordExpected = if bExpireOnPoll {
                 Owned { optionalsContainerId: None }
             } else {
-                Failed { sReservationLabel: sFirstLabel.clone(), bQuarantined: false }
+                Failed { sReservationLabel: sFirstLabel.clone(), bQuarantined: false, optionalsSafeError: None }
             };
             assert_eq!(recordEngine.frecordObserveBrowserStartPoll(&mut dictRegistry, &sName, sCredential), Ok(recordExpected));
             assert_eq!(recordEngine.ftCheckBrowserStartRetry(&mut dictRegistry, &sName, sCredential, Some(&sFirstLabel)),

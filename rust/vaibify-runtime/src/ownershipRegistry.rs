@@ -184,7 +184,7 @@ pub enum StartPollObservation {
     Denied,
     /// A live reservation can precede issuance of its browser-visible label.
     Pending { optionalsReservationLabel: Option<String>, bHeartbeatStale: bool },
-    Failed { sReservationLabel: String, bQuarantined: bool },
+    Failed { sReservationLabel: String, bQuarantined: bool, optionalsSafeError: Option<String> },
     /// The current owner record may still have a legacy empty session binding.
     SucceededCurrent { sReservationLabel: String, optionalsContainerId: Option<String> },
     SucceededReleased { sReservationLabel: String, sCreatedContainerId: String },
@@ -201,6 +201,7 @@ struct SettledStartRetention {
     tOutcome: (StartResultState, bool),
     optionalsReservationLabel: Option<String>,
     optionalsCreatedContainerId: Option<String>,
+    optionalsSafeError: Option<String>,
 }
 
 struct LiveStartReservation {
@@ -690,12 +691,12 @@ impl RuntimeOwnershipRegistry {
     fn fnRetainSettledStart(
         &mut self, sName: &ResourceName, tAttribution: (Option<String>, BrowserSessionIdentity),
         recordReservation: &StartReservation, tOutcome: (StartResultState, bool), recordSettled: Instant,
-        optionalsCreatedContainerId: Option<String>,
+        optionalsCreatedContainerId: Option<String>, optionalsSafeError: Option<String>,
     ) {
         let (optionalsReservationLabel, identitySession) = tAttribution;
         self.listSettledStartResults.push(SettledStartRetention { sName: sName.clone(), identitySession,
             recordCreated: recordReservation.recordCreated, iCreationOrder: Arc::clone(&recordReservation.iCreationOrder),
-            recordSettled, tOutcome, optionalsReservationLabel, optionalsCreatedContainerId });
+            recordSettled, tOutcome, optionalsReservationLabel, optionalsCreatedContainerId, optionalsSafeError });
         // A retry can acknowledge this result before the next open or poll enforces the caps.
     }
 
@@ -769,7 +770,8 @@ impl RuntimeOwnershipRegistry {
         };
         match recordResult.tOutcome {
             (StartResultState::Failed, bQuarantined) if &recordResult.identitySession == identitySession =>
-                Failed { sReservationLabel: sReservationLabel.to_owned(), bQuarantined },
+                Failed { sReservationLabel: sReservationLabel.to_owned(), bQuarantined,
+                    optionalsSafeError: recordResult.optionalsSafeError.clone() },
             (StartResultState::Succeeded, _) => match optionalrecordOwner {
                 Some(recordOwner) if optionalidentityCurrent.is_some_and(|identityCurrent|
                     identityCurrent.fbIsEmpty() || identityCurrent == identitySession) =>
@@ -966,7 +968,7 @@ impl RuntimeOwnershipRegistry {
         let tAttribution = recordOwner.ftTakeSettledStartAttribution(true);
         let tOutcome = (StartResultState::Succeeded, false);
         self.fnRetainSettledStart(&recordSnapshot.sName, tAttribution, recordReservation,
-            tOutcome, Instant::now(), Some(sCreatedContainerId.to_owned()));
+            tOutcome, Instant::now(), Some(sCreatedContainerId.to_owned()), None);
         if let Some(recordObservation) = recordReservation.lockCancelObservation.get() {
             recordObservation.fnPublishOutcome(tOutcome, true);
         }
@@ -979,6 +981,16 @@ impl RuntimeOwnershipRegistry {
     pub fn ftSettleFailedStart(
         &mut self, recordSnapshot: &OwnershipSnapshot, recordReservation: &Arc<StartReservation>,
         identityLease: &LeaseIdentity, bPhysicalSettlementConclusive: bool, bJournalSettlementConclusive: bool,
+    ) -> Result<(bool, bool), OwnershipRegistryError> {
+        self.ftSettleFailedStartWithExplanation(recordSnapshot, recordReservation, identityLease,
+            bPhysicalSettlementConclusive, bJournalSettlementConclusive, None)
+    }
+
+    /// Publish only the caller's display-safe failure alongside the matching reservation's outcome.
+    pub fn ftSettleFailedStartWithExplanation(
+        &mut self, recordSnapshot: &OwnershipSnapshot, recordReservation: &Arc<StartReservation>,
+        identityLease: &LeaseIdentity, bPhysicalSettlementConclusive: bool, bJournalSettlementConclusive: bool,
+        optionalsSafeError: Option<String>,
     ) -> Result<(bool, bool), OwnershipRegistryError> {
         let recordOwner = self.frecordReadCurrentOwnerMut(recordSnapshot)?;
         if !Arc::ptr_eq(&recordOwner.identityResource, &recordReservation.identityResource) {
@@ -1008,7 +1020,7 @@ impl RuntimeOwnershipRegistry {
             );
         let tOutcome = (StartResultState::Failed, !bPhysicalSettlementConclusive || !bJournalSettlementConclusive);
         self.fnRetainSettledStart(&recordSnapshot.sName, tAttribution, recordReservation,
-            tOutcome, Instant::now(), None);
+            tOutcome, Instant::now(), None, optionalsSafeError);
         if let Some(recordObservation) = recordReservation.lockCancelObservation.get() {
             recordObservation.fnPublishOutcome(tOutcome, bPhysicalSettlementConclusive);
         }
@@ -2187,7 +2199,7 @@ mod tests {
         assert_eq!(dictRegistry.fbSettleSuccessfulStart(&recordOwner, &recordStart, S_FIRST_CREATED_CONTAINER_ID), Ok(false));
         let identityBrowser = BrowserSessionIdentity::fidentityCreateSession("browser-A".into());
         assert_eq!(dictRegistry.frecordObserveStartPoll(&recordOwner.sName, Some(&identityBrowser)),
-            StartPollObservation::Failed { sReservationLabel: S_FIRST_START_LABEL.into(), bQuarantined: true });
+            StartPollObservation::Failed { sReservationLabel: S_FIRST_START_LABEL.into(), bQuarantined: true, optionalsSafeError: None });
 
         dictRegistry.listSettledStartResults.clear();
         let recordOtherStart = foptionalrecordReserveFixtureStart(&mut dictRegistry, &recordOther).unwrap().unwrap();
@@ -2460,7 +2472,7 @@ mod tests {
                 if bPollFirst && iIndex == 64 {
                     let identitySession = BrowserSessionIdentity::fidentityCreateSession("session-64".into());
                     assert_eq!(dictRegistry.frecordObserveStartPoll(&recordOwner.sName, Some(&identitySession)),
-                        StartPollObservation::Failed { sReservationLabel: format!("{iIndex:032x}"), bQuarantined: false });
+                        StartPollObservation::Failed { sReservationLabel: format!("{iIndex:032x}"), bQuarantined: false, optionalsSafeError: None });
                     assert_eq!(dictRegistry.foptionaltReadStartResult(&recordStart), Some((StartResultState::Failed, false)));
                 }
             }
@@ -2511,7 +2523,7 @@ mod tests {
         assert_eq!(dictRegistry.ftCheckPriorStartResult(&recordOwner.sName, &identitySession, None),
             (UnacknowledgedFailure, false));
         assert_eq!(dictRegistry.frecordObserveStartPoll(&recordOwner.sName, Some(&identitySession)),
-            StartPollObservation::Failed { sReservationLabel: S_SECOND_START_LABEL.into(), bQuarantined: false });
+            StartPollObservation::Failed { sReservationLabel: S_SECOND_START_LABEL.into(), bQuarantined: false, optionalsSafeError: None });
         assert_eq!(dictRegistry.ftCheckPriorStartResult(&recordOwner.sName, &identitySession, Some(S_FIRST_START_LABEL)),
             (UnacknowledgedFailure, true));
         assert_eq!(dictRegistry.ftCheckPriorStartResult(&recordOwner.sName, &identitySession, Some(S_FIRST_START_LABEL)),
@@ -2716,10 +2728,12 @@ mod tests {
         assert_eq!(dictRegistry.frecordObserveStartPoll(&recordOwner.sName, Some(&identityOriginal)), Denied);
         assert_eq!(dictRegistry.frecordObserveStartPoll(&recordOwner.sName, Some(&identitySuccessor)),
             Pending { optionalsReservationLabel: Some(S_FIRST_START_LABEL.into()), bHeartbeatStale: false });
-        assert_eq!(dictRegistry.ftSettleFailedStart(&recordSuccessor, &recordStart, &identityLease, true, true), Ok((true, false)));
+        assert_eq!(dictRegistry.ftSettleFailedStartWithExplanation(&recordSuccessor, &recordStart, &identityLease,
+            true, true, Some("original launch failed".into())), Ok((true, false)));
         let recordNext = dictRegistry.frecordReplaceAdoptedOwnership(
             &recordSuccessor, fidentityCreateFixture("lease-C", "9", "browser-C")).unwrap();
-        let recordFailed = Failed { sReservationLabel: S_FIRST_START_LABEL.into(), bQuarantined: false };
+        let recordFailed = Failed { sReservationLabel: S_FIRST_START_LABEL.into(), bQuarantined: false,
+            optionalsSafeError: Some("original launch failed".into()) };
         for identityFormer in [&identityOriginal, &identitySuccessor] {
             assert_eq!(dictRegistry.frecordObserveStartPoll(&recordNext.sName, Some(identityFormer)), Denied);
         }
@@ -2729,6 +2743,22 @@ mod tests {
         let recordIndependent = frecordAdoptFixture(&mut dictRegistry, "target-name", "independent-id", "new-lease", "10", "browser-A");
         assert_eq!(dictRegistry.frecordObserveStartPoll(&recordIndependent.sName, Some(&identityOriginal)), Denied);
         assert_eq!(dictRegistry.frecordObserveStartPoll(&recordIndependent.sName, Some(&identityNext)), recordFailed);
+        let recordLater = foptionalrecordReserveFixtureStart(&mut dictRegistry, &recordIndependent).unwrap().unwrap();
+        dictRegistry.fnIssueStartTask(&recordIndependent, &recordLater, S_SECOND_START_LABEL).unwrap();
+        let identityIndependent = LeaseIdentity::fidentityCreateLease("new-lease".into());
+        assert_eq!(dictRegistry.ftSettleFailedStartWithExplanation(&recordIndependent, &recordLater, &identityIndependent,
+            true, true, Some("replacement launch failed".into())), Ok((true, false)));
+        let recordUnrelated = frecordAdoptFixture(&mut dictRegistry, "other-name", "other-id", "other-lease", "1", "browser-D");
+        let recordOtherStart = foptionalrecordReserveFixtureStart(&mut dictRegistry, &recordUnrelated).unwrap().unwrap();
+        dictRegistry.fnIssueStartTask(&recordUnrelated, &recordOtherStart, "33333333333333333333333333333333").unwrap();
+        let identityOther = LeaseIdentity::fidentityCreateLease("other-lease".into());
+        assert_eq!(dictRegistry.ftSettleFailedStartWithExplanation(&recordUnrelated, &recordOtherStart, &identityOther,
+            true, true, Some("unrelated launch failed".into())), Ok((true, false)));
+        assert_eq!(dictRegistry.frecordObserveStartPoll(&recordIndependent.sName, Some(&identityNext)), Denied);
+        assert_eq!(dictRegistry.frecordObserveStartPoll(&recordIndependent.sName, Some(&identityOriginal)), Failed {
+            sReservationLabel: S_SECOND_START_LABEL.into(), bQuarantined: false,
+            optionalsSafeError: Some("replacement launch failed".into()),
+        });
     }
 
     #[test]
@@ -2809,7 +2839,7 @@ mod tests {
             dictRegistry.fnIssueStartTask(&recordOwner, &recordStart, S_FIRST_START_LABEL).unwrap();
             let (recordExpected, iWindowSeconds, optionalsContainerId) = if bQuarantined {
                 assert_eq!(dictRegistry.ftSettleFailedStart(&recordOwner, &recordStart, &identityLease, true, false), Ok((true, false)));
-                (Failed { sReservationLabel: S_FIRST_START_LABEL.into(), bQuarantined: true }, 10, None)
+                (Failed { sReservationLabel: S_FIRST_START_LABEL.into(), bQuarantined: true, optionalsSafeError: None }, 10, None)
             } else {
                 assert_eq!(dictRegistry.fbSettleSuccessfulStart(&recordOwner, &recordStart, S_FIRST_CREATED_CONTAINER_ID), Ok(true));
                 (SucceededCurrent {

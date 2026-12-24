@@ -1,20 +1,7 @@
 //! Pure parsing and precedence for host-global timeout text.
 
+use crate::pythonCharacters::foptionaliReadDecimalDigit;
 use vaibify_domain::pythonWhitespace::fbIsPythonWhitespace;
-
-// Zero code points of the decimal digit sets in Python 3.14's Unicode 16.0.0.
-const IA_TIMEOUT_DECIMAL_ZEROES: &[u32] = &[
-    0x000030, 0x000660, 0x0006F0, 0x0007C0, 0x000966, 0x0009E6, 0x000A66, 0x000AE6,
-    0x000B66, 0x000BE6, 0x000C66, 0x000CE6, 0x000D66, 0x000DE6, 0x000E50, 0x000ED0,
-    0x000F20, 0x001040, 0x001090, 0x0017E0, 0x001810, 0x001946, 0x0019D0, 0x001A80,
-    0x001A90, 0x001B50, 0x001BB0, 0x001C40, 0x001C50, 0x00A620, 0x00A8D0, 0x00A900,
-    0x00A9D0, 0x00A9F0, 0x00AA50, 0x00ABF0, 0x00FF10, 0x0104A0, 0x010D30, 0x010D40,
-    0x011066, 0x0110F0, 0x011136, 0x0111D0, 0x0112F0, 0x011450, 0x0114D0, 0x011650,
-    0x0116C0, 0x0116D0, 0x0116DA, 0x011730, 0x0118E0, 0x011950, 0x011BF0, 0x011C50,
-    0x011D50, 0x011DA0, 0x011F50, 0x016130, 0x016A60, 0x016AC0, 0x016B50, 0x016D70,
-    0x01CCF0, 0x01D7CE, 0x01D7D8, 0x01D7E2, 0x01D7EC, 0x01D7F6, 0x01E140, 0x01E2F0,
-    0x01E4F0, 0x01E5F1, 0x01E950, 0x01FBF0,
-];
 
 pub(crate) fn fdResolveTimeoutSeconds(
     optionalsEnvironment: Option<&str>, optionalsPreference: Option<&str>, dFallback: f64,
@@ -39,16 +26,10 @@ fn foptionaldParseTimeoutSeconds(sValue: &str) -> Option<f64> {
     sNumber.parse::<f64>().ok().filter(|&dSeconds| dSeconds >= 0.0)
 }
 
-fn foptionaliReadTimeoutDecimalDigit(iCodepoint: u32) -> Option<u32> {
-    IA_TIMEOUT_DECIMAL_ZEROES.iter().find_map(|&iZero| {
-        iCodepoint.checked_sub(iZero).filter(|&iDigit| iDigit < 10)
-    })
-}
-
 fn foptionalsNormalizeTimeoutNumber(sText: &str) -> Option<String> {
     let mut iterCharacters = sText.chars().map(|sCharacter| {
         if sCharacter.is_ascii() { return sCharacter; }
-        foptionaliReadTimeoutDecimalDigit(sCharacter as u32).map_or(sCharacter, |iDigit|
+        foptionaliReadDecimalDigit(sCharacter as u32).map_or(sCharacter, |iDigit|
             char::from_u32(u32::from('0') + iDigit).expect("decimal digit maps to ASCII"))
     }).peekable();
     let mut sNumeric = String::with_capacity(sText.len());
