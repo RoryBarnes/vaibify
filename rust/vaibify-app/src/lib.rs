@@ -24,6 +24,7 @@ mod containerMemory;
 mod pendingContainerReads;
 mod cgroupMemory;
 mod executionOutput;
+mod commandStatus;
 pub mod nativeBootstrapHttp;
 pub mod nativeApplication;
 pub(crate) mod requestJsonEncoding;
