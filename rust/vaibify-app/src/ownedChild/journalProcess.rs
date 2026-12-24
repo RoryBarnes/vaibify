@@ -201,6 +201,7 @@ mod tests {
         let iLeader = i32::try_from(processLeader.id().unwrap()).unwrap();
         let mut processMember = fprocessSpawnWaiting(iLeader);
         let iMember = i32::try_from(processMember.id().unwrap()).unwrap();
+        super::super::processStartClock::fnWaitForFixtureElapsedSecond().await;
         let recordLive = frecordCreateHostHolder("helper", "IN_FLIGHT", iLeader, iLeader, S_FUTURE_CLAIM);
         let recordCancelled = frecordCreateHostHolder("host-exec", "CANCEL_REQUESTED", iMember, iLeader, S_FUTURE_CLAIM);
         let recordOlder = frecordCreateHostHolder("host-exec", "IN_FLIGHT", iMember, iLeader, S_OLD_CLAIM);

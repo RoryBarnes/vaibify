@@ -174,6 +174,12 @@ pub(crate) fn fbIsStartClockConsistentWithClaim(tClocks: (SystemTime, SystemTime
         recordDifference <= Duration::from_secs(2))
 }
 
+/// ps reports whole seconds and can report an impossible age for a newborn child.
+#[cfg(test)]
+pub(crate) async fn fnWaitForFixtureElapsedSecond() {
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -182,7 +188,7 @@ mod tests {
     use std::process::{ExitStatus, Stdio};
     use std::time::UNIX_EPOCH;
     use tokio::io::{AsyncBufReadExt, BufReader};
-    use tokio::time::{sleep, timeout};
+    use tokio::time::timeout;
 
     #[test]
     fn fnParseOnlyTheAsciiElapsedTimeProfileWithCheckedArithmetic() {
@@ -292,8 +298,7 @@ mod tests {
         let mut sReady = String::new();
         let resultReady = timeout(Duration::from_secs(3), iterOutput.read_line(&mut sReady)).await;
         let optionalresultClock = if matches!(resultReady, Ok(Ok(6))) && sReady == "ready\n" {
-            // ps reports whole seconds. Keep the fixture alive long enough to distinguish it from ps itself.
-            sleep(Duration::from_millis(1100)).await;
+            fnWaitForFixtureElapsedSecond().await;
             Some(timeout(Duration::from_secs(5), ftReadProcessStartClock(iPid)).await)
         } else { None };
         let recordAfter = SystemTime::now();

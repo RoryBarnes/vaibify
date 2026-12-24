@@ -2181,6 +2181,7 @@ mod tests {
     #[tokio::test]
     async fn fnReadTheSameHostChildOnBothSidesOfACanonicalDockerObservation() {
         let (iPid, recordCloseInput, taskReap) = ftStartWaitingJournalChild();
+        crate::ownedChild::processStartClock::fnWaitForFixtureElapsedSecond().await;
         let (recordFixture, dictRegistry, recordOwner, baBefore) = tokio::task::spawn_blocking(move || {
             let recordFixture = JournalMutationFixture::frecordCreate();
             let (dictRegistry, recordOwner, baBefore) = ftPrepareMixedJournalOwner(&recordFixture, iPid);

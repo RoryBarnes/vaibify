@@ -952,6 +952,7 @@ mod tests {
         let resultProcess = fbProbeProcessPresence(iLeader);
         let resultGroup = fbProbeProcessGroupEmpty(iLeader);
         let resultWithoutClaim = ftObserveProcessClaim((iLeader, None)).await;
+        processStartClock::fnWaitForFixtureElapsedSecond().await;
         let recordNow = SystemTime::now();
         let resultConsistent = tokio::time::timeout(Duration::from_secs(5),
             ftObserveProcessClaim((iLeader, Some(recordNow + Duration::from_secs(5))))).await;
