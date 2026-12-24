@@ -260,6 +260,7 @@ pub struct RuntimeOwnershipRegistry {
     dictLiveTerminalIds: BTreeMap<ResourceName, BTreeSet<PythonString>>,
     listSettledStartResults: Vec<SettledStartRetention>,
     iNextStartCreationOrder: u128,
+    iNextDurableTaskRegistrationOrder: u128,
     dStartResultLifetimeSeconds: f64,
     dFailedStartResultLifetimeSeconds: f64,
 }
@@ -273,7 +274,7 @@ impl RuntimeOwnershipRegistry {
         dStartResultLifetimeSeconds: f64, dFailedStartResultLifetimeSeconds: f64,
     ) -> Self {
         Self { dictOwners: BTreeMap::new(), dictLiveTerminalIds: BTreeMap::new(),
-            listSettledStartResults: Vec::new(), iNextStartCreationOrder: 0,
+            listSettledStartResults: Vec::new(), iNextStartCreationOrder: 0, iNextDurableTaskRegistrationOrder: 0,
             dStartResultLifetimeSeconds, dFailedStartResultLifetimeSeconds }
     }
 

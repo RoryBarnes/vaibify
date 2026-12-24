@@ -15,7 +15,7 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::sync::Arc;
 use std::time::Instant;
-use tokio::sync::Mutex;
+use tokio::sync::{oneshot, Mutex};
 use vaibify_domain::operationJournal::{JournalInteger, JournalRecord, OperationIdentity, PythonString};
 use vaibify_domain::ownershipIdentity::{OwnershipIdentity, S_NO_PRIOR_OWNER};
 use vaibify_domain::resourceIdentity::{LeaseGeneration, ResourceName};
@@ -126,6 +126,13 @@ pub(crate) struct CanonicalJournalOwner {
     optionaltStart: Option<(Arc<StartReservation>, JournalRecord)>,
     optionalrecordPromotedStart: Option<Arc<JournalRecord>>,
     optionalsAmendedContainerId: Option<Arc<PythonString>>,
+}
+
+/// A paused automatic read has no worker or result. An admitted read's reply
+/// can be dropped independently of its supervised worker.
+pub(crate) enum AutomaticRead<T> {
+    Paused(String),
+    Supervised(oneshot::Receiver<Result<T, JournalOwnerError>>),
 }
 
 /// A successful-start observation tied to one confirmed amendment.
@@ -350,6 +357,52 @@ impl CanonicalJournalOwner {
             return Err(JournalOwnerError::Registry(OwnershipRegistryError::Poisoned));
         }
         Ok(())
+    }
+
+    /// Start only an already admitted automatic read. The caller supplies its
+    /// project's canonical lock and the captured owner for that admission.
+    /// The worker owns prepare, effects, and physical settlement, including
+    /// any failure. Revalidate before effects and settlement after any wait.
+    pub(crate) fn frecordSuperviseAdmittedAutomaticRead<T, F>(
+        recordEngine: &Arc<BrowserBootstrapEngine>, lockProject: &Arc<Mutex<Self>>,
+        lockRegistry: &Arc<Mutex<RuntimeOwnershipRegistry>>, recordExpected: OwnershipSnapshot,
+        sTarget: &str, genericWorker: F,
+    ) -> Result<AutomaticRead<T>, JournalOwnerError>
+    where
+        T: Send + 'static,
+        F: FnOnce(&mut Self, &Mutex<RuntimeOwnershipRegistry>, &OwnershipSnapshot) -> Result<T, JournalOwnerError>
+            + Send + 'static,
+    {
+        let optionallockOwner = Arc::clone(lockProject).try_lock_owned().ok();
+        let lockCurrent = lockRegistry.try_lock()
+            .map_err(|_| JournalOwnerError::BrowserClaim(BrowserConnectionError::ReleaseActivityUnavailable))?;
+        if let Some(lockOwner) = &optionallockOwner {
+            lockOwner.fnRequireCurrentMutationOwner(&lockCurrent, &recordExpected)?;
+        } else if lockCurrent.fbReadPoisonPresence(&recordExpected).map_err(JournalOwnerError::Registry)? {
+            return Err(JournalOwnerError::Registry(OwnershipRegistryError::Poisoned));
+        }
+
+        let lockRegistry = Arc::clone(lockRegistry);
+        let recordExpectedWorker = recordExpected.clone();
+        recordEngine.frecordSuperviseAutomaticRead(&lockCurrent, &recordExpected, optionallockOwner.is_none(),
+            sTarget, async move {
+                let mut lockOwner = optionallockOwner.expect("an admitted automatic read holds the project gate");
+                tokio::task::spawn_blocking(move || {
+                    lockOwner.fnRecheckAutomaticRead(&lockRegistry, &recordExpectedWorker)?;
+                    let genericOutcome = genericWorker(&mut lockOwner, &lockRegistry, &recordExpectedWorker)?;
+                    lockOwner.fnRecheckAutomaticRead(&lockRegistry, &recordExpectedWorker)?;
+                    Ok(genericOutcome)
+                }).await.expect("a lost automatic read worker leaves its supervision registered")
+            }).map_err(JournalOwnerError::BrowserClaim)
+    }
+
+    /// Blocking worker guard for current ownership and its retained canonical lease.
+    pub(crate) fn fnRecheckAutomaticRead(
+        &self, lockRegistry: &Mutex<RuntimeOwnershipRegistry>, recordExpected: &OwnershipSnapshot,
+    ) -> Result<(), JournalOwnerError> {
+        self.fnRequireCurrentMutationOwner(&lockRegistry.blocking_lock(), recordExpected)?;
+        self.optionalrecordSession.as_ref().expect("canonical owner retains its session")
+            .fnRevalidateCurrentResource().map_err(JournalOwnerError::Resource)
     }
 
     fn fbMayObserveIdleOrphan(
@@ -813,6 +866,212 @@ mod tests {
         JournalSession::frecordCreate(recordFixture.frecordAcquire().unwrap(),
             JournalIntegerDigitPolicy::frecordCreate(4300).unwrap(),
             JournalJsonDiagnosticProfile::Cpython313Plus)
+    }
+
+    fn ftCreateAutomaticReadFixture(
+        recordFixture: &JournalMutationFixture,
+    ) -> (Arc<Mutex<CanonicalJournalOwner>>, Arc<Mutex<RuntimeOwnershipRegistry>>, OwnershipSnapshot) {
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let recordOwner = CanonicalJournalOwner::frecordAdoptCurrentSession(
+            frecordCreateSession(recordFixture), &mut dictRegistry, fidentityCreateOwner(), None).unwrap();
+        let recordExpected = recordOwner.frecordBorrowOwnership().clone();
+        (Arc::new(Mutex::new(recordOwner)), Arc::new(Mutex::new(dictRegistry)), recordExpected)
+    }
+
+    fn fnRejectUnexpectedAutomaticRead(
+        _: &mut CanonicalJournalOwner, _: &Mutex<RuntimeOwnershipRegistry>, _: &OwnershipSnapshot,
+    ) -> Result<(), JournalOwnerError> {
+        panic!("a paused or refused read entered its worker")
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn fnPauseAutomaticReadsInSupervisorDurableAndProjectOrder() {
+        let recordEngine = Arc::new(BrowserBootstrapEngine::frecordCreate());
+        let recordFixture = JournalMutationFixture::frecordCreate();
+        let (lockProject, lockRegistry, recordExpected) = ftCreateAutomaticReadFixture(&recordFixture);
+        let sName = recordExpected.fsBorrowResourceName();
+        let sOtherName = ResourceName::fsCreate("other-project".into());
+        let (recordReleaseOther, recordWaitOther) = oneshot::channel();
+        let recordOther = recordEngine.frecordSuperviseAdmittedMutationWithDescription(
+            sOtherName.clone(), "checking files", "elsewhere", async move { recordWaitOther.await.unwrap() }).unwrap();
+        let (recordRelease, recordWait) = oneshot::channel();
+        let recordCurrent = recordEngine.frecordSuperviseAdmittedMutationWithDescription(
+            sName.clone(), "cleaning", "selected project", async move { recordWait.await.unwrap() }).unwrap();
+        let recordDurable = recordEngine.frecordRegisterAdmittedDurableMember(&mut *lockRegistry.try_lock().unwrap(),
+            &recordExpected, "task-identifier".into(), "a pipeline run".into(), "pipeline", "member").unwrap();
+        let lockHeld = lockProject.try_lock().unwrap();
+
+        let pathJournal = recordFixture.pathControl.join("journal/fixture-owner.operationJournal");
+        let pathLock = recordFixture.pathControl.join("locks/fixture-owner.lock");
+        let baHolder = fs::read(&pathLock).unwrap();
+        fs::write(&pathLock, b"changed holder during pause tests").unwrap();
+        let frecordRead = || CanonicalJournalOwner::frecordSuperviseAdmittedAutomaticRead(
+            &recordEngine, &lockProject, &lockRegistry, recordExpected.clone(), "repository badges", fnRejectUnexpectedAutomaticRead);
+        assert!(matches!(frecordRead(), Ok(AutomaticRead::Paused(sDescription)) if sDescription == "cleaning on selected project"));
+        recordRelease.send(()).unwrap();
+        tokio::time::timeout(Duration::from_secs(5), recordCurrent).await.unwrap().unwrap();
+        drop(lockHeld);
+        assert!(matches!(frecordRead(), Ok(AutomaticRead::Paused(sDescription)) if sDescription == "a long-running task"));
+        assert!(lockRegistry.try_lock().unwrap().fbFinishDurableTaskMember(&recordDurable));
+        let lockHeld = lockProject.try_lock().unwrap();
+        assert!(matches!(frecordRead(), Ok(AutomaticRead::Paused(sDescription)) if sDescription == "a guarded operation"));
+        assert_eq!(recordEngine.fsetReadLiveMutationSupervisors().unwrap(), BTreeSet::from([sOtherName]));
+        assert!(!pathJournal.exists());
+        fnRequirePhysicalClaimLockHeld(&recordFixture);
+        drop(lockHeld);
+
+        fs::write(&pathLock, baHolder).unwrap();
+        let AutomaticRead::Supervised(recordOutcome) = CanonicalJournalOwner::frecordSuperviseAdmittedAutomaticRead(
+            &recordEngine, &lockProject, &lockRegistry, recordExpected.clone(), "repository badges", |_, _, _| Ok(37),
+        ).unwrap() else { panic!("another project's supervisor must not pause the read") };
+        assert_eq!(tokio::time::timeout(Duration::from_secs(5), recordOutcome).await.unwrap().unwrap().unwrap(), 37);
+        recordReleaseOther.send(()).unwrap();
+        tokio::time::timeout(Duration::from_secs(5), recordOther).await.unwrap().unwrap();
+        fnDisposeCanonicalStartFixture(recordFixture, Arc::try_unwrap(lockProject).unwrap().into_inner());
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn fnRefuseAutomaticReadWithoutAuthorityAtRegistrationOrWorkerEntry() {
+        let recordEngine = Arc::new(BrowserBootstrapEngine::frecordCreate());
+        let recordFixture = JournalMutationFixture::frecordCreate();
+        let (lockProject, lockRegistry, recordExpected) = ftCreateAutomaticReadFixture(&recordFixture);
+        let sOtherName = ResourceName::fsCreate("other-project".into());
+        let identityOtherResource = ResourceId::fidentityCreateId("other-resource-id".into());
+        let identityOtherOwner = OwnershipIdentity::fidentityRecordOwnership(
+            LeaseIdentity::fidentityCreateLease(S_NO_PRIOR_OWNER.into()), LeaseIdentity::fidentityCreateLease("other-lease".into()),
+            LeaseGeneration::fiCreateGeneration(JournalInteger::fiCreateFromDecimal("9").unwrap()),
+            BrowserSessionIdentity::fidentityCreateSession("other-browser".into()));
+        let mut lockCurrent = lockRegistry.try_lock().unwrap();
+        lockCurrent.fnRecordAdoptedOwner(sOtherName.clone(), identityOtherResource.clone(), identityOtherOwner, None).unwrap();
+        let recordOther = lockCurrent.frecordCaptureOwnership(&sOtherName, &identityOtherResource).unwrap();
+        let frecordRead = |recordExpected| CanonicalJournalOwner::frecordSuperviseAdmittedAutomaticRead(
+            &recordEngine, &lockProject, &lockRegistry, recordExpected, "repository badges", fnRejectUnexpectedAutomaticRead);
+        assert!(matches!(frecordRead(recordExpected.clone()),
+            Err(JournalOwnerError::BrowserClaim(BrowserConnectionError::ReleaseActivityUnavailable))));
+        drop(lockCurrent);
+        assert!(matches!(frecordRead(recordOther), Err(JournalOwnerError::Registry(OwnershipRegistryError::WrongResource))));
+
+        let sQuit = recordEngine.fsCloseAdmissions(None).unwrap();
+        assert!(matches!(frecordRead(recordExpected.clone()),
+            Err(JournalOwnerError::BrowserClaim(BrowserConnectionError::QuitAdmissionsClosed))));
+        assert!(recordEngine.fsetReadLiveMutationSupervisors().unwrap().is_empty());
+        recordEngine.fnReopenAdmissions(&sQuit).unwrap();
+        let AutomaticRead::Supervised(recordOutcome) = frecordRead(recordExpected.clone()).unwrap() else {
+            panic!("the read must be registered before ownership changes")
+        };
+        let recordSuccessor = lockRegistry.try_lock().unwrap().frecordReplaceAdoptedOwnership(
+            &recordExpected, fidentityCreateOwner()).unwrap();
+        let resultRead = tokio::time::timeout(Duration::from_secs(5), recordOutcome).await.unwrap().unwrap();
+        assert!(matches!(resultRead, Err(JournalOwnerError::Registry(OwnershipRegistryError::StaleOwnership))));
+        assert!(recordEngine.fsetReadLiveMutationSupervisors().unwrap().is_empty());
+        assert!(!recordFixture.pathControl.join("journal/fixture-owner.operationJournal").exists());
+        fnRequirePhysicalClaimLockHeld(&recordFixture);
+        assert_eq!(lockRegistry.try_lock().unwrap().fbReadPoisonPresence(&recordSuccessor), Ok(false));
+        fnDisposeCanonicalStartFixture(recordFixture, Arc::try_unwrap(lockProject).unwrap().into_inner());
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn fnWithholdAnAutomaticReadResultAfterItsPhysicalHolderChanges() {
+        let recordEngine = Arc::new(BrowserBootstrapEngine::frecordCreate());
+        let recordFixture = JournalMutationFixture::frecordCreate();
+        let (lockProject, lockRegistry, recordExpected) = ftCreateAutomaticReadFixture(&recordFixture);
+        let pathLock = recordFixture.pathControl.join("locks/fixture-owner.lock");
+        let pathWorkerLock = pathLock.clone();
+        let AutomaticRead::Supervised(recordOutcome) = CanonicalJournalOwner::frecordSuperviseAdmittedAutomaticRead(
+            &recordEngine, &lockProject, &lockRegistry, recordExpected, "repository badges",
+            move |_, _, _| {
+                let baObserved = fs::read(&pathWorkerLock).expect("read the original fixture holder");
+                fs::write(pathWorkerLock, b"changed during the read").expect("replace the fixture holder");
+                Ok(baObserved)
+            },
+        ).unwrap() else { panic!("the quiet project must admit the read") };
+        let resultRead = tokio::time::timeout(Duration::from_secs(5), recordOutcome).await.unwrap().unwrap();
+        assert!(matches!(resultRead, Err(JournalOwnerError::Resource(errorAdmission))
+            if errorAdmission.optionalerrorRefusal == Some(JournalResourceRefusal::HolderChanged)));
+        assert_eq!(fs::read(pathLock).unwrap(), b"changed during the read");
+        assert!(recordEngine.fsetReadLiveMutationSupervisors().unwrap().is_empty());
+        fnRequirePhysicalClaimLockHeld(&recordFixture);
+        fnDisposeCanonicalStartFixture(recordFixture, Arc::try_unwrap(lockProject).unwrap().into_inner());
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn fnRetainAnAutomaticReadThroughRequesterLossAndJournalSettlement() {
+        let recordEngine = Arc::new(BrowserBootstrapEngine::frecordCreate());
+        let recordFixture = JournalMutationFixture::frecordCreate();
+        let (lockProject, lockRegistry, recordExpected) = ftCreateAutomaticReadFixture(&recordFixture);
+        let pathSource = recordFixture.pathControl.join("project/fixture-read-source");
+        let pathJournal = recordFixture.pathControl.join("journal/fixture-owner.operationJournal");
+        fs::write(&pathSource, b"known read source").unwrap();
+        let pathRead = pathSource.clone();
+        let setLive = BTreeSet::from([recordExpected.fsBorrowResourceName().clone()]);
+        let (recordEntered, recordWaitEntered) = oneshot::channel();
+        let (recordRelease, recordWaitRelease) = oneshot::channel();
+        let (recordObserved, recordWaitObserved) = oneshot::channel();
+        let AutomaticRead::Supervised(recordOutcome) = CanonicalJournalOwner::frecordSuperviseAdmittedAutomaticRead(
+            &recordEngine, &lockProject, &lockRegistry, recordExpected.clone(), "repository badges",
+            move |recordOwner, lockRegistry, recordExpected| {
+                let sOperation = PythonString::fsCreateFromUnicode("fixture-automatic-read");
+                let recordSession = recordOwner.optionalrecordSession.as_mut().unwrap();
+                recordSession.ftPrepareOperation(sOperation.clone(), KnownOperationKind::Helper,
+                    PythonString::fsCreateFromUnicode("repository badges"),
+                    PythonString::fsCreateFromUnicode("2001-02-03T04:05:06+00:00"),
+                ).map_err(JournalOwnerError::Journal)?;
+                let mut recordHolder = HolderUpdate::frecordCreateEmpty();
+                let iPid = JournalInteger::fiCreateFromDecimal(&std::process::id().to_string()).unwrap();
+                recordHolder.fnInsert(HolderField::HolderPid(iPid)).unwrap();
+                recordSession.frecordPromoteOperation(&sOperation, &recordHolder,
+                    PythonString::fsCreateFromUnicode("2001-02-03T04:05:07+00:00"),
+                ).map_err(JournalOwnerError::Journal)?;
+
+                recordEntered.send(()).unwrap();
+                recordWaitRelease.blocking_recv().unwrap();
+                recordOwner.fnRecheckAutomaticRead(lockRegistry, recordExpected)?;
+                let baObserved = fs::read(pathRead).unwrap();
+                recordOwner.fnRecheckAutomaticRead(lockRegistry, recordExpected)?;
+                recordOwner.optionalrecordSession.as_mut().unwrap().frecordSettleOperation(&sOperation)
+                    .map_err(JournalOwnerError::Journal)?;
+                recordObserved.send(baObserved.clone()).unwrap();
+                Ok(baObserved)
+            },
+        ).unwrap() else { panic!("the quiet project must admit the read") };
+        tokio::time::timeout(Duration::from_secs(5), recordWaitEntered).await.unwrap().unwrap();
+        let baInFlight = fs::read(&pathJournal).unwrap();
+        let jsonJournal: serde_json::Value = serde_json::from_slice(&baInFlight).unwrap();
+        let jsonOperation = &jsonJournal["dictOperations"]["fixture-automatic-read"];
+        assert_eq!(jsonOperation["sState"], "IN_FLIGHT");
+        assert_eq!(jsonOperation["sKind"], "helper");
+        assert!(matches!(CanonicalJournalOwner::frecordSuperviseAdmittedAutomaticRead(
+            &recordEngine, &lockProject, &lockRegistry, recordExpected, "second read", fnRejectUnexpectedAutomaticRead),
+            Ok(AutomaticRead::Paused(sDescription)) if sDescription == "helper on repository badges"));
+
+        drop(recordOutcome);
+        assert_eq!(recordEngine.fsetDrainMutationSupervisors(&lockRegistry, Duration::ZERO).await.unwrap(), setLive);
+        assert!(lockProject.try_lock().is_err());
+        assert_eq!(fs::read(&pathJournal).unwrap(), baInFlight);
+        fnRequirePhysicalClaimLockHeld(&recordFixture);
+        recordRelease.send(()).unwrap();
+        let baObserved = tokio::time::timeout(Duration::from_secs(5), recordWaitObserved).await.unwrap().unwrap();
+        assert_eq!(baObserved, b"known read source");
+        assert!(recordEngine.fsetDrainMutationSupervisors(&lockRegistry, Duration::from_secs(5)).await.unwrap().is_empty());
+        assert!(!pathJournal.exists());
+        assert_eq!(fs::read(pathSource).unwrap(), b"known read source");
+        fnRequirePhysicalClaimLockHeld(&recordFixture);
+        fnDisposeCanonicalStartFixture(recordFixture, Arc::try_unwrap(lockProject).unwrap().into_inner());
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn fnKeepLostAutomaticReadSupervisionVisibleToDrain() {
+        let recordEngine = Arc::new(BrowserBootstrapEngine::frecordCreate());
+        let recordFixture = JournalMutationFixture::frecordCreate();
+        let (lockProject, lockRegistry, recordExpected) = ftCreateAutomaticReadFixture(&recordFixture);
+        let setLive = BTreeSet::from([recordExpected.fsBorrowResourceName().clone()]);
+        let AutomaticRead::Supervised(recordOutcome) = CanonicalJournalOwner::frecordSuperviseAdmittedAutomaticRead(
+            &recordEngine, &lockProject, &lockRegistry, recordExpected, "repository badges", fnRejectUnexpectedAutomaticRead,
+        ).unwrap() else { panic!("the quiet project must admit the read") };
+        assert!(tokio::time::timeout(Duration::from_secs(5), recordOutcome).await.unwrap().is_err());
+        assert_eq!(recordEngine.fsetDrainMutationSupervisors(&lockRegistry, Duration::ZERO).await.unwrap(), setLive);
+        fnRequirePhysicalClaimLockHeld(&recordFixture);
+        fnDisposeCanonicalStartFixture(recordFixture, Arc::try_unwrap(lockProject).unwrap().into_inner());
     }
 
     fn ftPrepareStartSession(recordFixture: &JournalMutationFixture) -> (JournalSession, OperationIdentity) {

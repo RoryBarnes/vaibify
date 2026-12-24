@@ -25,6 +25,7 @@ use crate::ownedChild::{OwnedChildRefusal, ReservedStartIssueError, ReservedStar
 mod sessionEnding;
 mod sessionLifetime;
 mod mutationSupervisors;
+use mutationSupervisors::MutationSupervisor;
 mod quitAdmission;
 pub(crate) use quitAdmission::QuitAdmissionGateError;
 use quitAdmission::QuitAdmissionGate;
@@ -143,7 +144,7 @@ struct BrowserBootstrapStore {
     dictSessionsByCredential: BTreeMap<String, NativeBrowserSession>,
     optionalrecordQuitAdmissionGate: Option<QuitAdmissionGate>,
     bMutationAdmissionsClosed: bool,
-    listMutationSupervisors: Vec<(ResourceName, tokio::sync::watch::Receiver<bool>)>,
+    listMutationSupervisors: Vec<MutationSupervisor>,
     bClosed: bool,
 }
 
@@ -1464,6 +1465,10 @@ mod tests {
         let (recordFinishLocal, recordLocal) = tokio::sync::oneshot::channel();
         let recordLocalReply = recordEngine.frecordSuperviseAdmittedMutation(
             sName.clone(), async move { recordLocal.await.unwrap() }).unwrap();
+        assert_eq!(recordEngine.flistDescribeEveryLiveMutation(&dictRegistry).unwrap(), vec![
+            (sPeer.clone(), "a guarded operation".to_owned()), (sName.clone(), "a guarded operation".to_owned()),
+            (sName.clone(), "fixture operation".to_owned()),
+        ]);
         for bForce in [false, true] {
             assert_eq!(frecordRelease(&dictRegistry, bForce), DurableTask);
         }
@@ -1481,13 +1486,16 @@ mod tests {
         recordFinishPeer.send(()).unwrap();
         recordOther.await.unwrap();
         assert_eq!(recordEngine.fsetDrainMutationSupervisors(&lockRegistry, Duration::from_secs(5)).await.unwrap(),
-            BTreeSet::from([sName]));
+            BTreeSet::from([sName.clone()]));
         assert_eq!(frecordRelease(lockRegistry.get_mut(), true), DurableTask);
         assert!(!taskWorker.is_finished());
+        assert_eq!(recordEngine.flistDescribeEveryLiveMutation(lockRegistry.get_mut()).unwrap(),
+            vec![(sName, "fixture operation".to_owned())]);
         recordFinish.send(29).unwrap();
         assert_eq!(taskWorker.await.unwrap(), 29);
         assert!(lockRegistry.get_mut().fbFinishDurableTaskMember(&recordSecond));
         assert!(recordEngine.fsetDrainMutationSupervisors(&lockRegistry, Duration::ZERO).await.unwrap().is_empty());
+        assert!(recordEngine.flistDescribeEveryLiveMutation(lockRegistry.get_mut()).unwrap().is_empty());
         assert_eq!(frecordRelease(lockRegistry.get_mut(), true), ReadyForDrain);
     }
 

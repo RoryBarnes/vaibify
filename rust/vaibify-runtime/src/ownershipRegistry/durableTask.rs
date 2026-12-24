@@ -22,6 +22,7 @@ impl DurableTaskMember {
 }
 
 pub(super) struct DurableTaskGroup {
+    iRegistrationOrder: u128,
     sTaskId: String,
     sOperation: String,
     sJoinableKind: String,
@@ -129,19 +130,26 @@ impl RuntimeOwnershipRegistry {
                 });
             }
         }
+        let iRegistrationOrder = self.iNextDurableTaskRegistrationOrder;
         let recordOwner = self.frecordReadCurrentOwnerMut(recordSnapshot)?;
         if recordOwner.optionalsPoison.is_some() { return Err(OwnershipRegistryError::Poisoned); }
-        if recordOwner.optionalrecordDurableTask.is_none() && sTaskId.is_empty() {
+        let bNewGroup = recordOwner.optionalrecordDurableTask.is_none();
+        if bNewGroup && sTaskId.is_empty() {
             return Err(OwnershipRegistryError::InvalidDurableTaskId);
         }
         let recordGroup = recordOwner.optionalrecordDurableTask.get_or_insert_with(|| DurableTaskGroup {
-            sTaskId, sOperation, sJoinableKind: sJoinableKind.into(), dictMembers: BTreeMap::new(),
+            iRegistrationOrder, sTaskId, sOperation, sJoinableKind: sJoinableKind.into(), dictMembers: BTreeMap::new(),
         });
         let recordMemberIdentity = Arc::new(DurableMemberIdentity);
         let _ = recordGroup.dictMembers.insert(sMemberKey.into(), Arc::clone(&recordMemberIdentity));
-        Ok(DurableTaskMember { sName: recordSnapshot.sName.clone(),
+        let recordMember = DurableTaskMember { sName: recordSnapshot.sName.clone(),
             identityResource: Arc::clone(&recordOwner.identityResource), sTaskId: recordGroup.sTaskId.clone(),
-            sMemberKey: sMemberKey.into(), recordMemberIdentity })
+            sMemberKey: sMemberKey.into(), recordMemberIdentity };
+        if bNewGroup {
+            self.iNextDurableTaskRegistrationOrder = iRegistrationOrder.checked_add(1)
+                .expect("durable task registration order overflow");
+        }
+        Ok(recordMember)
     }
 
     /// Observe the current generation of the exact ongoing member.
@@ -164,5 +172,21 @@ impl RuntimeOwnershipRegistry {
     pub fn fsetReadNamesWithLiveDurableTasks(&self) -> BTreeSet<ResourceName> {
         self.dictOwners.iter().filter(|(_, recordOwner)| recordOwner.optionalrecordDurableTask.is_some())
             .map(|(sName, _)| sName.clone()).collect()
+    }
+
+    /// One description per group, in the order the groups registered.
+    pub fn flistDescribeLiveDurableTasks(&self) -> Vec<(&ResourceName, &str)> {
+        let mut listOrdered: Vec<_> = self.dictOwners.iter().filter_map(|(sName, recordOwner)| {
+            let recordGroup = recordOwner.optionalrecordDurableTask.as_ref()?;
+            Some((recordGroup.iRegistrationOrder, sName, recordGroup.sOperation.as_str()))
+        }).collect();
+        listOrdered.sort_unstable_by_key(|(iRegistrationOrder, _, _)| *iRegistrationOrder);
+        listOrdered.into_iter().map(|(_, sName, sOperation)| (sName, sOperation)).collect()
+    }
+
+    /// Observe kind compatibility. Member-key admission still belongs to registration.
+    pub fn fbHasLiveDurableTaskBlockingJoin(&self, sName: &ResourceName, sJoinableKind: &str) -> bool {
+        self.dictOwners.get(sName).and_then(|recordOwner| recordOwner.optionalrecordDurableTask.as_ref())
+            .is_some_and(|recordGroup| sJoinableKind.is_empty() || recordGroup.sJoinableKind != sJoinableKind)
     }
 }
