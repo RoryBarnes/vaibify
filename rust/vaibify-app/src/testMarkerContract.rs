@@ -35,7 +35,7 @@ pub(crate) struct TestMarkerReading {
     dictMatchedPathsByRun: BTreeMap<String, BTreeSet<String>>,
 }
 
-fn foptionaldictReadObject<'a>(dictParent: &'a Map<String, Value>, sField: &str) -> Result<Option<&'a Map<String, Value>>, String> {
+pub(crate) fn foptionaldictReadObject<'a>(dictParent: &'a Map<String, Value>, sField: &str) -> Result<Option<&'a Map<String, Value>>, String> {
     match dictParent.get(sField) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::Object(dictValue)) => Ok(Some(dictValue)),
@@ -51,8 +51,17 @@ fn fsReadText(dictParent: &Map<String, Value>, sField: &str) -> Result<String, S
     }
 }
 
-fn fdReadTime(dictParent: &Map<String, Value>) -> Result<f64, String> {
+pub(crate) fn fdReadTime(dictParent: &Map<String, Value>) -> Result<f64, String> {
     dictParent.get("fTimestamp").map_or(Some(0.0), Value::as_f64).ok_or_else(|| "Expected a number in the marker's fTimestamp".into())
+}
+
+/// List a marker's runs. One written before runs existed is itself the only run.
+pub(crate) fn flistReadRuns(jsonMarker: &Value) -> Result<Vec<(&str, &Map<String, Value>)>, String> {
+    let dictMarker = jsonMarker.as_object().ok_or("Expected a test marker")?;
+    let Some(dictRuns) = foptionaldictReadObject(dictMarker, "dictRuns")? else { return Ok(vec![("legacy", dictMarker)]); };
+    dictRuns.iter().map(|(sRunId, jsonRun)| {
+        jsonRun.as_object().map(|dictRun| (sRunId.as_str(), dictRun)).ok_or_else(|| "Expected an object for each test run".to_owned())
+    }).collect()
 }
 
 fn fiReadCount(dictParent: &Map<String, Value>, sField: &str) -> Result<u64, String> {
@@ -110,10 +119,12 @@ impl TestMarkerReading {
     ) -> Result<(), String> {
         let dictMarker = jsonMarker.as_object().ok_or("Expected a test marker")?;
         let mut recordReading = Self { dictFileModTimes, dictRunVerdicts, dictOutputModTimes, dictMatchedPathsByRun, ..Self::default() };
-        if let Some(dictRuns) = foptionaldictReadObject(dictMarker, "dictRuns")? {
-            recordReading.fnReadRunsAndFiles(dictRuns, dictMarker)?;
+        for (sRunId, dictRun) in flistReadRuns(jsonMarker)? {
+            recordReading.dictRuns.entry(sRunId.to_owned()).or_default().fnRead(dictRun)?;
+        }
+        if dictMarker.get("dictRuns").is_some_and(Value::is_object) {
+            recordReading.fnReadFilesAndCounts(dictMarker)?;
         } else {
-            recordReading.dictRuns.entry("legacy".into()).or_default().fnRead(dictMarker)?;
             for (sCategory, jsonCounts) in foptionaldictReadObject(dictMarker, "dictCategories")?.into_iter().flatten() {
                 let Some(dictCounts) = jsonCounts.as_object() else { continue; };
                 recordReading.dictLegacyCounts.entry(sCategory.clone()).or_default().fnRead(dictCounts, "legacy".into())?;
@@ -123,11 +134,7 @@ impl TestMarkerReading {
         Ok(())
     }
 
-    fn fnReadRunsAndFiles(&mut self, dictRuns: &Map<String, Value>, dictMarker: &Map<String, Value>) -> Result<(), String> {
-        for (sRunId, jsonRun) in dictRuns {
-            let dictRun = jsonRun.as_object().ok_or("Expected an object for each test run")?;
-            self.dictRuns.entry(sRunId.clone()).or_default().fnRead(dictRun)?;
-        }
+    fn fnReadFilesAndCounts(&mut self, dictMarker: &Map<String, Value>) -> Result<(), String> {
         for (sFileName, jsonFile) in foptionaldictReadObject(dictMarker, "dictTestFiles")?.into_iter().flatten() {
             let dictFile = jsonFile.as_object().ok_or("Expected an object for each test file")?;
             self.dictTestFiles.entry(sFileName.clone()).or_default().fnRead(dictFile)?;
@@ -244,7 +251,8 @@ impl TestMarkerReading {
     }
 
     /// Judge each category over the test files present now. A category the
-    /// marker never mentions is left to its other writers.
+    /// marker never mentions says so in `bHasMarkerInfo`, and its saved state
+    /// is left to its other writers.
     pub(crate) fn fjsonDeriveCategoryStates(&self, saPresentFiles: &[String]) -> Value {
         LIST_CATEGORY_PREFIXES.iter().map(|(_, sCategory)| ((*sCategory).to_owned(), self.fjsonJudgeCategory(sCategory, saPresentFiles))).collect()
     }

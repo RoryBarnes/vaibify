@@ -20,6 +20,7 @@ pub mod browserBootstrap;
 mod pythonCharacters;
 mod sessionTimeout;
 mod testMarkerContract;
+mod markerFileVerdicts;
 mod calendarClock;
 mod containerMemory;
 mod containerLimits;
