@@ -13713,6 +13713,15 @@ LIST_FALSIFICATIONS = [
     Falsification(
         nodeid=(
             'tests/testHostCpuAccounting.py::'
+            'testHostTimingTextReachesTheOutputUnchanged'
+        ),
+        source='vaibify/gui/pipelineRunner.py',
+        old='        fnStatusCallback, loopMain, dictAccum, bHostProject=bHostProject,\n',
+        new='        fnStatusCallback, loopMain, dictAccum, bHostProject=False,\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testHostCpuAccounting.py::'
             'testAnAbsentReadingMakesTheStepTotalAbsentNotACrash'
         ),
         source='vaibify/gui/pipelineRunner.py',

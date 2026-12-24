@@ -52,7 +52,7 @@ def fixtureHostRegistry(tmp_path, monkeypatch):
     return pathRegistry
 
 
-def _fMockHostConnection(fCpuSeconds):
+def _fMockHostConnection(fCpuSeconds, listLines=()):
     """Build a connection double answering execs with one CPU reading."""
     mockConnection = MagicMock()
     mockConnection.ftResultExecuteCommand.return_value = (0, "")
@@ -60,6 +60,8 @@ def _fMockHostConnection(fCpuSeconds):
     def fnStreamingSideEffect(
         sContainerId, sCommand, fnEmitChunk, sWorkdir=None, sUser=None, sLane=None
     ):
+        for sStream, sLine in listLines:
+            fnEmitChunk(sStream, sLine)
         return ExecResult(
             iExitCode=0, sStdout="", sStderr="",
             fCpuSeconds=fCpuSeconds,
@@ -93,6 +95,32 @@ def testAHostCommandsCpuReadingReachesTheRunner(fixtureHostRegistry):
     ))
     assert iExitCode == 0
     assert fCpu == pytest.approx(1.5)
+
+
+@pytest.mark.falsification
+def testHostTimingTextReachesTheOutputUnchanged(fixtureHostRegistry):
+    """Kills: parsing a host command's literal output as a CPU marker."""
+    listLines = [
+        ("stdout", "item __VAIBIFY_CPU__ units"),
+        ("stderr", "__VAIBIFY_CPU__ 2 3"),
+        ("stdout", "__VAIBIFY_CPU__ 4 5"),
+        ("stderr", "detail__VAIBIFY_CPU__ 1.25 0.50"),
+        ("stdout", ""),
+    ]
+    listOutput = []
+
+    async def fnReceive(dictEvent):
+        if dictEvent.get("sType") == "outputBatch":
+            listOutput.extend(dictEvent["listLines"])
+
+    for fReading in (1.5, None):
+        listOutput.clear()
+        tResult = asyncio.run(_ftRunSingleCommand(
+            _fMockHostConnection(fReading, listLines), S_HOST_PROJECT,
+            "cmd", "cmd", "work", fnReceive,
+        ))
+        assert listOutput == [sLine for _, sLine in listLines]
+        assert tResult == (0, fReading)
 
 
 @pytest.mark.falsification

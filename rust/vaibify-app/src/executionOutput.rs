@@ -10,6 +10,32 @@ use tokio::io::{AsyncRead, AsyncReadExt};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum OutputStream { Stdout, Stderr }
 
+/// The host reap supplies CPU time. Only a wrapped command has timing records.
+pub(crate) struct CommandTiming {
+    bHostProject: bool,
+    dContainerSeconds: f64,
+}
+
+impl CommandTiming {
+    pub(crate) fn frecordBegin(bHostProject: bool) -> Self {
+        Self { bHostProject, dContainerSeconds: 0.0 }
+    }
+
+    pub(crate) fn foptionalsReadOutput<'line, F>(
+        &mut self, sLine: &'line str, genericReadRecord: F,
+    ) -> Option<&'line str>
+    where F: FnOnce(&'line str) -> Option<(&'line str, f64)> {
+        if self.bHostProject { return Some(sLine); }
+        let Some((sBefore, dSeconds)) = genericReadRecord(sLine) else { return Some(sLine); };
+        self.dContainerSeconds = dSeconds;
+        (!sBefore.is_empty()).then_some(sBefore)
+    }
+
+    pub(crate) fn foptionaldReadCpuSeconds(&self, optionaldHostSeconds: Option<f64>) -> Option<f64> {
+        if self.bHostProject { optionaldHostSeconds } else { Some(self.dContainerSeconds) }
+    }
+}
+
 struct OutputLineBuffer {
     recordStream: OutputStream,
     iMaximumLineBytes: usize,
@@ -97,6 +123,46 @@ mod tests {
     use OutputStream::{Stderr, Stdout};
     use futures_util::stream;
     use tokio::io::AsyncWriteExt;
+
+    #[tokio::test]
+    async fn fnPreserveTimingTextFromBothHostPipesAndUseOnlyTheReapForCpu() {
+        let mut recordTiming = CommandTiming::frecordBegin(true);
+        let mut listEvents = Vec::new();
+        for recordStream in [Stdout, Stderr] {
+            let mut baInput = &b"item __VAIBIFY_CPU__ units\n__VAIBIFY_CPU__ 2 3\n\ndetail__VAIBIFY_CPU__ 1.25 0.50"[..];
+            fnDrainHostOutput(&mut baInput, recordStream, 80, async |recordSource, sLine: &str| {
+                if let Some(sOutput) = recordTiming.foptionalsReadOutput(sLine, |sText| {
+                    sText.split_once("__VAIBIFY_CPU__ ").map(|(sBefore, _)| (sBefore, 5.0))
+                }) {
+                    listEvents.push((recordSource, sOutput.to_owned()));
+                }
+                Ok(())
+            }).await.unwrap();
+            assert_eq!(listEvents, vec![
+                (recordStream, "item __VAIBIFY_CPU__ units".to_owned()),
+                (recordStream, "__VAIBIFY_CPU__ 2 3".to_owned()),
+                (recordStream, String::new()),
+                (recordStream, "detail__VAIBIFY_CPU__ 1.25 0.50".to_owned()),
+            ]);
+            listEvents.clear();
+        }
+        assert_eq!(recordTiming.foptionaldReadCpuSeconds(None), None);
+        assert_eq!(recordTiming.foptionaldReadCpuSeconds(Some(1.5)), Some(1.5));
+    }
+
+    #[test]
+    fn fnReadAContainerTimingRecordAfterTheLastPartialLine() {
+        let mut recordTiming = CommandTiming::frecordBegin(false);
+        assert_eq!(recordTiming.foptionalsReadOutput("", |_| None), Some(""));
+        assert_eq!(recordTiming.foptionalsReadOutput("final__VAIBIFY_CPU__ 1.25 0.50", |sLine| {
+            sLine.strip_suffix("__VAIBIFY_CPU__ 1.25 0.50").map(|sBefore| (sBefore, 1.75))
+        }), Some("final"));
+        assert_eq!(recordTiming.foptionaldReadCpuSeconds(None), Some(1.75));
+        assert_eq!(recordTiming.foptionalsReadOutput("__VAIBIFY_CPU__ 2 3", |sLine| {
+            sLine.strip_suffix("__VAIBIFY_CPU__ 2 3").map(|sBefore| (sBefore, 5.0))
+        }), None);
+        assert_eq!(recordTiming.foptionaldReadCpuSeconds(Some(1.5)), Some(5.0));
+    }
 
     #[tokio::test]
     async fn fnKeepPartialBytesSeparateAndFlushDockerTailsInStreamOrder() {
