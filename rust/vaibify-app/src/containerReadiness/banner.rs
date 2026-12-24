@@ -136,6 +136,32 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn fnCarryCurrentLimitsAndAdviceThroughTheSettledReport() {
+        use crate::containerLimits::DesiredContainerLimits;
+        let recordPolicy = JournalIntegerDigitPolicy::frecordCreate(4300).unwrap();
+        for (iGigabytes, iCount) in [(1, 1), (6, 0)] {
+            let recordReport = ReadinessReport::foptionalrecordReadProbe(0, "MARKER_PRESENT\n{}", recordPolicy)
+                .unwrap();
+            let jsonReply = recordReport.fjsonBuildReadinessReply(async || {
+                let mut recordDetails = frecordCollectFixture("open");
+                let recordInspection = serde_json::from_value(json!({"HostConfig":{"Memory":6442450944_i64}})).unwrap();
+                let recordLimits = DesiredContainerLimits::foptionalrecordResolve("1", 4, f64::from(iGigabytes)).unwrap();
+                recordDetails.saResourceLimitDrift = recordLimits.fsaDescribeDrift(&recordInspection);
+                recordDetails.saResourceAdvisories = recordLimits.fsaDescribeAdvisories(true);
+                recordDetails
+            }).await.unwrap();
+            let listDrift = jsonReply["listResourceLimitDrift"].as_array().unwrap();
+            let listAdvice = jsonReply["listResourceAdvisories"].as_array().unwrap();
+            assert_eq!(listDrift.len(), iCount);
+            assert_eq!(listAdvice.len(), iCount);
+            if iCount > 0 {
+                assert!(listDrift[0].as_str().unwrap().contains("6 GB memory limit"));
+                assert!(listAdvice[0].as_str().unwrap().contains("1 GB memory limit"));
+            }
+        }
+    }
+
     #[test]
     fn fnChooseActionsOnlyForRecognizedWarningLines() {
         for (sCode, sExpected) in [

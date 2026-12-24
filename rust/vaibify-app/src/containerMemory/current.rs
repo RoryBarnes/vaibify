@@ -15,10 +15,13 @@ fn foptionaldReadAge(sStamp: &str, sNow: &str) -> Option<f64> {
     format!("{}e-6", iElapsed.max(0)).parse().ok()
 }
 
-pub(super) fn fsFormatBytes(iBytes: i128) -> String {
-    let dBytes = iBytes as f64;
-    if iBytes < 1 << 20 { return format!("{} KB", (dBytes / 1024.0).round_ties_even() as i128); }
-    if iBytes < 1 << 30 { return format!("{} MB", (dBytes / 1048576.0).round_ties_even() as i128); }
+pub(crate) fn fsFormatBytes(iBytes: i128) -> String {
+    fsFormatByteAmount(iBytes as f64)
+}
+
+pub(crate) fn fsFormatByteAmount(dBytes: f64) -> String {
+    if dBytes < 1048576.0 { return format!("{} KB", (dBytes / 1024.0).round_ties_even() as i128); }
+    if dBytes < 1073741824.0 { return format!("{} MB", (dBytes / 1048576.0).round_ties_even() as i128); }
     let sAmount = format!("{:.1}", dBytes / 1073741824.0);
     format!("{} GB", sAmount.strip_suffix(".0").unwrap_or(&sAmount))
 }
