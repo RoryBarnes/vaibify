@@ -19,6 +19,7 @@ use vaibify_runtime::ownershipRegistry::{
     OwnershipRegistryError, OwnershipSnapshot, RuntimeOwnershipRegistry, StartProgress, StartReservation,
 };
 use crate::browserBootstrap::fsMintStartReservationLabel;
+use crate::canonicalJournalOwner::AdmittedStartLaunch;
 use crate::dockerContainerRead::fbIsLowercaseHexIdentifier;
 use crate::journalDiskCapture::operatingSystem;
 
@@ -460,20 +461,14 @@ impl ReservedStartTask {
         Ok((sTarget, bCancellationRequested))
     }
 
-    /// Exercise the second direct child with a fixed local command and the amended target.
-    #[cfg(test)]
-    pub(crate) fn fnLaunchStartedContainerFixture(
-        &mut self, recordReservation: &Arc<StartReservation>, recordPromotion: &Arc<JournalRecord>,
-        recordLimits: OwnedChildCaptureLimits, recordTiming: OwnedChildTiming, bFail: bool,
+    pub(crate) fn fnLaunchAdmittedStart(
+        &mut self, recordLaunch: AdmittedStartLaunch<'_>,
+        recordLimits: OwnedChildCaptureLimits, recordTiming: OwnedChildTiming,
     ) -> Result<(), OwnedChildSpawnFailure> {
         if self.optionalidentityStartChild.is_some() {
             return Err(OwnedChildSpawnFailure::Refused(OwnedChildRefusal::StartChildAlreadyDesignated));
         }
-        let sTarget = self.fsRequireCreatedStartTarget(recordReservation, recordPromotion)
-            .map_err(OwnedChildSpawnFailure::Refused)?;
-        let mut processCommand = Command::new("/bin/sh");
-        processCommand.args(["-c", "printf '%s' \"$1\" >&2; printf '%064d' 0; exit \"$2\"",
-            "start-fixture", sTarget, if bFail { "17" } else { "0" }]);
+        let (recordReservation, processCommand) = recordLaunch.ftTakeLaunch();
         self.fnLaunchChild(recordReservation, processCommand, Vec::new(), recordLimits, recordTiming)?;
         self.optionalidentityStartChild = self.optionalrecordLaunch.as_ref()
             .map(|recordLaunch| recordLaunch.identityChild.clone());

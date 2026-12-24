@@ -41,7 +41,7 @@ DICT_RUST_TYPE_FAMILIES = {
         "PreparedJournalSnapshot", "OwnershipRegistryRecord", "OwnershipSnapshot", "JournalSessionVersion", "LoadedSessionJournal", "JournalSession",
         "ReservationDaemonObservation", "FailedStartPhysicalSettlement", "CanonicalFailedStartSettlement",
         "CanonicalStartCancellation",
-        "StartedContainerEvidence", "StartedContainerCommit", "StartPollObservation",
+        "StartedContainerEvidence", "StartedContainerCommit", "AdmittedStartLaunch", "StartPollObservation",
         "StartResultState", "StartProgress", "StartCancelOutcome", "StartCancelObservation", "StartCancelState", "Waker",
         "BrowserStartCancelWait", "BrowserStartCancelReport", "Condvar",
         "BrowserLane", "BrowserActivity", "BrowserConnection", "BrowserSocketTask", "StartReservation", "LiveStartReservation",

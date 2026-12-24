@@ -15,6 +15,7 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::sync::Arc;
 use std::time::Instant;
+use tokio::process::Command;
 use tokio::sync::{oneshot, Mutex};
 use vaibify_domain::operationJournal::{
     HolderField, HolderUpdate, JournalInteger, JournalRecord, KnownOperationKind, OperationIdentity, PythonString,
@@ -33,7 +34,8 @@ use crate::journalResourceLease::JournalResourceError;
 use crate::journalDiskStore::JournalStoreReceipt;
 use crate::journalSession::{JournalSession, JournalSessionError};
 use crate::ownedChild::{
-    fiReadCurrentProcessGroup, foptionalsReadCurrentClaimIso, OwnedChildRefusal, ReservedStartControl, ReservedStartTask,
+    fiReadCurrentProcessGroup, foptionalsReadCurrentClaimIso, OwnedChildCaptureLimits, OwnedChildRefusal,
+    OwnedChildSpawnFailure, OwnedChildTiming, ReservedStartControl, ReservedStartTask,
 };
 use crate::resourceAcquisition::lifecycleLock::ClaimLifecycleLockError;
 
@@ -54,6 +56,7 @@ pub(crate) enum JournalOwnerError {
     Journal(JournalSessionError),
     DockerRead(DockerContainerReadError),
     StartTask(OwnedChildRefusal),
+    StartSpawn(OwnedChildSpawnFailure),
     StartNotRegistered,
     StartNotPromoted,
     StartNotAmended,
@@ -80,6 +83,7 @@ impl fmt::Debug for JournalOwnerError {
             Self::Journal(_) => "Journal",
             Self::DockerRead(_) => "DockerRead",
             Self::StartTask(_) => "StartTask",
+            Self::StartSpawn(_) => "StartSpawn",
             Self::StartNotRegistered => "StartNotRegistered",
             Self::StartNotPromoted => "StartNotPromoted",
             Self::StartNotAmended => "StartNotAmended",
@@ -229,6 +233,18 @@ pub(crate) struct AutomaticReadCompletion<T> {
     pub(crate) sOperationId: PythonString,
     pub(crate) resultWorker: Result<T, String>,
     pub(crate) resultJournal: Result<JournalStoreReceipt, JournalSessionError>,
+}
+
+/// Only the canonical owner can designate a Start child under current admission.
+pub(crate) struct AdmittedStartLaunch<'a> {
+    recordReservation: &'a Arc<StartReservation>,
+    processCommand: Command,
+}
+
+impl<'a> AdmittedStartLaunch<'a> {
+    pub(crate) fn ftTakeLaunch(self) -> (&'a Arc<StartReservation>, Command) {
+        (self.recordReservation, self.processCommand)
+    }
 }
 
 /// A successful-start observation tied to one confirmed amendment.
@@ -948,6 +964,32 @@ impl CanonicalJournalOwner {
         Ok(sTarget)
     }
 
+    /// The blocking worker retains project and registry custody through child adoption.
+    pub(crate) fn fnLaunchAmendedStart(
+        &self, dictRegistry: &RuntimeOwnershipRegistry, recordReservation: &Arc<StartReservation>,
+        recordTask: &mut ReservedStartTask, identityLease: &LeaseIdentity,
+        recordLimits: OwnedChildCaptureLimits, recordTiming: OwnedChildTiming,
+    ) -> Result<(), JournalOwnerError> {
+        self.fnLaunchAmendedStartWithProgram(dictRegistry, recordReservation, recordTask,
+            identityLease, || Command::new("docker"), recordLimits, recordTiming)
+    }
+
+    fn fnLaunchAmendedStartWithProgram<F>(
+        &self, dictRegistry: &RuntimeOwnershipRegistry, recordReservation: &Arc<StartReservation>,
+        recordTask: &mut ReservedStartTask, identityLease: &LeaseIdentity, genericPrepare: F,
+        recordLimits: OwnedChildCaptureLimits, recordTiming: OwnedChildTiming,
+    ) -> Result<(), JournalOwnerError>
+    where F: FnOnce() -> Command,
+    {
+        let sTarget = self.fsRequireAmendedStartTarget(dictRegistry, recordReservation, recordTask, identityLease)?.to_owned();
+        self.fgenericWithCurrentStartAdmission(|| {
+            let mut processCommand = genericPrepare();
+            processCommand.args(["start", sTarget.as_str()]);
+            let recordLaunch = AdmittedStartLaunch { recordReservation, processCommand };
+            recordTask.fnLaunchAdmittedStart(recordLaunch, recordLimits, recordTiming)
+        }).map_err(JournalOwnerError::Resource)?.map_err(JournalOwnerError::StartSpawn)
+    }
+
     fn fnRequireRetainedStartContainerId(&self, sTarget: &str) -> Result<(), JournalOwnerError> {
         let sAmendedContainerId = self.optionalsAmendedContainerId.as_ref()
             .ok_or(JournalOwnerError::StartNotAmended)?;
@@ -1128,7 +1170,6 @@ mod tests {
     use crate::ownedChild::journalProcess::{HostProcessDetail, HostProcessVerdict};
     use std::cell::{Cell, RefCell};
     use std::{fs, path::Path};
-    use tokio::process::Command;
     use std::time::Duration;
     use tokio::sync::oneshot;
     use tokio::task::JoinHandle;
@@ -1148,7 +1189,6 @@ mod tests {
         fixtures::JournalMutationFixture, JournalResourceRefusal, JournalResourceStage,
     };
     use crate::journalSnapshotClassification::JournalJsonDiagnosticProfile;
-    use crate::ownedChild::{OwnedChildCaptureLimits, OwnedChildSpawnFailure, OwnedChildTiming};
 
     fn fidentityCreateOwner() -> OwnershipIdentity {
         OwnershipIdentity::fidentityRecordOwnership(
@@ -3567,10 +3607,13 @@ mod tests {
         recordReservation: &Arc<StartReservation>, recordTask: &mut ReservedStartTask,
         identityLease: &LeaseIdentity, bFail: bool,
     ) {
-        recordOwner.fsRequireAmendedStartTarget(dictRegistry, recordReservation, recordTask, identityLease).unwrap();
-        recordTask.fnLaunchStartedContainerFixture(recordReservation, recordOwner.optionalrecordPromotedStart.as_ref().unwrap(),
+        let mut processCommand = Command::new("/bin/sh");
+        processCommand.args(["-c", "test \"$#\" = 3 && test \"$2\" = start || exit 63; printf '%s' \"$3\" >&2; printf '%064d' 0; exit \"$1\"",
+            "fixture-docker", if bFail { "17" } else { "0" }]);
+        recordOwner.fnLaunchAmendedStartWithProgram(dictRegistry, recordReservation, recordTask, identityLease,
+            || processCommand,
             OwnedChildCaptureLimits { iMaximumInputBytes: 0, iMaximumStdoutBytes: 96, iMaximumStderrBytes: 96 },
-            frecordCreateFixtureTiming(), bFail).unwrap();
+            frecordCreateFixtureTiming()).unwrap();
     }
 
     async fn ftPrepareObservedStartFixture(
@@ -3874,6 +3917,44 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn fnKeepTheCreateReceiptAfterAnAdmittedStartSpawnFails() {
+        let recordFixture = JournalMutationFixture::frecordCreate();
+        let (dictRegistry, mut recordOwner, recordReservation, mut recordTask) =
+            ftIssueCanonicalStartFixture(&recordFixture, true);
+        let identityLease = LeaseIdentity::fidentityCreateLease("literal-lease-distinct".into());
+        let sCreatedId = "db86".repeat(16);
+        fnObserveSuccessfulCanonicalCreateFixture(&mut recordOwner, &dictRegistry, &recordReservation,
+            &mut recordTask, &identityLease, &sCreatedId).await;
+        recordOwner.frecordAmendCreatedContainerId(&dictRegistry, &recordReservation,
+            &mut recordTask, &identityLease).unwrap();
+        let pathJournal = recordFixture.pathControl.join("journal/fixture-owner.operationJournal");
+        let baBefore = fs::read(&pathJournal).unwrap();
+        let resultLaunch = recordOwner.fnLaunchAmendedStartWithProgram(&dictRegistry, &recordReservation, &mut recordTask,
+            &identityLease, || {
+                assert!(recordFixture.fbIsAdmissionHeld());
+                Command::new(recordFixture.pathControl.join("missing-program"))
+            }, OwnedChildCaptureLimits { iMaximumInputBytes: 0, iMaximumStdoutBytes: 96, iMaximumStderrBytes: 96 },
+            frecordCreateFixtureTiming());
+        assert!(matches!(resultLaunch, Err(JournalOwnerError::StartSpawn(OwnedChildSpawnFailure::Io(errorSpawn)))
+            if errorSpawn.kind() == std::io::ErrorKind::NotFound));
+        assert_eq!(recordOwner.fsRequireAmendedStartTarget(&dictRegistry, &recordReservation,
+            &recordTask, &identityLease).unwrap(), sCreatedId);
+        assert_eq!(recordTask.ftRequireStartedContainer(&recordReservation,
+            recordOwner.optionalrecordPromotedStart.as_ref().unwrap()), Err(OwnedChildRefusal::MissingDesignatedStartChild));
+        assert_eq!(recordReservation.ftReadHeartbeat().0, StartProgress::ContainerIdAmended);
+        assert_eq!(fs::read(&pathJournal).unwrap(), baBefore);
+        fnRequireCanonicalBusy(&recordFixture);
+        recordFixture.fnRevoke();
+        let resultRevoked = recordOwner.fnLaunchAmendedStartWithProgram(&dictRegistry, &recordReservation, &mut recordTask,
+            &identityLease, || panic!("revoked admission reached Start preparation"),
+            OwnedChildCaptureLimits { iMaximumInputBytes: 0, iMaximumStdoutBytes: 96, iMaximumStderrBytes: 96 },
+            frecordCreateFixtureTiming());
+        assert!(resultRevoked.is_err());
+        assert_eq!(fs::read(&pathJournal).unwrap(), baBefore);
+        fnDisposeCanonicalStartFixture(recordFixture, recordOwner);
+    }
+
+    #[tokio::test]
     async fn fnUseTheConfirmedAmendmentAsTheSubsequentStartTarget() {
         let recordFixture = JournalMutationFixture::frecordCreate();
         let (dictRegistry, mut recordOwner, recordReservation, mut recordTask) =
@@ -4152,6 +4233,12 @@ mod tests {
                 "failed-retry" => matches!(resultTarget, Err(JournalOwnerError::StartNotAmended)),
                 _ => matches!(resultTarget, Err(JournalOwnerError::Journal(JournalSessionError::StartAmendmentChanged))),
             }, "unexpected target decision for {sCase}");
+            let resultLaunch = recordOwner.fnLaunchAmendedStartWithProgram(&dictRegistry,
+                &recordReservation, &mut recordTask, &identityLease,
+                || panic!("refused target reached command preparation for {sCase}"),
+                OwnedChildCaptureLimits { iMaximumInputBytes: 0, iMaximumStdoutBytes: 96, iMaximumStderrBytes: 96 },
+                frecordCreateFixtureTiming());
+            assert!(resultLaunch.is_err());
             assert_eq!(fs::read(&pathJournal).unwrap(), baBeforeRead);
             assert_eq!(recordTask.foptionalsBorrowCreatedContainerId(&recordReservation), Ok(Some(sCreatedId.as_str())));
             fnRequireCanonicalBusy(&recordFixture);
