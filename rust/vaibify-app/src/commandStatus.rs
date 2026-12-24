@@ -91,6 +91,45 @@ where
     Ok((0, optionaldTotal))
 }
 
+/// Run a prepared ordinary step. The caller owns the command lists, the
+/// success recorder and the separate test result. Reruns need their own ledger.
+pub(crate) async fn ftRunOrdinaryStepSections<F, G, H, J>(
+    sRunMode: &str, bPlotOnly: bool, bHasTestCommands: bool,
+    mut genericRunSection: F, mut genericRecord: G, genericTest: H, genericDeliver: J,
+) -> io::Result<(i64, Option<f64>)>
+where
+    F: AsyncFnMut(&str) -> io::Result<(i64, Option<f64>)>,
+    G: AsyncFnMut(&str) -> io::Result<()>,
+    H: AsyncFnOnce() -> io::Result<i64>,
+    J: AsyncFnOnce(Value) -> io::Result<()>,
+{
+    if !matches!(sRunMode, "full" | "dataOnly" | "plotsOnly") {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "Expected an ordinary step run mode"));
+    }
+    let mut optionaldTotal = Some(0.0);
+    if sRunMode != "plotsOnly" && !bPlotOnly {
+        let (iExitCode, optionaldData) = genericRunSection("data").await?;
+        if iExitCode != 0 { return Ok((iExitCode, optionaldData)); }
+        optionaldTotal = optionaldData;
+        genericRecord("data").await?;
+    }
+    if sRunMode != "dataOnly" {
+        let (iExitCode, optionaldPlot) = genericRunSection("plot").await?;
+        optionaldTotal = optionaldTotal.zip(optionaldPlot).map(|(dData, dPlot)| dData + dPlot);
+        if iExitCode != 0 {
+            if sRunMode != "plotsOnly" && bHasTestCommands {
+                genericDeliver(json!({"sType":"output","sLine":"Tests not run: the plot commands failed."})).await?;
+            }
+            return Ok((iExitCode, optionaldTotal));
+        }
+        genericRecord("plot").await?;
+    }
+    if sRunMode != "plotsOnly" && bHasTestCommands {
+        let _ = genericTest().await?;
+    }
+    Ok((0, optionaldTotal))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -340,5 +379,104 @@ mod tests {
         let futureRun = fgenericAwaitWithHeartbeat(recordStarted.notified(), &fnDeliver,
             |errorDelivery| panic!("{errorDelivery}"), Duration::from_millis(5));
         tokio::time::timeout(Duration::from_secs(4), futureRun).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn fnRecordEachSuccessfulSectionBeforeTheNextAndKeepTheTestExitSeparate() {
+        let recordOrder = RefCell::new(Vec::new());
+        let saData = ["measure {input}".to_string()];
+        let saPlots = ["draw".to_string()];
+        let tResult = ftRunOrdinaryStepSections("full", false, true,
+            async |sSection| {
+                let saCommands = if sSection == "data" { &saData } else { &saPlots };
+                ftReportCommandList(saCommands, &json!({"input":"source"}), "work", true,
+                    async |_| Ok(()), |error| panic!("{error}"), async |sCommand: &str| {
+                        recordOrder.borrow_mut().push(sCommand.to_owned());
+                        Ok((0, Some(if sCommand == "draw" { 2.0 } else { 0.25 })))
+                    }).await
+            },
+            async |sSection| { recordOrder.borrow_mut().push(format!("record {sSection}")); Ok(()) },
+            async || { recordOrder.borrow_mut().push("test".to_owned()); Ok(17) },
+            async |_| panic!("unexpected skip"),
+        ).await.unwrap();
+        assert_eq!(recordOrder.into_inner(), ["measure source", "record data", "draw", "record plot", "test"]);
+        assert_eq!(tResult, (0, Some(2.25)));
+    }
+
+    #[tokio::test]
+    async fn fnKeepTheFirstFailureAndExplainOnlyTestsSkippedByAPlotFailure() {
+        for (sMode, bTests, sFailed, bExplain) in [
+            ("full", true, "data", false), ("full", true, "plot", true),
+            ("plotsOnly", true, "plot", false), ("full", false, "plot", false),
+        ] {
+            let mut saRuns = Vec::new();
+            let mut saRecorded = Vec::new();
+            let mut listEvents = Vec::new();
+            let tResult = ftRunOrdinaryStepSections(sMode, false, bTests,
+                async |sSection: &str| {
+                    saRuns.push(sSection.to_owned());
+                    Ok((if sSection == sFailed { 23 } else { 0 }, Some(0.5)))
+                },
+                async |sSection: &str| { saRecorded.push(sSection.to_owned()); Ok(()) },
+                async || panic!("unexpected tests"),
+                async |jsonEvent| { listEvents.push(jsonEvent); Ok(()) },
+            ).await.unwrap();
+            if sFailed == "data" || sMode == "plotsOnly" {
+                assert_eq!(saRuns, [sFailed]);
+                assert!(saRecorded.is_empty());
+                assert_eq!(tResult, (23, Some(0.5)));
+            } else {
+                assert_eq!(saRuns, ["data", "plot"]);
+                assert_eq!(saRecorded, ["data"]);
+                assert_eq!(tResult, (23, Some(1.0)));
+            }
+            let listExpected = if bExplain {
+                vec![json!({"sType":"output","sLine":"Tests not run: the plot commands failed."})]
+            } else { Vec::new() };
+            assert_eq!(listEvents, listExpected);
+        }
+    }
+
+    #[tokio::test]
+    async fn fnRespectModeAndPlotOnlyWithoutReportingPartialCpuTime() {
+        for (sMode, bPlotOnly, saExpected, bTests) in [
+            ("full", true, vec!["plot"], true), ("dataOnly", true, vec![], true),
+            ("dataOnly", false, vec!["data"], true), ("plotsOnly", false, vec!["plot"], false),
+            ("full", false, vec!["data", "plot"], true),
+        ] {
+            for sMissing in ["data", "plot"] {
+                let mut saRecorded = Vec::new();
+                let mut bTested = false;
+                let tResult = ftRunOrdinaryStepSections(sMode, bPlotOnly, true,
+                    async |sSection| Ok((0, (sSection != sMissing).then_some(0.75))),
+                    async |sSection: &str| { saRecorded.push(sSection.to_owned()); Ok(()) },
+                    async || { bTested = true; Ok(0) }, async |_| panic!("unexpected message"),
+                ).await.unwrap();
+                assert_eq!(saRecorded, saExpected);
+                assert_eq!(bTested, bTests);
+                let optionaldTotal = (!saExpected.contains(&sMissing)).then_some(0.75 * saExpected.len() as f64);
+                assert_eq!(tResult, (0, optionaldTotal));
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn fnRefuseNonordinaryModesAndPropagateFailedSectionRecording() {
+        for sMode in ["rerun", "other"] {
+            assert_eq!(ftRunOrdinaryStepSections(sMode, false, true, async |_| panic!("unexpected section"),
+                async |_| panic!("unexpected record"), async || panic!("unexpected tests"),
+                async |_| panic!("unexpected message")).await.unwrap_err().kind(), io::ErrorKind::InvalidInput);
+        }
+        let tResult = ftRunOrdinaryStepSections("full", false, false,
+            async |_| Ok((0, Some(0.0))), async |_| Ok(()),
+            async || panic!("unexpected tests"), async |_| panic!("unexpected message"),
+        ).await.unwrap();
+        assert_eq!(tResult, (0, Some(0.0)));
+        let errorRecord = ftRunOrdinaryStepSections("full", false, true,
+            async |sSection| { assert_eq!(sSection, "data"); Ok((0, Some(1.0))) },
+            async |_| Err(io::Error::other("record failed")), async || panic!("unexpected tests"),
+            async |_| panic!("unexpected message"),
+        ).await.unwrap_err();
+        assert_eq!(errorRecord.to_string(), "record failed");
     }
 }

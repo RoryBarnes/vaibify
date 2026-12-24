@@ -224,6 +224,40 @@ where
     Ok(optionalsMissing.is_none())
 }
 
+/// Drive an admitted run in workflow order. Each handler takes the original
+/// zero-based index. The caller owns execution, recording and interactive replies.
+pub(crate) async fn fiDispatchSelectedSteps<F, G, H, J>(
+    dictWorkflow: &DecodedJournalObject, dictVariables: &DecodedJournalObject,
+    iStartStep: usize, optionalsetRunStepIndices: Option<&BTreeSet<usize>>,
+    mut genericIsFile: F, mut genericDeliver: G, mut genericAutomatic: H, mut genericInteractive: J,
+) -> std::io::Result<i64>
+where
+    F: AsyncFnMut(&PythonString) -> std::io::Result<bool>,
+    G: AsyncFnMut(DecodedJournalValue) -> std::io::Result<()>,
+    H: AsyncFnMut(usize, &str) -> std::io::Result<i64>,
+    J: AsyncFnMut(usize) -> std::io::Result<i64>,
+{
+    let Some(DecodedJournalValue::Array(listSteps)) = dictWorkflow.foptionaljsonFind("listSteps") else {
+        return Err(std::io::Error::other("Missing workflow steps"));
+    };
+    let listSelected = crate::pipelineSteps::flistSelectRunSteps(listSteps, iStartStep, optionalsetRunStepIndices)
+        .map_err(std::io::Error::other)?;
+    let mut iFinalExitCode = 0;
+    for (iIndex, sLabel, bInteractive) in listSelected {
+        let iExitCode = if bInteractive {
+            genericInteractive(iIndex).await?
+        } else if fbPrepareAutomaticStep(
+            dictWorkflow, iIndex, &sLabel, dictVariables, &mut genericIsFile, &mut genericDeliver,
+        ).await? {
+            genericAutomatic(iIndex, &sLabel).await?
+        } else {
+            1
+        };
+        if iExitCode != 0 { iFinalExitCode = iExitCode; }
+    }
+    Ok(iFinalExitCode)
+}
+
 /// Report names from two successful snapshots. These are display strings,
 /// never an authorization to open the files.
 pub(crate) fn foptionaldictDescribeDiscoveredOutputs(
@@ -589,6 +623,82 @@ mod tests {
         for sInvalid in [r#"{"saPlotFiles":"x"}"#, r#"{"saOutputDataFiles":[null]}"#] {
             assert!(foptionaldictDescribeDiscoveredOutputs(&fdictReadRequest(sInvalid), 1, &sDirectory,
                 &BTreeSet::new(), &setAfter).is_err());
+        }
+    }
+
+    #[tokio::test]
+    async fn fnKeepTheLastNonzeroExitAcrossMixedStepsAndLaterSuccess() {
+        let dictWorkflow = fdictReadRequest(r#"{"fDefaultWallClockBudgetSeconds":2.5,"listSteps":[
+            {}, {"bInteractive":true}, {"bRunEnabled":false}, {"saDataCommands":["{Step1.out}"]},
+            {"bInteractive":"yes","saCommands":["{Step1.out}"]}, {"fWallClockBudgetSeconds":4}
+        ]}"#);
+        let dictVariables = fdictReadRequest(r#"{"Step1.out":"missing"}"#);
+        let setSelected = BTreeSet::from([0, 2, 3, 4, 5]);
+        let recordTrace = std::cell::RefCell::new(Vec::new());
+        let iResult = fiDispatchSelectedSteps(&dictWorkflow, &dictVariables, 2, Some(&setSelected),
+            async |sPath| {
+                assert!(sPath.fbEqualsUnicode("missing"));
+                recordTrace.borrow_mut().push(json!("missing"));
+                Ok(false)
+            },
+            async |jsonEvent| {
+                let jsonMessage = fjsonReadDecodedEvent(&jsonEvent);
+                if jsonMessage["sType"] != "output" { recordTrace.borrow_mut().push(jsonMessage); }
+                Ok(())
+            },
+            async |iIndex, sLabel: &str| {
+                recordTrace.borrow_mut().push(json!([iIndex, sLabel]));
+                let (iExit, _) = crate::commandStatus::ftRunOrdinaryStepSections("dataOnly", false, false,
+                    async |_| Ok((if iIndex == 2 { 23 } else { 0 }, Some(0.25))),
+                    async |_| Ok(()), async || panic!("unexpected tests"), async |_| panic!("unexpected message"),
+                ).await?;
+                Ok(iExit)
+            },
+            async |iIndex| { recordTrace.borrow_mut().push(json!(["interactive", iIndex])); Ok(-17) },
+        ).await.unwrap();
+        assert_eq!(recordTrace.into_inner(), vec![
+            json!({"sType":"stepStarted","iStepNumber":3,"fWallClockBudgetSeconds":2.5}), json!([2,"A02"]),
+            json!("missing"), json!({"sType":"stepFail","iStepNumber":4,"iExitCode":1}),
+            json!(["interactive",4]),
+            json!({"sType":"stepStarted","iStepNumber":6,"fWallClockBudgetSeconds":4.0}), json!([5,"A04"]),
+        ]);
+        assert_eq!(iResult, -17);
+    }
+
+    #[tokio::test]
+    async fn fnKeepMissingInputFailureAfterLaterSuccessAndAcceptAnEmptySelection() {
+        let dictWorkflow = fdictReadRequest(r#"{"listSteps":[{"saCommands":["{Step2.item}"]},{},{"bRunEnabled":false}]}"#);
+        let dictVariables = fdictReadRequest(r#"{"Step2.item":"unavailable"}"#);
+        for (optionalsetIndices, iaExpected, iExpected) in [
+            (None, vec![1], 1), (Some(BTreeSet::new()), vec![], 0), (Some(BTreeSet::from([1])), vec![1], 0),
+        ] {
+            let mut iaExecuted = Vec::new();
+            let iResult = fiDispatchSelectedSteps(&dictWorkflow, &dictVariables, 1, optionalsetIndices.as_ref(),
+                async |_| Ok(false), async |_| Ok(()),
+                async |iIndex, _| { iaExecuted.push(iIndex); Ok(0) }, async |_| panic!("unexpected interactive step"),
+            ).await.unwrap();
+            assert_eq!(iaExecuted, iaExpected);
+            assert_eq!(iResult, iExpected);
+        }
+    }
+
+    #[tokio::test]
+    async fn fnStopDispatchOnAnErrorFromAnyHandler() {
+        let dictVariables = fdictReadRequest(r#"{"Step1.input":"item"}"#);
+        for sFailed in ["lookup", "event", "automatic", "interactive"] {
+            let dictWorkflow = fdictReadRequest(r#"{"listSteps":[
+                {"saCommands":["{Step1.input}"]}, {"bInteractive":true}, {}
+            ]}"#);
+            let errorRun = fiDispatchSelectedSteps(&dictWorkflow, &dictVariables, 1, None,
+                async |_| if sFailed == "lookup" { Err(std::io::Error::other("lookup")) } else { Ok(true) },
+                async |_| if sFailed == "event" { Err(std::io::Error::other("event")) } else { Ok(()) },
+                async |iIndex, _| {
+                    assert_eq!(iIndex, 0);
+                    if sFailed == "automatic" { Err(std::io::Error::other("automatic")) } else { Ok(0) }
+                },
+                async |_| Err(std::io::Error::other("interactive")),
+            ).await.unwrap_err();
+            assert_eq!(errorRun.to_string(), sFailed);
         }
     }
 }
