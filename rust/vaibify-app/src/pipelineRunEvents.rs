@@ -300,6 +300,90 @@ pub(crate) fn foptionaldictDescribeDiscoveredOutputs(
     Ok(Some(dictEvent))
 }
 
+const RECORD_OUTPUT_CHECK_LIMIT: std::time::Duration = std::time::Duration::from_secs(30);
+
+fn fsQuoteStepName(dictStep: &DecodedJournalObject) -> std::io::Result<String> {
+    let jsonName = match dictStep.foptionaljsonFind("sName") {
+        None => return Ok("'?'".to_owned()),
+        Some(DecodedJournalValue::String(sText)) => return Ok(crate::pythonCharacters::fsQuotePythonString(sText)),
+        Some(jsonName) => jsonName,
+    };
+    let sDisplay = fsDisplayStepName(jsonName)?;
+    Ok(sDisplay.flistBorrowCodepoints().iter().filter_map(|&iPoint| char::from_u32(iPoint)).collect())
+}
+
+fn fsaReadDeclaredOutputs(
+    dictStep: &DecodedJournalObject, jsonVariables: &serde_json::Value, sWorkdir: &str,
+) -> std::io::Result<Vec<String>> {
+    let recordPolicy = crate::journalJsonNumber::JournalIntegerDigitPolicy::frecordCreate(0).expect("decoded step");
+    let mut jsonStep = serde_json::json!({});
+    for sField in ["sDirectory", "saPlotFiles", "saOutputDataFiles"] {
+        let Some(jsonField) = dictStep.foptionaljsonFind(sField) else { continue; };
+        let baField = crate::journalJsonEncoding::fbaEncodeJournalJsonValue(jsonField, recordPolicy)
+            .map_err(std::io::Error::other)?;
+        jsonStep[sField] = serde_json::from_slice(&baField)?;
+    }
+    vaibify_runtime::workflowPlanning::flistResolveStepOutputPaths(&jsonStep, jsonVariables, sWorkdir)
+        .map_err(|sReason| std::io::Error::new(std::io::ErrorKind::InvalidInput, sReason))
+}
+
+// A failed or misaligned read reports the first declared path as missing.
+// Dropping a late read leaves its physical work with the supplied reader.
+async fn fbCheckStepOutputs<F, G>(
+    dictStep: &DecodedJournalObject, jsonVariables: &serde_json::Value, sWorkdir: &str,
+    recordLimit: std::time::Duration, genericReadExists: &mut F, genericDeliver: &mut G,
+) -> std::io::Result<bool>
+where
+    F: AsyncFnMut(&[String]) -> std::io::Result<Vec<bool>>,
+    G: AsyncFnMut(serde_json::Value) -> std::io::Result<()>,
+{
+    let saPaths = fsaReadDeclaredOutputs(dictStep, jsonVariables, sWorkdir)?;
+    if saPaths.is_empty() { return Ok(true); }
+    let Ok(resultRead) = tokio::time::timeout(recordLimit, genericReadExists(&saPaths)).await else {
+        let sLine = format!("Verification timed out checking outputs for step {} after {}s — reporting it \
+            unverified rather than hanging.", fsQuoteStepName(dictStep)?, recordLimit.as_secs());
+        genericDeliver(serde_json::json!({"sType":"verifyTimeout", "sLine":sLine})).await?;
+        return Ok(false);
+    };
+    let optionaliMissing = match resultRead {
+        Ok(baExists) if baExists.len() == saPaths.len() => baExists.iter().position(|bExists| !bExists),
+        _ => Some(0),
+    };
+    let Some(iMissing) = optionaliMissing else { return Ok(true); };
+    genericDeliver(serde_json::json!({"sType":"output", "sLine":format!("Missing: {}", saPaths[iMissing])})).await?;
+    Ok(false)
+}
+
+/// Report whether each step's declared outputs exist, without running a step.
+/// The variables are the run's own. Presence says nothing about file contents.
+pub(crate) async fn fiReportDeclaredOutputs<F, G>(
+    dictWorkflow: &DecodedJournalObject, jsonVariables: &serde_json::Value, sWorkdir: &str,
+    mut genericReadExists: F, mut genericDeliver: G,
+) -> std::io::Result<i64>
+where
+    F: AsyncFnMut(&[String]) -> std::io::Result<Vec<bool>>,
+    G: AsyncFnMut(serde_json::Value) -> std::io::Result<()>,
+{
+    use serde_json::json;
+    genericDeliver(json!({"sType":"started", "sCommand":"verify"})).await?;
+    let ferrorRefuse = |sReason| std::io::Error::new(std::io::ErrorKind::InvalidInput, sReason);
+    let Some(DecodedJournalValue::Array(listSteps)) = dictWorkflow.foptionaljsonFind("listSteps") else {
+        return Err(ferrorRefuse("Missing workflow steps"));
+    };
+    let mut iFinalExitCode = 0;
+    for (iIndex, jsonStep) in listSteps.iter().enumerate() {
+        let DecodedJournalValue::Object(dictStep) = jsonStep else { return Err(ferrorRefuse("Expected a workflow step")); };
+        let bPresent = fbCheckStepOutputs(dictStep, jsonVariables, sWorkdir, RECORD_OUTPUT_CHECK_LIMIT,
+            &mut genericReadExists, &mut genericDeliver).await?;
+        let (sType, iExitCode) = if bPresent { ("stepPass", 0) } else { ("stepFail", 1) };
+        genericDeliver(json!({"sType":sType, "iStepNumber":iIndex + 1, "iExitCode":iExitCode})).await?;
+        if !bPresent { iFinalExitCode = 1; }
+    }
+    let sType = if iFinalExitCode == 0 { "completed" } else { "failed" };
+    genericDeliver(json!({"sType":sType, "iExitCode":iFinalExitCode})).await?;
+    Ok(iFinalExitCode)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -699,6 +783,99 @@ mod tests {
                 async |_| Err(std::io::Error::other("interactive")),
             ).await.unwrap_err();
             assert_eq!(errorRun.to_string(), sFailed);
+        }
+    }
+
+    #[tokio::test]
+    async fn fnReportTheFirstMissingOutputOfEachStepAndContinue() {
+        let jsonWorkflow = json!({"listSteps":[
+            {"sDirectory":"one", "saOutputDataFiles":["data.csv"], "saPlotFiles":["{sPlotDirectory}/fig.{sFigureType}", "../b.pdf"]},
+            {"sDirectory":"empty"},
+            {"saOutputDataFiles":["x", "/kept//raw", "y"]},
+            {"sDirectory":"/abs/", "saPlotFiles":["here.pdf"]},
+            {"sDirectory":null, "saPlotFiles":["a//b"]},
+        ]});
+        let jsonVariables = json!({"sRepoRoot":"/repo", "sPlotDirectory":"/repo/Plot", "sFigureType":"pdf"});
+        let mut listReads = Vec::new();
+        let mut listEvents = Vec::new();
+        let iExitCode = fiReportDeclaredOutputs(&fdictReadRequest(&jsonWorkflow.to_string()), &jsonVariables, "work", async |saPaths: &[String]| {
+            listReads.push(saPaths.to_vec());
+            Ok(saPaths.iter().map(|sPath| sPath != "/kept//raw" && sPath != "/repo/work/y").collect())
+        }, async |jsonEvent| { listEvents.push(jsonEvent); Ok(()) }).await.unwrap();
+        assert_eq!(iExitCode, 1);
+        assert_eq!(listReads, [
+            vec!["/repo/Plot/fig.pdf", "/repo/b.pdf", "/repo/one/data.csv"],
+            vec!["/repo/work/x", "/kept//raw", "/repo/work/y"],
+            vec!["/abs/here.pdf"],
+            vec!["a//b"],
+        ]);
+        assert_eq!(listEvents, [
+            json!({"sType":"started", "sCommand":"verify"}),
+            json!({"sType":"stepPass", "iStepNumber":1, "iExitCode":0}),
+            json!({"sType":"stepPass", "iStepNumber":2, "iExitCode":0}),
+            json!({"sType":"output", "sLine":"Missing: /kept//raw"}),
+            json!({"sType":"stepFail", "iStepNumber":3, "iExitCode":1}),
+            json!({"sType":"stepPass", "iStepNumber":4, "iExitCode":0}),
+            json!({"sType":"stepPass", "iStepNumber":5, "iExitCode":0}),
+            json!({"sType":"failed", "iExitCode":1}),
+        ]);
+    }
+
+    #[tokio::test]
+    async fn fnNeverPassAStepOnAFailedOrMisalignedRead() {
+        let jsonWorkflow = json!({"listSteps":[{"saPlotFiles":["/a", "/b"]}]});
+        for optionalbaExists in [None, Some(vec![true]), Some(vec![true; 3]), Some(vec![true; 2])] {
+            let bExpected = optionalbaExists.as_ref().is_some_and(|baExists| baExists.len() == 2);
+            let mut listEvents = Vec::new();
+            let iExitCode = fiReportDeclaredOutputs(&fdictReadRequest(&jsonWorkflow.to_string()), &json!({}), "", async |_: &[String]| {
+                optionalbaExists.clone().ok_or_else(|| std::io::Error::other("no container"))
+            }, async |jsonEvent| { listEvents.push(jsonEvent); Ok(()) }).await.unwrap();
+            assert_eq!(iExitCode, i64::from(!bExpected));
+            assert_eq!(listEvents.iter().any(|jsonEvent| jsonEvent["sLine"] == "Missing: /a"), !bExpected);
+            assert_eq!(listEvents.last().unwrap()["sType"], if bExpected { "completed" } else { "failed" });
+        }
+    }
+
+    #[tokio::test]
+    async fn fnReportAStalledOutputCheckAsUnverified() {
+        for (sStep, sName) in [
+            (r#"{"sName":"Bob's α\n", "saPlotFiles":["/a"]}"#, "\"Bob's α\\n\""),
+            (r#"{"sName":{"b":100000000000000000000, "a":[1.0, null]}, "saPlotFiles":["/a"]}"#,
+                "{'b': 100000000000000000000, 'a': [1.0, None]}"),
+            (r#"{"sName":"\ud800", "saPlotFiles":["/a"]}"#, "'\\ud800'"),
+            (r#"{"saPlotFiles":["/a"]}"#, "'?'"),
+        ] {
+            let dictStep = fdictReadRequest(sStep);
+            let mut listEvents = Vec::new();
+            let bPresent = fbCheckStepOutputs(&dictStep, &json!({}), "", std::time::Duration::ZERO,
+                &mut async |_: &[String]| std::future::pending().await,
+                &mut async |jsonEvent| { listEvents.push(jsonEvent); Ok(()) }).await.unwrap();
+            assert!(!bPresent);
+            assert_eq!(listEvents, [json!({"sType":"verifyTimeout", "sLine":format!("Verification timed out checking \
+                outputs for step {sName} after 0s — reporting it unverified rather than hanging.")})]);
+        }
+        let errorDelivery = fbCheckStepOutputs(&fdictReadRequest(r#"{"saPlotFiles":["/a"]}"#), &json!({}), "",
+            std::time::Duration::ZERO, &mut async |_: &[String]| std::future::pending().await,
+            &mut async |_| Err(std::io::Error::other("closed"))).await.unwrap_err();
+        assert_eq!(errorDelivery.to_string(), "closed");
+        assert_eq!(RECORD_OUTPUT_CHECK_LIMIT.as_secs(), 30);
+    }
+
+    #[tokio::test]
+    async fn fnStopTheOutputCheckWhenADeliveryFailsOrTheInputIsMalformed() {
+        let jsonWorkflow = json!({"listSteps":[{"saPlotFiles":["/a"]}]});
+        for sRefused in ["started", "output", "stepFail", "failed"] {
+            let errorDelivery = fiReportDeclaredOutputs(&fdictReadRequest(&jsonWorkflow.to_string()), &json!({}), "", async |_: &[String]| Ok(vec![false]),
+                async |jsonEvent: Value| if jsonEvent["sType"] == sRefused { Err(std::io::Error::other(sRefused)) }
+                    else { Ok(()) }).await.unwrap_err();
+            assert_eq!(errorDelivery.to_string(), sRefused);
+        }
+        for jsonMalformed in [json!({}), json!({"listSteps":[{"saPlotFiles":"text"}]}),
+            json!({"listSteps":[{"sDirectory":3, "saPlotFiles":["a"]}]}), json!({"listSteps":[3]}),
+            json!({"listSteps":[null]}), json!({"listSteps":[[]]})] {
+            let errorInput = fiReportDeclaredOutputs(&fdictReadRequest(&jsonMalformed.to_string()), &json!({}), "", async |_: &[String]| panic!("unexpected read"),
+                async |_| Ok(())).await.unwrap_err();
+            assert_eq!(errorInput.kind(), std::io::ErrorKind::InvalidInput);
         }
     }
 }

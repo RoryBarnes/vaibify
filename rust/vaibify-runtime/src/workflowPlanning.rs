@@ -434,6 +434,29 @@ pub fn fsResolveStepWorkdir(sStepDirectory: &str, jsonVariables: &Value) -> Resu
     Ok(fsResolveWorkdirText(sStepDirectory, &dictVariables))
 }
 
+/// Locate a step's declared plots, then its data files, as the run writes them.
+/// Absolute declarations keep their spelling. The result grants no file access.
+pub fn flistResolveStepOutputPaths(
+    jsonStep: &Value, jsonVariables: &Value, sWorkdir: &str,
+) -> Result<Vec<String>, String> {
+    if !jsonStep.is_object() { return Err("UnsupportedStepObject".into()); }
+    let dictVariables = fdictReadWorkflowVariables(jsonVariables)?;
+    let sDeclared = match jsonStep.get("sDirectory") {
+        None => sWorkdir.to_string(),
+        Some(Value::Null) => String::new(),
+        Some(_) => fsReadStepString(jsonStep, "sDirectory")?,
+    };
+    let sDirectory = fsResolveWorkdirText(&sDeclared, &dictVariables);
+    let mut saOutputs = flistReadFieldStrings(jsonStep, "saPlotFiles")?;
+    saOutputs.extend(flistReadFieldStrings(jsonStep, "saOutputDataFiles")?);
+    Ok(saOutputs.iter().map(|sOutput| {
+        let sFile = fsSubstituteWorkflowVariables(sOutput, &dictVariables);
+        if sFile.starts_with('/') || sDirectory.is_empty() { return sFile; }
+        let sSeparator = if sDirectory.ends_with('/') { "" } else { "/" };
+        fsNormalizePosixPathText(&format!("{sDirectory}{sSeparator}{sFile}"))
+    }).collect())
+}
+
 fn fsResolveScratchPathText(sPath: &str, sStepWorkdir: &str, dictVariables: &BTreeMap<String, String>) -> String {
     let sResolved = fsSubstituteWorkflowVariables(sPath, dictVariables);
     if sResolved.is_empty() || sResolved.starts_with('/') { return String::new(); }
