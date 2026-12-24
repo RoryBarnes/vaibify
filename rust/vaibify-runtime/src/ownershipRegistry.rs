@@ -5,8 +5,8 @@
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
 use vaibify_domain::operationJournal::PythonString;
 use vaibify_domain::ownershipIdentity::OwnershipIdentity;
 use vaibify_domain::resourceIdentity::{BrowserSessionIdentity, LeaseGeneration, LeaseIdentity, ResourceId, ResourceName};
@@ -61,6 +61,7 @@ pub struct StartReservation {
     recordCreated: Instant,
     // Each allocation also serves as a lease-free identity after settlement.
     iCreationOrder: Arc<u128>,
+    lockCancelObservation: OnceLock<Arc<StartCancelObservation>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,6 +69,57 @@ pub enum StartResultState {
     Pending,
     Succeeded,
     Failed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StartCancelOutcome {
+    pub recordState: StartResultState,
+    pub bQuarantined: bool,
+    pub bSettled: bool,
+}
+
+impl Default for StartCancelOutcome {
+    fn default() -> Self {
+        Self { recordState: StartResultState::Pending, bQuarantined: false, bSettled: false }
+    }
+}
+
+/// Retained facts about one authorized cancellation, independent of polling retention.
+/// This stores no reservation, owner, credential or lease.
+#[derive(Default)]
+pub struct StartCancelObservation {
+    lockOutcome: Mutex<StartCancelOutcome>,
+    recordChanged: Condvar,
+}
+
+impl StartCancelObservation {
+    fn flockBorrowOutcome(&self) -> MutexGuard<'_, StartCancelOutcome> {
+        self.lockOutcome.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    pub fn frecordReadOutcome(&self) -> StartCancelOutcome {
+        *self.flockBorrowOutcome()
+    }
+
+    /// Wait only on this observation. The app calls this on a blocking worker.
+    pub fn fnWaitForSettlement(&self, recordTimeout: Duration) {
+        drop(self.recordChanged.wait_timeout_while(self.flockBorrowOutcome(), recordTimeout,
+            |recordOutcome| !recordOutcome.bSettled));
+    }
+
+    fn fnPublishOutcome(&self, tOutcome: (StartResultState, bool), bSettled: bool) {
+        let (recordState, bQuarantined) = tOutcome;
+        *self.flockBorrowOutcome() = StartCancelOutcome { recordState, bQuarantined, bSettled };
+        if bSettled { self.recordChanged.notify_all(); }
+    }
+
+    fn fnFinishQuarantinedOutcome(&self) {
+        let mut lockOutcome = self.flockBorrowOutcome();
+        if lockOutcome.recordState == StartResultState::Failed && lockOutcome.bQuarantined {
+            lockOutcome.bSettled = true;
+            self.recordChanged.notify_all();
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -373,6 +425,7 @@ impl RuntimeOwnershipRegistry {
             identityResource: Arc::clone(&recordOwner.identityResource), sOperationId,
             optionalidentityEstablished: Some(Arc::clone(&recordOwner.identityOwnership)),
             recordCreated: Instant::now(), iCreationOrder: Arc::new(self.iNextStartCreationOrder),
+            lockCancelObservation: OnceLock::new(),
         });
         let recordSnapshot = recordOwner.frecordCaptureOwnership(&sName);
         recordOwner.optionalrecordStartReservation = Some(LiveStartReservation {
@@ -561,6 +614,7 @@ impl RuntimeOwnershipRegistry {
         let recordReservation = Arc::new(StartReservation {
             identityResource: Arc::clone(&recordOwner.identityResource), sOperationId, optionalidentityEstablished: None,
             recordCreated: Instant::now(), iCreationOrder: Arc::new(iCreationOrder),
+            lockCancelObservation: OnceLock::new(),
         });
         recordOwner.optionalrecordStartReservation = Some(LiveStartReservation {
             recordReservation: Arc::clone(&recordReservation), optionalsReservationLabel: None,
@@ -762,6 +816,14 @@ impl RuntimeOwnershipRegistry {
         Ok(())
     }
 
+    /// Capture the exact reservation's observation while the app authorizes cancellation.
+    pub fn frecordCaptureStartCancelObservation(
+        &self, recordSnapshot: &OwnershipSnapshot, recordReservation: &Arc<StartReservation>,
+    ) -> Result<Arc<StartCancelObservation>, OwnershipRegistryError> {
+        self.fnRequireCurrentStartReservation(recordSnapshot, recordReservation)?;
+        Ok(Arc::clone(recordReservation.lockCancelObservation.get_or_init(Arc::default)))
+    }
+
     /// Issue the sole task for the current reservation. The issuance stays with the
     /// reservation across ownership transfer and is never reset on that allocation.
     pub fn fnIssueStartTask(
@@ -825,8 +887,12 @@ impl RuntimeOwnershipRegistry {
         recordOwner.fnRefreshActiveClock(Instant::now());
         recordOwner.optionalsContainerId = Some(sCreatedContainerId.to_owned());
         let tAttribution = recordOwner.ftTakeSettledStartAttribution(true);
+        let tOutcome = (StartResultState::Succeeded, false);
         self.fnRetainSettledStart(&recordSnapshot.sName, tAttribution, recordReservation,
-            (StartResultState::Succeeded, false), Instant::now(), Some(sCreatedContainerId.to_owned()));
+            tOutcome, Instant::now(), Some(sCreatedContainerId.to_owned()));
+        if let Some(recordObservation) = recordReservation.lockCancelObservation.get() {
+            recordObservation.fnPublishOutcome(tOutcome, true);
+        }
         Ok(true)
     }
 
@@ -848,6 +914,9 @@ impl RuntimeOwnershipRegistry {
         if !bMatchesStart {
             if bPhysicalSettlementConclusive {
                 recordOwner.fnFinishUnconfirmedDurableStart(recordReservation);
+                if let Some(recordObservation) = recordReservation.lockCancelObservation.get() {
+                    recordObservation.fnFinishQuarantinedOutcome();
+                }
             }
             return Ok((false, false));
         }
@@ -860,8 +929,12 @@ impl RuntimeOwnershipRegistry {
                 recordOwner.optionalsPoison.is_some(),
                 recordOwner.identityOwnership.fidentityBorrowBrowserSession(), identityLease,
             );
+        let tOutcome = (StartResultState::Failed, !bPhysicalSettlementConclusive || !bJournalSettlementConclusive);
         self.fnRetainSettledStart(&recordSnapshot.sName, tAttribution, recordReservation,
-            (StartResultState::Failed, !bPhysicalSettlementConclusive || !bJournalSettlementConclusive), Instant::now(), None);
+            tOutcome, Instant::now(), None);
+        if let Some(recordObservation) = recordReservation.lockCancelObservation.get() {
+            recordObservation.fnPublishOutcome(tOutcome, bPhysicalSettlementConclusive);
+        }
         Ok((true, bMayRelease))
     }
 

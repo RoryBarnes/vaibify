@@ -40,6 +40,8 @@ DICT_RUST_TYPE_FAMILIES = {
         "PreparedJournalSnapshot", "OwnershipRegistryRecord", "OwnershipSnapshot", "JournalSessionVersion", "LoadedSessionJournal", "JournalSession",
         "ReservationDaemonObservation", "FailedStartPhysicalSettlement", "CanonicalFailedStartSettlement",
         "StartedContainerEvidence", "StartedContainerCommit", "StartPollObservation",
+        "StartResultState", "StartCancelOutcome", "StartCancelObservation",
+        "BrowserStartCancelWait", "BrowserStartCancelReport", "Condvar",
         "BrowserLane", "BrowserActivity", "BrowserConnection", "BrowserSocketTask", "StartReservation", "LiveStartReservation",
         "AgentActivity", "AdmittedAgentRequest",
         "ReleaseActivity", "BrowserReleaseObservation",
@@ -85,7 +87,7 @@ DICT_RUST_TYPE_FAMILIES = {
         "ChildStdout", "ChildStdin", "ChildStderr", "OwnedFd"},
     "iter": {"Iterator", "IntoIter", "Iter", "IterMut"},
     "process": {"Child", "Command", "ExitStatus"},
-    "task": {"JoinHandle"}, "lock": {"Mutex", "MutexGuard", "RwLock"},
+    "task": {"JoinHandle"}, "lock": {"Mutex", "MutexGuard", "RwLock", "OnceLock"},
 }
 SET_RUST_VARIABLE_PREFIXES = set(DICT_RUST_TYPE_FAMILIES) | {
     "t", "ba", "ia", "fa", "da", "sa", "ta", "result", "optional", "future", "generic",

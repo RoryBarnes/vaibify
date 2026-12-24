@@ -14,7 +14,8 @@ use vaibify_domain::ownershipIdentity::OwnershipIdentity;
 use vaibify_domain::resourceIdentity::{BrowserSessionIdentity, LeaseGeneration, LeaseIdentity, ResourceName};
 use vaibify_runtime::ownershipRegistry::{
     BrowserConnection, BrowserLane, OwnershipRegistryError, OwnershipSnapshot, RuntimeOwnershipRegistry,
-    StartPollObservation, StartReservation, StartRetryObservation,
+    StartCancelObservation, StartCancelOutcome, StartPollObservation, StartReservation, StartResultState,
+    StartRetryObservation,
 };
 use crate::canonicalJournalOwner::{CanonicalJournalOwner, JournalOwnerError};
 use crate::dockerContainerRead::ClaimTargetObservation;
@@ -183,6 +184,55 @@ pub(crate) enum BrowserConnectionError {
 pub(crate) struct CanonicalFailedStartSettlement {
     pub(crate) resultJournal: Result<JournalStoreReceipt, JournalSessionError>,
     pub(crate) optionalresultOwnership: Option<Result<(bool, bool), BrowserConnectionError>>,
+}
+
+/// The exact reply to an already authorized Cancel. This receipt holds no live authority.
+#[must_use]
+pub(crate) struct BrowserStartCancelWait {
+    sName: ResourceName,
+    sReservationLabel: String,
+    recordObservation: Arc<StartCancelObservation>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct BrowserStartCancelReport {
+    pub(crate) sName: ResourceName,
+    pub(crate) sReservationLabel: String,
+    pub(crate) recordOutcome: StartCancelOutcome,
+    pub(crate) bCancelled: bool,
+    pub(crate) sMessage: &'static str,
+}
+
+impl BrowserStartCancelWait {
+    /// The caller has released the project/registry gates and performed its separate stop request.
+    pub(crate) async fn frecordAwaitOutcome(&self, recordTimeout: Duration) -> BrowserStartCancelReport {
+        let mut recordOutcome = self.recordObservation.frecordReadOutcome();
+        if !recordOutcome.bSettled && !recordTimeout.is_zero() {
+            let recordObservation = Arc::clone(&self.recordObservation);
+            let recordStarted = Instant::now();
+            let mut taskWait = tokio::task::spawn_blocking(move || {
+                recordObservation.fnWaitForSettlement(recordTimeout.saturating_sub(recordStarted.elapsed()));
+            });
+            if tokio::time::timeout(recordTimeout, &mut taskWait).await.is_err() {
+                taskWait.abort();
+            }
+            recordOutcome = self.recordObservation.frecordReadOutcome();
+        }
+        let bCancelled = recordOutcome.bSettled && recordOutcome.recordState == StartResultState::Failed;
+        let sMessage = if recordOutcome.recordState == StartResultState::Succeeded {
+            "The start succeeded. The cancellation request arrived too late."
+        } else if !recordOutcome.bSettled {
+            "The start is still terminating; poll its status for the outcome."
+        } else if !bCancelled {
+            "The start outcome is still pending. Check its status again."
+        } else {
+            ""
+        };
+        BrowserStartCancelReport {
+            sName: self.sName.clone(), sReservationLabel: self.sReservationLabel.clone(),
+            recordOutcome, bCancelled, sMessage,
+        }
+    }
 }
 
 /// Reservation-label cleanup observations recorded in query order.
@@ -794,11 +844,11 @@ impl BrowserBootstrapEngine {
     }
 
     /// The caller holds the registry lock. Flag the exact task before separate journal and termination work.
-    pub(crate) fn fnMarkBrowserStartCancelRequested(
+    pub(crate) fn frecordMarkBrowserStartCancelRequested(
         &self, dictRegistry: &RuntimeOwnershipRegistry, recordOwner: &OwnershipSnapshot,
         sCredential: &str, recordReservation: &Arc<StartReservation>, recordTask: &mut ReservedStartTask,
         optionalsReservationLabel: Option<&str>,
-    ) -> Result<(), BrowserConnectionError> {
+    ) -> Result<BrowserStartCancelWait, BrowserConnectionError> {
         let mut dictStore = self.lockStore.lock().map_err(|_| BrowserConnectionError::CredentialStoreUnavailable)?;
         let sSession = dictStore.foptionalsAuthenticateCredential(sCredential)
             .ok_or(BrowserConnectionError::InvalidCredential)?;
@@ -813,7 +863,11 @@ impl BrowserBootstrapEngine {
         if optionalsReservationLabel.is_some_and(|sLabel| !sLabel.is_empty() && sLabel != sCurrentLabel) {
             return Err(BrowserConnectionError::StaleStartLabel);
         }
-        recordTask.fnMarkCancelRequested(recordReservation).map_err(BrowserConnectionError::StartTask)
+        let recordObservation = dictRegistry.frecordCaptureStartCancelObservation(recordOwner, recordReservation)
+            .map_err(BrowserConnectionError::Owner)?;
+        let sReservationLabel = sCurrentLabel.to_owned();
+        recordTask.fnMarkCancelRequested(recordReservation).map_err(BrowserConnectionError::StartTask)?;
+        Ok(BrowserStartCancelWait { sName: recordOwner.fsBorrowResourceName().clone(), sReservationLabel, recordObservation })
     }
 
     pub fn fbValidateCredential(&self, sCredential: &str) -> Result<bool, BrowserBootstrapError> {

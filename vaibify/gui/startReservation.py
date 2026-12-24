@@ -171,6 +171,7 @@ class StartReservation:
     # containerOwnership.OwnershipIdentity for why a Boolean cannot
     # answer this.
     identityOwnership: Optional["OwnershipIdentity"] = None
+    taskStart: Optional[asyncio.Task] = field(default=None, repr=False)
 
 
 def fsMintReservationId():
@@ -501,6 +502,7 @@ async def _fnLaunchStartTask(appState, sName, reservation, configProject):
             dictLaunch["sReason"],
         ))
         return
+    reservation.taskStart = dictLaunch["taskAsync"]
     _fnPublishActiveOperationId(appState, sName, reservation)
 
 
@@ -954,14 +956,11 @@ def _fsCombineFailureDetail(sSafeError, dictSettlement):
 async def ftCancelStart(
     appState, sName, sBrowserSessionId, sReservationId="",
 ):
-    """Cancel an in-flight start; return ``(iStatusCode, dictBody)``.
+    """Request cancellation and report how the start actually settled.
 
-    A DISTINCT explicit operation (§10b): a host transfer adopts a
-    running start and never doubles as a cancel, so "hand this to my new
-    session" and "kill this" can never be the same ambiguous call. The
-    signal is delivered out of band — the start task itself remains the
-    single party that settles the journal, clears the reservation, and
-    frees the flock, after its process is confirmed exited.
+    A transfer adopts the task without cancelling it (§10b). Only the start
+    task settles the journal, clears the reservation and releases the flock
+    after confirmed process exit.
     """
     reservation = None
     try:
@@ -972,20 +971,20 @@ async def ftCancelStart(
                 appState, sName, sBrowserSessionId, sReservationId,
                 bWriteJournal=False,
             )
-            if reservation is not None:
-                await fgenericAwaitJournalIo(
-                    _fnRequestJournalCancelQuietly,
-                    sName, reservation.recordStartTask.sJournalOperationId,
-                )
+            if reservation is None:
+                return (iCode, dictBody)
+            # Keep the record through settlement even if a poll prunes it.
+            sReservationId = reservation.sReservationId
+            recordResult = startResultStore.frecordStartResultById(appState, sReservationId)
+            await fgenericAwaitJournalIo(
+                _fnRequestJournalCancelQuietly,
+                sName, reservation.recordStartTask.sJournalOperationId,
+            )
     finally:
         if reservation is not None:
             await asyncio.to_thread(reservation.recordStartTask.fdictTerminateLaunch)
-    if reservation is None:
-        return (iCode, dictBody)
-    bSettled = await _fbAwaitStartTaskSettlement(appState, sName)
-    return (200, _fdictCancelOutcome(
-        appState, sName, reservation, bSettled,
-    ))
+    bSettled = await _fbAwaitStartTaskSettlement(reservation.taskStart)
+    return (200, _fdictCancelOutcome(sName, sReservationId, recordResult, bSettled))
 
 
 def _ftMarkCancelRequested(
@@ -1033,14 +1032,13 @@ def _fnRequestJournalCancelQuietly(sName, sOperationId):
         pass
 
 
-async def _fbAwaitStartTaskSettlement(appState, sName):
-    """Wait, bounded, for the start task to finish settling itself."""
-    recordTask = getattr(appState, "dictDurableTaskRecords", {}).get(sName)
-    if recordTask is None or recordTask.taskAsync is None:
+async def _fbAwaitStartTaskSettlement(taskStart):
+    """Wait only for the requested start, even if its name has been reused."""
+    if taskStart is None:
         return True
     try:
         await asyncio.wait_for(
-            asyncio.shield(recordTask.taskAsync),
+            asyncio.shield(taskStart),
             _F_CANCEL_SETTLE_WAIT_SECONDS,
         )
     except (asyncio.TimeoutError, asyncio.CancelledError):
@@ -1050,24 +1048,23 @@ async def _fbAwaitStartTaskSettlement(appState, sName):
     return True
 
 
-def _fdictCancelOutcome(appState, sName, reservation, bSettled):
-    """Return the honest cancel report — never "done" for still-running."""
-    recordResult = startResultStore.frecordStartResultById(
-        appState, reservation.sReservationId,
-    )
+def _fdictCancelOutcome(sName, sReservationId, recordResult, bSettled):
+    """A completed task can have succeeded before cancellation took effect."""
+    sState = recordResult.sState if recordResult else startResultStore.S_RESULT_PENDING
+    bCancelled = bSettled and sState == startResultStore.S_RESULT_FAILED
+    sMessage = ""
+    if sState == startResultStore.S_RESULT_SUCCEEDED:
+        sMessage = "The start succeeded. The cancellation request arrived too late."
+    elif not bSettled:
+        sMessage = "The start is still terminating; poll its status for the outcome."
+    elif not bCancelled:
+        sMessage = "The start outcome is still pending. Check its status again."
     return {
         "sName": sName,
-        "sReservationId": reservation.sReservationId,
-        "bCancelled": bSettled,
-        "sState": (
-            recordResult.sState if recordResult
-            else startResultStore.S_RESULT_PENDING
-        ),
-        "sMessage": (
-            "" if bSettled else
-            "The start is still terminating; poll its status for the "
-            "outcome."
-        ),
+        "sReservationId": sReservationId,
+        "bCancelled": bCancelled,
+        "sState": sState,
+        "sMessage": sMessage,
         "bQuarantined": bool(recordResult and recordResult.bQuarantined),
     }
 

@@ -2861,7 +2861,7 @@ var VaibifyContainerManager = (function () {
     }
 
     function _fnReportCancelOutcome(sName, dictCancel) {
-        if (dictCancel.sReservationId) {
+        if (dictCancel.sState === "FAILED" && dictCancel.sReservationId) {
             _dictAcknowledgedStartFailure[sName] = dictCancel.sReservationId;
         }
         if (dictCancel.bQuarantined) {

@@ -386,17 +386,14 @@ def testCancelSettlementWaitReportsTheTaskOutcomeHonestly(monkeypatch):
 
         taskFailed = asyncio.ensure_future(fnFails())
         await asyncio.sleep(0)
-        appState = SimpleNamespace(dictDurableTaskRecords={
-            S_NAME: SimpleNamespace(taskAsync=taskFailed),
-        })
         bFailedSettled = await startReservation._fbAwaitStartTaskSettlement(
-            appState, S_NAME,
+            taskFailed,
         )
         taskHanging = asyncio.ensure_future(fnHangs())
-        appState.dictDurableTaskRecords[S_NAME].taskAsync = taskHanging
         bHangingSettled = await startReservation._fbAwaitStartTaskSettlement(
-            appState, S_NAME,
+            taskHanging,
         )
+        assert not taskHanging.done()
         taskHanging.cancel()
         return bFailedSettled, bHangingSettled
 

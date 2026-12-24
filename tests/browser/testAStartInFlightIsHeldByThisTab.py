@@ -52,3 +52,36 @@ def testATileThisTabIsStartingWearsTheHeldChipAndIsNotLocked(
     assert pageDashboard.locator(f"{S_TILE}.container-tile--locked").count() == 0
     assert pageDashboard.locator(S_TILE).get_attribute("data-locked") is None
     assert pageDashboard.listPageErrors == []
+
+
+@pytest.mark.falsification
+def testLateCancellationReportsSuccessWithoutAcknowledgingAFailure(pageDashboard, serverHub):
+    """Kills: sending a successful reservation back as an acknowledged failure."""
+    from vaibify.gui import startReservation, startResultStore
+
+    recordResult = startResultStore.StartResultRecord(
+        "completed-start", S_CONTAINER_NAME, "initiating-tab", sState="SUCCEEDED",
+    )
+    dictCancel = startReservation._fdictCancelOutcome(
+        S_CONTAINER_NAME, recordResult.sReservationId, recordResult, True,
+    )
+    pageDashboard.goto(serverHub.fsBootstrapUrl(), wait_until="load")
+    pageDashboard.wait_for_selector(S_TILE, timeout=15000)
+    sStart = f"**/api/containers/{S_CONTAINER_NAME}/start"
+    pageDashboard.route(sStart + "/cancel", lambda route: route.fulfill(json=dictCancel))
+    pageDashboard.evaluate(
+        "sName => VaibifyContainerManager.fnCancelStartContainer(sName)", S_CONTAINER_NAME,
+    )
+    pageDashboard.wait_for_selector('.toast.warning:has-text("too late")', timeout=5000)
+    assert not pageDashboard.get_by_text("Start cancelled", exact=True).count()
+
+    pageDashboard.route(sStart, lambda route: route.fulfill(status=202, json={}))
+    pageDashboard.route(sStart + "-status", lambda route: route.fulfill(json={
+        "sState": "FAILED", "sReservationId": "later-start", "sError": "Start refused",
+    }))
+    with pageDashboard.expect_request(sStart) as requestStart:
+        pageDashboard.evaluate(
+            "sName => VaibifyContainerManager.fbStartContainer(sName)", S_CONTAINER_NAME,
+        )
+    assert "sAcknowledgeReservationId" not in requestStart.value.post_data_json
+    assert pageDashboard.listPageErrors == []

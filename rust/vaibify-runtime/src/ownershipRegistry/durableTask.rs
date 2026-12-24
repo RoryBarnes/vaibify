@@ -78,6 +78,11 @@ impl RuntimeOwnershipRegistry {
     ) -> Result<(), OwnershipRegistryError> {
         let recordOwner = self.frecordReadCurrentOwnerMut(recordSnapshot)?;
         recordOwner.fnFinishUnconfirmedDurableStart(recordReservation);
+        if Arc::ptr_eq(&recordOwner.identityResource, &recordReservation.identityResource) {
+            if let Some(recordObservation) = recordReservation.lockCancelObservation.get() {
+                recordObservation.fnFinishQuarantinedOutcome();
+            }
+        }
         Ok(())
     }
 

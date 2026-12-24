@@ -18,6 +18,7 @@ import asyncio
 import os
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
 import pytest
@@ -860,6 +861,7 @@ def test_a_failed_start_still_releases_the_ownership_it_created(
 # Wave 1: cancelling a start, and recovering a lease.
 # ------------------------------------------------------------------
 
+@pytest.mark.falsification
 def test_cancel_start_reaches_its_handler_while_a_start_is_live(
     appHub, tmp_path, monkeypatch,
 ):
@@ -874,6 +876,8 @@ def test_cancel_start_reaches_its_handler_while_a_start_is_live(
 
     Asserted on the CODE, not the wording: 409 with the gate's message
     means the request never reached ``ftCancelStart`` at all.
+
+    Kills: reporting every completed start task as cancelled, even on success.
     """
     executor = HeldStartExecutor()
     fnInstallExecutor(monkeypatch, executor)
@@ -887,6 +891,7 @@ def test_cancel_start_reaches_its_handler_while_a_start_is_live(
 
         reservation = appHub.state.dictContainerOwners[S_PROJECT_NAME].reservation
         assert reservation.sReservationId == dictStart["sReservationId"]
+        sLease = appHub.state.dictContainerOwners[S_PROJECT_NAME].sLeaseId
         recordTask = reservation.recordStartTask
         assert not recordTask.bCancelRequested
         ffdictTerminate = recordTask.fdictTerminateLaunch
@@ -919,7 +924,86 @@ def test_cancel_start_reaches_its_handler_while_a_start_is_live(
         assert bReleasedByCancellation, (
             "cancel did not reach the held start's termination method"
         )
-        fnWaitForSettledResult(client, appHub, dictStart["sReservationId"])
+        assert dictCancel["sState"] == "SUCCEEDED"
+        assert dictCancel["bCancelled"] is False
+        assert "too late" in dictCancel["sMessage"]
+        assert "sLeaseId" not in dictCancel
+        responsePoll = client.get(dictStart["sStatusPath"])
+        assert responsePoll.status_code == 200
+        dictPoll = responsePoll.json()
+        assert dictPoll["sState"] == "SUCCEEDED"
+        assert dictPoll["sContainerId"] == S_STARTED_CONTAINER_ID
+        assert sLease and dictPoll["sLeaseId"] == sLease
+
+
+@pytest.mark.falsification
+@pytest.mark.parametrize("bOtherSession", [False, True])
+def testCancelWaitsOnlyForTheOriginalStartAcrossASameNameRetry(
+    appHub, tmp_path, monkeypatch, bOtherSession,
+):
+    """Hold the first Cancel reply until a replacement start is running.
+
+    Kills: looking up the task by container name after requesting termination.
+    """
+    executor = HeldStartExecutor(startReservation.StartCancelledError("cancelled"))
+    fnInstallExecutor(monkeypatch, executor)
+    monkeypatch.setattr(startReservation, "_F_CANCEL_SETTLE_WAIT_SECONDS", 0.25)
+    sCredential = fsBootstrapCredential(appHub)
+    sNext = fsBootstrapCredential(appHub) if bOtherSession else sCredential
+    sRoute = f"/api/containers/{S_PROJECT_NAME}/start"
+    with fclientLive(appHub, sCredential) as client, ThreadPoolExecutor(max_workers=1) as executorPool:
+        fnRegisterProject(client, tmp_path)
+        dictFirst = client.post(sRoute).json()
+        sFirst = dictFirst["sReservationId"]
+        assert executor.eventEntered.wait(timeout=5)
+        recordTask = appHub.state.dictContainerOwners[S_PROJECT_NAME].reservation.recordStartTask
+        taskFirst = appHub.state.dictDurableTaskRecords[S_PROJECT_NAME].taskAsync
+        ffdictTerminate = recordTask.fdictTerminateLaunch
+        eventTerminated, eventReply = threading.Event(), threading.Event()
+
+        def fdictDelayFirstReply():
+            dictOutcome = ffdictTerminate()
+            if not eventTerminated.is_set():
+                eventTerminated.set()
+                assert eventReply.wait(timeout=10)
+            return dictOutcome
+
+        monkeypatch.setattr(recordTask, "fdictTerminateLaunch", fdictDelayFirstReply)
+        futureCancel = executorPool.submit(
+            client.post, sRoute + "/cancel", params={"sReservationId": sFirst},
+        )
+        try:
+            assert eventTerminated.wait(timeout=5)
+            executor.eventRelease.set()
+            assert fnWaitForSettledResult(client, appHub, sFirst).sState == "FAILED"
+            assert client.get(dictFirst["sStatusPath"]).json()["sState"] == "FAILED"
+            assert taskFirst.done()
+            executor.eventEntered.clear()
+            executor.eventRelease.clear()
+            responseNext = client.post(
+                sRoute, json={"sAcknowledgeReservationId": sFirst},
+                headers={"X-Session-Token": sNext},
+            )
+            assert responseNext.status_code == 202, responseNext.text
+            sSecond = responseNext.json()["sReservationId"]
+            assert sSecond != sFirst and executor.eventEntered.wait(timeout=5)
+            taskSecond = appHub.state.dictDurableTaskRecords[S_PROJECT_NAME].taskAsync
+            assert taskSecond is not taskFirst
+            eventReply.set()
+            responseCancel = futureCancel.result(timeout=5)
+            assert responseCancel.status_code == 200, responseCancel.text
+            assert responseCancel.json() == {
+                "sName": S_PROJECT_NAME, "sReservationId": sFirst,
+                "sState": "FAILED", "bCancelled": True,
+                "sMessage": "", "bQuarantined": False,
+            }
+            reservation = appHub.state.dictContainerOwners[S_PROJECT_NAME].reservation
+            assert reservation.sReservationId == sSecond
+            assert not taskSecond.done() and not reservation.recordStartTask.bCancelRequested
+        finally:
+            eventReply.set()
+            executor.eventRelease.set()
+        fnWaitForSettledResult(client, appHub, sSecond)
 
 
 def test_a_foreign_session_cannot_cancel_another_sessions_start(

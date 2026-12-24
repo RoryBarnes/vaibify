@@ -5885,6 +5885,18 @@ LIST_FALSIFICATIONS = [
     return _fdictTerminationOutcome(processDocker, True, False)""",
     ),
     Falsification(
+        nodeid='tests/testStartReservation.py::test_cancel_start_reaches_its_handler_while_a_start_is_live',
+        source='vaibify/gui/startReservation.py',
+        old='    bCancelled = bSettled and sState == startResultStore.S_RESULT_FAILED',
+        new='    bCancelled = bSettled',
+    ),
+    Falsification(
+        nodeid='tests/testStartReservation.py::testCancelWaitsOnlyForTheOriginalStartAcrossASameNameRetry',
+        source='vaibify/gui/startReservation.py',
+        old='    bSettled = await _fbAwaitStartTaskSettlement(reservation.taskStart)',
+        new='    bSettled = await _fbAwaitStartTaskSettlement(appState.dictDurableTaskRecords[sName].taskAsync)',
+    ),
+    Falsification(
         nodeid='tests/testStartReservationFalsification.py::testCancelFromANonOwningSessionIsRefused',
         source='vaibify/gui/startReservation.py',
         old="""    if recordOwner.sBrowserSessionId not in ("", sBrowserSessionId):
@@ -40532,6 +40544,12 @@ LIST_FALSIFICATIONS = [
             '        and getattr(recordOwner, "sBrowserSessionId", "") == sCallerSessionId)\n'
         ),
         new='    return False\n',
+    ),
+    Falsification(
+        nodeid='tests/browser/testAStartInFlightIsHeldByThisTab.py::testLateCancellationReportsSuccessWithoutAcknowledgingAFailure',
+        source='vaibify/gui/static/scriptContainerManager.js',
+        old='if (dictCancel.sState === "FAILED" && dictCancel.sReservationId) {',
+        new='if (dictCancel.sReservationId) {',
     ),
     Falsification(
         nodeid='tests/browser/testAStartInFlightIsHeldByThisTab.py::testATileThisTabIsStartingWearsTheHeldChipAndIsNotLocked',

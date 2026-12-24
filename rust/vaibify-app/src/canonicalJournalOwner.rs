@@ -982,7 +982,7 @@ mod tests {
     use vaibify_domain::resourceIdentity::{
         BrowserSessionIdentity, LeaseIdentity, ResourceId,
     };
-    use vaibify_runtime::ownershipRegistry::{BrowserLane, StartPollObservation, StartResultState};
+    use vaibify_runtime::ownershipRegistry::{BrowserLane, StartCancelOutcome, StartPollObservation, StartResultState};
     use crate::browserBootstrap::{BootstrapIssuedSession, ReservationDaemonObservation};
     use crate::dockerContainerRead::{ClaimContainerResolution, ClaimProjectMode};
     use crate::journalDiskStore::{JournalStoreError, JournalStoreStage};
@@ -2723,6 +2723,7 @@ mod tests {
         let identityLease = LeaseIdentity::fidentityCreateLease("literal-lease-distinct".into());
         recordOwner.frecordPromoteStartJournal(&dictRegistry, &recordReservation, &recordTask, &identityLease,
             PythonString::fsCreateFromUnicode("2001-02-03T04:05:08+00:00")).unwrap();
+        let recordObservation = dictRegistry.frecordCaptureStartCancelObservation(&recordSnapshot, &recordReservation).unwrap();
         let pathReady = recordFixture.pathControl.join("fixture-start.ready");
         let iChild = fiLaunchCanonicalStartFixture(&mut recordTask, &recordReservation, &pathReady).await;
         recordTask.fnRequestCancel(&recordReservation).unwrap();
@@ -2730,11 +2731,17 @@ mod tests {
         let resultEarly = recordEngine.frecordSettleCanonicalFailedStart(&mut dictRegistry, &mut recordOwner,
             &recordReservation, &recordTask, &identityLease, recordEarly);
         let resultLive = dictRegistry.fbHasLiveDurableTask(&recordSnapshot);
+        let recordEarlyOutcome = recordObservation.frecordReadOutcome();
         let recordExit = tokio::time::timeout(Duration::from_secs(7),
             recordTask.frecordSuperviseCurrent(&recordReservation)).await.unwrap().unwrap();
         assert_eq!(recordExit.iSpawnedPid, iChild);
         assert_eq!(resultEarly.unwrap().optionalresultOwnership, Some(Ok((true, false))));
         assert_eq!(resultLive, Ok(true));
+        let recordUndrained = StartCancelOutcome {
+            recordState: StartResultState::Failed, bQuarantined: true, bSettled: false,
+        };
+        assert_eq!(recordEarlyOutcome, recordUndrained);
+        assert_eq!(recordObservation.frecordReadOutcome(), recordUndrained);
         let pathJournal = recordFixture.pathControl.join("journal/fixture-owner.operationJournal");
         let baQuarantined = fs::read(&pathJournal).unwrap();
         let jsonActual: serde_json::Value = serde_json::from_slice(&baQuarantined).unwrap();
@@ -2745,6 +2752,7 @@ mod tests {
             &recordReservation, &recordTask, &identityLease, recordLate, false), Ok((false, false)));
         assert_eq!(dictRegistry.fbHasLiveDurableTask(&recordSnapshot), Ok(false));
         assert_eq!(dictRegistry.fbReadPoisonPresence(&recordSnapshot), Ok(true));
+        assert_eq!(recordObservation.frecordReadOutcome(), StartCancelOutcome { bSettled: true, ..recordUndrained });
         assert_eq!(dictRegistry.foptionaltReadStartResult(&recordReservation), Some((StartResultState::Failed, true)));
         assert_eq!(fs::read(&pathJournal).unwrap(), baQuarantined);
         fnRequirePhysicalClaimLockHeld(&recordFixture);
@@ -2982,9 +2990,12 @@ mod tests {
             assert_eq!(dictRegistry.frecordObserveStartPoll(&sName, Some(&identityBrowser)),
                 StartPollObservation::Pending { optionalsReservationLabel: Some(sReservationLabel.clone()) });
             assert_eq!(fs::read(&pathJournal).unwrap(), baBefore);
-            if matches!(sCancellation, "task" | "both") {
+            let optionalrecordCancelObservation = matches!(sCancellation, "task" | "both").then(|| {
+                let recordObservation = dictRegistry.frecordCaptureStartCancelObservation(recordOwner.frecordBorrowOwnership(),
+                    &recordReservation).unwrap();
                 recordTask.fnMarkCancelRequested(&recordReservation).unwrap();
-            }
+                recordObservation
+            });
             if matches!(sCancellation, "journal" | "both") {
                 recordOwner.optionalrecordSession.as_mut().unwrap().frecordRequestCancel(&sOperation).unwrap();
             }
@@ -3014,6 +3025,11 @@ mod tests {
                     assert_eq!(fs::read(&pathJournal).unwrap_err().kind(), std::io::ErrorKind::NotFound);
                 }
                 assert_eq!(dictRegistry.foptionaltReadStartResult(&recordReservation), Some((StartResultState::Succeeded, false)));
+                if let Some(recordObservation) = optionalrecordCancelObservation {
+                    assert_eq!(recordObservation.frecordReadOutcome(), StartCancelOutcome {
+                        recordState: StartResultState::Succeeded, bQuarantined: false, bSettled: true,
+                    });
+                }
                 assert_eq!(dictRegistry.frecordObserveStartPoll(&sName, Some(&identityBrowser)),
                     StartPollObservation::SucceededCurrent {
                         sReservationLabel, optionalsContainerId: Some(sExpectedCreatedId.clone()),
