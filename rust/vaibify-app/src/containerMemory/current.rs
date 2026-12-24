@@ -6,8 +6,8 @@ use crate::cgroupMemory::{CgroupMemoryError, frecordParseCgroupMemory};
 use crate::pendingContainerReads::I_MEMORY_READ_TIMEOUT_SECONDS;
 use super::{MemoryHistory, MemoryMeasurement, S_RAISE_CONTAINER_LIMIT};
 
-const I_SAMPLE_INTERVAL_SECONDS: i64 = 15;
-const I_STALE_AFTER_SECONDS: i64 = 3 * I_SAMPLE_INTERVAL_SECONDS;
+pub(super) const I_SAMPLE_INTERVAL_SECONDS: u64 = 15;
+const I_STALE_AFTER_SECONDS: u64 = 3 * I_SAMPLE_INTERVAL_SECONDS;
 
 fn foptionaldReadAge(sStamp: &str, sNow: &str) -> Option<f64> {
     let iElapsed = foptionaliReadUtcMicroseconds(sNow)? - foptionaliReadUtcMicroseconds(sStamp)?;

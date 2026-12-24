@@ -20,6 +20,32 @@ pub(crate) struct ContainerMemorySampler {
 }
 
 impl ContainerMemoryStore {
+    /// The caller owns the loop and its selected client. A new interval
+    /// starts after the previous pass, including when that pass failed.
+    pub(crate) async fn fnRunMemorySampler<S, F>(
+        &self, recordShutdown: tokio::sync::oneshot::Receiver<()>,
+        mut genericSleep: S, mut genericSample: F, fnReportFailure: impl Fn(std::io::Error),
+    )
+    where
+        S: AsyncFnMut(std::time::Duration),
+        F: AsyncFnMut(&Self) -> std::io::Result<()>,
+    {
+        let recordInterval = std::time::Duration::from_secs(super::current::I_SAMPLE_INTERVAL_SECONDS);
+        let futureSample = async {
+            loop {
+                genericSleep(recordInterval).await;
+                if let Err(errorSample) = genericSample(self).await {
+                    fnReportFailure(errorSample);
+                }
+            }
+        };
+        tokio::select! {
+            biased;
+            _ = recordShutdown => {}
+            _ = futureSample => {}
+        }
+    }
+
     /// Snapshot the rows before resolving host mode or doing any Docker IO.
     /// A pass owns the publishing slot, even if its selected client is absent.
     pub(crate) async fn flistSampleOwnedContainers<F, R>(
@@ -140,6 +166,95 @@ mod tests {
         );
         dictRegistry.fnRecordAdoptedOwnerWithContainerId(ResourceName::fsCreate(sName.into()),
             ResourceId::fidentityCreateId(format!("canonical-{sName}")), identityOwner, None, Some(sId.into())).unwrap();
+    }
+
+    #[tokio::test]
+    async fn fnWaitBetweenPassesAndContinueAfterAReportedSamplerFailure() {
+        let recordStore = ContainerMemoryStore::default();
+        let (recordStop, recordShutdown) = tokio::sync::oneshot::channel();
+        let recordNext = tokio::sync::Semaphore::new(0);
+        let recordFinish = tokio::sync::Semaphore::new(0);
+        let listEvents = std::cell::RefCell::new(Vec::new());
+        let mut iPass = 0;
+        let mut futureRun = std::pin::pin!(recordStore.fnRunMemorySampler(recordShutdown,
+            async |recordInterval| {
+                assert_eq!(recordInterval, std::time::Duration::from_secs(15));
+                listEvents.borrow_mut().push("sleep");
+                recordNext.acquire().await.unwrap().forget();
+            },
+            async |recordActive| {
+                assert!(std::ptr::eq(recordActive, &recordStore));
+                iPass += 1;
+                listEvents.borrow_mut().push("sample");
+                recordFinish.acquire().await.unwrap().forget();
+                if iPass == 1 { return Err(std::io::Error::other("fixture failure")); }
+                listEvents.borrow_mut().push("complete");
+                Ok(())
+            },
+            |errorSample| {
+                assert_eq!(errorSample.to_string(), "fixture failure");
+                listEvents.borrow_mut().push("report");
+            }));
+        assert!(futures_util::poll!(&mut futureRun).is_pending());
+        assert_eq!(*listEvents.borrow(), ["sleep"]);
+        for sExpected in ["report", "complete"] {
+            recordNext.add_permits(1);
+            assert!(futures_util::poll!(&mut futureRun).is_pending());
+            assert_eq!(listEvents.borrow().last(), Some(&"sample"));
+            recordFinish.add_permits(1);
+            assert!(futures_util::poll!(&mut futureRun).is_pending());
+            assert!(listEvents.borrow().ends_with(&[sExpected, "sleep"]));
+        }
+        recordStop.send(()).unwrap();
+        recordNext.add_permits(1);
+        assert!(futures_util::poll!(&mut futureRun).is_ready());
+        assert_eq!(*listEvents.borrow(), ["sleep", "sample", "report", "sleep", "sample", "complete", "sleep"]);
+    }
+
+    #[tokio::test]
+    async fn fnStopTheSamplerDuringAReadWithoutReleasingItsPendingSlot() {
+        let recordStore = ContainerMemoryStore::default();
+        let sName = ResourceName::fsCreate("fixture-owner".into());
+        let sId = "da58".repeat(16);
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        fnAdoptMemoryFixture(&mut dictRegistry, sName.fsBorrowName(), &sId);
+        let lockRegistry = tokio::sync::Mutex::new(dictRegistry);
+        let mut listReplies = vec![Some((200, S_VERSION.into()))];
+        listReplies.extend(vec![Some((200, fsDescribeRunningFixture(&sId))); 2]);
+        let (recordDocker, taskProtocol) = ftStartContainerProtocolFixture(listReplies).await;
+        let mut recordSampler = ContainerMemorySampler::frecordPrepare(recordDocker).await.unwrap();
+        let (recordStop, recordShutdown) = tokio::sync::oneshot::channel();
+        let recordEntered = std::sync::Arc::new(tokio::sync::Notify::new());
+        let recordRelease = std::sync::Arc::new(tokio::sync::Notify::new());
+        let mut futureRun = std::pin::pin!(recordStore.fnRunMemorySampler(recordShutdown,
+            async |_| tokio::task::yield_now().await,
+            async |recordActive: &ContainerMemoryStore| {
+                let recordStart = recordEntered.clone();
+                let recordWait = recordRelease.clone();
+                let listFailures = recordActive.flistSampleOwnedContainers(
+                    &lockRegistry, Some(&mut recordSampler), |_| false, move |_, sTarget| async move {
+                        recordStart.notify_one();
+                        recordWait.notified().await;
+                        Ok(sTarget)
+                    }, || panic!("unexpected publication after shutdown")).await;
+                assert!(listFailures.is_empty());
+                Ok(())
+            }, |_| panic!("unexpected sampler error")));
+        tokio::select! {
+            _ = &mut futureRun => panic!("unexpected sampler exit before the read"),
+            _ = recordEntered.notified() => {}
+            _ = tokio::time::sleep(std::time::Duration::from_secs(4)) => panic!("read did not start"),
+        }
+        recordStop.send(()).unwrap();
+        assert!(futures_util::poll!(&mut futureRun).is_ready());
+        assert!(recordStore.recordReads.fbHasPendingRead(sName.fsBorrowName()));
+        let optionaliSecond = recordStore.recordReads.foptionalgenericReadWithDeadline(
+            sName.fsBorrowName(), || async { 2 }).await.unwrap();
+        assert_eq!(optionaliSecond, None);
+        recordRelease.notify_one();
+        super::super::tests::fnWaitForReadSlot(&recordStore, &sName).await;
+        assert!(recordStore.foptionalrecordReadHistory(&sName).is_none());
+        assert_eq!(flistFinishContainerProtocolFixture(taskProtocol).await.len(), 3);
     }
 
     #[tokio::test]

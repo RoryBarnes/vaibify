@@ -318,7 +318,7 @@ mod tests {
         assert_eq!(recordCurrent.recordSample.optionaliWorkingSetBytes, Some(i128::from(iUsage) - 10));
     }
 
-    async fn fnWaitForReadSlot(recordStore: &ContainerMemoryStore, sName: &ResourceName) {
+    pub(super) async fn fnWaitForReadSlot(recordStore: &ContainerMemoryStore, sName: &ResourceName) {
         tokio::time::timeout(Duration::from_secs(4), async {
             while recordStore.recordReads.fbHasPendingRead(sName.fsBorrowName()) { tokio::task::yield_now().await; }
         }).await.unwrap();
