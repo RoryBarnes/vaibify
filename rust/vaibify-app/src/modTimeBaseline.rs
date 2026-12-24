@@ -89,6 +89,7 @@ impl ModTimeBaseline {
 mod tests {
     use super::*;
     use serde_json::json;
+    use vaibify_runtime::workflowPlanning::flistResolveCheckedPaths;
 
     fn fdictTimes(jsonTimes: &Value) -> BTreeMap<String, String> { serde_json::from_value(jsonTimes.clone()).unwrap() }
 
@@ -96,6 +97,30 @@ mod tests {
 
     fn fjsonRun(sEnd: &str) -> Value {
         json!({"bRunning":false, "sWorkflowPath":"one", "sStartTime":"s", "sEndTime":sEnd, "dictRunOutputModTimes":{"a":"2"}})
+    }
+
+    #[test]
+    fn fnCheckOutputsInTheStepAndInputsInTheRepository() {
+        let jsonWorkflow = json!({"listSteps":[
+            {"sDirectory":"one", "saPlotFiles":["{sPlot}/a.{sType}"], "saOutputDataFiles":["b/../c", "/abs/{sType}", ""],
+                "saInputDataFiles":["in/x", "/abs/y", "{unknown}/z", "{sType}"]},
+            {"sDirectory":null, "saOutputDataFiles":["{unknown}"]}, {"sDirectory":"/else/", "saPlotFiles":["p"]}]});
+        let jsonVariables = json!({"sRepoRoot":"/repo", "sPlot":"Plot", "sType":"pdf"});
+        assert_eq!(json!(flistResolveCheckedPaths(&jsonWorkflow, &jsonVariables).unwrap()), json!([
+            [0, ["/repo/one/b/../c", "/abs/pdf", "/repo/one/", "/repo/one/Plot/a.pdf", "/repo/in/x", "/abs/y", "/repo/pdf"]],
+            [1, ["/repo/{unknown}"]], [2, ["/else/p"]]]));
+        assert_eq!(flistResolveCheckedPaths(&jsonWorkflow, &json!({})).unwrap()[0].1,
+            ["one/b/../c", "/abs/{sType}", "one/", "one/{sPlot}/a.{sType}", "/abs/y"]);
+        assert!(flistResolveCheckedPaths(&json!({}), &json!({})).unwrap().is_empty());
+        for (jsonBad, jsonValues, sReason) in [
+            (json!([]), json!({}), "UnsupportedWorkflowObject"), (json!({"listSteps":null}), json!({}), "UnsupportedStepsArray"),
+            (json!({"listSteps":[null]}), json!({}), "UnsupportedStepObject"),
+            (json!({"listSteps":[{"sDirectory":3}]}), json!({}), "sDirectory must be a string"),
+            (json!({"listSteps":[{"saInputDataFiles":"x"}]}), json!({}), "saInputDataFiles must be an array of strings"),
+            (json!({}), json!([]), "workflow variables must be an object of strings"),
+        ] {
+            assert_eq!(flistResolveCheckedPaths(&jsonBad, &jsonValues).unwrap_err(), sReason);
+        }
     }
 
     #[test]

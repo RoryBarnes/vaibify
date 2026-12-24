@@ -457,6 +457,42 @@ pub fn flistResolveStepOutputPaths(
     }).collect())
 }
 
+fn fsJoinPosixPath(sBase: &str, sPath: &str) -> String {
+    if sPath.starts_with('/') || sBase.is_empty() { sPath.to_string() }
+    else if sBase.ends_with('/') { format!("{sBase}{sPath}") }
+    else { format!("{sBase}/{sPath}") }
+}
+
+/// List the files whose times a check compares for each step: data outputs,
+/// plots, then inputs. Outputs belong to the step's directory and inputs to
+/// the repository. An input that keeps a token or has no root is left out.
+/// Path spelling is unchanged, and the result grants no file access.
+pub fn flistResolveCheckedPaths(jsonWorkflow: &Value, jsonVariables: &Value) -> Result<Vec<(usize, Vec<String>)>, String> {
+    let dictWorkflow = jsonWorkflow.as_object().ok_or("UnsupportedWorkflowObject")?;
+    let dictVariables = fdictReadWorkflowVariables(jsonVariables)?;
+    let sRepoRoot = dictVariables.get("sRepoRoot").map(String::as_str).unwrap_or("");
+    let Some(jsonSteps) = dictWorkflow.get("listSteps") else { return Ok(Vec::new()); };
+    jsonSteps.as_array().ok_or("UnsupportedStepsArray")?.iter().enumerate().map(|(iIndex, jsonStep)| {
+        if !jsonStep.is_object() { return Err("UnsupportedStepObject".into()); }
+        let sDirectory = match jsonStep.get("sDirectory") {
+            Some(Value::Null) => String::new(),
+            _ => fsReadStepString(jsonStep, "sDirectory")?,
+        };
+        let mut saOutputs = flistReadFieldStrings(jsonStep, "saOutputDataFiles")?;
+        saOutputs.extend(flistReadFieldStrings(jsonStep, "saPlotFiles")?);
+        let mut saPaths: Vec<String> = saOutputs.iter().map(|sOutput| {
+            let sFile = fsSubstituteWorkflowVariables(sOutput, &dictVariables);
+            fsJoinPosixPath(sRepoRoot, &fsJoinPosixPath(&sDirectory, &sFile))
+        }).collect();
+        for sInput in flistReadFieldStrings(jsonStep, "saInputDataFiles")? {
+            let sFile = fsSubstituteWorkflowVariables(&sInput, &dictVariables);
+            if sFile.contains('{') || (sRepoRoot.is_empty() && !sFile.starts_with('/')) { continue; }
+            saPaths.push(fsJoinPosixPath(sRepoRoot, &sFile));
+        }
+        Ok((iIndex, saPaths))
+    }).collect()
+}
+
 fn fsResolveScratchPathText(sPath: &str, sStepWorkdir: &str, dictVariables: &BTreeMap<String, String>) -> String {
     let sResolved = fsSubstituteWorkflowVariables(sPath, dictVariables);
     if sResolved.is_empty() || sResolved.starts_with('/') { return String::new(); }
