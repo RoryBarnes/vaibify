@@ -26,7 +26,7 @@ impl fmt::Display for JournalJsonEncodeError {
 
 impl Error for JournalJsonEncodeError {}
 
-fn fsFormatJournalPythonFloat(dValue: f64) -> Result<String, JournalJsonEncodeError> {
+pub(crate) fn fsFormatJournalPythonFloat(dValue: f64) -> Result<String, JournalJsonEncodeError> {
     if dValue.is_nan() { return Ok("NaN".into()); }
     if dValue.is_infinite() {
         return Ok(if dValue.is_sign_negative() { "-Infinity" } else { "Infinity" }.into());

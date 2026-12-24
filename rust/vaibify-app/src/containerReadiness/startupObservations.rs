@@ -50,30 +50,9 @@ pub(super) fn foptionallistDescribe(listObservations: &[DecodedJournalValue]) ->
 }
 
 fn fsQuoteCode(sCode: &str) -> String {
-    let sQuote = if sCode.contains('\'') && !sCode.contains('"') { '"' } else { '\'' };
-    let mut sQuoted = sQuote.to_string();
-    for sCharacter in sCode.chars() {
-        match sCharacter {
-            '\n' => sQuoted.push_str("\\n"),
-            '\r' => sQuoted.push_str("\\r"),
-            '\t' => sQuoted.push_str("\\t"),
-            _ if sCharacter == sQuote || sCharacter == '\\' => {
-                sQuoted.push('\\');
-                sQuoted.push(sCharacter);
-            }
-            // A leading space keeps Rust from escaping a printable combining mark.
-            _ if sCharacter.is_ascii_control() || (!sCharacter.is_ascii()
-                && format!(" {sCharacter}").escape_debug().nth(1) == Some('\\')) => {
-                let iCode = sCharacter as u32;
-                if iCode <= 255 { sQuoted.push_str(&format!("\\x{iCode:02x}")); }
-                else if iCode <= 0xffff { sQuoted.push_str(&format!("\\u{iCode:04x}")); }
-                else { sQuoted.push_str(&format!("\\U{iCode:08x}")); }
-            }
-            _ => sQuoted.push(sCharacter),
-        }
-    }
-    sQuoted.push(sQuote);
-    sQuoted
+    crate::pythonCharacters::fsQuotePythonString(
+        &vaibify_domain::operationJournal::PythonString::fsCreateFromUnicode(sCode),
+    )
 }
 
 #[test]

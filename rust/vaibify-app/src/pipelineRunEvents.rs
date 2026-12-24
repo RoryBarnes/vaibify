@@ -119,6 +119,110 @@ pub(crate) fn fdictBuildSharingEvent(
     Ok(dictEvent)
 }
 
+fn fjsonCreateStepOutput(sLine: PythonString) -> DecodedJournalValue {
+    let mut dictOutput = DecodedJournalObject::fdictCreateEmpty();
+    fnInsertText(&mut dictOutput, "sType", "output");
+    dictOutput.fnInsertDecoded(PythonString::fsCreateFromUnicode("sLine"), DecodedJournalValue::String(sLine));
+    DecodedJournalValue::Object(dictOutput)
+}
+
+// The loader requires a name but leaves its JSON type unchanged.
+// Python displays top-level strings directly and quotes strings inside collections.
+fn fsDisplayStepName(jsonName: &DecodedJournalValue) -> std::io::Result<PythonString> {
+    use crate::pythonCharacters::fsQuotePythonString;
+    if let DecodedJournalValue::String(sName) = jsonName { return Ok(sName.clone()); }
+    let mut sDisplay = String::new();
+    let mut listPending = vec![(jsonName, 0usize)];
+    while let Some((jsonValue, iIndex)) = listPending.pop() {
+        match jsonValue {
+            DecodedJournalValue::Null => sDisplay.push_str("None"),
+            DecodedJournalValue::Boolean(bValue) => sDisplay.push_str(if *bValue { "True" } else { "False" }),
+            DecodedJournalValue::Integer(iValue) => sDisplay.push_str(iValue.fsBorrowCanonicalDecimal()),
+            DecodedJournalValue::Float(dValue) if dValue.is_nan() => sDisplay.push_str("nan"),
+            DecodedJournalValue::Float(dValue) if dValue.is_infinite() => sDisplay.push_str(
+                if dValue.is_sign_negative() { "-inf" } else { "inf" }),
+            DecodedJournalValue::Float(dValue) => sDisplay.push_str(
+                &crate::journalJsonEncoding::fsFormatJournalPythonFloat(*dValue).map_err(std::io::Error::other)?),
+            DecodedJournalValue::String(sValue) => sDisplay.push_str(&fsQuotePythonString(sValue)),
+            DecodedJournalValue::Array(listItems) => {
+                if iIndex == 0 { sDisplay.push('['); }
+                let Some(jsonItem) = listItems.get(iIndex) else { sDisplay.push(']'); continue; };
+                if iIndex != 0 { sDisplay.push_str(", "); }
+                listPending.push((jsonValue, iIndex + 1));
+                listPending.push((jsonItem, 0));
+            }
+            DecodedJournalValue::Object(dictItems) => {
+                if iIndex == 0 { sDisplay.push('{'); }
+                let Some((sKey, jsonItem)) = dictItems.flistBorrowEntries().get(iIndex) else {
+                    sDisplay.push('}'); continue;
+                };
+                if iIndex != 0 { sDisplay.push_str(", "); }
+                sDisplay.push_str(&fsQuotePythonString(sKey));
+                sDisplay.push_str(": ");
+                listPending.push((jsonValue, iIndex + 1));
+                listPending.push((jsonItem, 0));
+            }
+        }
+    }
+    Ok(PythonString::fsCreateFromUnicode(&sDisplay))
+}
+
+fn flistBuildStepBanner(
+    sStepLabel: &str, sName: &PythonString, optionalsMissing: Option<&PythonString>,
+) -> Vec<PythonString> {
+    let mut iaBanner: Vec<u32> = format!("Step {sStepLabel} - ").chars().map(u32::from).collect();
+    iaBanner.extend_from_slice(sName.flistBorrowCodepoints());
+    if let Some(sMissing) = optionalsMissing {
+        let mut iaLine: Vec<u32> = "SKIPPED: ".chars().map(u32::from).collect();
+        iaLine.extend(iaBanner);
+        iaLine.extend(" (dependency not found: ".chars().map(u32::from));
+        iaLine.extend_from_slice(sMissing.flistBorrowCodepoints());
+        iaLine.push(u32::from(b')'));
+        return vec![PythonString::fsCreateFromCodepoints(iaLine).expect("decoded dependency message")];
+    }
+    let sRule = PythonString::fsCreateFromUnicode(&"=".repeat(iaBanner.len()));
+    let sBlank = PythonString::fsCreateFromUnicode("");
+    let sBanner = PythonString::fsCreateFromCodepoints(iaBanner).expect("decoded step banner");
+    vec![sBlank.clone(), sRule.clone(), sBanner, sRule, sBlank]
+}
+
+/// Prepare a selected automatic step. The caller supplies its authorized
+/// file check. Only a delivered start event allows execution to proceed.
+pub(crate) async fn fbPrepareAutomaticStep<F, G>(
+    dictWorkflow: &DecodedJournalObject, iIndex: usize, sStepLabel: &str, dictVariables: &DecodedJournalObject,
+    mut genericIsFile: F, mut genericDeliver: G,
+) -> std::io::Result<bool>
+where
+    F: AsyncFnMut(&PythonString) -> std::io::Result<bool>,
+    G: AsyncFnMut(DecodedJournalValue) -> std::io::Result<()>,
+{
+    let dictStep = crate::pipelineState::fdictReadAutomaticStep(dictWorkflow, iIndex).map_err(std::io::Error::other)?;
+    let jsonStart = crate::pipelineState::fjsonBuildAutomaticStepEvent(dictWorkflow, iIndex)
+        .map_err(std::io::Error::other)?;
+    let sName = match dictStep.foptionaljsonFind("sName") {
+        None => PythonString::fsCreateFromUnicode(&format!("Step {}", iIndex + 1)),
+        Some(jsonName) => fsDisplayStepName(jsonName)?,
+    };
+    let mut optionalsMissing = None;
+    for sPath in crate::pipelineSteps::fsaCollectStepDependencies(dictStep, dictVariables).map_err(std::io::Error::other)? {
+        if !genericIsFile(&sPath).await? {
+            optionalsMissing = Some(sPath);
+            break;
+        }
+    }
+    for sLine in flistBuildStepBanner(sStepLabel, &sName, optionalsMissing.as_ref()) {
+        genericDeliver(fjsonCreateStepOutput(sLine)).await?;
+    }
+    let jsonStatus = if optionalsMissing.is_some() {
+        serde_json::json!({"sType":"stepFail", "iStepNumber":iIndex + 1, "iExitCode":1})
+    } else { jsonStart };
+    let recordPolicy = crate::journalJsonNumber::JournalIntegerDigitPolicy::frecordCreate(0).expect("generated numbers");
+    let jsonEvent = crate::journalJsonValue::fjsonDecodeJournalJsonValue(jsonStatus.to_string().as_bytes(), recordPolicy)
+        .map_err(std::io::Error::other)?;
+    genericDeliver(jsonEvent).await?;
+    Ok(optionalsMissing.is_none())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -165,8 +269,12 @@ mod tests {
     }
 
     fn fjsonReadEvent(dictEvent: DecodedJournalObject) -> Value {
+        fjsonReadDecodedEvent(&DecodedJournalValue::Object(dictEvent))
+    }
+
+    fn fjsonReadDecodedEvent(jsonEvent: &DecodedJournalValue) -> Value {
         let recordPolicy = JournalIntegerDigitPolicy::frecordCreate(0).unwrap();
-        let baEvent = fbaEncodeJournalJsonValue(&DecodedJournalValue::Object(dictEvent), recordPolicy).unwrap();
+        let baEvent = fbaEncodeJournalJsonValue(jsonEvent, recordPolicy).unwrap();
         serde_json::from_slice(&baEvent).unwrap()
     }
 
@@ -292,5 +400,113 @@ mod tests {
             Some(DecodedJournalValue::Array(listIndices)) if listIndices.is_empty()));
         let _ = jsonNotice.as_object_mut().unwrap().remove("dictContainerLimits");
         assert!(fdictBuildSharingEvent("runAll", &dictRequest, &jsonNotice, recordPolicy).is_err());
+    }
+
+    #[tokio::test]
+    async fn fnStopAtTheFirstNonFileAndReportOnlyThatDependency() {
+        let dictWorkflow = fdictReadRequest(r#"{"listSteps":[{"bInteractive":true}, {
+            "sName":"build", "saDataCommands":["{step:a.x} {step:a.x} {Step2.y} {Step9.z}"]
+        }]}"#);
+        let dictVariables = fdictReadRequest(r#"{"step:a.x":"Cargo.toml","Step2.y":"src","Step9.z":"later"}"#);
+        let mut saChecks = Vec::new();
+        let mut listEvents = Vec::new();
+        let bReady = fbPrepareAutomaticStep(&dictWorkflow, 1, "A01", &dictVariables,
+            async |sPath| {
+                let sFile = crate::pythonCharacters::foptionalsReadUnicode(sPath).unwrap();
+                assert!(matches!(sFile.as_str(), "Cargo.toml" | "src"));
+                let pathFixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(&sFile);
+                saChecks.push(sFile);
+                Ok(tokio::fs::metadata(pathFixture).await?.is_file())
+            },
+            async |jsonEvent| { listEvents.push(fjsonReadDecodedEvent(&jsonEvent)); Ok(()) },
+        ).await.unwrap();
+        assert!(!bReady);
+        assert_eq!(saChecks, ["Cargo.toml", "src"]);
+        assert_eq!(listEvents, vec![
+            json!({"sType":"output","sLine":"SKIPPED: Step A01 - build (dependency not found: src)"}),
+            json!({"sType":"stepFail","iStepNumber":2,"iExitCode":1}),
+        ]);
+    }
+
+    #[tokio::test]
+    async fn fnEmitTheCompleteBannerBeforeStartingTheSelectedStep() {
+        let dictWorkflow = fdictReadRequest(r#"{"fDefaultWallClockBudgetSeconds":2.5,
+            "listSteps":[{},{"bInteractive":true},{"sName":"α🎯","saPlotCommands":["{Step1.x}"]}]}"#);
+        let dictVariables = fdictReadRequest(r#"{"Step1.x":"input"}"#);
+        let mut listEvents = Vec::new();
+        let bReady = fbPrepareAutomaticStep(&dictWorkflow, 2, "A02", &dictVariables,
+            async |sPath| { assert!(sPath.fbEqualsUnicode("input")); Ok(true) },
+            async |jsonEvent| { listEvents.push(fjsonReadDecodedEvent(&jsonEvent)); Ok(()) },
+        ).await.unwrap();
+        assert!(bReady);
+        let mut listExpected: Vec<_> = ["", "=============", "Step A02 - α🎯", "=============", ""]
+            .into_iter().map(|sLine| json!({"sType":"output","sLine":sLine})).collect();
+        listExpected.push(json!({"sType":"stepStarted","iStepNumber":3,"fWallClockBudgetSeconds":2.5}));
+        assert_eq!(listEvents, listExpected);
+        let jsonUpdate = crate::pipelineState::fjsonBuildStepUpdateFromEvent(&listEvents[5], "now").unwrap();
+        assert_eq!(jsonUpdate["iActiveStep"], 3);
+        assert_eq!(jsonUpdate["fActiveStepBudgetSeconds"], 2.5);
+    }
+
+    #[tokio::test]
+    async fn fnPropagateCheckAndDeliveryErrorsWithoutApprovingExecution() {
+        let dictWorkflow = fdictReadRequest(r#"{"listSteps":[{"saCommands":["{Step1.x}"]},{"bInteractive":"yes"}]}"#);
+        let dictVariables = fdictReadRequest(r#"{"Step1.x":"input"}"#);
+        let errorCheck = fbPrepareAutomaticStep(&dictWorkflow, 0, "A01", &dictVariables,
+            async |_| Err(std::io::Error::other("unavailable")), async |_| panic!("unexpected event"),
+        ).await.unwrap_err();
+        assert_eq!(errorCheck.to_string(), "unavailable");
+        for iFailed in 1..=6 {
+            let mut iCalls = 0;
+            let errorSend = fbPrepareAutomaticStep(&dictWorkflow, 0, "A01", &dictVariables, async |_| Ok(true),
+                async |_| {
+                    iCalls += 1;
+                    if iCalls == iFailed { return Err(std::io::Error::other("disconnected")); }
+                    Ok(())
+                },
+            ).await.unwrap_err();
+            assert_eq!(errorSend.to_string(), "disconnected");
+            assert_eq!(iCalls, iFailed);
+        }
+        for iIndex in [1, 2] {
+            assert!(fbPrepareAutomaticStep(&dictWorkflow, iIndex, "A02", &dictVariables,
+                async |_| panic!("unexpected check"), async |_| panic!("unexpected event"),
+            ).await.is_err());
+        }
+    }
+
+    #[test]
+    fn fnKeepUnpairedSurrogatesInStepOutput() {
+        let sName = PythonString::fsCreateFromCodepoints(vec![0xd800]).unwrap();
+        let sPath = PythonString::fsCreateFromCodepoints(vec![0xdc80]).unwrap();
+        let listLines = flistBuildStepBanner("A01", &sName, Some(&sPath));
+        let dictExpected = fdictReadRequest(r#"{"sLine":"SKIPPED: Step A01 - \ud800 (dependency not found: \udc80)"}"#);
+        let Some(DecodedJournalValue::String(sExpected)) = dictExpected.foptionaljsonFind("sLine") else { panic!() };
+        assert_eq!(listLines, [sExpected.clone()]);
+    }
+
+    #[tokio::test]
+    async fn fnDisplayTheDecodedNameEvenWhenItIsNotText() {
+        let dictWorkflow = fdictReadRequest(r#"{"listSteps":[
+            {"sName":null, "saDataCommands":["{Step1.x}"]}, {"sName":42}, {"sName":false},
+            {"sName":{"z":[null, true, 2.0, -0.0, 1e-8, "don't", "\udc80"],"a":{}}}, {}
+        ]}"#);
+        let dictVariables = fdictReadRequest(r#"{"Step1.x":"absent"}"#);
+        let saNames = ["None", "42", "False", r#"{'z': [None, True, 2.0, -0.0, 1e-08, "don't", '\udc80'], 'a': {}}"#, "Step 5"];
+        for (iIndex, sExpected) in saNames.into_iter().enumerate() {
+            let mut listEvents = Vec::new();
+            let sLabel = format!("A{:02}", iIndex + 1);
+            let bReady = fbPrepareAutomaticStep(&dictWorkflow, iIndex, &sLabel, &dictVariables, async |_| Ok(false),
+                async |jsonEvent| { listEvents.push(fjsonReadDecodedEvent(&jsonEvent)); Ok(()) },
+            ).await.unwrap();
+            assert_eq!(bReady, iIndex != 0);
+            if iIndex == 0 {
+                assert_eq!(listEvents[0]["sLine"], "SKIPPED: Step A01 - None (dependency not found: absent)");
+                assert_eq!(listEvents[1]["sType"], "stepFail");
+            } else {
+                assert_eq!(listEvents[2]["sLine"], format!("Step {sLabel} - {sExpected}"));
+                assert_eq!(listEvents[5]["sType"], "stepStarted");
+            }
+        }
     }
 }

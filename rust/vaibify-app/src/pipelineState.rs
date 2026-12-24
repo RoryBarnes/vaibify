@@ -82,16 +82,26 @@ fn fdReadPositiveBudget(optionaljsonValue: Option<&DecodedJournalValue>) -> Resu
     Ok(if dBudget > 0.0 { dBudget } else { 0.0 })
 }
 
-/// For a selected automatic step whose dependencies have already passed.
-pub(crate) fn fjsonBuildAutomaticStepEvent(
+pub(crate) fn fdictReadAutomaticStep(
     dictWorkflow: &DecodedJournalObject, iIndex: usize,
-) -> Result<Value, &'static str> {
+) -> Result<&DecodedJournalObject, &'static str> {
     let Some(DecodedJournalValue::Array(listSteps)) = dictWorkflow.foptionaljsonFind("listSteps") else {
         return Err("Missing workflow steps");
     };
-    let Some(DecodedJournalValue::Object(dictStep)) = listSteps.get(iIndex) else {
+    let Some(jsonStep @ DecodedJournalValue::Object(dictStep)) = listSteps.get(iIndex) else {
         return Err("Missing or invalid workflow step");
     };
+    if vaibify_domain::stepLabels::fbClassifyDecodedStep(jsonStep) {
+        return Err("Expected an automatic step");
+    }
+    Ok(dictStep)
+}
+
+/// Resolve the budget before dependency checks. Emit this event only after they pass.
+pub(crate) fn fjsonBuildAutomaticStepEvent(
+    dictWorkflow: &DecodedJournalObject, iIndex: usize,
+) -> Result<Value, &'static str> {
+    let dictStep = fdictReadAutomaticStep(dictWorkflow, iIndex)?;
     let mut dBudget = fdReadPositiveBudget(dictStep.foptionaljsonFind("fWallClockBudgetSeconds"))?;
     if dBudget == 0.0 {
         dBudget = fdReadPositiveBudget(dictWorkflow.foptionaljsonFind("fDefaultWallClockBudgetSeconds"))?;
