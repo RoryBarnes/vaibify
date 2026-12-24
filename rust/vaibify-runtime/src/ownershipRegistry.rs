@@ -363,6 +363,7 @@ impl OwnershipRegistryRecord {
 
 pub struct RuntimeOwnershipRegistry {
     dictOwners: BTreeMap<ResourceName, OwnershipRegistryRecord>,
+    dictLastRunByProject: BTreeMap<String, BTreeMap<String, (String, String)>>,
     dictLiveTerminalIds: BTreeMap<ResourceName, BTreeSet<PythonString>>,
     listSettledStartResults: Vec<SettledStartRetention>,
     iNextAdoptionOrder: u128,
@@ -388,6 +389,7 @@ impl RuntimeOwnershipRegistry {
         dStartResultLifetimeSeconds: f64, dFailedStartResultLifetimeSeconds: f64, dHeartbeatStaleSeconds: f64,
     ) -> Self {
         Self { dictOwners: BTreeMap::new(), dictLiveTerminalIds: BTreeMap::new(),
+            dictLastRunByProject: BTreeMap::new(),
             listSettledStartResults: Vec::new(), iNextAdoptionOrder: 0,
             iNextStartCreationOrder: 0, iNextDurableTaskRegistrationOrder: 0,
             dStartResultLifetimeSeconds, dFailedStartResultLifetimeSeconds, dHeartbeatStaleSeconds }
@@ -1723,6 +1725,101 @@ mod tests {
             &recordUnbound, &identityForeignBrowser, &LeaseIdentity::fidentityCreateLease(String::from("lease-B")),
         ), Ok(true));
         assert_eq!(dictRegistry.fbReadPoisonPresence(&recordUnbound), Ok(false));
+    }
+
+    #[test]
+    fn fnDeriveRunDirectoryFromTheLoadedWorkflowPath() {
+        for (sPath, sExpected) in [
+            ("/α/.vaibify/projects/sub/.vaibify/projects/x.json", "/α/.vaibify/projects/sub"),
+            ("/work/.vaibify/projects/sub/.vaibify/workflows/y.json", "/work"),
+            ("/old/.vaibify/workflows/z.json", "/old"),
+            ("/.vaibify/workflows/project.json", ""),
+            ("/.vaibify/projects/sub/.vaibify/workflows/project.json", "/.vaibify/projects/sub"),
+            ("/work///project.json", "/work"), ("a/../b/project.json", "a/../b"),
+            ("/project.json", "/"), ("//project.json", "//"), ("project.json", ""),
+            ("folder/notproject.json", ""), ("/work/other.json", ""), ("", ""),
+        ] {
+            let recordRun = PipelineRun { sWorkflowPath: sPath.into(), sProjectRepoPath: "/elsewhere".into(),
+                sWorkflowName: "same".into(), sRunId: "test".into() };
+            assert_eq!(recordRun.fsDeriveProjectDirectory(), sExpected, "{sPath:?}");
+        }
+    }
+
+    #[test]
+    fn fnRememberOnlyRegisteredRunsByContainerAndLoadedDirectory() {
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let sName = ResourceName::fsCreate("first".into());
+        let identityResource = ResourceId::fidentityCreateId("resource".into());
+        let sId = S_FIRST_CREATED_CONTAINER_ID;
+        dictRegistry.fnRecordAdoptedOwnerWithContainerId(sName.clone(), identityResource.clone(),
+            fidentityCreateFixture("lease-A", "7", "browser-A"), None, Some(sId.into())).unwrap();
+        let recordOwner = dictRegistry.frecordCaptureOwnership(&sName, &identityResource).unwrap();
+        let recordRun = PipelineRun { sWorkflowPath: "/input/project.json".into(), sProjectRepoPath: "/output".into(),
+            sWorkflowName: "same".into(), sRunId: "test".into() };
+        let recordFirst = dictRegistry.frecordBeginPipelineRun(&recordOwner, "first".into(), &recordRun).unwrap();
+        let mut recordNext = PipelineRun { sWorkflowPath: "/input/.vaibify/projects/next.json".into(), ..recordRun };
+        assert!(matches!(dictRegistry.frecordBeginPipelineRun(&recordOwner, "busy".into(), &recordNext),
+            Err(OwnershipRegistryError::DurableTaskBusy { .. })));
+        assert_eq!(dictRegistry.foptionaltBorrowLastPipelineRun(sId, "/input"), Some(("/output", "/input/project.json")));
+        assert_eq!(dictRegistry.foptionaltBorrowLastPipelineRun(sId, "/output"), None);
+        assert_eq!(dictRegistry.foptionaltBorrowLastPipelineRun(S_SECOND_CREATED_CONTAINER_ID, "/input"), None);
+        recordNext.sProjectRepoPath = "/second".into();
+        let recordSecond = dictRegistry.frecordBeginPipelineRun(&recordOwner, "second".into(), &recordNext).unwrap();
+        assert!(dictRegistry.fbFinishDurableTaskMember(&recordSecond));
+        assert!(dictRegistry.fbFinishDurableTaskMember(&recordFirst));
+        dictRegistry.fnCommitDrainedRelease(&recordOwner, &BrowserSessionIdentity::fidentityCreateSession("browser-A".into()),
+            &LeaseIdentity::fidentityCreateLease("lease-A".into()), || Ok::<_, ()>(())).unwrap().unwrap();
+        assert_eq!(dictRegistry.foptionaltBorrowLastPipelineRun(sId, "/input"),
+            Some(("/second", "/input/.vaibify/projects/next.json")));
+        assert_eq!(RuntimeOwnershipRegistry::fdictCreateEmpty().foptionaltBorrowLastPipelineRun(sId, "/input"), None);
+    }
+
+    #[test]
+    fn fnSweepOnlyAbsentRunHistoryOnConfirmedInventory() {
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let mut listMembers = Vec::new();
+        for sId in ["active", "stopped", "host"] {
+            let sName = ResourceName::fsCreate(format!("name-{sId}"));
+            let identityResource = ResourceId::fidentityCreateId(format!("resource-{sId}"));
+            dictRegistry.fnRecordAdoptedOwnerWithContainerId(sName.clone(), identityResource.clone(),
+                fidentityCreateFixture("lease", "7", &format!("browser-{sId}")), None, Some(sId.into())).unwrap();
+            let recordOwner = dictRegistry.frecordCaptureOwnership(&sName, &identityResource).unwrap();
+            let recordRun = PipelineRun { sWorkflowPath: "/input/project.json".into(),
+                sProjectRepoPath: format!("/output/{sId}"), sWorkflowName: "same".into(), sRunId: "test".into() };
+            listMembers.push(dictRegistry.frecordBeginPipelineRun(&recordOwner, "group".into(), &recordRun).unwrap());
+        }
+        let setRunning = BTreeSet::from(["active".into()]);
+        let setHosts = BTreeSet::from(["host".into()]);
+        assert!(dictRegistry.fsetSweepPipelineHistory(None, &setHosts).is_empty());
+        assert_eq!(dictRegistry.foptionaltBorrowLastPipelineRun("stopped", "/input"),
+            Some(("/output/stopped", "/input/project.json")));
+        assert_eq!(dictRegistry.fsetSweepPipelineHistory(Some(&setRunning), &setHosts), BTreeSet::from(["stopped".into()]));
+        assert!(dictRegistry.fsetSweepPipelineHistory(Some(&BTreeSet::from(["active".into(), "stopped".into()])),
+            &setHosts).is_empty());
+        assert_eq!(dictRegistry.foptionaltBorrowLastPipelineRun("stopped", "/input"), None);
+        assert_eq!(dictRegistry.foptionaltBorrowLastPipelineRun("active", "/input"),
+            Some(("/output/active", "/input/project.json")));
+        assert_eq!(dictRegistry.foptionaltBorrowLastPipelineRun("host", "/input"),
+            Some(("/output/host", "/input/project.json")));
+        for recordMember in listMembers { assert!(dictRegistry.fbFinishDurableTaskMember(&recordMember)); }
+        assert_eq!(dictRegistry.fsetSweepPipelineHistory(Some(&BTreeSet::new()), &BTreeSet::new()),
+            BTreeSet::from(["active".into(), "host".into()]));
+    }
+
+    #[test]
+    fn fnOmitRunsWithoutAContainerOrKnownWorkflowLayout() {
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let recordOwner = frecordAdoptFixture(&mut dictRegistry, "name", "id", "lease-A", "7", "browser-A");
+        let mut recordRun = PipelineRun { sWorkflowPath: "/input/project.json".into(), sProjectRepoPath: "/output".into(),
+            sWorkflowName: "same".into(), sRunId: "test".into() };
+        let recordFirst = dictRegistry.frecordBeginPipelineRun(&recordOwner, "first".into(), &recordRun).unwrap();
+        assert!(dictRegistry.fbFinishDurableTaskMember(&recordFirst));
+        assert!(dictRegistry.dictLastRunByProject.is_empty());
+        dictRegistry.dictOwners.get_mut(&recordOwner.sName).unwrap().optionalsContainerId = Some("selected".into());
+        recordRun.sWorkflowPath = "/input/unrecognized.json".into();
+        let recordNext = dictRegistry.frecordBeginPipelineRun(&recordOwner, "next".into(), &recordRun).unwrap();
+        assert!(dictRegistry.fbFinishDurableTaskMember(&recordNext));
+        assert!(dictRegistry.dictLastRunByProject.is_empty());
     }
 
     #[test]

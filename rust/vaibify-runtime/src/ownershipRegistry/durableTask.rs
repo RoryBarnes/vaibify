@@ -17,6 +17,25 @@ pub struct PipelineRun {
     pub sRunId: String,
 }
 
+impl PipelineRun {
+    /// Match the loaded workflow's POSIX directory without consulting the filesystem.
+    pub fn fsDeriveProjectDirectory(&self) -> &str {
+        let mut bInProjectLayout = false;
+        for sSuffix in ["/.vaibify/projects/", "/.vaibify/workflows/"] {
+            if let Some(iSplit) = self.sWorkflowPath.rfind(sSuffix) {
+                if iSplit > 0 { return &self.sWorkflowPath[..iSplit]; }
+                bInProjectLayout = true;
+            }
+        }
+        if bInProjectLayout { return ""; }
+        // POSIX dirname preserves an all-slash parent, including a double root.
+        let Some(sParent) = self.sWorkflowPath.strip_suffix("project.json") else { return ""; };
+        if !sParent.ends_with('/') { return ""; }
+        let sDirectory = sParent.trim_end_matches('/');
+        if sDirectory.is_empty() { sParent } else { sDirectory }
+    }
+}
+
 struct DurableMemberIdentity {
     iRegistrationOrder: u128,
     optionalsContainerId: Option<String>,
@@ -159,8 +178,42 @@ impl RuntimeOwnershipRegistry {
     pub fn frecordBeginPipelineRun(
         &mut self, recordSnapshot: &OwnershipSnapshot, sTaskId: String, recordRun: &PipelineRun,
     ) -> Result<DurableTaskMember, OwnershipRegistryError> {
-        self.frecordRegisterMember(recordSnapshot, sTaskId, "a pipeline run".into(),
-            S_JOINABLE_PIPELINE_WORK, &recordRun.sProjectRepoPath, Some(recordRun.clone()))
+        let recordMember = self.frecordRegisterMember(recordSnapshot, sTaskId, "a pipeline run".into(),
+            S_JOINABLE_PIPELINE_WORK, &recordRun.sProjectRepoPath, Some(recordRun.clone()))?;
+        if let Some(sContainerId) = &recordMember.recordMemberIdentity.optionalsContainerId {
+            let sDirectory = recordRun.fsDeriveProjectDirectory();
+            if !sDirectory.is_empty() {
+                let dictProjects = self.dictLastRunByProject.entry(sContainerId.clone()).or_default();
+                let _ = dictProjects.insert(sDirectory.into(),
+                    (recordRun.sProjectRepoPath.clone(), recordRun.sWorkflowPath.clone()));
+            }
+        }
+        Ok(recordMember)
+    }
+
+    /// Repository and loaded workflow of the last registered run in this hub.
+    /// This records provenance only. The caller authorizes access separately.
+    pub fn foptionaltBorrowLastPipelineRun(
+        &self, sContainerId: &str, sProjectDirectory: &str,
+    ) -> Option<(&str, &str)> {
+        let (sRepo, sWorkflow) = self.dictLastRunByProject.get(sContainerId)?.get(sProjectDirectory)?;
+        Some((sRepo, sWorkflow))
+    }
+
+    /// Use one complete running list and the host registrations for this sweep.
+    /// An unavailable list leaves history untouched. Live work retires separately.
+    pub fn fsetSweepPipelineHistory(
+        &mut self, optionalsetRunning: Option<&BTreeSet<String>>, setRegisteredHosts: &BTreeSet<String>,
+    ) -> BTreeSet<String> {
+        let mut setEvicted = BTreeSet::new();
+        if let Some(setRunning) = optionalsetRunning {
+            self.dictLastRunByProject.retain(|sId, _| {
+                if setRunning.contains(sId) || setRegisteredHosts.contains(sId) { return true; }
+                let _ = setEvicted.insert(sId.clone());
+                false
+            });
+        }
+        setEvicted
     }
 
     fn frecordRegisterMember(
