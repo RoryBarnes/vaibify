@@ -147,18 +147,65 @@ pub(crate) fn foptionalrecordBuildStartPollResponse(
     })
 }
 
-/// Only explicit Cancel refusals have a public reply. A stale internal handle does not establish absence.
-pub(crate) fn foptionalrecordBuildStartCancelRefusal(
-    sName: &ResourceName, errorCancel: &BrowserConnectionError,
-) -> Option<Response> {
+fn frecordBuildStartRefusalBody(sName: &str, sMessage: &str) -> Response {
     #[derive(serde::Serialize)]
-    struct StartCancelRefusal<'a> {
+    struct StartRefusal<'a> {
         sName: &'a str,
         sMessage: &'a str,
         #[serde(rename = "detail")]
         jsonDetail: serde_json::Value,
     }
+    Json(StartRefusal { sName, sMessage, jsonDetail: serde_json::json!({"sMessage": sMessage}) }).into_response()
+}
 
+fn frecordBuildStartAcceptance(sName: &ResourceName, sReservationId: &str, bAlreadyStarting: bool) -> Response {
+    #[derive(serde::Serialize)]
+    struct StartAcceptance<'a> {
+        sName: &'a str,
+        sReservationId: &'a str,
+        sStatusPath: String,
+        bAlreadyStarting: bool,
+    }
+
+    let sName = sName.fsBorrowName();
+    (StatusCode::ACCEPTED, Json(StartAcceptance {
+        sName, sReservationId, sStatusPath: format!("/api/containers/{sName}/start-status"), bAlreadyStarting,
+    })).into_response()
+}
+
+/// Keep the accepted task's original label even if settlement precedes its first reply.
+pub(crate) fn foptionalrecordBuildSupervisedStartResponse(
+    recordControl: &crate::ownedChild::ReservedStartControl,
+) -> Option<Response> {
+    let (sName, sLabel) = recordControl.foptionaltBorrowSupervisedStart()?;
+    Some(frecordBuildStartAcceptance(sName, sLabel, false))
+}
+
+/// Render only decided retry outcomes. An absent reply never authorizes a new Start.
+pub(crate) fn foptionalrecordBuildStartRetryResponse(
+    sName: &ResourceName, recordRetry: &vaibify_runtime::ownershipRegistry::StartRetryObservation,
+) -> Option<Response> {
+    use vaibify_runtime::ownershipRegistry::StartRetryObservation::*;
+
+    let sProject = sName.fsBorrowName();
+    let sMessage = match recordRetry {
+        AlreadyPending { optionalsReservationLabel: Some(sLabel) } =>
+            return Some(frecordBuildStartAcceptance(sName, sLabel, true)),
+        ForeignPending => format!("Container '{sProject}' is in use in another browser session."),
+        UnacknowledgedFailure => format!(concat!(
+            "The previous start of '{sProject}' failed and has not been ",
+            "acknowledged. Read its outcome from the start-status poll, then ",
+            "start it again as an explicit new attempt.",
+        ), sProject = sProject),
+        MissingSession | NoPriorFailure | AlreadyPending { optionalsReservationLabel: None } => return None,
+    };
+    Some((StatusCode::CONFLICT, frecordBuildStartRefusalBody(sProject, &sMessage)).into_response())
+}
+
+/// Only explicit Cancel refusals have a public reply. A stale internal handle does not establish absence.
+pub(crate) fn foptionalrecordBuildStartCancelRefusal(
+    sName: &ResourceName, errorCancel: &BrowserConnectionError,
+) -> Option<Response> {
     let sName = sName.fsBorrowName();
     let (recordStatus, sMessage) = match errorCancel {
         BrowserConnectionError::Owner(OwnershipRegistryError::ForeignLease) => {
@@ -174,8 +221,7 @@ pub(crate) fn foptionalrecordBuildStartCancelRefusal(
             "That start has already finished; a newer one is in progress and a stale cancel may not touch it.".to_owned()),
         _ => return None,
     };
-    Some((recordStatus, Json(StartCancelRefusal { sName, sMessage: &sMessage,
-        jsonDetail: serde_json::json!({"sMessage": sMessage}) })).into_response())
+    Some((recordStatus, frecordBuildStartRefusalBody(sName, &sMessage)).into_response())
 }
 
 /// Render the authorized reply from the original Start, even after its name is reused.
@@ -407,7 +453,7 @@ where
 }
 
 #[cfg(test)]
-pub(crate) use tests::{fnRequirePollHttpReply, fnRequireStartCancelReply};
+pub(crate) use tests::{fnRequirePollHttpReply, fnRequireStartCancelReply, fnRequireStartPostReply};
 
 #[cfg(test)]
 mod tests {
@@ -1589,7 +1635,7 @@ mod tests {
         let sCredential = recordIssued.fsBorrowCredential();
         let sOther = recordPeer.fsBorrowCredential();
         assert_eq!(recordEngine.ftCheckBrowserStartRetry(&mut dictRegistry, &sName, sCredential, Some(&sLabel)),
-            Ok((AlreadyPending, false)));
+            Ok((AlreadyPending { optionalsReservationLabel: Some(sLabel.clone()) }, false)));
         assert_eq!(recordEngine.ftCheckBrowserStartRetry(&mut dictRegistry, &sName, sOther, Some(&sLabel)),
             Ok((ForeignPending, false)));
         recordTask.fnRequestCancel(&recordStart).unwrap();
@@ -1944,7 +1990,7 @@ mod tests {
         fnStopHttp(recordStop, taskServer).await;
         let errorRoute = Arc::new(errorRoute);
         let sTarget = sName.clone();
-        fnRequireCancelHttpReply(move || foptionalrecordBuildStartCancelRefusal(&sTarget, &errorRoute).unwrap(),
+        fnRequireStartPostReply("/cancel", move || foptionalrecordBuildStartCancelRefusal(&sTarget, &errorRoute).unwrap(),
             "fixture-name", 403, serde_json::json!({"detail": "You do not hold this container's lease; claim or connect to it first."})).await;
         for (errorCancel, iStatus, sMessage) in [
             (errorAbsent, 409, "No start is in progress for 'fixture-name'."),
@@ -1953,7 +1999,7 @@ mod tests {
         ] {
             let errorCancel = Arc::new(errorCancel);
             let sName = sName.clone();
-            fnRequireCancelHttpReply(move || foptionalrecordBuildStartCancelRefusal(&sName, &errorCancel).unwrap(),
+            fnRequireStartPostReply("/cancel", move || foptionalrecordBuildStartCancelRefusal(&sName, &errorCancel).unwrap(),
                 "fixture-name", iStatus, serde_json::json!({"sName": "fixture-name", "sMessage": sMessage, "detail": {"sMessage": sMessage}})).await;
         }
     }
@@ -1962,14 +2008,17 @@ mod tests {
     pub(crate) async fn fnRequireStartCancelReply(recordReport: BrowserStartCancelReport, jsonExpected: serde_json::Value) {
         let recordReport = Arc::new(recordReport);
         let sName = recordReport.sName.clone();
-        fnRequireCancelHttpReply(move || frecordBuildStartCancelResponse(&recordReport), sName.fsBorrowName(), 200, jsonExpected).await;
+        fnRequireStartPostReply("/cancel", move || frecordBuildStartCancelResponse(&recordReport),
+            sName.fsBorrowName(), 200, jsonExpected).await;
     }
 
-    async fn fnRequireCancelHttpReply<F>(genericReply: F, sName: &str, iExpectedStatus: u16, jsonExpected: serde_json::Value)
+    pub(crate) async fn fnRequireStartPostReply<F>(
+        sSuffix: &str, genericReply: F, sName: &str, iExpectedStatus: u16, jsonExpected: serde_json::Value,
+    )
     where
         F: Fn() -> Response + Clone + Send + Sync + 'static,
     {
-        let sPath = format!("/api/containers/{sName}/start/cancel");
+        let sPath = format!("/api/containers/{sName}/start{sSuffix}");
         let recordRouter = Router::new().route(&sPath, post(move || std::future::ready(genericReply())));
         fnRequireStartHttpReply("POST", &sPath, recordRouter, iExpectedStatus, jsonExpected).await;
     }
@@ -2000,6 +2049,27 @@ mod tests {
         assert_eq!(iStatus, iExpectedStatus);
         assert!(sHeaders.to_ascii_lowercase().contains("\r\ncontent-type: application/json\r\n"));
         assert_eq!(serde_json::from_slice::<serde_json::Value>(&baReply).unwrap(), jsonExpected);
+    }
+
+    #[tokio::test]
+    async fn fnWithholdStartAcceptanceUntilAReservationHasBeenIssued() {
+        let (recordEngine, iPort, recordStop, taskServer) = ftStartHttp().await;
+        let recordIssued = frecordRedeemBrowser(&recordEngine, iPort).await;
+        let (mut dictRegistry, recordOwner, _) = ftBindBrowserFixture(recordIssued.fsBorrowSessionId());
+        let sName = recordOwner.fsBorrowResourceName();
+        let sCredential = recordIssued.fsBorrowCredential();
+        let (recordAvailable, _) = recordEngine.ftCheckBrowserStartRetry(&mut dictRegistry, sName, sCredential, None).unwrap();
+        assert_eq!(recordAvailable, StartRetryObservation::NoPriorFailure);
+        assert!(foptionalrecordBuildStartRetryResponse(sName, &recordAvailable).is_none());
+        assert!(foptionalrecordBuildStartRetryResponse(sName, &StartRetryObservation::MissingSession).is_none());
+        let recordStart = dictRegistry.foptionalrecordReserveStart(&recordOwner,
+            PythonString::fsCreateFromUnicode("fixture-operation")).unwrap().unwrap();
+        let (recordUnissued, _) = recordEngine.ftCheckBrowserStartRetry(&mut dictRegistry, sName, sCredential, None).unwrap();
+        assert_eq!(recordUnissued, StartRetryObservation::AlreadyPending { optionalsReservationLabel: None });
+        assert!(foptionalrecordBuildStartRetryResponse(sName, &recordUnissued).is_none());
+        let recordTask = ReservedStartTask::frecordIssue(&mut dictRegistry, &recordOwner, recordStart).unwrap();
+        assert!(foptionalrecordBuildSupervisedStartResponse(recordTask.frecordBorrowControl()).is_none());
+        fnStopHttp(recordStop, taskServer).await;
     }
 
     #[tokio::test]

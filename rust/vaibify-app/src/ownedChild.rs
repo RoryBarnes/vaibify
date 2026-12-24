@@ -14,7 +14,7 @@ use tokio::process::{Child, ChildStdin, ChildStdout, ChildStderr, Command};
 use tokio::sync::{Notify, watch};
 use tokio::time::{Instant, sleep_until};
 use vaibify_domain::operationJournal::JournalRecord;
-use vaibify_domain::resourceIdentity::BrowserSessionIdentity;
+use vaibify_domain::resourceIdentity::{BrowserSessionIdentity, ResourceName};
 use vaibify_runtime::ownershipRegistry::{
     OwnershipRegistryError, OwnershipSnapshot, RuntimeOwnershipRegistry, StartProgress, StartReservation,
 };
@@ -287,6 +287,7 @@ struct ReservedStartLaunchControl {
 /// Shared access to the existing cancellation latch without borrowing the worker's child.
 pub(crate) struct ReservedStartControl {
     recordReservation: Arc<StartReservation>,
+    sName: ResourceName,
     sReservationLabel: String,
     lockLaunch: Mutex<ReservedStartLaunchControl>,
     optionalrecordCompletion: Option<watch::Receiver<bool>>,
@@ -311,6 +312,11 @@ impl ReservedStartControl {
 
     pub(crate) fn foptionalrecordCloneCompletion(&self) -> Option<watch::Receiver<bool>> {
         self.optionalrecordCompletion.clone()
+    }
+
+    pub(crate) fn foptionaltBorrowSupervisedStart(&self) -> Option<(&ResourceName, &str)> {
+        self.optionalrecordCompletion.as_ref()?;
+        Some((&self.sName, &self.sReservationLabel))
     }
 
     pub(crate) fn fnMarkCancelRequested(&self, recordReservation: &Arc<StartReservation>) -> Result<(), OwnedChildRefusal> {
@@ -361,6 +367,7 @@ impl ReservedStartTask {
             recordOwner, &recordReservation, &sReservationLabel, optionalidentityInitiator,
         ).map_err(ReservedStartIssueError::Owner)?;
         let recordControl = Arc::new(ReservedStartControl { recordReservation, sReservationLabel,
+            sName: recordOwner.fsBorrowResourceName().clone(),
             lockLaunch: Mutex::default(), optionalrecordCompletion: None });
         Ok(Self { recordControl, optionaltCreateChild: None, optionalsCreatedContainerId: None,
             optionalidentityStartChild: None, optionalrecordLaunch: None,
@@ -1048,7 +1055,7 @@ mod tests {
         let identitySession = BrowserSessionIdentity::fidentityCreateSession("fixture-browser".into());
         let identityLease = LeaseIdentity::fidentityCreateLease("fixture-lease".into());
         assert_eq!(dictRegistry.ftCheckPriorStartResult(&sName, &identitySession, Some(sLabel)),
-            (StartRetryObservation::AlreadyPending, false));
+            (StartRetryObservation::AlreadyPending { optionalsReservationLabel: Some(sLabel.into()) }, false));
         assert!(dictRegistry.ftSettleFailedStart(
             &recordOwner, &recordReservation, &identityLease, true, true).unwrap().0);
         assert_eq!(dictRegistry.foptionaltReadStartResult(&recordReservation), Some((StartResultState::Failed, false)));

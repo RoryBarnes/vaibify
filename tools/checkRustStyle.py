@@ -42,7 +42,7 @@ DICT_RUST_TYPE_FAMILIES = {
         "ReservationDaemonObservation", "FailedStartPhysicalSettlement", "CanonicalFailedStartSettlement",
         "CanonicalStartCancellation",
         "StartedContainerEvidence", "StartedContainerCommit", "AdmittedStartLaunch", "StartPollObservation",
-        "DockerRuntime", "StartFailure",
+        "DockerRuntime", "StartFailure", "StartRetryObservation",
         "StartResultState", "StartProgress", "StartCancelOutcome", "StartCancelObservation", "StartCancelState", "Waker",
         "BrowserStartCancelWait", "BrowserStartCancelReport", "Condvar",
         "BrowserLane", "BrowserActivity", "BrowserConnection", "BrowserSocketTask", "StartReservation", "LiveStartReservation",

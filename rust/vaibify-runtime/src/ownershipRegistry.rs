@@ -167,10 +167,10 @@ impl StartCancelObservation {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StartRetryObservation {
     NoPriorFailure,
-    AlreadyPending,
+    AlreadyPending { optionalsReservationLabel: Option<String> },
     ForeignPending,
     UnacknowledgedFailure,
     MissingSession,
@@ -806,10 +806,12 @@ impl RuntimeOwnershipRegistry {
         if identityInitiatingSession.fbIsEmpty() {
             return (StartRetryObservation::MissingSession, false);
         }
-        if let Some(recordOwner) = self.dictOwners.get(sName).filter(|recordOwner| recordOwner.optionalrecordStartReservation.is_some()) {
+        if let Some((recordOwner, recordStart)) = self.dictOwners.get(sName).and_then(|recordOwner|
+            recordOwner.optionalrecordStartReservation.as_ref().map(|recordStart| (recordOwner, recordStart)))
+        {
             let identityCurrentSession = recordOwner.identityOwnership.fidentityBorrowBrowserSession();
             let recordObservation = if identityCurrentSession.fbIsEmpty() || identityCurrentSession == identityInitiatingSession {
-                StartRetryObservation::AlreadyPending
+                StartRetryObservation::AlreadyPending { optionalsReservationLabel: recordStart.optionalsReservationLabel.clone() }
             } else {
                 StartRetryObservation::ForeignPending
             };
@@ -2435,13 +2437,13 @@ mod tests {
             Err(OwnershipRegistryError::StartReservationLabelInUse));
         dictRegistry.fnIssueStartTask(&recordOwner, &recordNewer, S_SECOND_START_LABEL).unwrap();
         assert_eq!(dictRegistry.ftCheckPriorStartResult(&recordOwner.sName, &identityOriginal, Some(S_FIRST_START_LABEL)),
-            (AlreadyPending, false));
+            (AlreadyPending { optionalsReservationLabel: Some(S_SECOND_START_LABEL.into()) }, false));
         assert_eq!(dictRegistry.ftCheckPriorStartResult(&recordOwner.sName, &identitySuccessor, Some(S_FIRST_START_LABEL)),
             (ForeignPending, false));
         let recordSuccessor = dictRegistry.frecordReplaceAdoptedOwnership(
             &recordOwner, fidentityCreateFixture("lease-B", "8", "browser-B")).unwrap();
         assert_eq!(dictRegistry.ftCheckPriorStartResult(&recordSuccessor.sName, &identitySuccessor, Some(S_SECOND_START_LABEL)),
-            (AlreadyPending, false));
+            (AlreadyPending { optionalsReservationLabel: Some(S_SECOND_START_LABEL.into()) }, false));
         assert_eq!(dictRegistry.foptionaltReadStartResult(&recordFailure), Some((StartResultState::Failed, false)));
         assert_eq!(dictRegistry.fbSettleSuccessfulStart(&recordSuccessor, &recordNewer, S_FIRST_CREATED_CONTAINER_ID), Ok(true));
         assert_eq!(dictRegistry.ftCheckPriorStartResult(&recordSuccessor.sName, &identitySuccessor, None),
@@ -2550,7 +2552,7 @@ mod tests {
             Err(OwnershipRegistryError::ForeignStartSession));
         dictRegistry.fnIssueStartTask(&recordOwner, &recordStart, S_FIRST_START_LABEL).unwrap();
         assert_eq!(dictRegistry.ftCheckPriorStartResult(&recordOwner.sName, &identitySession, Some(S_FIRST_START_LABEL)),
-            (AlreadyPending, false));
+            (AlreadyPending { optionalsReservationLabel: Some(S_FIRST_START_LABEL.into()) }, false));
         assert_eq!(dictRegistry.ftSettleFailedStart(&recordOwner, &recordStart, &identityLease, true, true), Ok((true, false)));
         assert_eq!(dictRegistry.ftCheckPriorStartResult(&recordOwner.sName, &identitySession, Some(S_FIRST_START_LABEL)),
             (NoPriorFailure, false));

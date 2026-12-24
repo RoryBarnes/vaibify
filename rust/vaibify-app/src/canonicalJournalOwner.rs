@@ -3300,6 +3300,85 @@ mod tests {
         assert!(bProgress, "Cancel occupied the only blocking worker while waiting for the registry");
     }
 
+    async fn fnRequireStartRetryConflict(
+        sName: &ResourceName, recordRetry: vaibify_runtime::ownershipRegistry::StartRetryObservation, sMessage: &str,
+    ) {
+        use crate::nativeBootstrapHttp::{fnRequireStartPostReply, foptionalrecordBuildStartRetryResponse};
+        let sTarget = sName.clone();
+        fnRequireStartPostReply("", move || foptionalrecordBuildStartRetryResponse(&sTarget, &recordRetry).unwrap(),
+            "fixture-owner", 409, serde_json::json!({
+                "sName": "fixture-owner", "sMessage": sMessage, "detail": {"sMessage": sMessage},
+            })).await;
+    }
+
+    #[tokio::test]
+    async fn fnReplyToStartRetriesUsingTheLiveReservationAndTheExactAcknowledgement() {
+        use crate::nativeBootstrapHttp::{
+            fnRequireStartPostReply, foptionalrecordBuildStartRetryResponse, foptionalrecordBuildSupervisedStartResponse,
+        };
+        use vaibify_runtime::ownershipRegistry::StartRetryObservation;
+
+        let recordEngine = Arc::new(BrowserBootstrapEngine::frecordCreate());
+        let recordIssued = frecordRedeemClaimFixture(&recordEngine);
+        let recordPeer = frecordRedeemClaimFixture(&recordEngine);
+        let sCredential = recordIssued.fsBorrowCredential();
+        let identityBrowser = BrowserSessionIdentity::fidentityCreateSession(recordIssued.fsBorrowSessionId().into());
+        let recordFixture = JournalMutationFixture::frecordCreate();
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let sName = ResourceName::fsCreate("fixture-owner".into());
+        let mut optionalsPrevious: Option<String> = None;
+        for sLease in ["fixture-first", "fixture-next"] {
+            let identityLease = LeaseIdentity::fidentityCreateLease(sLease.into());
+            let (recordOwner, recordStart, recordTask) = ftAdoptSupervisedStartFixture(
+                &recordFixture, &mut dictRegistry, &recordEngine, &recordIssued, &identityLease);
+            let sLabel = recordTask.fsBorrowReservationLabel(&recordStart).unwrap().to_owned();
+            assert_ne!(optionalsPrevious.as_deref(), Some(sLabel.as_str()));
+            let (recordControl, recordReply) = recordEngine.ftSuperviseAdmittedStart(
+                &mut dictRegistry, recordOwner, &recordStart, recordTask, &identityLease,
+                |recordOwner, recordTask| async move { (recordOwner, recordTask) })
+                .unwrap_or_else(|(errorRegistration, _, _)| panic!("fixture registration refused: {errorRegistration:?}"));
+            let jsonAcceptance = serde_json::json!({
+                "sName": "fixture-owner", "sReservationId": sLabel,
+                "sStatusPath": "/api/containers/fixture-owner/start-status", "bAlreadyStarting": false,
+            });
+            fnRequireStartPostReply("", move || foptionalrecordBuildSupervisedStartResponse(&recordControl).unwrap(),
+                "fixture-owner", 202, jsonAcceptance.clone()).await;
+            let (mut recordOwner, mut recordTask) = recordReply.await.unwrap();
+            if optionalsPrevious.is_none() {
+                let (recordPending, bChanged) = recordEngine.ftCheckBrowserStartRetry(
+                    &mut dictRegistry, &sName, sCredential, Some("not-the-issued-label")).unwrap();
+                assert!(!bChanged);
+                let mut jsonRepeated = jsonAcceptance;
+                jsonRepeated["bAlreadyStarting"] = serde_json::json!(true);
+                let sTarget = sName.clone();
+                fnRequireStartPostReply("", move || foptionalrecordBuildStartRetryResponse(&sTarget, &recordPending).unwrap(),
+                    "fixture-owner", 202, jsonRepeated).await;
+                let (recordRefused, bChanged) = recordEngine.ftCheckBrowserStartRetry(
+                    &mut dictRegistry, &sName, recordPeer.fsBorrowCredential(), Some(&sLabel)).unwrap();
+                assert!(!bChanged);
+                let sMessage = "Container 'fixture-owner' is in use in another browser session.";
+                fnRequireStartRetryConflict(&sName, recordRefused, sMessage).await;
+            }
+            recordTask.fnRequestCancel(&recordStart).unwrap();
+            fnSettleSupervisedStartFixture(&recordEngine, &mut dictRegistry, &mut recordOwner,
+                &recordStart, &recordTask, &identityLease, &[]);
+            recordOwner.fnReleaseDrainedFixture(&mut dictRegistry, &identityBrowser, &identityLease).unwrap().unwrap();
+            if optionalsPrevious.is_some() { break; }
+            for optionalsWrong in [None, Some("incorrect-label")] {
+                let (recordUnseen, bChanged) = recordEngine.ftCheckBrowserStartRetry(
+                    &mut dictRegistry, &sName, sCredential, optionalsWrong).unwrap();
+                assert!(!bChanged);
+                let sMessage = concat!("The previous start of 'fixture-owner' failed and has not been acknowledged. ",
+                    "Read its outcome from the start-status poll, then start it again as an explicit new attempt.");
+                fnRequireStartRetryConflict(&sName, recordUnseen, sMessage).await;
+            }
+            assert_eq!(recordEngine.ftCheckBrowserStartRetry(&mut dictRegistry, &sName, sCredential, Some(&sLabel)),
+                Ok((StartRetryObservation::NoPriorFailure, true)));
+            optionalsPrevious = Some(sLabel);
+        }
+        recordFixture.fnRemove();
+    }
+
     #[tokio::test]
     async fn fnAwaitOnlyTheOriginalStartThroughReleaseAndFinalization() {
         let recordEngine = Arc::new(BrowserBootstrapEngine::frecordCreate());
