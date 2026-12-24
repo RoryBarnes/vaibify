@@ -503,7 +503,7 @@ def _fdictReadGenericBounds(listHeader):
             continue
         listBound = []
         for sToken, _ in listHeader[iPosition + 2:]:
-            if sToken in {"<", ">", ",", "+", "where", "{"}:
+            if sToken in {"(", "<", ">", ",", "+", "where", "{"}:
                 break
             if _RE_IDENTIFIER.fullmatch(sToken):
                 listBound.append(sToken)

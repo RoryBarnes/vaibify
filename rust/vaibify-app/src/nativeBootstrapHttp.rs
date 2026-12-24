@@ -599,6 +599,77 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn fnKeepIdleObservationsOnTheOriginalOwnersAcrossThePipelineWait() {
+        use std::collections::{BTreeMap, BTreeSet};
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let recordEngine = BrowserBootstrapEngine::frecordCreate();
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let (recordOwner, identityLease) = ftAdoptBrowserFixture(&mut dictRegistry, "first", "replaced", "id-A", "lease-A");
+        for sName in ["guarded", "idle", "unknown"] {
+            let _ = ftAdoptBrowserFixture(&mut dictRegistry, sName, sName, &format!("id-{sName}"), "other-lease");
+        }
+        let lockRegistry = Mutex::new(dictRegistry);
+        let (recordAnswer, recordRead) = oneshot::channel();
+        let recordGuarded = AtomicBool::new(false);
+        let futureSweep = recordEngine.flistObserveIdleSweep(&lockRegistry, |listNames| async move {
+            assert_eq!(listNames.iter().map(ResourceName::fsBorrowName).collect::<Vec<_>>(),
+                ["guarded", "idle", "replaced", "unknown"]);
+            recordRead.await.unwrap()
+        }, || {
+            assert!(lockRegistry.try_lock().is_err());
+            assert!(recordGuarded.load(Ordering::Relaxed));
+            BTreeSet::from([ResourceName::fsCreate("guarded".into())])
+        }, 0.0, 0.0);
+        tokio::pin!(futureSweep);
+        assert!(futures_util::poll!(&mut futureSweep).is_pending());
+        let mut lockHeld = lockRegistry.try_lock().unwrap();
+        let recordSuccessor = lockHeld.frecordReplaceAdoptedOwnership(&recordOwner, OwnershipIdentity::fidentityRecordOwnership(
+            LeaseIdentity::fidentityCreateLease(S_NO_PRIOR_OWNER.into()), identityLease,
+            LeaseGeneration::fiCreateGeneration(JournalInteger::fiCreateFromDecimal("7").unwrap()),
+            BrowserSessionIdentity::fidentityCreateSession("first".into()))).unwrap();
+        let _ = ftAdoptBrowserFixture(&mut lockHeld, "new", "added", "id-E", "lease-E");
+        recordAnswer.send(BTreeMap::from(["guarded", "idle", "replaced", "added"].map(|sName|
+            (ResourceName::fsCreate(sName.into()), false)))).unwrap();
+        assert!(futures_util::poll!(&mut futureSweep).is_pending());
+        drop(lockHeld);
+        recordGuarded.store(true, Ordering::Relaxed);
+        let dictResults: BTreeMap<_, _> = futureSweep.await.into_iter().map(|(recordSeen, resultEligible)|
+            (recordSeen.fsBorrowResourceName().clone(), resultEligible)).collect();
+        assert_eq!(dictResults.len(), 4);
+        assert_eq!(dictResults[recordSuccessor.fsBorrowResourceName()], Err(BrowserConnectionError::Owner(OwnershipRegistryError::StaleOwnership)));
+        assert_eq!(dictResults[&ResourceName::fsCreate("guarded".into())], Ok(false));
+        assert_eq!(dictResults[&ResourceName::fsCreate("idle".into())], Ok(true));
+        assert_eq!(dictResults[&ResourceName::fsCreate("unknown".into())], Ok(false));
+        assert_eq!(lockRegistry.try_lock().unwrap().fbReadPoisonPresence(&recordSuccessor), Ok(false));
+    }
+
+    #[tokio::test]
+    async fn fnObservePresenceOnlyForTheClaimingBrowserBeforeItsFirstSocket() {
+        use std::collections::{BTreeMap, BTreeSet};
+        let (recordEngine, iPort, recordStop, taskServer) = ftStartHttp().await;
+        let recordIssued = frecordRedeemBrowser(&recordEngine, iPort).await;
+        let recordOther = frecordRedeemBrowser(&recordEngine, iPort).await;
+        let (mut dictRegistry, recordOwner, identityLease) = ftBindBrowserFixture(recordIssued.fsBorrowSessionId());
+        let dictRunning = BTreeMap::from([(ResourceName::fsCreate("fixture-name".into()), false)]);
+        let setGuarded = BTreeSet::new();
+        let fbEligible = |dictOwners: &RuntimeOwnershipRegistry| recordEngine.fbMayPrepareIdleReap(
+            dictOwners, &recordOwner, &dictRunning, &setGuarded, 0.0, 30.0);
+        assert_eq!(fbEligible(&dictRegistry), Ok(false));
+        let (recordSocket, _) = recordEngine.ftOpenBrowserConnection(&mut dictRegistry, &recordOwner,
+            recordIssued.fsBorrowCredential(), &identityLease, BrowserLane::Pipeline, false).unwrap();
+        assert_eq!(fbEligible(&dictRegistry), Ok(false));
+        assert!(dictRegistry.fnRecordBrowserDisconnect(recordSocket).is_ok());
+        assert_eq!(fbEligible(&dictRegistry), Ok(true));
+        let (dictOther, recordOtherOwner, _) = ftBindBrowserFixture(recordIssued.fsBorrowSessionId());
+        assert!(recordEngine.fbRevokeSessionWithNotice(recordIssued.fsBorrowSessionId(), "ended", "").unwrap());
+        assert!(recordEngine.fbValidateCredential(recordOther.fsBorrowCredential()).unwrap());
+        assert_eq!(recordEngine.fbMayPrepareIdleReap(&dictOther, &recordOtherOwner,
+            &dictRunning, &setGuarded, 0.0, 30.0), Ok(true));
+        assert_eq!(dictRegistry.fbReadPoisonPresence(&recordOwner), Ok(false));
+        fnStopHttp(recordStop, taskServer).await;
+    }
+
+    #[tokio::test]
     async fn fnOrphanOnlyAfterTheLastSocketAndRevokeOnlyItsBrowser() {
         let (recordEngine, iPort, recordStop, taskServer) = ftStartHttp().await;
         let (recordIssued, baBody) = ftRedeemBrowserWithRequest(&recordEngine, iPort).await;

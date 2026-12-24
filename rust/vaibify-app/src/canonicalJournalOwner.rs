@@ -338,6 +338,43 @@ impl CanonicalJournalOwner {
         Ok(())
     }
 
+    fn fbMayObserveIdleOrphan(
+        &self, dictRegistry: &RuntimeOwnershipRegistry, recordExpected: &OwnershipSnapshot, dGraceSeconds: f64,
+    ) -> Result<bool, JournalOwnerError> {
+        self.fnRequireCurrentClaimOwner(dictRegistry, recordExpected)?;
+        let recordActivity = dictRegistry.frecordReadBrowserActivity(recordExpected).map_err(JournalOwnerError::Registry)?;
+        if recordActivity.optionalrecordOrphanedSince.is_none()
+            || dictRegistry.foptionalsetBorrowLiveTerminalIds(recordExpected.fsBorrowResourceName()).is_some()
+        {
+            return Ok(false);
+        }
+        dictRegistry.fbOwnerIsReapable(recordExpected, dGraceSeconds).map_err(JournalOwnerError::Registry)
+    }
+
+    /// Observe only a vacant journal for the captured idle orphan. Before any release the caller
+    /// must still recheck this version, current ownership and work under the commit guards.
+    pub(crate) async fn foptionalrecordObserveIdleOrphanJournal(
+        lockProject: &Arc<Mutex<Self>>, lockRegistry: &Mutex<RuntimeOwnershipRegistry>,
+        recordExpected: &OwnershipSnapshot, dGraceSeconds: f64,
+    ) -> Result<Option<JournalSessionVersion>, JournalOwnerError> {
+        let lockOwner = Arc::clone(lockProject).try_lock_owned()
+            .map_err(|_| JournalOwnerError::ProjectBusy)?;
+        if !lockOwner.fbMayObserveIdleOrphan(&*lockRegistry.lock().await, recordExpected, dGraceSeconds)? {
+            return Ok(None);
+        }
+        let (lockOwner, resultVersion) = tokio::task::spawn_blocking(move || {
+            let recordSession = lockOwner.optionalrecordSession.as_ref().expect("canonical owner retains its session");
+            let resultVersion = recordSession.ftReadVersionedSnapshot().map(|(recordVersion, journalCurrent)|
+                journalCurrent.flistBorrowOperations().is_empty().then_some(recordVersion));
+            (lockOwner, resultVersion)
+        }).await.map_err(JournalOwnerError::JournalWorker)?;
+        let lockCurrent = lockRegistry.lock().await;
+        if !lockOwner.fbMayObserveIdleOrphan(&lockCurrent, recordExpected, dGraceSeconds)? {
+            return Ok(None);
+        }
+        resultVersion.map_err(JournalOwnerError::Journal)
+    }
+
     /// Keep the project gate and canonical receipt together through the disk work.
     /// A journal observation grants no transfer or terminal authority.
     pub(crate) async fn foptionalrecordReadTransferJournalBlocker(
@@ -1266,6 +1303,124 @@ mod tests {
                 };
                 recordSession.frecordSettleOperation(&sOperationId).unwrap();
                 recordSession.frecordIntoLease().fnRelease().unwrap();
+                recordFixture.fnRemove();
+            }
+        });
+    }
+
+    #[tokio::test]
+    async fn fnObserveOnlyAnIdleOrphansEmptyCanonicalJournalWithoutReleasingIt() {
+        let recordFixture = JournalMutationFixture::frecordCreate();
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let recordOwner = CanonicalJournalOwner::frecordAdoptCurrentSession(
+            frecordCreateSession(&recordFixture), &mut dictRegistry, fidentityCreateOwner(), None).unwrap();
+        let recordExpected = recordOwner.frecordBorrowOwnership().clone();
+        let lockProject = Arc::new(Mutex::new(recordOwner));
+        let lockRegistry = Mutex::new(dictRegistry);
+        let foptionalrecordObserve = || CanonicalJournalOwner::foptionalrecordObserveIdleOrphanJournal(
+            &lockProject, &lockRegistry, &recordExpected, 0.0);
+        assert_eq!(foptionalrecordObserve().await.unwrap(), None);
+        assert!(lockRegistry.lock().await.fbMarkBrowserOrphaned(
+            &recordExpected, fidentityCreateOwner().fidentityBorrowBrowserSession()));
+        assert_eq!(CanonicalJournalOwner::foptionalrecordObserveIdleOrphanJournal(
+            &lockProject, &lockRegistry, &recordExpected, f64::INFINITY).await.unwrap(), None);
+        assert_eq!(foptionalrecordObserve().await.unwrap(), Some(JournalSessionVersion::Absent));
+        let pathJournal = recordFixture.pathControl.join("journal/fixture-owner.operationJournal");
+        assert!(!pathJournal.exists());
+        let sOperation = PythonString::fsCreateFromUnicode("orphan-work");
+        {
+            let mut lockOwner = lockProject.lock().await;
+            lockOwner.optionalrecordSession.as_mut().unwrap().ftPrepareOperation(
+                sOperation.clone(), KnownOperationKind::HostExec, PythonString::fsCreateFromUnicode("separate-target"),
+                PythonString::fsCreateFromUnicode("2001-02-03T04:05:06+00:00")).unwrap();
+            assert!(matches!(foptionalrecordObserve().await, Err(JournalOwnerError::ProjectBusy)));
+        }
+        let baPrepared = fs::read(&pathJournal).unwrap();
+        assert_eq!(foptionalrecordObserve().await.unwrap(), None);
+        assert_eq!(fs::read(&pathJournal).unwrap(), baPrepared);
+        lockProject.lock().await.optionalrecordSession.as_mut().unwrap().frecordSettleOperation(&sOperation).unwrap();
+        assert_eq!(fs::read(&pathJournal).unwrap_err().kind(), std::io::ErrorKind::NotFound);
+        assert_eq!(foptionalrecordObserve().await.unwrap(), Some(JournalSessionVersion::Absent));
+        let baEmpty = br#"{"iSchemaVersion":1,"sContainerName":"fixture-owner","dictOperations":{}}"#;
+        fs::write(&pathJournal, baEmpty).unwrap();
+        assert_eq!(foptionalrecordObserve().await.unwrap(), Some(JournalSessionVersion::Captured(
+            "ab3418d6b58a21319e1265679334f9fd36da439c0925047ccf4f44762d98653e".into())));
+        assert_eq!(fs::read(&pathJournal).unwrap(), baEmpty);
+        for sInvalid in ["{", r#"{"iSchemaVersion":42,"dictOperations":{}}"#] {
+            fs::write(&pathJournal, sInvalid).unwrap();
+            assert!(matches!(foptionalrecordObserve().await, Err(JournalOwnerError::Journal(JournalSessionError::Unwritable(_)))));
+            assert_eq!(fs::read_to_string(&pathJournal).unwrap(), sInvalid);
+            fnRequirePhysicalClaimLockHeld(&recordFixture);
+        }
+        let recordOwner = Arc::into_inner(lockProject).unwrap().into_inner();
+        let recordSession = recordOwner.frecordTakeCurrentSession(&lockRegistry.into_inner()).unwrap();
+        recordFixture.fnDisposeUncertainLease(recordSession.frecordIntoLease());
+        recordFixture.fnRemove();
+    }
+
+    #[test]
+    fn fnKeepTheIdleOrphanBoundDuringQueuedJournalReads() {
+        frecordCreateSingleWorkerRuntime().block_on(async {
+            for sCase in ["agent", "terminal", "replacement", "cancel"] {
+                let recordFixture = JournalMutationFixture::frecordCreate();
+                let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+                let recordOwner = CanonicalJournalOwner::frecordAdoptCurrentSession(
+                    frecordCreateSession(&recordFixture), &mut dictRegistry, fidentityCreateOwner(), None).unwrap();
+                let recordExpected = recordOwner.frecordBorrowOwnership().clone();
+                let identityBrowser = fidentityCreateOwner().fidentityBorrowBrowserSession().clone();
+                let lockProject = Arc::new(Mutex::new(recordOwner));
+                let lockRegistry = Mutex::new(dictRegistry);
+                let (taskBlock, recordRelease) = ftOccupyJournalWorker().await;
+                {
+                    let mut futureActive = Box::pin(CanonicalJournalOwner::foptionalrecordObserveIdleOrphanJournal(
+                        &lockProject, &lockRegistry, &recordExpected, 0.0));
+                    assert!(matches!(futures_util::poll!(&mut futureActive), std::task::Poll::Ready(Ok(None))));
+                }
+                assert!(lockRegistry.lock().await.fbMarkBrowserOrphaned(&recordExpected, &identityBrowser));
+                let mut futureRead = Box::pin(CanonicalJournalOwner::foptionalrecordObserveIdleOrphanJournal(
+                    &lockProject, &lockRegistry, &recordExpected, 0.0));
+                assert!(futures_util::poll!(&mut futureRead).is_pending());
+                let mut lockCurrent = lockRegistry.try_lock().expect("registry available during journal IO");
+                let optionalrecordRequest = match sCase {
+                    "agent" => Some(lockCurrent.frecordBeginAdmittedAgentRequest(&recordExpected).unwrap()),
+                    "terminal" => {
+                        lockCurrent.fnRecordLiveTerminal(recordExpected.fsBorrowResourceName().clone(),
+                            PythonString::fsCreateFromUnicode("live-terminal"));
+                        None
+                    }
+                    "replacement" => {
+                        let recordSuccessor = lockCurrent.frecordReplaceAdoptedOwnership(&recordExpected, fidentityCreateOwner()).unwrap();
+                        assert!(lockCurrent.fbMarkBrowserOrphaned(&recordSuccessor, &identityBrowser));
+                        None
+                    }
+                    _ => None,
+                };
+                drop(lockCurrent);
+                if sCase == "cancel" {
+                    drop(futureRead);
+                    assert!(lockProject.try_lock().is_err());
+                    fnRequirePhysicalClaimLockHeld(&recordFixture);
+                    recordRelease.send(()).unwrap();
+                } else {
+                    recordRelease.send(()).unwrap();
+                    let resultRead = tokio::time::timeout(Duration::from_secs(5), futureRead).await.unwrap();
+                    if sCase == "replacement" {
+                        assert!(matches!(resultRead, Err(JournalOwnerError::Registry(OwnershipRegistryError::StaleOwnership))));
+                        let (recordSuccessor, _) = lockRegistry.lock().await.foptionaltCaptureBrowserOwner(&identityBrowser).unwrap();
+                        assert!(matches!(CanonicalJournalOwner::foptionalrecordObserveIdleOrphanJournal(
+                            &lockProject, &lockRegistry, &recordSuccessor, 0.0).await,
+                            Err(JournalOwnerError::Registry(OwnershipRegistryError::StaleOwnership))));
+                    } else {
+                        assert_eq!(resultRead.unwrap(), None);
+                    }
+                }
+                drop(optionalrecordRequest);
+                tokio::time::timeout(Duration::from_secs(5), taskBlock).await.unwrap().unwrap();
+                tokio::time::timeout(Duration::from_secs(5), tokio::task::spawn_blocking(|| ())).await.unwrap().unwrap();
+                fnRequirePhysicalClaimLockHeld(&recordFixture);
+                let mut recordOwner = Arc::into_inner(lockProject).unwrap().into_inner();
+                let recordSession = recordOwner.optionalrecordSession.take().unwrap();
+                recordFixture.fnDisposeUncertainLease(recordSession.frecordIntoLease());
                 recordFixture.fnRemove();
             }
         });

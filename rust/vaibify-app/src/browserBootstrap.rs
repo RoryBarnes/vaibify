@@ -2,7 +2,7 @@
 //! This grants no resource lease, container ownership or production activation.
 #![deny(unsafe_code)]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::future::Future;
 use std::io;
@@ -297,6 +297,11 @@ impl BrowserBootstrapStore {
             *dReportedWarningFraction = (*dReportedWarningFraction).max(recordSession.dReportedWarningFraction);
         }
         dictClocks
+    }
+
+    fn fbObserveBrowserPresence(&self, sSessionId: &str, recordNow: Instant, dPresenceSeconds: f64) -> bool {
+        !sSessionId.is_empty() && self.fdictReadActiveSessionClocks().get(sSessionId)
+            .is_some_and(|(_, recordLastSeen, _)| recordNow.saturating_duration_since(*recordLastSeen).as_secs_f64() < dPresenceSeconds)
     }
 
     fn flistDetectSessionExpiries(
@@ -852,6 +857,52 @@ impl BrowserBootstrapEngine {
         Ok(dictStore.flistDetectSessionExpiries(dictRegistry, Instant::now(), dCapSeconds, dIdleLimitSeconds))
     }
 
+    /// Capture owners before the asynchronous pipeline read. Read guarded work
+    /// synchronously on return. Each result describes only its captured owner.
+    pub(crate) async fn flistObserveIdleSweep<F, G, T>(
+        &self, lockRegistry: &tokio::sync::Mutex<RuntimeOwnershipRegistry>,
+        genericReadPipelines: F, genericReadGuardedWork: G,
+        dGraceSeconds: f64, dPresenceSeconds: f64,
+    ) -> Vec<(OwnershipSnapshot, Result<bool, BrowserConnectionError>)>
+    where F: FnOnce(Vec<ResourceName>) -> T, G: FnOnce() -> BTreeSet<ResourceName>,
+          T: Future<Output = BTreeMap<ResourceName, bool>>,
+    {
+        let listOwners = lockRegistry.lock().await.flistCaptureIdleSweepOwners();
+        let listNames = listOwners.iter().map(|recordOwner| recordOwner.fsBorrowResourceName().clone()).collect();
+        let dictRunning = genericReadPipelines(listNames).await;
+        let dictRegistry = lockRegistry.lock().await;
+        let setGuarded = genericReadGuardedWork();
+        listOwners.into_iter().map(|recordOwner| {
+            let resultEligible = self.fbMayPrepareIdleReap(&dictRegistry, &recordOwner,
+                &dictRunning, &setGuarded, dGraceSeconds, dPresenceSeconds);
+            (recordOwner, resultEligible)
+        }).collect()
+    }
+
+    /// Initial check for a hub with idle reaping enabled. The caller supplies current
+    /// name-keyed work observations and must still settle terminals, check the journal
+    /// and repeat eligibility and ownership checks after waits.
+    pub(crate) fn fbMayPrepareIdleReap(
+        &self, dictRegistry: &RuntimeOwnershipRegistry, recordOwner: &OwnershipSnapshot,
+        dictPipelineRunning: &BTreeMap<ResourceName, bool>, setGuardedWork: &BTreeSet<ResourceName>,
+        dGraceSeconds: f64, dPresenceSeconds: f64,
+    ) -> Result<bool, BrowserConnectionError> {
+        if !dictRegistry.fbOwnerIsReapable(recordOwner, dGraceSeconds).map_err(BrowserConnectionError::Owner)? {
+            return Ok(false);
+        }
+        let sName = recordOwner.fsBorrowResourceName();
+        if dictPipelineRunning.get(sName) != Some(&false) || setGuardedWork.contains(sName) {
+            return Ok(false);
+        }
+        let recordActivity = dictRegistry.frecordReadBrowserActivity(recordOwner).map_err(BrowserConnectionError::Owner)?;
+        let dictStore = self.lockStore.lock().map_err(|_| BrowserConnectionError::CredentialStoreUnavailable)?;
+        if dictStore.bClosed { return Err(BrowserConnectionError::ShuttingDown); }
+        let (_, sSessionId) = recordOwner.ftBorrowBrowserBinding();
+        let bBeforeFirstSocket = recordActivity.optionalrecordLastChange.is_none()
+            && recordActivity.optionalrecordOrphanedSince.is_none();
+        Ok(!(bBeforeFirstSocket && dictStore.fbObserveBrowserPresence(sSessionId, Instant::now(), dPresenceSeconds)))
+    }
+
     /// A reconnect or owner replacement while waiting cancels the orphan transition.
     /// The caller supplies the evaluator's window, independent of the client retry schedule.
     pub(crate) fn fbOrphanAfterDisconnect(
@@ -1227,6 +1278,59 @@ mod tests {
             BrowserSessionIdentity::fidentityCreateSession(recordIssued.fsBorrowSessionId().into()),
         )).unwrap();
         (recordEngine, recordIssued, dictRegistry, recordOwner, identityLease)
+    }
+
+    #[test]
+    fn fnReadTheLatestActivePresenceWithoutRefreshingAnyCredential() {
+        let (recordEngine, recordIssued, _, _, _) = ftCreateBoundBrowserOwner();
+        let sCapability = recordEngine.foptionalsMintBootstrapCapability(false).unwrap().unwrap();
+        let recordOther = recordEngine.foptionalrecordRedeemCapability(sCapability.fsBorrowCapability()).unwrap().unwrap();
+        let sSessionId = recordIssued.fsBorrowSessionId();
+        let mut dictStore = recordEngine.lockStore.lock().unwrap();
+        let recordSeen = Instant::now();
+        let recordDeadline = recordSeen + Duration::from_millis(15250);
+        dictStore.dictSessionsByCredential.get_mut(recordIssued.fsBorrowCredential()).unwrap().recordLastSeen = recordSeen;
+        assert!(dictStore.fbObserveBrowserPresence(sSessionId, recordDeadline - Duration::from_nanos(1), 15.25));
+        assert!(!dictStore.fbObserveBrowserPresence(sSessionId, recordDeadline, 15.25));
+        assert_eq!(dictStore.dictSessionsByCredential[recordIssued.fsBorrowCredential()].recordLastSeen, recordSeen);
+        let recordPeer = dictStore.dictSessionsByCredential.get_mut(recordOther.fsBorrowCredential()).unwrap();
+        recordPeer.recordLastSeen = recordDeadline;
+        assert!(!dictStore.fbObserveBrowserPresence(sSessionId, recordDeadline, 15.25));
+        dictStore.dictSessionsByCredential.get_mut(recordOther.fsBorrowCredential()).unwrap().sSessionId = sSessionId.into();
+        assert!(dictStore.fbObserveBrowserPresence(sSessionId, recordDeadline, 15.25));
+        dictStore.dictSessionsByCredential.get_mut(recordOther.fsBorrowCredential()).unwrap().bActive = false;
+        assert!(!dictStore.fbObserveBrowserPresence(sSessionId, recordDeadline, 15.25));
+        dictStore.dictSessionsByCredential.get_mut(recordIssued.fsBorrowCredential()).unwrap().sSessionId.clear();
+        assert!(!dictStore.fbObserveBrowserPresence("", recordSeen, 15.25));
+    }
+
+    #[test]
+    fn fnRequireCurrentIdleWorkObservationsForTheExactProjectName() {
+        let (recordEngine, recordIssued, mut dictRegistry, recordOwner, _) = ftCreateBoundBrowserOwner();
+        let sName = ResourceName::fsCreate("fixture-owner".into());
+        let sOther = ResourceName::fsCreate("opaque-resource-id".into());
+        let mut dictRunning = BTreeMap::from([(sOther.clone(), false)]);
+        let mut setGuarded = BTreeSet::new();
+        assert_eq!(recordEngine.fbMayPrepareIdleReap(&dictRegistry, &recordOwner, &dictRunning, &setGuarded, 0.0, 0.0), Ok(false));
+        dictRunning.insert(sName.clone(), true);
+        assert_eq!(recordEngine.fbMayPrepareIdleReap(&dictRegistry, &recordOwner, &dictRunning, &setGuarded, 0.0, 0.0), Ok(false));
+        dictRunning.insert(sName.clone(), false);
+        setGuarded.insert(sName.clone());
+        assert_eq!(recordEngine.fbMayPrepareIdleReap(&dictRegistry, &recordOwner, &dictRunning, &setGuarded, 0.0, 0.0), Ok(false));
+        setGuarded.remove(&sName);
+        setGuarded.insert(sOther.clone());
+        dictRunning.insert(sOther, true);
+        assert_eq!(recordEngine.fbMayPrepareIdleReap(&dictRegistry, &recordOwner, &dictRunning, &setGuarded, 0.0, 0.0), Ok(true));
+        assert_eq!(recordEngine.fbMayPrepareIdleReap(&dictRegistry, &recordOwner, &dictRunning, &setGuarded, 0.0, 30.0), Ok(false));
+        let identityBrowser = BrowserSessionIdentity::fidentityCreateSession(recordIssued.fsBorrowSessionId().into());
+        assert!(dictRegistry.fbMarkBrowserOrphaned(&recordOwner, &identityBrowser));
+        assert_eq!(recordEngine.fbMayPrepareIdleReap(&dictRegistry, &recordOwner, &dictRunning, &setGuarded, 0.0, 30.0), Ok(true));
+        let recordRequest = dictRegistry.frecordBeginAdmittedAgentRequest(&recordOwner).unwrap();
+        assert_eq!(recordEngine.fbMayPrepareIdleReap(&dictRegistry, &recordOwner, &dictRunning, &setGuarded, 0.0, 30.0), Ok(false));
+        drop(recordRequest);
+        recordEngine.fnClose().unwrap();
+        assert_eq!(recordEngine.fbMayPrepareIdleReap(&dictRegistry, &recordOwner, &dictRunning, &setGuarded, 0.0, 0.0),
+            Err(BrowserConnectionError::ShuttingDown));
     }
 
     #[test]

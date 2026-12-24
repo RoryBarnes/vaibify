@@ -109,6 +109,7 @@ struct OwnershipRegistryRecord {
     identityOwnership: Arc<OwnershipIdentity>,
     optionalsContainerId: Option<String>,
     recordActivity: BrowserActivity,
+    recordLastSeenBeforeSocket: Instant,
     lockAgentActivity: Arc<Mutex<AgentActivity>>,
     optionalrecordStartReservation: Option<LiveStartReservation>,
     optionalsPoison: Option<PythonString>,
@@ -131,13 +132,6 @@ pub struct BrowserActivity {
 }
 
 impl BrowserActivity {
-    /// Reclaims and starts extend grace only after a socket has existed.
-    fn fnRefreshReconnectClock(&mut self) {
-        if self.optionalrecordLastChange.is_some() {
-            self.optionalrecordLastChange = Some(Instant::now());
-        }
-    }
-
     /// Count from the final disconnect or a more recent ownership refresh.
     pub fn fbIsPastReconnectWindow(&self, recordNow: Instant, dWindowSeconds: f64) -> bool {
         self.optionalrecordOrphanedSince.is_none() && self.iLiveConnectionCount == 0
@@ -189,6 +183,8 @@ pub struct OwnershipSnapshot {
 }
 
 impl OwnershipSnapshot {
+    pub fn fsBorrowResourceName(&self) -> &ResourceName { &self.sName }
+
     pub fn ftBorrowBrowserBinding(&self) -> (&str, &str) {
         (self.sName.fsBorrowName(), self.identityOwnership.fidentityBorrowBrowserSession().fsBorrowSessionId())
     }
@@ -203,8 +199,17 @@ impl OwnershipRegistryRecord {
             identityResource: Arc::new(identityResource), identityOwnership: Arc::new(identityOwnership),
             optionalsContainerId,
             recordActivity: BrowserActivity::default(), optionalrecordStartReservation: None,
+            recordLastSeenBeforeSocket: Instant::now(),
             lockAgentActivity: Arc::new(Mutex::new(AgentActivity::default())),
             optionalsPoison, optionalerrorLastMaintenanceFailure: None,
+        }
+    }
+
+    fn fnRefreshActiveClock(&mut self, recordNow: Instant) {
+        if let Some(recordLastChange) = &mut self.recordActivity.optionalrecordLastChange {
+            *recordLastChange = recordNow;
+        } else {
+            self.recordLastSeenBeforeSocket = recordNow;
         }
     }
 
@@ -278,6 +283,11 @@ impl RuntimeOwnershipRegistry {
     ) -> Option<(OwnershipSnapshot, BrowserActivity)> {
         let (sName, recordOwner) = self.foptionaltFindBrowserOwner(identityBrowser)?;
         Some((recordOwner.frecordCaptureOwnership(sName), recordOwner.recordActivity))
+    }
+
+    /// Pin each owner before dispatching the named pipeline checks.
+    pub fn flistCaptureIdleSweepOwners(&self) -> Vec<OwnershipSnapshot> {
+        self.dictOwners.iter().map(|(sName, recordOwner)| recordOwner.frecordCaptureOwnership(sName)).collect()
     }
 
     /// A disconnected owner can outlive the credential that opened its socket.
@@ -413,6 +423,7 @@ impl RuntimeOwnershipRegistry {
         let identitySession = identitySuccessor.fidentityBorrowBrowserSession().clone();
         recordOwner.identityOwnership = Arc::new(identitySuccessor);
         recordOwner.recordActivity = BrowserActivity::default();
+        recordOwner.recordLastSeenBeforeSocket = Instant::now();
         recordOwner.optionalerrorLastMaintenanceFailure = None;
         if !identitySession.fbIsEmpty() {
             if let Some(recordStart) = &mut recordOwner.optionalrecordStartReservation {
@@ -454,6 +465,34 @@ impl RuntimeOwnershipRegistry {
         Ok(lockActivity.fbIsLiveAt(Instant::now(), dGraceSeconds))
     }
 
+    /// Observe record-level idle eligibility. The caller checks external work and owns settlement.
+    pub fn fbOwnerIsReapable(
+        &self, recordSnapshot: &OwnershipSnapshot, dGraceSeconds: f64,
+    ) -> Result<bool, OwnershipRegistryError> {
+        self.fbOwnerIsReapableAt(recordSnapshot, dGraceSeconds, Instant::now())
+    }
+
+    fn fbOwnerIsReapableAt(
+        &self, recordSnapshot: &OwnershipSnapshot, dGraceSeconds: f64, recordNow: Instant,
+    ) -> Result<bool, OwnershipRegistryError> {
+        let recordOwner = self.frecordReadCurrentOwner(recordSnapshot)?;
+        if recordOwner.optionalsPoison.is_some() || recordOwner.optionalrecordStartReservation.is_some()
+            || recordOwner.recordActivity.iLiveConnectionCount != 0
+        {
+            return Ok(false);
+        }
+        let recordLastSeen = if let Some(recordOrphaned) = recordOwner.recordActivity.optionalrecordOrphanedSince {
+            let lockActivity = recordOwner.lockAgentActivity.lock()
+                .map_err(|_| OwnershipRegistryError::AgentActivityUnavailable)?;
+            if lockActivity.fbIsLiveAt(recordNow, dGraceSeconds) { return Ok(false); }
+            recordOrphaned
+        } else {
+            recordOwner.recordActivity.optionalrecordLastChange.unwrap_or(recordOwner.recordLastSeenBeforeSocket)
+        };
+        Ok(recordNow.checked_duration_since(recordLastSeen)
+            .is_some_and(|recordElapsed| recordElapsed.as_secs_f64() >= dGraceSeconds))
+    }
+
     pub fn frecordReadBrowserActivity(
         &self, recordSnapshot: &OwnershipSnapshot,
     ) -> Result<BrowserActivity, OwnershipRegistryError> {
@@ -474,7 +513,7 @@ impl RuntimeOwnershipRegistry {
         if !recordOwner.identityOwnership.fbMatchesPresentedLease(identityBrowser, identityLease) {
             return Ok(false);
         }
-        recordOwner.recordActivity.fnRefreshReconnectClock();
+        recordOwner.fnRefreshActiveClock(Instant::now());
         Ok(true)
     }
 
@@ -746,7 +785,7 @@ impl RuntimeOwnershipRegistry {
     ) -> Result<bool, OwnershipRegistryError> {
         let recordOwner = self.frecordReadCurrentOwnerMut(recordSnapshot)?;
         if !recordOwner.fbMatchesStartReservation(recordReservation) { return Ok(false); }
-        recordOwner.recordActivity.fnRefreshReconnectClock();
+        recordOwner.fnRefreshActiveClock(Instant::now());
         recordOwner.optionalsContainerId = Some(sCreatedContainerId.to_owned());
         let tAttribution = recordOwner.ftTakeSettledStartAttribution();
         self.fnRetainSettledStart(&recordSnapshot.sName, tAttribution, recordReservation,
@@ -1087,6 +1126,138 @@ mod tests {
         let lockActivity = lockAgentActivity.lock().err().unwrap().into_inner();
         assert_eq!(lockActivity.iInFlightAgentRequests, 0);
         assert_eq!(dictRegistry.frecordReadBrowserActivity(&recordOwner), Ok(BrowserActivity::default()));
+    }
+
+    #[test]
+    fn fnMeasureActiveIdleEligibilityFromAdoptionAndBrowserEvents() {
+        use std::time::Duration;
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let recordBeforeAdoption = Instant::now();
+        let recordOwner = frecordAdoptFixture(&mut dictRegistry, "alpha-name", "alpha-id", "lease-A", "7", "browser-A");
+        let recordAdopted = dictRegistry.frecordReadCurrentOwner(&recordOwner).unwrap().recordLastSeenBeforeSocket;
+        assert!((recordBeforeAdoption..=Instant::now()).contains(&recordAdopted));
+        let recordGrace = Duration::from_millis(15250);
+        let recordDeadline = recordAdopted + recordGrace;
+        assert_eq!(dictRegistry.fbOwnerIsReapableAt(&recordOwner, 15.25, recordDeadline - Duration::from_nanos(1)), Ok(false));
+        assert_eq!(dictRegistry.fbOwnerIsReapableAt(&recordOwner, 15.25, recordDeadline), Ok(true));
+        assert_eq!(dictRegistry.fbOwnerIsReapable(&recordOwner, f64::INFINITY), Ok(false));
+        assert_eq!(dictRegistry.fbOwnerIsReapable(&recordOwner, f64::NAN), Ok(false));
+        assert!(dictRegistry.flistCaptureReconnectTimeouts(0.0).is_empty());
+
+        let recordRequest = dictRegistry.frecordBeginAdmittedAgentRequest(&recordOwner).unwrap();
+        assert_eq!(dictRegistry.fbOwnerIsReapableAt(&recordOwner, 15.25, recordDeadline), Ok(true));
+        drop(recordRequest);
+        let recordOld = recordAdopted - recordGrace;
+        let recordCurrent = dictRegistry.frecordReadCurrentOwnerMut(&recordOwner).unwrap();
+        recordCurrent.recordLastSeenBeforeSocket = recordOld;
+        let recordAgentChanged = recordCurrent.lockAgentActivity.lock().unwrap().optionalrecordLastChange.unwrap();
+        assert_eq!(dictRegistry.fbOwnerIsReapableAt(&recordOwner, 15.25, recordAgentChanged), Ok(true));
+        let recordConnection = frecordOpenFixture(&mut dictRegistry, &recordOwner, BrowserLane::Pipeline).unwrap();
+        let recordCurrent = dictRegistry.frecordReadCurrentOwner(&recordOwner).unwrap();
+        assert_eq!(recordCurrent.recordLastSeenBeforeSocket, recordOld);
+        assert!(recordCurrent.recordActivity.optionalrecordLastChange.unwrap() > recordOld);
+        assert_eq!(dictRegistry.fbOwnerIsReapableAt(&recordOwner, 15.25, recordDeadline), Ok(false));
+
+        dictRegistry.frecordReadCurrentOwnerMut(&recordOwner).unwrap().recordActivity.optionalrecordLastChange = Some(recordOld);
+        assert!(dictRegistry.fnRecordBrowserDisconnect(recordConnection).is_ok());
+        let recordCurrent = dictRegistry.frecordReadCurrentOwner(&recordOwner).unwrap();
+        assert_eq!(recordCurrent.recordLastSeenBeforeSocket, recordOld);
+        assert!(recordCurrent.recordActivity.optionalrecordLastChange.unwrap() > recordOld);
+        let recordDeadline = recordCurrent.recordActivity.optionalrecordLastChange.unwrap() + recordGrace;
+        assert_eq!(dictRegistry.fbOwnerIsReapableAt(&recordOwner, 15.25, recordDeadline - Duration::from_nanos(1)), Ok(false));
+        assert_eq!(dictRegistry.fbOwnerIsReapableAt(&recordOwner, 15.25, recordDeadline), Ok(true));
+        assert_eq!(dictRegistry.flistCaptureReconnectTimeouts(0.0).len(), 1);
+    }
+
+    #[test]
+    fn fnRefreshActiveEligibilityOnTransferReclaimAndSuccessfulStartBeforeAnySocket() {
+        use std::time::Duration;
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let recordOwner = frecordAdoptFixture(&mut dictRegistry, "alpha-name", "alpha-id", "lease-A", "7", "browser-A");
+        let recordOld = Instant::now() - Duration::from_secs(60);
+        dictRegistry.frecordReadCurrentOwnerMut(&recordOwner).unwrap().recordLastSeenBeforeSocket = recordOld;
+        let recordBeforeTransfer = Instant::now();
+        let recordCurrent = dictRegistry.frecordReplaceAdoptedOwnership(
+            &recordOwner, fidentityCreateFixture("lease-B", "8", "browser-B")).unwrap();
+        assert_eq!(dictRegistry.fbOwnerIsReapable(&recordOwner, 0.0), Err(OwnershipRegistryError::StaleOwnership));
+        let recordTransferred = dictRegistry.frecordReadCurrentOwner(&recordCurrent).unwrap();
+        assert!((recordBeforeTransfer..=Instant::now()).contains(&recordTransferred.recordLastSeenBeforeSocket));
+        assert_eq!(recordTransferred.recordActivity, BrowserActivity::default());
+
+        let identityBrowser = BrowserSessionIdentity::fidentityCreateSession("browser-B".into());
+        let identityLease = LeaseIdentity::fidentityCreateLease("lease-B".into());
+        for bStart in [false, true] {
+            dictRegistry.frecordReadCurrentOwnerMut(&recordCurrent).unwrap().recordLastSeenBeforeSocket = recordOld;
+            let recordBefore = Instant::now();
+            assert_eq!(dictRegistry.fbOwnerIsReapableAt(&recordCurrent, 15.25, recordBefore), Ok(true));
+            if bStart {
+                let recordStart = foptionalrecordReserveFixtureStart(&mut dictRegistry, &recordCurrent).unwrap().unwrap();
+                assert_eq!(dictRegistry.fbSettleSuccessfulStart(&recordCurrent, &recordStart, S_FIRST_CREATED_CONTAINER_ID), Ok(true));
+            } else {
+                assert_eq!(dictRegistry.fbRefreshSameLeaseClaim(&recordCurrent, &identityBrowser, &identityLease), Ok(true));
+            }
+            let recordRefreshed = dictRegistry.frecordReadCurrentOwner(&recordCurrent).unwrap();
+            assert!((recordBefore..=Instant::now()).contains(&recordRefreshed.recordLastSeenBeforeSocket));
+            assert!(recordRefreshed.recordActivity.optionalrecordLastChange.is_none());
+            assert_eq!(dictRegistry.fbOwnerIsReapableAt(&recordCurrent, 15.25, recordRefreshed.recordLastSeenBeforeSocket), Ok(false));
+            assert!(dictRegistry.flistCaptureReconnectTimeouts(0.0).is_empty());
+        }
+    }
+
+    #[test]
+    fn fnApplyOrphanAgeAndPinOrphansWithLiveOrRecentAgentActivity() {
+        use std::time::Duration;
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let recordOwner = frecordAdoptFixture(&mut dictRegistry, "alpha-name", "alpha-id", "lease-A", "7", "browser-A");
+        let identityBrowser = BrowserSessionIdentity::fidentityCreateSession("browser-A".into());
+        let recordGrace = Duration::from_millis(15250);
+        dictRegistry.frecordReadCurrentOwnerMut(&recordOwner).unwrap().recordLastSeenBeforeSocket = Instant::now() - Duration::from_secs(60);
+        assert!(dictRegistry.fbMarkBrowserOrphaned(&recordOwner, &identityBrowser));
+        let recordOrphaned = dictRegistry.frecordReadBrowserActivity(&recordOwner).unwrap().optionalrecordOrphanedSince.unwrap();
+        let recordDeadline = recordOrphaned + recordGrace;
+        assert_eq!(dictRegistry.fbOwnerIsReapableAt(&recordOwner, 15.25, recordDeadline - Duration::from_nanos(1)), Ok(false));
+        assert_eq!(dictRegistry.fbOwnerIsReapableAt(&recordOwner, 15.25, recordDeadline), Ok(true));
+        dictRegistry.frecordReadCurrentOwnerMut(&recordOwner).unwrap().recordLastSeenBeforeSocket = recordDeadline;
+        assert_eq!(dictRegistry.fbOwnerIsReapableAt(&recordOwner, 15.25, recordDeadline), Ok(true));
+
+        let recordRequest = dictRegistry.frecordBeginAdmittedAgentRequest(&recordOwner).unwrap();
+        assert_eq!(dictRegistry.fbOwnerIsReapableAt(&recordOwner, 15.25, recordDeadline + recordGrace), Ok(false));
+        drop(recordRequest);
+        let recordCurrent = dictRegistry.frecordReadCurrentOwner(&recordOwner).unwrap();
+        let recordAgentChanged = recordCurrent.lockAgentActivity.lock().unwrap().optionalrecordLastChange.unwrap();
+        let recordAgentDeadline = recordAgentChanged + recordGrace;
+        assert_eq!(dictRegistry.fbOwnerIsReapableAt(&recordOwner, 15.25, recordAgentDeadline - Duration::from_nanos(1)), Ok(false));
+        assert_eq!(dictRegistry.fbOwnerIsReapableAt(&recordOwner, 15.25, recordAgentDeadline), Ok(true));
+
+        let recordOwner = dictRegistry.frecordReadCurrentOwner(&recordOwner).unwrap();
+        assert_eq!(recordOwner.recordActivity.optionalrecordOrphanedSince, Some(recordOrphaned));
+    }
+
+    #[test]
+    fn fnRefuseTrackedIdleBlockersWithoutRefreshingOnFailedStart() {
+        use std::time::Duration;
+        for bOrphaned in [false, true] {
+            let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+            let recordOwner = frecordAdoptFixture(&mut dictRegistry, "alpha-name", "alpha-id", "lease-A", "7", "browser-A");
+            let identityBrowser = BrowserSessionIdentity::fidentityCreateSession("browser-A".into());
+            let identityLease = LeaseIdentity::fidentityCreateLease("lease-A".into());
+            let recordConnection = frecordOpenFixture(&mut dictRegistry, &recordOwner, BrowserLane::Terminal).unwrap();
+            if bOrphaned { assert!(dictRegistry.fbMarkBrowserOrphaned(&recordOwner, &identityBrowser)); }
+            let recordAfterGrace = Instant::now() + Duration::from_secs(60);
+            assert_eq!(dictRegistry.fbOwnerIsReapableAt(&recordOwner, 15.25, recordAfterGrace), Ok(false));
+            assert!(dictRegistry.fnRecordBrowserDisconnect(recordConnection).is_ok());
+            let recordBefore = dictRegistry.frecordReadBrowserActivity(&recordOwner).unwrap();
+            let recordBeforeSocket = dictRegistry.frecordReadCurrentOwner(&recordOwner).unwrap().recordLastSeenBeforeSocket;
+            let recordStart = foptionalrecordReserveFixtureStart(&mut dictRegistry, &recordOwner).unwrap().unwrap();
+            assert_eq!(dictRegistry.fbOwnerIsReapableAt(&recordOwner, 15.25, recordAfterGrace), Ok(false));
+            assert_eq!(dictRegistry.ftSettleFailedStart(&recordOwner, &recordStart, &identityLease, true, true), Ok((true, false)));
+            assert_eq!(dictRegistry.frecordReadBrowserActivity(&recordOwner), Ok(recordBefore));
+            assert_eq!(dictRegistry.frecordReadCurrentOwner(&recordOwner).unwrap().recordLastSeenBeforeSocket, recordBeforeSocket);
+            assert_eq!(dictRegistry.fbOwnerIsReapableAt(&recordOwner, 15.25, recordAfterGrace), Ok(true));
+
+            dictRegistry.fnRecordPoison(&recordOwner, PythonString::fsCreateFromUnicode("")).unwrap();
+            assert_eq!(dictRegistry.fbOwnerIsReapableAt(&recordOwner, 15.25, recordAfterGrace), Ok(false));
+        }
     }
 
     #[test]
@@ -1442,11 +1613,14 @@ mod tests {
         assert!(dictRegistry.fnRecordBrowserDisconnect(recordSocket).is_ok());
         for bStart in [false, true] {
             let recordOld = Instant::now() - std::time::Duration::from_secs(60);
-            dictRegistry.frecordReadCurrentOwnerMut(&recordOwner).unwrap().recordActivity.optionalrecordLastChange = Some(recordOld);
+            let recordCurrent = dictRegistry.frecordReadCurrentOwnerMut(&recordOwner).unwrap();
+            let recordBeforeSocket = recordCurrent.recordLastSeenBeforeSocket;
+            recordCurrent.recordActivity.optionalrecordLastChange = Some(recordOld);
             assert_eq!(dictRegistry.fbRefreshSameLeaseClaim(&recordOwner, &identityPeer, &identityLease), Ok(false));
             assert_eq!(dictRegistry.fbRefreshSameLeaseClaim(&recordOwner, &identityBrowser,
                 &LeaseIdentity::fidentityCreateLease("wrong".into())), Ok(false));
             assert_eq!(dictRegistry.flistCaptureReconnectTimeouts(15.0).len(), 1);
+            assert_eq!(dictRegistry.frecordReadBrowserActivity(&recordOwner).unwrap().optionalrecordLastChange, Some(recordOld));
             let recordBefore = Instant::now();
             if bStart {
                 let recordReservation = foptionalrecordReserveFixtureStart(&mut dictRegistry, &recordOwner).unwrap().unwrap();
@@ -1456,6 +1630,7 @@ mod tests {
             }
             let recordCurrent = dictRegistry.frecordReadBrowserActivity(&recordOwner).unwrap();
             assert!((recordBefore..=Instant::now()).contains(&recordCurrent.optionalrecordLastChange.unwrap()));
+            assert_eq!(dictRegistry.frecordReadCurrentOwner(&recordOwner).unwrap().recordLastSeenBeforeSocket, recordBeforeSocket);
             assert!(dictRegistry.flistCaptureReconnectTimeouts(15.0).is_empty());
         }
         dictRegistry.fnRecordPoison(&recordOwner, PythonString::fsCreateFromUnicode("held")).unwrap();
