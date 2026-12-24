@@ -4,16 +4,16 @@
 use std::collections::BTreeSet;
 use std::fmt;
 use std::sync::Arc;
-use vaibify_domain::resourceIdentity::{ResourceId, ResourceName};
+use vaibify_domain::resourceIdentity::{BrowserSessionIdentity, LeaseIdentity, ResourceId, ResourceName};
 use vaibify_domain::operationJournal::{
     fjournalValidateDecodedJournal, frecordDecideJournalMutation,
     DecodedJournalObject, DecodedJournalValue, HolderField, HolderUpdate, JournalDecision,
     JournalDecisionRefusal, JournalInteger, JournalMutationRefusal, JournalReadRefusal, JournalRecord,
     JournalV1, KnownOperationKind, OperationIdentity, PureJournalTransition, PythonString, RecordState,
 };
-use vaibify_runtime::ownershipRegistry::StartReservation;
+use vaibify_runtime::ownershipRegistry::{OwnershipSnapshot, RuntimeOwnershipRegistry, StartReservation};
 use crate::browserBootstrap::FailedStartPhysicalSettlement;
-use crate::canonicalJournalOwner::StartedContainerCommit;
+use crate::canonicalJournalOwner::{JournalOwnerError, StartedContainerCommit};
 use crate::journalDiskCapture::{JournalDiskCapture, JournalDiskSnapshot};
 use crate::journalDiskStore::{frecordStoreJournalSnapshot, JournalStoreError, JournalStoreReceipt};
 use crate::journalJsonNumber::JournalIntegerDigitPolicy;
@@ -104,6 +104,14 @@ impl JournalSession {
     /// Return the same lease; the actual owner retains its cleanup/release duties.
     pub(crate) fn frecordIntoLease(self) -> JournalResourceLease {
         self.recordLease
+    }
+
+    pub(crate) fn fnReleaseDrainedOwner(
+        &mut self, dictRegistry: &mut RuntimeOwnershipRegistry, recordOwner: &OwnershipSnapshot,
+        identityBrowser: &BrowserSessionIdentity, identityLease: &LeaseIdentity,
+    ) -> Result<Result<(), JournalResourceError>, JournalOwnerError> {
+        self.recordLease.fnReleaseDrainedOwner(dictRegistry, recordOwner, identityBrowser,
+            identityLease, self.recordPolicy, self.recordProfile)
     }
 
     pub(crate) fn ftBorrowResourceIdentity(&self) -> (&ResourceName, &ResourceId) {

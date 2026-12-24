@@ -941,7 +941,7 @@ mod freshHostEntryTests {
         CanonicalJournalOwner::fnClaimWithSameBrowserLease(
             &lockProject, &lockRegistry, &recordExpected, &recordEngine, sCredential, &identityLease, None,
         ).await.unwrap();
-        let dictRegistry = Arc::try_unwrap(lockRegistry).ok().unwrap().into_inner();
+        let mut dictRegistry = Arc::try_unwrap(lockRegistry).ok().unwrap().into_inner();
         let recordRefreshed = dictRegistry.frecordReadBrowserActivity(&recordExpected).unwrap();
         assert!(recordRefreshed.optionalrecordLastChange > recordDisconnected.optionalrecordLastChange);
         assert_eq!(dictRegistry.fbBrowserSessionOwnsLease(&recordExpected, &identityBrowser, &identityLease), Ok(true));
@@ -951,9 +951,10 @@ mod freshHostEntryTests {
         assert!(!recordEngine.fbValidateCredential(sCredential).unwrap());
         assert_eq!(fnAcquireCanonicalLock(&fileContender).unwrap_err().kind(), io::ErrorKind::WouldBlock);
         let recordOwner = Arc::try_unwrap(lockProject).ok().unwrap().into_inner();
-        let recordSession = recordOwner.frecordTakeCurrentSession(&dictRegistry).unwrap();
-        drop(dictRegistry);
-        recordSession.frecordIntoLease().fnRelease().unwrap();
+        recordOwner.fnReleaseDrainedFixture(&mut dictRegistry, &identityBrowser, &identityLease).unwrap().unwrap();
+        assert!(matches!(dictRegistry.frecordCaptureOwnership(&sName, &identityResource),
+            Err(OwnershipRegistryError::MissingOwner)));
+        assert!(dictRegistry.foptionaltCaptureBrowserOwner(&identityBrowser).is_none());
         fnAcquireCanonicalLock(&fileContender).unwrap();
         fileContender.unlock().unwrap();
         fnCloseFile(fileContender).unwrap();

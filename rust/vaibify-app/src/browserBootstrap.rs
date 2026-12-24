@@ -155,6 +155,7 @@ impl Drop for BrowserServingPresence {
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum BrowserConnectionError {
     CredentialStoreUnavailable,
+    ReleaseActivityUnavailable,
     InvalidCredential,
     ForeignClaimSession,
     ShuttingDown,
@@ -236,6 +237,19 @@ impl<'a> ReservationDaemonObservation<'a> {
             Some((_, Some(false))) => None,
         })
     }
+}
+
+/// A synchronous observation for one named resource, taken under the mutation lock.
+pub(crate) struct ReleaseActivity {
+    pub(crate) bDurableTask: bool,
+    pub(crate) bGuardedMutation: bool,
+    pub(crate) bCouncilDriveOrLaunch: bool,
+    pub(crate) bChatAnswer: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum BrowserReleaseObservation {
+    NotOwner, DurableTask, GuardedMutation, CouncilDrive, ChatAnswer, LiveAgent, ReadyForDrain,
 }
 
 impl BrowserBootstrapStore {
@@ -678,6 +692,38 @@ impl BrowserBootstrapEngine {
         let identitySession = BrowserSessionIdentity::fidentityCreateSession(recordSession.sSessionId.clone());
         dictRegistry.fbRefreshSameLeaseClaim(recordOwner, &identitySession, identityLease)
             .map_err(BrowserConnectionError::Owner)
+    }
+
+    /// Only the initial refusal decision. The caller must still close Council admission,
+    /// settle external work, drain channels and recheck ownership before releasing.
+    pub(crate) fn frecordObserveBrowserRelease<F>(
+        &self, dictRegistry: &RuntimeOwnershipRegistry, recordOwner: &OwnershipSnapshot,
+        sCredential: &str, identityLease: &LeaseIdentity, bForce: bool, dGraceSeconds: f64,
+        genericObserve: F,
+    ) -> Result<BrowserReleaseObservation, BrowserConnectionError>
+    where F: FnOnce(&str) -> Option<ReleaseActivity>,
+    {
+        use BrowserReleaseObservation::*;
+        let identityBrowser = {
+            let mut lockStore = self.lockStore.lock().map_err(|_| BrowserConnectionError::CredentialStoreUnavailable)?;
+            let recordSession = lockStore.foptionalrecordBorrowActiveSessionForCredential(sCredential)
+                .ok_or(BrowserConnectionError::InvalidCredential)?;
+            BrowserSessionIdentity::fidentityCreateSession(recordSession.sSessionId.clone())
+        };
+        if !dictRegistry.fbReleaseWouldBePermitted(recordOwner, &identityBrowser, identityLease)
+            .map_err(BrowserConnectionError::Owner)? {
+            return Ok(NotOwner);
+        }
+        let recordActivity = genericObserve(recordOwner.ftBorrowBrowserBinding().0)
+            .ok_or(BrowserConnectionError::ReleaseActivityUnavailable)?;
+        if recordActivity.bDurableTask { return Ok(DurableTask); }
+        if recordActivity.bGuardedMutation { return Ok(GuardedMutation); }
+        if recordActivity.bCouncilDriveOrLaunch { return Ok(CouncilDrive); }
+        if recordActivity.bChatAnswer { return Ok(ChatAnswer); }
+        if !bForce && dictRegistry.fbAgentIsLiveOnOwner(recordOwner, dGraceSeconds).map_err(BrowserConnectionError::Owner)? {
+            return Ok(LiveAgent);
+        }
+        Ok(ReadyForDrain)
     }
 
     /// Check the prior outcome while the caller holds the registry lock.
@@ -1168,12 +1214,11 @@ mod tests {
         recordFixture.fnRemove();
     }
 
-    #[test]
-    fn fnReassessSameLeaseClaimsWithoutChangingCredentialClocks() {
+    fn ftCreateBoundBrowserOwner() -> (BrowserBootstrapEngine, BootstrapIssuedSession,
+        RuntimeOwnershipRegistry, OwnershipSnapshot, LeaseIdentity) {
         let recordEngine = BrowserBootstrapEngine::frecordCreate();
         let sCapability = recordEngine.foptionalsMintBootstrapCapability(false).unwrap().unwrap();
         let recordIssued = recordEngine.foptionalrecordRedeemCapability(sCapability.fsBorrowCapability()).unwrap().unwrap();
-        let sCredential = recordIssued.fsBorrowCredential();
         let (mut dictRegistry, sName, identityResource) = ftCreateTransferOwner(&fiCreateTransferGeneration("7"));
         let recordPrior = dictRegistry.frecordCaptureOwnership(&sName, &identityResource).unwrap();
         let identityLease = LeaseIdentity::fidentityCreateLease("fixture-lease".into());
@@ -1181,6 +1226,13 @@ mod tests {
             identityLease.clone(), identityLease.clone(), fiCreateTransferGeneration("8"),
             BrowserSessionIdentity::fidentityCreateSession(recordIssued.fsBorrowSessionId().into()),
         )).unwrap();
+        (recordEngine, recordIssued, dictRegistry, recordOwner, identityLease)
+    }
+
+    #[test]
+    fn fnReassessSameLeaseClaimsWithoutChangingCredentialClocks() {
+        let (recordEngine, recordIssued, mut dictRegistry, recordOwner, identityLease) = ftCreateBoundBrowserOwner();
+        let sCredential = recordIssued.fsBorrowCredential();
         let recordLastSeen = Instant::now() - Duration::from_secs(10);
         let recordCreated = recordLastSeen - Duration::from_secs(60);
         {
@@ -1200,6 +1252,58 @@ mod tests {
         let dictStore = recordEngine.lockStore.lock().unwrap();
         let recordSession = &dictStore.dictSessionsByCredential[sCredential];
         assert_eq!((recordSession.recordCreated, recordSession.recordLastSeen), (recordCreated, recordLastSeen));
+    }
+
+    #[test]
+    fn fnRefuseAnUnauthorizedReleaseBeforeObservingActivity() {
+        let (recordEngine, recordIssued, mut dictRegistry, recordOwner, identityLease) = ftCreateBoundBrowserOwner();
+        let sCapability = recordEngine.foptionalsMintBootstrapCapability(false).unwrap().unwrap();
+        let recordOther = recordEngine.foptionalrecordRedeemCapability(sCapability.fsBorrowCapability()).unwrap().unwrap();
+        let sCredential = recordIssued.fsBorrowCredential();
+        let identityForeign = LeaseIdentity::fidentityCreateLease("foreign".into());
+        for (sPresented, identityPresented) in [(sCredential, &identityForeign), (recordOther.fsBorrowCredential(), &identityLease)] {
+            assert_eq!(recordEngine.frecordObserveBrowserRelease(&dictRegistry, &recordOwner, sPresented,
+                identityPresented, true, 30.0, |_| panic!("foreign release saw activity")), Ok(BrowserReleaseObservation::NotOwner));
+        }
+        assert_eq!(recordEngine.frecordObserveBrowserRelease(&dictRegistry, &recordOwner, sCredential,
+            &identityLease, true, 30.0, |_| None), Err(BrowserConnectionError::ReleaseActivityUnavailable));
+        dictRegistry.fnRecordPoison(&recordOwner, vaibify_domain::operationJournal::PythonString::fsCreateFromUnicode("")).unwrap();
+        assert_eq!(recordEngine.frecordObserveBrowserRelease(&dictRegistry, &recordOwner, sCredential,
+            &identityLease, true, 30.0, |_| panic!("poisoned release saw activity")), Ok(BrowserReleaseObservation::NotOwner));
+        assert!(recordEngine.fbRevokeSessionWithNotice(recordIssued.fsBorrowSessionId(), "ended", "").unwrap());
+        assert_eq!(recordEngine.frecordObserveBrowserRelease(&dictRegistry, &recordOwner, sCredential,
+            &identityLease, true, 30.0, |_| panic!("revoked release saw activity")), Err(BrowserConnectionError::InvalidCredential));
+    }
+
+    #[test]
+    fn fnHonorReleaseRefusalPriorityAndForceOnlyTheAgentCheck() {
+        use BrowserReleaseObservation::*;
+        let (recordEngine, recordIssued, mut dictRegistry, recordOwner, identityLease) = ftCreateBoundBrowserOwner();
+        let sCredential = recordIssued.fsBorrowCredential();
+        let recordBefore = recordEngine.lockStore.lock().unwrap().dictSessionsByCredential[sCredential].recordLastSeen;
+        let recordRequest = dictRegistry.frecordBeginAdmittedAgentRequest(&recordOwner).unwrap();
+        let listPriority = [DurableTask, GuardedMutation, CouncilDrive, ChatAnswer];
+        for iMask in 0u32..16 {
+            for bForce in [false, true] {
+                let recordExpected = listPriority.get(iMask.trailing_zeros() as usize).copied()
+                    .unwrap_or(if bForce { ReadyForDrain } else { LiveAgent });
+                assert_eq!(recordEngine.frecordObserveBrowserRelease(&dictRegistry, &recordOwner, sCredential,
+                    &identityLease, bForce, 0.0, |sName| {
+                        assert_eq!(sName, "fixture-owner");
+                        assert!(recordEngine.lockStore.try_lock().is_ok());
+                        Some(ReleaseActivity { bDurableTask: iMask & 1 != 0, bGuardedMutation: iMask & 2 != 0,
+                            bCouncilDriveOrLaunch: iMask & 4 != 0, bChatAnswer: iMask & 8 != 0 })
+                    }), Ok(recordExpected), "activity mask {iMask}, force {bForce}");
+            }
+        }
+        drop(recordRequest);
+        for (dGrace, recordExpected) in [(0.0, ReadyForDrain), (30.0, LiveAgent)] {
+            assert_eq!(recordEngine.frecordObserveBrowserRelease(&dictRegistry, &recordOwner, sCredential,
+                &identityLease, false, dGrace, |_| Some(ReleaseActivity { bDurableTask: false, bGuardedMutation: false,
+                    bCouncilDriveOrLaunch: false, bChatAnswer: false })), Ok(recordExpected));
+        }
+        assert_eq!(recordEngine.lockStore.lock().unwrap().dictSessionsByCredential[sCredential].recordLastSeen, recordBefore);
+        assert_eq!(dictRegistry.fbReadPoisonPresence(&recordOwner), Ok(false));
     }
 
     #[test]

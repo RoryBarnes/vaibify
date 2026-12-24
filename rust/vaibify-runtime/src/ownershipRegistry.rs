@@ -5,7 +5,7 @@
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use vaibify_domain::operationJournal::PythonString;
 use vaibify_domain::ownershipIdentity::OwnershipIdentity;
@@ -30,6 +30,11 @@ pub enum OwnershipRegistryError {
     StartTaskAlreadyIssued,
     InvalidStartReservationLabel,
     StartReservationLabelInUse,
+    AgentActivityUnavailable,
+    AgentRequestCountOverflow,
+    ReleaseStartPending,
+    ReleaseLiveBrowserConnections,
+    ReleaseLiveTerminalRecords,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -104,6 +109,7 @@ struct OwnershipRegistryRecord {
     identityOwnership: Arc<OwnershipIdentity>,
     optionalsContainerId: Option<String>,
     recordActivity: BrowserActivity,
+    lockAgentActivity: Arc<Mutex<AgentActivity>>,
     optionalrecordStartReservation: Option<LiveStartReservation>,
     optionalsPoison: Option<PythonString>,
     optionalerrorLastMaintenanceFailure: Option<OwnershipMaintenanceFailure>,
@@ -140,6 +146,33 @@ impl BrowserActivity {
     }
 }
 
+#[derive(Default)]
+struct AgentActivity {
+    iInFlightAgentRequests: usize,
+    optionalrecordLastChange: Option<Instant>,
+}
+
+impl AgentActivity {
+    fn fbIsLiveAt(&self, recordNow: Instant, dGraceSeconds: f64) -> bool {
+        self.iInFlightAgentRequests > 0 || self.optionalrecordLastChange.is_some_and(|recordLastChange|
+            recordNow.saturating_duration_since(recordLastChange).as_secs_f64() < dGraceSeconds)
+    }
+}
+
+/// Keep this guard for the full lifetime of work admitted by the caller.
+#[must_use]
+pub struct AdmittedAgentRequest {
+    lockAgentActivity: Arc<Mutex<AgentActivity>>,
+}
+
+impl Drop for AdmittedAgentRequest {
+    fn drop(&mut self) {
+        let mut lockActivity = self.lockAgentActivity.lock().unwrap_or_else(|errorPoison| errorPoison.into_inner());
+        lockActivity.iInFlightAgentRequests = lockActivity.iInFlightAgentRequests.saturating_sub(1);
+        lockActivity.optionalrecordLastChange = Some(Instant::now());
+    }
+}
+
 /// Only an explicit disconnect ends the accounting for this socket.
 #[must_use]
 pub struct BrowserConnection {
@@ -170,6 +203,7 @@ impl OwnershipRegistryRecord {
             identityResource: Arc::new(identityResource), identityOwnership: Arc::new(identityOwnership),
             optionalsContainerId,
             recordActivity: BrowserActivity::default(), optionalrecordStartReservation: None,
+            lockAgentActivity: Arc::new(Mutex::new(AgentActivity::default())),
             optionalsPoison, optionalerrorLastMaintenanceFailure: None,
         }
     }
@@ -364,7 +398,7 @@ impl RuntimeOwnershipRegistry {
         self.dictOwners.get_mut(&recordSnapshot.sName).ok_or(OwnershipRegistryError::MissingOwner)
     }
 
-    /// Detach the old counts on a committed supersession and keep any live start reservation.
+    /// Detach browser counts on supersession and retain the live start and agent activity.
     /// The app still owns credential transfer and physical closure of detached sockets.
     pub fn frecordReplaceAdoptedOwnership(
         &mut self, recordSnapshot: &OwnershipSnapshot, identitySuccessor: OwnershipIdentity,
@@ -394,6 +428,30 @@ impl RuntimeOwnershipRegistry {
             }
         }
         Ok(recordSuccessor)
+    }
+
+    /// Record already admitted work on the exact current owner.
+    /// Completion tracks the same row across browser lease transfer.
+    pub fn frecordBeginAdmittedAgentRequest(
+        &mut self, recordSnapshot: &OwnershipSnapshot,
+    ) -> Result<AdmittedAgentRequest, OwnershipRegistryError> {
+        let recordOwner = self.frecordReadCurrentOwner(recordSnapshot)?;
+        let mut lockActivity = recordOwner.lockAgentActivity.lock()
+            .map_err(|_| OwnershipRegistryError::AgentActivityUnavailable)?;
+        lockActivity.iInFlightAgentRequests = lockActivity.iInFlightAgentRequests.checked_add(1)
+            .ok_or(OwnershipRegistryError::AgentRequestCountOverflow)?;
+        lockActivity.optionalrecordLastChange = Some(Instant::now());
+        Ok(AdmittedAgentRequest { lockAgentActivity: Arc::clone(&recordOwner.lockAgentActivity) })
+    }
+
+    /// Observe current activity for callers that own release or orphan arbitration.
+    pub fn fbAgentIsLiveOnOwner(
+        &self, recordSnapshot: &OwnershipSnapshot, dGraceSeconds: f64,
+    ) -> Result<bool, OwnershipRegistryError> {
+        let recordOwner = self.frecordReadCurrentOwner(recordSnapshot)?;
+        let lockActivity = recordOwner.lockAgentActivity.lock()
+            .map_err(|_| OwnershipRegistryError::AgentActivityUnavailable)?;
+        Ok(lockActivity.fbIsLiveAt(Instant::now(), dGraceSeconds))
     }
 
     pub fn frecordReadBrowserActivity(
@@ -819,6 +877,37 @@ impl RuntimeOwnershipRegistry {
         ))
     }
 
+    /// Commit a release after the caller has authorized and completed the external drain.
+    /// The caller owns all journal, terminal, agent, channel and Council settlement.
+    /// The preflight verifies readiness without closing. Only its success removes the owner.
+    /// The caller then closes the held exclusion under the same exclusive access.
+    pub fn fnCommitDrainedRelease<E, F>(
+        &mut self, recordSnapshot: &OwnershipSnapshot, identityBrowser: &BrowserSessionIdentity,
+        identityLease: &LeaseIdentity, genericRecheck: F,
+    ) -> Result<Result<(), E>, OwnershipRegistryError>
+    where F: FnOnce() -> Result<(), E>,
+    {
+        let recordOwner = self.frecordReadCurrentOwner(recordSnapshot)?;
+        let bPoisoned = recordOwner.optionalsPoison.is_some();
+        if !recordOwner.identityOwnership.fbReleaseWouldBePermitted(bPoisoned, identityBrowser, identityLease) {
+            return Err(if bPoisoned && recordOwner.identityOwnership.fbMatchesPresentedLease(identityBrowser, identityLease) {
+                OwnershipRegistryError::Poisoned
+            } else { OwnershipRegistryError::ForeignLease });
+        }
+        if recordOwner.optionalrecordStartReservation.is_some() {
+            return Err(OwnershipRegistryError::ReleaseStartPending);
+        }
+        if recordOwner.recordActivity.iLiveConnectionCount != 0 {
+            return Err(OwnershipRegistryError::ReleaseLiveBrowserConnections);
+        }
+        if self.foptionalsetBorrowLiveTerminalIds(&recordSnapshot.sName).is_some() {
+            return Err(OwnershipRegistryError::ReleaseLiveTerminalRecords);
+        }
+        let resultRecheck = genericRecheck();
+        if resultRecheck.is_ok() { drop(self.dictOwners.remove(&recordSnapshot.sName)); }
+        Ok(resultRecheck)
+    }
+
     pub fn fbReadPoisonPresence(
         &self, recordSnapshot: &OwnershipSnapshot,
     ) -> Result<bool, OwnershipRegistryError> {
@@ -876,6 +965,128 @@ mod tests {
             fidentityCreateFixture(sLease, sGeneration, sBrowser), None,
         ).unwrap();
         dictRegistry.frecordCaptureOwnership(&sResourceName, &identityResource).unwrap()
+    }
+
+    #[test]
+    fn fnStampAdmittedAgentEntryAndCancellationAndApplyStrictGrace() {
+        use std::future::Future;
+        use std::task::{Context, Waker};
+        use std::time::Duration;
+
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let recordOwner = frecordAdoptFixture(&mut dictRegistry, "alpha-name", "alpha-id", "lease-A", "7", "browser-A");
+        let lockAgentActivity = Arc::clone(&dictRegistry.frecordReadCurrentOwner(&recordOwner).unwrap().lockAgentActivity);
+        assert_eq!(dictRegistry.fbAgentIsLiveOnOwner(&recordOwner, f64::INFINITY), Ok(false));
+        let recordBeforeEntry = Instant::now();
+        let recordRequest = dictRegistry.frecordBeginAdmittedAgentRequest(&recordOwner).unwrap();
+        let recordBeforeCancellation = {
+            let mut lockActivity = lockAgentActivity.lock().unwrap();
+            assert_eq!(lockActivity.iInFlightAgentRequests, 1);
+            let recordEntered = lockActivity.optionalrecordLastChange.unwrap();
+            assert!((recordBeforeEntry..=Instant::now()).contains(&recordEntered));
+            // Give a missed exit stamp a deterministically distinguishable value.
+            lockActivity.optionalrecordLastChange = recordEntered.checked_sub(Duration::from_millis(1));
+            Instant::now()
+        };
+        {
+            let mut futureRequest = std::pin::pin!(async move {
+                std::future::pending::<()>().await;
+                drop(recordRequest);
+            });
+            let mut recordContext = Context::from_waker(Waker::noop());
+            assert!(futureRequest.as_mut().poll(&mut recordContext).is_pending());
+            assert_eq!(dictRegistry.fbAgentIsLiveOnOwner(&recordOwner, f64::NAN), Ok(true));
+        }
+        let lockActivity = lockAgentActivity.lock().unwrap();
+        assert_eq!(lockActivity.iInFlightAgentRequests, 0);
+        let recordChanged = lockActivity.optionalrecordLastChange.unwrap();
+        assert!((recordBeforeCancellation..=Instant::now()).contains(&recordChanged));
+        let recordDeadline = recordChanged + Duration::from_millis(15250);
+        assert!(lockActivity.fbIsLiveAt(recordDeadline - Duration::from_nanos(1), 15.25));
+        assert!(!lockActivity.fbIsLiveAt(recordDeadline, 15.25));
+        assert!(!lockActivity.fbIsLiveAt(recordDeadline + Duration::from_nanos(1), 15.25));
+        assert!(lockActivity.fbIsLiveAt(recordDeadline, f64::INFINITY));
+        assert!(!lockActivity.fbIsLiveAt(recordDeadline, f64::NAN));
+        assert!(!lockActivity.fbIsLiveAt(recordDeadline, f64::NEG_INFINITY));
+        drop(lockActivity);
+        assert_eq!(dictRegistry.fbAgentIsLiveOnOwner(&recordOwner, f64::INFINITY), Ok(true));
+        assert_eq!(dictRegistry.fbAgentIsLiveOnOwner(&recordOwner, 0.0), Ok(false));
+    }
+
+    #[test]
+    fn fnRetainOverlappingAgentRequestsAcrossTheSameRowTransfer() {
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let recordOwner = frecordAdoptFixture(&mut dictRegistry, "alpha-name", "alpha-id", "lease-A", "7", "browser-A");
+        let recordFirst = dictRegistry.frecordBeginAdmittedAgentRequest(&recordOwner).unwrap();
+        let recordSecond = dictRegistry.frecordBeginAdmittedAgentRequest(&recordOwner).unwrap();
+        let recordSuccessor = dictRegistry.frecordReplaceAdoptedOwnership(
+            &recordOwner, fidentityCreateFixture("lease-B", "8", "browser-B")).unwrap();
+        assert!(matches!(dictRegistry.frecordBeginAdmittedAgentRequest(&recordOwner), Err(OwnershipRegistryError::StaleOwnership)));
+        assert_eq!(dictRegistry.fbAgentIsLiveOnOwner(&recordOwner, f64::INFINITY), Err(OwnershipRegistryError::StaleOwnership));
+        assert_eq!(dictRegistry.fbAgentIsLiveOnOwner(&recordSuccessor, 0.0), Ok(true));
+
+        drop(recordFirst);
+        assert_eq!(dictRegistry.fbAgentIsLiveOnOwner(&recordSuccessor, 0.0), Ok(true));
+        drop(recordSecond);
+        assert_eq!(dictRegistry.fbAgentIsLiveOnOwner(&recordSuccessor, 0.0), Ok(false));
+        assert_eq!(dictRegistry.fbAgentIsLiveOnOwner(&recordSuccessor, f64::INFINITY), Ok(true));
+    }
+
+    #[test]
+    fn fnConfineAgentCompletionToItsAdoptionAfterEqualValueReplacement() {
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let recordOwner = frecordAdoptFixture(&mut dictRegistry, "alpha-name", "alpha-id", "lease-A", "7", "browser-A");
+        let recordOldRequest = dictRegistry.frecordBeginAdmittedAgentRequest(&recordOwner).unwrap();
+        let lockOldActivity = Arc::clone(&recordOldRequest.lockAgentActivity);
+        // This test replaces the fixture row directly to separate accounting from release policy.
+        drop(dictRegistry.dictOwners.remove(&recordOwner.sName).unwrap());
+        assert!(matches!(dictRegistry.frecordBeginAdmittedAgentRequest(&recordOwner), Err(OwnershipRegistryError::MissingOwner)));
+        let recordReplacement = frecordAdoptFixture(&mut dictRegistry, "alpha-name", "alpha-id", "lease-A", "7", "browser-A");
+        assert!(recordOwner.identityOwnership.fbOwnershipIdentityStillHolds(Some(recordReplacement.identityOwnership.as_ref())));
+        assert!(matches!(dictRegistry.frecordBeginAdmittedAgentRequest(&recordOwner), Err(OwnershipRegistryError::StaleOwnership)));
+        assert_eq!(dictRegistry.fbAgentIsLiveOnOwner(&recordReplacement, f64::INFINITY), Ok(false));
+        let recordNewRequest = dictRegistry.frecordBeginAdmittedAgentRequest(&recordReplacement).unwrap();
+        let lockNewActivity = Arc::clone(&dictRegistry.frecordReadCurrentOwner(&recordReplacement).unwrap().lockAgentActivity);
+        let optionalrecordNewStamp = lockNewActivity.lock().unwrap().optionalrecordLastChange;
+
+        drop(recordOldRequest);
+        assert_eq!(lockOldActivity.lock().unwrap().iInFlightAgentRequests, 0);
+        {
+            let lockActivity = lockNewActivity.lock().unwrap();
+            assert_eq!(lockActivity.iInFlightAgentRequests, 1);
+            assert_eq!(lockActivity.optionalrecordLastChange, optionalrecordNewStamp);
+        }
+        assert_eq!(dictRegistry.fbAgentIsLiveOnOwner(&recordReplacement, 0.0), Ok(true));
+        drop(recordNewRequest);
+        assert_eq!(dictRegistry.fbAgentIsLiveOnOwner(&recordReplacement, 0.0), Ok(false));
+    }
+
+    #[test]
+    fn fnRefuseUncertainAgentActivityAndCompleteOutstandingAccounting() {
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let recordOwner = frecordAdoptFixture(&mut dictRegistry, "alpha-name", "alpha-id", "lease-A", "7", "browser-A");
+        let lockAgentActivity = Arc::clone(&dictRegistry.frecordReadCurrentOwner(&recordOwner).unwrap().lockAgentActivity);
+        lockAgentActivity.lock().unwrap().iInFlightAgentRequests = usize::MAX;
+        assert!(matches!(dictRegistry.frecordBeginAdmittedAgentRequest(&recordOwner), Err(OwnershipRegistryError::AgentRequestCountOverflow)));
+        {
+            let mut lockActivity = lockAgentActivity.lock().unwrap();
+            assert_eq!(lockActivity.iInFlightAgentRequests, usize::MAX);
+            assert!(lockActivity.optionalrecordLastChange.is_none());
+            lockActivity.iInFlightAgentRequests = 0;
+        }
+        let recordRequest = dictRegistry.frecordBeginAdmittedAgentRequest(&recordOwner).unwrap();
+        let resultPanic = std::panic::catch_unwind(|| {
+            let lockActivity = lockAgentActivity.lock().unwrap();
+            assert_eq!(lockActivity.iInFlightAgentRequests, 1);
+            panic!("fixture poisons the agent activity lock");
+        });
+        assert!(resultPanic.is_err());
+        assert_eq!(dictRegistry.fbAgentIsLiveOnOwner(&recordOwner, f64::INFINITY), Err(OwnershipRegistryError::AgentActivityUnavailable));
+        assert!(matches!(dictRegistry.frecordBeginAdmittedAgentRequest(&recordOwner), Err(OwnershipRegistryError::AgentActivityUnavailable)));
+        drop(recordRequest);
+        let lockActivity = lockAgentActivity.lock().err().unwrap().into_inner();
+        assert_eq!(lockActivity.iInFlightAgentRequests, 0);
+        assert_eq!(dictRegistry.frecordReadBrowserActivity(&recordOwner), Ok(BrowserActivity::default()));
     }
 
     #[test]
@@ -1074,6 +1285,138 @@ mod tests {
             &recordUnbound, &identityForeignBrowser, &LeaseIdentity::fidentityCreateLease(String::from("lease-B")),
         ), Ok(true));
         assert_eq!(dictRegistry.fbReadPoisonPresence(&recordUnbound), Ok(false));
+    }
+
+    fn fnRejectUnexpectedDrainedReleaseRecheck() -> Result<(), ()> {
+        panic!("a refused drained release must not run the caller's preflight")
+    }
+
+    #[test]
+    fn fnCommitOnlyTheDrainedOwnerAndPreserveSettledStartAttribution() {
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let recordOwner = frecordAdoptFixture(&mut dictRegistry, "alpha-name", "alpha-id", "lease-A", "7", "browser-A");
+        let recordOther = frecordAdoptFixture(&mut dictRegistry, "beta-name", "beta-id", "lease-B", "19", "browser-B");
+        let identityBrowser = BrowserSessionIdentity::fidentityCreateSession("browser-A".into());
+        let identityOther = BrowserSessionIdentity::fidentityCreateSession("browser-B".into());
+        let identityLease = LeaseIdentity::fidentityCreateLease("lease-A".into());
+        let sOtherTerminal = PythonString::fsCreateFromUnicode("peer-terminal");
+        dictRegistry.fnRecordLiveTerminal(recordOther.sName.clone(), sOtherTerminal.clone());
+
+        let recordStart = foptionalrecordReserveFixtureStart(&mut dictRegistry, &recordOwner).unwrap().unwrap();
+        dictRegistry.fnIssueStartTask(&recordOwner, &recordStart, S_FIRST_START_LABEL).unwrap();
+        assert_eq!(dictRegistry.fbSettleSuccessfulStart(&recordOwner, &recordStart, S_FIRST_CREATED_CONTAINER_ID), Ok(true));
+        let sNext = ResourceName::fsCreate("gamma-name".into());
+        let mut iRechecks = 0;
+        assert_eq!(dictRegistry.fnCommitDrainedRelease(&recordOwner, &identityBrowser, &identityLease, || {
+            iRechecks += 1;
+            Err("fixture preflight refusal")
+        }), Ok(Err("fixture preflight refusal")));
+        assert_eq!(dictRegistry.fbBrowserSessionOwnsLease(&recordOwner, &identityBrowser, &identityLease), Ok(true));
+        assert_eq!(dictRegistry.fnRequireSessionAvailable(&identityBrowser, &sNext),
+            Err(OwnershipRegistryError::SessionAlreadyBound { sHeldName: recordOwner.sName.clone() }));
+        assert_eq!(dictRegistry.frecordObserveStartPoll(&recordOwner.sName, Some(&identityBrowser)),
+            StartPollObservation::SucceededCurrent { sReservationLabel: S_FIRST_START_LABEL.into(),
+                optionalsContainerId: Some(S_FIRST_CREATED_CONTAINER_ID.into()) });
+
+        assert_eq!(dictRegistry.fnCommitDrainedRelease(&recordOwner, &identityBrowser, &identityLease, || {
+            iRechecks += 1;
+            Ok::<(), &str>(())
+        }), Ok(Ok(())));
+        assert_eq!(iRechecks, 2);
+        assert_eq!(dictRegistry.fnCommitDrainedRelease(&recordOwner, &identityBrowser, &identityLease,
+            fnRejectUnexpectedDrainedReleaseRecheck), Err(OwnershipRegistryError::MissingOwner));
+        assert_eq!(dictRegistry.fbBrowserSessionOwnsLease(&recordOther, &identityOther,
+            &LeaseIdentity::fidentityCreateLease("lease-B".into())), Ok(true));
+        assert_eq!(dictRegistry.foptionalsetBorrowLiveTerminalIds(&recordOther.sName), Some(&BTreeSet::from([sOtherTerminal])));
+        assert_eq!(dictRegistry.foptionaltReadStartResult(&recordStart), Some((StartResultState::Succeeded, false)));
+        assert_eq!(dictRegistry.frecordObserveStartPoll(&recordOwner.sName, Some(&identityBrowser)),
+            StartPollObservation::SucceededReleased { sReservationLabel: S_FIRST_START_LABEL.into(),
+                sCreatedContainerId: S_FIRST_CREATED_CONTAINER_ID.into() });
+        assert_eq!(dictRegistry.frecordObserveStartPoll(&recordOwner.sName, Some(&identityOther)),
+            StartPollObservation::Denied);
+
+        let recordNext = frecordAdoptFixture(&mut dictRegistry, sNext.fsBorrowName(), "gamma-id", "lease-C", "1", "browser-A");
+        assert_eq!(dictRegistry.fbBrowserSessionOwnsLease(&recordNext, &identityBrowser,
+            &LeaseIdentity::fidentityCreateLease("lease-C".into())), Ok(true));
+    }
+
+    #[test]
+    fn fnRefuseDrainedReleaseOfAnEqualValueReplacementOrDifferentResource() {
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let mut dictOther = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let recordOwner = frecordAdoptFixture(&mut dictRegistry, "alpha-name", "alpha-id", "lease-A", "7", "browser-A");
+        let recordForeign = frecordAdoptFixture(&mut dictOther, "alpha-name", "foreign-id", "lease-A", "7", "browser-A");
+        let recordSuccessor = dictRegistry.frecordReplaceAdoptedOwnership(
+            &recordOwner, fidentityCreateFixture("lease-A", "7", "browser-A")).unwrap();
+        assert!(recordOwner.identityOwnership.fbOwnershipIdentityStillHolds(Some(recordSuccessor.identityOwnership.as_ref())));
+        let identityBrowser = BrowserSessionIdentity::fidentityCreateSession("browser-A".into());
+        let identityLease = LeaseIdentity::fidentityCreateLease("lease-A".into());
+        assert_eq!(dictRegistry.fnCommitDrainedRelease(&recordOwner, &identityBrowser, &identityLease,
+            fnRejectUnexpectedDrainedReleaseRecheck), Err(OwnershipRegistryError::StaleOwnership));
+        assert_eq!(dictRegistry.fnCommitDrainedRelease(&recordForeign, &identityBrowser, &identityLease,
+            fnRejectUnexpectedDrainedReleaseRecheck), Err(OwnershipRegistryError::WrongResource));
+        assert_eq!(dictRegistry.fbBrowserSessionOwnsLease(&recordSuccessor, &identityBrowser, &identityLease), Ok(true));
+        assert_eq!(dictRegistry.fnCommitDrainedRelease(&recordSuccessor, &identityBrowser, &identityLease,
+            || Ok::<(), ()>(())), Ok(Ok(())));
+    }
+
+    #[test]
+    fn fnRefuseForeignAndPoisonedDrainedReleasesAndHonorTheTransitionalLease() {
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let recordBound = frecordAdoptFixture(&mut dictRegistry, "alpha-name", "alpha-id", "lease-A", "7", "browser-A");
+        let recordUnbound = frecordAdoptFixture(&mut dictRegistry, "beta-name", "beta-id", "lease-B", "19", "");
+        let identityBrowser = BrowserSessionIdentity::fidentityCreateSession("browser-A".into());
+        let identityForeign = BrowserSessionIdentity::fidentityCreateSession("browser-B".into());
+        let identityEmpty = BrowserSessionIdentity::fidentityCreateSession(String::new());
+        let identityLease = LeaseIdentity::fidentityCreateLease("lease-A".into());
+        let identityUnbound = LeaseIdentity::fidentityCreateLease("lease-B".into());
+        let identityEmptyLease = LeaseIdentity::fidentityCreateLease(String::new());
+        for (recordOwner, identityPresented, identityPresentedLease) in [
+            (&recordBound, &identityForeign, &identityLease),
+            (&recordBound, &identityEmpty, &identityLease),
+            (&recordBound, &identityBrowser, &identityUnbound),
+            (&recordUnbound, &identityForeign, &identityEmptyLease),
+        ] {
+            assert_eq!(dictRegistry.fnCommitDrainedRelease(recordOwner, identityPresented, identityPresentedLease,
+                fnRejectUnexpectedDrainedReleaseRecheck), Err(OwnershipRegistryError::ForeignLease));
+        }
+        dictRegistry.fnRecordPoison(&recordBound, PythonString::fsCreateFromUnicode("")).unwrap();
+        assert_eq!(dictRegistry.fnCommitDrainedRelease(&recordBound, &identityBrowser, &identityLease,
+            fnRejectUnexpectedDrainedReleaseRecheck), Err(OwnershipRegistryError::Poisoned));
+        assert_eq!(dictRegistry.fnCommitDrainedRelease(&recordBound, &identityForeign, &identityLease,
+            fnRejectUnexpectedDrainedReleaseRecheck), Err(OwnershipRegistryError::ForeignLease));
+        assert_eq!(dictRegistry.fnCommitDrainedRelease(&recordUnbound, &identityForeign, &identityUnbound,
+            || Ok::<(), ()>(())), Ok(Ok(())));
+        assert_eq!(dictRegistry.fbReadPoisonPresence(&recordBound), Ok(true));
+        assert_eq!(dictRegistry.fbReadPoisonPresence(&recordUnbound), Err(OwnershipRegistryError::MissingOwner));
+    }
+
+    #[test]
+    fn fnRequireTrackedStartSocketsAndTerminalRecordsDrainedBeforeRelease() {
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let recordOwner = frecordAdoptFixture(&mut dictRegistry, "alpha-name", "alpha-id", "lease-A", "7", "browser-A");
+        let identityBrowser = BrowserSessionIdentity::fidentityCreateSession("browser-A".into());
+        let identityLease = LeaseIdentity::fidentityCreateLease("lease-A".into());
+        let recordStart = foptionalrecordReserveFixtureStart(&mut dictRegistry, &recordOwner).unwrap().unwrap();
+        assert_eq!(dictRegistry.fnCommitDrainedRelease(&recordOwner, &identityBrowser, &identityLease,
+            fnRejectUnexpectedDrainedReleaseRecheck), Err(OwnershipRegistryError::ReleaseStartPending));
+        assert_eq!(dictRegistry.fnRequireCurrentStartReservation(&recordOwner, &recordStart), Ok(()));
+        assert_eq!(dictRegistry.fbSettleSuccessfulStart(&recordOwner, &recordStart, S_FIRST_CREATED_CONTAINER_ID), Ok(true));
+        for recordLane in [BrowserLane::Pipeline, BrowserLane::Terminal] {
+            let recordConnection = frecordOpenFixture(&mut dictRegistry, &recordOwner, recordLane).unwrap();
+            let recordActivity = dictRegistry.frecordReadBrowserActivity(&recordOwner).unwrap();
+            assert_eq!(dictRegistry.fnCommitDrainedRelease(&recordOwner, &identityBrowser, &identityLease,
+                fnRejectUnexpectedDrainedReleaseRecheck), Err(OwnershipRegistryError::ReleaseLiveBrowserConnections));
+            assert_eq!(dictRegistry.frecordReadBrowserActivity(&recordOwner), Ok(recordActivity));
+            assert!(dictRegistry.fnRecordBrowserDisconnect(recordConnection).is_ok());
+        }
+
+        let sTerminal = PythonString::fsCreateFromUnicode("retained-terminal");
+        dictRegistry.fnRecordLiveTerminal(recordOwner.sName.clone(), sTerminal.clone());
+        assert_eq!(dictRegistry.fnCommitDrainedRelease(&recordOwner, &identityBrowser, &identityLease,
+            fnRejectUnexpectedDrainedReleaseRecheck), Err(OwnershipRegistryError::ReleaseLiveTerminalRecords));
+        assert_eq!(dictRegistry.foptionalsetBorrowLiveTerminalIds(&recordOwner.sName), Some(&BTreeSet::from([sTerminal])));
+        assert_eq!(dictRegistry.fbBrowserSessionOwnsLease(&recordOwner, &identityBrowser, &identityLease), Ok(true));
     }
 
     fn frecordOpenFixture(

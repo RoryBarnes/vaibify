@@ -39,6 +39,8 @@ DICT_RUST_TYPE_FAMILIES = {
         "ReservationDaemonObservation", "FailedStartPhysicalSettlement", "CanonicalFailedStartSettlement",
         "StartedContainerEvidence", "StartedContainerCommit", "StartPollObservation",
         "BrowserLane", "BrowserActivity", "BrowserConnection", "BrowserSocketTask", "StartReservation", "LiveStartReservation",
+        "AgentActivity", "AdmittedAgentRequest",
+        "ReleaseActivity", "BrowserReleaseObservation",
         "ConfinedReadStage", "ConfinedReadCompletion", "ConfinedReadSource", "IntendedReadRoot", "ConfinedReadStream", "ConfinedLeafRead", "IntendedReadFixture",
         "BootstrapCapabilityState", "BootstrapIssuedSession", "BrowserBootstrapCapability", "BrowserBootstrapEngine",
         "Instant", "NativeBrowserSession", "BrowserSessionExpiry", "QuitAdmissionGate", "Receiver", "Response",

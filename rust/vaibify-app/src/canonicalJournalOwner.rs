@@ -655,6 +655,22 @@ impl CanonicalJournalOwner {
                 recordPrepared.fsBorrowPreparedIso(), recordPhysical))
     }
 
+    /// Only after the caller has drained work and closed all channels on an admitted fixture.
+    /// Refusal returns the intact owner. Once committed only the checked close result remains.
+    pub(crate) fn fnReleaseDrainedFixture(
+        mut self, dictRegistry: &mut RuntimeOwnershipRegistry,
+        identityBrowser: &BrowserSessionIdentity, identityLease: &LeaseIdentity,
+    ) -> Result<Result<(), JournalResourceError>, (Self, JournalOwnerError)> {
+        let recordSession = self.optionalrecordSession.as_mut().expect("current owner retains its session");
+        match recordSession.fnReleaseDrainedOwner(dictRegistry, &self.recordOwnership, identityBrowser, identityLease) {
+            Ok(resultClose) => {
+                drop(self.optionalrecordSession.take());
+                Ok(resultClose)
+            }
+            Err(errorRelease) => Err((self, errorRelease)),
+        }
+    }
+
     /// Currency is separate from mutation admission, poison policy and release.
     pub(crate) fn frecordTakeCurrentSession(
         mut self, dictRegistry: &RuntimeOwnershipRegistry,
@@ -2971,6 +2987,40 @@ mod tests {
         assert!(dictRegistry.fnRecordBrowserDisconnect(recordSocket).is_ok());
         (recordFixture, Arc::new(Mutex::new(recordOwner)), Arc::new(Mutex::new(dictRegistry)),
             recordExpected, recordIssued, identityLease)
+    }
+
+    #[tokio::test]
+    async fn fnRetainTheOwnerAndPhysicalLockUntilTheDrainedJournalIsClear() {
+        use crate::journalResourceLease::operatingSystem::fnAcquireCanonicalLock;
+        let recordEngine = BrowserBootstrapEngine::frecordCreate();
+        let (recordFixture, lockOwner, lockRegistry, recordExpected, recordIssued, identityLease) =
+            ftCreateSameLeaseClaimFixture(&recordEngine);
+        let mut recordOwner = Arc::try_unwrap(lockOwner).unwrap().into_inner();
+        let mut dictRegistry = Arc::try_unwrap(lockRegistry).ok().unwrap().into_inner();
+        let identityBrowser = BrowserSessionIdentity::fidentityCreateSession(recordIssued.fsBorrowSessionId().into());
+        let fileContender = fs::File::open(recordFixture.pathControl.join("locks/fixture-owner.lock")).unwrap();
+        let pathJournal = recordFixture.pathControl.join("journal/fixture-owner.operationJournal");
+        let sOperation = PythonString::fsCreateFromUnicode("fixture-never-launched");
+        recordOwner.optionalrecordSession.as_mut().unwrap().ftPrepareOperation(
+            sOperation.clone(), KnownOperationKind::Exec, PythonString::fsCreateFromUnicode("artifact"),
+            PythonString::fsCreateFromUnicode("2001-02-03T04:05:06+00:00")).unwrap();
+        let baPrepared = fs::read(&pathJournal).unwrap();
+        let (mut recordOwner, errorRelease) = recordOwner.fnReleaseDrainedFixture(
+            &mut dictRegistry, &identityBrowser, &identityLease).unwrap_err();
+        assert!(matches!(errorRelease, JournalOwnerError::Resource(errorResource)
+            if errorResource.optionalerrorRefusal == Some(JournalResourceRefusal::PriorJournalUnsettled)));
+        assert_eq!(dictRegistry.fbBrowserSessionOwnsLease(&recordExpected, &identityBrowser, &identityLease), Ok(true));
+        assert_eq!(fnAcquireCanonicalLock(&fileContender).unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
+        assert_eq!(fs::read(&pathJournal).unwrap(), baPrepared);
+
+        recordOwner.optionalrecordSession.as_mut().unwrap().frecordSettleOperation(&sOperation).unwrap();
+        recordOwner.fnReleaseDrainedFixture(&mut dictRegistry, &identityBrowser, &identityLease).unwrap().unwrap();
+        assert_eq!(dictRegistry.frecordReadBrowserActivity(&recordExpected), Err(OwnershipRegistryError::MissingOwner));
+        assert!(dictRegistry.foptionaltCaptureBrowserOwner(&identityBrowser).is_none());
+        fnAcquireCanonicalLock(&fileContender).unwrap();
+        fileContender.unlock().unwrap();
+        crate::journalDiskCapture::operatingSystem::fnCloseFile(fileContender).unwrap();
+        recordFixture.fnRemove();
     }
 
     #[tokio::test]

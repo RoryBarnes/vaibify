@@ -6,8 +6,10 @@ use std::io::{self, Read};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
-use vaibify_domain::resourceIdentity::{ResourceId, ResourceName};
+use std::sync::{Arc, Mutex, MutexGuard};
+use vaibify_domain::resourceIdentity::{BrowserSessionIdentity, LeaseIdentity, ResourceId, ResourceName};
+use vaibify_runtime::ownershipRegistry::{OwnershipSnapshot, RuntimeOwnershipRegistry};
+use crate::canonicalJournalOwner::JournalOwnerError;
 use crate::journalDiskCapture::{
     frecordCaptureFromOpenedRoot, frecordClassifyJournalSnapshot,
     ftOpenFreshRoot, operatingSystem as diskSystem, ConfiguredJournalRoot,
@@ -283,9 +285,14 @@ impl ParentJournalAdmission {
     }
 
     fn fnRequireLiveFixtureState(&self) -> Result<(), JournalResourceError> {
+        self.flockRequireLiveFixtureState().map(drop)
+    }
+
+    fn flockRequireLiveFixtureState(&self) -> Result<MutexGuard<'_, JournalFixtureState>, JournalResourceError> {
         let lockState = self.lockState.lock()
             .map_err(|_| JournalResourceError::ferrorRefuse(JournalResourceRefusal::StaleAdmission))?;
-        self.fnRequireCurrentFixtureState(&lockState)
+        self.fnRequireCurrentFixtureState(&lockState)?;
+        Ok(lockState)
     }
 
     fn fnRevalidate(&self) -> Result<(), JournalResourceError> {
@@ -365,11 +372,10 @@ impl JournalResourceLease {
     ) -> Result<T, JournalResourceError>
     where F: FnOnce() -> T,
     {
-        let recordAdmission = &self.recordAdmission;
-        let lockState = recordAdmission.lockState.lock().map_err(|_|
-            JournalResourceError::ferrorRefuse(JournalResourceRefusal::StaleAdmission))?;
-        recordAdmission.fnRequireCurrentFixtureState(&lockState)?;
-        Ok(genericCommit())
+        let lockState = self.recordAdmission.flockRequireLiveFixtureState()?;
+        let genericResult = genericCommit();
+        drop(lockState);
+        Ok(genericResult)
     }
 
     pub(crate) fn frecordAcquire(
@@ -510,6 +516,32 @@ impl JournalResourceLease {
 
     pub(crate) fn fnRelease(&mut self) -> Result<(), JournalResourceError> {
         self.fnRevalidate()?;
+        self.fnCloseValidatedExclusion()
+    }
+
+    /// The inner result describes cleanup after removal. A close error cannot restore ownership.
+    pub(crate) fn fnReleaseDrainedOwner(
+        &mut self, dictRegistry: &mut RuntimeOwnershipRegistry, recordOwner: &OwnershipSnapshot,
+        identityBrowser: &BrowserSessionIdentity, identityLease: &LeaseIdentity,
+        recordPolicy: JournalIntegerDigitPolicy, recordProfile: JournalJsonDiagnosticProfile,
+    ) -> Result<Result<(), JournalResourceError>, JournalOwnerError> {
+        if self.fsBorrowResourceName().fsBorrowName() != recordOwner.ftBorrowBrowserBinding().0 {
+            return Err(JournalOwnerError::Resource(JournalResourceError::ferrorRefuse(JournalResourceRefusal::WrongResource)));
+        }
+        dictRegistry.frecordCaptureOwnership(self.fsBorrowResourceName(), self.fidentityBorrowResourceId())
+            .map_err(JournalOwnerError::Registry)?;
+        let mut optionallockAdmission = None;
+        dictRegistry.fnCommitDrainedRelease(recordOwner, identityBrowser, identityLease, || {
+            self.fnRequireInitialJournalClear(recordPolicy, recordProfile)?;
+            self.fnRevalidate()?;
+            optionallockAdmission = Some(self.recordAdmission.flockRequireLiveFixtureState()?);
+            Ok(())
+        }).map_err(JournalOwnerError::Registry)?.map_err(JournalOwnerError::Resource)?;
+        drop(optionallockAdmission);
+        Ok(self.fnCloseValidatedExclusion())
+    }
+
+    fn fnCloseValidatedExclusion(&mut self) -> Result<(), JournalResourceError> {
         let recordExclusion = self.optionalrecordExclusion.take().ok_or_else(||
             JournalResourceError::ferrorRefuse(JournalResourceRefusal::Closed))?;
         let fileLock = match recordExclusion {
