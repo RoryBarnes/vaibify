@@ -22,6 +22,7 @@ mod sessionTimeout;
 mod testMarkerContract;
 mod markerFileVerdicts;
 mod stepFileTimes;
+mod stepLevelWarnings;
 mod declaredBinaries;
 mod calendarClock;
 mod containerMemory;

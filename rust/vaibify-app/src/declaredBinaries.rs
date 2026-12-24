@@ -120,6 +120,6 @@ mod tests {
             assert_eq!(flistFindStepBinaries(&json!({"saBinaryDependencies":[7, sListed]}), &saDeclared).unwrap(), ["/b/g++"]);
         }
         assert!(flistFindStepBinaries(&json!({"saBinaryDependencies":"g++"}), &saDeclared).is_err());
-        assert!(flistFindStepBinaries(&json!(3), &saDeclared).is_err());
+        for jsonWrong in [json!(3), Value::Null] { assert!(flistFindStepBinaries(&jsonWrong, &saDeclared).is_err()); }
     }
 }
