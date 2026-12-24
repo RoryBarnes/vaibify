@@ -3,6 +3,7 @@
 use super::{OwnershipRegistryError, OwnershipRegistryRecord, OwnershipSnapshot, RuntimeOwnershipRegistry, StartReservation};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use vaibify_domain::resourceIdentity::{LeaseGeneration, ResourceId, ResourceName};
 
 pub const S_JOINABLE_PIPELINE_WORK: &str = "pipeline-runs";
@@ -40,6 +41,14 @@ struct DurableMemberIdentity {
     iRegistrationOrder: u128,
     optionalsContainerId: Option<String>,
     optionalrecordRun: Option<PipelineRun>,
+    recordWorkerFinished: AtomicBool,
+}
+
+impl DurableMemberIdentity {
+    fn foptionalrecordBorrowLiveRun(&self) -> Option<&PipelineRun> {
+        if self.recordWorkerFinished.load(Ordering::Acquire) { return None; }
+        self.optionalrecordRun.as_ref()
+    }
 }
 
 /// Keep this receipt until the caller has observed physical completion.
@@ -54,6 +63,12 @@ pub struct DurableTaskMember {
 
 impl DurableTaskMember {
     pub fn fsBorrowTaskId(&self) -> &str { &self.sTaskId }
+
+    /// End the task observation only. The durable slot remains held until
+    /// the separate physical completion check authorizes retirement.
+    pub fn fnRecordWorkerFinished(&self) {
+        self.recordMemberIdentity.recordWorkerFinished.store(true, Ordering::Release);
+    }
 
     pub fn fbBelongsToOwnershipRow(&self, recordCanonical: &OwnershipSnapshot) -> bool {
         self.sName == recordCanonical.sName && Arc::ptr_eq(&self.identityResource, &recordCanonical.identityResource)
@@ -245,6 +260,7 @@ impl RuntimeOwnershipRegistry {
         });
         let recordMemberIdentity = Arc::new(DurableMemberIdentity {
             iRegistrationOrder, optionalsContainerId, optionalrecordRun,
+            recordWorkerFinished: AtomicBool::new(false),
         });
         let _ = recordGroup.dictMembers.insert(sMemberKey.into(), Arc::clone(&recordMemberIdentity));
         let recordMember = DurableTaskMember { sName: recordSnapshot.sName.clone(),
@@ -277,7 +293,7 @@ impl RuntimeOwnershipRegistry {
         let recordOwner = self.frecordReadCurrentOwner(recordSnapshot)?;
         let Some(recordGroup) = &recordOwner.optionalrecordDurableTask else { return Ok(Vec::new()); };
         let mut listRuns: Vec<_> = recordGroup.dictMembers.values().filter_map(|recordMember|
-            recordMember.optionalrecordRun.as_ref().map(|recordRun| (recordMember.iRegistrationOrder, recordRun))
+            recordMember.foptionalrecordBorrowLiveRun().map(|recordRun| (recordMember.iRegistrationOrder, recordRun))
         ).collect();
         listRuns.sort_unstable_by_key(|&(iOrder, _)| iOrder);
         Ok(listRuns.into_iter().map(|(_, recordRun)| recordRun).collect())
@@ -297,7 +313,7 @@ impl RuntimeOwnershipRegistry {
         for recordGroup in self.dictOwners.values().filter_map(|recordRow| recordRow.optionalrecordDurableTask.as_ref()) {
             for recordMember in recordGroup.dictMembers.values() {
                 if recordMember.optionalsContainerId.as_deref() != Some(sContainerId) { continue; }
-                if let Some(recordRun) = &recordMember.optionalrecordRun {
+                if let Some(recordRun) = recordMember.foptionalrecordBorrowLiveRun() {
                     listProjects.push((recordMember.iRegistrationOrder, recordRun));
                 }
             }
