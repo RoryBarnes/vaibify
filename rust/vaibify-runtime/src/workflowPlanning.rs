@@ -398,7 +398,7 @@ pub fn fjsonCreateStepOutputVariables(jsonWorkflow: &Value, jsonVariables: &Valu
     Ok(json!(dictStepVariables))
 }
 
-fn fsNormalizeScratchPathText(sPath: &str) -> String {
+pub(crate) fn fsNormalizePosixPathText(sPath: &str) -> String {
     let iLeadingSlashes = if sPath.starts_with("//") && !sPath.starts_with("///") { 2 }
         else if sPath.starts_with('/') { 1 } else { 0 };
     let mut listParts = Vec::new();
@@ -440,8 +440,8 @@ fn fsResolveScratchPathText(sPath: &str, sStepWorkdir: &str, dictVariables: &BTr
     let sJoined = if sStepWorkdir.is_empty() || sStepWorkdir.ends_with('/') {
         format!("{sStepWorkdir}{sResolved}")
     } else { format!("{sStepWorkdir}/{sResolved}") };
-    let sJoined = fsNormalizeScratchPathText(&sJoined);
-    let sWorkdirPrefix = format!("{}/", fsNormalizeScratchPathText(sStepWorkdir));
+    let sJoined = fsNormalizePosixPathText(&sJoined);
+    let sWorkdirPrefix = format!("{}/", fsNormalizePosixPathText(sStepWorkdir));
     if format!("{sJoined}/").starts_with(&sWorkdirPrefix) { sJoined }
     else { String::new() }
 }
@@ -740,7 +740,7 @@ pub fn fjsonFindRemoteDataIdentityConflict(jsonWorkflow: &Value) -> Result<Value
             let Some(sPath) = jsonRemote.as_object().and_then(|dictRemote| dictRemote.get("sPath"))
                 .and_then(Value::as_str) else { continue; };
             if sPath.is_empty() || sPath.contains('{') { continue; }
-            let sNormalized = fsNormalizeScratchPathText(sPath);
+            let sNormalized = fsNormalizePosixPathText(sPath);
             if !setSeen.insert(sNormalized.clone()) {
                 return Ok(json!({"sKind": "DuplicateRemoteDataPath", "iStepIndex": iIndex,
                     "sNormalizedPath": sNormalized}));

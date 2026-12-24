@@ -21,16 +21,20 @@ pub struct PipelineRun {
 impl PipelineRun {
     /// Match the loaded workflow's POSIX directory without consulting the filesystem.
     pub fn fsDeriveProjectDirectory(&self) -> &str {
+        Self::fsDeriveDirectoryFromWorkflow(&self.sWorkflowPath)
+    }
+
+    fn fsDeriveDirectoryFromWorkflow(sWorkflowPath: &str) -> &str {
         let mut bInProjectLayout = false;
         for sSuffix in ["/.vaibify/projects/", "/.vaibify/workflows/"] {
-            if let Some(iSplit) = self.sWorkflowPath.rfind(sSuffix) {
-                if iSplit > 0 { return &self.sWorkflowPath[..iSplit]; }
+            if let Some(iSplit) = sWorkflowPath.rfind(sSuffix) {
+                if iSplit > 0 { return &sWorkflowPath[..iSplit]; }
                 bInProjectLayout = true;
             }
         }
         if bInProjectLayout { return ""; }
         // POSIX dirname preserves an all-slash parent, including a double root.
-        let Some(sParent) = self.sWorkflowPath.strip_suffix("project.json") else { return ""; };
+        let Some(sParent) = sWorkflowPath.strip_suffix("project.json") else { return ""; };
         if !sParent.ends_with('/') { return ""; }
         let sDirectory = sParent.trim_end_matches('/');
         if sDirectory.is_empty() { sParent } else { sDirectory }
@@ -213,6 +217,29 @@ impl RuntimeOwnershipRegistry {
     ) -> Option<(&str, &str)> {
         let (sRepo, sWorkflow) = self.dictLastRunByProject.get(sContainerId)?.get(sProjectDirectory)?;
         Some((sRepo, sWorkflow))
+    }
+
+    /// Select a run-state repository for an authorized caller. A declaration
+    /// is only a key into the hub's history. Never use the key as a path.
+    /// None means no open workflow. Some("") keeps an open unnamed project.
+    pub fn foptionalsSelectRunStateProject(
+        &self, recordOwner: &OwnershipSnapshot, sContainerId: &str, optionalsOpenRepo: Option<&str>,
+        sOpenWorkflowPath: &str, sDeclaredProject: &str,
+    ) -> Result<Option<String>, OwnershipRegistryError> {
+        use crate::workflowPlanning::fsNormalizePosixPathText;
+        let listRuns = self.flistBorrowContainerPipelineRuns(recordOwner, sContainerId)?;
+        if !sDeclaredProject.is_empty() {
+            let sKey = fsNormalizePosixPathText(sDeclaredProject);
+            let sDirectory = PipelineRun::fsDeriveDirectoryFromWorkflow(sOpenWorkflowPath);
+            if sOpenWorkflowPath.is_empty() || (!sDirectory.is_empty() && sKey != fsNormalizePosixPathText(sDirectory)) {
+                return Ok(self.foptionaltBorrowLastPipelineRun(sContainerId, &sKey).map(|(sRepo, _)| sRepo.to_owned()));
+            }
+        }
+        if let Some(sRepo) = optionalsOpenRepo { return Ok(Some(sRepo.to_owned())); }
+        Ok(match listRuns.as_slice() {
+            [recordOnly] => Some(recordOnly.sProjectRepoPath.clone()),
+            _ => None,
+        })
     }
 
     /// Use one complete running list and the host registrations for this sweep.

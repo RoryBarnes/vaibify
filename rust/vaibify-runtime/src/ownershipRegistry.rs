@@ -1745,15 +1745,59 @@ mod tests {
         }
     }
 
-    #[test]
-    fn fnRememberOnlyRegisteredRunsByContainerAndLoadedDirectory() {
-        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+    fn frecordAdoptPipelineFixture(dictRegistry: &mut RuntimeOwnershipRegistry) -> OwnershipSnapshot {
         let sName = ResourceName::fsCreate("first".into());
         let identityResource = ResourceId::fidentityCreateId("resource".into());
         let sId = S_FIRST_CREATED_CONTAINER_ID;
         dictRegistry.fnRecordAdoptedOwnerWithContainerId(sName.clone(), identityResource.clone(),
             fidentityCreateFixture("lease-A", "7", "browser-A"), None, Some(sId.into())).unwrap();
-        let recordOwner = dictRegistry.frecordCaptureOwnership(&sName, &identityResource).unwrap();
+        dictRegistry.frecordCaptureOwnership(&sName, &identityResource).unwrap()
+    }
+
+    #[test]
+    fn fnSelectRunStateByRecordedDirectoryThenOpenProjectThenOnlyLiveRun() {
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let sId = S_FIRST_CREATED_CONTAINER_ID;
+        let recordOwner = frecordAdoptPipelineFixture(&mut dictRegistry);
+        let recordRun = PipelineRun { sWorkflowPath: "/alpha/project.json".into(), sProjectRepoPath: "/first-output".into(),
+            sWorkflowName: "first".into(), sRunId: "first-run".into() };
+        let recordFirst = dictRegistry.frecordBeginPipelineRun(&recordOwner, "first".into(), &recordRun).unwrap();
+        let recordNext = PipelineRun { sWorkflowPath: "/beta/project.json".into(), sProjectRepoPath: "/second-output".into(),
+            sWorkflowName: "second".into(), sRunId: "second-run".into() };
+        let recordSecond = dictRegistry.frecordBeginPipelineRun(&recordOwner, "second".into(), &recordNext).unwrap();
+        let sOpen = "/alpha/./.vaibify/projects/open.json";
+        for (optionalsOpen, sPath, sDeclared, optionalsExpected) in [
+            (None, "", "", None),
+            (Some("/open"), sOpen, "", Some("/open")),
+            (Some(""), sOpen, "", Some("")),
+            (Some("/open"), sOpen, "/alpha//../alpha/.", Some("/open")),
+            (Some("/open"), sOpen, "/beta/", Some("/second-output")),
+            (Some("/open"), sOpen, "/missing", None),
+            (Some("/open"), "/plain/unrecognized.json", "/beta", Some("/open")),
+            (Some("/open"), "", "///alpha", Some("/first-output")),
+            (None, "", "//alpha", None),
+        ] {
+            let optionalsResult = dictRegistry.foptionalsSelectRunStateProject(
+                &recordOwner, sId, optionalsOpen, sPath, sDeclared).unwrap();
+            assert_eq!(optionalsResult.as_deref(), optionalsExpected, "{sPath:?} {sDeclared:?}");
+        }
+        recordFirst.fnRecordWorkerFinished();
+        assert_eq!(dictRegistry.foptionalsSelectRunStateProject(&recordOwner, sId, None, "", "").unwrap().as_deref(),
+            Some("/second-output"));
+        assert_eq!(dictRegistry.foptionalsSelectRunStateProject(&recordOwner, sId, Some("/open"), "", "/alpha")
+            .unwrap().as_deref(), Some("/first-output"));
+        assert_eq!(dictRegistry.foptionalsSelectRunStateProject(&recordOwner, S_SECOND_CREATED_CONTAINER_ID,
+            Some("/open"), "", ""), Err(OwnershipRegistryError::WrongResource));
+        assert!(dictRegistry.fbFinishDurableTaskMember(&recordSecond));
+        assert_eq!(dictRegistry.foptionalsSelectRunStateProject(&recordOwner, sId, None, "", ""), Ok(None));
+        assert!(dictRegistry.fbFinishDurableTaskMember(&recordFirst));
+    }
+
+    #[test]
+    fn fnRememberOnlyRegisteredRunsByContainerAndLoadedDirectory() {
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let sId = S_FIRST_CREATED_CONTAINER_ID;
+        let recordOwner = frecordAdoptPipelineFixture(&mut dictRegistry);
         let recordRun = PipelineRun { sWorkflowPath: "/input/project.json".into(), sProjectRepoPath: "/output".into(),
             sWorkflowName: "same".into(), sRunId: "test".into() };
         let recordFirst = dictRegistry.frecordBeginPipelineRun(&recordOwner, "first".into(), &recordRun).unwrap();
