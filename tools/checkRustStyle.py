@@ -51,7 +51,7 @@ DICT_RUST_TYPE_FAMILIES = {
         "OwnedChildTiming", "OwnedChildRequest", "OwnedChildCancellation", "OwnedChildCloseState",
         "OwnedChildStopReason", "OwnedChildIoStage", "OwnedChildCapture", "OwnedChildReceipt",
         "OwnedChildLaunch", "OwnedChild", "ReservedStartTask", "OwnedChildPipe", "OwnedChildObservation",
-        "OwnedChildPoll", "OwnedChildSignal", "OwnedChildTestGuard", "Duration",
+        "OwnedChildPoll", "OwnedChildSignal", "OwnedChildTestGuard", "Duration", "SystemTime",
         "Notify", "AtomicBool", "Docker", "DockerDaemonStatus",
         "ContainerInspectResponse", "ContainerState", "DockerContainerSnapshot", "DockerContainerObservation",
         "ClaimProjectMode", "ClaimContainerResolution", "ClaimTargetObservation",

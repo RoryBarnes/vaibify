@@ -26418,8 +26418,14 @@ LIST_FALSIFICATIONS = [
     Falsification(
         nodeid='tests/testProcessLiveness.py::testTheStartClockDoesNotMoveWithTheLocalZone',
         source='vaibify/config/processLiveness.py',
-        old='    datetimeNow = datetime.datetime.now(datetime.timezone.utc)\n    return datetimeNow - ',
-        new='    datetimeNow = datetime.datetime.now().replace(\n        tzinfo=datetime.timezone.utc)\n    return datetimeNow - ',
+        old='    datetimeNow = datetime.datetime.now(datetime.timezone.utc)\n    return _fdatetimeStartFromElapsed(',
+        new='    datetimeNow = datetime.datetime.now().replace(\n        tzinfo=datetime.timezone.utc)\n    return _fdatetimeStartFromElapsed(',
+    ),
+    Falsification(
+        nodeid='tests/testProcessLiveness.py::testImpossibleElapsedTimeCannotProveALiveProcessIdentity',
+        source='vaibify/config/processLiveness.py',
+        old='    except OverflowError:\n        return None\n',
+        new='    except OverflowError:\n        return datetimeNow\n',
     ),
     # --- A pipeline run's container I/O and the idle watchdog's daemon
     # probes run on worker threads, never on the event loop ---

@@ -122,8 +122,18 @@ fn ftReadClockReceipt(recordReceipt: &OwnedChildReceipt<'_>) -> Result<(SystemTi
         return Err(ProcessStartClockError::IncompleteOutput);
     }
     let recordElapsed = frecordParseElapsedTime(&recordReceipt.recordStdout.baRetained)?;
-    let recordStart = SystemTime::now().checked_sub(recordElapsed).ok_or(ProcessStartClockError::ClockUnderflow)?;
+    let recordStart = frecordEstimateStartTime(SystemTime::now(), recordElapsed)?;
     Ok((recordStart, recordElapsed))
+}
+
+fn frecordEstimateStartTime(recordNow: SystemTime, recordElapsed: Duration) -> Result<SystemTime, ProcessStartClockError> {
+    let recordStart = recordNow.checked_sub(recordElapsed).ok_or(ProcessStartClockError::ClockUnderflow)?;
+    // SystemTime can represent instants before the first UTC date in the claim calendar.
+    let recordEpochOffset = Duration::from_micros(super::claimClock::I_UNIX_EPOCH_MICROSECONDS as u64);
+    if SystemTime::UNIX_EPOCH.duration_since(recordStart).is_ok_and(|recordBefore| recordBefore > recordEpochOffset) {
+        return Err(ProcessStartClockError::ClockUnderflow);
+    }
+    Ok(recordStart)
 }
 
 fn frecordParseElapsedTime(baElapsed: &[u8]) -> Result<Duration, ProcessStartClockError> {
@@ -200,6 +210,16 @@ mod tests {
     }
 
     #[test]
+    fn fnKeepTheFirstRepresentableStartInstantAndRejectEarlierTimes() {
+        let recordOffset = Duration::from_secs(62_135_596_800);
+        assert_eq!(frecordEstimateStartTime(UNIX_EPOCH, recordOffset).unwrap(), UNIX_EPOCH - recordOffset);
+        assert!(matches!(frecordEstimateStartTime(UNIX_EPOCH, recordOffset + Duration::from_secs(1)),
+            Err(ProcessStartClockError::ClockUnderflow)));
+        assert!(matches!(frecordEstimateStartTime(UNIX_EPOCH, Duration::MAX),
+            Err(ProcessStartClockError::ClockUnderflow)));
+    }
+
+    #[test]
     fn fnAcceptCompleteStdoutFromNonzeroExitAndRefuseUncertainReceipts() {
         let mut recordStdout = OwnedChildCapture::frecordCreate(16);
         recordStdout.fnRecordBytes(b"01:02\n");
@@ -218,6 +238,13 @@ mod tests {
         };
         let (_, recordElapsed) = ftReadClockReceipt(&recordReceipt).unwrap();
         assert_eq!(recordElapsed, Duration::from_secs(62));
+        let mut recordImpossible = OwnedChildCapture::frecordCreate(64);
+        recordImpossible.fnRecordBytes(b"441077234-00:18:40\n");
+        recordImpossible.recordClose = OwnedChildCloseState::CheckedClosed;
+        recordImpossible.bEofObserved = true;
+        recordReceipt.recordStdout = &recordImpossible;
+        assert!(matches!(ftReadClockReceipt(&recordReceipt), Err(ProcessStartClockError::ClockUnderflow)));
+        recordReceipt.recordStdout = &recordStdout;
         recordReceipt.optionalrecordStopReason = Some(OwnedChildStopReason::ExecutionDeadline);
         assert!(matches!(ftReadClockReceipt(&recordReceipt), Err(ProcessStartClockError::TimedOut)));
         recordReceipt.optionalrecordStopReason = None;

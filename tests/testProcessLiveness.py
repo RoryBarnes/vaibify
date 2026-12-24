@@ -176,11 +176,21 @@ def contextTimeZone(sPosixZone):
 
 @pytest.fixture
 def processFreshHolder():
-    """A live child that started a moment ago."""
+    """Use a live child old enough for ps to report a full elapsed second."""
+    from vaibify.config import processLiveness
     processChild = subprocess.Popen(
         [sys.executable, "-c", "import time; time.sleep(60)"],
     )
     try:
+        fDeadline = time.monotonic() + 5
+        while time.monotonic() < fDeadline:
+            sElapsed = processLiveness._fsReadElapsedTimeFromProcessStatus(processChild.pid)
+            dSeconds = processLiveness.fdParseElapsedSeconds(sElapsed)
+            if dSeconds is not None and 1 <= dSeconds <= 5:
+                break
+            time.sleep(0.05)
+        else:
+            pytest.fail("ps did not report a readable elapsed second for the live child")
         yield processChild
     finally:
         processChild.kill()
@@ -269,3 +279,55 @@ def testTheStartClockIsNowMinusTheElapsedTime(monkeypatch):
     datetimeAfter = datetime.datetime.now(datetime.timezone.utc)
     assert datetimeBefore - datetime.timedelta(hours=1) <= datetimeStart
     assert datetimeStart <= datetimeAfter - datetime.timedelta(hours=1)
+
+
+@pytest.mark.falsification
+def testImpossibleElapsedTimeCannotProveALiveProcessIdentity(monkeypatch):
+    """Kills: substituting the observation time for an impossible start."""
+    from vaibify.config import processLiveness
+    monkeypatch.setattr(
+        processLiveness, "_fsReadElapsedTimeFromProcessStatus",
+        lambda iPid: "441077234-00:18:40",
+    )
+    iPid = os.getpid()
+    sClaimIso = processLiveness.fsNowClaimIso()
+    assert processLiveness.fdatetimeReadProcessStartClock(iPid) is None
+    assert processLiveness.fbIsProcessAliveSince(iPid, sClaimIso) is True
+    assert processLiveness.fbIsProcessProvenSince(iPid, sClaimIso) is False
+
+
+def testImpossibleElapsedTimeAffectsOnlyItsOwnProcessRow(monkeypatch):
+    from vaibify.config import processLiveness
+    iUid = os.getuid()
+
+    def fprocessReadListing(listCommand, **kwargs):
+        sListing = {
+            "pid=,etime=": "41 00:05\n42 441077234-00:18:40\n43 00:07\n",
+            "pid=,ppid=,uid=,etime=,command=": (
+                f"41 1 {iUid} 00:05 /bin/cat\n"
+                f"42 1 {iUid} 441077234-00:18:40 /bin/cat\n"
+                f"43 1 {iUid} 00:07 /bin/cat\n"
+            ),
+        }[listCommand[-1]]
+        return subprocess.CompletedProcess(listCommand, 0, sListing)
+
+    monkeypatch.setattr(processLiveness.subprocess, "run", fprocessReadListing)
+    listRows = processLiveness.flistEnumerateProcessesNamed("cat")
+    for dictClocks in (
+        processLiveness.fdictEnumerateStartClocks(),
+        {dictRow["iPid"]: dictRow["datetimeStart"] for dictRow in listRows},
+    ):
+        assert set(dictClocks) == {41, 42, 43}
+        assert dictClocks[42] is None
+        assert dictClocks[41] - dictClocks[43] == datetime.timedelta(seconds=2)
+
+
+def testStartClockHonorsTheFirstRepresentableUtcInstant():
+    from vaibify.config import processLiveness
+    datetimeEpoch = datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc)
+    datetimeFirst = datetime.datetime.min.replace(tzinfo=datetime.timezone.utc)
+    assert processLiveness._fdatetimeStartFromElapsed(
+        datetimeEpoch, "719162-00:00:00",
+    ) == datetimeFirst
+    for sElapsed in ("719162-00:00:01", "1000000000-00:00:00", "9" * 5000 + ":00"):
+        assert processLiveness._fdatetimeStartFromElapsed(datetimeEpoch, sElapsed) is None
