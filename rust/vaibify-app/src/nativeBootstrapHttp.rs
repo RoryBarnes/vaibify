@@ -27,6 +27,7 @@ use crate::browserBootstrap::{
 };
 use crate::hostHeaderBoundary::fbIsAllowedHostHeader;
 use crate::journalJsonNumber::JournalIntegerDigitPolicy;
+use crate::journalJsonValue::fbHasPythonJsonTruth;
 use crate::requestJsonEncoding::fjsonDecodeRequestJsonBytes;
 
 pub enum NativeBootstrapHttpError {
@@ -40,18 +41,6 @@ impl fmt::Debug for NativeBootstrapHttpError {
             Self::Listener(_) => "Listener", Self::UnexpectedListener => "UnexpectedListener",
             Self::Completion { .. } => "Completion",
         })
-    }
-}
-
-fn fbHasPythonJsonTruth(jsonValue: &DecodedJournalValue) -> bool {
-    match jsonValue {
-        DecodedJournalValue::Null => false,
-        DecodedJournalValue::Boolean(bValue) => *bValue,
-        DecodedJournalValue::Integer(iValue) => iValue.fsBorrowCanonicalDecimal() != "0",
-        DecodedJournalValue::Float(dValue) => *dValue != 0.0,
-        DecodedJournalValue::String(sValue) => sValue.fiReadLength() != 0,
-        DecodedJournalValue::Array(listValues) => !listValues.is_empty(),
-        DecodedJournalValue::Object(dictValues) => !dictValues.flistBorrowEntries().is_empty(),
     }
 }
 

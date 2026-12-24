@@ -46,6 +46,7 @@ DICT_RUST_TYPE_FAMILIES = {
         "StartResultState", "StartProgress", "StartCancelOutcome", "StartCancelObservation", "StartCancelState", "Waker",
         "BrowserStartCancelWait", "BrowserStartCancelReport", "Condvar",
         "BrowserContainerRead",
+        "ReadinessReport", "ReadinessProbe", "ReadinessDetails",
         "BrowserLane", "BrowserActivity", "BrowserConnection", "BrowserSocketTask", "StartReservation", "LiveStartReservation",
         "AgentActivity", "AdmittedAgentRequest",
         "ReleaseActivity", "BrowserReleaseObservation",

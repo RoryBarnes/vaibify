@@ -13,6 +13,18 @@ use crate::journalJsonString::{
 };
 use vaibify_domain::operationJournal::{DecodedJournalObject, DecodedJournalValue, PythonString};
 
+pub(crate) fn fbHasPythonJsonTruth(jsonValue: &DecodedJournalValue) -> bool {
+    match jsonValue {
+        DecodedJournalValue::Null => false,
+        DecodedJournalValue::Boolean(bValue) => *bValue,
+        DecodedJournalValue::Integer(iValue) => iValue.fsBorrowCanonicalDecimal() != "0",
+        DecodedJournalValue::Float(dValue) => *dValue != 0.0,
+        DecodedJournalValue::String(sValue) => sValue.fiReadLength() != 0,
+        DecodedJournalValue::Array(listValues) => !listValues.is_empty(),
+        DecodedJournalValue::Object(dictValues) => !dictValues.flistBorrowEntries().is_empty(),
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum JournalJsonProblem {
     InvalidUtf8,
