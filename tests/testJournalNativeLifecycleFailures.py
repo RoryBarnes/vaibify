@@ -391,6 +391,7 @@ def testFailedStartWaitsForTheSignalReportAfterTheOwnedChildExits(dictLifecycle,
     async def ftCancelAndAllowSignalReport():
         taskFailure = asyncio.create_task(fnSettleAfterChildExit())
         namespaceApp.dictDurableTaskRecords[S_NAME] = SimpleNamespace(taskAsync=taskFailure)
+        reservation.taskStart = taskFailure
         taskCancel = asyncio.create_task(startReservation.ftCancelStart(
             namespaceApp, S_NAME, S_OLD_SESSION, S_RESERVATION_ID,
         ))
