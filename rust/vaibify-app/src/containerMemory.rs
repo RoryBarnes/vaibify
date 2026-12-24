@@ -111,6 +111,8 @@ pub(crate) struct MemoryHistory {
     optionalrecordBaseline: Option<MemoryBaseline>,
     listIncidents: Vec<MemoryIncident>,
     sWatchedSinceIso: String,
+    #[serde(skip)]
+    sWatchedContainerId: String,
 }
 
 pub(crate) enum MemoryReadFailure {
@@ -121,6 +123,13 @@ pub(crate) enum MemoryReadFailure {
 }
 
 impl MemoryHistory {
+    fn fnNoteWatchBegan(&mut self, sContainerId: &str, sNowIso: &str) {
+        if self.sWatchedSinceIso.is_empty() || (!sContainerId.is_empty() && self.sWatchedContainerId != sContainerId) {
+            self.sWatchedContainerId = sContainerId.to_owned();
+            self.sWatchedSinceIso = sNowIso.to_owned();
+        }
+    }
+
     fn fnSelectContainer(&mut self, sContainerId: &str) {
         if !sContainerId.is_empty() && self.sContainerId != sContainerId {
             self.sContainerId = sContainerId.to_owned();
@@ -269,8 +278,37 @@ impl ContainerMemoryStore {
 
     pub(crate) fn fnNoteWatchBegan(&self, sName: &ResourceName, sNowIso: &str) {
         let mut dictHistory = self.lockHistory.lock().unwrap_or_else(PoisonError::into_inner);
-        let recordHistory = dictHistory.entry(sName.clone()).or_default();
-        if recordHistory.sWatchedSinceIso.is_empty() { recordHistory.sWatchedSinceIso = sNowIso.to_owned(); }
+        dictHistory.entry(sName.clone()).or_default().fnNoteWatchBegan("", sNowIso);
+    }
+
+    /// Read after route authorization. Resolve the same first owner as the sampler,
+    /// then release the registry before looking up host mode or formatting history.
+    /// Serialize the typed report directly so totals can exceed a single u64.
+    pub(crate) async fn frecordDescribeMemoryForContainerId(
+        &self, lockRegistry: &tokio::sync::Mutex<vaibify_runtime::ownershipRegistry::RuntimeOwnershipRegistry>,
+        sContainerId: &str, sNowIso: &str, fbIsHostProject: impl Fn(&ResourceName) -> bool,
+    ) -> Result<incident::MemoryReport, CgroupMemoryError> {
+        let optionaltTarget = lockRegistry.lock().await.flistCaptureMemoryTargets().into_iter()
+            .find(|(_, sId)| sId == sContainerId);
+        let bOwned = optionaltTarget.is_some();
+        let sName = optionaltTarget.map(|(sName, _)| sName)
+            .unwrap_or_else(|| ResourceName::fsCreate(sContainerId.to_owned()));
+        let bHostProject = fbIsHostProject(&sName);
+        let mut recordHistory = if bHostProject {
+            MemoryHistory::default()
+        } else if bOwned {
+            let mut dictHistory = self.lockHistory.lock().unwrap_or_else(PoisonError::into_inner);
+            let recordStored = dictHistory.entry(sName.clone()).or_default();
+            recordStored.fnNoteWatchBegan(sContainerId, sNowIso);
+            recordStored.clone()
+        } else {
+            self.foptionalrecordReadHistory(&sName).unwrap_or_default()
+        };
+        if bOwned && !sContainerId.is_empty() {
+            recordHistory.optionalrecordCurrent = recordHistory.optionalrecordCurrent
+                .filter(|recordCurrent| recordCurrent.sContainerId == sContainerId);
+        }
+        recordHistory.frecordDescribeMemory(&sName, sNowIso, bHostProject)
     }
 
     pub(crate) fn fnForgetOpeningsOfUnownedNames(&self, setOwnedNames: &BTreeSet<ResourceName>) {
@@ -278,6 +316,7 @@ impl ContainerMemoryStore {
         for (sName, recordHistory) in dictHistory.iter_mut() {
             if !setOwnedNames.contains(sName) {
                 recordHistory.sWatchedSinceIso.clear();
+                recordHistory.sWatchedContainerId.clear();
                 recordHistory.optionalrecordCurrent = None;
             }
         }

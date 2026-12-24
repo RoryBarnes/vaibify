@@ -32020,8 +32020,20 @@ LIST_FALSIFICATIONS = [
     Falsification(
         nodeid='tests/testContainerMemoryRoute.py::testAContainerJustOpenedReadsPendingNeitherOkNorUnknown',
         source='vaibify/gui/containerMemoryWatch.py',
-        old='    if sName and not bHostProject:\n        fnNoteWatchBegan(dictStore, sName, datetimeNow)\n',
+        old='    if sName and not bHostProject:\n        fnNoteWatchBegan(dictStore, sName, datetimeNow, sContainerId)\n',
         new='',
+    ),
+    Falsification(
+        nodeid='tests/testContainerMemoryRoute.py::testTheMemoryRouteWithholdsThePreviousContainersMeasurement',
+        source='vaibify/gui/containerMemoryWatch.py',
+        old='        if sExpectedContainerId and dictCurrent.get("sContainerId") != sExpectedContainerId:\n            dictCurrent = {}\n',
+        new='',
+    ),
+    Falsification(
+        nodeid='tests/testContainerMemoryWatch.py::testAReplacementStartsOneMemoryWindowDespiteLateSamples',
+        source='vaibify/gui/containerMemoryWatch.py',
+        old='        if sContainerId and sContainerId != dictRecord.get("sWatchedContainerId"):\n',
+        new='        if sContainerId and not dictRecord.get("sWatchedContainerId"):\n',
     ),
     Falsification(
         nodeid='tests/browser/testTheMemoryWatchTellsAKillOnce.py::testAJustOpenedContainerReadsCheckingMemoryThenNothing',

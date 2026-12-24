@@ -169,6 +169,98 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn fnReportOnlyTheOwnedContainerDuringAReplacementMemoryWindow() {
+        let recordStore = ContainerMemoryStore::default();
+        let sName = ResourceName::fsCreate("zulu".into());
+        let sOld = "da58".repeat(16);
+        let sNew = "be73".repeat(16);
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        fnAdoptMemoryFixture(&mut dictRegistry, "zulu", &sOld);
+        let lockRegistry = tokio::sync::Mutex::new(dictRegistry);
+        let fjsonRead = async |sId: &str, sNow: &str| {
+            let recordReport = recordStore.frecordDescribeMemoryForContainerId(&lockRegistry, sId, sNow, |sOwner| {
+                assert!(lockRegistry.try_lock().is_ok());
+                assert_eq!(sOwner, &sName);
+                false
+            }).await.unwrap();
+            serde_json::to_value(recordReport).unwrap()
+        };
+        let sBefore = "2026-10-09T16:59:00+00:00";
+        let sOpened = "2026-10-09T17:00:00+00:00";
+        let sLate = "2026-10-09T17:00:40+00:00";
+        let sAfter = "2026-10-09T17:00:46+00:00";
+        assert_eq!(fjsonRead(&sOld, sBefore).await["dictCurrent"]["sLevel"], "pending");
+        let recordSample = crate::cgroupMemory::frecordParseCgroupMemory(
+            "@@ cgroup v2\n@@ file memory.current\n910\n@@ file memory.max\n1000\n@@ file memory.stat\ninactive_file 10\n@@ file memory.events\noom_kill 1").unwrap();
+        recordStore.fnRecordMeasurement(&sName, &sOld, recordSample.clone(), (None, false), sOpened).unwrap();
+        let mut dictReplacement = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        fnAdoptMemoryFixture(&mut dictReplacement, "zulu", &sNew);
+        *lockRegistry.lock().await = dictReplacement;
+        let jsonNew = fjsonRead(&sNew, sOpened).await;
+        assert_eq!(jsonNew["dictCurrent"]["sLevel"], "pending");
+        assert!(jsonNew["dictCurrent"]["iWorkingSetBytes"].is_null());
+        assert_eq!(jsonNew["iKillCount"], 1);
+        assert_eq!(jsonNew["listIncidents"][0]["sContainerId"], sOld);
+        assert_eq!(recordStore.foptionalrecordReadHistory(&sName).unwrap().optionalrecordBaseline.unwrap().sContainerId, sOld);
+        recordStore.fnRecordFailure(&sName, &sOld, MemoryReadFailure::Timeout, "", sLate);
+        assert_eq!(fjsonRead(&sNew, sLate).await["dictCurrent"]["sLevel"], "pending");
+        recordStore.fnRecordMeasurement(&sName, &sOld, recordSample.clone(), (None, false), sLate).unwrap();
+        assert_eq!(fjsonRead(&sNew, "2026-10-09T17:00:45+00:00").await["dictCurrent"]["sLevel"], "pending");
+        let jsonOverdue = fjsonRead(&sNew, sAfter).await;
+        assert_eq!(jsonOverdue["dictCurrent"]["sLevel"], "unknown");
+        assert!(jsonOverdue["dictCurrent"]["iWorkingSetBytes"].is_null());
+        recordStore.fnRecordMeasurement(&sName, &sNew, recordSample, (None, false), sAfter).unwrap();
+        let jsonReady = fjsonRead(&sNew, sAfter).await;
+        assert_eq!(jsonReady["dictCurrent"]["sContainerId"], sNew);
+        assert_eq!(jsonReady["dictCurrent"]["iWorkingSetBytes"], 900);
+        assert_eq!(jsonReady["iKillCount"], 2);
+    }
+
+    #[tokio::test]
+    async fn fnOpenMemoryOnlyForTheFirstMatchingContainerOwner() {
+        let recordStore = ContainerMemoryStore::default();
+        let sId = "da58".repeat(16);
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        fnAdoptMemoryFixture(&mut dictRegistry, "zulu", &sId);
+        fnAdoptMemoryFixture(&mut dictRegistry, "alpha", &sId);
+        fnAdoptMemoryFixture(&mut dictRegistry, "local", "local");
+        let lockRegistry = tokio::sync::Mutex::new(dictRegistry);
+        for (sTarget, sExpected, sLevel) in [
+            ("local", "local", "notApplicable"), ("missing", "missing", "unknown"), (sId.as_str(), "zulu", "pending"),
+        ] {
+            let recordReport = recordStore.frecordDescribeMemoryForContainerId(
+                &lockRegistry, sTarget, "2026-10-09T17:00:00+00:00", |sName| sName.fsBorrowName() == "local",
+            ).await.unwrap();
+            let jsonReport = serde_json::to_value(recordReport).unwrap();
+            assert_eq!(jsonReport["sContainerName"], sExpected);
+            assert_eq!(jsonReport["dictCurrent"]["sLevel"], sLevel);
+        }
+        let dictHistory = recordStore.lockHistory.lock().unwrap();
+        assert_eq!(dictHistory.len(), 1);
+        assert_eq!(dictHistory.keys().next().unwrap().fsBorrowName(), "zulu");
+    }
+
+    #[tokio::test]
+    async fn fnKeepTheFullKillCountAcrossOwnedContainerIdsOnTheWire() {
+        let recordStore = ContainerMemoryStore::default();
+        let sName = ResourceName::fsCreate("zulu".into());
+        let sId = "be73".repeat(16);
+        let sNow = "2026-10-09T17:00:00+00:00";
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        fnAdoptMemoryFixture(&mut dictRegistry, "zulu", &sId);
+        let lockRegistry = tokio::sync::Mutex::new(dictRegistry);
+        recordStore.fnRecordExitedOomKill(&sName, &"da58".repeat(16), sNow);
+        let recordSample = crate::cgroupMemory::frecordParseCgroupMemory(
+            "@@ cgroup v2\n@@ file memory.events\noom_kill 18446744073709551615").unwrap();
+        recordStore.fnRecordMeasurement(&sName, &sId, recordSample, (None, false), sNow).unwrap();
+        let recordReport = recordStore.frecordDescribeMemoryForContainerId(
+            &lockRegistry, &sId, sNow, |_| false).await.unwrap();
+        assert_eq!(recordReport.iKillCount, 1_i128 << 64);
+        let sReport = serde_json::to_string(&recordReport).unwrap();
+        assert!(sReport.contains("\"iKillCount\":18446744073709551616"));
+    }
+
+    #[tokio::test]
     async fn fnWaitBetweenPassesAndContinueAfterAReportedSamplerFailure() {
         let recordStore = ContainerMemoryStore::default();
         let (recordStop, recordShutdown) = tokio::sync::oneshot::channel();

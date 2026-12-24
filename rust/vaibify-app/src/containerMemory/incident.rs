@@ -62,31 +62,31 @@ impl MemoryIncident {
 
 
 #[derive(serde::Serialize)]
-pub(crate) struct MemoryReport<'history> {
+pub(crate) struct MemoryReport {
     sContainerName: String,
     #[serde(rename = "dictCurrent")]
     jsonCurrent: serde_json::Value,
-    listIncidents: Vec<ReportedMemoryIncident<'history>>,
-    iKillCount: i128,
+    listIncidents: Vec<ReportedMemoryIncident>,
+    pub(crate) iKillCount: i128,
 }
 
 #[derive(serde::Serialize)]
-struct ReportedMemoryIncident<'history> {
+struct ReportedMemoryIncident {
     #[serde(flatten)]
-    recordIncident: &'history MemoryIncident,
+    recordIncident: MemoryIncident,
     sSentence: String,
 }
 
 impl MemoryHistory {
     pub(crate) fn frecordDescribeMemory(
-        &self, sName: &ResourceName, sNow: &str, bHostProject: bool,
-    ) -> Result<MemoryReport<'_>, CgroupMemoryError> {
+        self, sName: &ResourceName, sNow: &str, bHostProject: bool,
+    ) -> Result<MemoryReport, CgroupMemoryError> {
         let (jsonCurrent, iKillCount) = self.ftDescribeCurrentMemory(sNow, bHostProject)?;
         let listIncidents = if bHostProject {
             Vec::new()
         } else {
-            self.listIncidents.iter().map(|recordIncident| ReportedMemoryIncident {
-                recordIncident, sSentence: recordIncident.fsDescribeMemoryIncident(sNow),
+            self.listIncidents.into_iter().map(|recordIncident| ReportedMemoryIncident {
+                sSentence: recordIncident.fsDescribeMemoryIncident(sNow), recordIncident,
             }).collect()
         };
         Ok(MemoryReport { sContainerName: sName.fsBorrowName().to_owned(), jsonCurrent, listIncidents, iKillCount })
@@ -109,7 +109,7 @@ mod tests {
         recordStore.fnRecordExitedOomKill(&sName, &sFirst, "");
         recordStore.fnRecordExitedOomKill(&sName, &sNext, S_NOW);
         let recordHistory = recordStore.foptionalrecordReadHistory(&sName).unwrap();
-        let recordReport = recordHistory.frecordDescribeMemory(&sName, S_NOW, false).unwrap();
+        let recordReport = recordHistory.clone().frecordDescribeMemory(&sName, S_NOW, false).unwrap();
         let jsonReport = serde_json::to_value(&recordReport).unwrap();
         assert_eq!(jsonReport["sContainerName"], "sample.owner");
         assert_eq!(jsonReport["iKillCount"], 2);
