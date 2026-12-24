@@ -2,11 +2,12 @@
 //! It reports history only and cannot establish that removal is safe.
 #![forbid(unsafe_code)]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 use vaibify_domain::resourceIdentity::ResourceName;
 use crate::calendarClock::foptionalsNormalizeDockerTime;
+use crate::cgroupMemory::{CgroupMemoryError, CgroupMemorySample, frecordParseCgroupMemory};
 use crate::dockerContainerRead::{
     DockerContainerObservation, DockerContainerSnapshot, fbIsLowercaseHexIdentifier, frecordInspectSelectedDockerContainer,
 };
@@ -51,35 +52,203 @@ impl ExitedMemoryEvidence {
                 .and_then(foptionalsNormalizeDockerTime).unwrap_or_default(),
         }
     }
+}
 
-    fn fjsonDescribeIncident(&self) -> serde_json::Value {
-        serde_json::json!({
-            "sIncidentId": format!("exitedOomKilled:{}", self.sContainerId),
-            "sContainerId": self.sContainerId, "sKind": "exitedOomKilled", "iKillCount": 1,
-            "sWindowStartIso": self.sFinishedIso, "sWindowEndIso": self.sFinishedIso,
-            "bLimitEventInWindow": false, "sLimitKind": "unknown", "iLimitBytes": null,
-        })
+#[derive(Clone, Debug, serde::Serialize)]
+pub(crate) struct MemoryIncident {
+    sIncidentId: String,
+    sContainerId: String,
+    sKind: &'static str,
+    iKillCount: i128,
+    sWindowStartIso: String,
+    sWindowEndIso: String,
+    bLimitEventInWindow: bool,
+    sLimitKind: &'static str,
+    #[serde(rename = "iLimitBytes")]
+    optionaliLimitBytes: Option<i128>,
+}
+
+#[derive(Clone, Debug, serde::Serialize)]
+struct MemoryBaseline {
+    sContainerId: String,
+    iOomKillCount: i128,
+    #[serde(rename = "iOomCount")]
+    optionaliOomCount: Option<i128>,
+    sSampledIso: String,
+}
+
+#[derive(Clone, Debug, serde::Serialize)]
+struct MemoryMeasurement {
+    #[serde(flatten)]
+    recordSample: CgroupMemorySample,
+    sContainerId: String,
+    sSampledIso: String,
+    sState: &'static str,
+    sReason: String,
+    #[serde(rename = "bDockerReportsOomKilled")]
+    optionalbDockerReportsOomKilled: Option<bool>,
+    bNear: bool,
+    sNearSinceIso: String,
+}
+
+#[derive(Clone, Debug, Default, serde::Serialize)]
+pub(crate) struct MemoryHistory {
+    sContainerId: String,
+    #[serde(rename = "dictCurrent")]
+    optionalrecordCurrent: Option<MemoryMeasurement>,
+    #[serde(rename = "dictBaseline")]
+    optionalrecordBaseline: Option<MemoryBaseline>,
+    listIncidents: Vec<MemoryIncident>,
+    sWatchedSinceIso: String,
+}
+
+pub(crate) enum MemoryReadFailure {
+    Gone,
+    NotRunning,
+    Timeout,
+    Unreadable,
+}
+
+impl MemoryHistory {
+    fn fnSelectContainer(&mut self, sContainerId: &str) {
+        if !sContainerId.is_empty() && self.sContainerId != sContainerId {
+            self.sContainerId = sContainerId.to_owned();
+            self.optionalrecordCurrent = None;
+            self.optionalrecordBaseline = None;
+        }
+    }
+
+    fn fnAppendIncident(&mut self, recordIncident: MemoryIncident) {
+        if !self.listIncidents.iter().any(|recordKnown| recordKnown.sIncidentId == recordIncident.sIncidentId) {
+            self.listIncidents.push(recordIncident);
+        }
+    }
+
+    fn fnFoldCounters(
+        &mut self, sContainerId: &str, recordSample: &CgroupMemorySample, optionalsStartedAt: Option<&str>, sSampledIso: &str,
+    ) -> Result<(), CgroupMemoryError> {
+        let Some(iKills) = recordSample.optionaliOomKillCount else { return Ok(()); };
+        let optionaltWindow = match &self.optionalrecordBaseline {
+            None if iKills > 0 => Some(("beforeObservation", iKills,
+                optionalsStartedAt.and_then(foptionalsNormalizeDockerTime).unwrap_or_default(), false)),
+            Some(recordBefore) if iKills > recordBefore.iOomKillCount => Some(("oomKill",
+                iKills.checked_sub(recordBefore.iOomKillCount).ok_or(CgroupMemoryError::NumberOutOfRange)?,
+                recordBefore.sSampledIso.clone(), recordBefore.optionaliOomCount.zip(recordSample.optionaliOomCount)
+                    .is_some_and(|(iBefore, iAfter)| iAfter > iBefore))),
+            _ => None,
+        };
+        if let Some((sKind, iKillCount, sWindowStartIso, bLimitEventInWindow)) = optionaltWindow {
+            self.fnAppendIncident(MemoryIncident {
+                sIncidentId: format!("{sKind}:{sContainerId}:{iKills}"), sContainerId: sContainerId.to_owned(),
+                sKind, iKillCount, sWindowStartIso, sWindowEndIso: sSampledIso.to_owned(), bLimitEventInWindow,
+                sLimitKind: recordSample.sLimitKind, optionaliLimitBytes: recordSample.optionaliLimitBytes,
+            });
+        }
+        self.optionalrecordBaseline = Some(MemoryBaseline {
+            sContainerId: sContainerId.to_owned(), iOomKillCount: iKills,
+            optionaliOomCount: recordSample.optionaliOomCount, sSampledIso: sSampledIso.to_owned(),
+        });
+        Ok(())
+    }
+
+    fn fbIsNearLimit(&self, recordSample: &CgroupMemorySample) -> bool {
+        if recordSample.sLimitKind != "finite" { return false; }
+        let bWasNear = self.optionalrecordCurrent.as_ref().is_some_and(|recordLast| recordLast.bNear);
+        let Some((iLimit, iWorkingSet)) = recordSample.optionaliLimitBytes.zip(recordSample.optionaliWorkingSetBytes)
+            else { return bWasNear; };
+        if iLimit == 0 { return bWasNear; }
+        let dThreshold = if bWasNear { 0.80 } else { 0.85 };
+        // Python compares the integer to the float without rounding the integer first.
+        iWorkingSet >= (dThreshold * iLimit as f64).ceil() as i128
     }
 }
 
 #[derive(Default)]
 pub(crate) struct ContainerMemoryStore {
-    lockHistory: Mutex<BTreeMap<ResourceName, Vec<ExitedMemoryEvidence>>>,
+    lockHistory: Mutex<BTreeMap<ResourceName, MemoryHistory>>,
 }
 
 impl ContainerMemoryStore {
     pub(crate) fn fnRecordExitedEvidence(&self, sName: &ResourceName, recordEvidence: &ExitedMemoryEvidence) {
         if !recordEvidence.bSameStoppedContainer || !recordEvidence.bOomKilled { return; }
         let mut dictHistory = self.lockHistory.lock().unwrap_or_else(PoisonError::into_inner);
-        let listIncidents = dictHistory.entry(sName.clone()).or_default();
-        if !listIncidents.iter().any(|recordKnown| recordKnown.sContainerId == recordEvidence.sContainerId) {
-            listIncidents.push(recordEvidence.clone());
+        dictHistory.entry(sName.clone()).or_default().fnAppendIncident(MemoryIncident {
+            sIncidentId: format!("exitedOomKilled:{}", recordEvidence.sContainerId),
+            sContainerId: recordEvidence.sContainerId.clone(), sKind: "exitedOomKilled", iKillCount: 1,
+            sWindowStartIso: recordEvidence.sFinishedIso.clone(), sWindowEndIso: recordEvidence.sFinishedIso.clone(),
+            bLimitEventInWindow: false, sLimitKind: "unknown", optionaliLimitBytes: None,
+        });
+    }
+
+    pub(crate) fn fnRecordMeasurement(
+        &self, sName: &ResourceName, sContainerId: &str, recordSample: CgroupMemorySample,
+        tState: (Option<&str>, bool), sSampledIso: &str,
+    ) -> Result<(), CgroupMemoryError> {
+        let (optionalsStartedAt, bOomKilled) = tState;
+        let mut dictHistory = self.lockHistory.lock().unwrap_or_else(PoisonError::into_inner);
+        let recordHistory = dictHistory.entry(sName.clone()).or_default();
+        recordHistory.fnSelectContainer(sContainerId);
+        recordHistory.fnFoldCounters(sContainerId, &recordSample, optionalsStartedAt, sSampledIso)?;
+        let bNear = recordHistory.fbIsNearLimit(&recordSample);
+        let sNearSinceIso = if bNear {
+            recordHistory.optionalrecordCurrent.as_ref().filter(|recordLast| recordLast.bNear)
+                .map_or(sSampledIso, |recordLast| &recordLast.sNearSinceIso)
+        } else { "" };
+        recordHistory.optionalrecordCurrent = Some(MemoryMeasurement {
+            recordSample, sContainerId: sContainerId.to_owned(), sSampledIso: sSampledIso.to_owned(),
+            sState: "measured", sReason: String::new(), optionalbDockerReportsOomKilled: Some(bOomKilled),
+            bNear, sNearSinceIso: sNearSinceIso.to_owned(),
+        });
+        Ok(())
+    }
+
+    pub(crate) fn fnRecordFailure(
+        &self, sName: &ResourceName, sContainerId: &str, errorRead: MemoryReadFailure, sReason: &str, sSampledIso: &str,
+    ) {
+        let sState = match errorRead {
+            MemoryReadFailure::Gone => "gone",
+            MemoryReadFailure::NotRunning => "notRunning",
+            MemoryReadFailure::Timeout => "timeout",
+            MemoryReadFailure::Unreadable => "unreadable",
+        };
+        let recordSample = frecordParseCgroupMemory("").expect("an empty read contains no invalid statistic");
+        let mut dictHistory = self.lockHistory.lock().unwrap_or_else(PoisonError::into_inner);
+        let recordHistory = dictHistory.entry(sName.clone()).or_default();
+        recordHistory.fnSelectContainer(sContainerId);
+        let optionalrecordPrevious = recordHistory.optionalrecordCurrent.take();
+        recordHistory.optionalrecordCurrent = Some(MemoryMeasurement {
+            recordSample, sContainerId: recordHistory.sContainerId.clone(), sSampledIso: sSampledIso.to_owned(),
+            sState, sReason: sReason.to_owned(), optionalbDockerReportsOomKilled: None,
+            bNear: optionalrecordPrevious.as_ref().is_some_and(|recordLast| recordLast.bNear),
+            sNearSinceIso: optionalrecordPrevious.map(|recordLast| recordLast.sNearSinceIso).unwrap_or_default(),
+        });
+    }
+
+    pub(crate) fn fnNoteWatchBegan(&self, sName: &ResourceName, sNowIso: &str) {
+        let mut dictHistory = self.lockHistory.lock().unwrap_or_else(PoisonError::into_inner);
+        let recordHistory = dictHistory.entry(sName.clone()).or_default();
+        if recordHistory.sWatchedSinceIso.is_empty() { recordHistory.sWatchedSinceIso = sNowIso.to_owned(); }
+    }
+
+    pub(crate) fn fnForgetOpeningsOfUnownedNames(&self, setOwnedNames: &BTreeSet<ResourceName>) {
+        let mut dictHistory = self.lockHistory.lock().unwrap_or_else(PoisonError::into_inner);
+        for (sName, recordHistory) in dictHistory.iter_mut() {
+            if !setOwnedNames.contains(sName) {
+                recordHistory.sWatchedSinceIso.clear();
+                recordHistory.optionalrecordCurrent = None;
+            }
         }
     }
 
+    pub(crate) fn foptionalrecordReadHistory(&self, sName: &ResourceName) -> Option<MemoryHistory> {
+        self.lockHistory.lock().unwrap_or_else(PoisonError::into_inner).get(sName).cloned()
+    }
+
+    #[cfg(test)]
     pub(crate) fn flistReadExitedIncidents(&self, sName: &ResourceName) -> Vec<serde_json::Value> {
-        let dictHistory = self.lockHistory.lock().unwrap_or_else(PoisonError::into_inner);
-        dictHistory.get(sName).into_iter().flatten().map(ExitedMemoryEvidence::fjsonDescribeIncident).collect()
+        self.foptionalrecordReadHistory(sName).unwrap_or_default().listIncidents.into_iter()
+            .filter(|recordIncident| recordIncident.sKind == "exitedOomKilled")
+            .map(|recordIncident| serde_json::to_value(recordIncident).unwrap()).collect()
     }
 }
 
@@ -87,6 +256,129 @@ impl ContainerMemoryStore {
 mod tests {
     use super::*;
     use crate::dockerContainerRead::tests::{ftStartContainerProtocolFixture, flistFinishContainerProtocolFixture};
+
+    fn frecordParseMeasurement(iUsage: u64, sLimit: &str, sCounters: &str) -> CgroupMemorySample {
+        frecordParseCgroupMemory(&format!(
+            "@@ cgroup v2\n@@ file memory.current\n{iUsage}\n@@ file memory.max\n{sLimit}\n\
+             @@ file memory.events\n{sCounters}\n@@ file memory.stat\ninactive_file 0\n")).unwrap()
+    }
+
+    #[test]
+    fn fnTrackMemoryThresholdsAcrossFailuresAndUnknownMeasurements() {
+        let recordStore = ContainerMemoryStore::default();
+        let sName = ResourceName::fsCreate("fixture.watch".into());
+        let sId = "41".repeat(32);
+        for (iUsage, sLimit, sTime, bExpected, sSince) in [
+            (849, "1000", "first", false, ""),
+            (850, "1000", "second", true, "second"),
+            (800, "1000", "third", true, "second"),
+            (1, "0", "fourth", true, "second"),
+            (799, "1000", "fifth", false, ""),
+            (860, "1000", "sixth", true, "sixth"),
+            (990, "max", "seventh", false, ""),
+            (979983278915819903, "1152921504606846976", "large", false, ""),
+            (979983278915819904, "1152921504606846976", "large-exact", true, "large-exact"),
+        ] {
+            let recordSample = frecordParseMeasurement(iUsage, sLimit, "oom_kill 0");
+            recordStore.fnRecordMeasurement(&sName, &sId, recordSample, (None, true), sTime).unwrap();
+            let recordCurrent = recordStore.foptionalrecordReadHistory(&sName).unwrap().optionalrecordCurrent.unwrap();
+            assert_eq!((recordCurrent.bNear, recordCurrent.sNearSinceIso.as_str()), (bExpected, sSince), "{sTime}");
+            assert_eq!(recordCurrent.optionalbDockerReportsOomKilled, Some(true));
+            recordStore.fnRecordFailure(&sName, "", MemoryReadFailure::Timeout, "late", "later");
+            let recordFailed = recordStore.foptionalrecordReadHistory(&sName).unwrap().optionalrecordCurrent.unwrap();
+            assert_eq!(recordFailed.sContainerId, sId);
+            assert_eq!((recordFailed.bNear, recordFailed.sNearSinceIso.as_str()), (bExpected, sSince));
+            assert_eq!(recordFailed.recordSample.optionaliUsageBytes, None);
+            assert_eq!(recordFailed.optionalbDockerReportsOomKilled, None);
+            assert_eq!(recordFailed.sState, "timeout");
+        }
+    }
+
+    #[test]
+    fn fnKeepMemoryIncidentWindowsAcrossCounterGapsAndReplacement() {
+        let recordStore = ContainerMemoryStore::default();
+        let sName = ResourceName::fsCreate("fixture.windows".into());
+        let sOriginal = "72".repeat(32);
+        let sNext = "81".repeat(32);
+        for (sId, sTime, sCounters) in [
+            (&sOriginal, "one", "oom_kill 2\noom 4"),
+            (&sOriginal, "two", "oom_kill 2\noom 5"),
+            (&sOriginal, "gap", "oom 9"),
+            (&sOriginal, "three", "oom_kill 5\noom 6"),
+            (&sOriginal, "four", "oom_kill 6"),
+            (&sOriginal, "five", "oom_kill 7\noom 8"),
+            (&sOriginal, "reset", "oom_kill 0\noom 0"),
+            (&sOriginal, "repeat", "oom_kill 5\noom 4"),
+            (&sNext, "six", "oom_kill 1\noom 1"),
+        ] {
+            recordStore.fnRecordMeasurement(&sName, sId, frecordParseMeasurement(72, "100", sCounters),
+                (Some("2024-02-29T03:04:05.987654321Z"), false), sTime).unwrap();
+        }
+        let recordHistory = recordStore.foptionalrecordReadHistory(&sName).unwrap();
+        let recordBaseline = recordHistory.optionalrecordBaseline.unwrap();
+        assert_eq!(recordBaseline.sContainerId, sNext);
+        assert_eq!(recordBaseline.iOomKillCount, 1);
+        let listIncidents = recordHistory.listIncidents;
+        assert_eq!(listIncidents.len(), 5);
+        assert_eq!(listIncidents[0].sKind, "beforeObservation");
+        assert_eq!(listIncidents[0].sWindowStartIso, "2024-02-29T03:04:05.987654+00:00");
+        assert_eq!(listIncidents[1].sIncidentId, format!("oomKill:{sOriginal}:5"));
+        assert_eq!(listIncidents[1].iKillCount, 3);
+        assert_eq!(listIncidents[1].sWindowStartIso, "two");
+        assert_eq!(listIncidents[1].sWindowEndIso, "three");
+        assert!(listIncidents[1].bLimitEventInWindow);
+        assert!(!listIncidents[2].bLimitEventInWindow && !listIncidents[3].bLimitEventInWindow);
+        assert_eq!(listIncidents[4].sIncidentId, format!("beforeObservation:{sNext}:1"));
+    }
+
+    #[test]
+    fn fnCarryNearMemoryAcrossAnUnreadableWorkingSetUntilTheLimitIsUnknown() {
+        let recordStore = ContainerMemoryStore::default();
+        let sName = ResourceName::fsCreate("fixture.read".into());
+        let sId = "8a".repeat(32);
+        recordStore.fnRecordMeasurement(&sName, &sId, frecordParseMeasurement(93, "100", "oom_kill 4"),
+            (None, false), "high").unwrap();
+        for (sLimit, bNear) in [("100", true), ("unknown", false)] {
+            let sRead = format!("@@ cgroup v2\n@@ file memory.current\n1\n@@ file memory.max\n{sLimit}\n@@ file memory.stat MISSING");
+            recordStore.fnRecordMeasurement(&sName, &sId, frecordParseCgroupMemory(&sRead).unwrap(),
+                (None, false), "later").unwrap();
+            let recordHistory = recordStore.foptionalrecordReadHistory(&sName).unwrap();
+            let recordCurrent = recordHistory.optionalrecordCurrent.unwrap();
+            assert_eq!(recordCurrent.bNear, bNear);
+            assert_eq!(recordCurrent.recordSample.optionaliWorkingSetBytes, None);
+            assert_eq!(recordHistory.optionalrecordBaseline.unwrap().sSampledIso, "high");
+        }
+    }
+
+    #[test]
+    fn fnForgetClosedMemoryWatchWithoutRepeatingThePreviousIncident() {
+        let recordStore = ContainerMemoryStore::default();
+        let sName = ResourceName::fsCreate("fixture.closed".into());
+        let sPeer = ResourceName::fsCreate("fixture.open".into());
+        let sId = "73".repeat(32);
+        recordStore.fnNoteWatchBegan(&sName, "first");
+        recordStore.fnNoteWatchBegan(&sName, "again");
+        recordStore.fnNoteWatchBegan(&sPeer, "peer");
+        let recordSample = frecordParseMeasurement(90, "100", "oom_kill 1");
+        recordStore.fnRecordMeasurement(&sName, &sId, recordSample.clone(), (None, false), "sample").unwrap();
+        assert_eq!(recordStore.foptionalrecordReadHistory(&sName).unwrap().sWatchedSinceIso, "first");
+        recordStore.fnForgetOpeningsOfUnownedNames(&BTreeSet::from([sPeer.clone()]));
+        assert_eq!(recordStore.foptionalrecordReadHistory(&sPeer).unwrap().sWatchedSinceIso, "peer");
+        let recordClosed = recordStore.foptionalrecordReadHistory(&sName).unwrap();
+        assert!(recordClosed.optionalrecordCurrent.is_none() && recordClosed.sWatchedSinceIso.is_empty());
+        assert_eq!(recordClosed.optionalrecordBaseline.unwrap().iOomKillCount, 1);
+        recordStore.fnNoteWatchBegan(&sName, "reopen");
+        recordStore.fnRecordMeasurement(&sName, &sId, recordSample, (None, false), "sample-new").unwrap();
+        let recordReopened = recordStore.foptionalrecordReadHistory(&sName).unwrap();
+        assert_eq!(recordReopened.sWatchedSinceIso, "reopen");
+        assert_eq!(recordReopened.listIncidents.len(), 1);
+        assert_eq!(recordReopened.listIncidents[0].sWindowEndIso, "sample");
+        recordStore.fnRecordFailure(&sName, &"91".repeat(32), MemoryReadFailure::NotRunning, "", "replacement");
+        let recordNext = recordStore.foptionalrecordReadHistory(&sName).unwrap();
+        assert!(recordNext.optionalrecordBaseline.is_none());
+        assert!(!recordNext.optionalrecordCurrent.unwrap().bNear);
+        assert_eq!(recordNext.listIncidents.len(), 1);
+    }
 
     #[test]
     fn fnNormalizeOnlyRepresentableDockerExitTimesWithoutChangingOffsets() {
