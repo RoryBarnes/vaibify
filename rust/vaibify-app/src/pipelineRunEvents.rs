@@ -120,7 +120,7 @@ pub(crate) fn fdictBuildSharingEvent(
     Ok(dictEvent)
 }
 
-fn fjsonCreateStepOutput(sLine: PythonString) -> DecodedJournalValue {
+pub(crate) fn fjsonCreateStepOutput(sLine: PythonString) -> DecodedJournalValue {
     let mut dictOutput = DecodedJournalObject::fdictCreateEmpty();
     fnInsertText(&mut dictOutput, "sType", "output");
     dictOutput.fnInsertDecoded(PythonString::fsCreateFromUnicode("sLine"), DecodedJournalValue::String(sLine));
@@ -168,7 +168,7 @@ pub(crate) fn fsDisplayStepName(jsonName: &DecodedJournalValue) -> std::io::Resu
     Ok(PythonString::fsCreateFromUnicode(&sDisplay))
 }
 
-fn flistBuildStepBanner(
+pub(crate) fn flistBuildStepBanner(
     sStepLabel: &str, sName: &PythonString, optionalsMissing: Option<&PythonString>,
 ) -> Vec<PythonString> {
     let mut iaBanner: Vec<u32> = format!("Step {sStepLabel} - ").chars().map(u32::from).collect();
@@ -312,17 +312,22 @@ fn fsQuoteStepName(dictStep: &DecodedJournalObject) -> std::io::Result<String> {
     Ok(sDisplay.flistBorrowCodepoints().iter().filter_map(|&iPoint| char::from_u32(iPoint)).collect())
 }
 
-fn fsaReadDeclaredOutputs(
-    dictStep: &DecodedJournalObject, jsonVariables: &serde_json::Value, sWorkdir: &str,
-) -> std::io::Result<Vec<String>> {
+pub(crate) fn fjsonCopyStepFields(dictStep: &DecodedJournalObject, saFields: &[&str]) -> std::io::Result<serde_json::Value> {
     let recordPolicy = crate::journalJsonNumber::JournalIntegerDigitPolicy::frecordCreate(0).expect("decoded step");
     let mut jsonStep = serde_json::json!({});
-    for sField in ["sDirectory", "saPlotFiles", "saOutputDataFiles"] {
+    for &sField in saFields {
         let Some(jsonField) = dictStep.foptionaljsonFind(sField) else { continue; };
         let baField = crate::journalJsonEncoding::fbaEncodeJournalJsonValue(jsonField, recordPolicy)
             .map_err(std::io::Error::other)?;
         jsonStep[sField] = serde_json::from_slice(&baField)?;
     }
+    Ok(jsonStep)
+}
+
+fn fsaReadDeclaredOutputs(
+    dictStep: &DecodedJournalObject, jsonVariables: &serde_json::Value, sWorkdir: &str,
+) -> std::io::Result<Vec<String>> {
+    let jsonStep = fjsonCopyStepFields(dictStep, &["sDirectory", "saPlotFiles", "saOutputDataFiles"])?;
     vaibify_runtime::workflowPlanning::flistResolveStepOutputPaths(&jsonStep, jsonVariables, sWorkdir)
         .map_err(|sReason| std::io::Error::new(std::io::ErrorKind::InvalidInput, sReason))
 }
