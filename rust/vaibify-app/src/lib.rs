@@ -30,6 +30,7 @@ mod executionOutput;
 mod pipelineRunEvents;
 mod pipelineValidator;
 mod runAnnouncements;
+mod remoteDataRecords;
 mod pipelineState;
 mod pipelineSteps;
 mod commandStatus;
