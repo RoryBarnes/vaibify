@@ -97,6 +97,7 @@ DICT_RUST_TYPE_FAMILIES = {
         "MemoryReadFailure",
         "FilesystemReadError",
         "StatisticsReadError",
+        "ReadinessProbeError",
         "ClaimTargetChange",
         "JournalOwnerError", "JournalOwnerFailure", "NativeFreshStartupFailure"},
     "formatter": {"Formatter"}, "serializer": {"Serializer"},

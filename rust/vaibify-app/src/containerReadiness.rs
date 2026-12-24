@@ -5,6 +5,8 @@
 pub(crate) mod banner;
 mod startupObservations;
 
+use std::future::Future;
+use std::time::Duration;
 use vaibify_domain::operationJournal::{DecodedJournalObject, DecodedJournalValue, PythonString};
 use crate::journalJsonValue::{fbHasPythonJsonTruth, fjsonDecodeJournalJsonValue};
 use vaibify_domain::pythonWhitespace::fbIsPythonWhitespace;
@@ -13,6 +15,12 @@ use crate::pythonCharacters::foptionalsNormalizePythonNumber;
 
 const I_STALE_IMAGE_THRESHOLD_SECONDS: u64 = 30;
 const S_EXPECTED_ENTRYPOINT_VERSION: &str = "2";
+const RECORD_MARKER_TIMEOUT: Duration = Duration::from_secs(5);
+
+pub(crate) enum ReadinessProbeError {
+    Timeout,
+    Failed(String),
+}
 
 #[derive(Debug, PartialEq)]
 enum ReadinessProbe<'probe> {
@@ -85,6 +93,29 @@ impl ReadinessReport {
 
     pub(crate) fn fbHasSettled(&self) -> bool {
         self.bReady || matches!(self.sStatus.as_str(), "failed" | "stalled" | "error")
+    }
+
+    /// Bound only this marker wait. The worker may finish after the
+    /// deadline. Its result belongs only to this request.
+    pub(crate) async fn foptionalrecordAwaitMarker(
+        recordPolicy: JournalIntegerDigitPolicy,
+        futureRead: impl Future<Output = Result<(i32, String), ReadinessProbeError>> + Send + 'static,
+    ) -> Result<Option<Self>, tokio::task::JoinError> {
+        let recordDeadline = tokio::time::Instant::now() + RECORD_MARKER_TIMEOUT;
+        let futureTimed = async move {
+            let resultRead = futureRead.await;
+            if tokio::time::Instant::now() > recordDeadline { Err(ReadinessProbeError::Timeout) }
+            else { resultRead }
+        };
+        let resultRead = match tokio::time::timeout_at(recordDeadline, tokio::spawn(futureTimed)).await {
+            Ok(resultTask) => resultTask?,
+            Err(_) => Err(ReadinessProbeError::Timeout),
+        };
+        Ok(match resultRead {
+            Err(ReadinessProbeError::Timeout) => Some(Self::frecordDescribeTimeout()),
+            Err(ReadinessProbeError::Failed(sReason)) => Some(Self::frecordDescribeFailure(&sReason)),
+            Ok((iExit, sOutput)) => Self::foptionalrecordReadProbe(iExit, &sOutput, recordPolicy),
+        })
     }
 
     /// Interpret the completed probe, including the empty legacy marker.
@@ -238,6 +269,90 @@ mod tests {
             assert_eq!(recordReply.saWarnings, ["one", "two"]);
             assert_eq!(recordReply.iWarningCount, 2);
         }
+    }
+
+    #[tokio::test]
+    async fn fnReturnStalledBeforeALateMarkerAnswerOrFailure() {
+        assert_eq!(RECORD_MARKER_TIMEOUT, Duration::from_secs(5));
+        tokio::join!(fnCheckLateMarker(false), fnCheckLateMarker(true));
+    }
+
+    async fn fnCheckLateMarker(bFail: bool) {
+        use tokio::sync::oneshot;
+        let recordPolicy = JournalIntegerDigitPolicy::frecordCreate(4300).unwrap();
+        let (recordStart, mut recordStarted) = oneshot::channel();
+        let (recordRelease, recordContinue) = oneshot::channel();
+        let (recordFinish, recordFinished) = oneshot::channel();
+        let recordBefore = std::time::Instant::now();
+        let futureReply = ReadinessReport::foptionalrecordAwaitMarker(recordPolicy, async move {
+            recordStart.send(()).unwrap();
+            recordContinue.await.unwrap();
+            recordFinish.send(()).unwrap();
+            if bFail { return Err(ReadinessProbeError::Failed("late failure".into())); }
+            Ok((0, r#"{"sStatus":"failed"}"#.into()))
+        });
+        let resultWait = tokio::time::timeout(Duration::from_secs(12), futureReply).await;
+        let recordElapsed = recordBefore.elapsed();
+        recordRelease.send(()).expect("the marker worker must remain available after timeout");
+        tokio::time::timeout(Duration::from_secs(3), recordFinished).await.unwrap().unwrap();
+        assert!(recordStarted.try_recv().is_ok());
+        assert!(resultWait.is_ok(), "the marker deadline waited for its worker");
+        let recordReply = resultWait.unwrap().unwrap().unwrap();
+        assert!(recordElapsed >= RECORD_MARKER_TIMEOUT);
+        assert_eq!(recordReply.sStatus, "stalled");
+        assert!(!recordReply.bReady);
+        let recordNext = ReadinessReport::foptionalrecordAwaitMarker(recordPolicy, async {
+            Ok((0, "MARKER_PRESENT\n{}".into()))
+        }).await.unwrap().unwrap();
+        assert!(recordNext.bReady);
+        assert_eq!(recordNext.sStatus, "ok");
+    }
+
+    #[tokio::test]
+    async fn fnUseMarkerCompletionTimeWhenTheCallerResumesLate() {
+        use std::task::Poll;
+        let recordPolicy = JournalIntegerDigitPolicy::frecordCreate(4300).unwrap();
+        let (recordEarly, recordCompleted) = tokio::sync::oneshot::channel();
+        let mut futureEarly = Box::pin(ReadinessReport::foptionalrecordAwaitMarker(recordPolicy, async move {
+            recordEarly.send(()).unwrap();
+            Ok((0, "MARKER_PRESENT\n{}".into()))
+        }));
+        let (recordRelease, recordResume) = tokio::sync::oneshot::channel();
+        let (recordFinish, recordFinished) = tokio::sync::oneshot::channel();
+        let mut futureLate = Box::pin(ReadinessReport::foptionalrecordAwaitMarker(recordPolicy, async move {
+            recordResume.await.unwrap();
+            recordFinish.send(()).unwrap();
+            Ok((0, "MARKER_PRESENT\n{}".into()))
+        }));
+        std::future::poll_fn(|recordContext| {
+            assert!(futureEarly.as_mut().poll(recordContext).is_pending());
+            assert!(futureLate.as_mut().poll(recordContext).is_pending());
+            Poll::Ready(())
+        }).await;
+        tokio::time::timeout(Duration::from_secs(3), recordCompleted).await.unwrap().unwrap();
+        tokio::time::sleep(RECORD_MARKER_TIMEOUT + Duration::from_millis(50)).await;
+        recordRelease.send(()).unwrap();
+        recordFinished.await.unwrap();
+        assert_eq!(futureEarly.await.unwrap().unwrap().sStatus, "ok");
+        assert_eq!(futureLate.await.unwrap().unwrap().sStatus, "stalled");
+    }
+
+    #[tokio::test]
+    async fn fnKeepTimelyProbeResultsAndErrorsDistinct() {
+        let recordPolicy = JournalIntegerDigitPolicy::frecordCreate(4300).unwrap();
+        let recordMissing = ReadinessReport::foptionalrecordAwaitMarker(recordPolicy,
+            async { Ok((1, "DIR_ONLY 80".into())) }).await.unwrap().unwrap();
+        assert_eq!(recordMissing.sStatus, "booting");
+        let recordOld = ReadinessReport::foptionalrecordAwaitMarker(recordPolicy,
+            async { Ok((0, "DIR_ONLY 80".into())) }).await.unwrap().unwrap();
+        assert_eq!(recordOld.sStatus, "stale-image");
+        let recordFailure = ReadinessReport::foptionalrecordAwaitMarker(recordPolicy,
+            async { Err(ReadinessProbeError::Failed("unavailable".into())) }).await.unwrap().unwrap();
+        assert_eq!(recordFailure.sStatus, "error");
+        assert_eq!(recordFailure.sReason, "readiness probe failed: unavailable");
+        let recordTimeout = ReadinessReport::foptionalrecordAwaitMarker(recordPolicy,
+            async { Err(ReadinessProbeError::Timeout) }).await.unwrap().unwrap();
+        assert_eq!(recordTimeout.sStatus, "stalled");
     }
 
     #[test]

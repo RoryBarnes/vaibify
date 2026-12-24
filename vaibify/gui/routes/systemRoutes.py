@@ -7,6 +7,7 @@ import concurrent.futures
 import json
 import os
 from datetime import datetime, timezone
+from time import monotonic
 
 from fastapi import Request
 
@@ -77,25 +78,12 @@ def _fnRegisterUserInfo(app):
 
 
 def _ftReadReadinessMarker(connectionDocker, sContainerId):
-    """Return ``(sStatus, sBody)`` describing entrypoint readiness state.
+    """Return ``(sStatus, sBody)`` with raw JSON for a present marker.
 
-    ``sStatus`` is one of:
-
-    - ``"present"``: the marker file exists; ``sBody`` carries its
-      raw contents (which the caller parses as JSON).
-    - ``"stale-image"``: the ``.vaibify`` directory exists but the
-      marker file does not, and the directory is older than
-      :data:`_I_STALE_IMAGE_THRESHOLD_SECONDS`. This signals an image
-      built before the marker code was added — the entrypoint
-      finished its work but never wrote the marker, so reconnects
-      otherwise wait the full polling timeout for nothing.
-    - ``"missing"``: neither the marker nor the ``.vaibify`` directory
-      exists in a way we recognize as stale; the entrypoint is still
-      booting (real boot) and the caller should keep polling.
-
-    The shell command is always exit-0 on a healthy container; an
-    exit-nonzero from the docker exec is treated as "missing" so a
-    transient exec error does not falsely flag the image as stale.
+    A markerless .vaibify directory at least _I_STALE_IMAGE_THRESHOLD_SECONDS
+    old suggests a pre-marker image. Report stale-image to end polling.
+    Otherwise report missing and keep polling, including on a nonzero
+    exec exit so transient errors cannot trigger a rebuild warning.
     """
     sCommand = _fsBuildReadinessProbeCommand()
     iExitCode, sOutput = connectionDocker.ftResultExecuteCommand(
@@ -161,14 +149,7 @@ def _ftParseDirOnlyLine(sStripped):
 
 
 def _fdictParseReadinessMarker(sRaw):
-    """Parse the marker contents into a normalized dict.
-
-    ``sEntrypointVersion`` is read with an empty-string default so a
-    legacy marker (written before version baking) reaches the response
-    builder without raising; the version-mismatch check there only
-    fires when an explicit version differs from the host's expected
-    value, never on absent values.
-    """
+    """Normalize the marker, leaving the version empty for legacy images."""
     sStripped = (sRaw or "").strip()
     if not sStripped:
         return {
@@ -197,14 +178,10 @@ def _fdictParseReadinessMarker(sRaw):
 
 
 def _fdictBuildReadyResponse(dictMarker):
-    """Translate parsed marker into the API response shape.
+    """Build the dashboard response from a parsed marker.
 
-    A marker whose ``sEntrypointVersion`` is non-empty and differs
-    from the host's expected version flips the response to
-    ``"stale-version"`` so the dashboard can surface a rebuild
-    suggestion. Absent versions (legacy markers) pass through
-    unchanged so we never falsely flag images that simply predate
-    the version field.
+    Only an explicit version mismatch warrants a stale-version rebuild
+    suggestion. Legacy markers without a version pass through unchanged.
     """
     sStatus = dictMarker.get("sStatus") or "ok"
     listWarnings = dictMarker.get("saWarnings") or []
@@ -302,18 +279,35 @@ def _fdictBootingResponse():
     }
 
 
+def _ftReadMarkerBeforeDeadline(connectionDocker, sContainerId, fDeadline):
+    """Judge the read when it finishes, even if the caller resumes later."""
+    try:
+        tMarker = _ftReadReadinessMarker(connectionDocker, sContainerId)
+    except Exception:
+        if monotonic() <= fDeadline:
+            raise
+    else:
+        if monotonic() <= fDeadline:
+            return tMarker
+    raise concurrent.futures.TimeoutError
+
+
 def _fdictProbeWithTimeout(connectionDocker, sContainerId):
-    """Run the readiness probe under a hard timeout."""
-    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as executorPool:
+    """Bound the caller's wait. The marker read may continue after timeout."""
+    executorPool = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+    try:
+        fDeadline = monotonic() + _F_READY_PROBE_TIMEOUT_SECONDS
         future = executorPool.submit(
-            _ftReadReadinessMarker, connectionDocker, sContainerId,
+            _ftReadMarkerBeforeDeadline, connectionDocker, sContainerId, fDeadline,
         )
         try:
             sStatus, sRaw = future.result(
-                timeout=_F_READY_PROBE_TIMEOUT_SECONDS,
+                timeout=max(0.0, fDeadline - monotonic()),
             )
         except concurrent.futures.TimeoutError:
             return _fdictStalledResponse()
+    finally:
+        executorPool.shutdown(wait=False)
     if sStatus == "missing":
         return _fdictBootingResponse()
     if sStatus == "stale-image":

@@ -32018,6 +32018,18 @@ LIST_FALSIFICATIONS = [
         new='',
     ),
     Falsification(
+        nodeid='tests/testReadinessRoute.py::testReadinessUsesCompletionTimeWhenTheCallerResumesLate',
+        source='vaibify/gui/routes/systemRoutes.py',
+        old='_ftReadMarkerBeforeDeadline, connectionDocker, sContainerId, fDeadline,',
+        new='_ftReadReadinessMarker, connectionDocker, sContainerId,',
+    ),
+    Falsification(
+        nodeid='tests/testReadinessRoute.py::testTheMarkerDeadlineReturnsWhileTheLateReadIsStillHeld',
+        source='vaibify/gui/routes/systemRoutes.py',
+        old='executorPool.shutdown(wait=False)',
+        new='executorPool.shutdown(wait=True)',
+    ),
+    Falsification(
         nodeid='tests/testResourceMonitor.py::testAMissingPercentCannotMasqueradeAsAnIdleContainer',
         source='vaibify/gui/resourceMonitor.py',
         old='dictRaw.get("CPUPerc"), math.nan',
