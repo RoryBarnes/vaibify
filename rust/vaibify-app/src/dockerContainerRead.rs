@@ -551,7 +551,7 @@ pub(crate) mod tests {
             Err(ClaimTargetChange::Name));
     }
 
-    fn ftAddLiveProject(
+    pub(crate) fn ftAddLiveProject(
         dictRegistry: &mut RuntimeOwnershipRegistry, sId: &str, sName: &str, sRepo: &str,
     ) -> (OwnershipSnapshot, DurableTaskMember) {
         let sResource = ResourceName::fsCreate(sName.into());

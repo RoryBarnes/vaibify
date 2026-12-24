@@ -299,12 +299,11 @@ impl RuntimeOwnershipRegistry {
         Ok(listRuns.into_iter().map(|(_, recordRun)| recordRun).collect())
     }
 
-    /// Capture only the project labels needed for a sharing notice. Several
-    /// rows can refer to one container. A later replacement must not inherit
-    /// the old container's runs. The caller has already selected the project.
-    pub fn flistCaptureContainerProjects(
+    /// Borrow live runs across every owner row for the selected container
+    /// in registration order. Reject a replaced owner before reading its peers.
+    pub fn flistBorrowContainerPipelineRuns(
         &self, recordSnapshot: &OwnershipSnapshot, sContainerId: &str,
-    ) -> Result<Vec<(String, String)>, OwnershipRegistryError> {
+    ) -> Result<Vec<&PipelineRun>, OwnershipRegistryError> {
         let recordOwner = self.frecordReadCurrentOwner(recordSnapshot)?;
         if sContainerId.is_empty() || recordOwner.optionalsContainerId.as_deref() != Some(sContainerId) {
             return Err(OwnershipRegistryError::WrongResource);
@@ -319,7 +318,15 @@ impl RuntimeOwnershipRegistry {
             }
         }
         listProjects.sort_unstable_by_key(|&(iOrder, _)| iOrder);
-        Ok(listProjects.into_iter().map(|(_, recordRun)|
+        Ok(listProjects.into_iter().map(|(_, recordRun)| recordRun).collect())
+    }
+
+    /// Copy only the project labels needed for a sharing notice.
+    pub fn flistCaptureContainerProjects(
+        &self, recordSnapshot: &OwnershipSnapshot, sContainerId: &str,
+    ) -> Result<Vec<(String, String)>, OwnershipRegistryError> {
+        let listRuns = self.flistBorrowContainerPipelineRuns(recordSnapshot, sContainerId)?;
+        Ok(listRuns.into_iter().map(|recordRun|
             (recordRun.sWorkflowName.clone(), recordRun.sProjectRepoPath.clone())
         ).collect())
     }

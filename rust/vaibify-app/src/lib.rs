@@ -27,6 +27,7 @@ mod resourceMonitor;
 mod pendingContainerReads;
 mod cgroupMemory;
 mod executionOutput;
+mod pipelineRunEvents;
 mod commandStatus;
 pub mod nativeBootstrapHttp;
 pub mod nativeApplication;
