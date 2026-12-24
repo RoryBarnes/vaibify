@@ -7,7 +7,7 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{oneshot, watch};
-use vaibify_runtime::ownershipRegistry::{DurableTaskMember, OwnershipSnapshot, RuntimeOwnershipRegistry};
+use vaibify_runtime::ownershipRegistry::{DurableTaskMember, OwnershipSnapshot, PipelineRun, RuntimeOwnershipRegistry};
 use crate::canonicalJournalOwner::AutomaticRead;
 use crate::ownedChild::ReservedStartControl;
 use super::{BrowserBootstrapEngine, BrowserBootstrapStore, BrowserConnectionError, ResourceName};
@@ -15,6 +15,11 @@ use super::{fsMintOpaqueHexIdentifier, CanonicalJournalOwner, JournalOwnerError,
 
 const S_DESCRIBED_GUARDED_OPERATION: &str = "a guarded operation";
 const S_DESCRIBED_DURABLE_TASK: &str = "a long-running task";
+
+pub(crate) enum DurableWork<'a> {
+    Other(String, &'a str, &'a str),
+    Pipeline(&'a PipelineRun),
+}
 
 pub(super) struct MutationSupervisor {
     sName: ResourceName,
@@ -90,12 +95,15 @@ impl BrowserBootstrapEngine {
     /// before launching a member so shutdown cannot miss an outstanding receipt.
     pub(crate) fn frecordRegisterAdmittedDurableMember(
         &self, dictRegistry: &mut RuntimeOwnershipRegistry, recordOwner: &OwnershipSnapshot,
-        sTaskId: String, sOperation: String, sJoinableKind: &str, sMemberKey: &str,
+        sTaskId: String, recordWork: DurableWork<'_>,
     ) -> Result<DurableTaskMember, BrowserConnectionError> {
         let lockStore = self.flockRequireOpenClaimStore()?;
         if lockStore.bClosed { return Err(BrowserConnectionError::ShuttingDown); }
-        dictRegistry.frecordBeginDurableTaskMember(recordOwner, sTaskId, sOperation, sJoinableKind, sMemberKey)
-            .map_err(BrowserConnectionError::Owner)
+        match recordWork {
+            DurableWork::Pipeline(recordRun) => dictRegistry.frecordBeginPipelineRun(recordOwner, sTaskId, recordRun),
+            DurableWork::Other(sOperation, sJoinableKind, sMemberKey) => dictRegistry.frecordBeginDurableTaskMember(
+                recordOwner, sTaskId, sOperation, sJoinableKind, sMemberKey),
+        }.map_err(BrowserConnectionError::Owner)
     }
 
     pub(crate) fn fsMintDurableExecutionId() -> Result<String, JournalOwnerError> {
@@ -105,9 +113,9 @@ impl BrowserBootstrapEngine {
 
     pub(crate) fn frecordRegisterAdmittedDurableExecution(
         &self, dictRegistry: &mut RuntimeOwnershipRegistry, recordOwner: &OwnershipSnapshot,
-        sTaskId: String, sOperation: String, sJoinableKind: &str, sMemberKey: &str,
+        sTaskId: String, recordWork: DurableWork<'_>,
     ) -> Result<DurableTaskMember, JournalOwnerError> {
-        self.frecordRegisterAdmittedDurableMember(dictRegistry, recordOwner, sTaskId, sOperation, sJoinableKind, sMemberKey)
+        self.frecordRegisterAdmittedDurableMember(dictRegistry, recordOwner, sTaskId, recordWork)
             .map_err(|errorBrowser| match errorBrowser {
                 BrowserConnectionError::Owner(errorOwner) => JournalOwnerError::Registry(errorOwner),
                 errorBrowser => JournalOwnerError::BrowserClaim(errorBrowser),
@@ -350,15 +358,15 @@ mod tests {
         let recordAlpha = frecordAdoptOwner(&mut dictRegistry, &sAlpha);
         let recordZulu = frecordAdoptOwner(&mut dictRegistry, &sZulu);
         let recordFirst = recordEngine.frecordRegisterAdmittedDurableMember(
-            &mut dictRegistry, &recordZulu, "pipeline-id".into(), "the pipeline run".into(), "pipeline", "project-A").unwrap();
+            &mut dictRegistry, &recordZulu, "pipeline-id".into(), DurableWork::Other("the pipeline run".into(), "pipeline", "project-A")).unwrap();
         let recordOther = recordEngine.frecordRegisterAdmittedDurableMember(
-            &mut dictRegistry, &recordAlpha, "verify-id".into(), "the verification".into(), "", "").unwrap();
+            &mut dictRegistry, &recordAlpha, "verify-id".into(), DurableWork::Other("the verification".into(), "", "")).unwrap();
         let recordSuccessor = dictRegistry.frecordReplaceAdoptedOwnership(
             &recordZulu, fidentityCreateOwner("zulu-successor", "8")).unwrap();
         let recordJoined = recordEngine.frecordRegisterAdmittedDurableMember(
-            &mut dictRegistry, &recordSuccessor, "later-id".into(), "other wording".into(), "pipeline", "project-B").unwrap();
+            &mut dictRegistry, &recordSuccessor, "later-id".into(), DurableWork::Other("other wording".into(), "pipeline", "project-B")).unwrap();
         assert!(matches!(recordEngine.frecordRegisterAdmittedDurableMember(
-            &mut dictRegistry, &recordSuccessor, "duplicate".into(), "duplicate key".into(), "pipeline", "project-B"),
+            &mut dictRegistry, &recordSuccessor, "duplicate".into(), DurableWork::Other("duplicate key".into(), "pipeline", "project-B")),
             Err(BrowserConnectionError::Owner(OwnershipRegistryError::DurableTaskBusy { .. }))));
         let (recordRelease, recordReply) =
             ftHoldDescribedSupervisor(&recordEngine, &sZulu, "reading settings", "project south").await;
@@ -388,7 +396,7 @@ mod tests {
         assert_eq!(recordEngine.flistDescribeEveryLiveMutation(&dictRegistry).unwrap(),
             vec![(sAlpha.clone(), "the verification".to_owned())]);
         let recordNext = recordEngine.frecordRegisterAdmittedDurableMember(
-            &mut dictRegistry, &recordSuccessor, "next-id".into(), "the next run".into(), "pipeline", "project-A").unwrap();
+            &mut dictRegistry, &recordSuccessor, "next-id".into(), DurableWork::Other("the next run".into(), "pipeline", "project-A")).unwrap();
         assert_eq!(recordEngine.flistDescribeEveryLiveMutation(&dictRegistry).unwrap(), vec![
             (sAlpha.clone(), "the verification".to_owned()), (sZulu.clone(), "the next run".to_owned()),
         ]);

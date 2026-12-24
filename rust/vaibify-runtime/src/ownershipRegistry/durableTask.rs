@@ -5,7 +5,22 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use vaibify_domain::resourceIdentity::{LeaseGeneration, ResourceId, ResourceName};
 
-struct DurableMemberIdentity;
+pub const S_JOINABLE_PIPELINE_WORK: &str = "pipeline-runs";
+
+/// Captured when the project joins the container's durable work. Its owner
+/// generation always comes from the current ownership row.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PipelineRun {
+    pub sProjectRepoPath: String,
+    pub sWorkflowName: String,
+    pub sWorkflowPath: String,
+    pub sRunId: String,
+}
+
+struct DurableMemberIdentity {
+    iRegistrationOrder: u128,
+    optionalrecordRun: Option<PipelineRun>,
+}
 
 /// Keep this receipt until the caller has observed physical completion.
 #[must_use]
@@ -130,6 +145,27 @@ impl RuntimeOwnershipRegistry {
         &mut self, recordSnapshot: &OwnershipSnapshot, sTaskId: String, sOperation: String,
         sJoinableKind: &str, sMemberKey: &str,
     ) -> Result<DurableTaskMember, OwnershipRegistryError> {
+        // A generic pipeline member still identifies its repository. Keep the
+        // same empty defaults as a Python task registered without a workflow.
+        let optionalrecordRun = (sJoinableKind == S_JOINABLE_PIPELINE_WORK).then(|| PipelineRun {
+            sProjectRepoPath: sMemberKey.into(), sWorkflowName: String::new(),
+            sWorkflowPath: String::new(), sRunId: String::new(),
+        });
+        self.frecordRegisterMember(recordSnapshot, sTaskId, sOperation, sJoinableKind, sMemberKey, optionalrecordRun)
+    }
+
+    /// Repository paths identify pipeline members even when two workflows have the same name.
+    pub fn frecordBeginPipelineRun(
+        &mut self, recordSnapshot: &OwnershipSnapshot, sTaskId: String, recordRun: &PipelineRun,
+    ) -> Result<DurableTaskMember, OwnershipRegistryError> {
+        self.frecordRegisterMember(recordSnapshot, sTaskId, "a pipeline run".into(),
+            S_JOINABLE_PIPELINE_WORK, &recordRun.sProjectRepoPath, Some(recordRun.clone()))
+    }
+
+    fn frecordRegisterMember(
+        &mut self, recordSnapshot: &OwnershipSnapshot, sTaskId: String, sOperation: String,
+        sJoinableKind: &str, sMemberKey: &str, optionalrecordRun: Option<PipelineRun>,
+    ) -> Result<DurableTaskMember, OwnershipRegistryError> {
         let recordOwner = self.frecordReadOwnerForResource(&recordSnapshot.sName, &recordSnapshot.identityResource)?;
         // Report a conflicting live task before deciding whether the caller can join.
         if let Some(recordGroup) = &recordOwner.optionalrecordDurableTask {
@@ -149,16 +185,29 @@ impl RuntimeOwnershipRegistry {
         let recordGroup = recordOwner.optionalrecordDurableTask.get_or_insert_with(|| DurableTaskGroup {
             iRegistrationOrder, sTaskId, sOperation, sJoinableKind: sJoinableKind.into(), dictMembers: BTreeMap::new(),
         });
-        let recordMemberIdentity = Arc::new(DurableMemberIdentity);
+        let recordMemberIdentity = Arc::new(DurableMemberIdentity {
+            iRegistrationOrder, optionalrecordRun,
+        });
         let _ = recordGroup.dictMembers.insert(sMemberKey.into(), Arc::clone(&recordMemberIdentity));
         let recordMember = DurableTaskMember { sName: recordSnapshot.sName.clone(),
             identityResource: Arc::clone(&recordOwner.identityResource), sTaskId: recordGroup.sTaskId.clone(),
             sMemberKey: sMemberKey.into(), recordMemberIdentity };
-        if bNewGroup {
-            self.iNextDurableTaskRegistrationOrder = iRegistrationOrder.checked_add(1)
-                .expect("durable task registration order overflow");
-        }
+        self.iNextDurableTaskRegistrationOrder = iRegistrationOrder.checked_add(1)
+            .expect("durable task registration order overflow");
         Ok(recordMember)
+    }
+
+    /// Read the live slots in dispatch order. A replaced owner's view is stale.
+    pub fn flistBorrowPipelineRuns(
+        &self, recordSnapshot: &OwnershipSnapshot,
+    ) -> Result<Vec<&PipelineRun>, OwnershipRegistryError> {
+        let recordOwner = self.frecordReadCurrentOwner(recordSnapshot)?;
+        let Some(recordGroup) = &recordOwner.optionalrecordDurableTask else { return Ok(Vec::new()); };
+        let mut listRuns: Vec<_> = recordGroup.dictMembers.values().filter_map(|recordMember|
+            recordMember.optionalrecordRun.as_ref().map(|recordRun| (recordMember.iRegistrationOrder, recordRun))
+        ).collect();
+        listRuns.sort_unstable_by_key(|&(iOrder, _)| iOrder);
+        Ok(listRuns.into_iter().map(|(_, recordRun)| recordRun).collect())
     }
 
     /// Observe the current generation of the exact ongoing member.

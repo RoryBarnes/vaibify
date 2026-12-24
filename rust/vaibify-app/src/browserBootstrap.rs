@@ -27,6 +27,7 @@ use crate::ownedChild::{OwnedChildRefusal, ReservedStartControl, ReservedStartIs
 mod sessionEnding;
 mod sessionLifetime;
 mod mutationSupervisors;
+pub(crate) use mutationSupervisors::DurableWork;
 use mutationSupervisors::MutationSupervisor;
 mod quitAdmission;
 pub(crate) use quitAdmission::QuitAdmissionGateError;
@@ -1560,7 +1561,7 @@ mod tests {
         let sPeer = ResourceName::fsCreate("separate-worker".into());
         let frecordRegister = |dictRegistry: &mut RuntimeOwnershipRegistry, sKey: &str| {
             recordEngine.frecordRegisterAdmittedDurableMember(dictRegistry, &recordOwner,
-                "durable-id".into(), "fixture operation".into(), "pipeline", sKey)
+                "durable-id".into(), DurableWork::Other("fixture operation".into(), "pipeline", sKey))
         };
         let frecordRelease = |dictRegistry: &RuntimeOwnershipRegistry, bForce| {
             recordEngine.frecordObserveBrowserRelease(
@@ -1626,7 +1627,7 @@ mod tests {
         let (recordClosed, _, mut dictFresh, recordFresh, _) = ftCreateBoundBrowserOwner();
         recordClosed.fnClose().unwrap();
         assert!(matches!(recordClosed.frecordRegisterAdmittedDurableMember(&mut dictFresh, &recordFresh,
-            "closed-id".into(), "fixture operation".into(), "", ""), Err(BrowserConnectionError::ShuttingDown)));
+            "closed-id".into(), DurableWork::Other("fixture operation".into(), "", "")), Err(BrowserConnectionError::ShuttingDown)));
     }
 
     #[tokio::test]

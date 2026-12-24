@@ -13,7 +13,7 @@ use vaibify_domain::ownershipIdentity::OwnershipIdentity;
 use vaibify_domain::resourceIdentity::{BrowserSessionIdentity, LeaseGeneration, LeaseIdentity, ResourceId, ResourceName};
 
 mod durableTask;
-pub use durableTask::DurableTaskMember;
+pub use durableTask::{DurableTaskMember, PipelineRun, S_JOINABLE_PIPELINE_WORK};
 use durableTask::DurableTaskGroup;
 
 const I_SETTLED_START_RESULT_CAP_TOTAL: usize = 64;
@@ -1723,6 +1723,61 @@ mod tests {
             &recordUnbound, &identityForeignBrowser, &LeaseIdentity::fidentityCreateLease(String::from("lease-B")),
         ), Ok(true));
         assert_eq!(dictRegistry.fbReadPoisonPresence(&recordUnbound), Ok(false));
+    }
+
+    #[test]
+    fn fnKeepPipelineSlotsInDispatchOrderAcrossTransferAndLateCompletion() {
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let recordOwner = frecordAdoptFixture(&mut dictRegistry, "alpha-name", "alpha-id", "lease-A", "7", "browser-A");
+        let mut recordFirst = PipelineRun {
+            sProjectRepoPath: "/z".into(), sWorkflowName: "Same".into(),
+            sWorkflowPath: "/z/.vaibify/projects/first.json".into(), sRunId: "old".into(),
+        };
+        let recordSecond = PipelineRun {
+            sProjectRepoPath: "/a".into(), sWorkflowName: "Same".into(),
+            sWorkflowPath: "/a/project.json".into(), sRunId: "peer".into(),
+        };
+        let recordOld = dictRegistry.frecordBeginPipelineRun(&recordOwner, "group".into(), &recordFirst).unwrap();
+        let recordPeer = dictRegistry.frecordBeginPipelineRun(&recordOwner, "second".into(), &recordSecond).unwrap();
+        assert_eq!(dictRegistry.flistBorrowPipelineRuns(&recordOwner).unwrap(), [&recordFirst, &recordSecond]);
+        assert_eq!(recordPeer.fsBorrowTaskId(), "group");
+        recordFirst.sWorkflowName = "Renamed".into();
+        recordFirst.sRunId = "new".into();
+        assert!(matches!(dictRegistry.frecordBeginPipelineRun(&recordOwner, "another".into(), &recordFirst),
+            Err(OwnershipRegistryError::DurableTaskBusy { sTaskId, sOperation })
+                if sTaskId == "group" && sOperation == "a pipeline run"));
+        let recordNext = dictRegistry.frecordReplaceAdoptedOwnership(
+            &recordOwner, fidentityCreateFixture("lease-B", "8", "browser-B")).unwrap();
+        assert_eq!(dictRegistry.flistBorrowPipelineRuns(&recordOwner), Err(OwnershipRegistryError::StaleOwnership));
+        assert_eq!(dictRegistry.flistBorrowPipelineRuns(&recordNext).unwrap()[0].sRunId, "old");
+        assert_eq!(dictRegistry.fiRequireDurableMemberGeneration(&recordOld).unwrap()
+            .fiBorrowGeneration().fsBorrowCanonicalDecimal(), "8");
+        assert!(dictRegistry.fbFinishDurableTaskMember(&recordOld));
+        let recordNew = dictRegistry.frecordBeginPipelineRun(&recordNext, "next".into(), &recordFirst).unwrap();
+        assert!(!dictRegistry.fbFinishDurableTaskMember(&recordOld));
+        assert_eq!(dictRegistry.flistBorrowPipelineRuns(&recordNext).unwrap(), [&recordSecond, &recordFirst]);
+        assert!(dictRegistry.fbFinishDurableTaskMember(&recordNew));
+        assert_eq!(dictRegistry.flistBorrowPipelineRuns(&recordNext).unwrap(), [&recordSecond]);
+        assert!(dictRegistry.fbFinishDurableTaskMember(&recordPeer));
+        assert!(dictRegistry.flistBorrowPipelineRuns(&recordNext).unwrap().is_empty());
+    }
+
+    #[test]
+    fn fnSeparatePipelineRunsByResourceAndExcludeOtherDurableKinds() {
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let recordOwner = frecordAdoptFixture(&mut dictRegistry, "alpha-name", "alpha-id", "lease-A", "7", "browser-A");
+        let recordOther = frecordAdoptFixture(&mut dictRegistry, "beta-name", "beta-id", "lease-B", "3", "browser-B");
+        let recordFirst = dictRegistry.frecordBeginDurableTaskMember(
+            &recordOwner, "one".into(), "run".into(), "pipeline-runs", "/same").unwrap();
+        let recordPeer = dictRegistry.frecordBeginDurableTaskMember(
+            &recordOther, "two".into(), "other".into(), "unrelated", "/same").unwrap();
+        let listRuns = dictRegistry.flistBorrowPipelineRuns(&recordOwner).unwrap();
+        assert_eq!(listRuns.len(), 1);
+        assert_eq!(listRuns[0].sProjectRepoPath, "/same");
+        assert_eq!(listRuns[0].sWorkflowName, "");
+        assert!(dictRegistry.flistBorrowPipelineRuns(&recordOther).unwrap().is_empty());
+        assert!(dictRegistry.fbFinishDurableTaskMember(&recordPeer));
+        assert!(dictRegistry.fbFinishDurableTaskMember(&recordFirst));
     }
 
     #[test]

@@ -28,7 +28,7 @@ use vaibify_runtime::ownershipRegistry::{
 };
 use crate::browserBootstrap::{
     fidentityMintHostClaimLease, fsMintOpaqueHexIdentifier,
-    BrowserBootstrapEngine, BrowserConnectionError, BrowserStartCancelWait, FailedStartPhysicalSettlement,
+    BrowserBootstrapEngine, BrowserConnectionError, BrowserStartCancelWait, DurableWork, FailedStartPhysicalSettlement,
 };
 use crate::journalResourceLease::JournalResourceError;
 use crate::journalDiskStore::JournalStoreReceipt;
@@ -608,7 +608,7 @@ impl CanonicalJournalOwner {
     pub(crate) async fn frecordLaunchAdmittedDurableMember<T, F>(
         recordEngine: &BrowserBootstrapEngine, lockProject: &Arc<Mutex<Self>>,
         lockRegistry: &Arc<Mutex<RuntimeOwnershipRegistry>>, recordExpected: &OwnershipSnapshot,
-        sOperation: String, sJoinableKind: &str, sMemberKey: &str, genericWorker: F,
+        recordWork: DurableWork<'_>, genericWorker: F,
     ) -> Result<DurableMemberLaunch<T>, JournalOwnerError>
     where
         T: Send + 'static,
@@ -630,7 +630,7 @@ impl CanonicalJournalOwner {
         let recordSession = lockOwner.optionalrecordSession.as_ref().expect("canonical owner retains its session");
         let recordMember = recordSession.fgenericWithCurrentClaimAdmission(|| {
             recordEngine.frecordRegisterAdmittedDurableExecution(
-                &mut lockCurrent, recordExpected, sTaskId, sOperation, sJoinableKind, sMemberKey)
+                &mut lockCurrent, recordExpected, sTaskId, recordWork)
         }).map_err(JournalOwnerError::Resource)??;
         let iOwnerGeneration = lockCurrent.foptionaliReadOwnerGeneration(recordExpected.fsBorrowResourceName())
             .expect("registration has a current owner").clone();
@@ -1285,6 +1285,51 @@ mod tests {
     }
 
     #[tokio::test(flavor = "current_thread")]
+    async fn fnKeepTheExactPipelineVisibleUntilItsWorkerHasReturned() {
+        use vaibify_runtime::ownershipRegistry::PipelineRun;
+        let recordEngine = BrowserBootstrapEngine::frecordCreate();
+        let recordFixture = JournalMutationFixture::frecordCreate();
+        let (lockProject, lockRegistry, recordExpected) = ftCreateAutomaticReadFixture(&recordFixture);
+        let recordRun = PipelineRun {
+            sProjectRepoPath: "/work/one".into(), sWorkflowName: "First".into(),
+            sWorkflowPath: "/work/one/.vaibify/projects/run.json".into(), sRunId: "marker".into(),
+        };
+        let (recordEntered, recordWaitEntered) = oneshot::channel();
+        let (recordResume, recordWaitResume) = oneshot::channel();
+        let recordLaunch = CanonicalJournalOwner::frecordLaunchAdmittedDurableMember(
+            &recordEngine, &lockProject, &lockRegistry, &recordExpected, DurableWork::Pipeline(&recordRun),
+            move |_| {
+                recordEntered.send(()).unwrap();
+                recordWaitResume.blocking_recv().unwrap();
+                DurableMemberCompletion::Conclusive(Ok(()))
+            },
+        ).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(5), recordWaitEntered).await.unwrap().unwrap();
+        drop(recordLaunch.recordOutcome);
+        assert_eq!(lockRegistry.lock().await.flistBorrowPipelineRuns(&recordExpected).unwrap(), [&recordRun]);
+        let recordRetry = PipelineRun { sRunId: "retry".into(), ..recordRun.clone() };
+        assert!(matches!(CanonicalJournalOwner::frecordLaunchAdmittedDurableMember(
+            &recordEngine, &lockProject, &lockRegistry, &recordExpected, DurableWork::Pipeline(&recordRetry),
+            frecordRejectUnexpectedDurableWorker).await,
+            Err(JournalOwnerError::Registry(OwnershipRegistryError::DurableTaskBusy { sTaskId, .. }))
+                if sTaskId == recordLaunch.sTaskId));
+        recordResume.send(()).unwrap();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while lockRegistry.lock().await.fbHasLiveDurableTask(&recordExpected).unwrap() {
+                tokio::task::yield_now().await;
+            }
+        }).await.unwrap();
+        assert!(lockRegistry.lock().await.flistBorrowPipelineRuns(&recordExpected).unwrap().is_empty());
+        let recordRetryLaunch = CanonicalJournalOwner::frecordLaunchAdmittedDurableMember(
+            &recordEngine, &lockProject, &lockRegistry, &recordExpected, DurableWork::Pipeline(&recordRetry),
+            |_| DurableMemberCompletion::Conclusive(Ok(())),
+        ).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(5), recordRetryLaunch.recordOutcome).await.unwrap().unwrap().unwrap();
+        assert!(lockRegistry.lock().await.flistBorrowPipelineRuns(&recordExpected).unwrap().is_empty());
+        fnDisposeCanonicalStartFixture(recordFixture, Arc::try_unwrap(lockProject).unwrap().into_inner());
+    }
+
+    #[tokio::test(flavor = "current_thread")]
     async fn fnRetainDistinctDurableMembersThroughTransferAndRequesterLoss() {
         let recordEngine = BrowserBootstrapEngine::frecordCreate();
         let recordFixture = JournalMutationFixture::frecordCreate();
@@ -1305,7 +1350,7 @@ mod tests {
         let (recordReturnFirst, recordWaitReturnFirst) = oneshot::channel();
         let pathEffect = pathFirst.clone();
         let recordFirst = CanonicalJournalOwner::frecordLaunchAdmittedDurableMember(
-            &recordEngine, &lockProject, &lockRegistry, &recordExpected, "a pipeline run".into(), "pipeline", "first",
+            &recordEngine, &lockProject, &lockRegistry, &recordExpected, DurableWork::Other("a pipeline run".into(), "pipeline", "first"),
             move |recordExecution| frecordRunDurableFixture(recordExecution, "first", pathEffect,
                 recordEnteredFirst, recordWaitFirst, recordSettledFirst, recordWaitReturnFirst),
         ).await.unwrap();
@@ -1319,7 +1364,7 @@ mod tests {
         let (recordReturnSecond, recordWaitReturnSecond) = oneshot::channel();
         let pathEffect = pathSecond.clone();
         let mut recordSecond = CanonicalJournalOwner::frecordLaunchAdmittedDurableMember(
-            &recordEngine, &lockProject, &lockRegistry, &recordExpected, "a later operation".into(), "pipeline", "second",
+            &recordEngine, &lockProject, &lockRegistry, &recordExpected, DurableWork::Other("a later operation".into(), "pipeline", "second"),
             move |recordExecution| frecordRunDurableFixture(recordExecution, "second", pathEffect,
                 recordEnteredSecond, recordWaitSecond, recordSettledSecond, recordWaitReturnSecond),
         ).await.unwrap();
@@ -1331,7 +1376,7 @@ mod tests {
         assert_eq!(jsonJournal["dictOperations"]["second"]["sState"], "IN_FLIGHT");
         assert!(!pathFirst.exists() && !pathSecond.exists());
         assert!(matches!(CanonicalJournalOwner::frecordLaunchAdmittedDurableMember(
-            &recordEngine, &lockProject, &lockRegistry, &recordExpected, "ignored duplicate".into(), "pipeline", "second",
+            &recordEngine, &lockProject, &lockRegistry, &recordExpected, DurableWork::Other("ignored duplicate".into(), "pipeline", "second"),
             frecordRejectUnexpectedDurableWorker).await,
             Err(JournalOwnerError::Registry(OwnershipRegistryError::DurableTaskBusy { sTaskId, sOperation }))
                 if sTaskId == recordFirst.sTaskId && sOperation == "a pipeline run"));
@@ -1399,7 +1444,7 @@ mod tests {
             let pathLock = recordFixture.pathControl.join("locks/fixture-owner.lock");
             let lockHeld = lockRegistry.lock().await;
             let futureLaunch = CanonicalJournalOwner::frecordLaunchAdmittedDurableMember(
-                &recordEngine, &lockProject, &lockRegistry, &recordExpected, "a pipeline run".into(), "pipeline", "first",
+                &recordEngine, &lockProject, &lockRegistry, &recordExpected, DurableWork::Other("a pipeline run".into(), "pipeline", "first"),
                 frecordRejectUnexpectedDurableWorker);
             tokio::pin!(futureLaunch);
             assert!(tokio::time::timeout(Duration::ZERO, &mut futureLaunch).await.is_err());
@@ -1432,7 +1477,7 @@ mod tests {
             let (recordEntered, mut recordWaitEntered) = oneshot::channel();
             let (recordResume, recordWaitResume) = oneshot::channel();
             let recordLaunch = CanonicalJournalOwner::frecordLaunchAdmittedDurableMember(
-                &recordEngine, &lockProject, &lockRegistry, &recordExpected, "a pipeline run".into(), "pipeline", "first",
+                &recordEngine, &lockProject, &lockRegistry, &recordExpected, DurableWork::Other("a pipeline run".into(), "pipeline", "first"),
                 move |recordExecution| {
                     assert!(bWorkerEntered, "revocation must prevent worker entry");
                     recordEntered.send(()).unwrap();
@@ -1479,7 +1524,7 @@ mod tests {
             JournalIntegerDigitPolicy::frecordCreate(4300).unwrap(), JournalJsonDiagnosticProfile::Cpython313Plus));
         drop(lockOwner);
         assert!(matches!(CanonicalJournalOwner::frecordLaunchAdmittedDurableMember(
-            &recordEngine, &lockProject, &lockRegistry, &recordExpected, "a pipeline run".into(), "pipeline", "first",
+            &recordEngine, &lockProject, &lockRegistry, &recordExpected, DurableWork::Other("a pipeline run".into(), "pipeline", "first"),
             frecordRejectUnexpectedDurableWorker).await, Err(JournalOwnerError::Resource(errorResource))
                 if errorResource.optionalerrorRefusal == Some(JournalResourceRefusal::WriteUncertain)));
         assert_eq!(lockRegistry.lock().await.fbHasLiveDurableTask(&recordExpected), Ok(false));
@@ -1498,7 +1543,7 @@ mod tests {
         let (recordEntered, recordWaitEntered) = oneshot::channel();
         let (recordResume, recordWaitResume) = oneshot::channel();
         let recordLaunch = CanonicalJournalOwner::frecordLaunchAdmittedDurableMember(
-            &recordEngine, &lockProject, &lockRegistry, &recordExpected, "a pipeline run".into(), "pipeline", "first",
+            &recordEngine, &lockProject, &lockRegistry, &recordExpected, DurableWork::Other("a pipeline run".into(), "pipeline", "first"),
             move |recordExecution| {
                 recordEntered.send(()).unwrap();
                 recordWaitResume.blocking_recv().unwrap();
@@ -1528,20 +1573,20 @@ mod tests {
         let recordFixture = JournalMutationFixture::frecordCreate();
         let (lockProject, lockRegistry, recordExpected) = ftCreateAutomaticReadFixture(&recordFixture);
         let recordPanic = CanonicalJournalOwner::frecordLaunchAdmittedDurableMember(
-            &recordEngine, &lockProject, &lockRegistry, &recordExpected, "a pipeline run".into(), "pipeline", "panic",
+            &recordEngine, &lockProject, &lockRegistry, &recordExpected, DurableWork::Other("a pipeline run".into(), "pipeline", "panic"),
             frecordRejectUnexpectedDurableWorker,
         ).await.unwrap();
         assert!(matches!(tokio::time::timeout(Duration::from_secs(5), recordPanic.recordOutcome).await.unwrap().unwrap(),
             Err(JournalOwnerError::DurableWorker(errorWorker)) if errorWorker.is_panic()));
         let recordUnconfirmed = CanonicalJournalOwner::frecordLaunchAdmittedDurableMember(
-            &recordEngine, &lockProject, &lockRegistry, &recordExpected, "a later operation".into(), "pipeline", "uncertain",
+            &recordEngine, &lockProject, &lockRegistry, &recordExpected, DurableWork::Other("a later operation".into(), "pipeline", "uncertain"),
             |_| DurableMemberCompletion::<()>::Unconfirmed(JournalOwnerError::Journal(JournalSessionError::StaleSnapshot)),
         ).await.unwrap();
         assert!(matches!(tokio::time::timeout(Duration::from_secs(5), recordUnconfirmed.recordOutcome).await.unwrap().unwrap(),
             Err(JournalOwnerError::Journal(JournalSessionError::StaleSnapshot))));
         for sKey in ["panic", "uncertain"] {
             assert!(matches!(CanonicalJournalOwner::frecordLaunchAdmittedDurableMember(
-                &recordEngine, &lockProject, &lockRegistry, &recordExpected, "ignored".into(), "pipeline", sKey,
+                &recordEngine, &lockProject, &lockRegistry, &recordExpected, DurableWork::Other("ignored".into(), "pipeline", sKey),
                 frecordRejectUnexpectedDurableWorker).await,
                 Err(JournalOwnerError::Registry(OwnershipRegistryError::DurableTaskBusy { sTaskId, sOperation }))
                     if sTaskId == recordPanic.sTaskId && sOperation == "a pipeline run"));
@@ -1558,7 +1603,7 @@ mod tests {
         let recordFixture = JournalMutationFixture::frecordCreate();
         let (lockProject, lockRegistry, recordExpected) = ftCreateAutomaticReadFixture(&recordFixture);
         let recordLaunch = CanonicalJournalOwner::frecordLaunchAdmittedDurableMember(
-            &recordEngine, &lockProject, &lockRegistry, &recordExpected, "a pipeline run".into(), "pipeline", "first",
+            &recordEngine, &lockProject, &lockRegistry, &recordExpected, DurableWork::Other("a pipeline run".into(), "pipeline", "first"),
             |recordExecution| {
                 // Remove the fixture receipt to force a later compare-and-retire refusal.
                 let lockHeld = recordExecution.lockProject.blocking_lock();
@@ -1589,7 +1634,7 @@ mod tests {
         let recordCurrent = recordEngine.frecordSuperviseAdmittedMutationWithDescription(
             sName.clone(), "cleaning", "selected project", async move { recordWait.await.unwrap() }).unwrap();
         let recordDurable = recordEngine.frecordRegisterAdmittedDurableMember(&mut *lockRegistry.try_lock().unwrap(),
-            &recordExpected, "task-identifier".into(), "a pipeline run".into(), "pipeline", "member").unwrap();
+            &recordExpected, "task-identifier".into(), DurableWork::Other("a pipeline run".into(), "pipeline", "member")).unwrap();
         let lockHeld = lockProject.try_lock().unwrap();
 
         let pathJournal = recordFixture.pathControl.join("journal/fixture-owner.operationJournal");
@@ -2960,7 +3005,7 @@ mod tests {
         let pathJournal = recordFixture.pathControl.join("journal/fixture-owner.operationJournal");
         let baBefore = fs::read(&pathJournal).unwrap();
         let recordMember = recordEngine.frecordRegisterAdmittedDurableMember(
-            &mut dictRegistry, &recordSnapshot, "pipeline-id".into(), "a pipeline run".into(), "pipeline", "first").unwrap();
+            &mut dictRegistry, &recordSnapshot, "pipeline-id".into(), DurableWork::Other("a pipeline run".into(), "pipeline", "first")).unwrap();
         assert!(matches!(recordEngine.fnRegisterAdmittedStart(
             &mut dictRegistry, &recordOwner, &recordReservation, &recordTask, &identityLease),
             Err(JournalOwnerError::Registry(OwnershipRegistryError::DurableTaskBusy { sTaskId, sOperation }))
@@ -2978,7 +3023,7 @@ mod tests {
         assert!(!pathJournal.exists());
         assert_eq!(dictRegistry.foptionaltReadStartResult(&recordReservation), Some((StartResultState::Failed, false)));
         let recordPeer = recordEngine.frecordRegisterAdmittedDurableMember(
-            &mut dictRegistry, &recordSnapshot, "proposal".into(), "a pipeline run".into(), "pipeline", "second").unwrap();
+            &mut dictRegistry, &recordSnapshot, "proposal".into(), DurableWork::Other("a pipeline run".into(), "pipeline", "second")).unwrap();
         assert_eq!(recordPeer.fsBorrowTaskId(), "pipeline-id");
         assert!(dictRegistry.fbFinishDurableTaskMember(&recordPeer));
         assert!(dictRegistry.fbFinishDurableTaskMember(&recordMember));
@@ -3008,7 +3053,7 @@ mod tests {
             &mut dictRegistry, &recordOwner, &recordReservation, &recordTask, &identityLease).unwrap();
         let sLabel = recordTask.fsBorrowReservationLabel(&recordReservation).unwrap();
         assert!(matches!(recordEngine.frecordRegisterAdmittedDurableMember(
-            &mut dictRegistry, recordSnapshot, "pipeline-id".into(), "a pipeline run".into(), "pipeline", "first"),
+            &mut dictRegistry, recordSnapshot, "pipeline-id".into(), DurableWork::Other("a pipeline run".into(), "pipeline", "first")),
             Err(BrowserConnectionError::Owner(OwnershipRegistryError::DurableTaskBusy { sTaskId, sOperation }))
                 if sOperation == "the container start" && sTaskId.len() == 32 && sTaskId != sLabel));
         let lockRegistry = Mutex::new(dictRegistry);
