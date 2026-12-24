@@ -2548,6 +2548,10 @@ const VaibifyApp = (function () {
                 VaibifyTestManager.fsUnrunTestFilesNote,
             fsUndeclaredPassingTestFilesNote:
                 VaibifyTestManager.fsUndeclaredPassingTestFilesNote,
+            flistUndeclaredPassingTestFileNotes:
+                VaibifyTestManager.flistUndeclaredPassingTestFileNotes,
+            flistGetTierNotesForStep:
+                VaibifyTestManager.flistGetTierNotesForStep,
             setStepsWithData: VaibifyTestManager.fsetGetStepsWithData(),
             setGeneratingInFlight: VaibifyTestManager.fsetGetGeneratingInFlight(),
             dictPlotStandardExists: _dictWorkflowState.dictPlotStandardExists,
@@ -2752,6 +2756,8 @@ const VaibifyApp = (function () {
             (dictContext.dictSignOffStaleReasons || {})[sIdx] || "",
             dictContext.fdictGetFalsificationState ?
                 dictContext.fdictGetFalsificationState(iIndex) : null,
+            dictContext.flistGetTierNotesForStep ?
+                dictContext.flistGetTierNotesForStep(iIndex) : null,
         ].concat(_flistBlockerAndLevelSlice(iIndex, dictContext)));
     }
 
@@ -6038,7 +6044,7 @@ const VaibifyApp = (function () {
         };
         fnRenderStepList();
         fnShowToast(
-            "Step " + dictEvent.iStepNumber +
+            "Step " + fsComputeStepLabel(iStep) +
             ": " + iTotal +
             " new output(s) discovered", "success"
         );

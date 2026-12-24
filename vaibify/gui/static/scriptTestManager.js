@@ -457,7 +457,7 @@ var VaibifyTestManager = (function () {
         if (!step || !step.saTestCommands ||
             step.saTestCommands.length === 0) return;
         VaibifyApp.fnShowToast("Running tests for Step " +
-            (iStepIndex + 1) + "...", "success");
+            VaibifyApp.fsComputeStepLabel(iStepIndex) + "...", "success");
         try {
             var dictResult = await VaibifyApi.fdictPostRaw(
                 "/api/steps/" + sContainerId + "/" +
@@ -1023,6 +1023,16 @@ var VaibifyTestManager = (function () {
         return dictNote ? dictNote.sPassingNote : "";
     }
 
+    function flistGetTierNotesForStep(iStep) {
+        /* Everything one step's tier rows draw from this module's
+           record of the hub's file notes, for the step card's render
+           hash: a poll that changes only these must still redraw the
+           card, or a note about a file already deleted stays up. */
+        var sKey = String(iStep);
+        return [_dictNeverRunFilesByStep[sKey] || null,
+            _dictUnrunFileNotesByStep[sKey] || null];
+    }
+
     function flistUndeclaredPassingTestFileNotes(iStep) {
         /* Every such warning the hub sent for one step, tier by tier,
            for the step's warning column. */
@@ -1179,6 +1189,7 @@ var VaibifyTestManager = (function () {
         fsUndeclaredPassingTestFilesNote: fsUndeclaredPassingTestFilesNote,
         flistUndeclaredPassingTestFileNotes:
             flistUndeclaredPassingTestFileNotes,
+        flistGetTierNotesForStep: flistGetTierNotesForStep,
         fdictApplyRunVerdict: fdictApplyRunVerdict,
         fbApplyCategoryStates: fbApplyCategoryStates,
         fnNotifyTestFileChanges: fnNotifyTestFileChanges,

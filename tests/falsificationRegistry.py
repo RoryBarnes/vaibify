@@ -44557,4 +44557,78 @@ LIST_FALSIFICATIONS = [
         old=('        dictStates, setNotJudged | _fsetCategoriesOfOldFormatCounts(dictStates),\n'),
         new=('        dictStates, setNotJudged,\n'),
     ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testADoubleClickOpensAContainerOnce.py::'
+            'test_a_double_click_on_a_stopped_tile_starts_and_claims_once'
+        ),
+        source='vaibify/gui/static/scriptContainerManager.js',
+        old=('        if (_setContainersBeingOpened.has(sName)) return;\n'),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testADoubleClickOpensAContainerOnce.py::'
+            'test_a_release_keeps_a_lease_claimed_while_it_was_in_flight'
+        ),
+        source='vaibify/gui/static/scriptContainerManager.js',
+        old=('        if (VaibifyApp.fsGetLeaseId() === sReleasedLease) {\n'),
+        new=('        if (true) {\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testRemoteBadgesStayInTheirOwnFileRow.py::'
+            'test_every_badge_in_an_open_step_belongs_to_a_named_file_row'
+        ),
+        source='vaibify/gui/static/scriptStepRenderer.js',
+        old=(
+            '        var sHtml = \'<div class="sub-test-expanded '
+            'sub-test-column">\';\n'
+        ),
+        new=(
+            '        var sHtml = \'<div class="sub-test-expanded '
+            'sub-test-column">\' +\n'
+            '            _fsBuildTrackedFileBadgeRow(\n'
+            '                sStandardsPath, "saTestStandards", "");\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testRemoteBadgesStayInTheirOwnFileRow.py::'
+            'test_every_badge_row_lies_inside_its_file_row'
+        ),
+        source='vaibify/gui/static/styleMain.css',
+        old=('    padding-left: 76px;\n    position: relative;\n'),
+        new=('    padding-left: 76px;\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testAnUnnamedPassingTestFileWarnsWithoutCostingLevelOne.py::'
+            'test_the_unit_tests_row_carries_the_glyph_before_it_is_opened'
+        ),
+        source='vaibify/gui/static/scriptStepRenderer.js',
+        old=('            sLabelGlyph = _fsUnitTestsWarningGlyph(iIndex, dictContext);\n'),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testTheDashboardNamesStepsByLabel.py::'
+            'testEveryStepTheDashboardNamesIsNamedByItsLabel'
+        ),
+        source='vaibify/gui/static/scriptTestManager.js',
+        old=('            VaibifyApp.fsComputeStepLabel(iStepIndex) + "...", "success");\n'),
+        new=('            (iStepIndex + 1) + "...", "success");\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testAnUnnamedPassingTestFileWarnsWithoutCostingLevelOne.py::'
+            'test_the_note_and_its_glyphs_leave_when_the_hub_stops_sending_them'
+        ),
+        source='vaibify/gui/static/scriptApplication.js',
+        old=(
+            '            dictContext.flistGetTierNotesForStep ?\n'
+            '                dictContext.flistGetTierNotesForStep(iIndex) : null,\n'
+        ),
+        new='',
+    ),
 ]

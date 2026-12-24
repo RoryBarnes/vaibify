@@ -1113,7 +1113,26 @@ var VaibifyContainerManager = (function () {
         elMenu.style.display = bVisible ? "none" : "";
     }
 
+    var _setContainersBeingOpened = new Set();
+
     async function fnHandleContainerClick(sName) {
+        /* A second click on a tile whose open is still under way -- a
+           double-click, or an impatient one -- started a second
+           start-claim-connect sequence beside the first. Its claim,
+           sent with no lease while the first held the container, was
+           refused as another browser session's, and the researcher was
+           told the container was in use elsewhere while it opened in
+           front of them. Only the click already opening it acts. */
+        if (_setContainersBeingOpened.has(sName)) return;
+        _setContainersBeingOpened.add(sName);
+        try {
+            await _fnOpenContainerFromTile(sName);
+        } finally {
+            _setContainersBeingOpened.delete(sName);
+        }
+    }
+
+    async function _fnOpenContainerFromTile(sName) {
         var elTile = document.querySelector(
             '.container-tile[data-name="' + sName + '"]'
         );
@@ -1451,7 +1470,8 @@ var VaibifyContainerManager = (function () {
            a claim this tab may be making on ANOTHER name (the
            promotion re-entry hit exactly that: the stray release's
            completion wiped the freshly claimed lease). */
-        if (!VaibifyApp.fsGetLeaseForContainer(sName)) return;
+        var sReleasedLease = VaibifyApp.fsGetLeaseForContainer(sName);
+        if (!sReleasedLease) return;
         var dictOutcome = await fdictReleaseClaimOutcome(sName);
         /* A RETAINED release leaves the container ours (a run is live,
            or an agent is working in it): dropping the lease would leave
@@ -1471,7 +1491,13 @@ var VaibifyContainerManager = (function () {
                 "it time out.", "warning");
             return;
         }
-        VaibifyApp.fnForgetLease();
+        /* Forget only the lease this release gave up. A claim that
+           landed while the release was in flight stored a newer one,
+           and wiping it left the tab holding a container it could no
+           longer act on. */
+        if (VaibifyApp.fsGetLeaseId() === sReleasedLease) {
+            VaibifyApp.fnForgetLease();
+        }
     }
 
     async function fnHandleContainerAction(sName, sAction) {

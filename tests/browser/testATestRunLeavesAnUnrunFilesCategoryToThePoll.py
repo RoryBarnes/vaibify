@@ -149,7 +149,8 @@ _S_RECORD_EVERY_STATE = """() => {
             sBadge: elBadge ? elBadge.textContent.trim() : null,
             sLevelOne: elLevel ? elLevel.className : null,
             listNotes: Array.from(document.querySelectorAll(
-                '.sub-test-note')).map((el) => el.textContent),
+                '.sub-test-note')).map((el) => (el.querySelector(
+                    '.test-undeclared-passing-text') || el).textContent),
         });
         const listStates = window.listRecordedStates;
         if (listStates[listStates.length - 1] !== sState) {

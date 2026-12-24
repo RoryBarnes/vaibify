@@ -2448,16 +2448,23 @@ pre.quarantine-remedy {
     color: var(--text-secondary);
 }
 
-/* Per-remote sync badges (G/O/Z/A) — Phase 4 workspace-as-git-repo */
+/* Per-remote sync badges (G/O/Z/A). A badge row sits in normal flow
+   wherever it is placed; only a file row moves it into the gutter its
+   padding-left reserves. The gutter placement used to be the default,
+   so a row placed anywhere else floated to whichever ancestor happened
+   to be positioned and drew ghost icons over unrelated rows. */
 .remote-badges {
-    position: absolute;
-    left: 0;
-    top: 50%;
-    transform: translateY(-50%);
     display: inline-flex;
     gap: 1px;
     -webkit-user-select: none;
     user-select: none;
+}
+
+.detail-item > .remote-badges {
+    position: absolute;
+    left: 0;
+    top: 50%;
+    transform: translateY(-50%);
 }
 
 .remote-badge {
@@ -2702,6 +2709,15 @@ pre.quarantine-remedy {
 }
 
 .input-undeclared-glyph {
+    color: var(--color-orange);
+    font-weight: bold;
+}
+
+/* The hub's warning about a passing test file no command names: the
+   same orange glyph as the step banner, on the Unit Tests row and on
+   the tier's note, so the banner's glyph can be followed down. */
+.unit-tests-warning-glyph,
+.test-undeclared-passing-glyph {
     color: var(--color-orange);
     font-weight: bold;
 }
@@ -5785,13 +5801,6 @@ body.proof-level-3 .vaibify-checkmark[data-proof-level="3"] {
     display: flex;
     flex-direction: column;
     gap: 4px;
-}
-
-.sub-test-badges {
-    display: inline-flex;
-    gap: 4px;
-    margin-bottom: 4px;
-    flex-wrap: wrap;
 }
 
 /* --- Test log link --- */

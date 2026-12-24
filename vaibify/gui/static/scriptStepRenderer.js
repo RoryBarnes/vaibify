@@ -1205,7 +1205,24 @@ var VaibifyStepRenderer = (function () {
             iIndex, sCategory);
         if (!sNote) return "";
         return '<div class="sub-test-note test-undeclared-passing-note">' +
-            fnEscapeHtml(sNote) + '</div>';
+            '<span class="test-undeclared-passing-glyph">⚠</span> ' +
+            '<span class="test-undeclared-passing-text">' +
+            fnEscapeHtml(sNote) + '</span></div>';
+    }
+
+    function _fsUnitTestsWarningGlyph(iIndex, dictContext) {
+        /* The step banner's warning glyph, repeated on the Unit Tests
+           row it comes from, so the researcher can follow it down to
+           the tier's note without opening every row. Drawn only for
+           the hub's own warnings, in the hub's words; a tier note that
+           explains a badge (an N/A reason) is information, not a
+           warning, and earns no glyph. */
+        if (!dictContext.flistUndeclaredPassingTestFileNotes) return "";
+        var listNotes = dictContext.flistUndeclaredPassingTestFileNotes(
+            iIndex);
+        if (!listNotes.length) return "";
+        return ' <span class="unit-tests-warning-glyph" title="' +
+            fnEscapeHtml(listNotes.join(" ")) + '">⚠</span>';
     }
 
     function _fsRenderNeverRunNote(sState, sCategory, iIndex, dictContext) {
@@ -1238,8 +1255,12 @@ var VaibifyStepRenderer = (function () {
             sCategory.slice(1);
         var dictCat = dictTests[sCatKey] || {};
         var sStandardsPath = dictCat.sStandardsPath || "";
+        /* No remote badges here: the standards file has its own row,
+           with its badges, under Test Standards. A second set drawn
+           here sat outside any file row, so it floated over whatever
+           row was nearest, looked the file up by a step-relative path
+           the badge map does not key, and did nothing when clicked. */
         var sHtml = '<div class="sub-test-expanded sub-test-column">';
-        sHtml += fsRenderTestStandardsBadges(sStandardsPath);
         if (sStandardsPath) {
             sHtml += '<div><span class="test-standards-link" ' +
                 'data-step="' + iIndex +
@@ -1379,14 +1400,6 @@ var VaibifyStepRenderer = (function () {
         return sHtml;
     }
 
-    function fsRenderTestStandardsBadges(sStandardsPath) {
-        if (!sStandardsPath) return "";
-        var sBadgeRow = _fsBuildTrackedFileBadgeRow(
-            sStandardsPath, "saTestStandards", "");
-        if (!sBadgeRow) return "";
-        return '<div class="sub-test-badges">' + sBadgeRow + '</div>';
-    }
-
     function fsRenderTestSourceMtimeLine(
         iIndex, sCategory, dictContext
     ) {
@@ -1477,11 +1490,13 @@ var VaibifyStepRenderer = (function () {
         var sClickClass = sApprover === "user" ? " clickable" :
             " expandable";
         var sTriangle = "";
+        var sLabelGlyph = "";
         if (sApprover === "unitTest") {
             var bExpanded = dictContext.setExpandedUnitTests.has(
                 iIndex);
             sTriangle = '<span class="expand-triangle">' +
                 (bExpanded ? "\u25BE" : "\u25B8") + '</span> ';
+            sLabelGlyph = _fsUnitTestsWarningGlyph(iIndex, dictContext);
         }
         if (sApprover === "deps") {
             var bDepsExpanded = dictContext.setExpandedDeps.has(
@@ -1502,7 +1517,7 @@ var VaibifyStepRenderer = (function () {
             '" data-step="' + iIndex +
             '" data-approver="' + sApprover + '">' +
             '<span class="verification-label">' +
-            sTriangle + fnEscapeHtml(sLabel) + '</span>' +
+            sTriangle + fnEscapeHtml(sLabel) + sLabelGlyph + '</span>' +
             sBadge + '</div>';
     }
 

@@ -39,6 +39,15 @@ var VaibifyPipelineRunner = (function () {
             sContainerId, sSessionToken);
     }
 
+    function _fsEventStepLabel(dictEvent) {
+        /* A pipeline event numbers its step by position, from 1. The
+           researcher knows steps by label (A11 is the eleventh
+           automated step, wherever it sits), so a message names the
+           label; the position only finds the step. */
+        return VaibifyApp.fsComputeStepLabel(dictEvent.iStepNumber - 1) ||
+            String(dictEvent.iStepNumber);
+    }
+
     function fnHandlePipelineEvent(dictEvent) {
         if (dictEvent.sType === "wsHeartbeat") {
             return;
@@ -116,7 +125,7 @@ var VaibifyPipelineRunner = (function () {
             VaibifyApp.fnSetStepStatus(
                 dictEvent.iStepNumber - 1, "skipped");
             fnAppendPipelineOutput(
-                "Step " + dictEvent.iStepNumber +
+                "Step " + _fsEventStepLabel(dictEvent) +
                 ": SKIPPED (inputs unchanged)");
             VaibifyApp.fnRenderStepList();
         } else if (dictEvent.sType === "discoveredOutputs") {
@@ -198,16 +207,16 @@ var VaibifyPipelineRunner = (function () {
         } else if (dictEvent.sType === "stepMarkerRefused") {
             /* Fail-closed pull marker: the step did NOT run. */
             VaibifyApp.fnShowToast(
-                "Step " + dictEvent.iStepNumber + " refused: " +
+                "Step " + _fsEventStepLabel(dictEvent) + " refused: " +
                 dictEvent.sDetail, "error");
         } else if (dictEvent.sType === "remoteDataMarkerRetained") {
             VaibifyApp.fnShowToast(
-                "Step " + dictEvent.iStepNumber + "'s remote data " +
+                "Step " + _fsEventStepLabel(dictEvent) + "'s remote data " +
                 "is not fully documented: " + dictEvent.sReason,
                 "warning");
         } else if (dictEvent.sType === "provenanceDegraded") {
             VaibifyApp.fnShowToast(
-                "Step " + dictEvent.iStepNumber + " provenance: " +
+                "Step " + _fsEventStepLabel(dictEvent) + " provenance: " +
                 (dictEvent.sDetail || "records were refused"),
                 "warning");
         } else if (dictEvent.sType === "runRefused") {
