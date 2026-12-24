@@ -11,7 +11,7 @@ use vaibify_domain::operationJournal::{
 };
 use crate::dockerContainerRead::{
     DockerContainerObservation, DockerContainerReadError,
-    fbIsLowercaseHexIdentifier, frecordInspectRecordedTerminalContainer,
+    DockerContainerReloadError, fbIsLowercaseHexIdentifier, frecordReloadDockerContainer,
 };
 use crate::ownedChild::journalProcess::{HostProcessDetail, HostProcessVerdict, ftAssessHostProcess};
 
@@ -444,8 +444,8 @@ async fn ftObservePreparedDockerOperation(
     if let Some(iGroup) = optionaliGroup {
         return Ok((recordExec, DockerTerminalFollowup::GroupProbeRequired(iGroup.clone())));
     }
-    let resultContainer = frecordInspectRecordedTerminalContainer(
-        recordDocker, &sContainerId, setFetchedContainerIds).await;
+    let resultContainer = frecordReloadDockerContainer(
+        recordDocker, &sContainerId, setFetchedContainerIds).await.map_err(DockerContainerReloadError::ferrorReadPhase);
     Ok((recordExec, DockerTerminalFollowup::Container(resultContainer)))
 }
 

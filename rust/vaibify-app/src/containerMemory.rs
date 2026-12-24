@@ -1,12 +1,15 @@
-//! Evidence retained before the stopped incarnation disappears during Start.
-//! It reports history only and cannot establish that removal is safe.
+//! Memory readings and incident history for each container name.
+//! Observations confer no authority to remove a container.
 #![forbid(unsafe_code)]
+
+pub(crate) mod sampler;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 use vaibify_domain::resourceIdentity::ResourceName;
 use crate::calendarClock::foptionalsNormalizeDockerTime;
+use crate::pendingContainerReads::PendingContainerReads;
 use crate::cgroupMemory::{CgroupMemoryError, CgroupMemorySample, frecordParseCgroupMemory};
 use crate::dockerContainerRead::{
     DockerContainerObservation, DockerContainerSnapshot, fbIsLowercaseHexIdentifier, frecordInspectSelectedDockerContainer,
@@ -165,17 +168,49 @@ impl MemoryHistory {
 
 #[derive(Default)]
 pub(crate) struct ContainerMemoryStore {
+    recordReads: PendingContainerReads,
+    lockSampling: tokio::sync::Mutex<()>,
     lockHistory: Mutex<BTreeMap<ResourceName, MemoryHistory>>,
 }
 
 impl ContainerMemoryStore {
+    /// The state probe identified a running container. Suppression follows
+    /// the name while the read itself always targets the observed ID.
+    async fn fnMeasureRunningContainer<F, R>(
+        &self, sName: &ResourceName, sContainerId: &str, tState: (Option<&str>, bool),
+        genericRead: F, fsSampledAt: impl Fn() -> String,
+    ) -> Result<(), CgroupMemoryError>
+    where
+        F: FnOnce(String) -> R + Send + 'static,
+        R: std::future::Future<Output = std::io::Result<String>> + Send + 'static,
+    {
+        let sTarget = sContainerId.to_owned();
+        let resultRead = self.recordReads.foptionalgenericReadWithDeadline(
+            sName.fsBorrowName(), move || genericRead(sTarget)).await;
+        let (errorRead, sReason) = match resultRead {
+            Ok(Some(Ok(sMarked))) => {
+                let recordSample = frecordParseCgroupMemory(&sMarked)?;
+                return self.fnRecordMeasurement(sName, sContainerId, recordSample, tState, &fsSampledAt());
+            }
+            Ok(None) => (MemoryReadFailure::Timeout, ""),
+            Ok(Some(Err(_))) => (MemoryReadFailure::Unreadable, "its memory files could not be read (OSError)"),
+            Err(_) => (MemoryReadFailure::Unreadable, "its memory files could not be read (worker failed)"),
+        };
+        self.fnRecordFailure(sName, sContainerId, errorRead, sReason, &fsSampledAt());
+        Ok(())
+    }
+
     pub(crate) fn fnRecordExitedEvidence(&self, sName: &ResourceName, recordEvidence: &ExitedMemoryEvidence) {
         if !recordEvidence.bSameStoppedContainer || !recordEvidence.bOomKilled { return; }
+        self.fnRecordExitedOomKill(sName, &recordEvidence.sContainerId, &recordEvidence.sFinishedIso);
+    }
+
+    fn fnRecordExitedOomKill(&self, sName: &ResourceName, sContainerId: &str, sFinishedIso: &str) {
         let mut dictHistory = self.lockHistory.lock().unwrap_or_else(PoisonError::into_inner);
         dictHistory.entry(sName.clone()).or_default().fnAppendIncident(MemoryIncident {
-            sIncidentId: format!("exitedOomKilled:{}", recordEvidence.sContainerId),
-            sContainerId: recordEvidence.sContainerId.clone(), sKind: "exitedOomKilled", iKillCount: 1,
-            sWindowStartIso: recordEvidence.sFinishedIso.clone(), sWindowEndIso: recordEvidence.sFinishedIso.clone(),
+            sIncidentId: format!("exitedOomKilled:{sContainerId}"),
+            sContainerId: sContainerId.to_owned(), sKind: "exitedOomKilled", iKillCount: 1,
+            sWindowStartIso: sFinishedIso.to_owned(), sWindowEndIso: sFinishedIso.to_owned(),
             bLimitEventInWindow: false, sLimitKind: "unknown", optionaliLimitBytes: None,
         });
     }
@@ -256,6 +291,125 @@ impl ContainerMemoryStore {
 mod tests {
     use super::*;
     use crate::dockerContainerRead::tests::{ftStartContainerProtocolFixture, flistFinishContainerProtocolFixture};
+
+    fn fsMarkReadFixture(iUsage: u64) -> String {
+        format!("@@ cgroup v2\n@@ file memory.current\n{iUsage}\n@@ file memory.max\n1000\n\
+            @@ file memory.events\noom 0\noom_kill 0\n@@ file memory.stat\ninactive_file 10\n")
+    }
+
+    async fn fnSampleReadyFixture(recordStore: &ContainerMemoryStore, sName: &ResourceName, sId: &str, iUsage: u64) {
+        let sExpected = sId.to_owned();
+        recordStore.fnMeasureRunningContainer(sName, sId, (None, false), move |sTarget| async move {
+            assert_eq!(sTarget, sExpected);
+            Ok(fsMarkReadFixture(iUsage))
+        }, || "fixture time".into()).await.unwrap();
+        let recordCurrent = recordStore.foptionalrecordReadHistory(sName).unwrap().optionalrecordCurrent.unwrap();
+        assert_eq!(recordCurrent.sContainerId, sId);
+        assert_eq!(recordCurrent.sState, "measured");
+        assert_eq!(recordCurrent.recordSample.optionaliUsageBytes, Some(i128::from(iUsage)));
+        assert_eq!(recordCurrent.recordSample.optionaliWorkingSetBytes, Some(i128::from(iUsage) - 10));
+    }
+
+    async fn fnWaitForReadSlot(recordStore: &ContainerMemoryStore, sName: &ResourceName) {
+        tokio::time::timeout(Duration::from_secs(4), async {
+            while recordStore.recordReads.fbHasPendingRead(sName.fsBorrowName()) { tokio::task::yield_now().await; }
+        }).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn fnSuppressAReplacementMemoryReadUntilTheTimedOutWorkerFinishes() {
+        let sName = ResourceName::fsCreate("fixture-owner".into());
+        let sPeer = ResourceName::fsCreate("fixture-peer".into());
+        let sOld = "da58".repeat(16);
+        let sNew = "f1a2".repeat(16);
+        for bLateError in [false, true] {
+            let recordStore = ContainerMemoryStore {
+                recordReads: PendingContainerReads::frecordCreateFixture(Duration::from_millis(120)),
+                ..Default::default()
+            };
+            fnSampleReadyFixture(&recordStore, &sName, &sOld, 101).await;
+            let (recordEnter, recordEntered) = tokio::sync::oneshot::channel();
+            let (recordRelease, recordWait) = tokio::sync::oneshot::channel();
+            let futureSample = recordStore.fnMeasureRunningContainer(&sName, &sOld, (None, false), move |sTarget| async move {
+                recordEnter.send(sTarget).unwrap();
+                recordWait.await.unwrap();
+                if bLateError { Err(std::io::Error::other("late fixture error")) }
+                else { Ok(fsMarkReadFixture(999)) }
+            }, || "timeout".into());
+            tokio::time::timeout(Duration::from_secs(4), futureSample).await.unwrap().unwrap();
+            assert_eq!(recordEntered.await.unwrap(), sOld);
+            let recordHistory = recordStore.foptionalrecordReadHistory(&sName).unwrap();
+            assert_eq!(recordHistory.optionalrecordBaseline.unwrap().iOomKillCount, 0);
+            let recordTimeout = recordHistory.optionalrecordCurrent.unwrap();
+            assert_eq!(recordTimeout.sState, "timeout");
+            assert_eq!(recordTimeout.recordSample.optionaliUsageBytes, None);
+            assert!(recordStore.recordReads.fbHasPendingRead(sName.fsBorrowName()));
+            recordStore.fnMeasureRunningContainer(&sName, &sNew, (None, false),
+                |_| async { panic!("unexpected second read") }, || "new ID".into()).await.unwrap();
+            let recordReplacement = recordStore.foptionalrecordReadHistory(&sName).unwrap();
+            assert!(recordReplacement.optionalrecordBaseline.is_none());
+            let recordNew = recordReplacement.optionalrecordCurrent.unwrap();
+            assert_eq!(recordNew.sContainerId, sNew);
+            assert_eq!(recordNew.sState, "timeout");
+            assert_eq!(recordNew.recordSample.optionaliWorkingSetBytes, None);
+            fnSampleReadyFixture(&recordStore, &sPeer, &"c321".repeat(16), 301).await;
+            let jsonBefore = serde_json::to_value(recordStore.foptionalrecordReadHistory(&sName)).unwrap();
+            recordRelease.send(()).unwrap();
+            fnWaitForReadSlot(&recordStore, &sName).await;
+            assert_eq!(serde_json::to_value(recordStore.foptionalrecordReadHistory(&sName)).unwrap(), jsonBefore);
+            fnSampleReadyFixture(&recordStore, &sName, &sNew, 201).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn fnRetainAPendingMemoryReadWhenTheRequesterDrops() {
+        let recordStore = ContainerMemoryStore::default();
+        let sName = ResourceName::fsCreate("fixture-owner".into());
+        let sOld = "da58".repeat(16);
+        fnSampleReadyFixture(&recordStore, &sName, &sOld, 501).await;
+        let jsonBefore = serde_json::to_value(recordStore.foptionalrecordReadHistory(&sName)).unwrap();
+        let (recordEnter, recordEntered) = tokio::sync::oneshot::channel();
+        let (recordRelease, recordWait) = tokio::sync::oneshot::channel();
+        {
+            let futureSample = recordStore.fnMeasureRunningContainer(&sName, &sOld, (None, false), move |sTarget| async move {
+                recordEnter.send(sTarget).unwrap();
+                recordWait.await.unwrap();
+                Ok(fsMarkReadFixture(999))
+            }, || panic!("unexpected sample after cancellation"));
+            tokio::select! {
+                _ = futureSample => panic!("unexpected early measurement"),
+                resultEntered = recordEntered => assert_eq!(resultEntered.unwrap(), sOld),
+            }
+        }
+        let optionaliSuppressed = recordStore.recordReads.foptionalgenericReadWithDeadline(sName.fsBorrowName(),
+            || async { 53 }).await.unwrap();
+        assert_eq!(optionaliSuppressed, None);
+        assert_eq!(recordStore.recordReads.foptionalgenericReadWithDeadline("fixture-direct", || async { 21 }).await.unwrap(), Some(21));
+        recordRelease.send(()).unwrap();
+        fnWaitForReadSlot(&recordStore, &sName).await;
+        assert_eq!(serde_json::to_value(recordStore.foptionalrecordReadHistory(&sName)).unwrap(), jsonBefore);
+        fnSampleReadyFixture(&recordStore, &sName, &"f1a2".repeat(16), 601).await;
+    }
+
+    #[tokio::test]
+    async fn fnKeepFailedMemoryReadsUnknownAndReleaseTheirSlots() {
+        let recordStore = ContainerMemoryStore::default();
+        let sName = ResourceName::fsCreate("fixture-owner".into());
+        let sId = "da58".repeat(16);
+        for bPanic in [false, true] {
+            recordStore.fnMeasureRunningContainer(&sName, &sId, (None, false), move |_| async move {
+                if bPanic { panic!("synthetic worker failure"); }
+                Err(std::io::Error::other("private fixture error"))
+            }, || "failure".into()).await.unwrap();
+            let recordFailed = recordStore.foptionalrecordReadHistory(&sName).unwrap().optionalrecordCurrent.unwrap();
+            assert_eq!(recordFailed.sState, "unreadable");
+            assert_eq!(recordFailed.sReason, if bPanic { "its memory files could not be read (worker failed)" }
+                else { "its memory files could not be read (OSError)" });
+            assert_eq!(recordFailed.recordSample.optionaliUsageBytes, None);
+            assert!(!recordStore.recordReads.fbHasPendingRead(sName.fsBorrowName()));
+            fnSampleReadyFixture(&recordStore, &sName, &sId, 99).await;
+        }
+    }
 
     fn frecordParseMeasurement(iUsage: u64, sLimit: &str, sCounters: &str) -> CgroupMemorySample {
         frecordParseCgroupMemory(&format!(

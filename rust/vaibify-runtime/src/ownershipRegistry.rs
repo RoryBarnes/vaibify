@@ -212,6 +212,7 @@ struct LiveStartReservation {
 }
 
 struct OwnershipRegistryRecord {
+    iAdoptionOrder: u128,
     // The allocation distinguishes equal IDs across records and survives an ownership transfer.
     identityResource: Arc<ResourceId>,
     identityOwnership: Arc<OwnershipIdentity>,
@@ -309,9 +310,10 @@ impl OwnershipSnapshot {
 impl OwnershipRegistryRecord {
     fn frecordCreateAdopted(
         identityResource: ResourceId, identityOwnership: OwnershipIdentity, optionalsPoison: Option<PythonString>,
-        optionalsContainerId: Option<String>,
+        optionalsContainerId: Option<String>, iAdoptionOrder: u128,
     ) -> Self {
         Self {
+            iAdoptionOrder,
             identityResource: Arc::new(identityResource), identityOwnership: Arc::new(identityOwnership),
             optionalsContainerId,
             recordActivity: BrowserActivity::default(), optionalrecordStartReservation: None,
@@ -363,6 +365,7 @@ pub struct RuntimeOwnershipRegistry {
     dictOwners: BTreeMap<ResourceName, OwnershipRegistryRecord>,
     dictLiveTerminalIds: BTreeMap<ResourceName, BTreeSet<PythonString>>,
     listSettledStartResults: Vec<SettledStartRetention>,
+    iNextAdoptionOrder: u128,
     iNextStartCreationOrder: u128,
     iNextDurableTaskRegistrationOrder: u128,
     dStartResultLifetimeSeconds: f64,
@@ -385,7 +388,8 @@ impl RuntimeOwnershipRegistry {
         dStartResultLifetimeSeconds: f64, dFailedStartResultLifetimeSeconds: f64, dHeartbeatStaleSeconds: f64,
     ) -> Self {
         Self { dictOwners: BTreeMap::new(), dictLiveTerminalIds: BTreeMap::new(),
-            listSettledStartResults: Vec::new(), iNextStartCreationOrder: 0, iNextDurableTaskRegistrationOrder: 0,
+            listSettledStartResults: Vec::new(), iNextAdoptionOrder: 0,
+            iNextStartCreationOrder: 0, iNextDurableTaskRegistrationOrder: 0,
             dStartResultLifetimeSeconds, dFailedStartResultLifetimeSeconds, dHeartbeatStaleSeconds }
     }
 
@@ -419,6 +423,15 @@ impl RuntimeOwnershipRegistry {
     ) -> Option<(OwnershipSnapshot, BrowserActivity)> {
         let (sName, recordOwner) = self.foptionaltFindBrowserOwner(identityBrowser)?;
         Some((recordOwner.frecordCaptureOwnership(sName), recordOwner.recordActivity))
+    }
+
+    /// Sample in Python's owner insertion order. A transfer preserves the row.
+    /// The caller resolves project mode after dropping the registry guard.
+    pub fn flistCaptureMemoryTargets(&self) -> Vec<(ResourceName, String)> {
+        let mut listOwners: Vec<_> = self.dictOwners.iter().collect();
+        listOwners.sort_unstable_by_key(|(_, recordOwner)| recordOwner.iAdoptionOrder);
+        listOwners.into_iter().map(|(sName, recordOwner)|
+            (sName.clone(), recordOwner.optionalsContainerId.clone().unwrap_or_default())).collect()
     }
 
     /// Pin each owner before dispatching the named pipeline checks.
@@ -464,7 +477,7 @@ impl RuntimeOwnershipRegistry {
     ) -> Result<(), OwnershipRegistryError> {
         let optionalsContainerId = optionalsContainerId.filter(|sContainerId| !sContainerId.is_empty());
         self.fnInsertAdoptedOwner(sName, OwnershipRegistryRecord::frecordCreateAdopted(
-            identityResource, identityOwnership, optionalsPoison, optionalsContainerId))
+            identityResource, identityOwnership, optionalsPoison, optionalsContainerId, self.iNextAdoptionOrder))
     }
 
     /// Record an already authorized acquisition and its first start as one adoption.
@@ -473,7 +486,8 @@ impl RuntimeOwnershipRegistry {
         &mut self, sName: ResourceName, identityResource: ResourceId, identityOwnership: OwnershipIdentity,
         sOperationId: PythonString,
     ) -> Result<(OwnershipSnapshot, Arc<StartReservation>), OwnershipRegistryError> {
-        let mut recordOwner = OwnershipRegistryRecord::frecordCreateAdopted(identityResource, identityOwnership, None, None);
+        let mut recordOwner = OwnershipRegistryRecord::frecordCreateAdopted(
+            identityResource, identityOwnership, None, None, self.iNextAdoptionOrder);
         let recordCreated = Instant::now();
         let recordReservation = Arc::new(StartReservation {
             identityResource: Arc::clone(&recordOwner.identityResource), sOperationId,
@@ -500,6 +514,7 @@ impl RuntimeOwnershipRegistry {
         if self.dictOwners.contains_key(&sName) {
             return Err(OwnershipRegistryError::AlreadyOwned);
         }
+        self.iNextAdoptionOrder = self.iNextAdoptionOrder.checked_add(1).expect("owner adoption order overflow");
         self.dictOwners.insert(sName, recordOwner);
         Ok(())
     }
@@ -1215,6 +1230,38 @@ mod tests {
             fidentityCreateFixture(sLease, sGeneration, sBrowser), None,
         ).unwrap();
         dictRegistry.frecordCaptureOwnership(&sResourceName, &identityResource).unwrap()
+    }
+
+    #[test]
+    fn fnKeepMemoryTargetsInAdoptionOrderThroughTransferAndReplacement() {
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let sFirst = ResourceName::fsCreate("zulu".into());
+        let sNext = ResourceName::fsCreate("alpha".into());
+        let identityFirst = ResourceId::fidentityCreateId("first-resource".into());
+        dictRegistry.fnRecordAdoptedOwnerWithContainerId(sFirst.clone(), identityFirst.clone(),
+            fidentityCreateFixture("lease-A", "7", "browser-A"), None, Some(S_FIRST_CREATED_CONTAINER_ID.into())).unwrap();
+        let recordFirst = dictRegistry.frecordCaptureOwnership(&sFirst, &identityFirst).unwrap();
+        let (recordNext, recordStart) = dictRegistry.ftRecordAdoptedStart(
+            sNext.clone(), ResourceId::fidentityCreateId("second-resource".into()),
+            fidentityCreateFixture("lease-B", "1", "browser-B"), PythonString::fsCreateFromUnicode("second-start")).unwrap();
+        let listBefore = dictRegistry.flistCaptureMemoryTargets();
+        assert_eq!(listBefore, vec![
+            (sFirst.clone(), S_FIRST_CREATED_CONTAINER_ID.into()), (sNext.clone(), String::new())]);
+        let recordTransferred = dictRegistry.frecordReplaceAdoptedOwnership(
+            &recordFirst, fidentityCreateFixture("lease-C", "8", "browser-C")).unwrap();
+        assert_eq!(dictRegistry.flistCaptureMemoryTargets(), listBefore);
+        dictRegistry.fnIssueStartTask(&recordNext, &recordStart, S_FIRST_START_LABEL).unwrap();
+        assert_eq!(dictRegistry.fbSettleSuccessfulStart(&recordNext, &recordStart, S_SECOND_CREATED_CONTAINER_ID), Ok(true));
+        assert!(listBefore[1].1.is_empty());
+        assert_eq!(dictRegistry.flistCaptureMemoryTargets()[1].1, S_SECOND_CREATED_CONTAINER_ID);
+        let identityBrowser = BrowserSessionIdentity::fidentityCreateSession("browser-C".into());
+        let identityLease = LeaseIdentity::fidentityCreateLease("lease-C".into());
+        assert_eq!(dictRegistry.fnCommitDrainedRelease(
+            &recordTransferred, &identityBrowser, &identityLease, || Ok::<(), ()>(())), Ok(Ok(())));
+        dictRegistry.fnRecordAdoptedOwner(sFirst.clone(), identityFirst,
+            fidentityCreateFixture("lease-D", "9", "browser-D"), None).unwrap();
+        assert_eq!(dictRegistry.flistCaptureMemoryTargets(), vec![
+            (sNext, S_SECOND_CREATED_CONTAINER_ID.into()), (sFirst, String::new())]);
     }
 
     #[test]

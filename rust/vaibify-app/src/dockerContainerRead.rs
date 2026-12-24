@@ -53,8 +53,10 @@ pub struct DockerContainerSnapshot {
     pub bStateBlockPresent: bool,
     pub optionalbRunning: Option<bool>,
     pub bReportedExited: bool,
+    pub bReportedRunning: bool,
     pub optionalbOomKilled: Option<bool>,
     pub optionaliExitCode: Option<i64>,
+    pub optionalsStartedAt: Option<String>,
     pub optionalsFinishedAt: Option<String>,
 }
 
@@ -71,16 +73,35 @@ pub(crate) async fn frecordInspectSelectedDockerContainer(
     let recordDocker = crate::dockerDaemon::frecordPrepareDockerReadClient(recordDocker).await
         .map_err(|_| DockerContainerReadError::VersionNegotiation)?;
     frecordInspectPreparedDockerContainer(&recordDocker, sContainerIdentifier).await
+        .map_err(DockerContainerReloadError::ferrorReadPhase)
+}
+
+pub(crate) enum DockerContainerReloadError {
+    Identity(DockerContainerReadError),
+    Response,
+    Timeout,
+    Unanswered,
+}
+
+impl DockerContainerReloadError {
+    pub(crate) fn ferrorReadPhase(self) -> DockerContainerReadError {
+        match self {
+            Self::Identity(errorRead) => errorRead,
+            _ => DockerContainerReadError::Inspection,
+        }
+    }
 }
 
 async fn frecordInspectPreparedDockerContainer(
     recordDocker: &Docker, sContainerIdentifier: &str,
-) -> Result<DockerContainerObservation, DockerContainerReadError> {
+) -> Result<DockerContainerObservation, DockerContainerReloadError> {
     match recordDocker.inspect_container(sContainerIdentifier, None).await {
         Err(bollard::errors::Error::DockerResponseServerError { status_code: 404, .. }) => {
             Ok(DockerContainerObservation::Absent { sRequestedContainer: sContainerIdentifier.to_string() })
         }
-        Err(_) => Err(DockerContainerReadError::Inspection),
+        Err(bollard::errors::Error::DockerResponseServerError { .. }) => Err(DockerContainerReloadError::Response),
+        Err(bollard::errors::Error::RequestTimeoutError) => Err(DockerContainerReloadError::Timeout),
+        Err(_) => Err(DockerContainerReloadError::Unanswered),
         Ok(recordInspection) => {
             let optionalrecordState = recordInspection.state;
             Ok(DockerContainerObservation::Present(DockerContainerSnapshot {
@@ -89,10 +110,13 @@ async fn frecordInspectPreparedDockerContainer(
                 optionalsDaemonName: recordInspection.name,
                 bStateBlockPresent: optionalrecordState.is_some(),
                 optionalbRunning: optionalrecordState.as_ref().and_then(|recordState| recordState.running),
+                bReportedRunning: optionalrecordState.as_ref().is_some_and(|recordState|
+                    recordState.status == Some(bollard::models::ContainerStateStatusEnum::RUNNING)),
                 bReportedExited: optionalrecordState.as_ref().is_some_and(|recordState|
                     recordState.status == Some(bollard::models::ContainerStateStatusEnum::EXITED)),
                 optionalbOomKilled: optionalrecordState.as_ref().and_then(|recordState| recordState.oom_killed),
                 optionaliExitCode: optionalrecordState.as_ref().and_then(|recordState| recordState.exit_code),
+                optionalsStartedAt: optionalrecordState.as_ref().and_then(|recordState| recordState.started_at.clone()),
                 optionalsFinishedAt: optionalrecordState.as_ref().and_then(|recordState| recordState.finished_at.clone()),
             }))
         }
@@ -326,20 +350,20 @@ fn fnRequireExactContainerId(optionalsObservedId: Option<&str>, sExpectedId: &st
     Ok(())
 }
 
-/// Fetch an exact handle once per pass, and always reload its state.
-pub(crate) async fn frecordInspectRecordedTerminalContainer(
+/// Fetch each exact ID once per client cache, then refresh its state on every read.
+pub(crate) async fn frecordReloadDockerContainer(
     recordDocker: &Docker, sContainerId: &str, setFetchedContainerIds: &mut BTreeSet<String>,
-) -> Result<DockerContainerObservation, DockerContainerReadError> {
+) -> Result<DockerContainerObservation, DockerContainerReloadError> {
     if !setFetchedContainerIds.contains(sContainerId) {
         let recordInitial = frecordInspectPreparedDockerContainer(recordDocker, sContainerId).await?;
-        fnRequireExactContainerInspection(&recordInitial, sContainerId)?;
+        fnRequireExactContainerInspection(&recordInitial, sContainerId).map_err(DockerContainerReloadError::Identity)?;
         if matches!(&recordInitial, DockerContainerObservation::Absent { .. }) {
             return Ok(recordInitial);
         }
         setFetchedContainerIds.insert(sContainerId.to_owned());
     }
     let recordReloaded = frecordInspectPreparedDockerContainer(recordDocker, sContainerId).await?;
-    fnRequireExactContainerInspection(&recordReloaded, sContainerId)?;
+    fnRequireExactContainerInspection(&recordReloaded, sContainerId).map_err(DockerContainerReloadError::Identity)?;
     if matches!(&recordReloaded, DockerContainerObservation::Absent { .. }) {
         setFetchedContainerIds.remove(sContainerId);
     }
