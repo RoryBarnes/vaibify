@@ -198,8 +198,8 @@ impl CanonicalJournalOwner {
 
     /// Adopt an already authorized fresh claim for a registered host fixture.
     /// The caller supplies the selected host target, the earlier authenticated
-    /// browser identity and exclusive registry access. Only successful adoption
-    /// returns the new browser lease.
+    /// browser identity and exclusive registry access. Check lifecycle admission
+    /// before the passive credential recheck and return a lease only on adoption.
     pub(crate) fn ftAdoptAuthenticatedHostClaim(
         recordSession: JournalSession, dictRegistry: &mut RuntimeOwnershipRegistry,
         identityBrowser: &BrowserSessionIdentity, recordClaimTarget: &ClaimTargetObservation,
@@ -208,6 +208,15 @@ impl CanonicalJournalOwner {
         let (sName, _) = recordSession.ftBorrowResourceIdentity();
         if let Err(errorTarget) = recordClaimTarget.fnRequireHostName(sName) {
             return Err(JournalOwnerFailure::ferrorRetain(recordSession, JournalOwnerError::ClaimTarget(errorTarget), false));
+        }
+        let resultLifecycle = recordEngine.fnRequireOpenBrowserClaimAdmissions()
+            .map_err(JournalOwnerError::BrowserClaim)
+            .and_then(|()| recordSession.fnProbeBoundClaimLifecycle().map_err(|errorLifecycle| match errorLifecycle {
+                ClaimLifecycleLockError::Canonical(errorResource) => JournalOwnerError::Resource(errorResource),
+                errorLifecycle => JournalOwnerError::ClaimLifecycle(errorLifecycle),
+            }));
+        if let Err(errorLifecycle) = resultLifecycle {
+            return Err(JournalOwnerFailure::ferrorRetain(recordSession, errorLifecycle, false));
         }
         let identityLease = match fidentityMintHostClaimLease() {
             Ok(identityLease) => identityLease,
@@ -3306,6 +3315,71 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn fnKeepFreshHostSessionAcrossARealLifecycleHolderAndRetry() {
+        use crate::journalResourceLease::{fixtures::JournalPythonControl, operatingSystem::fnAcquireCanonicalLock};
+        use std::os::unix::fs::MetadataExt;
+
+        let recordEngine = BrowserBootstrapEngine::frecordCreate();
+        let recordIssued = frecordRedeemClaimFixture(&recordEngine);
+        let recordRevoked = frecordRedeemClaimFixture(&recordEngine);
+        let sCredential = recordIssued.fsBorrowCredential();
+        let sRevokedCredential = recordRevoked.fsBorrowCredential();
+        let identityBrowser = BrowserSessionIdentity::fidentityCreateSession(
+            recordEngine.foptionalsAuthenticateCredential(sCredential).unwrap().unwrap());
+        let identityRevoked = BrowserSessionIdentity::fidentityCreateSession(
+            recordEngine.foptionalsAuthenticateCredential(sRevokedCredential).unwrap().unwrap());
+        assert!(identityBrowser != identityRevoked);
+        let recordFixture = JournalMutationFixture::frecordCreate();
+        let mut recordSession = frecordCreateSession(&recordFixture);
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let sName = ResourceName::fsCreate("fixture-owner".into());
+        let identityResource = ResourceId::fidentityCreateId("fixture-resource-id".into());
+        let recordTarget = ClaimTargetObservation::frecordObserve(sName.clone(), ClaimProjectMode::Host).await.unwrap();
+        let pathLifecycle = recordFixture.pathControl.join("lifecycleLocks/fixture-owner.lock");
+        let recordPython = JournalPythonControl::frecordStart(&recordFixture.pathControl, "hold-lifecycle");
+        let iPythonPid = recordPython.jsonObserved["iChildPid"].as_u64().unwrap() as u32;
+        let baHolder = fs::read(&pathLifecycle).unwrap();
+        let iLifecycleInode = fs::metadata(&pathLifecycle).unwrap().ino();
+        assert!(recordEngine.fbRevokeSessionWithNotice(identityRevoked.fsBorrowSessionId(), "ended", "").unwrap());
+
+        for (identityPresented, sPresentedCredential) in [
+            (&identityBrowser, sCredential), (&identityRevoked, sRevokedCredential),
+        ] {
+            let errorFailure = CanonicalJournalOwner::ftAdoptAuthenticatedHostClaim(
+                recordSession, &mut dictRegistry, identityPresented, &recordTarget, &recordEngine, sPresentedCredential,
+            ).err().expect("held lifecycle lock must refuse the claim");
+            assert!(matches!(errorFailure.ferrorBorrowCause(), JournalOwnerError::ClaimLifecycle(
+                ClaimLifecycleLockError::Busy { sOperation: "started", iHolderPid }) if *iHolderPid == iPythonPid));
+            assert!(!errorFailure.fbDidInsertRegistryRecord());
+            assert!(matches!(dictRegistry.frecordCaptureOwnership(&sName, &identityResource),
+                Err(OwnershipRegistryError::MissingOwner)));
+            assert_eq!(fs::read(&pathLifecycle).unwrap(), baHolder);
+            assert_eq!(fs::metadata(&pathLifecycle).unwrap().ino(), iLifecycleInode);
+            fnRequirePhysicalClaimLockHeld(&recordFixture);
+            recordSession = errorFailure.frecordRecoverSession();
+        }
+        let fileContender = fs::File::open(&pathLifecycle).unwrap();
+        assert_eq!(fnAcquireCanonicalLock(&fileContender).unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
+        recordPython.fnFinish();
+
+        let (recordOwner, identityLease) = CanonicalJournalOwner::ftAdoptAuthenticatedHostClaim(
+            recordSession, &mut dictRegistry, &identityBrowser, &recordTarget, &recordEngine, sCredential,
+        ).unwrap();
+        let jsonChecked: serde_json::Value = serde_json::from_slice(&fs::read(&pathLifecycle).unwrap()).unwrap();
+        assert_eq!(jsonChecked["sOperation"], "checked");
+        assert_eq!(jsonChecked["iPid"], u64::from(std::process::id()));
+        assert_eq!(jsonChecked["sProjectName"], "fixture-owner");
+        assert_eq!(fs::metadata(&pathLifecycle).unwrap().ino(), iLifecycleInode);
+        fnAcquireCanonicalLock(&fileContender).unwrap();
+        fileContender.unlock().unwrap();
+        crate::journalDiskCapture::operatingSystem::fnCloseFile(fileContender).unwrap();
+        assert_eq!(dictRegistry.fbBrowserSessionOwnsLease(recordOwner.frecordBorrowOwnership(),
+            &identityBrowser, &identityLease), Ok(true));
+        fnRequirePhysicalClaimLockHeld(&recordFixture);
+        fnDisposeCanonicalStartFixture(recordFixture, recordOwner);
+    }
+
+    #[tokio::test]
     async fn fnRefuseFreshHostLeaseForWrongTargetOrBrowser() {
         let recordEngine = BrowserBootstrapEngine::frecordCreate();
         let recordIssued = frecordRedeemClaimFixture(&recordEngine);
@@ -3329,6 +3403,7 @@ mod tests {
             sName.clone(), ClaimProjectMode::Container(None)).await.unwrap();
         let recordOtherHost = ClaimTargetObservation::frecordObserve(
             ResourceName::fsCreate("peer-name".into()), ClaimProjectMode::Host).await.unwrap();
+        let pathLifecycle = recordFixture.pathControl.join("lifecycleLocks/fixture-owner.lock");
         for (recordTarget, identityExpectedBrowser, sPresented, errorExpected) in [
             (&recordOtherHost, &identityBrowser, sCredential, JournalOwnerError::ClaimTarget(ClaimTargetChange::Name)),
             (&recordContainer, &identityBrowser, sCredential, JournalOwnerError::ClaimTarget(ClaimTargetChange::HostModeRequired)),
@@ -3339,6 +3414,8 @@ mod tests {
             (&recordHost, &identityRevoked, recordRevoked.fsBorrowCredential(),
                 JournalOwnerError::BrowserClaim(BrowserConnectionError::InvalidCredential)),
         ] {
+            let bWrongTarget = matches!(&errorExpected, JournalOwnerError::ClaimTarget(_));
+            let optionalsQuit = bWrongTarget.then(|| recordEngine.fsCloseAdmissions(None).unwrap());
             let errorFailure = CanonicalJournalOwner::ftAdoptAuthenticatedHostClaim(recordSession,
                 &mut dictRegistry, identityExpectedBrowser, recordTarget, &recordEngine, sPresented,
             ).err().expect("fresh host claim refused");
@@ -3349,6 +3426,8 @@ mod tests {
                     assert_eq!(*errorActual, errorExpected),
                 _ => panic!("unexpected host claim refusal: {errorFailure:?}"),
             }
+            assert_eq!(pathLifecycle.exists(), !bWrongTarget);
+            if let Some(sQuit) = optionalsQuit { recordEngine.fnReopenAdmissions(&sQuit).unwrap(); }
             assert!(!errorFailure.fbDidInsertRegistryRecord());
             assert!(matches!(dictRegistry.frecordCaptureOwnership(&sName, &identityResource),
                 Err(OwnershipRegistryError::MissingOwner)));
@@ -3361,7 +3440,7 @@ mod tests {
 
     #[tokio::test]
     async fn fnPreserveFreshHostCustodyOnStaleClosedAndDuplicateClaimRefusals() {
-        for sCase in ["stale", "closed-store", "closed-admission", "duplicate"] {
+        for sCase in ["stale", "quit", "closed-store", "closed-admission", "lifecycle-directory", "duplicate"] {
             let recordEngine = BrowserBootstrapEngine::frecordCreate();
             let recordIssued = frecordRedeemClaimFixture(&recordEngine);
             let sCredential = recordIssued.fsBorrowCredential();
@@ -3373,8 +3452,11 @@ mod tests {
             let sName = ResourceName::fsCreate("fixture-owner".into());
             let identityResource = ResourceId::fidentityCreateId("fixture-resource-id".into());
             let recordTarget = ClaimTargetObservation::frecordObserve(sName.clone(), ClaimProjectMode::Host).await.unwrap();
+            let pathLifecycle = recordFixture.pathControl.join("lifecycleLocks/fixture-owner.lock");
             match sCase {
                 "stale" => recordFixture.fnRevoke(),
+                "quit" => { let _ = recordEngine.fsCloseAdmissions(None).unwrap(); },
+                "lifecycle-directory" => fs::remove_dir(pathLifecycle.parent().unwrap()).unwrap(),
                 "closed-store" => recordEngine.fnClose().unwrap(),
                 "closed-admission" => recordEngine.fnCloseAppMutationAdmissions().unwrap(),
                 "duplicate" => dictRegistry.fnRecordAdoptedOwner(sName.clone(), identityResource.clone(),
@@ -3387,11 +3469,14 @@ mod tests {
             match (sCase, errorFailure.ferrorBorrowCause()) {
                 ("stale", JournalOwnerError::Resource(errorResource))
                     if errorResource.optionalerrorRefusal == Some(JournalResourceRefusal::StaleAdmission) => (),
+                ("quit", JournalOwnerError::BrowserClaim(BrowserConnectionError::QuitAdmissionsClosed)) => (),
                 ("closed-store", JournalOwnerError::BrowserClaim(BrowserConnectionError::InvalidCredential)) => (),
+                ("lifecycle-directory", JournalOwnerError::ClaimLifecycle(ClaimLifecycleLockError::Resource(_))) => (),
                 ("closed-admission", JournalOwnerError::BrowserClaim(BrowserConnectionError::ShuttingDown)) => (),
                 ("duplicate", JournalOwnerError::Registry(OwnershipRegistryError::AlreadyOwned)) => (),
                 _ => panic!("unexpected fresh host refusal for {sCase}: {errorFailure:?}"),
             }
+            assert_eq!(pathLifecycle.exists(), matches!(sCase, "closed-store" | "duplicate"));
             assert!(!errorFailure.fbDidInsertRegistryRecord());
             if sCase == "duplicate" {
                 let recordOwner = dictRegistry.frecordCaptureOwnership(&sName, &identityResource).ok().unwrap();

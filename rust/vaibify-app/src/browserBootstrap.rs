@@ -637,20 +637,32 @@ impl BrowserBootstrapEngine {
         &self, dictRegistry: &mut RuntimeOwnershipRegistry, recordCanonicalSession: &JournalSession,
         identityOwnership: OwnershipIdentity, recordClaimTarget: &ClaimTargetObservation, sCredential: &str,
     ) -> Result<(), JournalOwnerError> {
-        let (sName, identityResource) = recordCanonicalSession.ftBorrowResourceIdentity();
+        let (sName, _) = recordCanonicalSession.ftBorrowResourceIdentity();
         recordClaimTarget.fnRequireName(sName).map_err(JournalOwnerError::ClaimTarget)?;
         recordCanonicalSession.fnRevalidateCurrentResource().map_err(JournalOwnerError::Resource)?;
-        let mut lockStore = self.flockRequireOpenClaimStore().map_err(JournalOwnerError::BrowserClaim)?;
-        let recordSession = lockStore.foptionalrecordBorrowActiveSessionForCredential(sCredential)
-            .ok_or(JournalOwnerError::BrowserClaim(BrowserConnectionError::InvalidCredential))?;
-        let identityBrowser = identityOwnership.fidentityBorrowBrowserSession();
-        if identityBrowser.fbIsEmpty() || identityBrowser.fsBorrowSessionId() != recordSession.sSessionId {
-            return Err(JournalOwnerError::BrowserClaim(BrowserConnectionError::ForeignClaimSession));
-        }
-        dictRegistry.fnRecordAdoptedOwnerWithContainerId(
-            sName.clone(), identityResource.clone(), identityOwnership, None,
-            recordClaimTarget.foptionalsBorrowClaimId().map(str::to_owned),
-        ).map_err(JournalOwnerError::Registry)
+        self.fnCommitValidatedBrowserClaim(dictRegistry, recordCanonicalSession, identityOwnership, recordClaimTarget, sCredential)
+    }
+
+    /// Commit in registry, fixture admission, then browser store lock order.
+    /// The caller has already checked the selected target and physical custody.
+    fn fnCommitValidatedBrowserClaim(
+        &self, dictRegistry: &mut RuntimeOwnershipRegistry, recordCanonicalSession: &JournalSession,
+        identityOwnership: OwnershipIdentity, recordClaimTarget: &ClaimTargetObservation, sCredential: &str,
+    ) -> Result<(), JournalOwnerError> {
+        let (sName, identityResource) = recordCanonicalSession.ftBorrowResourceIdentity();
+        recordCanonicalSession.fgenericWithCurrentClaimAdmission(|| {
+            let mut lockStore = self.flockRequireOpenClaimStore().map_err(JournalOwnerError::BrowserClaim)?;
+            let recordSession = lockStore.foptionalrecordBorrowActiveSessionForCredential(sCredential)
+                .ok_or(JournalOwnerError::BrowserClaim(BrowserConnectionError::InvalidCredential))?;
+            let identityBrowser = identityOwnership.fidentityBorrowBrowserSession();
+            if identityBrowser.fbIsEmpty() || identityBrowser.fsBorrowSessionId() != recordSession.sSessionId {
+                return Err(JournalOwnerError::BrowserClaim(BrowserConnectionError::ForeignClaimSession));
+            }
+            dictRegistry.fnRecordAdoptedOwnerWithContainerId(
+                sName.clone(), identityResource.clone(), identityOwnership, None,
+                recordClaimTarget.foptionalsBorrowClaimId().map(str::to_owned),
+            ).map_err(JournalOwnerError::Registry)
+        }).map_err(JournalOwnerError::Resource)?
     }
 
     /// Recheck the browser and its same-lease claim after the caller's metadata and
@@ -1113,6 +1125,46 @@ mod tests {
             (recordCreated, recordLastSeen, 0.75));
         drop(dictStore);
         recordFixture.fnDisposeUncertainLease(errorDuplicate.frecordRecoverSession().frecordIntoLease());
+        recordFixture.fnRemove();
+    }
+
+    #[tokio::test]
+    async fn fnRefuseFirstClaimWhenAdmissionIsRevokedAfterPhysicalValidation() {
+        use crate::dockerContainerRead::ClaimProjectMode;
+        use crate::journalJsonNumber::JournalIntegerDigitPolicy;
+        use crate::journalResourceLease::{
+            fixtures::JournalMutationFixture, operatingSystem::fnAcquireCanonicalLock, JournalResourceRefusal,
+        };
+        use crate::journalSnapshotClassification::JournalJsonDiagnosticProfile;
+
+        let recordEngine = BrowserBootstrapEngine::frecordCreate();
+        let recordCapability = recordEngine.foptionalsMintBootstrapCapability(false).unwrap().unwrap();
+        let recordIssued = recordEngine.foptionalrecordRedeemCapability(recordCapability.fsBorrowCapability()).unwrap().unwrap();
+        let sCredential = recordIssued.fsBorrowCredential();
+        let identityOwnership = OwnershipIdentity::fidentityRecordOwnership(
+            LeaseIdentity::fidentityCreateLease(S_NO_PRIOR_OWNER.into()),
+            LeaseIdentity::fidentityCreateLease("fixture-lease".into()), fiCreateTransferGeneration("1"),
+            BrowserSessionIdentity::fidentityCreateSession(recordIssued.fsBorrowSessionId().into()),
+        );
+        let recordFixture = JournalMutationFixture::frecordCreate();
+        let recordSession = JournalSession::frecordCreate(recordFixture.frecordAcquire().unwrap(),
+            JournalIntegerDigitPolicy::frecordCreate(4300).unwrap(), JournalJsonDiagnosticProfile::Cpython313Plus);
+        let (sName, identityResource) = recordSession.ftBorrowResourceIdentity();
+        let recordTarget = ClaimTargetObservation::frecordObserve(sName.clone(), ClaimProjectMode::Host).await.unwrap();
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let fileContender = std::fs::File::open(recordFixture.pathControl.join("locks/fixture-owner.lock")).unwrap();
+
+        recordTarget.fnRequireName(sName).unwrap();
+        recordSession.fnRevalidateCurrentResource().unwrap();
+        recordFixture.fnRevoke();
+        let resultClaim = recordEngine.fnCommitValidatedBrowserClaim(
+            &mut dictRegistry, &recordSession, identityOwnership, &recordTarget, sCredential,
+        );
+        assert!(matches!(resultClaim, Err(JournalOwnerError::Resource(errorResource))
+            if errorResource.optionalerrorRefusal == Some(JournalResourceRefusal::StaleAdmission)));
+        assert!(matches!(dictRegistry.frecordCaptureOwnership(sName, identityResource), Err(OwnershipRegistryError::MissingOwner)));
+        assert_eq!(fnAcquireCanonicalLock(&fileContender).unwrap_err().kind(), io::ErrorKind::WouldBlock);
+        recordFixture.fnDisposeUncertainLease(recordSession.frecordIntoLease());
         recordFixture.fnRemove();
     }
 

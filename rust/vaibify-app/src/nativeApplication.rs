@@ -919,7 +919,6 @@ mod freshHostEntryTests {
         let recordSession = JournalSession::frecordCreate(recordLease, recordPolicy, recordProfile);
         assert_eq!(recordSession.ftBorrowResourceIdentity(), (&sName, &identityResource));
         assert!(matches!(recordSession.frecordInspect().unwrap(), JournalDiskSnapshot::Unclassified(JournalDiskCapture::Absent)));
-        recordSession.fnProbeBoundClaimLifecycle().unwrap();
         let recordTarget = ClaimTargetObservation::frecordObserve(sName.clone(), ClaimProjectMode::Host).await.unwrap();
         let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
         let (recordOwner, identityLease) = CanonicalJournalOwner::ftAdoptAuthenticatedHostClaim(
