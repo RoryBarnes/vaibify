@@ -24,6 +24,7 @@ use crate::ownedChild::{OwnedChildRefusal, ReservedStartIssueError, ReservedStar
 
 mod sessionEnding;
 mod sessionLifetime;
+mod mutationSupervisors;
 mod quitAdmission;
 pub(crate) use quitAdmission::QuitAdmissionGateError;
 use quitAdmission::QuitAdmissionGate;
@@ -136,6 +137,7 @@ struct BrowserBootstrapStore {
     dictSessionsByCredential: BTreeMap<String, NativeBrowserSession>,
     optionalrecordQuitAdmissionGate: Option<QuitAdmissionGate>,
     bMutationAdmissionsClosed: bool,
+    listMutationSupervisors: Vec<(ResourceName, tokio::sync::watch::Receiver<bool>)>,
     bClosed: bool,
 }
 
@@ -450,7 +452,7 @@ impl BrowserBootstrapEngine {
     pub fn frecordCreate() -> Self {
         Self { lockStore: Mutex::new(BrowserBootstrapStore {
             dictCapabilities: BTreeMap::new(), dictSessionsByCredential: BTreeMap::new(), bClosed: false,
-            optionalrecordQuitAdmissionGate: None, bMutationAdmissionsClosed: false,
+            optionalrecordQuitAdmissionGate: None, bMutationAdmissionsClosed: false, listMutationSupervisors: Vec::new(),
         }), lockServingBrowserCount: Arc::new(Mutex::new(0)) }
     }
 
@@ -722,7 +724,12 @@ impl BrowserBootstrapEngine {
         let recordActivity = genericObserve(recordOwner.ftBorrowBrowserBinding().0)
             .ok_or(BrowserConnectionError::ReleaseActivityUnavailable)?;
         if recordActivity.bDurableTask { return Ok(DurableTask); }
-        if recordActivity.bGuardedMutation { return Ok(GuardedMutation); }
+        if recordActivity.bGuardedMutation || self.lockStore.lock()
+            .map_err(|_| BrowserConnectionError::CredentialStoreUnavailable)?
+            .fbHasLiveMutationSupervisor(recordOwner.fsBorrowResourceName())
+        {
+            return Ok(GuardedMutation);
+        }
         if recordActivity.bCouncilDriveOrLaunch { return Ok(CouncilDrive); }
         if recordActivity.bChatAnswer { return Ok(ChatAnswer); }
         if !bForce && dictRegistry.fbAgentIsLiveOnOwner(recordOwner, dGraceSeconds).map_err(BrowserConnectionError::Owner)? {
@@ -897,6 +904,7 @@ impl BrowserBootstrapEngine {
         let recordActivity = dictRegistry.frecordReadBrowserActivity(recordOwner).map_err(BrowserConnectionError::Owner)?;
         let dictStore = self.lockStore.lock().map_err(|_| BrowserConnectionError::CredentialStoreUnavailable)?;
         if dictStore.bClosed { return Err(BrowserConnectionError::ShuttingDown); }
+        if dictStore.fbHasLiveMutationSupervisor(sName) { return Ok(false); }
         let (_, sSessionId) = recordOwner.ftBorrowBrowserBinding();
         let bBeforeFirstSocket = recordActivity.optionalrecordLastChange.is_none()
             && recordActivity.optionalrecordOrphanedSince.is_none();
@@ -1408,6 +1416,38 @@ mod tests {
         }
         assert_eq!(recordEngine.lockStore.lock().unwrap().dictSessionsByCredential[sCredential].recordLastSeen, recordBefore);
         assert_eq!(dictRegistry.fbReadPoisonPresence(&recordOwner), Ok(false));
+    }
+
+    #[tokio::test]
+    async fn fnCountRegisteredSupervisorsForBothIdleAndExplicitRelease() {
+        use BrowserReleaseObservation::*;
+        let (recordEngine, recordIssued, dictRegistry, recordOwner, identityLease) = ftCreateBoundBrowserOwner();
+        let recordEngine = Arc::new(recordEngine);
+        let sName = recordOwner.fsBorrowResourceName().clone();
+        let dictStopped = BTreeMap::from([(sName.clone(), false)]);
+        let fbIdle = || recordEngine.fbMayPrepareIdleReap(
+            &dictRegistry, &recordOwner, &dictStopped, &BTreeSet::new(), 0.0, 0.0).unwrap();
+        let frecordRelease = |bDurableTask, bCouncilDriveOrLaunch| recordEngine.frecordObserveBrowserRelease(
+            &dictRegistry, &recordOwner, recordIssued.fsBorrowCredential(), &identityLease, true, 0.0,
+            |_| Some(ReleaseActivity { bDurableTask, bGuardedMutation: false, bCouncilDriveOrLaunch, bChatAnswer: false }),
+        ).unwrap();
+        let (recordFinishPeer, recordPeer) = tokio::sync::oneshot::channel();
+        let recordOther = recordEngine.frecordSuperviseAdmittedMutation(
+            ResourceName::fsCreate("another-owner".into()), async move { recordPeer.await.unwrap() }).unwrap();
+        assert!(fbIdle());
+        assert_eq!(frecordRelease(false, false), ReadyForDrain);
+        let (recordFinish, recordWait) = tokio::sync::oneshot::channel();
+        let recordOutcome = recordEngine.frecordSuperviseAdmittedMutation(sName, async move { recordWait.await.unwrap() }).unwrap();
+        assert!(!fbIdle());
+        assert_eq!(frecordRelease(false, false), GuardedMutation);
+        assert_eq!(frecordRelease(false, true), GuardedMutation);
+        assert_eq!(frecordRelease(true, true), DurableTask);
+        recordFinish.send(()).unwrap();
+        recordOutcome.await.unwrap();
+        assert!(fbIdle());
+        assert_eq!(frecordRelease(false, true), CouncilDrive);
+        recordFinishPeer.send(()).unwrap();
+        recordOther.await.unwrap();
     }
 
     #[test]

@@ -338,6 +338,18 @@ impl CanonicalJournalOwner {
         Ok(())
     }
 
+    /// Recheck the captured lane after queuing an already authorized mutation.
+    /// This does not authenticate the caller or establish disk admission.
+    pub(crate) fn fnRequireCurrentMutationOwner(
+        &self, dictRegistry: &RuntimeOwnershipRegistry, recordExpected: &OwnershipSnapshot,
+    ) -> Result<(), JournalOwnerError> {
+        self.fnRequireCurrentClaimOwner(dictRegistry, recordExpected)?;
+        if dictRegistry.fbReadPoisonPresence(&self.recordOwnership).map_err(JournalOwnerError::Registry)? {
+            return Err(JournalOwnerError::Registry(OwnershipRegistryError::Poisoned));
+        }
+        Ok(())
+    }
+
     fn fbMayObserveIdleOrphan(
         &self, dictRegistry: &RuntimeOwnershipRegistry, recordExpected: &OwnershipSnapshot, dGraceSeconds: f64,
     ) -> Result<bool, JournalOwnerError> {
@@ -829,6 +841,174 @@ mod tests {
         });
         tokio::time::timeout(Duration::from_secs(5), recordWaitReady).await.unwrap().unwrap();
         (taskBlock, recordRelease)
+    }
+
+    async fn fnRunSupervisedMutationFixture(
+        lockProject: Arc<Mutex<CanonicalJournalOwner>>, lockRegistry: Arc<Mutex<RuntimeOwnershipRegistry>>,
+        recordExpected: OwnershipSnapshot, pathEffect: std::path::PathBuf,
+        recordEntered: oneshot::Sender<()>, recordWaitRelease: oneshot::Receiver<()>,
+    ) -> Result<(), JournalOwnerError> {
+        let mut lockOwner = lockProject.lock_owned().await;
+        lockOwner.fnRequireCurrentMutationOwner(&*lockRegistry.lock().await, &recordExpected)?;
+        tokio::task::spawn_blocking(move || {
+            let fnRecheck = |recordOwner: &CanonicalJournalOwner| {
+                recordOwner.fnRequireCurrentMutationOwner(&*lockRegistry.blocking_lock(), &recordExpected)
+            };
+            let sOperationId = PythonString::fsCreateFromUnicode("fixture-supervised");
+            fnRecheck(&lockOwner)?;
+            lockOwner.optionalrecordSession.as_mut().unwrap().ftPrepareOperation(
+                sOperationId.clone(), KnownOperationKind::Helper,
+                PythonString::fsCreateFromUnicode("fixture-supervised-output"),
+                PythonString::fsCreateFromUnicode("2001-02-03T04:05:06+00:00"),
+            ).map_err(JournalOwnerError::Journal)?;
+            fnRecheck(&lockOwner)?;
+            let mut recordHolder = HolderUpdate::frecordCreateEmpty();
+            let iPid = JournalInteger::fiCreateFromDecimal(&std::process::id().to_string()).unwrap();
+            recordHolder.fnInsert(HolderField::HolderPid(iPid)).unwrap();
+            lockOwner.optionalrecordSession.as_mut().unwrap().frecordPromoteOperation(
+                &sOperationId, &recordHolder, PythonString::fsCreateFromUnicode("2001-02-03T04:05:07+00:00"),
+            ).map_err(JournalOwnerError::Journal)?;
+            fnRecheck(&lockOwner)?;
+
+            recordEntered.send(()).expect("fixture observes worker entry");
+            recordWaitRelease.blocking_recv().expect("fixture releases the worker");
+            fnRecheck(&lockOwner)?;
+            fs::write(pathEffect, b"supervised fixture worker completed").unwrap();
+            fnRecheck(&lockOwner)?;
+            lockOwner.optionalrecordSession.as_mut().unwrap().frecordSettleOperation(&sOperationId)
+                .map_err(JournalOwnerError::Journal)?;
+            Ok(())
+        }).await.map_err(JournalOwnerError::JournalWorker)?
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn fnRetainTheCanonicalMutationWorkerThroughObserverDropAndTimedDrain() {
+        let recordEngine = Arc::new(BrowserBootstrapEngine::frecordCreate());
+        let recordFixture = JournalMutationFixture::frecordCreate();
+        let pathEffect = recordFixture.pathControl.join("project/fixture-supervised-output");
+        let pathJournal = recordFixture.pathControl.join("journal/fixture-owner.operationJournal");
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let recordOwner = CanonicalJournalOwner::frecordAdoptCurrentSession(
+            frecordCreateSession(&recordFixture), &mut dictRegistry, fidentityCreateOwner(), None).unwrap();
+        let recordExpected = recordOwner.frecordBorrowOwnership().clone();
+        recordOwner.fnRequireCurrentClaimOwner(&dictRegistry, &recordExpected).unwrap();
+        let sName = recordExpected.fsBorrowResourceName().clone();
+        let lockProject = Arc::new(Mutex::new(recordOwner));
+        let lockRegistry = Arc::new(Mutex::new(dictRegistry));
+        let (recordEntered, recordWaitEntered) = oneshot::channel();
+        let (recordRelease, recordWaitRelease) = oneshot::channel();
+        let recordWaitComplete = recordEngine.frecordSuperviseAdmittedMutation(
+            sName.clone(), fnRunSupervisedMutationFixture(
+                Arc::clone(&lockProject), Arc::clone(&lockRegistry), recordExpected,
+                pathEffect.clone(), recordEntered, recordWaitRelease,
+            ),
+        ).unwrap();
+        tokio::time::timeout(Duration::from_secs(5), recordWaitEntered).await.unwrap().unwrap();
+
+        let baInFlight = fs::read(&pathJournal).unwrap();
+        let jsonInFlight: serde_json::Value = serde_json::from_slice(&baInFlight).unwrap();
+        let jsonOperation = &jsonInFlight["dictOperations"]["fixture-supervised"];
+        assert_eq!(jsonOperation["sState"], "IN_FLIGHT");
+        assert_eq!(jsonOperation["sKind"], "helper");
+        assert_eq!(jsonOperation["iHolderPid"], u64::from(std::process::id()));
+        assert!(!pathEffect.exists());
+        assert!(lockProject.try_lock().is_err());
+        fnRequirePhysicalClaimLockHeld(&recordFixture);
+        let setLive = BTreeSet::from([sName]);
+        assert_eq!(recordEngine.fsetReadLiveMutationSupervisors().unwrap(), setLive);
+
+        drop(recordWaitComplete);
+        assert_eq!(recordEngine.fsetDrainMutationSupervisors(Duration::from_millis(10)).await.unwrap(), setLive);
+        assert_eq!(recordEngine.fsetReadLiveMutationSupervisors().unwrap(), setLive);
+        assert!(!pathEffect.exists());
+        assert!(lockProject.try_lock().is_err());
+        assert_eq!(fs::read(&pathJournal).unwrap(), baInFlight);
+        fnRequirePhysicalClaimLockHeld(&recordFixture);
+
+        recordRelease.send(()).unwrap();
+        assert!(recordEngine.fsetDrainMutationSupervisors(Duration::from_secs(5)).await.unwrap().is_empty());
+        assert!(recordEngine.fsetReadLiveMutationSupervisors().unwrap().is_empty());
+        assert_eq!(fs::read(&pathEffect).unwrap(), b"supervised fixture worker completed");
+        assert!(!pathJournal.exists());
+        fnRequirePhysicalClaimLockHeld(&recordFixture);
+        let recordOwner = Arc::try_unwrap(lockProject).unwrap().into_inner();
+        let dictRegistry = Arc::try_unwrap(lockRegistry).ok().unwrap().into_inner();
+        let recordSession = recordOwner.frecordTakeCurrentSession(&dictRegistry).unwrap();
+        let (recordVersion, journalCurrent) = recordSession.ftReadVersionedSnapshot().unwrap();
+        assert_eq!(recordVersion, JournalSessionVersion::Absent);
+        assert!(journalCurrent.flistBorrowOperations().is_empty());
+        recordSession.frecordIntoLease().fnRelease().unwrap();
+        recordFixture.fnRemove();
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn fnRefuseTheQueuedCanonicalMutationAfterAnEqualValueOwnerReplacement() {
+        fnCheckRefusedMutationAfterQueue(false).await;
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn fnRefuseTheQueuedCanonicalMutationAfterAnEmptyPoison() {
+        fnCheckRefusedMutationAfterQueue(true).await;
+    }
+
+    async fn fnCheckRefusedMutationAfterQueue(bPoison: bool) {
+        let recordEngine = Arc::new(BrowserBootstrapEngine::frecordCreate());
+        let recordFixture = JournalMutationFixture::frecordCreate();
+        let pathEffect = recordFixture.pathControl.join("project/fixture-supervised-output");
+        let pathJournal = recordFixture.pathControl.join("journal/fixture-owner.operationJournal");
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let recordOwner = CanonicalJournalOwner::frecordAdoptCurrentSession(
+            frecordCreateSession(&recordFixture), &mut dictRegistry, fidentityCreateOwner(), None).unwrap();
+        let recordExpected = recordOwner.frecordBorrowOwnership().clone();
+        recordOwner.fnRequireCurrentClaimOwner(&dictRegistry, &recordExpected).unwrap();
+        let sName = recordExpected.fsBorrowResourceName().clone();
+        let lockProject = Arc::new(Mutex::new(recordOwner));
+        let lockRegistry = Arc::new(Mutex::new(dictRegistry));
+        let mut lockCurrent = lockProject.lock().await;
+
+        let (recordWaiting, recordWaitWaiting) = oneshot::channel();
+        let (recordEntered, recordWaitEntered) = oneshot::channel();
+        let (recordRelease, recordWaitRelease) = oneshot::channel();
+        let futureMutation = fnRunSupervisedMutationFixture(
+            Arc::clone(&lockProject), Arc::clone(&lockRegistry), recordExpected.clone(),
+            pathEffect.clone(), recordEntered, recordWaitRelease,
+        );
+        let recordWaitComplete = recordEngine.frecordSuperviseAdmittedMutation(sName.clone(), async move {
+            recordWaiting.send(()).unwrap();
+            futureMutation.await
+        }).unwrap();
+        tokio::time::timeout(Duration::from_secs(5), recordWaitWaiting).await.unwrap().unwrap();
+        assert_eq!(recordEngine.fsetReadLiveMutationSupervisors().unwrap(), BTreeSet::from([sName]));
+        assert!(!pathJournal.exists());
+        assert!(!pathEffect.exists());
+        let recordSuccessor = if bPoison {
+            lockRegistry.lock().await.fnRecordPoison(&recordExpected, PythonString::fsCreateFromUnicode("")).unwrap();
+            recordExpected.clone()
+        } else {
+            let recordSuccessor = lockRegistry.lock().await.frecordReplaceAdoptedOwnership(
+                &recordExpected, fidentityCreateOwner()).unwrap();
+            lockCurrent.recordOwnership = recordSuccessor.clone();
+            recordSuccessor
+        };
+        recordRelease.send(()).unwrap();
+        drop(lockCurrent);
+
+        let resultMutation = tokio::time::timeout(Duration::from_secs(5), recordWaitComplete).await.unwrap().unwrap();
+        let errorExpected = if bPoison { OwnershipRegistryError::Poisoned } else { OwnershipRegistryError::StaleOwnership };
+        assert!(matches!(resultMutation, Err(JournalOwnerError::Registry(errorActual)) if errorActual == errorExpected));
+        assert!(recordWaitEntered.await.is_err());
+        assert!(recordEngine.fsetDrainMutationSupervisors(Duration::from_secs(5)).await.unwrap().is_empty());
+        assert!(!pathJournal.exists());
+        assert!(!pathEffect.exists());
+        fnRequirePhysicalClaimLockHeld(&recordFixture);
+        let recordOwner = Arc::try_unwrap(lockProject).unwrap().into_inner();
+        let dictRegistry = Arc::try_unwrap(lockRegistry).ok().unwrap().into_inner();
+        recordOwner.fnRequireCurrentClaimOwner(&dictRegistry, &recordSuccessor).unwrap();
+        assert_eq!(dictRegistry.fbReadPoisonPresence(&recordSuccessor), Ok(bPoison));
+        let mut recordLease = recordOwner.frecordTakeCurrentSession(&dictRegistry).unwrap().frecordIntoLease();
+        if bPoison { recordFixture.fnDisposeUncertainLease(recordLease); }
+        else { recordLease.fnRelease().unwrap(); }
+        recordFixture.fnRemove();
     }
 
     const S_OBSERVED_EXEC: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
