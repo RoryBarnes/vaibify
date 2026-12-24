@@ -212,6 +212,50 @@ pub(crate) fn foptionalbIsHeartbeatStale(sLastHeartbeat: &str, dNowEpoch: f64) -
     Some(dNowEpoch - foptionaldReadRunnerEpoch(sLastHeartbeat)? > D_STALE_HEARTBEAT_SECONDS)
 }
 
+/// Recorded when the runner stopped without writing its own exit code.
+const I_RUNNER_DISAPPEARED_EXIT: i32 = -9999;
+
+/// Declare a running state dead once its heartbeat is stale, or return none
+/// when it stands. The incident is the cause and its time. A container can
+/// read this file, so the caller first removes credentials and host paths,
+/// collapses whitespace and limits the length. The caller also stamps the
+/// project path the state was read from, so the result returns to that file.
+/// An unreadable field is an error, never a live or dead run.
+pub(crate) fn foptionaljsonDeclareRunnerDead(
+    jsonState: &Value, optionaltIncident: Option<(&str, &str)>, dNowEpoch: f64, sNowIso: &str,
+) -> Result<Option<Value>, &'static str> {
+    let dictState = jsonState.as_object().ok_or("Expected a run state")?;
+    match dictState.get("bRunning") {
+        None | Some(Value::Bool(false)) => return Ok(None),
+        Some(Value::Bool(true)) => {}
+        Some(_) => return Err("Expected a true or false running flag"),
+    }
+    let sHeartbeat = match dictState.get("sLastHeartbeat") {
+        None => "",
+        Some(jsonHeartbeat) => jsonHeartbeat.as_str().ok_or("Expected a text heartbeat")?,
+    };
+    if !foptionalbIsHeartbeatStale(sHeartbeat, dNowEpoch).ok_or("The heartbeat time cannot be read")? { return Ok(None); }
+    let dAge = dNowEpoch - foptionaldReadRunnerEpoch(sHeartbeat).ok_or("The heartbeat time cannot be read")?;
+    let mut dictDead = dictState.clone();
+    // Read the active step before the completed fields clear it.
+    let jsonActiveStep = dictState.get("iActiveStep").cloned().unwrap_or_else(|| json!(-1));
+    let Value::Object(dictCompleted) = fjsonBuildCompletedState(I_RUNNER_DISAPPEARED_EXIT, sNowIso) else {
+        return Err("Expected completed run fields");
+    };
+    dictDead.extend(dictCompleted);
+    dictDead.extend([
+        (String::from("iActiveStepAtDeath"), jsonActiveStep),
+        (String::from("sFailureReason"),
+            json!(format!("heartbeat_stale (last beat {dAge:.0}s ago, window {D_STALE_HEARTBEAT_SECONDS:.0}s)"))),
+    ]);
+    if let Some((sCause, sIncidentIso)) = optionaltIncident {
+        dictDead.extend([(String::from("sFailureCauseHost"), json!(sCause)), (String::from("sLastHostIncidentIso"), json!(sIncidentIso))]);
+    } else {
+        for sField in ["sFailureCauseHost", "sLastHostIncidentIso"] { let _ = dictDead.entry(sField).or_insert_with(|| json!("")); }
+    }
+    Ok(Some(Value::Object(dictDead)))
+}
+
 /// Advisory only. Recompute from the step clock on each poll.
 pub(crate) fn foptionaljsonBuildActiveStepBudgetStatus(
     bRunning: bool, dBudgetSeconds: f64, sStartedIso: &str, dNowEpoch: f64,
@@ -364,6 +408,39 @@ mod tests {
             ("2290-01-01T00:00:00.000001+00:00", 10098259200.000002),
         ] {
             assert_eq!(foptionaldReadRunnerEpoch(sStamp), Some(dExpected));
+        }
+    }
+
+    #[test]
+    fn fnDeclareADeadRunnerWithItsStepAndCause() {
+        let sEnd = "1970-01-01T00:02:00+00:00";
+        let jsonState = json!({"bRunning":true, "sLastHeartbeat":"1970-01-01T00:00:10+00:00", "iActiveStep":4, "sWorkflowName":"kept",
+            "sPhase":"running", "sFailureCauseHost":"older"});
+        let mut jsonExpected = json!({"bRunning":false, "bInteractivePause":false, "sPhase":"terminal", "iActiveStep":-1, "iExitCode":-9999,
+            "sEndTime":sEnd, "sActiveStepStartedIso":"", "fActiveStepBudgetSeconds":0.0, "iActiveStepAtDeath":4, "sWorkflowName":"kept",
+            "sLastHeartbeat":"1970-01-01T00:00:10+00:00", "sFailureReason":"heartbeat_stale (last beat 110s ago, window 60s)",
+            "sFailureCauseHost":"lost", "sLastHostIncidentIso":"then"});
+        assert_eq!(foptionaljsonDeclareRunnerDead(&jsonState, Some(("lost", "then")), 120.0, sEnd), Ok(Some(jsonExpected.clone())));
+        jsonExpected["sFailureCauseHost"] = json!("older");
+        jsonExpected["sLastHostIncidentIso"] = json!("");
+        assert_eq!(foptionaljsonDeclareRunnerDead(&jsonState, None, 120.0, sEnd), Ok(Some(jsonExpected)));
+        assert_eq!(foptionaljsonDeclareRunnerDead(&jsonState, None, 70.0, sEnd), Ok(None));
+    }
+
+    #[test]
+    fn fnNeverGuessWhetherAnUnreadableRunIsAlive() {
+        for jsonState in [json!({}), json!({"bRunning":false, "sLastHeartbeat":3}), json!({"bRunning":true}),
+            json!({"bRunning":true, "sLastHeartbeat":""})] {
+            assert_eq!(foptionaljsonDeclareRunnerDead(&jsonState, None, 1e9, ""), Ok(None));
+        }
+        for (jsonState, dNowEpoch, sReason) in [
+            (json!([]), 1e9, "Expected a run state"), (Value::Null, 1e9, "Expected a run state"),
+            (json!({"bRunning":null}), 1e9, "Expected a true or false running flag"),
+            (json!({"bRunning":true, "sLastHeartbeat":null}), 1e9, "Expected a text heartbeat"),
+            (json!({"bRunning":true, "sLastHeartbeat":"soon"}), 1e9, "The heartbeat time cannot be read"),
+            (json!({"bRunning":true, "sLastHeartbeat":"1970-01-01T00:00:10+00:00"}), f64::NAN, "The heartbeat time cannot be read"),
+        ] {
+            assert_eq!(foptionaljsonDeclareRunnerDead(&jsonState, None, dNowEpoch, ""), Err(sReason));
         }
     }
 
