@@ -27,12 +27,14 @@ use vaibify_runtime::ownershipRegistry::{
 };
 use crate::browserBootstrap::{
     fidentityMintHostClaimLease, fsMintOpaqueHexIdentifier,
-    BrowserBootstrapEngine, BrowserConnectionError, FailedStartPhysicalSettlement,
+    BrowserBootstrapEngine, BrowserConnectionError, BrowserStartCancelWait, FailedStartPhysicalSettlement,
 };
 use crate::journalResourceLease::JournalResourceError;
 use crate::journalDiskStore::JournalStoreReceipt;
 use crate::journalSession::{JournalSession, JournalSessionError};
-use crate::ownedChild::{fiReadCurrentProcessGroup, foptionalsReadCurrentClaimIso, OwnedChildRefusal, ReservedStartTask};
+use crate::ownedChild::{
+    fiReadCurrentProcessGroup, foptionalsReadCurrentClaimIso, OwnedChildRefusal, ReservedStartControl, ReservedStartTask,
+};
 use crate::resourceAcquisition::lifecycleLock::ClaimLifecycleLockError;
 
 pub(crate) enum JournalOwnerError {
@@ -145,6 +147,14 @@ pub(crate) struct CanonicalJournalOwner {
     optionaltStart: Option<(Arc<StartReservation>, JournalRecord)>,
     optionalrecordPromotedStart: Option<Arc<JournalRecord>>,
     optionalsAmendedContainerId: Option<Arc<PythonString>>,
+}
+
+/// A journal failure and a child request failure can occur together.
+#[must_use]
+pub(crate) struct CanonicalStartCancellation {
+    pub(crate) recordWait: BrowserStartCancelWait,
+    pub(crate) resultJournal: Result<JournalStoreReceipt, JournalOwnerError>,
+    pub(crate) resultChildRequest: Result<(), OwnedChildRefusal>,
 }
 
 /// A paused automatic read has no worker or result. An admitted read's reply
@@ -834,6 +844,47 @@ impl CanonicalJournalOwner {
             return Err(JournalOwnerError::StartNotRegistered);
         }
         Ok(())
+    }
+
+    /// Keep the authorized request together even if the caller drops its reply.
+    pub(crate) fn ftaskRequestBrowserStartCancel(
+        lockProject: Arc<Mutex<Self>>, lockRegistry: Arc<Mutex<RuntimeOwnershipRegistry>>,
+        recordEngine: Arc<BrowserBootstrapEngine>, recordReservation: Arc<StartReservation>,
+        recordControl: Arc<ReservedStartControl>, identityLease: LeaseIdentity,
+        sCredential: String, optionalsReservationLabel: Option<String>,
+    ) -> tokio::task::JoinHandle<Result<CanonicalStartCancellation, JournalOwnerError>> {
+        tokio::spawn(async move {
+            let mut lockOwner = lockProject.lock_owned().await;
+            let lockCurrent = lockRegistry.lock_owned().await;
+            tokio::task::spawn_blocking(move || {
+                let (recordWait, resultJournal) = lockOwner.ftMarkAndJournalBrowserStartCancel(
+                    &recordEngine, &lockCurrent, &recordReservation, &recordControl, &identityLease,
+                    &sCredential, optionalsReservationLabel.as_deref()).map_err(JournalOwnerError::BrowserClaim)?;
+                drop(lockCurrent);
+                drop(lockOwner);
+                let resultChildRequest = recordControl.fnRequestCancel(&recordReservation);
+                Ok(CanonicalStartCancellation { recordWait, resultJournal, resultChildRequest })
+            }).await.map_err(JournalOwnerError::JournalWorker)?
+        })
+    }
+
+    /// A refused mark leaves the child alone. Journal errors retain the mark.
+    fn ftMarkAndJournalBrowserStartCancel(
+        &mut self, recordEngine: &BrowserBootstrapEngine, dictRegistry: &RuntimeOwnershipRegistry,
+        recordReservation: &Arc<StartReservation>, recordControl: &ReservedStartControl,
+        identityLease: &LeaseIdentity, sCredential: &str, optionalsReservationLabel: Option<&str>,
+    ) -> Result<(BrowserStartCancelWait, Result<JournalStoreReceipt, JournalOwnerError>), BrowserConnectionError> {
+        let recordWait = recordEngine.frecordMarkBrowserStartControlCancelRequested(
+            dictRegistry, &self.recordOwnership, sCredential, recordReservation, recordControl, optionalsReservationLabel)?;
+        let resultJournal = self.fnRequireCurrentStartJournalWrite(dictRegistry, recordReservation, identityLease)
+            .and_then(|()| {
+                let recordPromoted = self.optionalrecordPromotedStart.as_deref()
+                    .ok_or(JournalOwnerError::StartNotPromoted)?;
+                self.optionalrecordSession.as_mut().expect("a promoted start retains its session")
+                    .frecordRequestPromotedStartCancel(recordPromoted, self.optionalsAmendedContainerId.as_deref())
+                    .map_err(JournalOwnerError::Journal)
+            });
+        Ok((recordWait, resultJournal))
     }
 
     /// Blocking publication under the current registry and canonical custody.
@@ -2978,6 +3029,332 @@ mod tests {
         assert_eq!(fs::read(&pathJournal).unwrap(), baQuarantined);
         fnRequirePhysicalClaimLockHeld(&recordFixture);
         fnDisposeCanonicalStartFixture(recordFixture, recordOwner);
+    }
+
+    fn ftAdoptSupervisedStartFixture(
+        recordFixture: &JournalMutationFixture, dictRegistry: &mut RuntimeOwnershipRegistry,
+        recordEngine: &BrowserBootstrapEngine, recordIssued: &BootstrapIssuedSession, identityLease: &LeaseIdentity,
+    ) -> (CanonicalJournalOwner, Arc<StartReservation>, ReservedStartTask) {
+        let (recordSession, identityOperation) = ftPrepareStartSession(recordFixture);
+        let identityOwner = OwnershipIdentity::fidentityRecordOwnership(
+            LeaseIdentity::fidentityCreateLease(S_NO_PRIOR_OWNER.into()), identityLease.clone(),
+            LeaseGeneration::fiCreateGeneration(JournalInteger::fiCreateFromDecimal("7").unwrap()),
+            BrowserSessionIdentity::fidentityCreateSession(recordIssued.fsBorrowSessionId().into()),
+        );
+        let (recordOwner, recordReservation) = CanonicalJournalOwner::ftAdoptCurrentStart(
+            recordSession, dictRegistry, identityOwner, &identityOperation).unwrap();
+        let recordTask = recordEngine.frecordIssueBrowserStartTask(dictRegistry, recordOwner.frecordBorrowOwnership(),
+            recordIssued.fsBorrowCredential(), Arc::clone(&recordReservation)).unwrap();
+        (recordOwner, recordReservation, recordTask)
+    }
+
+    fn fnSettleSupervisedStartFixture(
+        recordEngine: &BrowserBootstrapEngine, dictRegistry: &mut RuntimeOwnershipRegistry,
+        recordOwner: &mut CanonicalJournalOwner, recordReservation: &Arc<StartReservation>,
+        recordTask: &ReservedStartTask, identityLease: &LeaseIdentity, saFound: &[&str],
+    ) {
+        let recordDaemon = frecordObserveStartFixture(recordTask, recordReservation, Some(saFound), Some(&[]));
+        let recordSettlement = recordEngine.frecordSettleCanonicalFailedStart(
+            dictRegistry, recordOwner, recordReservation, recordTask, identityLease, recordDaemon).unwrap();
+        assert!(recordSettlement.resultJournal.is_ok());
+        assert_eq!(recordSettlement.optionalresultOwnership, Some(Ok((true, true))));
+    }
+
+    #[tokio::test]
+    async fn fnRestrictJournalCancellationToTheAuthorizedStartAndRetainTheMarkOnError() {
+        for sCase in ["current", "changed-label", "changed-container", "prepared"] {
+            let recordEngine = BrowserBootstrapEngine::frecordCreate();
+            let recordIssued = frecordRedeemClaimFixture(&recordEngine);
+            let recordOther = frecordRedeemClaimFixture(&recordEngine);
+            let identityLease = LeaseIdentity::fidentityCreateLease("journal-cancel-lease".into());
+            let recordFixture = JournalMutationFixture::frecordCreate();
+            let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+            let (mut recordOwner, recordStart, mut recordTask) = ftAdoptSupervisedStartFixture(
+                &recordFixture, &mut dictRegistry, &recordEngine, &recordIssued, &identityLease);
+            recordEngine.fnRegisterAdmittedStart(&mut dictRegistry, &recordOwner, &recordStart, &recordTask, &identityLease).unwrap();
+            recordOwner.optionalrecordSession.as_mut().unwrap().ftPrepareOperation(
+                PythonString::fsCreateFromUnicode("other-operation"), KnownOperationKind::Exec,
+                PythonString::fsCreateFromUnicode("unrelated-output"),
+                PythonString::fsCreateFromUnicode("2001-02-03T04:05:07+00:00")).unwrap();
+            if sCase != "prepared" {
+                fnObserveSuccessfulCanonicalCreateFixture(&mut recordOwner, &dictRegistry, &recordStart, &mut recordTask,
+                    &identityLease, &"abc9".repeat(16)).await;
+                recordOwner.frecordAmendCreatedContainerId(&dictRegistry, &recordStart, &mut recordTask, &identityLease).unwrap();
+            }
+            let pathJournal = recordFixture.pathControl.join("journal/fixture-owner.operationJournal");
+            let mut jsonExpected: serde_json::Value = serde_json::from_slice(&fs::read(&pathJournal).unwrap()).unwrap();
+            if sCase.starts_with("changed-") {
+                let jsonStart = &mut jsonExpected["dictOperations"]["fixture-start"];
+                if sCase == "changed-label" {
+                    jsonStart["sReservationLabel"] = serde_json::json!("other-label");
+                } else {
+                    jsonStart["sDockerContainerId"] = serde_json::json!("fd31".repeat(16));
+                }
+                fs::write(&pathJournal, serde_json::to_vec(&jsonExpected).unwrap()).unwrap();
+            }
+            let baBefore = fs::read(&pathJournal).unwrap();
+            let sLabel = recordTask.fsBorrowReservationLabel(&recordStart).unwrap();
+            let sCredential = recordIssued.fsBorrowCredential();
+            let mut ftCancel = |sCaller: &str, sRequested: &str| recordOwner.ftMarkAndJournalBrowserStartCancel(
+                &recordEngine, &dictRegistry, &recordStart, recordTask.frecordBorrowControl(),
+                &identityLease, sCaller, Some(sRequested));
+            assert_eq!(ftCancel(recordOther.fsBorrowCredential(), sLabel).err(), Some(BrowserConnectionError::ForeignStartSession));
+            assert_eq!(ftCancel(sCredential, "stale").err(), Some(BrowserConnectionError::StaleStartLabel));
+            assert_eq!(recordTask.ftReadCancelledDirectSettlement(&recordStart), Err(OwnedChildRefusal::StartAdmissionOpen));
+            assert_eq!(fs::read(&pathJournal).unwrap(), baBefore);
+            let (recordWait, resultJournal) = ftCancel(sCredential, sLabel).unwrap();
+            assert_eq!(recordWait.frecordAwaitOutcome(Duration::ZERO).await.sReservationLabel, sLabel);
+            assert_eq!(recordTask.ftReadCancelledDirectSettlement(&recordStart), Ok((true, false)));
+            match sCase {
+                "current" => {
+                    assert!(resultJournal.unwrap().bPublished);
+                    jsonExpected["dictOperations"]["fixture-start"]["sState"] = serde_json::json!("CANCEL_REQUESTED");
+                    let baCancelled = fs::read(&pathJournal).unwrap();
+                    assert_eq!(serde_json::from_slice::<serde_json::Value>(&baCancelled).unwrap(), jsonExpected);
+                    assert!(matches!(ftCancel(sCredential, sLabel).unwrap().1,
+                        Err(JournalOwnerError::Journal(JournalSessionError::Decision(
+                            JournalDecisionRefusal::NotInFlight { recordState: RecordState::CancelRequested, .. })))));
+                    assert_eq!(fs::read(&pathJournal).unwrap(), baCancelled);
+                }
+                "prepared" => assert!(matches!(resultJournal, Err(JournalOwnerError::StartNotPromoted))),
+                "changed-label" => assert!(matches!(resultJournal, Err(JournalOwnerError::Journal(JournalSessionError::StartPromotionChanged)))),
+                _ => assert!(matches!(resultJournal, Err(JournalOwnerError::Journal(JournalSessionError::StartAmendmentChanged)))),
+            }
+            if sCase != "current" { assert_eq!(fs::read(&pathJournal).unwrap(), baBefore); }
+            fnRequirePhysicalClaimLockHeld(&recordFixture);
+            fnDisposeCanonicalStartFixture(recordFixture, recordOwner);
+        }
+    }
+
+    #[test]
+    fn fnReachTheOriginalChildAfterAStartJournalWriteFailsEvenWithoutAReply() {
+        for bDropReply in [false, true] {
+            frecordCreateSingleWorkerRuntime().block_on(fnExerciseContendedCancelAfterStoreFailure(bDropReply));
+        }
+    }
+
+    async fn fnExerciseContendedCancelAfterStoreFailure(bDropReply: bool) {
+        let recordEngine = Arc::new(BrowserBootstrapEngine::frecordCreate());
+        let recordIssued = frecordRedeemClaimFixture(&recordEngine);
+        let identityLease = LeaseIdentity::fidentityCreateLease("blocked-write-lease".into());
+        let recordFixture = JournalMutationFixture::frecordCreate();
+        let pathReady = recordFixture.pathControl.join("cancel-write.ready");
+        let pathJournal = recordFixture.pathControl.join("journal/fixture-owner.operationJournal");
+        let lockRegistry = Arc::new(Mutex::new(RuntimeOwnershipRegistry::fdictCreateEmpty()));
+        let mut dictRegistry = lockRegistry.lock().await;
+        let (recordOwner, recordStart, recordTask) = ftAdoptSupervisedStartFixture(
+            &recordFixture, &mut dictRegistry, &recordEngine, &recordIssued, &identityLease);
+        let sLabel = recordTask.fsBorrowReservationLabel(&recordStart).unwrap().to_owned();
+        let (recordReady, recordWaitReady) = oneshot::channel();
+        let lockWorker = Arc::clone(&lockRegistry);
+        let recordWorkerStart = Arc::clone(&recordStart);
+        let identityWorkerLease = identityLease.clone();
+        let (recordControl, recordReply) = recordEngine.ftSuperviseAdmittedStart(
+            &mut dictRegistry, recordOwner, &recordStart, recordTask, &identityLease,
+            move |mut recordOwner, mut recordTask| async move {
+                recordOwner.frecordPromoteStartJournal(&*lockWorker.lock().await, &recordWorkerStart, &recordTask,
+                    &identityWorkerLease, PythonString::fsCreateFromUnicode("2001-02-03T04:05:08+00:00")).unwrap();
+                let iPid = fiLaunchCanonicalStartFixture(&mut recordTask, &recordWorkerStart, &pathReady).await;
+                let lockProject = Arc::new(Mutex::new(recordOwner));
+                let _ = recordReady.send(Arc::clone(&lockProject));
+                let recordExit = recordTask.frecordSuperviseCurrent(&recordWorkerStart).await.unwrap();
+                assert_eq!(recordExit.iSpawnedPid, iPid);
+                assert!(recordExit.bCancelRequested && (recordExit.bTerminateSent || recordExit.bKillRequested));
+                assert!(recordExit.optionalprocessExit.is_some());
+                (lockProject, recordTask)
+            }).unwrap_or_else(|(errorRegistration, _, _)| panic!("fixture Start refused: {errorRegistration:?}"));
+        drop(dictRegistry);
+        let lockProject = tokio::time::timeout(Duration::from_secs(7), recordWaitReady).await.unwrap().unwrap();
+        let baBefore = fs::read(&pathJournal).unwrap();
+        fs::create_dir(pathJournal.with_extension(format!("operationJournal.partialWrite.{}", std::process::id()))).unwrap();
+        let (taskBlock, recordRelease) = ftOccupyJournalWorker().await;
+        let lockHold = lockRegistry.lock().await;
+        let taskCancel = CanonicalJournalOwner::ftaskRequestBrowserStartCancel(lockProject, Arc::clone(&lockRegistry),
+            Arc::clone(&recordEngine), Arc::clone(&recordStart), recordControl, identityLease,
+            recordIssued.fsBorrowCredential().to_owned(), Some(sLabel));
+        let optionaltaskCancel = if bDropReply { drop(taskCancel); None } else { Some(taskCancel) };
+        // The registry holder must be able to finish its own blocking work while Cancel queues.
+        tokio::task::yield_now().await;
+        let taskProgress = tokio::task::spawn_blocking(|| ());
+        recordRelease.send(()).unwrap();
+        taskBlock.await.unwrap();
+        let bProgress = matches!(tokio::time::timeout(Duration::from_secs(2), taskProgress).await, Ok(Ok(())));
+        drop(lockHold);
+        let (lockProject, recordTask) = tokio::time::timeout(Duration::from_secs(7), recordReply).await.unwrap().unwrap();
+        if let Some(taskCancel) = optionaltaskCancel {
+            let recordCancel = taskCancel.await.unwrap().unwrap();
+            assert!(matches!(recordCancel.resultJournal,
+                Err(JournalOwnerError::Journal(JournalSessionError::Store(JournalStoreError::Io(_))))));
+            assert_eq!(recordCancel.resultChildRequest, Ok(()));
+            let recordReport = recordCancel.recordWait.frecordAwaitOutcome(Duration::ZERO).await;
+            assert!(!recordReport.recordOutcome.bSettled && !recordReport.bCancelled);
+        }
+        assert_eq!(recordTask.ftReadCancelledDirectSettlement(&recordStart), Ok((true, true)));
+        assert_eq!(fs::read(&pathJournal).unwrap(), baBefore);
+        fnRequirePhysicalClaimLockHeld(&recordFixture);
+        fnDisposeCanonicalStartFixture(recordFixture, Arc::try_unwrap(lockProject).unwrap().into_inner());
+        assert!(bProgress, "Cancel occupied the only blocking worker while waiting for the registry");
+    }
+
+    #[tokio::test]
+    async fn fnAwaitOnlyTheOriginalStartThroughReleaseAndFinalization() {
+        let recordEngine = Arc::new(BrowserBootstrapEngine::frecordCreate());
+        let recordIssued = frecordRedeemClaimFixture(&recordEngine);
+        let identityBrowser = BrowserSessionIdentity::fidentityCreateSession(recordIssued.fsBorrowSessionId().into());
+        let identityLease = LeaseIdentity::fidentityCreateLease("first-supervised-lease".into());
+        let recordFixture = JournalMutationFixture::frecordCreate();
+        let pathReady = recordFixture.pathControl.join("fixture-start.ready");
+        let lockRegistry = Arc::new(Mutex::new(RuntimeOwnershipRegistry::fdictCreateEmpty()));
+        let mut dictRegistry = lockRegistry.lock().await;
+        let (recordOwner, recordStart, recordTask) = ftAdoptSupervisedStartFixture(
+            &recordFixture, &mut dictRegistry, &recordEngine, &recordIssued, &identityLease);
+        let recordSnapshot = recordOwner.frecordBorrowOwnership().clone();
+        let sLabel = recordTask.fsBorrowReservationLabel(&recordStart).unwrap().to_owned();
+        let (recordReady, recordWaitReady) = oneshot::channel();
+        let (recordSettled, recordWaitSettled) = oneshot::channel();
+        let (recordJournalRead, recordWaitJournalRead) = oneshot::channel::<()>();
+        let (recordClose, recordWaitClose) = oneshot::channel::<()>();
+        let (recordClosed, recordWaitClosed) = oneshot::channel();
+        let (recordReturn, recordWaitReturn) = oneshot::channel::<()>();
+        let lockWorker = Arc::clone(&lockRegistry);
+        let recordWorkerEngine = Arc::clone(&recordEngine);
+        let recordWorkerStart = Arc::clone(&recordStart);
+        let identityWorkerLease = identityLease.clone();
+        let identityWorkerBrowser = identityBrowser.clone();
+        let (recordControl, recordReply) = recordEngine.ftSuperviseAdmittedStart(
+            &mut dictRegistry, recordOwner, &recordStart, recordTask, &identityLease,
+            move |mut recordOwner, mut recordTask| async move {
+                recordOwner.frecordPromoteStartJournal(&*lockWorker.lock().await, &recordWorkerStart, &recordTask,
+                    &identityWorkerLease, PythonString::fsCreateFromUnicode("2001-02-03T04:05:08+00:00")).unwrap();
+                fiLaunchCanonicalStartFixture(&mut recordTask, &recordWorkerStart, &pathReady).await;
+                let lockProject = Arc::new(Mutex::new(recordOwner));
+                {
+                    let mut futureChild = Box::pin(recordTask.frecordSuperviseCurrent(&recordWorkerStart));
+                    assert!(futures_util::poll!(&mut futureChild).is_pending());
+                    let _ = recordReady.send(Arc::clone(&lockProject));
+                    let recordExit = futureChild.await.unwrap();
+                    assert!(recordExit.bCancelRequested && recordExit.optionalprocessExit.is_some());
+                }
+                let _ = recordWaitJournalRead.await;
+                let mut recordOwner = Arc::try_unwrap(lockProject).unwrap().into_inner();
+                fnSettleSupervisedStartFixture(&recordWorkerEngine, &mut *lockWorker.lock().await,
+                    &mut recordOwner, &recordWorkerStart, &recordTask, &identityWorkerLease, &["fixture-labelled-id"]);
+                let _ = recordSettled.send(());
+                let _ = recordWaitClose.await;
+                recordOwner.fnReleaseDrainedFixture(&mut *lockWorker.lock().await, &identityWorkerBrowser, &identityWorkerLease)
+                    .unwrap().unwrap();
+                let _ = recordClosed.send(());
+                let _ = recordWaitReturn.await;
+            }).unwrap_or_else(|(errorRegistration, _, _)| panic!("could not register the fixture Start: {errorRegistration:?}"));
+        drop(recordReply);
+        drop(dictRegistry);
+        let lockProject = tokio::time::timeout(Duration::from_secs(7), recordWaitReady).await.unwrap().unwrap();
+        let taskCancel = CanonicalJournalOwner::ftaskRequestBrowserStartCancel(lockProject, Arc::clone(&lockRegistry),
+            Arc::clone(&recordEngine), Arc::clone(&recordStart), Arc::clone(&recordControl), identityLease,
+            recordIssued.fsBorrowCredential().to_owned(), Some(sLabel.clone()));
+        let CanonicalStartCancellation { recordWait, resultJournal, resultChildRequest } =
+            tokio::time::timeout(Duration::from_secs(5), taskCancel).await.unwrap().unwrap().unwrap();
+        let pathJournal = recordFixture.pathControl.join("journal/fixture-owner.operationJournal");
+        let jsonMarked: serde_json::Value = serde_json::from_slice(&fs::read(pathJournal).unwrap()).unwrap();
+        recordJournalRead.send(()).unwrap();
+        resultChildRequest.unwrap();
+        tokio::time::timeout(Duration::from_secs(7), recordWaitSettled).await.unwrap().unwrap();
+        assert!(resultJournal.unwrap().bPublished);
+        assert_eq!(jsonMarked["dictOperations"]["fixture-start"]["sState"], "CANCEL_REQUESTED");
+        assert_eq!(jsonMarked["dictOperations"]["fixture-start"]["sReservationLabel"], sLabel);
+        fnRequirePhysicalClaimLockHeld(&recordFixture);
+        let recordTimed = tokio::time::timeout(Duration::from_secs(2),
+            recordWait.frecordAwaitOutcome(Duration::from_millis(25))).await.unwrap();
+        assert_eq!(recordTimed.recordOutcome, StartCancelOutcome {
+            recordState: StartResultState::Failed, bQuarantined: false, bSettled: true,
+        });
+        assert_eq!(recordTimed.optionalbWorkerReturned, Some(false));
+        assert!(!recordTimed.bCancelled);
+        recordClose.send(()).unwrap();
+        tokio::time::timeout(Duration::from_secs(5), recordWaitClosed).await.unwrap().unwrap();
+
+        let identityNextLease = LeaseIdentity::fidentityCreateLease("replacement-supervised-lease".into());
+        let (mut recordNext, recordNextStart, mut recordNextTask) = {
+            let mut dictRegistry = lockRegistry.lock().await;
+            let tRetry = recordEngine.ftCheckBrowserStartRetry(&mut dictRegistry, recordSnapshot.fsBorrowResourceName(),
+                recordIssued.fsBorrowCredential(), Some(&sLabel)).unwrap();
+            assert!(tRetry.1);
+            ftAdoptSupervisedStartFixture(&recordFixture, &mut dictRegistry, &recordEngine, &recordIssued, &identityNextLease)
+        };
+        let mut dictRegistry = lockRegistry.lock().await;
+        assert_eq!(recordEngine.frecordMarkBrowserStartControlCancelRequested(&dictRegistry, recordNext.frecordBorrowOwnership(),
+            recordIssued.fsBorrowCredential(), &recordNextStart, &recordControl, None).err(),
+            Some(BrowserConnectionError::StartTask(OwnedChildRefusal::WrongStartReservation)));
+        recordEngine.fnRegisterAdmittedStart(&mut dictRegistry, &recordNext, &recordNextStart, &recordNextTask, &identityNextLease).unwrap();
+        recordNext.frecordPromoteStartJournal(&dictRegistry, &recordNextStart, &recordNextTask, &identityNextLease,
+            PythonString::fsCreateFromUnicode("2001-02-03T04:05:08+00:00")).unwrap();
+        drop(dictRegistry);
+        fiLaunchCanonicalStartFixture(&mut recordNextTask, &recordNextStart,
+            &recordFixture.pathControl.join("fixture-replacement.ready")).await;
+
+        let mut futureReport = Box::pin(recordWait.frecordAwaitOutcome(Duration::from_secs(5)));
+        let bOriginalStillWaiting = futures_util::poll!(&mut futureReport).is_pending();
+        recordReturn.send(()).unwrap();
+        let resultReport = if bOriginalStillWaiting {
+            Some(tokio::time::timeout(Duration::from_secs(2), futureReport).await)
+        } else { None };
+        let resultNextCancellation = recordNextTask.ftReadCancelledDirectSettlement(&recordNextStart);
+        let resultNextCurrent = lockRegistry.lock().await.fbDurableStartIsCurrent(recordNext.frecordBorrowOwnership(), &recordNextStart);
+        recordNextTask.fnRequestCancel(&recordNextStart).unwrap();
+        tokio::time::timeout(Duration::from_secs(7), recordNextTask.frecordSuperviseCurrent(&recordNextStart)).await.unwrap().unwrap();
+        let mut dictRegistry = lockRegistry.lock().await;
+        fnSettleSupervisedStartFixture(&recordEngine, &mut dictRegistry, &mut recordNext,
+            &recordNextStart, &recordNextTask, &identityNextLease, &["replacement-labelled-id"]);
+        recordNext.fnReleaseDrainedFixture(&mut dictRegistry, &identityBrowser, &identityNextLease).unwrap().unwrap();
+        recordFixture.fnRemove();
+
+        let recordReport = resultReport.expect("the original must await its own finalization").unwrap();
+        assert_eq!(recordReport.sReservationLabel, sLabel);
+        assert_eq!(recordReport.optionalbWorkerReturned, Some(true));
+        assert!(recordReport.bCancelled);
+        assert_eq!(resultNextCancellation, Err(OwnedChildRefusal::StartAdmissionOpen));
+        assert_eq!(resultNextCurrent, Ok(true));
+    }
+
+    #[tokio::test]
+    async fn fnDoNotTreatAClosedStartCompletionTicketAsAWorkerReturn() {
+        let recordEngine = Arc::new(BrowserBootstrapEngine::frecordCreate());
+        let recordIssued = frecordRedeemClaimFixture(&recordEngine);
+        let identityBrowser = BrowserSessionIdentity::fidentityCreateSession(recordIssued.fsBorrowSessionId().into());
+        let identityLease = LeaseIdentity::fidentityCreateLease("panic-fixture-lease".into());
+        let recordFixture = JournalMutationFixture::frecordCreate();
+        let lockRegistry = Arc::new(Mutex::new(RuntimeOwnershipRegistry::fdictCreateEmpty()));
+        let mut dictRegistry = lockRegistry.lock().await;
+        let (recordOwner, recordStart, recordTask) = ftAdoptSupervisedStartFixture(
+            &recordFixture, &mut dictRegistry, &recordEngine, &recordIssued, &identityLease);
+        let recordSnapshot = recordOwner.frecordBorrowOwnership().clone();
+        let identityWorkerLease = identityLease.clone();
+        let recordWorkerStart = Arc::clone(&recordStart);
+        let recordWorkerEngine = Arc::clone(&recordEngine);
+        let lockWorker = Arc::clone(&lockRegistry);
+        let (recordFinish, recordWaitFinish) = oneshot::channel();
+        let (recordControl, recordReply) = recordEngine.ftSuperviseAdmittedStart::<(), _, _>(
+            &mut dictRegistry, recordOwner, &recordStart, recordTask, &identityLease,
+            move |mut recordOwner, recordTask| async move {
+                recordWaitFinish.await.unwrap();
+                let mut dictRegistry = lockWorker.lock().await;
+                fnSettleSupervisedStartFixture(&recordWorkerEngine, &mut dictRegistry,
+                    &mut recordOwner, &recordWorkerStart, &recordTask, &identityWorkerLease, &[]);
+                recordOwner.fnReleaseDrainedFixture(&mut dictRegistry, &identityBrowser, &identityWorkerLease).unwrap().unwrap();
+                panic!("fixture supervisor did not return normally");
+            }).unwrap_or_else(|(errorRegistration, _, _)| panic!("could not register the fixture Start: {errorRegistration:?}"));
+        let recordWait = recordEngine.frecordMarkBrowserStartControlCancelRequested(
+            &dictRegistry, &recordSnapshot, recordIssued.fsBorrowCredential(), &recordStart, &recordControl, None).unwrap();
+        drop(dictRegistry);
+        recordFinish.send(()).unwrap();
+        assert!(tokio::time::timeout(Duration::from_secs(5), recordReply).await.unwrap().is_err());
+        let recordReport = recordWait.frecordAwaitOutcome(Duration::from_millis(25)).await;
+        assert_eq!(recordReport.recordOutcome, StartCancelOutcome {
+            recordState: StartResultState::Failed, bQuarantined: false, bSettled: true,
+        });
+        assert_eq!(recordReport.optionalbWorkerReturned, Some(false));
+        assert!(!recordReport.bCancelled);
+        recordFixture.fnRemove();
     }
 
     #[tokio::test]

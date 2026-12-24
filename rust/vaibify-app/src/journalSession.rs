@@ -320,6 +320,25 @@ impl JournalSession {
         Ok(recordCurrent)
     }
 
+    /// Use the exact promotion and any confirmed create ID on the snapshot we will change.
+    pub(crate) fn frecordRequestPromotedStartCancel(
+        &mut self, recordPromoted: &JournalRecord, optionalsAmendedContainerId: Option<&PythonString>,
+    ) -> Result<JournalStoreReceipt, JournalSessionError> {
+        let recordLoaded = self.frecordLoadForWrite()?;
+        let journalCurrent = fjournalValidateDecodedJournal(&recordLoaded.jsonPayload)
+            .map_err(JournalSessionError::Domain)?;
+        let recordCurrent = self.frecordRequirePromotedStart(&journalCurrent, recordPromoted, false)?;
+        let optionalsExpected = optionalsAmendedContainerId
+            .or_else(|| recordPromoted.fidentityBorrowHolder().foptionalsBorrowDockerContainerId());
+        if recordCurrent.fidentityBorrowHolder().foptionalsBorrowDockerContainerId() != optionalsExpected {
+            return Err(JournalSessionError::StartAmendmentChanged);
+        }
+        let sOperationId = recordPromoted.fidentityBorrowOperation().fsBorrowOperationId();
+        let recordReceipt = self.frecordCommitLoadedTransition(
+            recordLoaded, sOperationId, PureJournalTransition::RequestCancel)?;
+        self.frecordConfirmStartStore(recordReceipt, false)
+    }
+
     /// Validate the adopted operation on the same snapshot used for the mutation.
     pub(crate) fn frecordSettleAdoptedStart(
         &mut self, identityOperation: &OperationIdentity, sExpectedPreparedIso: &PythonString,

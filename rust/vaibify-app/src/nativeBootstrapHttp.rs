@@ -1721,6 +1721,7 @@ mod tests {
         assert!(recordExit.optionalprocessExit.is_some() && recordExit.bTerminateSent);
         let recordReport = recordWait.frecordAwaitOutcome(Duration::ZERO).await;
         assert_eq!(recordReport.recordOutcome.recordState, StartResultState::Pending);
+        assert_eq!(recordReport.optionalbWorkerReturned, None);
         assert!(!recordReport.bCancelled && !recordReport.recordOutcome.bSettled);
         fnStopHttp(recordStop, taskServer).await;
     }

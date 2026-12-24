@@ -9,6 +9,7 @@ use std::time::Duration;
 use tokio::sync::{oneshot, watch};
 use vaibify_runtime::ownershipRegistry::{DurableTaskMember, OwnershipSnapshot, RuntimeOwnershipRegistry};
 use crate::canonicalJournalOwner::AutomaticRead;
+use crate::ownedChild::ReservedStartControl;
 use super::{BrowserBootstrapEngine, BrowserBootstrapStore, BrowserConnectionError, ResourceName};
 use super::{fsMintOpaqueHexIdentifier, CanonicalJournalOwner, JournalOwnerError, LeaseIdentity, ReservedStartTask, StartReservation};
 
@@ -51,6 +52,38 @@ impl BrowserBootstrapEngine {
             dictRegistry.fnRegisterDurableStart(recordCanonical.frecordBorrowOwnership(), recordReservation, sLabel, sTaskId)
                 .map_err(JournalOwnerError::Registry)
         }).map_err(JournalOwnerError::Resource)?
+    }
+
+    /// Register and move the exact Start into a detached worker. Its future owns
+    /// finalization, and a refusal returns both pieces of the caller's custody.
+    pub(crate) fn ftSuperviseAdmittedStart<T, F, R>(
+        self: &Arc<Self>, dictRegistry: &mut RuntimeOwnershipRegistry, recordCanonical: CanonicalJournalOwner,
+        recordReservation: &Arc<StartReservation>, mut recordTask: ReservedStartTask, identityLease: &LeaseIdentity,
+        genericRun: R,
+    ) -> Result<(Arc<ReservedStartControl>, oneshot::Receiver<T>), (JournalOwnerError, CanonicalJournalOwner, ReservedStartTask)>
+    where
+        T: Send + 'static,
+        F: Future<Output = T> + Send + 'static,
+        R: FnOnce(CanonicalJournalOwner, ReservedStartTask) -> F + Send + 'static,
+    {
+        let Ok(recordRuntime) = tokio::runtime::Handle::try_current() else {
+            return Err((JournalOwnerError::BrowserClaim(BrowserConnectionError::StartSupervisorUnavailable),
+                recordCanonical, recordTask));
+        };
+        if let Err(errorRegistration) = self.fnRegisterAdmittedStart(
+            dictRegistry, &recordCanonical, recordReservation, &recordTask, identityLease)
+        {
+            return Err((errorRegistration, recordCanonical, recordTask));
+        }
+        let (recordDone, recordTicket) = watch::channel(false);
+        let recordControl = recordTask.frecordBindSupervisor(recordTicket);
+        let (recordReply, recordOutcome) = oneshot::channel();
+        recordRuntime.spawn(async move {
+            let genericOutcome = genericRun(recordCanonical, recordTask).await;
+            recordDone.send_replace(true);
+            let _ = recordReply.send(genericOutcome);
+        });
+        Ok((recordControl, recordOutcome))
     }
 
     /// The caller holds the project gate and supplies an admitted owner. Register

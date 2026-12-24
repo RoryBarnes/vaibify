@@ -7,11 +7,11 @@ use std::fs::File;
 use std::io;
 use std::os::fd::OwnedFd;
 use std::process::{ExitStatus, Stdio};
-use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+use std::sync::{Arc, Mutex, MutexGuard, atomic::{AtomicBool, Ordering}};
 use std::time::{Duration, SystemTime};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, ChildStdin, ChildStdout, ChildStderr, Command};
-use tokio::sync::Notify;
+use tokio::sync::{Notify, watch};
 use tokio::time::{Instant, sleep_until};
 use vaibify_domain::operationJournal::JournalRecord;
 use vaibify_domain::resourceIdentity::BrowserSessionIdentity;
@@ -46,7 +46,7 @@ pub(crate) struct OwnedChildIdentity { recordIdentity: Arc<OwnedChildIdentitySta
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum OwnedChildRefusal {
     WrongChild, InputTooLarge, InvalidTiming, WrongStartReservation, StartCancelled,
-    UnsettledStartChild, MissingStartChild, StartAdmissionOpen, StartAlreadyLaunched,
+    UnsettledStartChild, MissingStartChild, StartAdmissionOpen, StartAlreadyLaunched, StartControlUnavailable,
     MissingCreateChild, WrongCreatePromotion, CreateChildAlreadyDesignated,
     UnconfirmedCreateChild, FailedCreateChild, IncompleteCreateStdout, InvalidCreatedContainerId,
     MissingDesignatedStartChild, StartChildAlreadyDesignated, FailedStartChild,
@@ -74,6 +74,18 @@ struct OwnedChildRequest {
     recordWake: Notify,
 }
 
+impl OwnedChildRequest {
+    fn frecordCreate() -> Arc<Self> {
+        Arc::new(Self { identityChild: OwnedChildIdentity { recordIdentity: Arc::new(OwnedChildIdentityState) },
+            recordCancelRequested: AtomicBool::new(false), recordWake: Notify::new() })
+    }
+
+    fn fnRequestCancel(&self) {
+        self.recordCancelRequested.store(true, Ordering::Release);
+        self.recordWake.notify_one();
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct OwnedChildCancellation { recordRequest: Arc<OwnedChildRequest> }
 
@@ -82,8 +94,7 @@ impl OwnedChildCancellation {
         if !Arc::ptr_eq(&self.recordRequest.identityChild.recordIdentity, &identityExpected.recordIdentity) {
             return Err(OwnedChildRefusal::WrongChild);
         }
-        self.recordRequest.recordCancelRequested.store(true, Ordering::Release);
-        self.recordRequest.recordWake.notify_one();
+        self.recordRequest.fnRequestCancel();
         Ok(())
     }
 }
@@ -212,7 +223,10 @@ enum OwnedChildPoll {
 
 enum OwnedChildSignal { AlreadyExited(ExitStatus), TerminateSent }
 
-fn fnValidateTiming(recordTiming: &OwnedChildTiming) -> Result<(), OwnedChildRefusal> {
+fn fnValidateChildLaunch(baInput: &[u8], recordLimits: &OwnedChildCaptureLimits, recordTiming: &OwnedChildTiming)
+    -> Result<(), OwnedChildRefusal>
+{
+    if baInput.len() > recordLimits.iMaximumInputBytes { return Err(OwnedChildRefusal::InputTooLarge); }
     let recordNow = Instant::now();
     for recordGrace in [recordTiming.recordTerminateGrace, recordTiming.recordFinalWaitGrace, recordTiming.recordPipeDrainGrace] {
         if recordNow.checked_add(recordGrace).is_none() { return Err(OwnedChildRefusal::InvalidTiming); }
@@ -223,17 +237,21 @@ fn fnValidateTiming(recordTiming: &OwnedChildTiming) -> Result<(), OwnedChildRef
 /// An internal process primitive: this does not admit a resource or journal a launch.
 /// A host executor must first supply its real suspended gate and owning admission.
 /// There is no constructor accepting an existing Child, PID or callback.
-pub(crate) fn frecordSpawnOwnedChild(mut processCommand: Command, baInput: Vec<u8>, recordLimits: OwnedChildCaptureLimits, recordTiming: OwnedChildTiming) -> Result<OwnedChildLaunch, OwnedChildSpawnFailure> {
-    if baInput.len() > recordLimits.iMaximumInputBytes {
-        return Err(OwnedChildSpawnFailure::Refused(OwnedChildRefusal::InputTooLarge));
-    }
-    fnValidateTiming(&recordTiming).map_err(OwnedChildSpawnFailure::Refused)?;
+pub(crate) fn frecordSpawnOwnedChild(processCommand: Command, baInput: Vec<u8>, recordLimits: OwnedChildCaptureLimits, recordTiming: OwnedChildTiming) -> Result<OwnedChildLaunch, OwnedChildSpawnFailure> {
+    fnValidateChildLaunch(&baInput, &recordLimits, &recordTiming).map_err(OwnedChildSpawnFailure::Refused)?;
+    frecordSpawnCheckedChild(processCommand, baInput, recordLimits, recordTiming, OwnedChildRequest::frecordCreate())
+        .map_err(OwnedChildSpawnFailure::Io)
+}
+
+fn frecordSpawnCheckedChild(
+    mut processCommand: Command, baInput: Vec<u8>, recordLimits: OwnedChildCaptureLimits,
+    recordTiming: OwnedChildTiming, recordRequest: Arc<OwnedChildRequest>,
+) -> io::Result<OwnedChildLaunch> {
     processCommand.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(false);
-    let mut processChild = processCommand.spawn().map_err(OwnedChildSpawnFailure::Io)?;
+    let mut processChild = processCommand.spawn()?;
     // A just-created, unpolled Tokio child has its live PID and all three requested pipes.
     let iSpawnedPid = processChild.id().expect("a newly spawned child has not been reaped");
-    let identityChild = OwnedChildIdentity { recordIdentity: Arc::new(OwnedChildIdentityState) };
-    let recordRequest = Arc::new(OwnedChildRequest { identityChild: identityChild.clone(), recordCancelRequested: AtomicBool::new(false), recordWake: Notify::new() });
+    let identityChild = recordRequest.identityChild.clone();
     let recordChild = OwnedChild {
         iSpawnedPid, optionalfileStdin: processChild.stdin.take(), optionalfileStdout: processChild.stdout.take(), optionalfileStderr: processChild.stderr.take(), processChild,
         identityChild: identityChild.clone(), recordRequest: recordRequest.clone(), baInput, iInputBytesWritten: 0,
@@ -252,16 +270,69 @@ pub(crate) enum ReservedStartIssueError {
     Owner(OwnershipRegistryError),
 }
 
+#[derive(Default)]
+struct ReservedStartLaunchControl {
+    bCancelRequested: bool,
+    optionalrecordChildRequest: Option<Arc<OwnedChildRequest>>,
+}
+
+/// Shared access to the existing cancellation latch without borrowing the worker's child.
+pub(crate) struct ReservedStartControl {
+    recordReservation: Arc<StartReservation>,
+    sReservationLabel: String,
+    lockLaunch: Mutex<ReservedStartLaunchControl>,
+    optionalrecordCompletion: Option<watch::Receiver<bool>>,
+}
+
+impl ReservedStartControl {
+    fn flockLaunch(&self) -> Result<MutexGuard<'_, ReservedStartLaunchControl>, OwnedChildRefusal> {
+        self.lockLaunch.lock().map_err(|_| OwnedChildRefusal::StartControlUnavailable)
+    }
+
+    fn fnRequireReservation(&self, recordReservation: &Arc<StartReservation>) -> Result<(), OwnedChildRefusal> {
+        if !Arc::ptr_eq(&self.recordReservation, recordReservation) {
+            return Err(OwnedChildRefusal::WrongStartReservation);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn fsBorrowReservationLabel(&self, recordReservation: &Arc<StartReservation>) -> Result<&str, OwnedChildRefusal> {
+        self.fnRequireReservation(recordReservation)?;
+        Ok(&self.sReservationLabel)
+    }
+
+    pub(crate) fn foptionalrecordCloneCompletion(&self) -> Option<watch::Receiver<bool>> {
+        self.optionalrecordCompletion.clone()
+    }
+
+    pub(crate) fn fnMarkCancelRequested(&self, recordReservation: &Arc<StartReservation>) -> Result<(), OwnedChildRefusal> {
+        self.fnRequireReservation(recordReservation)?;
+        self.flockLaunch()?.bCancelRequested = true;
+        Ok(())
+    }
+
+    pub(crate) fn fnRequestCancel(&self, recordReservation: &Arc<StartReservation>) -> Result<(), OwnedChildRefusal> {
+        self.fnRequireReservation(recordReservation)?;
+        let optionalrecordRequest = {
+            let mut lockLaunch = self.flockLaunch()?;
+            lockLaunch.bCancelRequested = true;
+            lockLaunch.optionalrecordChildRequest.clone()
+        };
+        if let Some(recordRequest) = optionalrecordRequest {
+            recordRequest.fnRequestCancel();
+        }
+        Ok(())
+    }
+}
+
 /// Owns sequential direct children for a single already admitted start attempt.
 #[must_use = "Retain the start task through supervision and direct-child settlement"]
 pub(crate) struct ReservedStartTask {
-    recordReservation: Arc<StartReservation>,
-    sReservationLabel: String,
+    recordControl: Arc<ReservedStartControl>,
     optionaltCreateChild: Option<(Arc<JournalRecord>, OwnedChildIdentity)>,
     optionalidentityStartChild: Option<OwnedChildIdentity>,
     optionalsCreatedContainerId: Option<String>,
     optionalrecordLaunch: Option<OwnedChildLaunch>,
-    bCancelRequested: bool,
     bEarlierProcessWasSignalled: bool,
 }
 
@@ -281,23 +352,29 @@ impl ReservedStartTask {
         dictRegistry.fnIssueStartTaskForInitiator(
             recordOwner, &recordReservation, &sReservationLabel, optionalidentityInitiator,
         ).map_err(ReservedStartIssueError::Owner)?;
-        Ok(Self { recordReservation, sReservationLabel, optionaltCreateChild: None, optionalsCreatedContainerId: None,
+        let recordControl = Arc::new(ReservedStartControl { recordReservation, sReservationLabel,
+            lockLaunch: Mutex::default(), optionalrecordCompletion: None });
+        Ok(Self { recordControl, optionaltCreateChild: None, optionalsCreatedContainerId: None,
             optionalidentityStartChild: None, optionalrecordLaunch: None,
-            bCancelRequested: false, bEarlierProcessWasSignalled: false })
+            bEarlierProcessWasSignalled: false })
     }
 
     fn fnRequireReservation(&self, recordReservation: &Arc<StartReservation>) -> Result<(), OwnedChildRefusal> {
-        if !Arc::ptr_eq(&self.recordReservation, recordReservation) {
-            return Err(OwnedChildRefusal::WrongStartReservation);
-        }
-        Ok(())
+        self.recordControl.fnRequireReservation(recordReservation)
     }
 
     pub(crate) fn fsBorrowReservationLabel(
         &self, recordReservation: &Arc<StartReservation>,
     ) -> Result<&str, OwnedChildRefusal> {
-        self.fnRequireReservation(recordReservation)?;
-        Ok(&self.sReservationLabel)
+        self.recordControl.fsBorrowReservationLabel(recordReservation)
+    }
+
+    pub(crate) fn frecordBorrowControl(&self) -> &ReservedStartControl { &self.recordControl }
+
+    pub(crate) fn frecordBindSupervisor(&mut self, recordTicket: watch::Receiver<bool>) -> Arc<ReservedStartControl> {
+        let recordControl = Arc::get_mut(&mut self.recordControl).expect("first admitted registration owns its control");
+        recordControl.optionalrecordCompletion = Some(recordTicket);
+        Arc::clone(&self.recordControl)
     }
 
     pub(crate) fn fsBorrowUnlaunchedStartLabel(
@@ -337,7 +414,7 @@ impl ReservedStartTask {
         &self, recordReservation: &Arc<StartReservation>, recordPromotion: &Arc<JournalRecord>,
     ) -> Result<&str, OwnedChildRefusal> {
         self.fnRequireReservation(recordReservation)?;
-        if self.bCancelRequested {
+        if self.recordControl.flockLaunch()?.bCancelRequested {
             return Err(OwnedChildRefusal::StartCancelled);
         }
         let identityCreate = self.fidentityRequireCreatePromotion(recordPromotion)?;
@@ -375,7 +452,7 @@ impl ReservedStartTask {
         }
         let sTarget = self.optionalsCreatedContainerId.as_deref()
             .ok_or(OwnedChildRefusal::UnconfirmedCreateChild)?;
-        let bCancellationRequested = self.bCancelRequested || recordReceipt.bCancelRequested
+        let bCancellationRequested = self.recordControl.flockLaunch()?.bCancelRequested || recordReceipt.bCancelRequested
             || recordReceipt.optionalrecordStopReason == Some(OwnedChildStopReason::CancelRequested);
         Ok((sTarget, bCancellationRequested))
     }
@@ -401,17 +478,11 @@ impl ReservedStartTask {
     }
 
     pub(crate) fn fnMarkCancelRequested(&mut self, recordReservation: &Arc<StartReservation>) -> Result<(), OwnedChildRefusal> {
-        self.fnRequireReservation(recordReservation)?;
-        self.bCancelRequested = true;
-        Ok(())
+        self.recordControl.fnMarkCancelRequested(recordReservation)
     }
 
     pub(crate) fn fnRequestCancel(&mut self, recordReservation: &Arc<StartReservation>) -> Result<(), OwnedChildRefusal> {
-        self.fnMarkCancelRequested(recordReservation)?;
-        if let Some(recordLaunch) = &self.optionalrecordLaunch {
-            recordLaunch.recordCancellation.fnRequestCancel(&recordLaunch.identityChild)?;
-        }
-        Ok(())
+        self.recordControl.fnRequestCancel(recordReservation)
     }
 
     /// Check and adopt synchronously so an await cannot lose custody of a spawned child.
@@ -419,20 +490,48 @@ impl ReservedStartTask {
         &mut self, recordReservation: &Arc<StartReservation>, processCommand: Command, baInput: Vec<u8>,
         recordLimits: OwnedChildCaptureLimits, recordTiming: OwnedChildTiming,
     ) -> Result<(), OwnedChildSpawnFailure> {
+        self.fnLaunchChildWithPublication(recordReservation, processCommand, baInput, recordLimits, recordTiming, || {})
+    }
+
+    fn fnLaunchChildWithPublication<F>(
+        &mut self, recordReservation: &Arc<StartReservation>, processCommand: Command, baInput: Vec<u8>,
+        recordLimits: OwnedChildCaptureLimits, recordTiming: OwnedChildTiming, genericAfterPublication: F,
+    ) -> Result<(), OwnedChildSpawnFailure>
+    where F: FnOnce(),
+    {
         self.fnRequireReservation(recordReservation).map_err(OwnedChildSpawnFailure::Refused)?;
-        if self.bCancelRequested {
-            return Err(OwnedChildSpawnFailure::Refused(OwnedChildRefusal::StartCancelled));
-        }
-        if let Some(recordLaunch) = &self.optionalrecordLaunch {
-            let recordReceipt = recordLaunch.recordChild.frecordBorrowReceipt(&recordLaunch.identityChild)
-                .map_err(OwnedChildSpawnFailure::Refused)?;
-            if !recordReceipt.fbIsDirectChildSettled() {
-                return Err(OwnedChildSpawnFailure::Refused(OwnedChildRefusal::UnsettledStartChild));
+        let resultValidation = fnValidateChildLaunch(&baInput, &recordLimits, &recordTiming);
+        let recordRequest = OwnedChildRequest::frecordCreate();
+        let optionalrecordPrevious = {
+            let mut lockLaunch = self.recordControl.flockLaunch().map_err(OwnedChildSpawnFailure::Refused)?;
+            if lockLaunch.bCancelRequested {
+                return Err(OwnedChildSpawnFailure::Refused(OwnedChildRefusal::StartCancelled));
             }
-            self.bEarlierProcessWasSignalled |= recordReceipt.fbWasSignalled();
+            if let Some(recordLaunch) = &self.optionalrecordLaunch {
+                let recordReceipt = recordLaunch.recordChild.frecordBorrowReceipt(&recordLaunch.identityChild)
+                    .map_err(OwnedChildSpawnFailure::Refused)?;
+                if !recordReceipt.fbIsDirectChildSettled() {
+                    return Err(OwnedChildSpawnFailure::Refused(OwnedChildRefusal::UnsettledStartChild));
+                }
+                self.bEarlierProcessWasSignalled |= recordReceipt.fbWasSignalled();
+            }
+            resultValidation.map_err(OwnedChildSpawnFailure::Refused)?;
+            lockLaunch.optionalrecordChildRequest.replace(Arc::clone(&recordRequest))
+        };
+        // Cancel can mark this exact request while spawn is in flight. Only the child owner delivers signals.
+        genericAfterPublication();
+        match frecordSpawnCheckedChild(processCommand, baInput, recordLimits, recordTiming, recordRequest) {
+            Ok(recordLaunch) => {
+                self.optionalrecordLaunch = Some(recordLaunch);
+                Ok(())
+            }
+            Err(errorSpawn) => {
+                if let Ok(mut lockLaunch) = self.recordControl.flockLaunch() {
+                    lockLaunch.optionalrecordChildRequest = optionalrecordPrevious;
+                }
+                Err(OwnedChildSpawnFailure::Io(errorSpawn))
+            }
         }
-        self.optionalrecordLaunch = Some(frecordSpawnOwnedChild(processCommand, baInput, recordLimits, recordTiming)?);
-        Ok(())
     }
 
     /// The fixture supplies a local command. Real Docker creation has no caller here.
@@ -482,7 +581,7 @@ impl ReservedStartTask {
         &self, recordReservation: &Arc<StartReservation>,
     ) -> Result<(bool, bool), OwnedChildRefusal> {
         self.fnRequireReservation(recordReservation)?;
-        if !self.bCancelRequested { return Err(OwnedChildRefusal::StartAdmissionOpen); }
+        if !self.recordControl.flockLaunch()?.bCancelRequested { return Err(OwnedChildRefusal::StartAdmissionOpen); }
         let Some(recordLaunch) = &self.optionalrecordLaunch else { return Ok((true, false)); };
         let recordReceipt = recordLaunch.recordChild.frecordBorrowReceipt(&recordLaunch.identityChild)?;
         Ok((recordReceipt.fbIsDirectChildSettled(),
@@ -1057,6 +1156,64 @@ mod tests {
                 assert_eq!(resultStarted, Err(OwnedChildRefusal::FailedStartChild));
             }
         }
+    }
+
+    #[tokio::test]
+    async fn fnCancelThePublishedNextChildBeforeSpawnAndKeepThePriorChildIndependent() {
+        let (mut recordTask, recordReservation) = ftIssueFixtureStartTask();
+        fnLaunchStartFixture(&mut recordTask, &recordReservation, "exit 0").unwrap();
+        let recordFirst = recordTask.frecordSuperviseCurrent(&recordReservation).await.unwrap();
+        fnAssertClosed(&recordFirst);
+        assert!(recordFirst.optionalprocessExit.unwrap().success());
+        let recordControl = Arc::clone(&recordTask.recordControl);
+        let recordPrevious = {
+            let lockLaunch = recordControl.lockLaunch.try_lock().unwrap();
+            lockLaunch.optionalrecordChildRequest.as_ref().unwrap().clone()
+        };
+
+        let resultInvalidInput = recordTask.fnLaunchChildWithPublication(
+            &recordReservation, Command::new("/bin/true"), vec![1],
+            OwnedChildCaptureLimits { iMaximumInputBytes: 0, iMaximumStdoutBytes: 16, iMaximumStderrBytes: 16 },
+            frecordTiming(), || panic!("a refused launch must never publish a request"));
+        assert!(matches!(resultInvalidInput, Err(OwnedChildSpawnFailure::Refused(OwnedChildRefusal::InputTooLarge))));
+        let resultFailedSpawn = recordTask.fnLaunchChild(&recordReservation, Command::new("/"), Vec::new(),
+            OwnedChildCaptureLimits { iMaximumInputBytes: 0, iMaximumStdoutBytes: 16, iMaximumStderrBytes: 16 },
+            frecordTiming());
+        assert!(matches!(resultFailedSpawn, Err(OwnedChildSpawnFailure::Io(_))));
+        assert!(Arc::ptr_eq(recordControl.lockLaunch.try_lock().unwrap().optionalrecordChildRequest.as_ref().unwrap(), &recordPrevious));
+
+        let mut optionalrecordPublished = None;
+        let mut processCommand = Command::new("/bin/sleep");
+        processCommand.arg("10");
+        recordTask.fnLaunchChildWithPublication(&recordReservation, processCommand, Vec::new(),
+            OwnedChildCaptureLimits { iMaximumInputBytes: 0, iMaximumStdoutBytes: 16, iMaximumStderrBytes: 16 },
+            frecordTiming(), || {
+                let recordPublished = {
+                    let lockLaunch = recordControl.lockLaunch.try_lock().expect("spawn boundary must leave Cancel unblocked");
+                    lockLaunch.optionalrecordChildRequest.as_ref().unwrap().clone()
+                };
+                assert!(!Arc::ptr_eq(&recordPublished, &recordPrevious));
+                recordControl.fnMarkCancelRequested(&recordReservation).unwrap();
+                assert!(!recordPublished.recordCancelRequested.load(Ordering::Acquire));
+                recordControl.fnRequestCancel(&recordReservation).unwrap();
+                assert!(recordPublished.recordCancelRequested.load(Ordering::Acquire));
+                assert!(!recordPrevious.recordCancelRequested.load(Ordering::Acquire));
+                optionalrecordPublished = Some(recordPublished);
+            }).unwrap();
+
+        let recordLaunch = recordTask.optionalrecordLaunch.as_ref().unwrap();
+        let bAdoptedPublished = optionalrecordPublished.is_some_and(|recordPublished|
+            Arc::ptr_eq(&recordLaunch.recordChild.recordRequest, &recordPublished));
+        let bAdoptedCancelled = recordLaunch.recordChild.recordRequest.recordCancelRequested.load(Ordering::Acquire);
+        if !bAdoptedCancelled {
+            recordLaunch.recordCancellation.fnRequestCancel(&recordLaunch.identityChild).unwrap();
+        }
+        let recordReceipt = tokio::time::timeout(Duration::from_secs(7),
+            recordTask.frecordSuperviseCurrent(&recordReservation)).await.unwrap().unwrap();
+        fnAssertClosed(&recordReceipt);
+        assert!(bAdoptedPublished && bAdoptedCancelled);
+        assert_eq!(recordReceipt.optionalrecordStopReason, Some(OwnedChildStopReason::CancelRequested));
+        assert!(recordReceipt.fbWasSignalled());
     }
 
     #[tokio::test]
