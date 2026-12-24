@@ -15,13 +15,9 @@ fn frecordCreateMonitorFixture(
             let recordMemory = Arc::clone(&recordMemory);
             async move {
                 let dictRegistry = lockRegistry.lock().await;
-                match frecordCheckMonitorRead(&recordEngine, &dictRegistry, &recordRequest, &sId, bIsHub).unwrap() {
-                    BrowserContainerRead::Owned(recordOwner) => Json(recordMemory.frecordDescribeMemoryForTarget(
-                        Some(&recordOwner), &sId, S_NOW, |_| false,
-                    ).unwrap()).into_response(),
-                    BrowserContainerRead::Refused(recordResponse) => recordResponse,
-                    BrowserContainerRead::AgentLaneRequired => panic!("browser fixture cannot serve an agent"),
-                }
+                frecordCheckMonitorRead(&recordEngine, &dictRegistry, &recordRequest, &sId, bIsHub).unwrap()
+                    .foptionalrecordBuildMemoryResponse(&recordMemory, S_NOW, |sName| sName.fsBorrowName() == "local")
+                    .unwrap().expect("browser fixture cannot serve an agent")
             }
         },
     ))
@@ -97,6 +93,42 @@ async fn fnRequireTheCurrentSessionAndLeaseBeforeOpeningMemory() {
 }
 
 #[tokio::test]
+async fn fnSendAnExactAggregateAndKeepHostMemoryInapplicable() {
+    let (recordEngine, iPort, recordStop, taskServer) = ftStartHttp().await;
+    let recordIssued = frecordRedeemBrowser(&recordEngine, iPort).await;
+    let recordHost = frecordRedeemBrowser(&recordEngine, iPort).await;
+    let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+    let sId = "b812".repeat(16);
+    ftAdoptBrowserContainerFixture(&mut dictRegistry, recordIssued.fsBorrowSessionId(), "project",
+        "container-record", "container-lease", Some(&sId));
+    ftAdoptBrowserContainerFixture(&mut dictRegistry, recordHost.fsBorrowSessionId(), "local",
+        "host-record", "host-lease", Some("local"));
+    let recordMemory = Arc::new(ContainerMemoryStore::default());
+    let sName = ResourceName::fsCreate("project".into());
+    let sHost = ResourceName::fsCreate("local".into());
+    let sPrior = "ba17".repeat(16);
+    for (sTarget, iCount) in [(sPrior.as_str(), 1), (sId.as_str(), u64::MAX)] {
+        let recordSample = crate::cgroupMemory::frecordParseCgroupMemory(
+            &format!("@@ cgroup v2\n@@ file memory.events\noom_kill {iCount}")).unwrap();
+        recordMemory.fnRecordMeasurement(&sName, sTarget, recordSample, (None, false), S_NOW).unwrap();
+    }
+    let (iMonitor, recordFinish, taskRouter) = ftServeFixtureRouter(frecordCreateMonitorFixture(
+        Arc::clone(&recordEngine), Arc::new(Mutex::new(dictRegistry)), Arc::clone(&recordMemory), true,
+    )).await;
+    let (iStatus, _, baReply) = ftSendToPath("GET", iMonitor, &format!("127.0.0.1:{iMonitor}"),
+        &format!("/api/monitor/{sId}/memory"), &[("X-Session-Token", recordIssued.fsBorrowCredential()),
+            ("X-Vaibify-Lease", "container-lease")], &[]).await;
+    assert_eq!(iStatus, 200);
+    assert!(std::str::from_utf8(&baReply).unwrap().contains("\"iKillCount\":18446744073709551616"));
+    let jsonHost = fjsonReadMonitor(iMonitor, "local", recordHost.fsBorrowCredential(), "host-lease", 200).await;
+    assert_eq!(jsonHost["dictCurrent"]["sLevel"], "notApplicable");
+    assert_eq!(jsonHost["iKillCount"], 0);
+    assert!(recordMemory.foptionalrecordReadHistory(&sHost).is_none());
+    fnStopHttp(recordFinish, taskRouter).await;
+    fnStopHttp(recordStop, taskServer).await;
+}
+
+#[tokio::test]
 async fn fnOfferReclaimOnlyInTheHubToAnAuthenticatedBrowser() {
     let (recordEngine, iPort, recordStop, taskServer) = ftStartHttp().await;
     let recordIssued = frecordRedeemBrowser(&recordEngine, iPort).await;
@@ -133,8 +165,10 @@ async fn fnSelectTheFirstAdoptedOwnerAndKeepAgentRequestsSeparate() {
     let recordRequest = Request::builder().header("X-Vaibify-Session", "agent-fixture")
         .header("X-Session-Token", recordIssued.fsBorrowCredential()).header("X-Vaibify-Lease", "first-lease")
         .body(axum::body::Body::empty()).unwrap();
-    assert!(matches!(frecordCheckMonitorRead(&recordEngine, &dictRegistry, &recordRequest, "shared", true),
-        Ok(BrowserContainerRead::AgentLaneRequired)));
+    let recordRead = frecordCheckMonitorRead(&recordEngine, &dictRegistry, &recordRequest, "shared", true).unwrap();
+    assert!(matches!(recordRead, BrowserContainerRead::AgentLaneRequired));
+    assert!(recordRead.foptionalrecordBuildMemoryResponse(&ContainerMemoryStore::default(), S_NOW,
+        |_| panic!("no browser lookup for an agent")).unwrap().is_none());
     let (iMonitor, recordFinish, taskRouter) = ftServeFixtureRouter(frecordCreateMonitorFixture(
         Arc::clone(&recordEngine), Arc::new(Mutex::new(dictRegistry)), Arc::new(ContainerMemoryStore::default()), true,
     )).await;

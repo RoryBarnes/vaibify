@@ -77,18 +77,38 @@ fn frecordJsonError(iStatus: u16, sDetail: &str) -> Response {
     (StatusCode::from_u16(iStatus).expect("fixed HTTP status"), Json(serde_json::json!({"detail":sDetail}))).into_response()
 }
 
-pub(crate) enum BrowserContainerRead {
-    Owned(OwnershipSnapshot),
+pub(crate) enum BrowserContainerRead<'read> {
+    Owned { recordOwner: OwnershipSnapshot, sContainerId: &'read str },
     Refused(Response),
     AgentLaneRequired,
 }
 
+impl BrowserContainerRead<'_> {
+    /// Answer from the sampler without a second owner lookup or daemon call.
+    /// An agent request has no browser response.
+    pub(crate) fn foptionalrecordBuildMemoryResponse(
+        self, recordMemory: &crate::containerMemory::ContainerMemoryStore, sNowIso: &str,
+        fbIsHostProject: impl Fn(&ResourceName) -> bool,
+    ) -> Result<Option<Response>, crate::cgroupMemory::CgroupMemoryError> {
+        match self {
+            Self::Owned { recordOwner, sContainerId } => {
+                let recordReport = recordMemory.frecordDescribeMemoryForTarget(
+                    Some(&recordOwner), sContainerId, sNowIso, fbIsHostProject,
+                )?;
+                Ok(Some(Json(recordReport).into_response()))
+            }
+            Self::Refused(recordResponse) => Ok(Some(recordResponse)),
+            Self::AgentLaneRequired => Ok(None),
+        }
+    }
+}
+
 /// Only for ordinary monitor GETs after the common request checks. An
 /// agent presentation stays with its own authority even on a browser request.
-pub(crate) fn frecordCheckMonitorRead(
-    recordEngine: &BrowserBootstrapEngine, dictRegistry: &RuntimeOwnershipRegistry,
-    recordRequest: &Request, sContainerId: &str, bIsHub: bool,
-) -> Result<BrowserContainerRead, BrowserConnectionError> {
+pub(crate) fn frecordCheckMonitorRead<'read>(
+    recordEngine: &BrowserBootstrapEngine, dictRegistry: &'read RuntimeOwnershipRegistry,
+    recordRequest: &Request, sContainerId: &'read str, bIsHub: bool,
+) -> Result<BrowserContainerRead<'read>, BrowserConnectionError> {
     let dictHeaders = recordRequest.headers();
     if dictHeaders.get("x-vaibify-session").is_some_and(|sValue| !sValue.as_bytes().is_empty()) {
         return Ok(BrowserContainerRead::AgentLaneRequired);
@@ -99,7 +119,7 @@ pub(crate) fn frecordCheckMonitorRead(
     let recordRefusal = match recordEngine.foptionalrecordCheckBrowserContainerRead(
         dictRegistry, sContainerId, sCredential, &identityLease,
     ) {
-        Ok(Some(recordOwner)) => return Ok(BrowserContainerRead::Owned(recordOwner)),
+        Ok(Some(recordOwner)) => return Ok(BrowserContainerRead::Owned { recordOwner, sContainerId }),
         Ok(None) if bIsHub => (StatusCode::FORBIDDEN, Json(serde_json::json!({"detail": {
             "sMessage": "This project is no longer claimed by this session. Select it again to claim it.",
             "sRefusal": "claim-required"
