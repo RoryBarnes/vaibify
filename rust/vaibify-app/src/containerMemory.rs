@@ -288,10 +288,17 @@ impl ContainerMemoryStore {
         &self, lockRegistry: &tokio::sync::Mutex<vaibify_runtime::ownershipRegistry::RuntimeOwnershipRegistry>,
         sContainerId: &str, sNowIso: &str, fbIsHostProject: impl Fn(&ResourceName) -> bool,
     ) -> Result<incident::MemoryReport, CgroupMemoryError> {
-        let optionaltTarget = lockRegistry.lock().await.flistCaptureMemoryTargets().into_iter()
-            .find(|(_, sId)| sId == sContainerId);
-        let bOwned = optionaltTarget.is_some();
-        let sName = optionaltTarget.map(|(sName, _)| sName)
+        let optionalrecordOwner = lockRegistry.lock().await.foptionalrecordCaptureContainerOwner(sContainerId);
+        self.frecordDescribeMemoryForTarget(optionalrecordOwner.as_ref(), sContainerId, sNowIso, fbIsHostProject)
+    }
+
+    /// A browser read can use its checked owner without awaiting a second lookup.
+    pub(crate) fn frecordDescribeMemoryForTarget(
+        &self, optionalrecordOwner: Option<&vaibify_runtime::ownershipRegistry::OwnershipSnapshot>,
+        sContainerId: &str, sNowIso: &str, fbIsHostProject: impl Fn(&ResourceName) -> bool,
+    ) -> Result<incident::MemoryReport, CgroupMemoryError> {
+        let bOwned = optionalrecordOwner.is_some();
+        let sName = optionalrecordOwner.map(|recordOwner| recordOwner.fsBorrowResourceName().clone())
             .unwrap_or_else(|| ResourceName::fsCreate(sContainerId.to_owned()));
         let bHostProject = fbIsHostProject(&sName);
         let mut recordHistory = if bHostProject {

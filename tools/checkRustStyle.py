@@ -45,6 +45,7 @@ DICT_RUST_TYPE_FAMILIES = {
         "DockerRuntime", "StartFailure", "StartRetryObservation",
         "StartResultState", "StartProgress", "StartCancelOutcome", "StartCancelObservation", "StartCancelState", "Waker",
         "BrowserStartCancelWait", "BrowserStartCancelReport", "Condvar",
+        "BrowserContainerRead",
         "BrowserLane", "BrowserActivity", "BrowserConnection", "BrowserSocketTask", "StartReservation", "LiveStartReservation",
         "AgentActivity", "AdmittedAgentRequest",
         "ReleaseActivity", "BrowserReleaseObservation",

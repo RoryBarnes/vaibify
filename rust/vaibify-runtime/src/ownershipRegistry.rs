@@ -425,6 +425,15 @@ impl RuntimeOwnershipRegistry {
         Some((recordOwner.frecordCaptureOwnership(sName), recordOwner.recordActivity))
     }
 
+    /// A read by container ID addresses the first matching adopted owner.
+    pub fn foptionalrecordCaptureContainerOwner(&self, sContainerId: &str) -> Option<OwnershipSnapshot> {
+        if sContainerId.is_empty() { return None; }
+        let (sName, recordOwner) = self.dictOwners.iter()
+            .filter(|(_, recordOwner)| recordOwner.optionalsContainerId.as_deref() == Some(sContainerId))
+            .min_by_key(|(_, recordOwner)| recordOwner.iAdoptionOrder)?;
+        Some(recordOwner.frecordCaptureOwnership(sName))
+    }
+
     /// Sample in Python's owner insertion order. A transfer preserves the row.
     /// The caller resolves project mode after dropping the registry guard.
     pub fn flistCaptureMemoryTargets(&self) -> Vec<(ResourceName, String)> {

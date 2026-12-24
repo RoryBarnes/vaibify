@@ -716,6 +716,26 @@ impl BrowserBootstrapEngine {
         Ok(tSettlement)
     }
 
+    /// Check a browser read after the ordinary session middleware. The
+    /// middleware owns the activity timestamp. This grants no mutation.
+    pub(crate) fn foptionalrecordCheckBrowserContainerRead(
+        &self, dictRegistry: &RuntimeOwnershipRegistry, sContainerId: &str,
+        sCredential: &str, identityLease: &LeaseIdentity,
+    ) -> Result<Option<OwnershipSnapshot>, BrowserConnectionError> {
+        let mut dictStore = self.lockStore.lock().map_err(|_| BrowserConnectionError::CredentialStoreUnavailable)?;
+        let recordSession = dictStore.foptionalrecordBorrowActiveSessionForCredential(sCredential)
+            .ok_or(BrowserConnectionError::InvalidCredential)?;
+        let Some(recordOwner) = dictRegistry.foptionalrecordCaptureContainerOwner(sContainerId) else {
+            return Ok(None);
+        };
+        let identityBrowser = BrowserSessionIdentity::fidentityCreateSession(recordSession.sSessionId.clone());
+        if !dictRegistry.fbBrowserSessionOwnsLease(&recordOwner, &identityBrowser, identityLease)
+            .map_err(BrowserConnectionError::Owner)? {
+            return Err(BrowserConnectionError::Owner(OwnershipRegistryError::ForeignLease));
+        }
+        Ok(Some(recordOwner))
+    }
+
     /// Check the socket's original credential immediately before dispatch.
     pub(crate) fn fbAuthorizeBrowserFrame(
         &self, dictRegistry: &RuntimeOwnershipRegistry, recordConnection: &BrowserConnection,
@@ -1322,11 +1342,16 @@ mod tests {
         let sName = recordSession.ftBorrowResourceIdentity().0.clone();
         let recordHosted = ClaimTargetObservation::frecordObserve(sName.clone(), ClaimProjectMode::Host).await.unwrap();
         let recordUnavailable = ClaimTargetObservation::frecordObserve(
-            sName, ClaimProjectMode::Container(None),
+            sName.clone(), ClaimProjectMode::Container(None),
         ).await.unwrap();
         let recordOwner = CanonicalJournalOwner::frecordAdoptAuthenticatedBrowserClaim(
             recordSession, &mut dictRegistry, identityOwnership.clone(), &recordHosted, &recordEngine, sCredential,
         ).unwrap();
+        let recordObserved = recordEngine.foptionalrecordCheckBrowserContainerRead(
+            &dictRegistry, sName.fsBorrowName(), sCredential,
+            &LeaseIdentity::fidentityCreateLease("fixture-lease".into()),
+        ).unwrap().unwrap();
+        assert_eq!(recordObserved.fsBorrowResourceName(), &sName);
         let recordSession = recordOwner.frecordTakeCurrentSession(&dictRegistry).unwrap();
         let errorDuplicate = CanonicalJournalOwner::frecordAdoptAuthenticatedBrowserClaim(
             recordSession, &mut dictRegistry, identityOwnership, &recordUnavailable, &recordEngine, sCredential,

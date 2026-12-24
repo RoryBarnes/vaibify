@@ -77,6 +77,41 @@ fn frecordJsonError(iStatus: u16, sDetail: &str) -> Response {
     (StatusCode::from_u16(iStatus).expect("fixed HTTP status"), Json(serde_json::json!({"detail":sDetail}))).into_response()
 }
 
+pub(crate) enum BrowserContainerRead {
+    Owned(OwnershipSnapshot),
+    Refused(Response),
+    AgentLaneRequired,
+}
+
+/// Only for ordinary monitor GETs after the common request checks. An
+/// agent presentation stays with its own authority even on a browser request.
+pub(crate) fn frecordCheckMonitorRead(
+    recordEngine: &BrowserBootstrapEngine, dictRegistry: &RuntimeOwnershipRegistry,
+    recordRequest: &Request, sContainerId: &str, bIsHub: bool,
+) -> Result<BrowserContainerRead, BrowserConnectionError> {
+    let dictHeaders = recordRequest.headers();
+    if dictHeaders.get("x-vaibify-session").is_some_and(|sValue| !sValue.as_bytes().is_empty()) {
+        return Ok(BrowserContainerRead::AgentLaneRequired);
+    }
+    let sCredential = dictHeaders.get("x-session-token").and_then(|sValue| sValue.to_str().ok()).unwrap_or("");
+    let sLease = dictHeaders.get("x-vaibify-lease").and_then(|sValue| sValue.to_str().ok()).unwrap_or("");
+    let identityLease = LeaseIdentity::fidentityCreateLease(sLease.into());
+    let recordRefusal = match recordEngine.foptionalrecordCheckBrowserContainerRead(
+        dictRegistry, sContainerId, sCredential, &identityLease,
+    ) {
+        Ok(Some(recordOwner)) => return Ok(BrowserContainerRead::Owned(recordOwner)),
+        Ok(None) if bIsHub => (StatusCode::FORBIDDEN, Json(serde_json::json!({"detail": {
+            "sMessage": "This project is no longer claimed by this session. Select it again to claim it.",
+            "sRefusal": "claim-required"
+        }}))).into_response(),
+        Ok(None) | Err(BrowserConnectionError::InvalidCredential
+            | BrowserConnectionError::Owner(OwnershipRegistryError::ForeignLease)) =>
+            frecordJsonError(403, "You do not hold this container's lease; claim or connect to it first."),
+        Err(errorRead) => return Err(errorRead),
+    };
+    Ok(BrowserContainerRead::Refused(recordRefusal))
+}
+
 fn frecordBuildStartPollError(optionalsName: Option<&str>, sMessage: &str) -> Response {
     #[derive(serde::Serialize)]
     struct StartPollError<'a> {
@@ -458,6 +493,7 @@ pub(crate) use tests::{fnRequirePollHttpReply, fnRequireStartCancelReply, fnRequ
 #[cfg(test)]
 mod tests {
     use super::*;
+    mod monitorRead;
     use crate::browserBootstrap::{BootstrapIssuedSession, ReservationDaemonObservation};
     use crate::ownedChild::{
         OwnedChildCaptureLimits, OwnedChildRefusal, OwnedChildSpawnFailure, OwnedChildTiming, ReservedStartTask,
@@ -577,6 +613,13 @@ mod tests {
     fn ftAdoptBrowserFixture(
         dictRegistry: &mut RuntimeOwnershipRegistry, sSession: &str, sResource: &str, sId: &str, sLease: &str,
     ) -> (OwnershipSnapshot, LeaseIdentity) {
+        ftAdoptBrowserContainerFixture(dictRegistry, sSession, sResource, sId, sLease, None)
+    }
+
+    fn ftAdoptBrowserContainerFixture(
+        dictRegistry: &mut RuntimeOwnershipRegistry, sSession: &str, sResource: &str, sId: &str,
+        sLease: &str, optionalsContainerId: Option<&str>,
+    ) -> (OwnershipSnapshot, LeaseIdentity) {
         let sName = ResourceName::fsCreate(sResource.into());
         let identityResource = ResourceId::fidentityCreateId(sId.into());
         let identityLease = LeaseIdentity::fidentityCreateLease(sLease.into());
@@ -585,7 +628,8 @@ mod tests {
             LeaseGeneration::fiCreateGeneration(JournalInteger::fiCreateFromDecimal("7").unwrap()),
             BrowserSessionIdentity::fidentityCreateSession(sSession.into()),
         );
-        dictRegistry.fnRecordAdoptedOwner(sName.clone(), identityResource.clone(), identityOwner, None).unwrap();
+        dictRegistry.fnRecordAdoptedOwnerWithContainerId(sName.clone(), identityResource.clone(),
+            identityOwner, None, optionalsContainerId.map(str::to_owned)).unwrap();
         let recordOwner = dictRegistry.frecordCaptureOwnership(&sName, &identityResource).unwrap();
         (recordOwner, identityLease)
     }
@@ -2033,9 +2077,8 @@ mod tests {
         fnRequireStartHttpReply("GET", &sPath, recordRouter, iExpectedStatus, jsonExpected).await;
     }
 
-    async fn fnRequireStartHttpReply(
-        sMethod: &str, sPath: &str, recordRouter: Router, iExpectedStatus: u16, jsonExpected: serde_json::Value,
-    ) {
+    async fn ftServeFixtureRouter(recordRouter: Router)
+        -> (u16, Sender<()>, JoinHandle<Result<(), NativeBootstrapHttpError>>) {
         let recordListener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
         let iPort = recordListener.local_addr().unwrap().port();
         let (recordStop, recordShutdown) = oneshot::channel();
@@ -2044,6 +2087,13 @@ mod tests {
                 .with_graceful_shutdown(async move { let _ = recordShutdown.await; })
                 .await.map_err(NativeBootstrapHttpError::Listener)
         });
+        (iPort, recordStop, taskServer)
+    }
+
+    async fn fnRequireStartHttpReply(
+        sMethod: &str, sPath: &str, recordRouter: Router, iExpectedStatus: u16, jsonExpected: serde_json::Value,
+    ) {
+        let (iPort, recordStop, taskServer) = ftServeFixtureRouter(recordRouter).await;
         let (iStatus, sHeaders, baReply) = ftSendToPath(sMethod, iPort, &format!("127.0.0.1:{iPort}"), sPath, &[], &[]).await;
         fnStopHttp(recordStop, taskServer).await;
         assert_eq!(iStatus, iExpectedStatus);
