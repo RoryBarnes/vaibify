@@ -7,6 +7,7 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::{oneshot, watch};
+use vaibify_runtime::ownershipRegistry::{DurableTaskMember, OwnershipSnapshot, RuntimeOwnershipRegistry};
 use super::{BrowserBootstrapEngine, BrowserBootstrapStore, BrowserConnectionError, ResourceName};
 
 impl BrowserBootstrapStore {
@@ -16,6 +17,18 @@ impl BrowserBootstrapStore {
 }
 
 impl BrowserBootstrapEngine {
+    /// The caller holds the project gate and supplies an admitted owner. Register
+    /// before launching a member so shutdown cannot miss an outstanding receipt.
+    pub(crate) fn frecordRegisterAdmittedDurableMember(
+        &self, dictRegistry: &mut RuntimeOwnershipRegistry, recordOwner: &OwnershipSnapshot,
+        sTaskId: String, sOperation: String, sJoinableKind: &str, sMemberKey: &str,
+    ) -> Result<DurableTaskMember, BrowserConnectionError> {
+        let lockStore = self.flockRequireOpenClaimStore()?;
+        if lockStore.bClosed { return Err(BrowserConnectionError::ShuttingDown); }
+        dictRegistry.frecordBeginDurableTaskMember(recordOwner, sTaskId, sOperation, sJoinableKind, sMemberKey)
+            .map_err(BrowserConnectionError::Owner)
+    }
+
     /// The supervisor owns all physical work and settlement. Only its reply belongs
     /// to the requester. A lost supervisor leaves its name held for recovery.
     pub(crate) fn frecordSuperviseAdmittedMutation<T: Send + 'static>(
@@ -46,9 +59,10 @@ impl BrowserBootstrapEngine {
     }
 
     /// Close new work before taking the snapshot. One deadline covers every supervisor.
-    /// A timeout or a closed channel never evicts a supervisor.
+    /// Report durable members without awaiting or cancelling them. If the registry
+    /// is busy, the caller must retain all locks until it can observe the owners.
     pub(crate) async fn fsetDrainMutationSupervisors(
-        &self, recordTimeout: Duration,
+        &self, lockRegistry: &tokio::sync::Mutex<RuntimeOwnershipRegistry>, recordTimeout: Duration,
     ) -> Result<BTreeSet<ResourceName>, BrowserConnectionError> {
         let listLive = {
             let mut lockStore = self.lockStore.lock().map_err(|_| BrowserConnectionError::CredentialStoreUnavailable)?;
@@ -60,7 +74,10 @@ impl BrowserBootstrapEngine {
                 let _ = recordTicket.wait_for(|bDone| *bDone).await;
             }
         }).await;
-        self.fsetReadLiveMutationSupervisors()
+        let dictRegistry = lockRegistry.try_lock().map_err(|_| BrowserConnectionError::ReleaseActivityUnavailable)?;
+        let mut setLive = self.fsetReadLiveMutationSupervisors()?;
+        setLive.extend(dictRegistry.fsetReadNamesWithLiveDurableTasks());
+        Ok(setLive)
     }
 }
 
@@ -70,6 +87,7 @@ mod tests {
 
     #[tokio::test]
     async fn fnRetireOnlyTheFinishedSupervisorAndWaitForItsPeer() {
+        let lockRegistry = tokio::sync::Mutex::new(RuntimeOwnershipRegistry::fdictCreateEmpty());
         let recordEngine = Arc::new(BrowserBootstrapEngine::frecordCreate());
         let sName = ResourceName::fsCreate("owner-a".into());
         let sPeer = ResourceName::fsCreate("owner-b".into());
@@ -87,7 +105,7 @@ mod tests {
         assert_eq!(recordSecond.await.unwrap(), 9);
         assert_eq!(recordEngine.fsetReadLiveMutationSupervisors().unwrap(), setBoth);
 
-        let mut futureDrain = Box::pin(recordEngine.fsetDrainMutationSupervisors(Duration::from_secs(5)));
+        let mut futureDrain = Box::pin(recordEngine.fsetDrainMutationSupervisors(&lockRegistry, Duration::from_secs(5)));
         assert!(futures_util::poll!(&mut futureDrain).is_pending());
         assert!(matches!(recordEngine.frecordSuperviseAdmittedMutation(sName.clone(), async {}),
             Err(BrowserConnectionError::ShuttingDown)));
@@ -104,6 +122,7 @@ mod tests {
 
     #[tokio::test]
     async fn fnKeepSupervisorAccountingThroughLostObserversAndCancelledDrains() {
+        let lockRegistry = tokio::sync::Mutex::new(RuntimeOwnershipRegistry::fdictCreateEmpty());
         let recordEngine = Arc::new(BrowserBootstrapEngine::frecordCreate());
         let sName = ResourceName::fsCreate("stable-owner".into());
         let sGate = recordEngine.fsCloseAdmissions(None).unwrap();
@@ -116,15 +135,15 @@ mod tests {
             recordWait.await.unwrap()
         }).unwrap();
         drop(recordOutcome);
-        let mut futureDrain = Box::pin(recordEngine.fsetDrainMutationSupervisors(Duration::from_secs(5)));
+        let mut futureDrain = Box::pin(recordEngine.fsetDrainMutationSupervisors(&lockRegistry, Duration::from_secs(5)));
         assert!(futures_util::poll!(&mut futureDrain).is_pending());
         drop(futureDrain);
         assert!(matches!(recordEngine.frecordSuperviseAdmittedMutation(sName.clone(), async {}),
             Err(BrowserConnectionError::ShuttingDown)));
-        let setRemaining = recordEngine.fsetDrainMutationSupervisors(Duration::ZERO).await.unwrap();
+        let setRemaining = recordEngine.fsetDrainMutationSupervisors(&lockRegistry, Duration::ZERO).await.unwrap();
         assert_eq!(setRemaining, BTreeSet::from([sName]));
         recordRelease.send(()).unwrap();
-        assert!(recordEngine.fsetDrainMutationSupervisors(Duration::from_secs(5)).await.unwrap().is_empty());
+        assert!(recordEngine.fsetDrainMutationSupervisors(&lockRegistry, Duration::from_secs(5)).await.unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -146,6 +165,7 @@ mod tests {
 
     #[tokio::test]
     async fn fnRetainUncertainWorkWhenTheSupervisorPanics() {
+        let lockRegistry = tokio::sync::Mutex::new(RuntimeOwnershipRegistry::fdictCreateEmpty());
         let recordEngine = Arc::new(BrowserBootstrapEngine::frecordCreate());
         let sName = ResourceName::fsCreate("uncertain-owner".into());
         let recordOutcome = recordEngine.frecordSuperviseAdmittedMutation::<()>(sName.clone(), async {
@@ -153,6 +173,6 @@ mod tests {
         }).unwrap();
         assert!(recordOutcome.await.is_err());
         assert_eq!(recordEngine.fsetReadLiveMutationSupervisors().unwrap(), BTreeSet::from([sName.clone()]));
-        assert_eq!(recordEngine.fsetDrainMutationSupervisors(Duration::ZERO).await.unwrap(), BTreeSet::from([sName]));
+        assert_eq!(recordEngine.fsetDrainMutationSupervisors(&lockRegistry, Duration::ZERO).await.unwrap(), BTreeSet::from([sName]));
     }
 }

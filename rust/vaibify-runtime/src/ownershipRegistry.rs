@@ -11,6 +11,10 @@ use vaibify_domain::operationJournal::PythonString;
 use vaibify_domain::ownershipIdentity::OwnershipIdentity;
 use vaibify_domain::resourceIdentity::{BrowserSessionIdentity, LeaseGeneration, LeaseIdentity, ResourceId, ResourceName};
 
+mod durableTask;
+pub use durableTask::DurableTaskMember;
+use durableTask::DurableTaskGroup;
+
 const I_SETTLED_START_RESULT_CAP_TOTAL: usize = 64;
 const I_SETTLED_START_RESULT_CAP_PER_SESSION: usize = 8;
 
@@ -32,6 +36,9 @@ pub enum OwnershipRegistryError {
     StartReservationLabelInUse,
     AgentActivityUnavailable,
     AgentRequestCountOverflow,
+    InvalidDurableTaskId,
+    DurableTaskBusy { sTaskId: String, sOperation: String },
+    ReleaseLiveDurableTask,
     ReleaseStartPending,
     ReleaseLiveBrowserConnections,
     ReleaseLiveTerminalRecords,
@@ -112,6 +119,7 @@ struct OwnershipRegistryRecord {
     recordLastSeenBeforeSocket: Instant,
     lockAgentActivity: Arc<Mutex<AgentActivity>>,
     optionalrecordStartReservation: Option<LiveStartReservation>,
+    optionalrecordDurableTask: Option<DurableTaskGroup>,
     optionalsPoison: Option<PythonString>,
     optionalerrorLastMaintenanceFailure: Option<OwnershipMaintenanceFailure>,
 }
@@ -200,6 +208,7 @@ impl OwnershipRegistryRecord {
             optionalsContainerId,
             recordActivity: BrowserActivity::default(), optionalrecordStartReservation: None,
             recordLastSeenBeforeSocket: Instant::now(),
+            optionalrecordDurableTask: None,
             lockAgentActivity: Arc::new(Mutex::new(AgentActivity::default())),
             optionalsPoison, optionalerrorLastMaintenanceFailure: None,
         }
@@ -477,6 +486,7 @@ impl RuntimeOwnershipRegistry {
     ) -> Result<bool, OwnershipRegistryError> {
         let recordOwner = self.frecordReadCurrentOwner(recordSnapshot)?;
         if recordOwner.optionalsPoison.is_some() || recordOwner.optionalrecordStartReservation.is_some()
+            || recordOwner.optionalrecordDurableTask.is_some()
             || recordOwner.recordActivity.iLiveConnectionCount != 0
         {
             return Ok(false);
@@ -932,6 +942,9 @@ impl RuntimeOwnershipRegistry {
             return Err(if bPoisoned && recordOwner.identityOwnership.fbMatchesPresentedLease(identityBrowser, identityLease) {
                 OwnershipRegistryError::Poisoned
             } else { OwnershipRegistryError::ForeignLease });
+        }
+        if recordOwner.optionalrecordDurableTask.is_some() {
+            return Err(OwnershipRegistryError::ReleaseLiveDurableTask);
         }
         if recordOwner.optionalrecordStartReservation.is_some() {
             return Err(OwnershipRegistryError::ReleaseStartPending);
@@ -1456,6 +1469,144 @@ mod tests {
             &recordUnbound, &identityForeignBrowser, &LeaseIdentity::fidentityCreateLease(String::from("lease-B")),
         ), Ok(true));
         assert_eq!(dictRegistry.fbReadPoisonPresence(&recordUnbound), Ok(false));
+    }
+
+    #[test]
+    fn fnShareOneDurableTaskAcrossDistinctLiveKeysAndPreserveItsOriginalDescription() {
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let recordOwner = frecordAdoptFixture(&mut dictRegistry, "alpha-name", "alpha-id", "lease-A", "7", "browser-A");
+        let recordOther = frecordAdoptFixture(&mut dictRegistry, "beta-name", "beta-id", "lease-B", "19", "browser-B");
+        let recordFirst = dictRegistry.frecordBeginDurableTaskMember(
+            &recordOwner, "task-first".into(), "original operation".into(), "pipeline", "project-A").unwrap();
+        let recordSecond = dictRegistry.frecordBeginDurableTaskMember(
+            &recordOwner, "task-proposal".into(), "joining operation".into(), "pipeline", "project-B").unwrap();
+        assert_eq!(recordSecond.fsBorrowTaskId(), recordFirst.fsBorrowTaskId());
+        assert_eq!(recordSecond.fsBorrowTaskId(), "task-first");
+
+        for (sKind, sKey) in [("pipeline", "project-A"), ("pipeline", "project-B"), ("Pipeline", "project-C"), ("", "project-C")] {
+            assert!(matches!(dictRegistry.frecordBeginDurableTaskMember(
+                &recordOwner, "task-foreign".into(), "other operation".into(), sKind, sKey),
+                Err(OwnershipRegistryError::DurableTaskBusy { sTaskId, sOperation })
+                    if sTaskId == "task-first" && sOperation == "original operation"));
+        }
+        let recordUnrelated = dictRegistry.frecordBeginDurableTaskMember(
+            &recordOther, "task-other".into(), "other operation".into(), "", "project-A").unwrap();
+        assert_eq!(dictRegistry.fsetReadNamesWithLiveDurableTasks(), BTreeSet::from([recordOwner.sName.clone(), recordOther.sName.clone()]));
+
+        assert!(dictRegistry.fbFinishDurableTaskMember(&recordFirst));
+        assert_eq!(dictRegistry.fbHasLiveDurableTask(&recordOwner), Ok(true));
+        let recordRejoined = dictRegistry.frecordBeginDurableTaskMember(
+            &recordOwner, String::new(), "later operation".into(), "pipeline", "project-A").unwrap();
+        assert_eq!(recordRejoined.fsBorrowTaskId(), "task-first");
+        assert!(!dictRegistry.fbFinishDurableTaskMember(&recordFirst));
+        assert!(dictRegistry.foptionaliReadDurableMemberGeneration(&recordFirst).is_none());
+        assert!(dictRegistry.foptionaliReadDurableMemberGeneration(&recordRejoined).is_some());
+        assert!(dictRegistry.fbFinishDurableTaskMember(&recordSecond));
+        assert_eq!(dictRegistry.fbHasLiveDurableTask(&recordOwner), Ok(true));
+        assert!(dictRegistry.fbFinishDurableTaskMember(&recordRejoined));
+        assert_eq!(dictRegistry.fbHasLiveDurableTask(&recordOwner), Ok(false));
+        assert_eq!(dictRegistry.fbOwnerIsReapable(&recordOwner, 0.0), Ok(true));
+        assert_eq!(dictRegistry.fsetReadNamesWithLiveDurableTasks(), BTreeSet::from([recordOther.sName.clone()]));
+        assert!(dictRegistry.fbFinishDurableTaskMember(&recordUnrelated));
+        assert!(dictRegistry.fsetReadNamesWithLiveDurableTasks().is_empty());
+    }
+
+    #[test]
+    fn fnCarryDurableMembersThroughTransferAndRejectEqualValueReAdoption() {
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let recordOwner = frecordAdoptFixture(&mut dictRegistry, "alpha-name", "alpha-id", "lease-A", "7", "browser-A");
+        let recordMember = dictRegistry.frecordBeginDurableTaskMember(
+            &recordOwner, "task-id".into(), "original operation".into(), "pipeline", "project-A").unwrap();
+        assert_eq!(dictRegistry.foptionaliReadDurableMemberGeneration(&recordMember).unwrap()
+            .fiBorrowGeneration().fsBorrowCanonicalDecimal(), "7");
+
+        let recordSuccessor = dictRegistry.frecordReplaceAdoptedOwnership(
+            &recordOwner, fidentityCreateFixture("lease-B", "8", "browser-B")).unwrap();
+        assert_eq!(dictRegistry.fbHasLiveDurableTask(&recordOwner), Err(OwnershipRegistryError::StaleOwnership));
+        assert!(matches!(dictRegistry.frecordBeginDurableTaskMember(
+            &recordOwner, "later-proposal".into(), "later operation".into(), "pipeline", "project-B"),
+            Err(OwnershipRegistryError::StaleOwnership)));
+        assert!(matches!(dictRegistry.frecordBeginDurableTaskMember(
+            &recordOwner, "later-proposal".into(), "later operation".into(), "", "project-B"),
+            Err(OwnershipRegistryError::DurableTaskBusy { sTaskId, sOperation })
+                if sTaskId == "task-id" && sOperation == "original operation"));
+        let mut dictOther = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let recordWrongResource = frecordAdoptFixture(
+            &mut dictOther, "alpha-name", "foreign-id", "lease-B", "8", "browser-B");
+        assert!(matches!(dictRegistry.frecordBeginDurableTaskMember(
+            &recordWrongResource, "later-proposal".into(), "later operation".into(), "", "project-B"),
+            Err(OwnershipRegistryError::WrongResource)));
+        let recordJoined = dictRegistry.frecordBeginDurableTaskMember(
+            &recordSuccessor, "later-proposal".into(), "later operation".into(), "pipeline", "project-B").unwrap();
+        for recordCurrent in [&recordMember, &recordJoined] {
+            assert_eq!(dictRegistry.foptionaliReadDurableMemberGeneration(recordCurrent).unwrap()
+                .fiBorrowGeneration().fsBorrowCanonicalDecimal(), "8");
+        }
+        assert!(dictRegistry.fbFinishDurableTaskMember(&recordJoined));
+        assert_eq!(dictRegistry.fbHasLiveDurableTask(&recordSuccessor), Ok(true));
+        assert!(dictRegistry.fbFinishDurableTaskMember(&recordMember));
+        assert_eq!(dictRegistry.fbHasLiveDurableTask(&recordSuccessor), Ok(false));
+
+        assert_eq!(dictRegistry.fnCommitDrainedRelease(&recordSuccessor,
+            &BrowserSessionIdentity::fidentityCreateSession("browser-B".into()),
+            &LeaseIdentity::fidentityCreateLease("lease-B".into()), || Ok::<(), ()>(())), Ok(Ok(())));
+        let recordReadopted = frecordAdoptFixture(&mut dictRegistry, "alpha-name", "alpha-id", "lease-B", "8", "browser-B");
+        let recordNew = dictRegistry.frecordBeginDurableTaskMember(
+            &recordReadopted, "task-id".into(), "original operation".into(), "pipeline", "project-A").unwrap();
+        assert_eq!(recordNew.fsBorrowTaskId(), recordMember.fsBorrowTaskId());
+        assert!(dictRegistry.foptionaliReadDurableMemberGeneration(&recordMember).is_none());
+        assert!(!dictRegistry.fbFinishDurableTaskMember(&recordMember));
+        assert_eq!(dictRegistry.fbHasLiveDurableTask(&recordReadopted), Ok(true));
+        assert!(dictRegistry.fbFinishDurableTaskMember(&recordNew));
+    }
+
+    #[test]
+    fn fnKeepExclusiveDurableWorkLiveWhenItsReceiptIsDropped() {
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let recordOwner = frecordAdoptFixture(&mut dictRegistry, "alpha-name", "alpha-id", "lease-A", "7", "browser-A");
+        assert!(matches!(dictRegistry.frecordBeginDurableTaskMember(
+            &recordOwner, String::new(), "no task id".into(), "", ""),
+            Err(OwnershipRegistryError::InvalidDurableTaskId)));
+        assert!(!dictRegistry.fbHasLiveDurableTask(&recordOwner).unwrap());
+        let recordMember = dictRegistry.frecordBeginDurableTaskMember(
+            &recordOwner, "exclusive-task".into(), "exclusive operation".into(), "", "").unwrap();
+        drop(recordMember);
+        for sKind in ["", "pipeline"] {
+            assert!(matches!(dictRegistry.frecordBeginDurableTaskMember(
+                &recordOwner, "other-task".into(), "other operation".into(), sKind, "other-key"),
+                Err(OwnershipRegistryError::DurableTaskBusy { sTaskId, sOperation })
+                    if sTaskId == "exclusive-task" && sOperation == "exclusive operation"));
+        }
+        assert_eq!(dictRegistry.fsetReadNamesWithLiveDurableTasks(), BTreeSet::from([recordOwner.sName.clone()]));
+        assert_eq!(dictRegistry.fbOwnerIsReapable(&recordOwner, 0.0), Ok(false));
+    }
+
+    #[test]
+    fn fnRequireDurableSettlementForIdleAndDrainedReleaseAndKeepPoisonIndependent() {
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let recordOwner = frecordAdoptFixture(&mut dictRegistry, "alpha-name", "alpha-id", "lease-A", "7", "browser-A");
+        let identityBrowser = BrowserSessionIdentity::fidentityCreateSession("browser-A".into());
+        let identityLease = LeaseIdentity::fidentityCreateLease("lease-A".into());
+        let recordMember = dictRegistry.frecordBeginDurableTaskMember(
+            &recordOwner, "task-id".into(), "operation".into(), "pipeline", "project-A").unwrap();
+        assert_eq!(dictRegistry.fbOwnerIsReapable(&recordOwner, 0.0), Ok(false));
+        assert_eq!(dictRegistry.fnCommitDrainedRelease(&recordOwner, &identityBrowser, &identityLease,
+            fnRejectUnexpectedDrainedReleaseRecheck), Err(OwnershipRegistryError::ReleaseLiveDurableTask));
+        let recordStart = foptionalrecordReserveFixtureStart(&mut dictRegistry, &recordOwner).unwrap().unwrap();
+        assert_eq!(dictRegistry.fnCommitDrainedRelease(&recordOwner, &identityBrowser, &identityLease,
+            fnRejectUnexpectedDrainedReleaseRecheck), Err(OwnershipRegistryError::ReleaseLiveDurableTask));
+        assert_eq!(dictRegistry.fbSettleSuccessfulStart(&recordOwner, &recordStart, S_FIRST_CREATED_CONTAINER_ID), Ok(true));
+
+        dictRegistry.fnRecordPoison(&recordOwner, PythonString::fsCreateFromUnicode("")).unwrap();
+        assert!(matches!(dictRegistry.frecordBeginDurableTaskMember(
+            &recordOwner, "task-new".into(), "operation".into(), "pipeline", "project-B"),
+            Err(OwnershipRegistryError::Poisoned)));
+        assert!(dictRegistry.foptionaliReadDurableMemberGeneration(&recordMember).is_none());
+        assert_eq!(dictRegistry.fnCommitDrainedRelease(&recordOwner, &identityBrowser, &identityLease,
+            fnRejectUnexpectedDrainedReleaseRecheck), Err(OwnershipRegistryError::Poisoned));
+        assert!(dictRegistry.fbFinishDurableTaskMember(&recordMember));
+        assert!(dictRegistry.fsetReadNamesWithLiveDurableTasks().is_empty());
+        assert_eq!(dictRegistry.fbReadPoisonPresence(&recordOwner), Ok(true));
     }
 
     fn fnRejectUnexpectedDrainedReleaseRecheck() -> Result<(), ()> {

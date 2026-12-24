@@ -723,7 +723,11 @@ impl BrowserBootstrapEngine {
         }
         let recordActivity = genericObserve(recordOwner.ftBorrowBrowserBinding().0)
             .ok_or(BrowserConnectionError::ReleaseActivityUnavailable)?;
-        if recordActivity.bDurableTask { return Ok(DurableTask); }
+        if recordActivity.bDurableTask || dictRegistry.fbHasLiveDurableTask(recordOwner)
+            .map_err(BrowserConnectionError::Owner)?
+        {
+            return Ok(DurableTask);
+        }
         if recordActivity.bGuardedMutation || self.lockStore.lock()
             .map_err(|_| BrowserConnectionError::CredentialStoreUnavailable)?
             .fbHasLiveMutationSupervisor(recordOwner.fsBorrowResourceName())
@@ -1416,6 +1420,77 @@ mod tests {
         }
         assert_eq!(recordEngine.lockStore.lock().unwrap().dictSessionsByCredential[sCredential].recordLastSeen, recordBefore);
         assert_eq!(dictRegistry.fbReadPoisonPresence(&recordOwner), Ok(false));
+    }
+
+    #[tokio::test]
+    async fn fnHoldDurableAndSupervisedOwnersThroughDrainUntilEachWorkerSettles() {
+        use BrowserReleaseObservation::*;
+        let (recordEngine, recordIssued, mut dictRegistry, recordOwner, identityLease) = ftCreateBoundBrowserOwner();
+        let recordEngine = Arc::new(recordEngine);
+        let sName = recordOwner.fsBorrowResourceName().clone();
+        let sPeer = ResourceName::fsCreate("separate-worker".into());
+        let frecordRegister = |dictRegistry: &mut RuntimeOwnershipRegistry, sKey: &str| {
+            recordEngine.frecordRegisterAdmittedDurableMember(dictRegistry, &recordOwner,
+                "durable-id".into(), "fixture operation".into(), "pipeline", sKey)
+        };
+        let frecordRelease = |dictRegistry: &RuntimeOwnershipRegistry, bForce| {
+            recordEngine.frecordObserveBrowserRelease(
+                dictRegistry, &recordOwner, recordIssued.fsBorrowCredential(), &identityLease, bForce, 0.0,
+                |_| Some(ReleaseActivity { bDurableTask: false, bGuardedMutation: false,
+                    bCouncilDriveOrLaunch: false, bChatAnswer: false }),
+            ).unwrap()
+        };
+        let sGate = recordEngine.fsCloseAdmissions(None).unwrap();
+        assert!(matches!(frecordRegister(&mut dictRegistry, "project-A"), Err(BrowserConnectionError::QuitAdmissionsClosed)));
+        recordEngine.fnReopenAdmissions(&sGate).unwrap();
+        let recordFirst = frecordRegister(&mut dictRegistry, "project-A").unwrap();
+        let recordSecond = frecordRegister(&mut dictRegistry, "project-B").unwrap();
+        let (recordFinish, recordWait) = tokio::sync::oneshot::channel();
+        let (recordReady, recordStarted) = tokio::sync::oneshot::channel();
+        let taskWorker = tokio::task::spawn_blocking(move || {
+            recordReady.send(()).unwrap();
+            recordWait.blocking_recv().unwrap()
+        });
+        tokio::time::timeout(Duration::from_secs(5), recordStarted).await.unwrap().unwrap();
+        let (recordFinishPeer, recordPeer) = tokio::sync::oneshot::channel();
+        let recordOther = recordEngine.frecordSuperviseAdmittedMutation(
+            sPeer.clone(), async move { recordPeer.await.unwrap() }).unwrap();
+        let (recordFinishLocal, recordLocal) = tokio::sync::oneshot::channel();
+        let recordLocalReply = recordEngine.frecordSuperviseAdmittedMutation(
+            sName.clone(), async move { recordLocal.await.unwrap() }).unwrap();
+        for bForce in [false, true] {
+            assert_eq!(frecordRelease(&dictRegistry, bForce), DurableTask);
+        }
+        assert!(dictRegistry.fbFinishDurableTaskMember(&recordFirst));
+        let mut lockRegistry = tokio::sync::Mutex::new(dictRegistry);
+        let lockHeld = lockRegistry.lock().await;
+        assert_eq!(recordEngine.fsetDrainMutationSupervisors(&lockRegistry, Duration::ZERO).await,
+            Err(BrowserConnectionError::ReleaseActivityUnavailable));
+        drop(lockHeld);
+        assert!(matches!(frecordRegister(lockRegistry.get_mut(), "project-C"), Err(BrowserConnectionError::ShuttingDown)));
+        recordFinishLocal.send(()).unwrap();
+        recordLocalReply.await.unwrap();
+        assert_eq!(recordEngine.fsetDrainMutationSupervisors(&lockRegistry, Duration::ZERO).await.unwrap(),
+            BTreeSet::from([sName.clone(), sPeer]));
+        recordFinishPeer.send(()).unwrap();
+        recordOther.await.unwrap();
+        assert_eq!(recordEngine.fsetDrainMutationSupervisors(&lockRegistry, Duration::from_secs(5)).await.unwrap(),
+            BTreeSet::from([sName]));
+        assert_eq!(frecordRelease(lockRegistry.get_mut(), true), DurableTask);
+        assert!(!taskWorker.is_finished());
+        recordFinish.send(29).unwrap();
+        assert_eq!(taskWorker.await.unwrap(), 29);
+        assert!(lockRegistry.get_mut().fbFinishDurableTaskMember(&recordSecond));
+        assert!(recordEngine.fsetDrainMutationSupervisors(&lockRegistry, Duration::ZERO).await.unwrap().is_empty());
+        assert_eq!(frecordRelease(lockRegistry.get_mut(), true), ReadyForDrain);
+    }
+
+    #[test]
+    fn fnRefuseDurableRegistrationOnAClosedEngine() {
+        let (recordClosed, _, mut dictFresh, recordFresh, _) = ftCreateBoundBrowserOwner();
+        recordClosed.fnClose().unwrap();
+        assert!(matches!(recordClosed.frecordRegisterAdmittedDurableMember(&mut dictFresh, &recordFresh,
+            "closed-id".into(), "fixture operation".into(), "", ""), Err(BrowserConnectionError::ShuttingDown)));
     }
 
     #[tokio::test]

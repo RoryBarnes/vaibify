@@ -35,6 +35,7 @@ DICT_RUST_TYPE_FAMILIES = {
         "JournalResourceStage", "JournalFixtureState", "JournalResourceBinding",
         "ParentJournalAdmission", "JournalResourceLease", "JournalPythonControl",
         "JournalMutationFixture", "JournalStoreStage", "JournalStoreReceipt",
+        "DurableTaskMember", "DurableTaskGroup", "DurableMemberIdentity",
         "PreparedJournalSnapshot", "OwnershipRegistryRecord", "OwnershipSnapshot", "JournalSessionVersion", "LoadedSessionJournal", "JournalSession",
         "ReservationDaemonObservation", "FailedStartPhysicalSettlement", "CanonicalFailedStartSettlement",
         "StartedContainerEvidence", "StartedContainerCommit", "StartPollObservation",

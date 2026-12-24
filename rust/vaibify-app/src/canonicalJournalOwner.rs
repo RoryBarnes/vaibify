@@ -918,7 +918,7 @@ mod tests {
         assert_eq!(recordEngine.fsetReadLiveMutationSupervisors().unwrap(), setLive);
 
         drop(recordWaitComplete);
-        assert_eq!(recordEngine.fsetDrainMutationSupervisors(Duration::from_millis(10)).await.unwrap(), setLive);
+        assert_eq!(recordEngine.fsetDrainMutationSupervisors(&lockRegistry, Duration::from_millis(10)).await.unwrap(), setLive);
         assert_eq!(recordEngine.fsetReadLiveMutationSupervisors().unwrap(), setLive);
         assert!(!pathEffect.exists());
         assert!(lockProject.try_lock().is_err());
@@ -926,7 +926,7 @@ mod tests {
         fnRequirePhysicalClaimLockHeld(&recordFixture);
 
         recordRelease.send(()).unwrap();
-        assert!(recordEngine.fsetDrainMutationSupervisors(Duration::from_secs(5)).await.unwrap().is_empty());
+        assert!(recordEngine.fsetDrainMutationSupervisors(&lockRegistry, Duration::from_secs(5)).await.unwrap().is_empty());
         assert!(recordEngine.fsetReadLiveMutationSupervisors().unwrap().is_empty());
         assert_eq!(fs::read(&pathEffect).unwrap(), b"supervised fixture worker completed");
         assert!(!pathJournal.exists());
@@ -997,7 +997,7 @@ mod tests {
         let errorExpected = if bPoison { OwnershipRegistryError::Poisoned } else { OwnershipRegistryError::StaleOwnership };
         assert!(matches!(resultMutation, Err(JournalOwnerError::Registry(errorActual)) if errorActual == errorExpected));
         assert!(recordWaitEntered.await.is_err());
-        assert!(recordEngine.fsetDrainMutationSupervisors(Duration::from_secs(5)).await.unwrap().is_empty());
+        assert!(recordEngine.fsetDrainMutationSupervisors(&lockRegistry, Duration::from_secs(5)).await.unwrap().is_empty());
         assert!(!pathJournal.exists());
         assert!(!pathEffect.exists());
         fnRequirePhysicalClaimLockHeld(&recordFixture);
