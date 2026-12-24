@@ -46,7 +46,7 @@ pub(crate) struct OwnedChildIdentity { recordIdentity: Arc<OwnedChildIdentitySta
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum OwnedChildRefusal {
     WrongChild, InputTooLarge, InvalidTiming, WrongStartReservation, StartCancelled,
-    UnsettledStartChild, MissingStartChild, StartAdmissionOpen,
+    UnsettledStartChild, MissingStartChild, StartAdmissionOpen, StartAlreadyLaunched,
     MissingCreateChild, WrongCreatePromotion, CreateChildAlreadyDesignated,
     UnconfirmedCreateChild, FailedCreateChild, IncompleteCreateStdout, InvalidCreatedContainerId,
     MissingDesignatedStartChild, StartChildAlreadyDesignated, FailedStartChild,
@@ -298,6 +298,14 @@ impl ReservedStartTask {
     ) -> Result<&str, OwnedChildRefusal> {
         self.fnRequireReservation(recordReservation)?;
         Ok(&self.sReservationLabel)
+    }
+
+    pub(crate) fn fsBorrowUnlaunchedStartLabel(
+        &self, recordReservation: &Arc<StartReservation>,
+    ) -> Result<&str, OwnedChildRefusal> {
+        let sLabel = self.fsBorrowReservationLabel(recordReservation)?;
+        if self.optionalrecordLaunch.is_some() { return Err(OwnedChildRefusal::StartAlreadyLaunched); }
+        Ok(sLabel)
     }
 
     /// Only the child designated for this promotion can supply the ID.

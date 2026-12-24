@@ -32,6 +32,7 @@ pub enum OwnershipRegistryError {
     StaleStartReservation,
     ForeignStartSession,
     StartTaskAlreadyIssued,
+    StartTaskAlreadyRegistered,
     InvalidStartReservationLabel,
     StartReservationLabelInUse,
     AgentActivityUnavailable,
@@ -108,6 +109,7 @@ struct LiveStartReservation {
     recordReservation: Arc<StartReservation>,
     optionalsReservationLabel: Option<String>,
     identityInitiatingSession: BrowserSessionIdentity,
+    optionalrecordDurableMember: Option<DurableTaskMember>,
 }
 
 struct OwnershipRegistryRecord {
@@ -119,6 +121,8 @@ struct OwnershipRegistryRecord {
     recordLastSeenBeforeSocket: Instant,
     lockAgentActivity: Arc<Mutex<AgentActivity>>,
     optionalrecordStartReservation: Option<LiveStartReservation>,
+    // Quarantine closes polling but keeps physical work accounted for.
+    optionalrecordUnconfirmedDurableStart: Option<LiveStartReservation>,
     optionalrecordDurableTask: Option<DurableTaskGroup>,
     optionalsPoison: Option<PythonString>,
     optionalerrorLastMaintenanceFailure: Option<OwnershipMaintenanceFailure>,
@@ -208,6 +212,7 @@ impl OwnershipRegistryRecord {
             optionalsContainerId,
             recordActivity: BrowserActivity::default(), optionalrecordStartReservation: None,
             recordLastSeenBeforeSocket: Instant::now(),
+            optionalrecordUnconfirmedDurableStart: None,
             optionalrecordDurableTask: None,
             lockAgentActivity: Arc::new(Mutex::new(AgentActivity::default())),
             optionalsPoison, optionalerrorLastMaintenanceFailure: None,
@@ -227,8 +232,18 @@ impl OwnershipRegistryRecord {
             Arc::ptr_eq(&recordCurrent.recordReservation, recordReservation))
     }
 
-    fn ftTakeSettledStartAttribution(&mut self) -> (Option<String>, BrowserSessionIdentity) {
+    fn ftTakeSettledStartAttribution(
+        &mut self, bPhysicalSettlementConclusive: bool,
+    ) -> (Option<String>, BrowserSessionIdentity) {
         let recordStart = self.optionalrecordStartReservation.take().expect("matching start remains in its slot");
+        if !bPhysicalSettlementConclusive && recordStart.optionalrecordDurableMember.is_some() {
+            let tAttribution = (recordStart.optionalsReservationLabel.clone(), recordStart.identityInitiatingSession.clone());
+            self.optionalrecordUnconfirmedDurableStart = Some(recordStart);
+            return tAttribution;
+        }
+        if let Some(recordMember) = recordStart.optionalrecordDurableMember {
+            self.fbFinishDurableMemberOnRow(&recordMember);
+        }
         (recordStart.optionalsReservationLabel, recordStart.identityInitiatingSession)
     }
 
@@ -356,6 +371,7 @@ impl RuntimeOwnershipRegistry {
         recordOwner.optionalrecordStartReservation = Some(LiveStartReservation {
             recordReservation: Arc::clone(&recordReservation), optionalsReservationLabel: None,
             identityInitiatingSession: recordOwner.identityOwnership.fidentityBorrowBrowserSession().clone(),
+            optionalrecordDurableMember: None,
         });
         self.fnInsertAdoptedOwner(sName, recordOwner)?;
         self.fnAdvanceStartCreationOrder(recordReservation.recordCreated);
@@ -542,6 +558,7 @@ impl RuntimeOwnershipRegistry {
         recordOwner.optionalrecordStartReservation = Some(LiveStartReservation {
             recordReservation: Arc::clone(&recordReservation), optionalsReservationLabel: None,
             identityInitiatingSession: recordOwner.identityOwnership.fidentityBorrowBrowserSession().clone(),
+            optionalrecordDurableMember: None,
         });
         self.fnAdvanceStartCreationOrder(recordReservation.recordCreated);
         Ok(Some(recordReservation))
@@ -773,7 +790,10 @@ impl RuntimeOwnershipRegistry {
         if sReservationLabel.len() != 32 || !sReservationLabel.bytes().all(|iByte| matches!(iByte, b'0'..=b'9' | b'a'..=b'f')) {
             return Err(OwnershipRegistryError::InvalidStartReservationLabel);
         }
-        if self.dictOwners.values().filter_map(|recordOther| recordOther.optionalrecordStartReservation.as_ref())
+        if self.dictOwners.values().flat_map(|recordOther| [
+            recordOther.optionalrecordStartReservation.as_ref(),
+            recordOther.optionalrecordUnconfirmedDurableStart.as_ref(),
+        ].into_iter().flatten())
             .any(|recordOther| recordOther.optionalsReservationLabel.as_deref() == Some(sReservationLabel))
             || self.listSettledStartResults.iter().any(|recordResult|
                 recordResult.optionalsReservationLabel.as_deref() == Some(sReservationLabel))
@@ -797,7 +817,7 @@ impl RuntimeOwnershipRegistry {
         if !recordOwner.fbMatchesStartReservation(recordReservation) { return Ok(false); }
         recordOwner.fnRefreshActiveClock(Instant::now());
         recordOwner.optionalsContainerId = Some(sCreatedContainerId.to_owned());
-        let tAttribution = recordOwner.ftTakeSettledStartAttribution();
+        let tAttribution = recordOwner.ftTakeSettledStartAttribution(true);
         self.fnRetainSettledStart(&recordSnapshot.sName, tAttribution, recordReservation,
             (StartResultState::Succeeded, false), Instant::now(), Some(sCreatedContainerId.to_owned()));
         Ok(true)
@@ -818,15 +838,21 @@ impl RuntimeOwnershipRegistry {
         if !bPhysicalSettlementConclusive || (bMatchesStart && !bJournalSettlementConclusive) {
             recordOwner.optionalsPoison = Some(recordReservation.sOperationId.clone());
         }
-        if !bMatchesStart { return Ok((false, false)); }
+        if !bMatchesStart {
+            if bPhysicalSettlementConclusive {
+                recordOwner.fnFinishUnconfirmedDurableStart(recordReservation);
+            }
+            return Ok((false, false));
+        }
+        let tAttribution = recordOwner.ftTakeSettledStartAttribution(bPhysicalSettlementConclusive);
         let bMayRelease = bPhysicalSettlementConclusive && bJournalSettlementConclusive
+            && recordOwner.optionalrecordDurableTask.is_none()
             && recordReservation.optionalidentityEstablished.as_ref().is_some_and(|identityAdopted|
                 Arc::ptr_eq(identityAdopted, &recordOwner.identityOwnership) && identityAdopted.fbDidEstablishOwnership())
             && recordOwner.identityOwnership.fbReleaseWouldBePermitted(
                 recordOwner.optionalsPoison.is_some(),
                 recordOwner.identityOwnership.fidentityBorrowBrowserSession(), identityLease,
             );
-        let tAttribution = recordOwner.ftTakeSettledStartAttribution();
         self.fnRetainSettledStart(&recordSnapshot.sName, tAttribution, recordReservation,
             (StartResultState::Failed, !bPhysicalSettlementConclusive || !bJournalSettlementConclusive), Instant::now(), None);
         Ok((true, bMayRelease))
@@ -1886,6 +1912,135 @@ mod tests {
     const S_SECOND_START_LABEL: &str = "22222222222222222222222222222222";
     const S_FIRST_CREATED_CONTAINER_ID: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
     const S_SECOND_CREATED_CONTAINER_ID: &str = "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
+
+    #[test]
+    fn fnRegisterOnlyTheExactIssuedStartAndCarryItThroughTransfer() {
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let recordOwner = frecordAdoptFixture(&mut dictRegistry, "alpha-name", "alpha-id", "lease-A", "7", "browser-A");
+        let recordOther = frecordAdoptFixture(&mut dictRegistry, "beta-name", "beta-id", "lease-B", "19", "browser-B");
+        let recordStart = foptionalrecordReserveFixtureStart(&mut dictRegistry, &recordOwner).unwrap().unwrap();
+        let recordOtherStart = foptionalrecordReserveFixtureStart(&mut dictRegistry, &recordOther).unwrap().unwrap();
+        assert_eq!(dictRegistry.fnRegisterDurableStart(&recordOwner, &recordStart, S_FIRST_START_LABEL, "start-task".into()),
+            Err(OwnershipRegistryError::InvalidStartReservationLabel));
+        dictRegistry.fnIssueStartTask(&recordOwner, &recordStart, S_FIRST_START_LABEL).unwrap();
+        dictRegistry.fnIssueStartTask(&recordOther, &recordOtherStart, S_SECOND_START_LABEL).unwrap();
+        assert_eq!(dictRegistry.fbDurableStartIsCurrent(&recordOwner, &recordStart), Ok(false));
+        assert!(dictRegistry.fsetReadNamesWithLiveDurableTasks().is_empty());
+        assert_eq!(dictRegistry.fnRegisterDurableStart(&recordOwner, &recordOtherStart, S_SECOND_START_LABEL, "start-task".into()),
+            Err(OwnershipRegistryError::StaleStartReservation));
+        assert_eq!(dictRegistry.fnRegisterDurableStart(&recordOwner, &recordStart, S_SECOND_START_LABEL, "start-task".into()),
+            Err(OwnershipRegistryError::InvalidStartReservationLabel));
+        assert_eq!(dictRegistry.fnRegisterDurableStart(&recordOwner, &recordStart, S_FIRST_START_LABEL, String::new()),
+            Err(OwnershipRegistryError::InvalidDurableTaskId));
+        dictRegistry.fnRegisterDurableStart(&recordOwner, &recordStart, S_FIRST_START_LABEL, "start-task".into()).unwrap();
+        assert_eq!(dictRegistry.fbDurableStartIsCurrent(&recordOwner, &recordStart), Ok(true));
+        assert_eq!(dictRegistry.fbDurableStartIsCurrent(&recordOwner, &recordOtherStart), Ok(false));
+        assert!(matches!(dictRegistry.frecordBeginDurableTaskMember(
+            &recordOwner, "run-task".into(), "the pipeline run".into(), "pipeline", "project-A"),
+            Err(OwnershipRegistryError::DurableTaskBusy { sTaskId, sOperation })
+                if sTaskId == "start-task" && sOperation == "the container start"));
+
+        let recordSuccessor = dictRegistry.frecordReplaceAdoptedOwnership(
+            &recordOwner, fidentityCreateFixture("lease-C", "8", "browser-C")).unwrap();
+        assert_eq!(dictRegistry.fbDurableStartIsCurrent(&recordOwner, &recordStart), Err(OwnershipRegistryError::StaleOwnership));
+        assert_eq!(dictRegistry.fnRegisterDurableStart(&recordOwner, &recordStart, S_FIRST_START_LABEL, "start-task".into()),
+            Err(OwnershipRegistryError::StaleOwnership));
+        assert_eq!(dictRegistry.fnRegisterDurableStart(&recordSuccessor, &recordStart, S_FIRST_START_LABEL, "another-task".into()),
+            Err(OwnershipRegistryError::StartTaskAlreadyRegistered));
+        assert_eq!(dictRegistry.fbDurableStartIsCurrent(&recordSuccessor, &recordStart), Ok(true));
+        assert_eq!(dictRegistry.fbSettleSuccessfulStart(&recordOwner, &recordStart, S_FIRST_CREATED_CONTAINER_ID),
+            Err(OwnershipRegistryError::StaleOwnership));
+        assert_eq!(dictRegistry.fbSettleSuccessfulStart(&recordSuccessor, &recordOtherStart, S_SECOND_CREATED_CONTAINER_ID), Ok(false));
+        assert_eq!(dictRegistry.fbDurableStartIsCurrent(&recordSuccessor, &recordStart), Ok(true));
+        assert_eq!(dictRegistry.fbSettleSuccessfulStart(&recordSuccessor, &recordStart, S_FIRST_CREATED_CONTAINER_ID), Ok(true));
+        assert_eq!(dictRegistry.fbDurableStartIsCurrent(&recordSuccessor, &recordStart), Ok(false));
+        let recordRun = dictRegistry.frecordBeginDurableTaskMember(
+            &recordSuccessor, "run-task".into(), "the pipeline run".into(), "pipeline", "project-A").unwrap();
+        assert_eq!(dictRegistry.fnRegisterDurableStart(&recordSuccessor, &recordStart, S_FIRST_START_LABEL, "start-task".into()),
+            Err(OwnershipRegistryError::StaleStartReservation));
+        assert_eq!(dictRegistry.fbSettleSuccessfulStart(&recordSuccessor, &recordStart, S_SECOND_CREATED_CONTAINER_ID), Ok(false));
+        assert_eq!(dictRegistry.fbHasLiveDurableTask(&recordSuccessor), Ok(true));
+        assert!(dictRegistry.fbFinishDurableTaskMember(&recordRun));
+    }
+
+    #[test]
+    fn fnSettleARefusedDurableStartWithoutFreeingTheOtherTaskOrItsOwner() {
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let (recordOwner, recordStart) = ftAdoptStartFixture(&mut dictRegistry,
+            LeaseIdentity::fidentityCreateLease(vaibify_domain::ownershipIdentity::S_NO_PRIOR_OWNER.into()), "lease-A", "browser-A");
+        let recordRun = dictRegistry.frecordBeginDurableTaskMember(
+            &recordOwner, "run-task".into(), "the pipeline run".into(), "pipeline", "project-A").unwrap();
+        dictRegistry.fnIssueStartTask(&recordOwner, &recordStart, S_FIRST_START_LABEL).unwrap();
+        assert!(matches!(dictRegistry.fnRegisterDurableStart(&recordOwner, &recordStart, S_FIRST_START_LABEL, "start-task".into()),
+            Err(OwnershipRegistryError::DurableTaskBusy { sTaskId, sOperation })
+                if sTaskId == "run-task" && sOperation == "the pipeline run"));
+        assert_eq!(dictRegistry.fbDurableStartIsCurrent(&recordOwner, &recordStart), Ok(false));
+        let identityLease = LeaseIdentity::fidentityCreateLease("lease-A".into());
+        assert_eq!(dictRegistry.ftSettleFailedStart(&recordOwner, &recordStart, &identityLease, true, true), Ok((true, false)));
+        assert_eq!(dictRegistry.fbHasLiveDurableTask(&recordOwner), Ok(true));
+        assert_eq!(dictRegistry.fbReadPoisonPresence(&recordOwner), Ok(false));
+        assert!(dictRegistry.fbFinishDurableTaskMember(&recordRun));
+        assert_eq!(dictRegistry.fbHasLiveDurableTask(&recordOwner), Ok(false));
+    }
+
+    #[test]
+    fn fnSettlePhysicallyConclusiveDurableStartFailureWithIndependentJournalPoison() {
+        for bJournal in [false, true] {
+            let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+            let (recordOwner, recordStart) = ftAdoptStartFixture(&mut dictRegistry,
+                LeaseIdentity::fidentityCreateLease(vaibify_domain::ownershipIdentity::S_NO_PRIOR_OWNER.into()), "lease-A", "browser-A");
+            dictRegistry.fnIssueStartTask(&recordOwner, &recordStart, S_FIRST_START_LABEL).unwrap();
+            dictRegistry.fnRegisterDurableStart(&recordOwner, &recordStart, S_FIRST_START_LABEL, "start-task".into()).unwrap();
+            let identityLease = LeaseIdentity::fidentityCreateLease("lease-A".into());
+            assert_eq!(dictRegistry.ftSettleFailedStart(&recordOwner, &recordStart, &identityLease, true, bJournal),
+                Ok((true, bJournal)));
+            assert_eq!(dictRegistry.fbDurableStartIsCurrent(&recordOwner, &recordStart), Ok(false));
+            assert_eq!(dictRegistry.fbHasLiveDurableTask(&recordOwner), Ok(false));
+            assert_eq!(dictRegistry.fbReadPoisonPresence(&recordOwner), Ok(!bJournal));
+            if !bJournal {
+                let recordLater = foptionalrecordReserveFixtureStart(&mut dictRegistry, &recordOwner).unwrap().unwrap();
+                dictRegistry.fnIssueStartTask(&recordOwner, &recordLater, S_SECOND_START_LABEL).unwrap();
+                assert_eq!(dictRegistry.fnRegisterDurableStart(&recordOwner, &recordLater, S_SECOND_START_LABEL, "task-later".into()),
+                    Err(OwnershipRegistryError::Poisoned));
+            }
+        }
+    }
+
+    #[test]
+    fn fnRetainAnUnconfirmedDurableStartUntilItsExactPhysicalSettlement() {
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let recordOwner = frecordAdoptFixture(&mut dictRegistry, "alpha-name", "alpha-id", "lease-A", "7", "browser-A");
+        let recordOther = frecordAdoptFixture(&mut dictRegistry, "beta-name", "beta-id", "lease-B", "19", "browser-B");
+        let recordStart = foptionalrecordReserveFixtureStart(&mut dictRegistry, &recordOwner).unwrap().unwrap();
+        dictRegistry.fnIssueStartTask(&recordOwner, &recordStart, S_FIRST_START_LABEL).unwrap();
+        dictRegistry.fnRegisterDurableStart(&recordOwner, &recordStart, S_FIRST_START_LABEL, "start-task".into()).unwrap();
+        let identityLease = LeaseIdentity::fidentityCreateLease("lease-A".into());
+        assert_eq!(dictRegistry.ftSettleFailedStart(&recordOwner, &recordStart, &identityLease, false, false), Ok((true, false)));
+        assert_eq!(dictRegistry.fbDurableStartIsCurrent(&recordOwner, &recordStart), Ok(false));
+        assert_eq!(dictRegistry.fbHasLiveDurableTask(&recordOwner), Ok(true));
+        assert_eq!(dictRegistry.fbReadPoisonPresence(&recordOwner), Ok(true));
+        assert_eq!(dictRegistry.fbSettleSuccessfulStart(&recordOwner, &recordStart, S_FIRST_CREATED_CONTAINER_ID), Ok(false));
+        let identityBrowser = BrowserSessionIdentity::fidentityCreateSession("browser-A".into());
+        assert_eq!(dictRegistry.frecordObserveStartPoll(&recordOwner.sName, Some(&identityBrowser)),
+            StartPollObservation::Failed { sReservationLabel: S_FIRST_START_LABEL.into(), bQuarantined: true });
+
+        dictRegistry.listSettledStartResults.clear();
+        let recordOtherStart = foptionalrecordReserveFixtureStart(&mut dictRegistry, &recordOther).unwrap().unwrap();
+        assert_eq!(dictRegistry.fnIssueStartTask(&recordOther, &recordOtherStart, S_FIRST_START_LABEL),
+            Err(OwnershipRegistryError::StartReservationLabelInUse));
+        let recordLater = foptionalrecordReserveFixtureStart(&mut dictRegistry, &recordOwner).unwrap().unwrap();
+        dictRegistry.fnIssueStartTask(&recordOwner, &recordLater, S_SECOND_START_LABEL).unwrap();
+        assert!(matches!(dictRegistry.fnRegisterDurableStart(&recordOwner, &recordLater, S_SECOND_START_LABEL, "task-later".into()),
+            Err(OwnershipRegistryError::DurableTaskBusy { sTaskId, sOperation })
+                if sTaskId == "start-task" && sOperation == "the container start"));
+        assert_eq!(dictRegistry.ftSettleFailedStart(&recordOther, &recordStart, &identityLease, true, true), Ok((false, false)));
+        assert_eq!(dictRegistry.ftSettleFailedStart(&recordOwner, &recordLater, &identityLease, true, true), Ok((true, false)));
+        assert_eq!(dictRegistry.fbHasLiveDurableTask(&recordOwner), Ok(true));
+        assert_eq!(dictRegistry.ftSettleFailedStart(&recordOwner, &recordStart, &identityLease, true, false), Ok((false, false)));
+        assert_eq!(dictRegistry.fbHasLiveDurableTask(&recordOwner), Ok(false));
+        assert_eq!(dictRegistry.fbReadPoisonPresence(&recordOwner), Ok(true));
+        assert_eq!(dictRegistry.fbOwnerIsReapable(&recordOwner, 0.0), Ok(false));
+    }
 
     #[test]
     fn fnRetainTheOldestLiveStartThroughHubPressureAndItsLaterSettlement() {

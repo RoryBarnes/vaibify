@@ -9,6 +9,7 @@ use std::time::Duration;
 use tokio::sync::{oneshot, watch};
 use vaibify_runtime::ownershipRegistry::{DurableTaskMember, OwnershipSnapshot, RuntimeOwnershipRegistry};
 use super::{BrowserBootstrapEngine, BrowserBootstrapStore, BrowserConnectionError, ResourceName};
+use super::{fsMintOpaqueHexIdentifier, CanonicalJournalOwner, JournalOwnerError, LeaseIdentity, ReservedStartTask, StartReservation};
 
 impl BrowserBootstrapStore {
     pub(super) fn fbHasLiveMutationSupervisor(&self, sName: &ResourceName) -> bool {
@@ -17,6 +18,26 @@ impl BrowserBootstrapStore {
 }
 
 impl BrowserBootstrapEngine {
+    /// With the project gate held, claim the exclusive task slot for an issued
+    /// start. A refusal leaves its prepared journal and result for settlement.
+    pub(crate) fn fnRegisterAdmittedStart(
+        &self, dictRegistry: &mut RuntimeOwnershipRegistry, recordCanonical: &CanonicalJournalOwner,
+        recordReservation: &Arc<StartReservation>, recordTask: &ReservedStartTask, identityLease: &LeaseIdentity,
+    ) -> Result<(), JournalOwnerError> {
+        recordCanonical.fnRequireCurrentStart(dictRegistry, recordReservation, identityLease)
+            .map_err(JournalOwnerError::Registry)?;
+        let sLabel = recordTask.fsBorrowUnlaunchedStartLabel(recordReservation)
+            .map_err(JournalOwnerError::StartTask)?;
+        let sTaskId = fsMintOpaqueHexIdentifier()
+            .map_err(|_| JournalOwnerError::BrowserClaim(BrowserConnectionError::DurableTaskIdUnavailable))?;
+        recordCanonical.fgenericWithCurrentStartAdmission(|| {
+            let lockStore = self.flockRequireOpenClaimStore().map_err(JournalOwnerError::BrowserClaim)?;
+            if lockStore.bClosed { return Err(JournalOwnerError::BrowserClaim(BrowserConnectionError::ShuttingDown)); }
+            dictRegistry.fnRegisterDurableStart(recordCanonical.frecordBorrowOwnership(), recordReservation, sLabel, sTaskId)
+                .map_err(JournalOwnerError::Registry)
+        }).map_err(JournalOwnerError::Resource)?
+    }
+
     /// The caller holds the project gate and supplies an admitted owner. Register
     /// before launching a member so shutdown cannot miss an outstanding receipt.
     pub(crate) fn frecordRegisterAdmittedDurableMember(

@@ -915,6 +915,10 @@ if sAction in ('hold', 'hold-lifecycle'):
 
         pub(crate) fn fnRevoke(&self) { self.lockState.lock().unwrap().bRevoked = true; }
 
+        pub(crate) fn fbIsAdmissionHeld(&self) -> bool {
+            matches!(self.lockState.try_lock(), Err(std::sync::TryLockError::WouldBlock))
+        }
+
         pub(crate) fn fnDisposeUncertainLease(&self, mut recordLease: JournalResourceLease) {
             match recordLease.optionalrecordExclusion.take().expect("fixture retains its exclusion") {
                 JournalResourceExclusion::Parent(fileLock) => fnCloseChecked(fileLock, JournalResourceStage::CloseLock,
