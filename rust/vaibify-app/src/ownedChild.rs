@@ -25,7 +25,7 @@ use crate::journalDiskCapture::operatingSystem;
 mod claimClock;
 pub(crate) mod journalProcess;
 pub(crate) mod processStartClock;
-pub(crate) use signalSystem::{fbProbeProcessGroupEmpty, fbProbeProcessPresence};
+pub(crate) use signalSystem::{fbProbeProcessGroupEmpty, fbProbeProcessPresence, fiReadCurrentProcessGroup};
 
 pub(crate) fn foptionalsReadCurrentClaimIso() -> Option<String> {
     let iUnixNanoseconds = match std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) {
@@ -726,6 +726,12 @@ mod signalSystem {
     use super::{Child, OwnedChildIoStage, OwnedChildSignal};
     use std::io;
 
+    pub(crate) fn fiReadCurrentProcessGroup() -> i32 {
+        // SAFETY: getpgrp reads the caller's group and takes no arguments or pointers.
+        #[allow(unsafe_code)]
+        unsafe { libc::getpgrp() }
+    }
+
     pub(crate) fn fbProbeProcessPresence(iPid: i32) -> io::Result<bool> {
         if iPid <= 0 {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "process probe requires a positive PID"));
@@ -804,6 +810,17 @@ mod tests {
     };
 
     static I_NEXT_FIXTURE: AtomicU64 = AtomicU64::new(0);
+
+    #[test]
+    fn fnMatchTheParentGroupObservedByARealChild() {
+        let recordOutput = std::process::Command::new("python3").args([
+            "-I", "-B", "-c", "import os; print(os.getpgid(os.getppid()))",
+        ]).output().unwrap();
+        assert!(recordOutput.status.success());
+        let iObserved = std::str::from_utf8(&recordOutput.stdout).unwrap().trim().parse::<i32>().unwrap();
+        assert!(iObserved > 0);
+        assert_eq!(fiReadCurrentProcessGroup(), iObserved);
+    }
 
     #[tokio::test]
     async fn fnRefuseUnsupportedProcessAndGroupPresenceTargets() {

@@ -462,11 +462,11 @@ impl JournalSession {
                 .map_err(JournalSessionError::Transition)?;
         }
         let recordStored = self.frecordPromoteOperation(sOperationId, &recordUpdate, sInFlightIso)?;
-        self.fnVerifyTerminalOperationIdentity(sOperationId, &recordUpdate)?;
+        self.fnVerifyOperationIdentity(sOperationId, &recordUpdate)?;
         Ok(recordStored)
     }
 
-    fn fnVerifyTerminalOperationIdentity(
+    pub(crate) fn fnVerifyOperationIdentity(
         &self, sOperationId: &PythonString, recordExpected: &HolderUpdate,
     ) -> Result<(), JournalSessionError> {
         let recordLoaded = self.frecordLoadForWrite()?;
@@ -819,7 +819,7 @@ mod tests {
         }}"#;
         fs::write(&pathJournal, BA_QUARANTINED).unwrap();
         let recordExpected = HolderUpdate::frecordCreateEmpty();
-        assert!(matches!(recordSession.fnVerifyTerminalOperationIdentity(
+        assert!(matches!(recordSession.fnVerifyOperationIdentity(
             &PythonString::fsCreateFromUnicode("missing-operation"), &recordExpected), Err(JournalSessionError::Quarantined(recordQuarantined))
             if recordQuarantined.fidentityBorrowOperation().fsBorrowOperationId().fbEqualsUnicode("z-first")));
         assert_eq!(fs::read(&pathJournal).unwrap(), BA_QUARANTINED);
@@ -864,7 +864,7 @@ mod tests {
         ] {
             let baChanged = serde_json::to_vec(&jsonJournal).unwrap();
             fs::write(&pathJournal, &baChanged).unwrap();
-            let resultCheck = recordSession.fnVerifyTerminalOperationIdentity(&sOperationId, &recordExpected);
+            let resultCheck = recordSession.fnVerifyOperationIdentity(&sOperationId, &recordExpected);
             assert!(matches!(resultCheck, Err(JournalSessionError::Decision(JournalDecisionRefusal::HolderIdentityChanged {
                 sOperationId: sObservedId, sIdentityKey,
             })) if sObservedId == sOperationId && sIdentityKey.fbEqualsUnicode(sExpectedKey)));
@@ -874,7 +874,7 @@ mod tests {
         jsonJournal["dictOperations"].as_object_mut().unwrap().remove("fixture-terminal-operation").unwrap();
         let baSibling = serde_json::to_vec(&jsonJournal).unwrap();
         fs::write(&pathJournal, &baSibling).unwrap();
-        assert!(matches!(recordSession.fnVerifyTerminalOperationIdentity(&sOperationId, &recordExpected),
+        assert!(matches!(recordSession.fnVerifyOperationIdentity(&sOperationId, &recordExpected),
             Err(JournalSessionError::Decision(JournalDecisionRefusal::OperationMissing { sOperationId: sMissing }))
             if sMissing == sOperationId));
         assert_eq!(fs::read(&pathJournal).unwrap(), baSibling);
@@ -882,11 +882,11 @@ mod tests {
         assert!(matches!(recordSession.ftPrepareTerminalOperation(
             sOperationId.clone(), PythonString::fsCreateFromUnicode("fixture-resource-id"),
             PythonString::fsCreateFromUnicode(S_PREPARED)), Err(JournalSessionError::Unwritable(_))));
-        assert!(matches!(recordSession.fnVerifyTerminalOperationIdentity(&sOperationId, &recordExpected),
+        assert!(matches!(recordSession.fnVerifyOperationIdentity(&sOperationId, &recordExpected),
             Err(JournalSessionError::Unwritable(_))));
         assert_eq!(fs::read(&pathJournal).unwrap(), b"{");
         fs::remove_file(&pathJournal).unwrap();
-        assert!(matches!(recordSession.fnVerifyTerminalOperationIdentity(&sOperationId, &recordExpected),
+        assert!(matches!(recordSession.fnVerifyOperationIdentity(&sOperationId, &recordExpected),
             Err(JournalSessionError::AbsentAtIdentityCheck)));
         assert!(!pathJournal.exists());
         recordSession.frecordIntoLease().fnRelease().unwrap();

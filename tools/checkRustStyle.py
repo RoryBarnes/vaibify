@@ -37,6 +37,7 @@ DICT_RUST_TYPE_FAMILIES = {
         "JournalMutationFixture", "JournalStoreStage", "JournalStoreReceipt",
         "DurableTaskMember", "DurableTaskGroup", "DurableMemberIdentity", "MutationSupervisor", "AutomaticRead",
         "DurableMemberLaunch", "DurableMemberCompletion", "DurableMemberExecution",
+        "AutomaticReadCompletion",
         "PreparedJournalSnapshot", "OwnershipRegistryRecord", "OwnershipSnapshot", "JournalSessionVersion", "LoadedSessionJournal", "JournalSession",
         "ReservationDaemonObservation", "FailedStartPhysicalSettlement", "CanonicalFailedStartSettlement",
         "StartedContainerEvidence", "StartedContainerCommit", "StartPollObservation",

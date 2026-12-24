@@ -438,7 +438,7 @@ pub(crate) fn fidentityMintHostClaimLease() -> io::Result<LeaseIdentity> {
     fsMintUrlSafeBootstrapToken(32).map(LeaseIdentity::fidentityCreateLease)
 }
 
-fn fsMintOpaqueHexIdentifier() -> io::Result<String> {
+pub(crate) fn fsMintOpaqueHexIdentifier() -> io::Result<String> {
     let mut baRandom = [0u8; 16];
     entropySystem::fnFillBootstrapEntropy(&mut baRandom)?;
     Ok(format!("{:032x}", u128::from_be_bytes(baRandom)))
