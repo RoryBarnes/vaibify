@@ -1,6 +1,12 @@
 //! Character classes shared by native Python text adapters.
 #![forbid(unsafe_code)]
 
+use vaibify_domain::operationJournal::PythonString;
+
+pub(crate) fn foptionalsReadUnicode(sValue: &PythonString) -> Option<String> {
+    sValue.flistBorrowCodepoints().iter().map(|&iCodepoint| char::from_u32(iCodepoint)).collect()
+}
+
 // Zero code points of the decimal digit sets in Python 3.14's Unicode 16.0.0.
 const IA_DECIMAL_ZEROES: &[u32] = &[
     0x000030, 0x000660, 0x0006F0, 0x0007C0, 0x000966, 0x0009E6, 0x000A66, 0x000AE6,

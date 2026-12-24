@@ -29,6 +29,7 @@ mod cgroupMemory;
 mod executionOutput;
 mod pipelineRunEvents;
 mod pipelineState;
+mod pipelineSteps;
 mod commandStatus;
 pub mod nativeBootstrapHttp;
 pub mod nativeApplication;

@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 use serde_json::{Value, json};
+use vaibify_domain::operationJournal::{DecodedJournalObject, DecodedJournalValue};
 use vaibify_runtime::ownershipRegistry::PipelineRun;
 
 const I_MAX_OUTPUT_LINES: usize = 500;
@@ -39,6 +40,51 @@ where F: FnMut() -> Option<String>,
 
 pub(crate) fn fjsonBuildHeartbeatUpdate(sNowIso: &str) -> Value {
     json!({"sLastHeartbeat": sNowIso})
+}
+
+fn fdReadPositiveBudget(optionaljsonValue: Option<&DecodedJournalValue>) -> Result<f64, &'static str> {
+    use crate::pythonCharacters::{foptionalsNormalizePythonNumber, foptionalsReadUnicode};
+    let dBudget = match optionaljsonValue {
+        Some(DecodedJournalValue::Boolean(true)) => 1.0,
+        Some(DecodedJournalValue::Integer(iValue)) => iValue.fsBorrowCanonicalDecimal().parse::<f64>().ok()
+            .filter(|dValue| dValue.is_finite()).ok_or("Step budget integer is too large")?,
+        Some(DecodedJournalValue::Float(dValue)) => *dValue,
+        Some(DecodedJournalValue::String(sText)) => foptionalsReadUnicode(sText)
+            .and_then(|sValue| foptionalsNormalizePythonNumber(sValue.trim()))
+            .and_then(|sNumber| sNumber.parse::<f64>().ok()).unwrap_or(0.0),
+        _ => 0.0,
+    };
+    Ok(if dBudget > 0.0 { dBudget } else { 0.0 })
+}
+
+/// For a selected automatic step whose dependencies have already passed.
+pub(crate) fn fjsonBuildAutomaticStepEvent(
+    dictWorkflow: &DecodedJournalObject, iIndex: usize,
+) -> Result<Value, &'static str> {
+    let Some(DecodedJournalValue::Array(listSteps)) = dictWorkflow.foptionaljsonFind("listSteps") else {
+        return Err("Missing workflow steps");
+    };
+    let Some(DecodedJournalValue::Object(dictStep)) = listSteps.get(iIndex) else {
+        return Err("Missing or invalid workflow step");
+    };
+    let mut dBudget = fdReadPositiveBudget(dictStep.foptionaljsonFind("fWallClockBudgetSeconds"))?;
+    if dBudget == 0.0 {
+        dBudget = fdReadPositiveBudget(dictWorkflow.foptionaljsonFind("fDefaultWallClockBudgetSeconds"))?;
+    }
+    if !dBudget.is_finite() { return Err("Step budget cannot be represented in JSON"); }
+    Ok(json!({"sType": "stepStarted", "iStepNumber": iIndex + 1, "fWallClockBudgetSeconds": dBudget}))
+}
+
+/// Stamp the timer when the writer receives the event.
+pub(crate) fn fjsonBuildStepUpdateFromEvent(jsonEvent: &Value, sNowIso: &str) -> Result<Value, &'static str> {
+    if jsonEvent["sType"] != "stepStarted" { return Err("Expected a stepStarted event"); }
+    let iStepNumber = jsonEvent["iStepNumber"].as_u64().and_then(|iNumber| usize::try_from(iNumber).ok())
+        .ok_or("Missing or invalid step number")?;
+    let dBudget = match jsonEvent.get("fWallClockBudgetSeconds") {
+        Some(jsonValue) => jsonValue.as_f64().ok_or("Expected a resolved numeric step budget")?,
+        None => 0.0,
+    };
+    fjsonBuildStepStarted(iStepNumber, dBudget, sNowIso)
 }
 
 pub(crate) fn fjsonBuildStepStarted(
@@ -340,6 +386,92 @@ mod tests {
             json!({"bRunning": true, "fActiveStepBudgetSeconds": []}),
         ] {
             assert!(foptionaljsonBuildRunStateForPoll(Observed(&jsonBad), "/local", 0.0).is_none());
+        }
+    }
+
+    fn fdictReadWorkflow(sWorkflow: &str) -> DecodedJournalObject {
+        let recordPolicy = crate::journalJsonNumber::JournalIntegerDigitPolicy::frecordCreate(0).unwrap();
+        let mut jsonWorkflow = crate::journalJsonValue::fjsonDecodeJournalJsonValue(sWorkflow.as_bytes(), recordPolicy)
+            .unwrap();
+        let DecodedJournalValue::Object(dictWorkflow) = &mut jsonWorkflow else { panic!("expected a workflow"); };
+        std::mem::replace(dictWorkflow, DecodedJournalObject::fdictCreateEmpty())
+    }
+
+    #[test]
+    fn fnResolvePositiveStepBudgetBeforeWorkflowDefaultWithNoBuiltInLimit() {
+        let dictWorkflow = fdictReadWorkflow(r#"{"fDefaultWallClockBudgetSeconds":" ９_０.5 ", "listSteps":[
+            {"fWallClockBudgetSeconds":0.25}, {"fWallClockBudgetSeconds":" +٢.5e1 "},
+            {"fWallClockBudgetSeconds":true}, {"fWallClockBudgetSeconds":null}, {"fWallClockBudgetSeconds":"NaN"},
+            {"fWallClockBudgetSeconds":"1__0"}, {"fWallClockBudgetSeconds":[]}, {"fWallClockBudgetSeconds":false},
+            {"fWallClockBudgetSeconds":-5}, {"fWallClockBudgetSeconds":"-inf"}, {"fWallClockBudgetSeconds":0},
+            {"fWallClockBudgetSeconds":"\ud800"}, {"fWallClockBudgetSeconds":9007199254740993}
+        ]}"#);
+        let daExpected = [0.25, 25.0, 1.0, 90.5, 90.5, 90.5, 90.5, 90.5, 90.5, 90.5, 90.5, 90.5, 9007199254740992.0];
+        for (iIndex, dExpected) in daExpected.into_iter().enumerate() {
+            assert_eq!(fjsonBuildAutomaticStepEvent(&dictWorkflow, iIndex).unwrap(), json!({
+                "sType": "stepStarted", "iStepNumber": iIndex + 1, "fWallClockBudgetSeconds": dExpected,
+            }));
+        }
+        for sSource in [r#"{"listSteps":[{}]}"#, r#"{"fDefaultWallClockBudgetSeconds":"bad","listSteps":[{}]}"#] {
+            let jsonEvent = fjsonBuildAutomaticStepEvent(&fdictReadWorkflow(sSource), 0).unwrap();
+            assert_eq!(jsonEvent["fWallClockBudgetSeconds"].to_string(), "0.0");
+        }
+        for sInvalid in ["{}", r#"{"listSteps":[]}"#, r#"{"listSteps":[null]}"#,
+            r#"{"listSteps":[{"fWallClockBudgetSeconds":"1e999"}]}"#] {
+            assert!(fjsonBuildAutomaticStepEvent(&fdictReadWorkflow(sInvalid), 0).is_err());
+        }
+    }
+
+    #[test]
+    fn fnRejectAnUnrepresentableIntegerInsteadOfFallingBackToTheDefault() {
+        for sSign in ["", "-"] {
+            let sWorkflow = r#"{"listSteps":[{"fWallClockBudgetSeconds":TOKEN}],"fDefaultWallClockBudgetSeconds":4}"#
+                .replace("TOKEN", &format!("{sSign}{}", "9".repeat(350)));
+            let dictWorkflow = fdictReadWorkflow(&sWorkflow);
+            assert_eq!(fjsonBuildAutomaticStepEvent(&dictWorkflow, 0), Err("Step budget integer is too large"));
+        }
+    }
+
+    #[test]
+    fn fnKeepTheResolvedBudgetFromEventThroughWriterAndPoll() {
+        let mut dictWorkflow = fdictReadWorkflow(r#"{"fDefaultWallClockBudgetSeconds":1.5,
+            "listSteps":[{"fWallClockBudgetSeconds":99},{"bInteractive":true}, {"bRunEnabled":false},{}]}"#);
+        let Some(DecodedJournalValue::Array(listSteps)) = dictWorkflow.foptionaljsonFind("listSteps") else {
+            panic!("expected steps");
+        };
+        let setIndices = std::collections::BTreeSet::from([2, 3]);
+        let listPlan = crate::pipelineSteps::flistSelectRunSteps(listSteps, 1, Some(&setIndices)).unwrap();
+        assert_eq!(listPlan, vec![(2, "A02".into(), false), (3, "A03".into(), false)]);
+        let jsonEvent = fjsonBuildAutomaticStepEvent(&dictWorkflow, listPlan[0].0).unwrap();
+        dictWorkflow.fnInsertDecoded(vaibify_domain::operationJournal::PythonString::fsCreateFromUnicode(
+            "fDefaultWallClockBudgetSeconds"), DecodedJournalValue::Float(30.0));
+        let sStart = "1970-01-01T00:16:40+00:00";
+        let mut jsonState = fjsonBuildStepUpdateFromEvent(&jsonEvent, sStart).unwrap();
+        jsonState["bRunning"] = Value::Bool(true);
+        let recordRun = PipelineObservation::Observed(&jsonState);
+        let jsonPoll = foptionaljsonBuildRunStateForPoll(recordRun, "", 1002.0).unwrap();
+        assert_eq!(jsonPoll["iActiveStep"], 3);
+        assert_eq!(jsonPoll["fActiveStepElapsedSeconds"], 2.0);
+        assert_eq!(jsonPoll["fActiveStepBudgetSeconds"], 1.5);
+        assert_eq!(jsonPoll["bActiveStepOverBudget"], true);
+        assert_eq!(jsonPoll["bRunning"], true);
+        let jsonNext = fjsonBuildAutomaticStepEvent(&dictWorkflow, listPlan[1].0).unwrap();
+        assert_eq!(jsonNext["fWallClockBudgetSeconds"], 30.0);
+    }
+
+    #[test]
+    fn fnDefaultAnOmittedEventBudgetWithoutSilentlyAcceptingMalformedFields() {
+        let jsonLegacy = json!({"sType": "stepStarted", "iStepNumber": 1});
+        let jsonUpdate = fjsonBuildStepUpdateFromEvent(&jsonLegacy, "stamp").unwrap();
+        assert_eq!(jsonUpdate, json!({
+            "iActiveStep": 1, "sActiveStepStartedIso": "stamp", "fActiveStepBudgetSeconds": 0.0,
+        }));
+        for jsonInvalid in [
+            json!({"sType": "output", "iStepNumber": 1}), json!({"sType": "stepStarted"}),
+            json!({"sType": "stepStarted", "iStepNumber": -1}),
+            json!({"sType": "stepStarted", "iStepNumber": 5, "fWallClockBudgetSeconds": "bad"}),
+        ] {
+            assert!(fjsonBuildStepUpdateFromEvent(&jsonInvalid, "stamp").is_err());
         }
     }
 }

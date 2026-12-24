@@ -8,11 +8,11 @@ mod startupObservations;
 
 use std::future::Future;
 use std::time::Duration;
-use vaibify_domain::operationJournal::{DecodedJournalObject, DecodedJournalValue, PythonString};
+use vaibify_domain::operationJournal::{DecodedJournalObject, DecodedJournalValue};
 use crate::journalJsonValue::{fbHasPythonJsonTruth, fjsonDecodeJournalJsonValue};
 use vaibify_domain::pythonWhitespace::fbIsPythonWhitespace;
 use crate::journalJsonNumber::JournalIntegerDigitPolicy;
-use crate::pythonCharacters::foptionalsNormalizePythonNumber;
+use crate::pythonCharacters::{foptionalsNormalizePythonNumber, foptionalsReadUnicode};
 
 const I_STALE_IMAGE_THRESHOLD_SECONDS: u64 = 30;
 const S_EXPECTED_ENTRYPOINT_VERSION: &str = "2";
@@ -175,10 +175,6 @@ fn fsDescribePythonType(jsonValue: &DecodedJournalValue) -> &'static str {
         DecodedJournalValue::Array(_) => "list",
         DecodedJournalValue::Object(_) => "dict",
     }
-}
-
-fn foptionalsReadUnicode(sValue: &PythonString) -> Option<String> {
-    sValue.flistBorrowCodepoints().iter().map(|&iCodepoint| char::from_u32(iCodepoint)).collect()
 }
 
 fn foptionalsReadField(dictMarker: &DecodedJournalObject, sKey: &str, sDefault: &str) -> Option<String> {
