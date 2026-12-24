@@ -25,6 +25,10 @@ fn fjsonReadObject<'a>(jsonParent: &'a Value, sField: &str) -> io::Result<&'a Va
     if jsonField.is_null() || jsonField.is_object() { Ok(jsonField) } else { Err(ferrorRefuse(sField)) }
 }
 
+fn fnRequireVariables(jsonVariables: &Value) -> io::Result<()> {
+    if jsonVariables.is_object() { Ok(()) } else { Err(ferrorRefuse("run variables")) }
+}
+
 fn fsReadReason(jsonParent: &Value) -> io::Result<&str> {
     jsonParent["sReason"].as_str().ok_or_else(|| ferrorRefuse("sReason"))
 }
@@ -32,6 +36,7 @@ fn fsReadReason(jsonParent: &Value) -> io::Result<&str> {
 /// Return the log lines naming the run's date source, its applied settings
 /// and, when no date applied, the loss of byte reproducibility.
 pub(crate) fn fsaDescribeRunSettings(jsonVariables: &Value) -> io::Result<Vec<String>> {
+    fnRequireVariables(jsonVariables)?;
     let mut saLines = Vec::new();
     let sEpochSource = fsReadText(jsonVariables, "__sDeterminismEpochSource")?;
     if !sEpochSource.is_empty() { saLines.push(sEpochSource.to_owned()); }
@@ -80,6 +85,7 @@ fn fsaDescribeProbeConcerns(jsonProbe: &Value) -> io::Result<Vec<String>> {
 /// Return the warnings the settings earn. A floor that is not applicable to
 /// this processor earns none, and neither does a probe that did not run.
 pub(crate) fn fsaDescribeExecutionWarnings(jsonVariables: &Value) -> io::Result<Vec<String>> {
+    fnRequireVariables(jsonVariables)?;
     let jsonSettings = fjsonReadObject(jsonVariables, "__dictExecutionSettings")?;
     let jsonDecision = fjsonReadObject(jsonSettings, "dictDecision")?;
     let mut saWarnings = Vec::new();
@@ -135,6 +141,10 @@ mod tests {
 
     #[test]
     fn fnRefuseMalformedSettingsInsteadOfOmittingAWarning() {
+        for jsonVariables in [json!([]), json!("x"), Value::Null] {
+            assert_eq!(fsaDescribeRunSettings(&jsonVariables).unwrap_err().to_string(), "Malformed run setting: run variables");
+            assert_eq!(fsaDescribeExecutionWarnings(&jsonVariables).unwrap_err().to_string(), "Malformed run setting: run variables");
+        }
         for (jsonVariables, sField) in [
             (json!({"__dictExecutionSettings":[]}), "__dictExecutionSettings"),
             (json!({"__dictExecutionSettings":{"dictDecision":{"sFloorState":3}}}), "sFloorState"),

@@ -31,6 +31,7 @@ mod pipelineRunEvents;
 mod pipelineTestRunner;
 mod pipelineValidator;
 mod runAnnouncements;
+mod runResults;
 mod remoteDataRecords;
 mod pipelineState;
 mod pipelineSteps;

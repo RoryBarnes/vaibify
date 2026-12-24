@@ -93,8 +93,12 @@ where
         return Err(ferrorRefuse("Missing workflow steps"));
     };
     if let Some(sConflict) = foptionalsDescribeStepIdConflict(listSteps)? { return Ok(vec![sConflict]); }
-    if let Some(sProfile) = jsonVariables["__sExecutionProfileError"].as_str().filter(|sProfile| !sProfile.is_empty()) {
-        return Ok(vec![sProfile.to_owned()]);
+    let dictVariables = jsonVariables.as_object().ok_or_else(|| ferrorRefuse("Expected run variables"))?;
+    match dictVariables.get("__sExecutionProfileError") {
+        None | Some(Value::Null) => {}
+        Some(Value::String(sProfile)) if sProfile.is_empty() => {}
+        Some(Value::String(sProfile)) => return Ok(vec![sProfile.clone()]),
+        Some(_) => return Err(ferrorRefuse("Expected a text profile error")),
     }
     let mut saErrors = Vec::new();
     for (iIndex, jsonStep) in listSteps.iter().enumerate() {
@@ -261,6 +265,19 @@ mod tests {
             let errorRead = fsaFindPreflightErrors(&fdictReadWorkflow(sWorkflow), &json!({}), 1, None,
                 async |_: &str| panic!("unexpected read"), async |_: &str, _: &str| panic!("unexpected read")).await.unwrap_err();
             assert_eq!(errorRead.to_string(), sReason);
+        }
+        // Nothing here executes, so only the variables can refuse the run.
+        for (jsonVariables, sReason) in [
+            (json!([]), "Expected run variables"), (json!("x"), "Expected run variables"), (Value::Null, "Expected run variables"),
+            (json!({"__sExecutionProfileError":3}), "Expected a text profile error"),
+        ] {
+            let errorRead = fsaFindPreflightErrors(&fdictReadWorkflow(r#"{"listSteps":[]}"#), &jsonVariables, 1, None,
+                async |_: &str| panic!("unexpected read"), async |_: &str, _: &str| panic!("unexpected read")).await.unwrap_err();
+            assert_eq!(errorRead.to_string(), sReason);
+        }
+        for jsonVariables in [json!({"__sExecutionProfileError":null}), json!({"__sExecutionProfileError":""})] {
+            assert!(fsaFindPreflightErrors(&fdictReadWorkflow(r#"{"listSteps":[]}"#), &jsonVariables, 1, None,
+                async |_: &str| panic!("unexpected read"), async |_: &str, _: &str| panic!("unexpected read")).await.unwrap().is_empty());
         }
     }
 
