@@ -59,9 +59,32 @@ pub struct StartReservation {
     sOperationId: PythonString,
     optionalidentityEstablished: Option<Arc<OwnershipIdentity>>,
     recordCreated: Instant,
+    lockHeartbeat: Mutex<(StartProgress, Instant)>,
     // Each allocation also serves as a lease-free identity after settlement.
     iCreationOrder: Arc<u128>,
     lockCancelObservation: OnceLock<Arc<StartCancelObservation>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum StartProgress {
+    Reserved,
+    Creating,
+    ContainerIdAmended,
+    Started,
+}
+
+impl StartReservation {
+    /// A repeated observation of the same completed work is not progress.
+    pub fn fnRecordStartProgress(&self, recordProgress: StartProgress) {
+        let mut lockHeartbeat = self.lockHeartbeat.lock().unwrap_or_else(PoisonError::into_inner);
+        if recordProgress > lockHeartbeat.0 {
+            *lockHeartbeat = (recordProgress, Instant::now());
+        }
+    }
+
+    pub fn ftReadHeartbeat(&self) -> (StartProgress, Instant) {
+        *self.lockHeartbeat.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -138,7 +161,7 @@ pub enum StartPollObservation {
     MissingResult,
     Denied,
     /// A live reservation can precede issuance of its browser-visible label.
-    Pending { optionalsReservationLabel: Option<String> },
+    Pending { optionalsReservationLabel: Option<String>, bHeartbeatStale: bool },
     Failed { sReservationLabel: String, bQuarantined: bool },
     /// The current owner record may still have a legacy empty session binding.
     SucceededCurrent { sReservationLabel: String, optionalsContainerId: Option<String> },
@@ -321,6 +344,7 @@ pub struct RuntimeOwnershipRegistry {
     iNextDurableTaskRegistrationOrder: u128,
     dStartResultLifetimeSeconds: f64,
     dFailedStartResultLifetimeSeconds: f64,
+    dHeartbeatStaleSeconds: f64,
 }
 
 impl RuntimeOwnershipRegistry {
@@ -331,9 +355,15 @@ impl RuntimeOwnershipRegistry {
     pub fn fdictCreateWithStartResultLifetimes(
         dStartResultLifetimeSeconds: f64, dFailedStartResultLifetimeSeconds: f64,
     ) -> Self {
+        Self::fdictCreateWithStartTimings(dStartResultLifetimeSeconds, dFailedStartResultLifetimeSeconds, 120.0)
+    }
+
+    pub fn fdictCreateWithStartTimings(
+        dStartResultLifetimeSeconds: f64, dFailedStartResultLifetimeSeconds: f64, dHeartbeatStaleSeconds: f64,
+    ) -> Self {
         Self { dictOwners: BTreeMap::new(), dictLiveTerminalIds: BTreeMap::new(),
             listSettledStartResults: Vec::new(), iNextStartCreationOrder: 0, iNextDurableTaskRegistrationOrder: 0,
-            dStartResultLifetimeSeconds, dFailedStartResultLifetimeSeconds }
+            dStartResultLifetimeSeconds, dFailedStartResultLifetimeSeconds, dHeartbeatStaleSeconds }
     }
 
     /// Record an already observed terminal execution. It survives browser disconnects.
@@ -421,10 +451,12 @@ impl RuntimeOwnershipRegistry {
         sOperationId: PythonString,
     ) -> Result<(OwnershipSnapshot, Arc<StartReservation>), OwnershipRegistryError> {
         let mut recordOwner = OwnershipRegistryRecord::frecordCreateAdopted(identityResource, identityOwnership, None, None);
+        let recordCreated = Instant::now();
         let recordReservation = Arc::new(StartReservation {
             identityResource: Arc::clone(&recordOwner.identityResource), sOperationId,
             optionalidentityEstablished: Some(Arc::clone(&recordOwner.identityOwnership)),
-            recordCreated: Instant::now(), iCreationOrder: Arc::new(self.iNextStartCreationOrder),
+            recordCreated, iCreationOrder: Arc::new(self.iNextStartCreationOrder),
+            lockHeartbeat: Mutex::new((StartProgress::Reserved, recordCreated)),
             lockCancelObservation: OnceLock::new(),
         });
         let recordSnapshot = recordOwner.frecordCaptureOwnership(&sName);
@@ -611,9 +643,11 @@ impl RuntimeOwnershipRegistry {
         let iCreationOrder = self.iNextStartCreationOrder;
         let recordOwner = self.frecordReadCurrentOwnerMut(recordSnapshot)?;
         if recordOwner.optionalrecordStartReservation.is_some() { return Ok(None); }
+        let recordCreated = Instant::now();
         let recordReservation = Arc::new(StartReservation {
             identityResource: Arc::clone(&recordOwner.identityResource), sOperationId, optionalidentityEstablished: None,
-            recordCreated: Instant::now(), iCreationOrder: Arc::new(iCreationOrder),
+            recordCreated, iCreationOrder: Arc::new(iCreationOrder),
+            lockHeartbeat: Mutex::new((StartProgress::Reserved, recordCreated)),
             lockCancelObservation: OnceLock::new(),
         });
         recordOwner.optionalrecordStartReservation = Some(LiveStartReservation {
@@ -694,7 +728,10 @@ impl RuntimeOwnershipRegistry {
                     > (recordResult.recordCreated, Reverse(*recordResult.iCreationOrder))
             }) {
                 return if &recordStart.identityInitiatingSession == identitySession || optionalidentityCurrent == Some(identitySession) {
-                    Pending { optionalsReservationLabel: recordStart.optionalsReservationLabel.clone() }
+                    let (_, recordHeartbeat) = recordReservation.ftReadHeartbeat();
+                    let dAgeSeconds = recordNow.saturating_duration_since(recordHeartbeat).as_secs_f64();
+                    Pending { optionalsReservationLabel: recordStart.optionalsReservationLabel.clone(),
+                        bHeartbeatStale: dAgeSeconds >= self.dHeartbeatStaleSeconds }
                 } else {
                     Denied
                 };
@@ -2473,6 +2510,63 @@ mod tests {
     }
 
     #[test]
+    fn fnReportAStaleStartAcrossTransferWithoutChangingTheLiveAttempt() {
+        use StartPollObservation::*;
+
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let recordPrior = frecordAdoptFixture(&mut dictRegistry, "first", "opaque-a", "lease-A", "7", "browser-A");
+        let recordStart = foptionalrecordReserveFixtureStart(&mut dictRegistry, &recordPrior).unwrap().unwrap();
+        dictRegistry.fnIssueStartTask(&recordPrior, &recordStart, S_FIRST_START_LABEL).unwrap();
+        let recordWait = dictRegistry.frecordCaptureStartCancelObservation(&recordPrior, &recordStart).unwrap();
+        let recordProgress = recordStart.recordCreated + Duration::from_secs(150);
+        *recordStart.lockHeartbeat.lock().unwrap() = (StartProgress::Creating, recordProgress);
+        let recordBoundary = recordProgress + Duration::from_secs(120);
+        let identityPrior = BrowserSessionIdentity::fidentityCreateSession("browser-A".into());
+        let identityNext = BrowserSessionIdentity::fidentityCreateSession("browser-B".into());
+        let recordStale = Pending { optionalsReservationLabel: Some(S_FIRST_START_LABEL.into()), bHeartbeatStale: true };
+        assert_eq!(dictRegistry.frecordObserveStartPollAt(&recordPrior.sName, Some(&identityPrior),
+            recordBoundary - Duration::from_nanos(1)),
+            Pending { optionalsReservationLabel: Some(S_FIRST_START_LABEL.into()), bHeartbeatStale: false });
+        assert_eq!(dictRegistry.frecordObserveStartPollAt(&recordPrior.sName, Some(&identityPrior), recordBoundary), recordStale);
+        assert_eq!(dictRegistry.frecordObserveStartPollAt(&recordPrior.sName, Some(&identityNext), recordBoundary), Denied);
+        let recordSuccessor = dictRegistry.frecordReplaceAdoptedOwnership(
+            &recordPrior, fidentityCreateFixture("lease-B", "8", "browser-B")).unwrap();
+        assert_eq!(recordStart.ftReadHeartbeat(), (StartProgress::Creating, recordProgress));
+        assert_eq!(dictRegistry.frecordObserveStartPollAt(&recordPrior.sName, Some(&identityNext), recordBoundary), recordStale);
+        assert_eq!(dictRegistry.frecordObserveStartPollAt(&recordPrior.sName, Some(&identityPrior), recordBoundary), Denied);
+        assert_eq!(dictRegistry.fnRequireCurrentStartReservation(&recordSuccessor, &recordStart), Ok(()));
+        assert_eq!(recordWait.frecordReadOutcome(), StartCancelOutcome::default());
+    }
+
+    #[test]
+    fn fnKeepHeartbeatProgressWithTheExactStartAcrossNameReuse() {
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateWithStartTimings(900.0, 1800.0, 0.25);
+        let recordOwner = frecordAdoptFixture(&mut dictRegistry, "first", "opaque-a", "lease-A", "7", "browser-A");
+        let identityReader = BrowserSessionIdentity::fidentityCreateSession("browser-A".into());
+        let recordFirst = foptionalrecordReserveFixtureStart(&mut dictRegistry, &recordOwner).unwrap().unwrap();
+        dictRegistry.fnIssueStartTask(&recordOwner, &recordFirst, S_FIRST_START_LABEL).unwrap();
+        assert_eq!(dictRegistry.fbSettleSuccessfulStart(&recordOwner, &recordFirst, S_FIRST_CREATED_CONTAINER_ID), Ok(true));
+        let recordNext = foptionalrecordReserveFixtureStart(&mut dictRegistry, &recordOwner).unwrap().unwrap();
+        dictRegistry.fnIssueStartTask(&recordOwner, &recordNext, S_SECOND_START_LABEL).unwrap();
+        dictRegistry.listSettledStartResults[0].recordCreated = recordNext.recordCreated - Duration::from_nanos(1);
+        let recordBefore = Instant::now();
+        *recordNext.lockHeartbeat.lock().unwrap() = (StartProgress::Creating, recordBefore - Duration::from_secs(1));
+        recordNext.fnRecordStartProgress(StartProgress::ContainerIdAmended);
+        let (recordPhase, recordProgress) = recordNext.ftReadHeartbeat();
+        assert_eq!(recordPhase, StartProgress::ContainerIdAmended);
+        assert!((recordBefore..=Instant::now()).contains(&recordProgress));
+        recordFirst.fnRecordStartProgress(StartProgress::Started);
+        recordNext.fnRecordStartProgress(StartProgress::ContainerIdAmended);
+        recordNext.fnRecordStartProgress(StartProgress::Creating);
+        assert_eq!(recordNext.ftReadHeartbeat(), (StartProgress::ContainerIdAmended, recordProgress));
+        for (iMillis, bHeartbeatStale) in [(249, false), (250, true)] {
+            let recordNow = recordProgress + Duration::from_millis(iMillis);
+            assert_eq!(dictRegistry.frecordObserveStartPollAt(&recordOwner.sName, Some(&identityReader), recordNow),
+                StartPollObservation::Pending { optionalsReservationLabel: Some(S_SECOND_START_LABEL.into()), bHeartbeatStale });
+        }
+    }
+
+    #[test]
     fn fnObservePendingStartByNameForItsInitiatorAndCurrentOwner() {
         use StartPollObservation::*;
 
@@ -2485,14 +2579,14 @@ mod tests {
         let identityEmpty = BrowserSessionIdentity::fidentityCreateSession(String::new());
         let recordStart = foptionalrecordReserveFixtureStart(&mut dictRegistry, &recordOwner).unwrap().unwrap();
         assert_eq!(dictRegistry.frecordObserveStartPoll(&recordOwner.sName, Some(&identityOwner)),
-            Pending { optionalsReservationLabel: None });
+            Pending { optionalsReservationLabel: None, bHeartbeatStale: false });
         dictRegistry.fnIssueStartTask(&recordOwner, &recordStart, S_FIRST_START_LABEL).unwrap();
         dictRegistry.frecordReadCurrentOwnerMut(&recordOwner).unwrap().optionalrecordStartReservation.as_mut()
             .unwrap().identityInitiatingSession = identityInitiator.clone();
 
         for identityReader in [&identityOwner, &identityInitiator, &identityInitiator] {
             assert_eq!(dictRegistry.frecordObserveStartPoll(&recordOwner.sName, Some(identityReader)),
-                Pending { optionalsReservationLabel: Some(S_FIRST_START_LABEL.into()) });
+                Pending { optionalsReservationLabel: Some(S_FIRST_START_LABEL.into()), bHeartbeatStale: false });
         }
         assert_eq!(dictRegistry.frecordObserveStartPoll(&recordOwner.sName, None), UnknownSession);
         assert_eq!(dictRegistry.frecordObserveStartPoll(&recordOwner.sName, Some(&identityEmpty)), UnknownSession);
@@ -2556,7 +2650,7 @@ mod tests {
             &recordOwner, fidentityCreateFixture("lease-B", "8", "browser-B")).unwrap();
         assert_eq!(dictRegistry.frecordObserveStartPoll(&recordOwner.sName, Some(&identityOriginal)), Denied);
         assert_eq!(dictRegistry.frecordObserveStartPoll(&recordOwner.sName, Some(&identitySuccessor)),
-            Pending { optionalsReservationLabel: Some(S_FIRST_START_LABEL.into()) });
+            Pending { optionalsReservationLabel: Some(S_FIRST_START_LABEL.into()), bHeartbeatStale: false });
         assert_eq!(dictRegistry.ftSettleFailedStart(&recordSuccessor, &recordStart, &identityLease, true, true), Ok((true, false)));
         let recordNext = dictRegistry.frecordReplaceAdoptedOwnership(
             &recordSuccessor, fidentityCreateFixture("lease-C", "9", "browser-C")).unwrap();
@@ -2595,9 +2689,9 @@ mod tests {
         dictRegistry.listSettledStartResults[0].recordCreated = recordLater.recordCreated - Duration::from_nanos(1);
         let recordLongAfterCreation = recordLater.recordCreated + Duration::from_secs(3600);
         assert_eq!(dictRegistry.frecordObserveStartPoll(&recordOwner.sName, Some(&identityOwner)),
-            Pending { optionalsReservationLabel: Some(S_SECOND_START_LABEL.into()) });
+            Pending { optionalsReservationLabel: Some(S_SECOND_START_LABEL.into()), bHeartbeatStale: false });
         assert_eq!(dictRegistry.frecordObserveStartPollAt(&recordOwner.sName, Some(&identityOwner), recordLongAfterCreation),
-            Pending { optionalsReservationLabel: Some(S_SECOND_START_LABEL.into()) });
+            Pending { optionalsReservationLabel: Some(S_SECOND_START_LABEL.into()), bHeartbeatStale: true });
     }
 
     #[test]

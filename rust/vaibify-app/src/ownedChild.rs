@@ -16,7 +16,7 @@ use tokio::time::{Instant, sleep_until};
 use vaibify_domain::operationJournal::JournalRecord;
 use vaibify_domain::resourceIdentity::BrowserSessionIdentity;
 use vaibify_runtime::ownershipRegistry::{
-    OwnershipRegistryError, OwnershipSnapshot, RuntimeOwnershipRegistry, StartReservation,
+    OwnershipRegistryError, OwnershipSnapshot, RuntimeOwnershipRegistry, StartProgress, StartReservation,
 };
 use crate::browserBootstrap::fsMintStartReservationLabel;
 use crate::dockerContainerRead::fbIsLowercaseHexIdentifier;
@@ -173,6 +173,13 @@ impl OwnedChildReceipt<'_> {
     }
 
     fn fbWasSignalled(&self) -> bool { self.bTerminateSent || self.bKillRequested }
+
+    fn fbStartExitedSuccessfully(&self) -> bool {
+        // Cancel can observe a clean exit before sending any signal.
+        self.optionalprocessExit.is_some_and(|processExit| processExit.success())
+            && self.optionalrecordStopReason != Some(OwnedChildStopReason::ExecutionDeadline)
+            && !self.fbWasSignalled()
+    }
 }
 
 pub(crate) struct OwnedChildLaunch {
@@ -443,11 +450,7 @@ impl ReservedStartTask {
         if !recordReceipt.fbIsDirectChildSettled() {
             return Err(OwnedChildRefusal::UnsettledStartChild);
         }
-        // A cancel stop can observe an exit before it sends a signal.
-        if !recordReceipt.optionalprocessExit.is_some_and(|processExit| processExit.success())
-            || recordReceipt.optionalrecordStopReason == Some(OwnedChildStopReason::ExecutionDeadline)
-            || recordReceipt.fbWasSignalled()
-        {
+        if !recordReceipt.fbStartExitedSuccessfully() {
             return Err(OwnedChildRefusal::FailedStartChild);
         }
         let sTarget = self.optionalsCreatedContainerId.as_deref()
@@ -543,7 +546,8 @@ impl ReservedStartTask {
         if self.optionaltCreateChild.is_some() {
             return Err(OwnedChildSpawnFailure::Refused(OwnedChildRefusal::CreateChildAlreadyDesignated));
         }
-        self.fnLaunchChild(recordReservation, processCommand, Vec::new(), recordLimits, recordTiming)?;
+        self.fnLaunchChildWithPublication(recordReservation, processCommand, Vec::new(), recordLimits, recordTiming,
+            || recordReservation.fnRecordStartProgress(StartProgress::Creating))?;
         let identityChild = self.optionalrecordLaunch.as_ref().unwrap().identityChild.clone();
         self.optionaltCreateChild = Some((recordPromotion, identityChild));
         Ok(())
@@ -560,6 +564,12 @@ impl ReservedStartTask {
             .is_some_and(|(_, identityCreate)| Arc::ptr_eq(&identityCreate.recordIdentity, &recordLaunch.identityChild.recordIdentity))
         {
             self.optionalsCreatedContainerId = fsReadCreateChildContainerId(&recordReceipt).ok().map(str::to_owned);
+        }
+        if self.optionalidentityStartChild.as_ref()
+            .is_some_and(|identityStart| Arc::ptr_eq(&identityStart.recordIdentity, &recordLaunch.identityChild.recordIdentity))
+            && recordReceipt.fbIsDirectChildSettled() && recordReceipt.fbStartExitedSuccessfully()
+        {
+            recordReservation.fnRecordStartProgress(StartProgress::Started);
         }
         Ok(recordReceipt)
     }

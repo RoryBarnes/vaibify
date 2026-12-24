@@ -23,7 +23,7 @@ use vaibify_domain::ownershipIdentity::{OwnershipIdentity, S_NO_PRIOR_OWNER};
 use vaibify_domain::resourceIdentity::{LeaseGeneration, ResourceName};
 use vaibify_domain::resourceIdentity::{BrowserSessionIdentity, LeaseIdentity};
 use vaibify_runtime::ownershipRegistry::{
-    DurableTaskMember, OwnershipRegistryError, OwnershipSnapshot, RuntimeOwnershipRegistry, StartReservation,
+    DurableTaskMember, OwnershipRegistryError, OwnershipSnapshot, RuntimeOwnershipRegistry, StartProgress, StartReservation,
 };
 use crate::browserBootstrap::{
     fidentityMintHostClaimLease, fsMintOpaqueHexIdentifier,
@@ -925,6 +925,7 @@ impl CanonicalJournalOwner {
                 errorOther => JournalOwnerError::Journal(errorOther),
             })?;
         self.optionalsAmendedContainerId = Some(Arc::new(sContainerId));
+        recordReservation.fnRecordStartProgress(StartProgress::ContainerIdAmended);
         Ok(recordReceipt)
     }
 
@@ -3481,9 +3482,12 @@ mod tests {
     ) {
         recordOwner.frecordPromoteStartJournal(dictRegistry, recordReservation, recordTask, identityLease,
             PythonString::fsCreateFromUnicode("2001-02-03T04:05:08+00:00")).unwrap();
+        assert_eq!(recordReservation.ftReadHeartbeat().0, StartProgress::Reserved);
         fnLaunchCanonicalCreateFixture(recordOwner, dictRegistry, recordReservation, recordTask,
             identityLease, fprocessPrintCreateFixture(sCreatedId), 96).unwrap().unwrap();
+        assert_eq!(recordReservation.ftReadHeartbeat().0, StartProgress::Creating);
         fnSuperviseCreateFixture(recordTask, recordReservation).await;
+        assert_eq!(recordReservation.ftReadHeartbeat().0, StartProgress::Creating);
         assert_eq!(recordTask.foptionalsBorrowCreatedContainerId(recordReservation), Ok(Some(sCreatedId)));
     }
 
@@ -3586,7 +3590,7 @@ mod tests {
             let sReservationLabel = recordTask.fsBorrowReservationLabel(&recordReservation).unwrap().to_owned();
             assert_eq!(dictRegistry.foptionaltReadStartResult(&recordReservation), Some((StartResultState::Pending, false)));
             assert_eq!(dictRegistry.frecordObserveStartPoll(&sName, Some(&identityBrowser)),
-                StartPollObservation::Pending { optionalsReservationLabel: Some(sReservationLabel.clone()) });
+                StartPollObservation::Pending { optionalsReservationLabel: Some(sReservationLabel.clone()), bHeartbeatStale: false });
             assert_eq!(fs::read(&pathJournal).unwrap(), baBefore);
             let optionalrecordCancelObservation = matches!(sCancellation, "task" | "both").then(|| {
                 let recordObservation = dictRegistry.frecordCaptureStartCancelObservation(recordOwner.frecordBorrowOwnership(),
@@ -3757,7 +3761,7 @@ mod tests {
                     let identityBrowser = BrowserSessionIdentity::fidentityCreateSession("literal-browser-distinct".into());
                     let sReservationLabel = recordTask.fsBorrowReservationLabel(&recordReservation).unwrap();
                     assert_eq!(dictRegistry.frecordObserveStartPoll(&sName, Some(&identityBrowser)),
-                        StartPollObservation::Pending { optionalsReservationLabel: Some(sReservationLabel.into()) });
+                        StartPollObservation::Pending { optionalsReservationLabel: Some(sReservationLabel.into()), bHeartbeatStale: false });
                 }
                 fnRequireCanonicalBusy(&recordFixture);
                 fnDisposeCanonicalStartFixture(recordFixture, recordOwner);
@@ -3898,6 +3902,12 @@ mod tests {
             if sCase != "running" {
                 fnSuperviseCreateFixture(&mut recordTask, &recordReservation).await;
             }
+            let recordProgress = if matches!(sCase, "unrelated" | "running" | "failed") {
+                StartProgress::ContainerIdAmended
+            } else {
+                StartProgress::Started
+            };
+            assert_eq!(recordReservation.ftReadHeartbeat().0, recordProgress);
             if sCase == "replaced-child" {
                 recordTask.fnLaunchChild(&recordReservation, fprocessPrintCreateFixture(&sCreatedId), Vec::new(),
                     OwnedChildCaptureLimits { iMaximumInputBytes: 0, iMaximumStdoutBytes: 96, iMaximumStderrBytes: 96 },
@@ -4120,6 +4130,8 @@ mod tests {
             let baBefore = fs::read(&pathJournal).unwrap();
             let resultAmend = recordOwner.frecordAmendCreatedContainerId(&dictRegistry, &recordReservation,
                 &mut recordTask, &identityLease);
+            assert_eq!(recordReservation.ftReadHeartbeat().0,
+                if resultAmend.is_ok() { StartProgress::ContainerIdAmended } else { StartProgress::Creating });
             assert_eq!(recordTask.foptionalsBorrowCreatedContainerId(&recordReservation), Ok(Some(sCreatedId.as_str())));
             match sCase {
                 "conflict" => assert!(matches!(resultAmend,
