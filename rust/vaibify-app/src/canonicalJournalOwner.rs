@@ -3020,9 +3020,26 @@ mod tests {
         let jsonActual: serde_json::Value = serde_json::from_slice(&baQuarantined).unwrap();
         assert_eq!(jsonActual["dictOperations"]["fixture-start"]["sState"], "NEEDS_RECONCILIATION");
 
+        let mut listWaiters = Vec::new();
+        for _ in 0..2 {
+            let recordWaiting = Arc::clone(&recordObservation);
+            let (recordReady, recordRegistered) = oneshot::channel();
+            listWaiters.push(tokio::spawn(async move {
+                let mut futureWait = Box::pin(recordWaiting.fnAwaitSettlement());
+                assert!(futures_util::poll!(&mut futureWait).is_pending());
+                recordReady.send(()).unwrap();
+                futureWait.await;
+                recordWaiting.frecordReadOutcome()
+            }));
+            recordRegistered.await.unwrap();
+        }
         let recordLate = frecordObserveStartFixture(&recordTask, &recordReservation, None, None);
         assert_eq!(recordEngine.ftSettleBrowserFailedStart(&mut dictRegistry, &recordSnapshot,
             &recordReservation, &recordTask, &identityLease, recordLate, false), Ok((false, false)));
+        for taskWait in listWaiters {
+            let resultWake = tokio::time::timeout(Duration::from_secs(2), taskWait).await;
+            assert!(matches!(resultWake, Ok(Ok(recordOutcome)) if recordOutcome == recordObservation.frecordReadOutcome()));
+        }
         assert_eq!(dictRegistry.fbHasLiveDurableTask(&recordSnapshot), Ok(false));
         assert_eq!(dictRegistry.fbReadPoisonPresence(&recordSnapshot), Ok(true));
         assert_eq!(recordObservation.frecordReadOutcome(), StartCancelOutcome { bSettled: true, ..recordUndrained });
@@ -3125,6 +3142,50 @@ mod tests {
             fnRequirePhysicalClaimLockHeld(&recordFixture);
             fnDisposeCanonicalStartFixture(recordFixture, recordOwner);
         }
+    }
+
+    #[test]
+    fn fnKeepTheOnlyJournalWorkerFreeWhileTwoCancelWaitersAwaitSettlement() {
+        frecordCreateSingleWorkerRuntime().block_on(async {
+            let recordEngine = BrowserBootstrapEngine::frecordCreate();
+            let recordIssued = frecordRedeemClaimFixture(&recordEngine);
+            let identityLease = LeaseIdentity::fidentityCreateLease("settlement-worker-lease".into());
+            let recordFixture = JournalMutationFixture::frecordCreate();
+            let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+            let (mut recordOwner, recordStart, recordTask) = ftAdoptSupervisedStartFixture(
+                &recordFixture, &mut dictRegistry, &recordEngine, &recordIssued, &identityLease);
+            recordEngine.fnRegisterAdmittedStart(&mut dictRegistry, &recordOwner, &recordStart, &recordTask, &identityLease).unwrap();
+            recordOwner.frecordPromoteStartJournal(&dictRegistry, &recordStart, &recordTask, &identityLease,
+                PythonString::fsCreateFromUnicode("2001-02-03T04:05:08+00:00")).unwrap();
+            let (recordWait, resultJournal) = recordOwner.ftMarkAndJournalBrowserStartCancel(
+                &recordEngine, &dictRegistry, &recordStart, recordTask.frecordBorrowControl(),
+                &identityLease, recordIssued.fsBorrowCredential(), None).unwrap();
+            assert!(resultJournal.unwrap().bPublished);
+
+            let (taskBlock, recordRelease) = ftOccupyJournalWorker().await;
+            let mut futureFirst = Box::pin(recordWait.frecordAwaitOutcome(Duration::from_secs(5)));
+            let mut futureSecond = Box::pin(recordWait.frecordAwaitOutcome(Duration::from_secs(5)));
+            assert!(futures_util::poll!(&mut futureFirst).is_pending());
+            assert!(futures_util::poll!(&mut futureSecond).is_pending());
+            let mut taskSettle = tokio::task::spawn_blocking(move || {
+                fnSettleSupervisedStartFixture(&recordEngine, &mut dictRegistry, &mut recordOwner, &recordStart,
+                    &recordTask, &identityLease, &[]);
+                recordOwner
+            });
+            recordRelease.send(()).unwrap();
+            taskBlock.await.unwrap();
+            let resultProgress = tokio::time::timeout(Duration::from_secs(2), &mut taskSettle).await;
+            let bProgress = resultProgress.is_ok();
+            let recordOwner = match resultProgress {
+                Ok(resultOwner) => resultOwner.unwrap(),
+                Err(_) => taskSettle.await.unwrap(),
+            };
+            fnDisposeCanonicalStartFixture(recordFixture, recordOwner);
+            assert!(bProgress, "Cancel waits occupied the only journal worker needed for settlement");
+            let recordFirst = futureFirst.await;
+            assert!(recordFirst.bCancelled);
+            assert_eq!(futureSecond.await, recordFirst);
+        });
     }
 
     #[test]

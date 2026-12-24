@@ -5,8 +5,9 @@
 
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
-use std::time::{Duration, Instant};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError, Weak};
+use std::task::{Poll, Waker};
+use std::time::Instant;
 use vaibify_domain::operationJournal::PythonString;
 use vaibify_domain::ownershipIdentity::OwnershipIdentity;
 use vaibify_domain::resourceIdentity::{BrowserSessionIdentity, LeaseGeneration, LeaseIdentity, ResourceId, ResourceName};
@@ -111,36 +112,57 @@ impl Default for StartCancelOutcome {
 /// This stores no reservation, owner, credential or lease.
 #[derive(Default)]
 pub struct StartCancelObservation {
-    lockOutcome: Mutex<StartCancelOutcome>,
-    recordChanged: Condvar,
+    lockState: Mutex<StartCancelState>,
+}
+
+#[derive(Default)]
+struct StartCancelState {
+    recordOutcome: StartCancelOutcome,
+    listWaiters: Vec<Weak<Waker>>,
 }
 
 impl StartCancelObservation {
-    fn flockBorrowOutcome(&self) -> MutexGuard<'_, StartCancelOutcome> {
-        self.lockOutcome.lock().unwrap_or_else(PoisonError::into_inner)
+    fn flockBorrowState(&self) -> MutexGuard<'_, StartCancelState> {
+        self.lockState.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     pub fn frecordReadOutcome(&self) -> StartCancelOutcome {
-        *self.flockBorrowOutcome()
+        self.flockBorrowState().recordOutcome
     }
 
-    /// Wait only on this observation. The app calls this on a blocking worker.
-    pub fn fnWaitForSettlement(&self, recordTimeout: Duration) {
-        drop(self.recordChanged.wait_timeout_while(self.flockBorrowOutcome(), recordTimeout,
-            |recordOutcome| !recordOutcome.bSettled));
+    /// Only the live future retains its waker. Waiting leaves the blocking pool free for journal work.
+    pub async fn fnAwaitSettlement(&self) {
+        let mut optionalrecordWaiter = None;
+        std::future::poll_fn(|recordContext| {
+            let recordWaiter = optionalrecordWaiter.insert(Arc::new(recordContext.waker().clone()));
+            let mut lockState = self.flockBorrowState();
+            if lockState.recordOutcome.bSettled { return Poll::Ready(()); }
+            lockState.listWaiters.retain(|recordPrior| recordPrior.strong_count() > 0);
+            lockState.listWaiters.push(Arc::downgrade(recordWaiter));
+            Poll::Pending
+        }).await
+    }
+
+    fn fnWakeSettledWaiters(mut lockState: MutexGuard<'_, StartCancelState>) {
+        let listWaiters = std::mem::take(&mut lockState.listWaiters);
+        drop(lockState);
+        for recordWaiter in listWaiters.iter().filter_map(Weak::upgrade) {
+            recordWaiter.wake_by_ref();
+        }
     }
 
     fn fnPublishOutcome(&self, tOutcome: (StartResultState, bool), bSettled: bool) {
         let (recordState, bQuarantined) = tOutcome;
-        *self.flockBorrowOutcome() = StartCancelOutcome { recordState, bQuarantined, bSettled };
-        if bSettled { self.recordChanged.notify_all(); }
+        let mut lockState = self.flockBorrowState();
+        lockState.recordOutcome = StartCancelOutcome { recordState, bQuarantined, bSettled };
+        if bSettled { Self::fnWakeSettledWaiters(lockState); }
     }
 
     fn fnFinishQuarantinedOutcome(&self) {
-        let mut lockOutcome = self.flockBorrowOutcome();
-        if lockOutcome.recordState == StartResultState::Failed && lockOutcome.bQuarantined {
-            lockOutcome.bSettled = true;
-            self.recordChanged.notify_all();
+        let mut lockState = self.flockBorrowState();
+        if lockState.recordOutcome.recordState == StartResultState::Failed && lockState.recordOutcome.bQuarantined {
+            lockState.recordOutcome.bSettled = true;
+            Self::fnWakeSettledWaiters(lockState);
         }
     }
 }
@@ -1137,6 +1159,7 @@ impl RuntimeOwnershipRegistry {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
     use vaibify_domain::operationJournal::JournalInteger;
     use vaibify_domain::resourceIdentity::LeaseGeneration;
 
@@ -2507,6 +2530,30 @@ mod tests {
             (UnacknowledgedFailure, false));
         assert_eq!(dictRegistry.ftCheckPriorStartResult(&recordBound.sName, &identitySession, Some(S_FIRST_START_LABEL)),
             (NoPriorFailure, true));
+    }
+
+    #[test]
+    fn fnForgetDroppedCancelWaitersAndRetainOnlyTheLastPollOfEach() {
+        use std::future::Future;
+        use std::task::Context;
+
+        let recordObservation = StartCancelObservation::default();
+        let mut recordContext = Context::from_waker(Waker::noop());
+        for _ in 0..16 {
+            let mut futureWait = Box::pin(recordObservation.fnAwaitSettlement());
+            for _ in 0..3 {
+                assert!(futureWait.as_mut().poll(&mut recordContext).is_pending());
+                let lockState = recordObservation.flockBorrowState();
+                assert_eq!(lockState.listWaiters.len(), 1);
+                assert!(lockState.listWaiters[0].upgrade().is_some());
+            }
+            drop(futureWait);
+            assert!(recordObservation.flockBorrowState().listWaiters[0].upgrade().is_none());
+        }
+        recordObservation.fnPublishOutcome((StartResultState::Succeeded, false), true);
+        assert!(recordObservation.flockBorrowState().listWaiters.is_empty());
+        let mut futureLate = Box::pin(recordObservation.fnAwaitSettlement());
+        assert!(futureLate.as_mut().poll(&mut recordContext).is_ready());
     }
 
     #[test]

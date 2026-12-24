@@ -211,7 +211,10 @@ impl BrowserStartCancelWait {
     /// The caller has released the project/registry gates and performed its separate stop request.
     pub(crate) async fn frecordAwaitOutcome(&self, recordTimeout: Duration) -> BrowserStartCancelReport {
         let recordStarted = Instant::now();
-        self.fnAwaitRegistrySettlement(recordStarted, recordTimeout).await;
+        if !recordTimeout.is_zero() && !self.recordObservation.frecordReadOutcome().bSettled {
+            let recordRemaining = recordTimeout.saturating_sub(recordStarted.elapsed());
+            let _ = tokio::time::timeout(recordRemaining, self.recordObservation.fnAwaitSettlement()).await;
+        }
         let optionalbWorkerReturned = if let Some(mut recordCompletion) = self.optionalrecordCompletion.clone() {
             let recordRemaining = recordTimeout.saturating_sub(recordStarted.elapsed());
             let bReturned = *recordCompletion.borrow();
@@ -234,17 +237,6 @@ impl BrowserStartCancelWait {
         BrowserStartCancelReport {
             sName: self.sName.clone(), sReservationLabel: self.sReservationLabel.clone(),
             recordOutcome, optionalbWorkerReturned, bCancelled, sMessage,
-        }
-    }
-
-    async fn fnAwaitRegistrySettlement(&self, recordStarted: Instant, recordTimeout: Duration) {
-        if self.recordObservation.frecordReadOutcome().bSettled || recordTimeout.is_zero() { return; }
-        let recordObservation = Arc::clone(&self.recordObservation);
-        let mut taskWait = tokio::task::spawn_blocking(move || {
-            recordObservation.fnWaitForSettlement(recordTimeout.saturating_sub(recordStarted.elapsed()));
-        });
-        if tokio::time::timeout(recordTimeout.saturating_sub(recordStarted.elapsed()), &mut taskWait).await.is_err() {
-            taskWait.abort();
         }
     }
 }
