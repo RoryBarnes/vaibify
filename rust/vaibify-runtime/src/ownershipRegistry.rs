@@ -39,6 +39,7 @@ pub enum OwnershipRegistryError {
     AgentRequestCountOverflow,
     InvalidDurableTaskId,
     DurableTaskBusy { sTaskId: String, sOperation: String },
+    StaleDurableTaskMember,
     ReleaseLiveDurableTask,
     ReleaseStartPending,
     ReleaseLiveBrowserConnections,
@@ -190,12 +191,17 @@ pub struct BrowserConnection {
 #[derive(Clone)]
 pub struct OwnershipSnapshot {
     sName: ResourceName,
-    identityResource: ResourceId,
+    identityResource: Arc<ResourceId>,
     identityOwnership: Arc<OwnershipIdentity>,
 }
 
 impl OwnershipSnapshot {
     pub fn fsBorrowResourceName(&self) -> &ResourceName { &self.sName }
+
+    /// The row survives a same-resource transfer, but never a new adoption.
+    pub fn fbSharesResourceRow(&self, recordOther: &Self) -> bool {
+        self.sName == recordOther.sName && Arc::ptr_eq(&self.identityResource, &recordOther.identityResource)
+    }
 
     pub fn ftBorrowBrowserBinding(&self) -> (&str, &str) {
         (self.sName.fsBorrowName(), self.identityOwnership.fidentityBorrowBrowserSession().fsBorrowSessionId())
@@ -249,7 +255,7 @@ impl OwnershipRegistryRecord {
 
     fn frecordCaptureOwnership(&self, sName: &ResourceName) -> OwnershipSnapshot {
         OwnershipSnapshot {
-            sName: sName.clone(), identityResource: self.identityResource.as_ref().clone(),
+            sName: sName.clone(), identityResource: Arc::clone(&self.identityResource),
             identityOwnership: Arc::clone(&self.identityOwnership),
         }
     }
@@ -1549,6 +1555,9 @@ mod tests {
 
         let recordSuccessor = dictRegistry.frecordReplaceAdoptedOwnership(
             &recordOwner, fidentityCreateFixture("lease-B", "8", "browser-B")).unwrap();
+        assert!(recordOwner.fbSharesResourceRow(&recordSuccessor));
+        assert!(recordMember.fbBelongsToOwnershipRow(&recordOwner));
+        assert!(recordMember.fbBelongsToOwnershipRow(&recordSuccessor));
         assert_eq!(dictRegistry.fbHasLiveDurableTask(&recordOwner), Err(OwnershipRegistryError::StaleOwnership));
         assert!(matches!(dictRegistry.frecordBeginDurableTaskMember(
             &recordOwner, "later-proposal".into(), "later operation".into(), "pipeline", "project-B"),
@@ -1578,9 +1587,13 @@ mod tests {
             &BrowserSessionIdentity::fidentityCreateSession("browser-B".into()),
             &LeaseIdentity::fidentityCreateLease("lease-B".into()), || Ok::<(), ()>(())), Ok(Ok(())));
         let recordReadopted = frecordAdoptFixture(&mut dictRegistry, "alpha-name", "alpha-id", "lease-B", "8", "browser-B");
+        assert!(!recordSuccessor.fbSharesResourceRow(&recordReadopted));
+        assert!(!recordMember.fbBelongsToOwnershipRow(&recordReadopted));
         let recordNew = dictRegistry.frecordBeginDurableTaskMember(
             &recordReadopted, "task-id".into(), "original operation".into(), "pipeline", "project-A").unwrap();
         assert_eq!(recordNew.fsBorrowTaskId(), recordMember.fsBorrowTaskId());
+        assert!(matches!(dictRegistry.fiRequireDurableMemberGeneration(&recordMember),
+            Err(OwnershipRegistryError::StaleDurableTaskMember)));
         assert!(dictRegistry.foptionaliReadDurableMemberGeneration(&recordMember).is_none());
         assert!(!dictRegistry.fbFinishDurableTaskMember(&recordMember));
         assert_eq!(dictRegistry.fbHasLiveDurableTask(&recordReadopted), Ok(true));
@@ -2624,7 +2637,7 @@ mod tests {
         let recordExisting = frecordAdoptFixture(&mut dictRegistry, "first", "opaque-a", "lease-A", "7", "browser-A");
         let recordAttached = foptionalrecordReserveFixtureStart(&mut dictRegistry, &recordExisting).unwrap().unwrap();
         assert!(matches!(dictRegistry.ftRecordAdoptedStart(recordExisting.sName.clone(),
-            recordExisting.identityResource.clone(), recordExisting.identityOwnership.as_ref().clone(),
+            recordExisting.identityResource.as_ref().clone(), recordExisting.identityOwnership.as_ref().clone(),
             PythonString::fsCreateFromUnicode("duplicate-start")),
             Err(OwnershipRegistryError::AlreadyOwned)));
         assert_eq!(dictRegistry.ftSettleFailedStart(&recordExisting, &recordAttached, &identityLease, true, true),

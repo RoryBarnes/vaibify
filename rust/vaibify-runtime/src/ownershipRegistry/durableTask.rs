@@ -19,6 +19,10 @@ pub struct DurableTaskMember {
 
 impl DurableTaskMember {
     pub fn fsBorrowTaskId(&self) -> &str { &self.sTaskId }
+
+    pub fn fbBelongsToOwnershipRow(&self, recordCanonical: &OwnershipSnapshot) -> bool {
+        self.sName == recordCanonical.sName && Arc::ptr_eq(&self.identityResource, &recordCanonical.identityResource)
+    }
 }
 
 pub(super) struct DurableTaskGroup {
@@ -154,9 +158,18 @@ impl RuntimeOwnershipRegistry {
 
     /// Observe the current generation of the exact ongoing member.
     pub fn foptionaliReadDurableMemberGeneration(&self, recordMember: &DurableTaskMember) -> Option<&LeaseGeneration> {
-        let recordOwner = self.dictOwners.get(&recordMember.sName)?;
-        (recordOwner.optionalsPoison.is_none() && recordOwner.fbMatchesDurableMember(recordMember))
-            .then(|| recordOwner.identityOwnership.fiBorrowOwnerGeneration())
+        self.fiRequireDurableMemberGeneration(recordMember).ok()
+    }
+
+    /// A member inherits only the live generation of its exact registered row.
+    pub fn fiRequireDurableMemberGeneration(
+        &self, recordMember: &DurableTaskMember,
+    ) -> Result<&LeaseGeneration, OwnershipRegistryError> {
+        let recordOwner = self.dictOwners.get(&recordMember.sName)
+            .filter(|recordOwner| recordOwner.fbMatchesDurableMember(recordMember))
+            .ok_or(OwnershipRegistryError::StaleDurableTaskMember)?;
+        if recordOwner.optionalsPoison.is_some() { return Err(OwnershipRegistryError::Poisoned); }
+        Ok(recordOwner.identityOwnership.fiBorrowOwnerGeneration())
     }
 
     /// Record the caller's physical completion observation under its project gate.

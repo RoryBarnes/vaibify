@@ -21,7 +21,7 @@ use vaibify_domain::ownershipIdentity::{OwnershipIdentity, S_NO_PRIOR_OWNER};
 use vaibify_domain::resourceIdentity::{LeaseGeneration, ResourceName};
 use vaibify_domain::resourceIdentity::{BrowserSessionIdentity, LeaseIdentity};
 use vaibify_runtime::ownershipRegistry::{
-    OwnershipRegistryError, OwnershipSnapshot, RuntimeOwnershipRegistry, StartReservation,
+    DurableTaskMember, OwnershipRegistryError, OwnershipSnapshot, RuntimeOwnershipRegistry, StartReservation,
 };
 use crate::browserBootstrap::{
     fidentityMintHostClaimLease, BrowserBootstrapEngine, BrowserConnectionError, FailedStartPhysicalSettlement,
@@ -50,12 +50,14 @@ pub(crate) enum JournalOwnerError {
     StaleStartObservation,
     ProjectBusy,
     JournalWorker(tokio::task::JoinError),
+    DurableWorker(tokio::task::JoinError),
+    DurableCompletionRefused { errorWork: Box<JournalOwnerError>, errorRetirement: Box<JournalOwnerError> },
     LiveTerminalRecords,
 }
 
 impl fmt::Debug for JournalOwnerError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(match self {
+        let sDescription = match self {
             Self::Resource(_) => "Resource", Self::Registry(_) => "Registry", Self::BrowserClaim(_) => "BrowserClaim",
             Self::ClaimTarget(_) => "ClaimTarget",
             Self::ClaimRetryExpired => "ClaimRetryExpired",
@@ -71,8 +73,13 @@ impl fmt::Debug for JournalOwnerError {
             Self::StaleStartObservation => "StaleStartObservation",
             Self::ProjectBusy => "ProjectBusy",
             Self::JournalWorker(_) => "JournalWorker",
+            Self::DurableWorker(_) => "DurableWorker",
+            Self::DurableCompletionRefused { errorWork, errorRetirement } => return formatter
+                .debug_struct("DurableCompletionRefused").field("work", errorWork)
+                .field("retirement", errorRetirement).finish(),
             Self::LiveTerminalRecords => "LiveTerminalRecords",
-        })
+        };
+        formatter.write_str(sDescription)
     }
 }
 
@@ -133,6 +140,65 @@ pub(crate) struct CanonicalJournalOwner {
 pub(crate) enum AutomaticRead<T> {
     Paused(String),
     Supervised(oneshot::Receiver<Result<T, JournalOwnerError>>),
+}
+
+/// Each launch returns its own reply. The receipt remains with the worker.
+pub(crate) struct DurableMemberLaunch<T> {
+    pub(crate) sTaskId: String,
+    pub(crate) iOwnerGeneration: LeaseGeneration,
+    pub(crate) recordOutcome: oneshot::Receiver<Result<T, JournalOwnerError>>,
+}
+
+/// The worker declares checked physical completion separately from its result.
+pub(crate) enum DurableMemberCompletion<T> {
+    Conclusive(Result<T, JournalOwnerError>),
+    Unconfirmed(JournalOwnerError),
+}
+
+/// Commit-time authority for the exact registered member. It borrows the
+/// existing canonical session and cannot transfer custody or retire the member.
+pub(crate) struct DurableMemberExecution {
+    lockProject: Arc<Mutex<CanonicalJournalOwner>>,
+    lockRegistry: Arc<Mutex<RuntimeOwnershipRegistry>>,
+    recordMember: DurableTaskMember,
+}
+
+impl DurableMemberExecution {
+    /// Blocking worker checkpoint for a short journal or effect phase. Long
+    /// waits and physical execution occur between checkpoints. Reenter before
+    /// each later effect after a wait. The supplied generation can follow a transfer.
+    pub(crate) fn fgenericWithCurrentDurableMember<T, F>(&self, genericCommit: F) -> Result<T, JournalOwnerError>
+    where F: FnOnce(&mut JournalSession, &LeaseGeneration) -> Result<T, JournalOwnerError>,
+    {
+        let mut lockOwner = self.lockProject.blocking_lock();
+        self.fnRequireCanonicalRow(&lockOwner)?;
+        let recordSession = lockOwner.optionalrecordSession.as_mut().expect("canonical owner retains its session");
+        let iGeneration = {
+            let lockCurrent = self.lockRegistry.blocking_lock();
+            let iCurrent = lockCurrent.fiRequireDurableMemberGeneration(&self.recordMember)
+                .map_err(JournalOwnerError::Registry)?;
+            recordSession.fnRequireCurrentWritableResource().map_err(JournalOwnerError::Resource)?;
+            iCurrent.clone()
+        };
+        genericCommit(recordSession, &iGeneration)
+    }
+
+    fn fnRequireCanonicalRow(&self, recordOwner: &CanonicalJournalOwner) -> Result<(), JournalOwnerError> {
+        if !self.recordMember.fbBelongsToOwnershipRow(&recordOwner.recordOwnership) {
+            return Err(JournalOwnerError::Registry(OwnershipRegistryError::WrongResource));
+        }
+        Ok(())
+    }
+
+    /// A poison refusal blocks effects, but does not erase physical completion.
+    async fn fnRetireCompletedDurableMember(&self) -> Result<(), JournalOwnerError> {
+        let lockOwner = self.lockProject.lock().await;
+        self.fnRequireCanonicalRow(&lockOwner)?;
+        if !self.lockRegistry.lock().await.fbFinishDurableTaskMember(&self.recordMember) {
+            return Err(JournalOwnerError::Registry(OwnershipRegistryError::StaleDurableTaskMember));
+        }
+        Ok(())
+    }
 }
 
 /// A successful-start observation tied to one confirmed amendment.
@@ -403,6 +469,80 @@ impl CanonicalJournalOwner {
         self.fnRequireCurrentMutationOwner(&lockRegistry.blocking_lock(), recordExpected)?;
         self.optionalrecordSession.as_ref().expect("canonical owner retains its session")
             .fnRevalidateCurrentResource().map_err(JournalOwnerError::Resource)
+    }
+
+    /// The caller already authorized this member and supplies its captured
+    /// owner and the project's existing canonical custody. Register under the
+    /// project gate, then let distinct members run outside that gate.
+    pub(crate) async fn frecordLaunchAdmittedDurableMember<T, F>(
+        recordEngine: &BrowserBootstrapEngine, lockProject: &Arc<Mutex<Self>>,
+        lockRegistry: &Arc<Mutex<RuntimeOwnershipRegistry>>, recordExpected: &OwnershipSnapshot,
+        sOperation: String, sJoinableKind: &str, sMemberKey: &str, genericWorker: F,
+    ) -> Result<DurableMemberLaunch<T>, JournalOwnerError>
+    where
+        T: Send + 'static,
+        F: FnOnce(&DurableMemberExecution) -> DurableMemberCompletion<T> + Send + 'static,
+    {
+        recordEngine.fnRequireOpenBrowserClaimAdmissions().map_err(JournalOwnerError::BrowserClaim)?;
+        let lockOwner = Arc::clone(lockProject).lock_owned().await;
+        if !lockOwner.recordOwnership.fbSharesResourceRow(recordExpected) {
+            return Err(JournalOwnerError::Registry(OwnershipRegistryError::WrongResource));
+        }
+        let lockCurrent = Arc::clone(lockRegistry).lock_owned().await;
+        let (lockOwner, mut lockCurrent, sTaskId) = tokio::task::spawn_blocking(move || {
+            let sTaskId = BrowserBootstrapEngine::fsMintDurableExecutionId()?;
+            lockOwner.optionalrecordSession.as_ref().expect("canonical owner retains its session")
+                .fnRequireCurrentWritableResource().map_err(JournalOwnerError::Resource)?;
+            Ok::<_, JournalOwnerError>((lockOwner, lockCurrent, sTaskId))
+        }).await.map_err(JournalOwnerError::JournalWorker)??;
+
+        let recordSession = lockOwner.optionalrecordSession.as_ref().expect("canonical owner retains its session");
+        let recordMember = recordSession.fgenericWithCurrentClaimAdmission(|| {
+            recordEngine.frecordRegisterAdmittedDurableExecution(
+                &mut lockCurrent, recordExpected, sTaskId, sOperation, sJoinableKind, sMemberKey)
+        }).map_err(JournalOwnerError::Resource)??;
+        let iOwnerGeneration = lockCurrent.foptionaliReadOwnerGeneration(recordExpected.fsBorrowResourceName())
+            .expect("registration has a current owner").clone();
+        let sTaskId = recordMember.fsBorrowTaskId().to_owned();
+        drop(lockCurrent);
+        drop(lockOwner);
+
+        // There is no await after insertion until the independent worker is spawned.
+        let recordExecution = DurableMemberExecution {
+            lockProject: Arc::clone(lockProject), lockRegistry: Arc::clone(lockRegistry), recordMember,
+        };
+        let (recordReply, recordOutcome) = oneshot::channel();
+        tokio::spawn(async move {
+            let _ = recordReply.send(Self::fgenericRunDurableMember(recordExecution, genericWorker).await);
+        });
+        Ok(DurableMemberLaunch { sTaskId, iOwnerGeneration, recordOutcome })
+    }
+
+    async fn fgenericRunDurableMember<T, F>(recordExecution: DurableMemberExecution, genericWorker: F)
+        -> Result<T, JournalOwnerError>
+    where
+        T: Send + 'static,
+        F: FnOnce(&DurableMemberExecution) -> DurableMemberCompletion<T> + Send + 'static,
+    {
+        let (recordExecution, recordCompletion) = tokio::task::spawn_blocking(move || {
+            let recordCompletion = match recordExecution.fgenericWithCurrentDurableMember(|_, _| Ok(())) {
+                Ok(()) => genericWorker(&recordExecution),
+                Err(errorAuthority) => DurableMemberCompletion::Conclusive(Err(errorAuthority)),
+            };
+            (recordExecution, recordCompletion)
+        }).await.map_err(JournalOwnerError::DurableWorker)?;
+        match recordCompletion {
+            DurableMemberCompletion::Conclusive(resultWork) => {
+                match (resultWork, recordExecution.fnRetireCompletedDurableMember().await) {
+                    (Err(errorWork), Err(errorRetirement)) => Err(JournalOwnerError::DurableCompletionRefused {
+                        errorWork: Box::new(errorWork), errorRetirement: Box::new(errorRetirement),
+                    }),
+                    (Err(errorCause), _) | (_, Err(errorCause)) => Err(errorCause),
+                    (Ok(genericResult), Ok(())) => Ok(genericResult),
+                }
+            }
+            DurableMemberCompletion::Unconfirmed(errorWork) => Err(errorWork),
+        }
     }
 
     fn fbMayObserveIdleOrphan(
@@ -882,6 +1022,336 @@ mod tests {
         _: &mut CanonicalJournalOwner, _: &Mutex<RuntimeOwnershipRegistry>, _: &OwnershipSnapshot,
     ) -> Result<(), JournalOwnerError> {
         panic!("a paused or refused read entered its worker")
+    }
+
+    fn frecordRejectUnexpectedDurableWorker(_: &DurableMemberExecution) -> DurableMemberCompletion<()> {
+        panic!("a refused durable member entered its worker")
+    }
+
+    fn frecordRunDurableFixture(
+        recordExecution: &DurableMemberExecution, sMember: &str, pathEffect: std::path::PathBuf,
+        recordEntered: oneshot::Sender<LeaseGeneration>, recordWaitEffect: oneshot::Receiver<()>,
+        recordSettled: oneshot::Sender<LeaseGeneration>, recordWaitReturn: oneshot::Receiver<()>,
+    ) -> DurableMemberCompletion<String> {
+        let sOperation = PythonString::fsCreateFromUnicode(sMember);
+        let iGeneration = recordExecution.fgenericWithCurrentDurableMember(|recordSession, iGeneration| {
+            recordSession.ftPrepareOperation(sOperation.clone(), KnownOperationKind::Helper,
+                PythonString::fsCreateFromUnicode(sMember),
+                PythonString::fsCreateFromUnicode("2001-02-03T04:05:06+00:00"),
+            ).map_err(JournalOwnerError::Journal)?;
+            let mut recordHolder = HolderUpdate::frecordCreateEmpty();
+            let iPid = JournalInteger::fiCreateFromDecimal(&std::process::id().to_string()).unwrap();
+            recordHolder.fnInsert(HolderField::HolderPid(iPid)).unwrap();
+            recordSession.frecordPromoteOperation(&sOperation, &recordHolder,
+                PythonString::fsCreateFromUnicode("2001-02-03T04:05:07+00:00"),
+            ).map_err(JournalOwnerError::Journal)?;
+            Ok(iGeneration.clone())
+        }).expect("fixture prepares the exact member's journal");
+        recordEntered.send(iGeneration).unwrap();
+        recordWaitEffect.blocking_recv().unwrap();
+        let resultEffect = recordExecution.fgenericWithCurrentDurableMember(|recordSession, iGeneration| {
+            fs::write(pathEffect, sMember).expect("fixture physically writes distinct output");
+            recordSession.frecordSettleOperation(&sOperation).map_err(JournalOwnerError::Journal)?;
+            Ok(iGeneration.clone())
+        });
+        let iGeneration = match resultEffect {
+            Ok(iGeneration) => iGeneration,
+            Err(errorEffect) => return DurableMemberCompletion::Unconfirmed(errorEffect),
+        };
+        recordSettled.send(iGeneration).unwrap();
+        recordWaitReturn.blocking_recv().unwrap();
+        DurableMemberCompletion::Conclusive(Ok(sMember.to_owned()))
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn fnRetainDistinctDurableMembersThroughTransferAndRequesterLoss() {
+        let recordEngine = BrowserBootstrapEngine::frecordCreate();
+        let recordFixture = JournalMutationFixture::frecordCreate();
+        let (lockProject, lockRegistry, recordExpected) = ftCreateAutomaticReadFixture(&recordFixture);
+        let pathFirst = recordFixture.pathControl.join("project/first-durable-output");
+        let pathSecond = recordFixture.pathControl.join("project/second-durable-output");
+        let pathJournal = recordFixture.pathControl.join("journal/fixture-owner.operationJournal");
+        let setLive = BTreeSet::from([recordExpected.fsBorrowResourceName().clone()]);
+        {
+            let lockOwner = lockProject.try_lock().unwrap();
+            let (sName, identityResource) = lockOwner.optionalrecordSession.as_ref().unwrap().ftBorrowResourceIdentity();
+            assert_eq!(sName.fsBorrowName(), "fixture-owner");
+            assert_ne!(identityResource, &ResourceId::fidentityCreateId("fixture-owner".into()));
+        }
+        let (recordEnteredFirst, recordWaitEnteredFirst) = oneshot::channel();
+        let (recordSendFirst, recordWaitFirst) = oneshot::channel();
+        let (recordSettledFirst, recordWaitSettledFirst) = oneshot::channel();
+        let (recordReturnFirst, recordWaitReturnFirst) = oneshot::channel();
+        let pathEffect = pathFirst.clone();
+        let recordFirst = CanonicalJournalOwner::frecordLaunchAdmittedDurableMember(
+            &recordEngine, &lockProject, &lockRegistry, &recordExpected, "a pipeline run".into(), "pipeline", "first",
+            move |recordExecution| frecordRunDurableFixture(recordExecution, "first", pathEffect,
+                recordEnteredFirst, recordWaitFirst, recordSettledFirst, recordWaitReturnFirst),
+        ).await.unwrap();
+        let iFirst = tokio::time::timeout(Duration::from_secs(5), recordWaitEnteredFirst).await.unwrap().unwrap();
+        assert_eq!(iFirst, recordFirst.iOwnerGeneration);
+        drop(recordFirst.recordOutcome);
+
+        let (recordEnteredSecond, recordWaitEnteredSecond) = oneshot::channel();
+        let (recordSendSecond, recordWaitSecond) = oneshot::channel();
+        let (recordSettledSecond, recordWaitSettledSecond) = oneshot::channel();
+        let (recordReturnSecond, recordWaitReturnSecond) = oneshot::channel();
+        let pathEffect = pathSecond.clone();
+        let mut recordSecond = CanonicalJournalOwner::frecordLaunchAdmittedDurableMember(
+            &recordEngine, &lockProject, &lockRegistry, &recordExpected, "a later operation".into(), "pipeline", "second",
+            move |recordExecution| frecordRunDurableFixture(recordExecution, "second", pathEffect,
+                recordEnteredSecond, recordWaitSecond, recordSettledSecond, recordWaitReturnSecond),
+        ).await.unwrap();
+        let iSecond = tokio::time::timeout(Duration::from_secs(5), recordWaitEnteredSecond).await.unwrap().unwrap();
+        assert_eq!(iSecond.fiBorrowGeneration().fsBorrowCanonicalDecimal(), "7");
+        assert_eq!(recordSecond.sTaskId, recordFirst.sTaskId);
+        let jsonJournal: serde_json::Value = serde_json::from_slice(&fs::read(&pathJournal).unwrap()).unwrap();
+        assert_eq!(jsonJournal["dictOperations"]["first"]["sState"], "IN_FLIGHT");
+        assert_eq!(jsonJournal["dictOperations"]["second"]["sState"], "IN_FLIGHT");
+        assert!(!pathFirst.exists() && !pathSecond.exists());
+        assert!(matches!(CanonicalJournalOwner::frecordLaunchAdmittedDurableMember(
+            &recordEngine, &lockProject, &lockRegistry, &recordExpected, "ignored duplicate".into(), "pipeline", "second",
+            frecordRejectUnexpectedDurableWorker).await,
+            Err(JournalOwnerError::Registry(OwnershipRegistryError::DurableTaskBusy { sTaskId, sOperation }))
+                if sTaskId == recordFirst.sTaskId && sOperation == "a pipeline run"));
+
+        let identityBrowser = BrowserSessionIdentity::fidentityCreateSession("successor-browser".into());
+        let identityLease = LeaseIdentity::fidentityCreateLease("successor-lease".into());
+        let iSuccessor = LeaseGeneration::fiCreateGeneration(JournalInteger::fiCreateFromDecimal("11").unwrap());
+        let identitySuccessor = OwnershipIdentity::fidentityRecordOwnership(
+            LeaseIdentity::fidentityCreateLease("literal-lease-distinct".into()), identityLease.clone(),
+            iSuccessor.clone(), identityBrowser.clone(),
+        );
+        let recordSuccessor = {
+            let lockHeld = lockProject.lock().await;
+            let recordSuccessor = lockRegistry.lock().await.frecordReplaceAdoptedOwnership(&recordExpected, identitySuccessor).unwrap();
+            drop(lockHeld);
+            recordSuccessor
+        };
+        assert_eq!(recordEngine.fsetDrainMutationSupervisors(&lockRegistry, Duration::ZERO).await.unwrap(), setLive);
+        assert_eq!(lockRegistry.lock().await.fnCommitDrainedRelease(&recordSuccessor, &identityBrowser, &identityLease,
+            || Ok::<_, ()>(())), Err(OwnershipRegistryError::ReleaseLiveDurableTask));
+        fnRequirePhysicalClaimLockHeld(&recordFixture);
+
+        recordSendSecond.send(()).unwrap();
+        let iObserved = tokio::time::timeout(Duration::from_secs(5), recordWaitSettledSecond).await.unwrap().unwrap();
+        assert_eq!(iObserved, iSuccessor);
+        let lockHeld = lockProject.lock().await;
+        recordReturnSecond.send(()).unwrap();
+        assert!(tokio::time::timeout(Duration::from_millis(40), &mut recordSecond.recordOutcome).await.is_err());
+        drop(lockHeld);
+        let sReply = tokio::time::timeout(Duration::from_secs(5), recordSecond.recordOutcome).await.unwrap().unwrap().unwrap();
+        assert_eq!(sReply, "second");
+        assert_eq!(fs::read(&pathSecond).unwrap(), b"second");
+        assert!(!pathFirst.exists());
+        assert_eq!(recordEngine.fsetDrainMutationSupervisors(&lockRegistry, Duration::ZERO).await.unwrap(), setLive);
+        assert_eq!(lockRegistry.lock().await.fnCommitDrainedRelease(&recordSuccessor, &identityBrowser, &identityLease,
+            || Ok::<_, ()>(())), Err(OwnershipRegistryError::ReleaseLiveDurableTask));
+
+        recordSendFirst.send(()).unwrap();
+        let iObserved = tokio::time::timeout(Duration::from_secs(5), recordWaitSettledFirst).await.unwrap().unwrap();
+        assert_eq!(iObserved, iSuccessor);
+        recordReturnFirst.send(()).unwrap();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while lockRegistry.lock().await.fbHasLiveDurableTask(&recordSuccessor).unwrap() {
+                tokio::task::yield_now().await;
+            }
+        }).await.unwrap();
+        assert_eq!(fs::read(&pathFirst).unwrap(), b"first");
+        assert!(!pathJournal.exists());
+        fnRequirePhysicalClaimLockHeld(&recordFixture);
+        let mut recordOwner = Arc::try_unwrap(lockProject).unwrap().into_inner();
+        recordOwner.recordOwnership = recordSuccessor;
+        recordOwner.fnReleaseDrainedFixture(&mut *lockRegistry.lock().await, &identityBrowser, &identityLease).unwrap().unwrap();
+        let fileContender = fs::File::open(recordFixture.pathControl.join("locks/fixture-owner.lock")).unwrap();
+        crate::journalResourceLease::operatingSystem::fnAcquireCanonicalLock(&fileContender).unwrap();
+        drop(fileContender);
+        recordFixture.fnRemove();
+    }
+
+    #[test]
+    fn fnRefuseDurableRegistrationWhenTheHolderChangesDuringTheRegistryWait() {
+        frecordCreateSingleWorkerRuntime().block_on(async {
+            let recordEngine = BrowserBootstrapEngine::frecordCreate();
+            let recordFixture = JournalMutationFixture::frecordCreate();
+            let (lockProject, lockRegistry, recordExpected) = ftCreateAutomaticReadFixture(&recordFixture);
+            let pathLock = recordFixture.pathControl.join("locks/fixture-owner.lock");
+            let lockHeld = lockRegistry.lock().await;
+            let futureLaunch = CanonicalJournalOwner::frecordLaunchAdmittedDurableMember(
+                &recordEngine, &lockProject, &lockRegistry, &recordExpected, "a pipeline run".into(), "pipeline", "first",
+                frecordRejectUnexpectedDurableWorker);
+            tokio::pin!(futureLaunch);
+            assert!(tokio::time::timeout(Duration::ZERO, &mut futureLaunch).await.is_err());
+            assert!(lockProject.try_lock().is_err());
+            // The sole blocking thread must finish any preflight already submitted.
+            tokio::time::timeout(Duration::from_secs(5), tokio::task::spawn_blocking(|| ())).await.unwrap().unwrap();
+            fs::write(&pathLock, b"holder changed while the registry gate was occupied").unwrap();
+            drop(lockHeld);
+            assert!(matches!(tokio::time::timeout(Duration::from_secs(5), futureLaunch).await.unwrap(),
+                Err(JournalOwnerError::Resource(errorResource))
+                    if errorResource.optionalerrorRefusal == Some(JournalResourceRefusal::HolderChanged)));
+            assert_eq!(lockRegistry.lock().await.fbHasLiveDurableTask(&recordExpected), Ok(false));
+            assert!(!recordFixture.pathControl.join("journal/fixture-owner.operationJournal").exists());
+            fnRequirePhysicalClaimLockHeld(&recordFixture);
+            let mut lockOwner = lockProject.lock().await;
+            let recordSession = lockOwner.optionalrecordSession.take().unwrap();
+            recordFixture.fnDisposeUncertainLease(recordSession.frecordIntoLease());
+            recordFixture.fnRemove();
+        });
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn fnRefuseDurableEntryAndEffectsAfterRevocationDuringRegistryWait() {
+        for bWorkerEntered in [false, true] {
+            let recordEngine = BrowserBootstrapEngine::frecordCreate();
+            let recordFixture = JournalMutationFixture::frecordCreate();
+            let (lockProject, lockRegistry, recordExpected) = ftCreateAutomaticReadFixture(&recordFixture);
+            let pathEffect = recordFixture.pathControl.join("project/forbidden-after-revocation");
+            let pathWrite = pathEffect.clone();
+            let (recordEntered, mut recordWaitEntered) = oneshot::channel();
+            let (recordResume, recordWaitResume) = oneshot::channel();
+            let recordLaunch = CanonicalJournalOwner::frecordLaunchAdmittedDurableMember(
+                &recordEngine, &lockProject, &lockRegistry, &recordExpected, "a pipeline run".into(), "pipeline", "first",
+                move |recordExecution| {
+                    assert!(bWorkerEntered, "revocation must prevent worker entry");
+                    recordEntered.send(()).unwrap();
+                    recordWaitResume.blocking_recv().unwrap();
+                    DurableMemberCompletion::Conclusive(recordExecution.fgenericWithCurrentDurableMember(|_, _| {
+                        fs::write(pathWrite, b"revoked durable worker reached a physical effect").unwrap();
+                        Ok(())
+                    }))
+                },
+            ).await.unwrap();
+            if bWorkerEntered {
+                tokio::time::timeout(Duration::from_secs(5), &mut recordWaitEntered).await.unwrap().unwrap();
+            }
+            let lockHeld = lockRegistry.try_lock().unwrap();
+            recordResume.send(()).unwrap();
+            tokio::time::timeout(Duration::from_secs(5), async {
+                while lockProject.try_lock().is_ok() {
+                    tokio::task::yield_now().await;
+                }
+            }).await.unwrap();
+            recordFixture.fnRevoke();
+            drop(lockHeld);
+
+            let resultWork = tokio::time::timeout(Duration::from_secs(5), recordLaunch.recordOutcome).await.unwrap().unwrap();
+            assert!(matches!(resultWork, Err(JournalOwnerError::Resource(errorResource))
+                if errorResource.optionalerrorRefusal == Some(JournalResourceRefusal::StaleAdmission)));
+            assert!(!pathEffect.exists());
+            assert!(!recordFixture.pathControl.join("journal/fixture-owner.operationJournal").exists());
+            assert_eq!(lockRegistry.lock().await.fbHasLiveDurableTask(&recordExpected), Ok(false));
+            fnRequirePhysicalClaimLockHeld(&recordFixture);
+            fnDisposeCanonicalStartFixture(recordFixture, Arc::try_unwrap(lockProject).unwrap().into_inner());
+        }
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn fnRefuseDurableLaunchWithKnownUncertainLeaseWrites() {
+        let recordEngine = BrowserBootstrapEngine::frecordCreate();
+        let recordFixture = JournalMutationFixture::frecordCreate();
+        let (lockProject, lockRegistry, recordExpected) = ftCreateAutomaticReadFixture(&recordFixture);
+        let mut lockOwner = lockProject.lock().await;
+        let mut recordLease = lockOwner.optionalrecordSession.take().unwrap().frecordIntoLease();
+        recordLease.fnMarkWriteUncertain();
+        lockOwner.optionalrecordSession = Some(JournalSession::frecordCreate(recordLease,
+            JournalIntegerDigitPolicy::frecordCreate(4300).unwrap(), JournalJsonDiagnosticProfile::Cpython313Plus));
+        drop(lockOwner);
+        assert!(matches!(CanonicalJournalOwner::frecordLaunchAdmittedDurableMember(
+            &recordEngine, &lockProject, &lockRegistry, &recordExpected, "a pipeline run".into(), "pipeline", "first",
+            frecordRejectUnexpectedDurableWorker).await, Err(JournalOwnerError::Resource(errorResource))
+                if errorResource.optionalerrorRefusal == Some(JournalResourceRefusal::WriteUncertain)));
+        assert_eq!(lockRegistry.lock().await.fbHasLiveDurableTask(&recordExpected), Ok(false));
+        assert!(!recordFixture.pathControl.join("journal/fixture-owner.operationJournal").exists());
+        fnRequirePhysicalClaimLockHeld(&recordFixture);
+        fnDisposeCanonicalStartFixture(recordFixture, Arc::try_unwrap(lockProject).unwrap().into_inner());
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn fnRefusePoisonedDurableEffectsAndRetireOnlyKnownCompletion() {
+        let recordEngine = BrowserBootstrapEngine::frecordCreate();
+        let recordFixture = JournalMutationFixture::frecordCreate();
+        let (lockProject, lockRegistry, recordExpected) = ftCreateAutomaticReadFixture(&recordFixture);
+        let pathEffect = recordFixture.pathControl.join("project/forbidden-after-poison");
+        let pathWrite = pathEffect.clone();
+        let (recordEntered, recordWaitEntered) = oneshot::channel();
+        let (recordResume, recordWaitResume) = oneshot::channel();
+        let recordLaunch = CanonicalJournalOwner::frecordLaunchAdmittedDurableMember(
+            &recordEngine, &lockProject, &lockRegistry, &recordExpected, "a pipeline run".into(), "pipeline", "first",
+            move |recordExecution| {
+                recordEntered.send(()).unwrap();
+                recordWaitResume.blocking_recv().unwrap();
+                DurableMemberCompletion::Conclusive(recordExecution.fgenericWithCurrentDurableMember(|_, _| {
+                    fs::write(pathWrite, b"the poisoned member must never reach this write").unwrap();
+                    Ok(())
+                }))
+            },
+        ).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(5), recordWaitEntered).await.unwrap().unwrap();
+        let lockHeld = lockProject.lock().await;
+        lockRegistry.lock().await.fnRecordPoison(&recordExpected, PythonString::fsCreateFromUnicode("held")).unwrap();
+        drop(lockHeld);
+        recordResume.send(()).unwrap();
+        let resultReply = tokio::time::timeout(Duration::from_secs(5), recordLaunch.recordOutcome).await.unwrap().unwrap();
+        assert!(matches!(resultReply, Err(JournalOwnerError::Registry(OwnershipRegistryError::Poisoned))));
+        assert!(!pathEffect.exists());
+        assert_eq!(lockRegistry.lock().await.fbHasLiveDurableTask(&recordExpected), Ok(false));
+        assert_eq!(lockRegistry.lock().await.fbReadPoisonPresence(&recordExpected), Ok(true));
+        fnRequirePhysicalClaimLockHeld(&recordFixture);
+        fnDisposeCanonicalStartFixture(recordFixture, Arc::try_unwrap(lockProject).unwrap().into_inner());
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn fnKeepPanicAndUnconfirmedDurableMembersVisible() {
+        let recordEngine = BrowserBootstrapEngine::frecordCreate();
+        let recordFixture = JournalMutationFixture::frecordCreate();
+        let (lockProject, lockRegistry, recordExpected) = ftCreateAutomaticReadFixture(&recordFixture);
+        let recordPanic = CanonicalJournalOwner::frecordLaunchAdmittedDurableMember(
+            &recordEngine, &lockProject, &lockRegistry, &recordExpected, "a pipeline run".into(), "pipeline", "panic",
+            frecordRejectUnexpectedDurableWorker,
+        ).await.unwrap();
+        assert!(matches!(tokio::time::timeout(Duration::from_secs(5), recordPanic.recordOutcome).await.unwrap().unwrap(),
+            Err(JournalOwnerError::DurableWorker(errorWorker)) if errorWorker.is_panic()));
+        let recordUnconfirmed = CanonicalJournalOwner::frecordLaunchAdmittedDurableMember(
+            &recordEngine, &lockProject, &lockRegistry, &recordExpected, "a later operation".into(), "pipeline", "uncertain",
+            |_| DurableMemberCompletion::<()>::Unconfirmed(JournalOwnerError::Journal(JournalSessionError::StaleSnapshot)),
+        ).await.unwrap();
+        assert!(matches!(tokio::time::timeout(Duration::from_secs(5), recordUnconfirmed.recordOutcome).await.unwrap().unwrap(),
+            Err(JournalOwnerError::Journal(JournalSessionError::StaleSnapshot))));
+        for sKey in ["panic", "uncertain"] {
+            assert!(matches!(CanonicalJournalOwner::frecordLaunchAdmittedDurableMember(
+                &recordEngine, &lockProject, &lockRegistry, &recordExpected, "ignored".into(), "pipeline", sKey,
+                frecordRejectUnexpectedDurableWorker).await,
+                Err(JournalOwnerError::Registry(OwnershipRegistryError::DurableTaskBusy { sTaskId, sOperation }))
+                    if sTaskId == recordPanic.sTaskId && sOperation == "a pipeline run"));
+        }
+        assert_eq!(recordEngine.fsetDrainMutationSupervisors(&lockRegistry, Duration::ZERO).await.unwrap(),
+            BTreeSet::from([recordExpected.fsBorrowResourceName().clone()]));
+        fnRequirePhysicalClaimLockHeld(&recordFixture);
+        fnDisposeCanonicalStartFixture(recordFixture, Arc::try_unwrap(lockProject).unwrap().into_inner());
+    }
+
+    #[tokio::test(flavor = "current_thread")]
+    async fn fnKeepBothTheWorkFailureAndExactRetirementRefusal() {
+        let recordEngine = BrowserBootstrapEngine::frecordCreate();
+        let recordFixture = JournalMutationFixture::frecordCreate();
+        let (lockProject, lockRegistry, recordExpected) = ftCreateAutomaticReadFixture(&recordFixture);
+        let recordLaunch = CanonicalJournalOwner::frecordLaunchAdmittedDurableMember(
+            &recordEngine, &lockProject, &lockRegistry, &recordExpected, "a pipeline run".into(), "pipeline", "first",
+            |recordExecution| {
+                // Remove the fixture receipt to force a later compare-and-retire refusal.
+                let lockHeld = recordExecution.lockProject.blocking_lock();
+                assert!(recordExecution.lockRegistry.blocking_lock().fbFinishDurableTaskMember(&recordExecution.recordMember));
+                drop(lockHeld);
+                DurableMemberCompletion::<()>::Conclusive(Err(JournalOwnerError::Journal(JournalSessionError::StaleSnapshot)))
+            },
+        ).await.unwrap();
+        let resultWork = tokio::time::timeout(Duration::from_secs(5), recordLaunch.recordOutcome).await.unwrap().unwrap();
+        assert!(matches!(resultWork, Err(JournalOwnerError::DurableCompletionRefused { errorWork, errorRetirement })
+            if matches!(*errorWork, JournalOwnerError::Journal(JournalSessionError::StaleSnapshot))
+                && matches!(*errorRetirement, JournalOwnerError::Registry(OwnershipRegistryError::StaleDurableTaskMember))));
+        fnRequirePhysicalClaimLockHeld(&recordFixture);
+        fnDisposeCanonicalStartFixture(recordFixture, Arc::try_unwrap(lockProject).unwrap().into_inner());
     }
 
     #[tokio::test(flavor = "current_thread")]

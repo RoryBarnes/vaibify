@@ -123,6 +123,11 @@ impl JournalSession {
         self.recordLease.fnRevalidateForRead()
     }
 
+    pub(crate) fn fnRequireCurrentWritableResource(&self) -> Result<(), JournalResourceError> {
+        self.recordLease.fnRevalidate()?;
+        self.recordLease.fgenericWithCurrentClaimAdmission(|| ())
+    }
+
     pub(crate) fn fnProbeBoundClaimLifecycle(&self) -> Result<(), ClaimLifecycleLockError> {
         self.recordLease.fnProbeBoundClaimLifecycle()
     }
@@ -1184,6 +1189,9 @@ mod tests {
         fs::remove_dir(&pathTemporary).unwrap();
         assert!(matches!(recordSession.frecordInspect().unwrap(),
             JournalDiskSnapshot::Unclassified(JournalDiskCapture::Absent)));
+        recordSession.fnRevalidateCurrentResource().unwrap();
+        assert_eq!(recordSession.fnRequireCurrentWritableResource().unwrap_err().optionalerrorRefusal,
+            Some(JournalResourceRefusal::WriteUncertain));
         assert!(matches!(recordSession.ftPrepareOperation(PythonString::fsCreateFromUnicode(S_OPERATION),
             KnownOperationKind::Exec, PythonString::fsCreateFromUnicode("target"),
             PythonString::fsCreateFromUnicode(S_PREPARED)),

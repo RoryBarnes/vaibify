@@ -65,6 +65,22 @@ impl BrowserBootstrapEngine {
             .map_err(BrowserConnectionError::Owner)
     }
 
+    pub(crate) fn fsMintDurableExecutionId() -> Result<String, JournalOwnerError> {
+        fsMintOpaqueHexIdentifier()
+            .map_err(|_| JournalOwnerError::BrowserClaim(BrowserConnectionError::DurableTaskIdUnavailable))
+    }
+
+    pub(crate) fn frecordRegisterAdmittedDurableExecution(
+        &self, dictRegistry: &mut RuntimeOwnershipRegistry, recordOwner: &OwnershipSnapshot,
+        sTaskId: String, sOperation: String, sJoinableKind: &str, sMemberKey: &str,
+    ) -> Result<DurableTaskMember, JournalOwnerError> {
+        self.frecordRegisterAdmittedDurableMember(dictRegistry, recordOwner, sTaskId, sOperation, sJoinableKind, sMemberKey)
+            .map_err(|errorBrowser| match errorBrowser {
+                BrowserConnectionError::Owner(errorOwner) => JournalOwnerError::Registry(errorOwner),
+                errorBrowser => JournalOwnerError::BrowserClaim(errorBrowser),
+            })
+    }
+
     /// The supervisor owns all physical work and settlement. Only its reply belongs
     /// to the requester. A lost supervisor leaves its name held for recovery.
     pub(crate) fn frecordSuperviseAdmittedMutation<T: Send + 'static>(
