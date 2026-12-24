@@ -25,6 +25,7 @@ use crate::dockerContainerRead::fbIsLowercaseHexIdentifier;
 use crate::journalDiskCapture::operatingSystem;
 
 mod claimClock;
+pub(crate) mod dockerStatistics;
 mod hostReap;
 pub(crate) mod journalProcess;
 pub(crate) mod processStartClock;

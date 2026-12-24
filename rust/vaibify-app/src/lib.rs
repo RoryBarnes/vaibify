@@ -21,6 +21,7 @@ mod pythonCharacters;
 mod sessionTimeout;
 mod calendarClock;
 mod containerMemory;
+mod resourceMonitor;
 mod pendingContainerReads;
 mod cgroupMemory;
 mod executionOutput;

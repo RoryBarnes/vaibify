@@ -1,4 +1,4 @@
-//! One outstanding read per key. A timeout ends the caller's wait only.
+//! A timeout ends the caller's wait only. Memory sampling also limits reads per key.
 #![forbid(unsafe_code)]
 
 use std::collections::BTreeSet;
@@ -7,6 +7,15 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 pub(crate) const I_MEMORY_READ_TIMEOUT_SECONDS: u64 = 5;
+
+pub(crate) async fn foptionalgenericAwaitRead<T: Send + 'static>(
+    recordTimeout: Duration, futureRead: impl Future<Output = T> + Send + 'static,
+) -> Result<Option<T>, tokio::task::JoinError> {
+    match tokio::time::timeout(recordTimeout, tokio::spawn(futureRead)).await {
+        Ok(resultRead) => resultRead.map(Some),
+        Err(_) => Ok(None),
+    }
+}
 
 pub(crate) struct PendingContainerReads {
     lockKeys: Arc<Mutex<BTreeSet<String>>>,
@@ -45,14 +54,10 @@ impl PendingContainerReads {
             return Ok(None);
         }
         let recordRead = PendingContainerRead { lockKeys: Arc::clone(&self.lockKeys), sKey: sKey.to_owned() };
-        let taskRead = tokio::spawn(async move {
+        foptionalgenericAwaitRead(self.recordTimeout, async move {
             let _recordRetained = recordRead;
             genericRead().await
-        });
-        match tokio::time::timeout(self.recordTimeout, taskRead).await {
-            Ok(resultRead) => resultRead.map(Some),
-            Err(_) => Ok(None),
-        }
+        }).await
     }
 
     #[cfg(test)]

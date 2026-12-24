@@ -243,6 +243,71 @@ def test_fdictGetContainerStats_handles_malformed_stats_json():
     assert dictStats["dictDisk"]["bAvailable"] is True
 
 
+@pytest.mark.falsification
+def testAMissingPercentCannotMasqueradeAsAnIdleContainer():
+    """Kills: substitute zero for a missing CPU percentage."""
+    connectionDocker = _fconnectionWithUsage(100, 73, 9)
+    dictBusy = json.loads(_fbuildHealthyStatsJson())
+    dictIdle = {"CPUPerc": "0.00%", "MemPerc": "0.00%", "MemUsage": "0B / 4GiB"}
+    dictPartial = dict(dictBusy)
+    del dictPartial["CPUPerc"]
+    dictBusy["CPUPerc"] = "235.50%"
+    listReplies = [
+        _fmockCompletedProcess(sStdout=json.dumps(dictReply))
+        for dictReply in (dictIdle, dictPartial, dictBusy)
+    ]
+    with patch("vaibify.gui.resourceMonitor.subprocess.run", side_effect=listReplies):
+        dictFirst, dictMissing, dictLast = [
+            fdictGetContainerStats(connectionDocker, "id") for _ in listReplies
+        ]
+    assert dictFirst["bAvailable"] and dictFirst["fCpuPercent"] == 0.0
+    assert dictMissing["bAvailable"] is False
+    assert dictMissing["sReason"] == "parse-error"
+    assert dictMissing["dictDisk"]["bAvailable"]
+    assert dictMissing["dictDisk"]["iFreeBytes"] == 9
+    assert dictMissing["bDiskWarning"]
+    assert dictLast["bAvailable"] and dictLast["fCpuPercent"] == 235.5
+    assert dictLast["fMemoryPercent"] == 12.34
+    assert dictLast["sReason"] == ""
+
+
+@pytest.mark.falsification
+def testUnreadablePercentagesCannotProduceAvailableStatistics():
+    """Kills: omit the finite check on the memory percentage."""
+    for sKey in ("MemPerc", "CPUPerc"):
+        for sValue in ("NaN%", "Inf", "-Inf%", "1e400", "", "--", "bad%", None, 4):
+            dictRaw = json.loads(_fbuildHealthyStatsJson())
+            dictRaw[sKey] = sValue
+            _fnAssertStatsUnavailable(dictRaw)
+
+
+@pytest.mark.falsification
+def testUnreadableMemoryUsageCannotProduceAvailableStatistics():
+    """Kills: accept an unreadable memory limit."""
+    for sUsage in ("1MiB / --", "-- / --", "--", "", None, 4, "bad / 2GiB", " / 2GiB"):
+        dictRaw = json.loads(_fbuildHealthyStatsJson())
+        dictRaw["MemUsage"] = sUsage
+        _fnAssertStatsUnavailable(dictRaw)
+    for sKey in ("MemUsage", "MemPerc"):
+        dictRaw = json.loads(_fbuildHealthyStatsJson())
+        del dictRaw[sKey]
+        _fnAssertStatsUnavailable(dictRaw)
+    for jsonReply in (None, [], {}, "not an object"):
+        _fnAssertStatsUnavailable(jsonReply)
+
+
+def _fnAssertStatsUnavailable(jsonReply):
+    with patch(
+        "vaibify.gui.resourceMonitor.subprocess.run",
+        return_value=_fmockCompletedProcess(sStdout=json.dumps(jsonReply)),
+    ):
+        dictStats = fdictGetContainerStats(_fconnectionWithUsage(100, 73, 9), "id")
+    assert dictStats["bAvailable"] is False, jsonReply
+    assert dictStats["sReason"] == "parse-error"
+    assert dictStats["dictDisk"]["bAvailable"] and dictStats["bDiskWarning"]
+    json.dumps(dictStats, allow_nan=False)
+
+
 def test_fdictGetContainerStats_flags_low_disk_warning():
     connectionDocker = _fconnectionWithUsage(
         100 * 1024 ** 3, 97 * 1024 ** 3, 3 * 1024 ** 3,

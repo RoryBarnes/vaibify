@@ -32018,6 +32018,24 @@ LIST_FALSIFICATIONS = [
         new='',
     ),
     Falsification(
+        nodeid='tests/testResourceMonitor.py::testAMissingPercentCannotMasqueradeAsAnIdleContainer',
+        source='vaibify/gui/resourceMonitor.py',
+        old='dictRaw.get("CPUPerc"), math.nan',
+        new='dictRaw.get("CPUPerc", "0%"), math.nan',
+    ),
+    Falsification(
+        nodeid='tests/testResourceMonitor.py::testUnreadablePercentagesCannotProduceAvailableStatistics',
+        source='vaibify/gui/resourceMonitor.py',
+        old='if not math.isfinite(fCpuPercent) or not math.isfinite(fMemoryPercent):',
+        new='if not math.isfinite(fCpuPercent):',
+    ),
+    Falsification(
+        nodeid='tests/testResourceMonitor.py::testUnreadableMemoryUsageCannotProduceAvailableStatistics',
+        source='vaibify/gui/resourceMonitor.py',
+        old='if not _fbIsReadableMemorySize(sUsage) or not _fbIsReadableMemorySize(sLimit):',
+        new='if not _fbIsReadableMemorySize(sUsage):',
+    ),
+    Falsification(
         nodeid='tests/testContainerMemoryRoute.py::testAContainerJustOpenedReadsPendingNeitherOkNorUnknown',
         source='vaibify/gui/containerMemoryWatch.py',
         old='    if sName and not bHostProject:\n        fnNoteWatchBegan(dictStore, sName, datetimeNow, sContainerId)\n',
