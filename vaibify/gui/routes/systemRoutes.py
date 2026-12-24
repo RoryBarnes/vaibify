@@ -103,19 +103,16 @@ def _fsBuildReadinessProbeCommand():
     - ``DIR_ONLY <age-seconds>``
     - ``NOTHING``
 
-    The directory age is computed from ``stat -c %Y`` versus
-    ``date +%s``; both are coreutils on every supported container
-    base image. ``stat`` falures (e.g., the dir disappeared between
-    the test and the stat) collapse to age 0, which the host
-    classifies as still booting rather than stale.
+    If stat fails or returns no modification time, use age zero.
+    This keeps the host polling when the directory disappears mid-probe.
     """
     return (
         f"if [ -f {_S_READY_MARKER_PATH} ]; then "
         f"echo MARKER_PRESENT; cat {_S_READY_MARKER_PATH}; "
         f"elif [ -d {_S_VAIBIFY_DIR_PATH} ]; then "
-        f"iAge=$(( $(date +%s) - "
-        f"$(stat -c %Y {_S_VAIBIFY_DIR_PATH} 2>/dev/null "
-        f"|| echo 0) )); "
+        f"iNow=$(date +%s); iAge=0; "
+        f"if iModified=$(stat -c %Y {_S_VAIBIFY_DIR_PATH} 2>/dev/null) "
+        f"&& [ -n \"$iModified\" ]; then iAge=$((iNow - iModified)); fi; "
         f"echo \"DIR_ONLY $iAge\"; "
         f"else echo NOTHING; fi"
     )

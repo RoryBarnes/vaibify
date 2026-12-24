@@ -213,7 +213,7 @@ mod tests {
     #[test]
     fn fnTrustMarkerContentsOnlyAfterASuccessfulProbe() {
         for (iExit, sOutput) in [(1, "MARKER_PRESENT\n{}"), (7, "DIR_ONLY 90"), (0, "NOTHING\n"),
-            (0, "DIR_ONLY"), (0, "DIR_ONLY 29"), (0, "DIR_ONLY -97"), (0, "DIR_ONLY 30.0"),
+            (0, "DIR_ONLY"), (0, "DIR_ONLY 0\n"), (0, "DIR_ONLY 29"), (0, "DIR_ONLY -97"), (0, "DIR_ONLY 30.0"),
             (0, "DIR_ONLY +3__0"), (0, "DIR_ONLY 30x")] {
             let recordReport = frecordReadFixture(iExit, sOutput);
             assert_eq!(recordReport.sStatus, "booting");

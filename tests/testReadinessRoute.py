@@ -14,6 +14,7 @@ cause four very different UI states:
 """
 
 import json
+import subprocess
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, wait
@@ -164,6 +165,32 @@ def test_probe_stale_image_when_dir_old_and_no_marker():
     assert dictResult["bReady"] is True
     assert dictResult["sStatus"] == "stale-image"
     assert "Rebuild" in dictResult["sReason"]
+
+
+@pytest.mark.falsification
+def testAMissingDirectoryTimestampKeepsTheReadinessProbePolling(tmp_path, monkeypatch):
+    """Kills: treating a failed stat as a modification time at the Unix epoch."""
+    (tmp_path / ".vaibify").mkdir()
+    monkeypatch.setattr(systemRoutes, "_S_VAIBIFY_DIR_PATH", ".vaibify")
+    monkeypatch.setattr(systemRoutes, "_S_READY_MARKER_PATH", ".vaibify/.entrypoint_ready")
+    sProbe = systemRoutes._fsBuildReadinessProbeCommand()
+    for sShell in ("/bin/sh", "/bin/bash"):
+        for sStat, iAge, sExpected in (
+            ("return 1", 0, "missing"),
+            ("echo 900; return 1", 0, "missing"),
+            ("return 0", 0, "missing"),
+            ("echo 1001", -1, "missing"),
+            ("echo 971", 29, "missing"),
+            ("echo 970", 30, "stale-image"),
+        ):
+            sClock = "date() { echo 1000; }\n"
+            sReadTime = "stat() { " + sStat + "; }\n"
+            sOutput = subprocess.check_output(
+                [sShell, "-c", sClock + sReadTime + sProbe],
+                cwd=tmp_path, text=True, timeout=5,
+            )
+            assert sOutput == f"DIR_ONLY {iAge}\n", (sShell, sStat)
+            assert systemRoutes._ftParseProbeOutput(sOutput) == (sExpected, "")
 
 
 def test_probe_dir_only_below_threshold_reports_booting():

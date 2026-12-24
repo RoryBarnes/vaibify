@@ -32018,6 +32018,12 @@ LIST_FALSIFICATIONS = [
         new='',
     ),
     Falsification(
+        nodeid='tests/testReadinessRoute.py::testAMissingDirectoryTimestampKeepsTheReadinessProbePolling',
+        source='vaibify/gui/routes/systemRoutes.py',
+        old='iNow=$(date +%s); iAge=0;',
+        new='iNow=$(date +%s); iAge=$iNow;',
+    ),
+    Falsification(
         nodeid='tests/testReadinessRoute.py::testReadinessUsesCompletionTimeWhenTheCallerResumesLate',
         source='vaibify/gui/routes/systemRoutes.py',
         old='_ftReadMarkerBeforeDeadline, connectionDocker, sContainerId, fDeadline,',
