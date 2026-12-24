@@ -40546,6 +40546,42 @@ LIST_FALSIFICATIONS = [
         new='    return False\n',
     ),
     Falsification(
+        nodeid='tests/browser/testAStartInFlightIsHeldByThisTab.py::testQuarantineDoesNotProveThatTheStartStopped',
+        source='vaibify/gui/static/scriptContainerManager.js',
+        old='The container is quarantined and may still be running.',
+        new='The start was stopped and the container is quarantined.',
+    ),
+    Falsification(
+        nodeid='tests/browser/testAStartInFlightIsHeldByThisTab.py::testLateCancelPreservesTheNewerFailureOnRetry',
+        source='vaibify/gui/static/scriptContainerManager.js',
+        old='dictCurrent === dictRetry || (dictCurrent',
+        new='dictCurrent || (dictCurrent',
+    ),
+    Falsification(
+        nodeid='tests/browser/testAStartInFlightIsHeldByThisTab.py::testLateCancelPreservesANewerCancelBeforeItsPollReturns',
+        source='vaibify/gui/static/scriptContainerManager.js',
+        old='dictCurrent.sReservationId === dictCancel.sReservationId',
+        new='true',
+    ),
+    Falsification(
+        nodeid='tests/browser/testAStartInFlightIsHeldByThisTab.py::testOldStatusCannotReplaceTheNewerCancelOnRetry',
+        source='vaibify/gui/static/scriptContainerManager.js',
+        old='if (_dictStartRetries[sName] === dictRetry) {',
+        new='if (true) {',
+    ),
+    Falsification(
+        nodeid='tests/browser/testAStartInFlightIsHeldByThisTab.py::testDelayedStartAcceptanceKeepsTheFailureAlreadyShown',
+        source='vaibify/gui/static/scriptContainerManager.js',
+        old='if (dictPending.sFailureId === dictStart.sReservationId) {',
+        new='if (false) {',
+    ),
+    Falsification(
+        nodeid='tests/browser/testAStartInFlightIsHeldByThisTab.py::testRefusedStartKeepsTheOutstandingCancelOnRetry',
+        source='vaibify/gui/static/scriptContainerManager.js',
+        old='if (!dictPrevious || dictPrevious.sFailureId) _dictStartRetries[sName] = {};',
+        new='_dictStartRetries[sName] = {};',
+    ),
+    Falsification(
         nodeid='tests/browser/testAStartInFlightIsHeldByThisTab.py::testLateCancellationReportsSuccessWithoutAcknowledgingAFailure',
         source='vaibify/gui/static/scriptContainerManager.js',
         old='if (dictCancel.sState === "FAILED" && dictCancel.sReservationId) {',
