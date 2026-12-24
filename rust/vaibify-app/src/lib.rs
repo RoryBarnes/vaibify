@@ -28,6 +28,7 @@ mod pendingContainerReads;
 mod cgroupMemory;
 mod executionOutput;
 mod pipelineRunEvents;
+mod pipelineValidator;
 mod pipelineState;
 mod pipelineSteps;
 mod commandStatus;

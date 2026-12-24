@@ -129,7 +129,7 @@ fn fjsonCreateStepOutput(sLine: PythonString) -> DecodedJournalValue {
 
 // The loader requires a name but leaves its JSON type unchanged.
 // Python displays top-level strings directly and quotes strings inside collections.
-fn fsDisplayStepName(jsonName: &DecodedJournalValue) -> std::io::Result<PythonString> {
+pub(crate) fn fsDisplayStepName(jsonName: &DecodedJournalValue) -> std::io::Result<PythonString> {
     use crate::pythonCharacters::fsQuotePythonString;
     if let DecodedJournalValue::String(sName) = jsonName { return Ok(sName.clone()); }
     let mut sDisplay = String::new();
