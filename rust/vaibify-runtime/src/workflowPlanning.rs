@@ -493,6 +493,73 @@ pub fn flistResolveCheckedPaths(jsonWorkflow: &Value, jsonVariables: &Value) -> 
     }).collect()
 }
 
+/// Express a path from the repository root, as the manifest records it. Any
+/// other absolute path only loses its leading slashes.
+fn fsReadRepositoryPath(sPath: &str) -> String {
+    if sPath.is_empty() { return String::new(); }
+    let sNormal = fsNormalizePosixPathText(sPath);
+    if sNormal == "/workspace" { return String::new(); }
+    sNormal.strip_prefix("/workspace/").unwrap_or_else(|| sNormal.trim_start_matches('/')).to_string()
+}
+
+fn fsReadTestFilePath(jsonTest: &Value) -> Result<String, String> {
+    if !jsonTest.is_object() { return Err("each test entry must be an object".into()); }
+    if jsonTest.get("sFilePath").is_some_and(Value::is_null) { return Ok(String::new()); }
+    fsReadStepString(jsonTest, "sFilePath")
+}
+
+/// Name the test file a step's directory implies when none was recorded. The
+/// directory's own name keeps test names distinct between steps.
+fn fsCreateDefaultTestPath(sDirectory: &str, sCategory: &str) -> String {
+    let sBase = sDirectory.trim_end_matches('/').rsplit('/').next().unwrap_or_default();
+    let mut iterCharacters = sBase.chars();
+    let sSuffix = match iterCharacters.next() {
+        Some(sFirst) => format!("_{}{}", sFirst.to_lowercase(), iterCharacters.as_str()),
+        None => String::new(),
+    };
+    fsJoinPosixPath(sDirectory, &format!("tests/test_{sCategory}{sSuffix}.py"))
+}
+
+/// List a step's test files with the category of each: one file for each of
+/// the three standard categories, then the researcher's own tests with an
+/// empty category. A recorded path wins over the implied one. A step without
+/// a directory has none. The files may not exist, and the result grants no
+/// file access.
+pub fn flistResolveTestSourcePaths(jsonStep: &Value, jsonVariables: &Value) -> Result<Vec<(String, String)>, String> {
+    if !jsonStep.is_object() { return Err("UnsupportedStepObject".into()); }
+    let dictVariables = fdictReadWorkflowVariables(jsonVariables)?;
+    let sRepoRoot = dictVariables.get("sRepoRoot").map(String::as_str).unwrap_or("");
+    let sDirectory = match jsonStep.get("sDirectory") {
+        Some(Value::Null) => String::new(),
+        _ => fsReadStepString(jsonStep, "sDirectory")?,
+    };
+    if sDirectory.is_empty() { return Ok(Vec::new()); }
+    let jsonTests = jsonStep.get("dictTests").unwrap_or(&Value::Null);
+    if !jsonTests.is_null() && !jsonTests.is_object() { return Err("dictTests must be an object".into()); }
+    let mut listSources = Vec::new();
+    for (sCategory, sField) in [("integrity", "dictIntegrity"), ("qualitative", "dictQualitative"), ("quantitative", "dictQuantitative")] {
+        let sRecorded = match jsonTests.get(sField) {
+            None | Some(Value::Null) => String::new(),
+            Some(jsonCategory) => fsReadTestFilePath(jsonCategory)?,
+        };
+        let sVerbatim = fsReadRepositoryPath(&sRecorded);
+        let sPath = if sRecorded.is_empty() || sRecorded.contains('{') { fsCreateDefaultTestPath(&sDirectory, sCategory) }
+            else if sVerbatim == sDirectory || sVerbatim.starts_with(&format!("{sDirectory}/")) { sVerbatim }
+            else { fsReadRepositoryPath(&fsJoinPosixPath(&sDirectory, &sRecorded)) };
+        listSources.push((sCategory.to_string(), fsJoinPosixPath(sRepoRoot, &sPath)));
+    }
+    let listNone = Vec::new();
+    let listUserTests = match jsonTests.get("listUserTests") {
+        None | Some(Value::Null) => &listNone,
+        Some(jsonUserTests) => jsonUserTests.as_array().ok_or("listUserTests must be an array")?,
+    };
+    for jsonUserTest in listUserTests {
+        let sFile = fsReadTestFilePath(jsonUserTest)?;
+        if !sFile.is_empty() { listSources.push((String::new(), fsJoinPosixPath(sRepoRoot, &sFile))); }
+    }
+    Ok(listSources)
+}
+
 fn fsResolveScratchPathText(sPath: &str, sStepWorkdir: &str, dictVariables: &BTreeMap<String, String>) -> String {
     let sResolved = fsSubstituteWorkflowVariables(sPath, dictVariables);
     if sResolved.is_empty() || sResolved.starts_with('/') { return String::new(); }

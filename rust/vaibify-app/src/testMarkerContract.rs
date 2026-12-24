@@ -261,6 +261,7 @@ impl TestMarkerReading {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vaibify_runtime::workflowPlanning::flistResolveTestSourcePaths;
 
     const S_FILE: &str = "test_quantitative_a.py";
 
@@ -371,6 +372,37 @@ mod tests {
         let mut jsonMarker = fjsonMarker(&fjsonFile("passed", "passed"));
         jsonMarker["dictTestFiles"]["test_quantitative_b.py"] = json!({"listNodeIds":["c"], "dictOutcomes":{"c":{"sOutcome":"passed", "sRunId":"r1"}}});
         assert_eq!(fjsonSummarize(&jsonMarker, &json!([{}, {"r1":"outputs-changed", "r2":"unrecorded"}, {}, {}]), &[S_FILE, "test_quantitative_b.py"])[3], "outputs-changed");
+    }
+
+    #[test]
+    fn fnFindEachTestFileARecordOrTheStepNames() {
+        let jsonVariables = json!({"sRepoRoot":"/workspace/r"});
+        for (jsonStep, saExpected) in [
+            (json!({"sDirectory":"up/\u{c9}tude", "dictTests":null}),
+                vec!["/workspace/r/up/\u{c9}tude/tests/test_integrity_\u{e9}tude.py", "/workspace/r/up/\u{c9}tude/tests/test_qualitative_\u{e9}tude.py",
+                    "/workspace/r/up/\u{c9}tude/tests/test_quantitative_\u{e9}tude.py"]),
+            (json!({"sDirectory":"s", "dictTests":{"dictIntegrity":{"sFilePath":"tests/../a.py"}, "dictQualitative":{"sFilePath":"s/./b.py"},
+                "dictQuantitative":{"sFilePath":"{x}.py"}, "listUserTests":[{"sFilePath":"u.py"}, {}, {"sFilePath":"/abs/./v.py"}]}}),
+                vec!["/workspace/r/s/a.py", "/workspace/r/s/b.py", "/workspace/r/s/tests/test_quantitative_s.py", "/workspace/r/u.py", "/abs/./v.py"]),
+            (json!({"sDirectory":"a/S/", "dictTests":{"dictIntegrity":{"sFilePath":"/workspace/x.py"}, "dictQualitative":{"sFilePath":"/else/b.py"}}}),
+                vec!["/workspace/r/x.py", "/workspace/r/else/b.py", "/workspace/r/a/S/tests/test_quantitative_s.py"]),
+            (json!({"sDirectory":"", "dictTests":{"listUserTests":[{"sFilePath":"u.py"}]}}), vec![]), (json!({}), vec![]),
+        ] {
+            let listSources = flistResolveTestSourcePaths(&jsonStep, &jsonVariables).unwrap();
+            assert_eq!(listSources.iter().map(|(_, sPath)| sPath.as_str()).collect::<Vec<_>>(), saExpected);
+            let saCategories: Vec<&str> = listSources.iter().map(|(sCategory, _)| sCategory.as_str()).collect();
+            assert!(saCategories.iter().copied().eq(["integrity", "qualitative", "quantitative", "", ""].into_iter().take(saExpected.len())));
+        }
+        assert_eq!(flistResolveTestSourcePaths(&json!({"sDirectory":"/"}), &json!({})).unwrap()[0].1, "/tests/test_integrity.py");
+        for (jsonStep, sReason) in [
+            (json!([]), "UnsupportedStepObject"), (json!({"sDirectory":3}), "sDirectory must be a string"),
+            (json!({"sDirectory":"s", "dictTests":[]}), "dictTests must be an object"),
+            (json!({"sDirectory":"s", "dictTests":{"dictIntegrity":"a.py"}}), "each test entry must be an object"),
+            (json!({"sDirectory":"s", "dictTests":{"dictIntegrity":{"sFilePath":3}}}), "sFilePath must be a string"),
+            (json!({"sDirectory":"s", "dictTests":{"listUserTests":{}}}), "listUserTests must be an array"),
+        ] {
+            assert_eq!(flistResolveTestSourcePaths(&jsonStep, &jsonVariables).unwrap_err(), sReason);
+        }
     }
 
     #[test]
