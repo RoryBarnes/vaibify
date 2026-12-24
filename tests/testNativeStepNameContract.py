@@ -23,6 +23,10 @@ DICT_CASES = json.loads(PATH_CASES.read_text(encoding="utf-8"))
 LIST_CASES = DICT_CASES["listCases"]
 assert DICT_CASES["iSchemaVersion"] == 1 and len(LIST_CASES) == 88
 
+# Cargo sends the workspace's compact compiler diagnostics to stderr.
+# The candidate itself keeps its separate, much smaller pipe limits.
+T_BUILD_OUTPUT_LIMITS = (4 * 1024 * 1024, 8 * 1024 * 1024)
+
 
 def _fnDrainStepNamePipe(filePipe, pathOutput, iLimit, dictStream, dictCapture, lockOwnership):
     """Own one nonblocking pipe and its bounded raw file until drain settlement."""
@@ -247,7 +251,7 @@ def _ftBuildStepNameCandidate(pathFixture):
         [dictTools["cargo"]["sPath"], "build", "--manifest-path", PATH_TREE / "Cargo.toml",
          "--package", "vaibify-app", "--bin", "vaibify-native-candidate", "--locked", "--offline",
          "--target", sHost, "--message-format=json-render-diagnostics,json-diagnostic-short"],
-        dictEnvironment, PATH_TREE, pathFixture / "build", 300, (4 * 1024 * 1024, 1024 * 1024))
+        dictEnvironment, PATH_TREE, pathFixture / "build", 300, T_BUILD_OUTPUT_LIMITS)
     if iCode != 0:
         raise RuntimeError("candidate build failed in SETUP: " + baError[-2000:].decode("utf-8", "replace"))
     if dictBefore != {str(pathFile.relative_to(PATH_TREE)): hashlib.sha256(pathFile.read_bytes()).hexdigest()
@@ -408,6 +412,22 @@ def testTheNativeStepNameCliPreservesLabelsAndRefusals(dictNativeStepNameResults
 def testTheNativeCandidateReportsPipeWriteFailureWithoutPanicking(dictNativeStepNameResults):
     assert dictNativeStepNameResults["closed-stdout"] == 74
     assert dictNativeStepNameResults["closed-stderr"] == 74
+
+
+@pytest.mark.parametrize("sPipe,iDescriptor", [("stdout", 1), ("stderr", 2)])
+def testStepNameCaptureRejectsOneByteBeyondEitherLimit(tmp_path, sPipe, iDescriptor):
+    """Keep the exact prefix and refuse to use a truncated capture."""
+    pathEvidence = tmp_path / "overflow"
+    listArguments = [sys.executable, "-c", f"import os; os.write({iDescriptor}, b'12345')"]
+    tLimits = (4, 8) if sPipe == "stdout" else (8, 4)
+    with pytest.raises(RuntimeError, match="INCONCLUSIVE step-name SETUP"):
+        _ftCaptureStepNameProcess(
+            listArguments, dict(os.environ), PATH_TREE, pathEvidence, 5, tLimits)
+    dictRecord = json.loads((pathEvidence / "result.json").read_text(encoding="utf-8"))
+    assert dictRecord["bDirectChildSettled"] and dictRecord["bDrainsSettled"]
+    assert not dictRecord["bCaptureComplete"]
+    assert dictRecord["dictStreams"][sPipe]["sErrorType"] == "RuntimeError"
+    assert (pathEvidence / (sPipe + ".bin")).read_bytes() == b"1234"
 
 
 def testTheStepNameCaptureClosesUnclaimedPipesWhenThreadStartRefuses(request):
