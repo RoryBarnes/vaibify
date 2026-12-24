@@ -42,6 +42,31 @@ pub(crate) fn fjsonBuildHeartbeatUpdate(sNowIso: &str) -> Value {
     json!({"sLastHeartbeat": sNowIso})
 }
 
+/// Drive the run owner through finalization, then drain the writer separately.
+/// Enqueue and diagnostic callbacks must be nonblocking. Neither a poll nor a
+/// socket connection owns this loop.
+pub(crate) async fn fgenericRunWithStateHeartbeat<T, F, G>(
+    futureRun: impl std::future::Future<Output = T>, mut genericEnqueue: F, mut genericReport: G,
+) -> T
+where
+    F: FnMut(Value) -> std::io::Result<()>,
+    G: FnMut(std::io::Error),
+{
+    tokio::pin!(futureRun);
+    loop {
+        tokio::select! {
+            biased;
+            genericResult = &mut futureRun => return genericResult,
+            _ = tokio::time::sleep(std::time::Duration::from_secs(5)) => {}
+        }
+        let resultUpdate = match crate::ownedChild::foptionalsReadCurrentClaimIso() {
+            Some(sNow) => genericEnqueue(fjsonBuildHeartbeatUpdate(&sNow)),
+            None => Err(std::io::Error::other("Could not read the pipeline heartbeat clock")),
+        };
+        if let Err(errorUpdate) = resultUpdate { genericReport(errorUpdate); }
+    }
+}
+
 fn fdReadPositiveBudget(optionaljsonValue: Option<&DecodedJournalValue>) -> Result<f64, &'static str> {
     use crate::pythonCharacters::{foptionalsNormalizePythonNumber, foptionalsReadUnicode};
     let dBudget = match optionaljsonValue {
@@ -473,5 +498,49 @@ mod tests {
         ] {
             assert!(fjsonBuildStepUpdateFromEvent(&jsonInvalid, "stamp").is_err());
         }
+    }
+
+    #[tokio::test]
+    async fn fnSkipTheHeartbeatWhenTheRunAlreadyFinished() {
+        let iResult = fgenericRunWithStateHeartbeat(async { 17 },
+            |_| panic!("heartbeat after completion"), |_| panic!("unexpected clock failure")).await;
+        assert_eq!(iResult, 17);
+    }
+
+    #[tokio::test]
+    async fn fnKeepTheStateClockAliveAcrossWriterBackpressureAndStopBeforeDrain() {
+        use std::time::Duration;
+        use tokio::sync::{Notify, mpsc};
+        let (recordSend, mut recordReceive) = mpsc::channel::<Value>(1);
+        let recordReported = Notify::new();
+        let mut listFailures = Vec::new();
+        let recordStart = tokio::time::Instant::now();
+        let mut listTimes = Vec::new();
+        let futureOwner = async {
+            recordReported.notified().await;
+            let jsonFirst = recordReceive.recv().await.unwrap();
+            let jsonNext = recordReceive.recv().await.unwrap();
+            (jsonFirst, jsonNext, 17)
+        };
+        let futureRun = fgenericRunWithStateHeartbeat(futureOwner, |jsonUpdate| {
+            listTimes.push(recordStart.elapsed());
+            recordSend.try_send(jsonUpdate).map_err(std::io::Error::other)
+        }, |errorUpdate| {
+            listFailures.push(errorUpdate.to_string());
+            recordReported.notify_one();
+        });
+        let (jsonFirst, jsonNext, iResult) = tokio::time::timeout(Duration::from_secs(45), futureRun).await.unwrap();
+        assert_eq!(iResult, 17);
+        assert_eq!(listFailures.len(), 1);
+        assert_eq!(listTimes.len(), 3);
+        assert!(listTimes[0] >= Duration::from_secs(5));
+        assert!(listTimes[2] >= Duration::from_secs(15));
+        assert!(recordReceive.is_empty());
+        for jsonBeat in [&jsonFirst, &jsonNext] {
+            assert_eq!(jsonBeat.as_object().unwrap().len(), 1);
+            let sStamp = jsonBeat["sLastHeartbeat"].as_str().unwrap();
+            assert!(sStamp.ends_with("+00:00") && foptionaldReadRunnerEpoch(sStamp).is_some());
+        }
+        assert_ne!(jsonFirst, jsonNext);
     }
 }
