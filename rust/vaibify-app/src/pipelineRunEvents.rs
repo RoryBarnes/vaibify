@@ -1,8 +1,9 @@
 //! Messages for the authorized pipeline caller. These observations do not grant admission.
 #![forbid(unsafe_code)]
 
+use std::collections::BTreeSet;
 use crate::browserBootstrap::{BrowserBootstrapEngine, BrowserConnectionError, QuitAdmissionGateError};
-use vaibify_domain::operationJournal::{DecodedJournalObject, DecodedJournalValue, PythonString};
+use vaibify_domain::operationJournal::{DecodedJournalObject, DecodedJournalValue, JournalInteger, PythonString};
 use vaibify_runtime::ownershipRegistry::{OwnershipSnapshot, RuntimeOwnershipRegistry, S_JOINABLE_PIPELINE_WORK};
 
 fn fnInsertText(dictEvent: &mut DecodedJournalObject, sKey: &str, sValue: &str) {
@@ -221,6 +222,48 @@ where
         .map_err(std::io::Error::other)?;
     genericDeliver(jsonEvent).await?;
     Ok(optionalsMissing.is_none())
+}
+
+/// Report names from two successful snapshots. These are display strings,
+/// never an authorization to open the files.
+pub(crate) fn foptionaldictDescribeDiscoveredOutputs(
+    dictStep: &DecodedJournalObject, iStepNumber: usize, sDirectory: &PythonString,
+    setBefore: &BTreeSet<PythonString>, setAfter: &BTreeSet<PythonString>,
+) -> Result<Option<DecodedJournalObject>, &'static str> {
+    let mut setExpected = BTreeSet::new();
+    for sField in ["saOutputDataFiles", "saPlotFiles"] {
+        let Some(jsonFiles) = dictStep.foptionaljsonFind(sField) else { continue; };
+        let DecodedJournalValue::Array(listFiles) = jsonFiles else { return Err("Expected an output file list"); };
+        for jsonFile in listFiles {
+            let DecodedJournalValue::String(sFile) = jsonFile else { return Err("Expected an output filename"); };
+            let _ = setExpected.insert(sFile.flistBorrowCodepoints());
+        }
+    }
+    let mut iaPrefix = sDirectory.flistBorrowCodepoints().to_vec();
+    iaPrefix.push(u32::from(b'/'));
+    let mut iTotal = 0usize;
+    let mut listDiscovered = Vec::new();
+    for sFile in setAfter.difference(setBefore) {
+        let iaFull = sFile.flistBorrowCodepoints();
+        let iaRelative = iaFull.strip_prefix(iaPrefix.as_slice()).unwrap_or(iaFull);
+        if setExpected.contains(iaRelative) || setExpected.contains(iaFull) { continue; }
+        iTotal += 1;
+        if iTotal > 5 { continue; }
+        let mut dictFile = DecodedJournalObject::fdictCreateEmpty();
+        let sRelative = PythonString::fsCreateFromCodepoints(iaRelative.to_vec()).expect("decoded filename");
+        dictFile.fnInsertDecoded(PythonString::fsCreateFromUnicode("sFilePath"), DecodedJournalValue::String(sRelative));
+        dictFile.fnInsertDecoded(PythonString::fsCreateFromUnicode("bExpected"), DecodedJournalValue::Boolean(false));
+        listDiscovered.push(DecodedJournalValue::Object(dictFile));
+    }
+    if iTotal == 0 { return Ok(None); }
+    let mut dictEvent = DecodedJournalObject::fdictCreateEmpty();
+    fnInsertText(&mut dictEvent, "sType", "discoveredOutputs");
+    for (sField, iValue) in [("iStepNumber", iStepNumber), ("iTotalDiscovered", iTotal)] {
+        let iNumber = JournalInteger::fiCreateFromDecimal(&iValue.to_string()).expect("unsigned decimal");
+        dictEvent.fnInsertDecoded(PythonString::fsCreateFromUnicode(sField), DecodedJournalValue::Integer(iNumber));
+    }
+    dictEvent.fnInsertDecoded(PythonString::fsCreateFromUnicode("listDiscovered"), DecodedJournalValue::Array(listDiscovered));
+    Ok(Some(dictEvent))
 }
 
 #[cfg(test)]
@@ -507,6 +550,45 @@ mod tests {
                 assert_eq!(listEvents[2]["sLine"], format!("Step {sLabel} - {sExpected}"));
                 assert_eq!(listEvents[5]["sType"], "stepStarted");
             }
+        }
+    }
+
+    #[test]
+    fn fnFilterBothFormsOfDeclaredOutputsBeforeCappingInSnapshotOrder() {
+        let dictStep = fdictReadRequest(r#"{"saOutputDataFiles":["a"], "saPlotFiles":["dir/b"]}"#);
+        let sDirectory = PythonString::fsCreateFromUnicode("dir");
+        let setBefore = ["dir/c", "dir/removed"].into_iter().map(PythonString::fsCreateFromUnicode).collect();
+        let setAfter = ["dir/e", "dir2/a", "dir/a", "dir/b", "dir/c", "dir/d", "dir//f", "dir/z/α",
+            "dir/h", "dir/g", "dir/d", "outside"].into_iter().map(PythonString::fsCreateFromUnicode).collect();
+        let dictEvent = foptionaldictDescribeDiscoveredOutputs(&dictStep, 7, &sDirectory, &setBefore, &setAfter)
+            .unwrap().unwrap();
+        assert_eq!(fjsonReadEvent(dictEvent), json!({
+            "sType":"discoveredOutputs", "iStepNumber":7, "iTotalDiscovered":8,
+            "listDiscovered":[
+                {"sFilePath":"/f", "bExpected":false}, {"sFilePath":"d", "bExpected":false},
+                {"sFilePath":"e", "bExpected":false}, {"sFilePath":"g", "bExpected":false},
+                {"sFilePath":"h", "bExpected":false}
+            ]
+        }));
+        let setKnown = ["dir/c", "dir/a", "dir/b"].into_iter().map(PythonString::fsCreateFromUnicode).collect();
+        assert!(foptionaldictDescribeDiscoveredOutputs(&dictStep, 7, &sDirectory, &setBefore, &setKnown)
+            .unwrap().is_none());
+    }
+
+    #[test]
+    fn fnStripOnlyAnExactDirectoryPrefixAndKeepDistinctSourceEntries() {
+        let sDirectory = PythonString::fsCreateFromUnicode("dir");
+        let setAfter = ["dir/x", "dir2/z", "x", "dir/α"].into_iter().map(PythonString::fsCreateFromUnicode).collect();
+        let dictEvent = foptionaldictDescribeDiscoveredOutputs(&fdictReadRequest("{}"), 1, &sDirectory,
+            &BTreeSet::new(), &setAfter).unwrap().unwrap();
+        let jsonEvent = fjsonReadEvent(dictEvent);
+        let listPaths: Vec<_> = jsonEvent["listDiscovered"].as_array().unwrap().iter()
+            .map(|jsonEntry| jsonEntry["sFilePath"].as_str().unwrap()).collect();
+        assert_eq!(listPaths, ["x", "α", "dir2/z", "x"]);
+        assert_eq!(jsonEvent["iTotalDiscovered"], 4);
+        for sInvalid in [r#"{"saPlotFiles":"x"}"#, r#"{"saOutputDataFiles":[null]}"#] {
+            assert!(foptionaldictDescribeDiscoveredOutputs(&fdictReadRequest(sInvalid), 1, &sDirectory,
+                &BTreeSet::new(), &setAfter).is_err());
         }
     }
 }
