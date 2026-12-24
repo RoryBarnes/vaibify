@@ -19,6 +19,7 @@ pub mod intendedRootRead;
 pub mod browserBootstrap;
 mod pythonCharacters;
 mod sessionTimeout;
+mod testMarkerContract;
 mod calendarClock;
 mod containerMemory;
 mod containerLimits;
