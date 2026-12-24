@@ -175,6 +175,7 @@ pub(crate) enum BrowserConnectionError {
     StartLabelUnavailable,
     StartSupervisorUnavailable,
     DurableTaskIdUnavailable,
+    NoStartInProgress,
     ForeignStartSession,
     StaleStartLabel,
     WrongDaemonReservation,
@@ -847,6 +848,21 @@ impl BrowserBootstrapEngine {
                     BrowserConnectionError::ForeignStartSession,
                 ReservedStartIssueError::Owner(errorOwner) => BrowserConnectionError::Owner(errorOwner),
             })
+    }
+
+    /// Check the browser lifecycle route under the registry lock. The handler rechecks the exact Start.
+    pub(crate) fn fnRequireBrowserStartForCancel(
+        &self, dictRegistry: &RuntimeOwnershipRegistry, sName: &ResourceName, sCredential: &str, identityLease: &LeaseIdentity,
+    ) -> Result<(), BrowserConnectionError> {
+        let mut dictStore = self.lockStore.lock().map_err(|_| BrowserConnectionError::CredentialStoreUnavailable)?;
+        let sSession = dictStore.foptionalsAuthenticateCredential(sCredential)
+            .ok_or(BrowserConnectionError::InvalidCredential)?;
+        let identitySession = BrowserSessionIdentity::fidentityCreateSession(sSession);
+        if !dictRegistry.fbCheckBrowserStartForCancel(sName, &identitySession, identityLease)
+            .map_err(BrowserConnectionError::Owner)? {
+            return Err(BrowserConnectionError::NoStartInProgress);
+        }
+        Ok(())
     }
 
     /// The caller holds the registry lock. Flag the exact task before separate journal and termination work.

@@ -18,7 +18,7 @@ use tokio::sync::{broadcast, Mutex};
 use tokio::sync::oneshot::Receiver;
 use tokio::task::{JoinError, JoinHandle};
 use vaibify_domain::operationJournal::DecodedJournalValue;
-use vaibify_domain::resourceIdentity::LeaseIdentity;
+use vaibify_domain::resourceIdentity::{LeaseIdentity, ResourceName};
 use vaibify_runtime::ownershipRegistry::{
     BrowserConnection, BrowserLane, OwnershipRegistryError, OwnershipSnapshot, RuntimeOwnershipRegistry,
 };
@@ -75,6 +75,37 @@ fn foptionalsReadPostedCapability(baBody: &[u8], recordPolicy: JournalIntegerDig
 
 fn frecordJsonError(iStatus: u16, sDetail: &str) -> Response {
     (StatusCode::from_u16(iStatus).expect("fixed HTTP status"), Json(serde_json::json!({"detail":sDetail}))).into_response()
+}
+
+/// Only explicit Cancel refusals have a public reply. A stale internal handle does not establish absence.
+pub(crate) fn foptionalrecordBuildStartCancelRefusal(
+    sName: &ResourceName, errorCancel: &BrowserConnectionError,
+) -> Option<Response> {
+    #[derive(serde::Serialize)]
+    struct StartCancelRefusal<'a> {
+        sName: &'a str,
+        sMessage: &'a str,
+        #[serde(rename = "detail")]
+        jsonDetail: serde_json::Value,
+    }
+
+    let sName = sName.fsBorrowName();
+    let (recordStatus, sMessage) = match errorCancel {
+        BrowserConnectionError::Owner(OwnershipRegistryError::ForeignLease) => {
+            // The route returns json.dumps spacing and a single string detail before the handler runs.
+            let sBody = r#"{"detail": "You do not hold this container's lease; claim or connect to it first."}"#;
+            return Some((StatusCode::FORBIDDEN, [("content-type", "application/json")], sBody).into_response());
+        }
+        BrowserConnectionError::NoStartInProgress => (StatusCode::CONFLICT,
+            format!("No start is in progress for '{sName}'.")),
+        BrowserConnectionError::ForeignStartSession => (StatusCode::FORBIDDEN,
+            "Only the session that started this container may cancel its start.".to_owned()),
+        BrowserConnectionError::StaleStartLabel => (StatusCode::CONFLICT,
+            "That start has already finished; a newer one is in progress and a stale cancel may not touch it.".to_owned()),
+        _ => return None,
+    };
+    Some((recordStatus, Json(StartCancelRefusal { sName, sMessage: &sMessage,
+        jsonDetail: serde_json::json!({"sMessage": sMessage}) })).into_response())
 }
 
 /// Render the authorized reply from the original Start, even after its name is reused.
@@ -1799,14 +1830,79 @@ mod tests {
         fnStopHttp(recordStop, taskServer).await;
     }
 
+    #[tokio::test]
+    async fn fnRenderOnlyTheExplicitStartCancelRefusals() {
+        let (recordEngine, iPort, recordStop, taskServer) = ftStartHttp().await;
+        let recordIssued = frecordRedeemBrowser(&recordEngine, iPort).await;
+        let recordPeer = frecordRedeemBrowser(&recordEngine, iPort).await;
+        let (mut dictRegistry, recordOwner, identityLease) = ftBindBrowserFixture(recordIssued.fsBorrowSessionId());
+        let sName = recordOwner.fsBorrowResourceName();
+        let sCredential = recordIssued.fsBorrowCredential();
+        let identityEmpty = LeaseIdentity::fidentityCreateLease(String::new());
+        let errorInvalid = recordEngine.fnRequireBrowserStartForCancel(&dictRegistry, sName,
+            recordIssued.fsBorrowSessionId(), &identityEmpty).unwrap_err();
+        assert_eq!(errorInvalid, BrowserConnectionError::InvalidCredential);
+        assert!(foptionalrecordBuildStartCancelRefusal(sName, &errorInvalid).is_none());
+        let errorAbsent = recordEngine.fnRequireBrowserStartForCancel(&dictRegistry, sName, sCredential, &identityLease).unwrap_err();
+        let sOther = ResourceName::fsCreate("another-name".into());
+        let recordReservation = dictRegistry.foptionalrecordReserveStart(
+            &recordOwner, PythonString::fsCreateFromUnicode("fixture-operation")).unwrap().unwrap();
+        assert_eq!(recordEngine.fnRequireBrowserStartForCancel(&dictRegistry, sName, sCredential, &identityEmpty), Ok(()));
+        assert_eq!(recordEngine.fnRequireBrowserStartForCancel(&dictRegistry, &sOther, sCredential, &identityEmpty),
+            Err(BrowserConnectionError::NoStartInProgress));
+        let errorRoute = recordEngine.fnRequireBrowserStartForCancel(&dictRegistry, sName,
+            recordPeer.fsBorrowCredential(), &identityEmpty).unwrap_err();
+        assert_eq!(errorRoute, BrowserConnectionError::Owner(OwnershipRegistryError::ForeignLease));
+        assert_eq!(recordEngine.fnRequireBrowserStartForCancel(&dictRegistry, sName,
+            recordPeer.fsBorrowCredential(), &identityLease), Err(BrowserConnectionError::Owner(OwnershipRegistryError::ForeignLease)));
+        let mut recordTask = ReservedStartTask::frecordIssue(
+            &mut dictRegistry, &recordOwner, Arc::clone(&recordReservation)).unwrap();
+        let errorForeign = recordEngine.frecordMarkBrowserStartCancelRequested(&dictRegistry, &recordOwner,
+            recordPeer.fsBorrowCredential(), &recordReservation, &mut recordTask, Some("older")).err().unwrap();
+        let errorStale = recordEngine.frecordMarkBrowserStartCancelRequested(&dictRegistry, &recordOwner,
+            sCredential, &recordReservation, &mut recordTask, Some("older")).err().unwrap();
+        assert_eq!(recordTask.ftReadCancelledDirectSettlement(&recordReservation), Err(OwnedChildRefusal::StartAdmissionOpen));
+        assert_eq!(dictRegistry.fbSettleSuccessfulStart(&recordOwner, &recordReservation, S_FIRST_CREATED_CONTAINER_ID), Ok(true));
+        let errorHandle = recordEngine.frecordMarkBrowserStartCancelRequested(&dictRegistry, &recordOwner,
+            sCredential, &recordReservation, &mut recordTask, None).err().unwrap();
+        assert_eq!(errorHandle, BrowserConnectionError::Owner(OwnershipRegistryError::StaleStartReservation));
+        assert!(foptionalrecordBuildStartCancelRefusal(sName, &errorHandle).is_none());
+        assert_eq!(recordEngine.fnRequireBrowserStartForCancel(&dictRegistry, sName, sCredential, &identityEmpty),
+            Err(BrowserConnectionError::Owner(OwnershipRegistryError::ForeignLease)));
+        assert_eq!(recordEngine.fnRequireBrowserStartForCancel(&dictRegistry, sName, sCredential, &identityLease),
+            Err(BrowserConnectionError::NoStartInProgress));
+        fnStopHttp(recordStop, taskServer).await;
+        let errorRoute = Arc::new(errorRoute);
+        let sTarget = sName.clone();
+        fnRequireCancelHttpReply(move || foptionalrecordBuildStartCancelRefusal(&sTarget, &errorRoute).unwrap(),
+            "fixture-name", 403, serde_json::json!({"detail": "You do not hold this container's lease; claim or connect to it first."})).await;
+        for (errorCancel, iStatus, sMessage) in [
+            (errorAbsent, 409, "No start is in progress for 'fixture-name'."),
+            (errorForeign, 403, "Only the session that started this container may cancel its start."),
+            (errorStale, 409, "That start has already finished; a newer one is in progress and a stale cancel may not touch it."),
+        ] {
+            let errorCancel = Arc::new(errorCancel);
+            let sName = sName.clone();
+            fnRequireCancelHttpReply(move || foptionalrecordBuildStartCancelRefusal(&sName, &errorCancel).unwrap(),
+                "fixture-name", iStatus, serde_json::json!({"sName": "fixture-name", "sMessage": sMessage, "detail": {"sMessage": sMessage}})).await;
+        }
+    }
+
     /// Exercise the response over loopback. The fixture owns no Start or mutation handler.
     pub(crate) async fn fnRequireStartCancelReply(recordReport: BrowserStartCancelReport, jsonExpected: serde_json::Value) {
-        let sPath = format!("/api/containers/{}/start/cancel", jsonExpected["sName"].as_str().unwrap());
+        let recordReport = Arc::new(recordReport);
+        let sName = recordReport.sName.clone();
+        fnRequireCancelHttpReply(move || frecordBuildStartCancelResponse(&recordReport), sName.fsBorrowName(), 200, jsonExpected).await;
+    }
+
+    async fn fnRequireCancelHttpReply<F>(genericReply: F, sName: &str, iExpectedStatus: u16, jsonExpected: serde_json::Value)
+    where
+        F: Fn() -> Response + Clone + Send + Sync + 'static,
+    {
+        let sPath = format!("/api/containers/{sName}/start/cancel");
         let recordListener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
         let iPort = recordListener.local_addr().unwrap().port();
-        let recordReport = Arc::new(recordReport);
-        let recordRouter = Router::new().route(&sPath,
-            post(move || std::future::ready(frecordBuildStartCancelResponse(&recordReport))));
+        let recordRouter = Router::new().route(&sPath, post(move || std::future::ready(genericReply())));
         let (recordStop, recordShutdown) = oneshot::channel();
         let taskServer = tokio::spawn(async move {
             axum::serve(recordListener, recordRouter)
@@ -1815,7 +1911,7 @@ mod tests {
         });
         let (iStatus, sHeaders, baReply) = ftPostToPath(iPort, &format!("127.0.0.1:{iPort}"), &sPath, &[], &[]).await;
         fnStopHttp(recordStop, taskServer).await;
-        assert_eq!(iStatus, 200);
+        assert_eq!(iStatus, iExpectedStatus);
         assert!(sHeaders.to_ascii_lowercase().contains("\r\ncontent-type: application/json\r\n"));
         assert_eq!(serde_json::from_slice::<serde_json::Value>(&baReply).unwrap(), jsonExpected);
     }

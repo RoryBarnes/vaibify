@@ -864,6 +864,24 @@ impl RuntimeOwnershipRegistry {
         }
     }
 
+    /// Mirror the Cancel route's lifecycle check. A live Start precedes lease delivery.
+    pub fn fbCheckBrowserStartForCancel(
+        &self, sName: &ResourceName, identitySession: &BrowserSessionIdentity, identityLease: &LeaseIdentity,
+    ) -> Result<bool, OwnershipRegistryError> {
+        if identitySession.fbIsEmpty() { return Err(OwnershipRegistryError::ForeignLease); }
+        let Some(recordOwner) = self.dictOwners.get(sName) else { return Ok(false); };
+        let identityCurrent = recordOwner.identityOwnership.fidentityBorrowBrowserSession();
+        if recordOwner.optionalrecordStartReservation.is_some()
+            && (identityCurrent.fbIsEmpty() || identityCurrent == identitySession)
+        {
+            return Ok(true);
+        }
+        if !recordOwner.identityOwnership.fbBrowserSessionOwnsLease(identitySession, identityLease) {
+            return Err(OwnershipRegistryError::ForeignLease);
+        }
+        Ok(false)
+    }
+
     /// Require the live owner and exact reservation allocation without changing either.
     pub fn fnRequireCurrentStartReservation(
         &self, recordSnapshot: &OwnershipSnapshot, recordReservation: &Arc<StartReservation>,
