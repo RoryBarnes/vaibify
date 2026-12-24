@@ -116,8 +116,35 @@ def fdictDeriveCategoryStates(
     for sCategory, dictState in dictStates.items():
         dictState["sUnrunFilesNote"] = (
             testCommandCoverage.fsDescribeUnrunFiles(sCategory, dictState))
+        _fnNameFilesOfAnUnneededTier(dictStep, sCategory, dictState)
         _fnWarnOfUndeclaredPassingFiles(dictStep, sCategory, dictState)
     return dictStates
+
+
+def _fbStepCountsCategory(dictStep, sCategory):
+    """True when the step counts this category toward its unit tests."""
+    from .testStatusManager import _fbCategoryDemandsAResult
+    return _fbCategoryDemandsAResult(
+        dictStep or {}, "dict" + sCategory.capitalize(),
+        "s" + sCategory.capitalize())
+
+
+def _fnNameFilesOfAnUnneededTier(dictStep, sCategory, dictState):
+    """Name the files no command names in a category the step does not count.
+
+    Read before the passing warning empties its list: in such a tier a
+    file is neither a warning nor a hold, but it is still a leftover in
+    the step's tests folder, and the researcher can only delete what is
+    named. Information only; it feeds no blocker and no glyph.
+    """
+    sKey = testCommandCoverage.S_UNNEEDED_TIER_FILES_KEY
+    listFiles = [] if _fbStepCountsCategory(dictStep, sCategory) else (
+        list(dictState.get(testCommandCoverage.S_UNDECLARED_FILES_KEY) or [])
+        + list(dictState.get(
+            testCommandCoverage.S_UNDECLARED_PASSING_FILES_KEY) or []))
+    dictState[sKey] = listFiles
+    dictState["sUnneededTierNote"] = (
+        testCommandCoverage.fsDescribeUnneededTierFiles(sCategory, listFiles))
 
 
 def _fnWarnOfUndeclaredPassingFiles(dictStep, sCategory, dictState):
@@ -131,11 +158,8 @@ def _fnWarnOfUndeclaredPassingFiles(dictStep, sCategory, dictState):
     list is emptied with its sentence, because the list is what the
     sentence would be about.
     """
-    from .testStatusManager import _fbCategoryDemandsAResult
     sKey = testCommandCoverage.S_UNDECLARED_PASSING_FILES_KEY
-    if not _fbCategoryDemandsAResult(
-            dictStep or {}, "dict" + sCategory.capitalize(),
-            "s" + sCategory.capitalize()):
+    if not _fbStepCountsCategory(dictStep, sCategory):
         dictState[sKey] = []
     dictState["sUndeclaredPassingNote"] = (
         testCommandCoverage.fsDescribeUndeclaredPassingFiles(

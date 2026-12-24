@@ -1145,7 +1145,64 @@ var VaibifyStepRenderer = (function () {
             sBadge + '</div>' +
             _fsRenderUnrunFilesNote(sState, sCategory, iIndex, dictContext) +
             _fsRenderUndeclaredPassingNote(sCategory, iIndex, dictContext) +
-            _fsRenderNeverRunNote(sState, sCategory, iIndex, dictContext);
+            _fsRenderUnneededTierNote(sState, sCategory, iIndex, dictContext) +
+            _fsRenderDeleteUnusedButtons(sCategory, iIndex, dictContext) +
+            _fsRenderNeverRunNote(sState, sCategory, iIndex, dictContext) +
+            _fsRenderFailedTierRemedy(sState, sCategory, iIndex);
+    }
+
+    var _SET_RERECORDABLE_CATEGORIES = new Set(["quantitative", "qualitative"]);
+
+    function _fsRenderFailedTierRemedy(sState, sCategory, iIndex) {
+        /* A failed tier names where to look and what can be done: its
+           output, which names each failing check, and for a tier that
+           compares outputs with recorded values, re-recording them.
+           That is a judgment, so the button asks before it acts. */
+        if (sState !== "failed") return "";
+        var sHtml = '<div class="sub-test-note test-failed-tier-note">' +
+            'Some of these tests failed. Their output names each ' +
+            'failing check.</div><div class="sub-test-actions">' +
+            '<button type="button" class="btn btn-show-tier-output" ' +
+            'data-step="' +
+            iIndex + '" data-category="' + sCategory +
+            '">Show the output</button>';
+        if (_SET_RERECORDABLE_CATEGORIES.has(sCategory)) {
+            sHtml += '<button type="button" class="btn ' +
+                'btn-rerecord-tier" data-step="' + iIndex +
+                '" data-category="' + sCategory +
+                '">Re-record from current outputs…</button>';
+        }
+        return sHtml + '</div>';
+    }
+
+    function _fsRenderUnneededTierNote(sState, sCategory, iIndex,
+        dictContext) {
+        /* The hub's note about test files left in a tier the step does
+           not need. Information beside the grey N/A, never a warning:
+           orange text, no glyph. */
+        if (sState !== "unnecessary" || !dictContext.fsUnneededTierFilesNote) {
+            return "";
+        }
+        var sNote = dictContext.fsUnneededTierFilesNote(iIndex, sCategory);
+        if (!sNote) return "";
+        return '<div class="sub-test-note test-unneeded-tier-note">' +
+            fnEscapeHtml(sNote) + '</div>';
+    }
+
+    function _fsRenderDeleteUnusedButtons(sCategory, iIndex, dictContext) {
+        /* The remedy the notes above name, one click from them: a
+           Delete button for each file the hub proved no test command
+           names. The hub checks each name again before it deletes. */
+        if (!dictContext.flistDeletableTestFiles) return "";
+        var listFiles = dictContext.flistDeletableTestFiles(iIndex, sCategory);
+        if (!listFiles.length) return "";
+        return '<div class="sub-test-actions">' + listFiles.map(
+            function (sFile) {
+                return '<button type="button" class="btn ' +
+                    'btn-delete-unused-test" data-step="' + iIndex +
+                    '" data-file="' + fnEscapeHtml(sFile) + '">Delete ' +
+                    fnEscapeHtml(sFile) + '</button>';
+            }).join("") + '</div>';
     }
 
     var _DICT_MODEL_GENERATOR_NOTES = {

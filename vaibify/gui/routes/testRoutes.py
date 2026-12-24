@@ -44,6 +44,7 @@ from ..pipelineServer import (
     SaveAndRunTestRequest,
     TestGenerateCategoryRequest,
     TestGenerateRequest,
+    UnusedTestFilesRequest,
     WORKSPACE_ROOT,
     fdictRequireWorkflow,
     fdictConfinedWriteKeywords,
@@ -56,6 +57,7 @@ from .. import researcherNotices
 from .. import standardsFiles
 from .. import supersededTests
 from .. import testCategoryVerdict
+from .. import unusedTestFiles
 from ..pipelineUtils import MissingStepOutputsError, fsLabelFromStepIndex
 from ..serverMiddleware import fbRequestRidesAgentLane
 from ..testStatusManager import (
@@ -321,23 +323,31 @@ def _fnRemoveFilesTheGenerationRetired(
     baRequest = supersededTests.fbaEncodeSendableRemovals(listRemovals)
     tExecResult = None
     if baRequest:
-        from .. import commitCarrier
-        from vaibify.config.registryManager import fbIsHostProject
-        from vaibify.docker import confinedRemove
-        dictLaneTuple = fdictRequireLaneTupleForCommit(
-            requestHttp, sContainerId, "Removing tests that no longer apply",
-        )
-        listArguments = confinedRemove.flistRemoveProgramArguments(
-            fbIsHostProject(sContainerId))
-        tExecResult = commitCarrier.fdictCommitSynchronousMutation(
-            requestHttp.app.state, dictLaneTuple["sContainerName"],
-            sContainerId, dictLaneTuple, "helper", "remove-retired-tests",
-            lambda: dictCtx["docker"].ftRunProgramWithStdin(
-                sContainerId, listArguments, baRequest,
-            ),
-            {"iHolderPid": os.getpid(), "iHolderProcessGroup": os.getpgrp()},
-        )["result"]
+        tExecResult = _ftRunConfinedRemoval(
+            dictCtx, sContainerId, requestHttp, baRequest,
+            "Removing tests that no longer apply", "remove-retired-tests")
     supersededTests.fnRecordRemovalReport(dictResult, listRemovals, tExecResult)
+
+
+def _ftRunConfinedRemoval(
+    dictCtx, sContainerId, requestHttp, baRequest, sPurpose, sOperation,
+):
+    """Run the confined delete on its request under one mode-(a) admission."""
+    from .. import commitCarrier
+    from vaibify.config.registryManager import fbIsHostProject
+    from vaibify.docker import confinedRemove
+    dictLaneTuple = fdictRequireLaneTupleForCommit(
+        requestHttp, sContainerId, sPurpose)
+    listArguments = confinedRemove.flistRemoveProgramArguments(
+        fbIsHostProject(sContainerId))
+    return commitCarrier.fdictCommitSynchronousMutation(
+        requestHttp.app.state, dictLaneTuple["sContainerName"],
+        sContainerId, dictLaneTuple, "helper", sOperation,
+        lambda: dictCtx["docker"].ftRunProgramWithStdin(
+            sContainerId, listArguments, baRequest,
+        ),
+        {"iHolderPid": os.getpid(), "iHolderProcessGroup": os.getpgrp()},
+    )["result"]
 
 
 def _fdictFingerprintsAsSaved(dictWorkflow):
@@ -375,6 +385,9 @@ def _fdictBuildGenerateResponse(dictResult, dictWorkflow, iStepIndex):
             "dictQuantitative", {}),
         "sSupersededNotice": supersededTests.fsDescribeKeptFiles(
             dictResult.get(supersededTests.S_SUPERSEDED_KEPT_KEY)),
+        "listSupersededKeptFiles": [
+            dictKept["sFile"] for dictKept in
+            dictResult.get(supersededTests.S_SUPERSEDED_KEPT_KEY) or []],
     }
 
 
@@ -953,6 +966,55 @@ def _fnRegisterTestGenerate(app, dictCtx):
             "Recording the deleted tests",
         )
         return {"bSuccess": True}
+
+    @ffnAgentAction("delete-unused-test-files")
+    @app.post(
+        "/api/steps/{sContainerId}/{iStepIndex}/delete-unused-test-files"
+    )
+    @ffnDeclareCarrierMode(S_CARRIER_MODE_A_SYNCHRONOUS)
+    async def fdictDeleteUnusedTestFiles(
+        sContainerId: str, iStepIndex: int,
+        request: UnusedTestFilesRequest, requestHttp: Request,
+    ):
+        dictCtx["require"](sContainerId)
+        dictWorkflow = fdictRequireWorkflow(
+            dictCtx["workflows"], sContainerId
+        )
+        return _fdictDeleteUnusedTestFiles(
+            dictCtx, sContainerId, dictWorkflow, iStepIndex,
+            request.listTestFileNames, requestHttp,
+        )
+
+
+def _fdictDeleteUnusedTestFiles(
+    dictCtx, sContainerId, dictWorkflow, iStepIndex, listNames, requestHttp,
+):
+    """Delete named test files no command runs, each with its unclaimed pair.
+
+    The hub re-checks every name against the step as it is now
+    (``unusedTestFiles``) and refuses the whole request if any one may
+    not go. The answer is the confined delete's own report.
+    """
+    listSteps = dictWorkflow.get("listSteps", [])
+    if not 0 <= iStepIndex < len(listSteps):
+        raise HTTPException(404, "No step at that position.")
+    dictPlan = unusedTestFiles.fdictPlanRemoval(
+        listSteps[iStepIndex], listNames,
+        dictWorkflow.get("sProjectRepoPath", ""))
+    if dictPlan["listRefused"]:
+        raise HTTPException(409, {
+            "sRefusal": unusedTestFiles.S_REFUSAL_NOT_UNUSED,
+            "sMessage": unusedTestFiles.fsDescribeRefusal(
+                dictPlan["listRefused"]),
+        })
+    from vaibify.docker import confinedRemove
+    tExecResult = _ftRunConfinedRemoval(
+        dictCtx, sContainerId, requestHttp,
+        confinedRemove.fbaEncodeRemoveRequest(dictPlan["listRemovals"]),
+        "Deleting test files no command runs", "remove-unused-tests")
+    return unusedTestFiles.fdictDescribeOutcome(
+        dictPlan["listRemovals"], tExecResult,
+        fsLabelFromStepIndex(dictWorkflow, iStepIndex))
 
 
 def _fsResolveTestFilePath(sFilePath, sProjectRepoPath, sProjectRoot):

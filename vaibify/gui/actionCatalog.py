@@ -193,6 +193,16 @@ LIST_AGENT_ACTIONS = [
      "bAgentSafe": False,
      "sDescription": "Remove an auto-generated test suite. "
                      "User-only: destructive."},
+    {"sName": "delete-unused-test-files", "sCategory": "verification",
+     "sMethod": "POST",
+     "sPath": "/api/steps/{sContainerId}/{iStepIndex}"
+              "/delete-unused-test-files",
+     "bAgentSafe": False,
+     "sDescription": "Delete test files in the step's tests folder that "
+                     "no test command names, each with its unclaimed "
+                     "standards file. Args: {listTestFileNames}. "
+                     "User-only: destructive, like deleting generated "
+                     "tests."},
     {"sName": "accept-plots-as-standard", "sCategory": "verification",
      "sMethod": "POST",
      "sPath": "/api/steps/{sContainerId}/{iStepIndex}/standardize-plots",

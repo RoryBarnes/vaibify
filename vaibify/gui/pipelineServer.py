@@ -256,6 +256,11 @@ class TestGenerateCategoryRequest(BaseModel):
     sCategory: Optional[str] = None
 
 
+class UnusedTestFilesRequest(BaseModel):
+    """Body for deleting test files no command runs: their bare names."""
+    listTestFileNames: List[str] = []
+
+
 class FileUploadRequest(BaseModel):
     sFilename: str
     sDestination: str = "/workspace"

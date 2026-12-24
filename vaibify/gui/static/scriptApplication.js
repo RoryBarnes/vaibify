@@ -2552,6 +2552,10 @@ const VaibifyApp = (function () {
                 VaibifyTestManager.flistUndeclaredPassingTestFileNotes,
             flistGetTierNotesForStep:
                 VaibifyTestManager.flistGetTierNotesForStep,
+            fsUnneededTierFilesNote:
+                VaibifyTestManager.fsUnneededTierFilesNote,
+            flistDeletableTestFiles:
+                VaibifyTestManager.flistDeletableTestFiles,
             setStepsWithData: VaibifyTestManager.fsetGetStepsWithData(),
             setGeneratingInFlight: VaibifyTestManager.fsetGetGeneratingInFlight(),
             dictPlotStandardExists: _dictWorkflowState.dictPlotStandardExists,

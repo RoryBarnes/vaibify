@@ -29,11 +29,14 @@ var VaibifyTestManager = (function () {
             var bConfirmed = await new Promise(function (resolve) {
                 VaibifyApp.fnShowConfirmModal(
                     "Replace Tests",
-                    "Tests already exist for this step. " +
-                    "Replacing them will overwrite the " +
-                    "existing test files.",
+                    "Tests already exist for this step. Replacing " +
+                    "them writes a fresh set from the step's current " +
+                    "outputs, over vaibify's own test files. Any " +
+                    "earlier test file vaibify cannot prove is its " +
+                    "own unedited output is kept, and listed " +
+                    "afterwards for you to delete.",
                     function () { resolve(true); },
-                    function () { resolve(false); }
+                    {fnOnCancel: function () { resolve(false); }}
                 );
             });
             if (!bConfirmed) return;
@@ -97,6 +100,63 @@ var VaibifyTestManager = (function () {
                 (error.message || String(error))
             );
         }
+    }
+
+    var _DICT_RERECORD_WHAT = {
+        quantitative: "the values recorded when the tests were written",
+        qualitative: "the column names and keys recorded when the tests " +
+            "were written",
+    };
+
+    async function fnRerecordCategoryFromOutputs(iStep, sCategory) {
+        /* A failed tier's tests compare the step's outputs with what was
+           recorded when they were written. Re-recording is a judgment
+           that the current outputs are right, so the researcher makes
+           it, told what it replaces and what to do instead. */
+        if (setGeneratingInFlight.has(iStep) ||
+                !(await _fbConfirmRerecord(iStep, sCategory))) return;
+        setGeneratingInFlight.add(iStep);
+        VaibifyApp.fnRenderStepList();
+        try {
+            var dictResult = await VaibifyApi.fdictPost(
+                "/api/steps/" + VaibifyApp.fsGetContainerId() + "/" + iStep +
+                "/generate-test-deterministic", {sCategory: sCategory});
+            setGeneratingInFlight.delete(iStep);
+            if (dictResult.bNeedsOverwriteConfirm) {
+                VaibifyApp.fnRenderStepList();
+                VaibifyApp.fnShowErrorModal("Nothing was re-recorded: " +
+                    "these test files were edited by hand, and only " +
+                    "Replace Tests may overwrite them:\n\n" +
+                    (dictResult.listModifiedFiles || []).join("\n"));
+                return;
+            }
+            fnHandleGeneratedTest(iStep, dictResult);
+        } catch (error) {
+            setGeneratingInFlight.delete(iStep);
+            VaibifyApp.fnRenderStepList();
+            VaibifyApp.fnShowToast(
+                VaibifyUtilities.fsSanitizeErrorForUser(error.message),
+                "error");
+        }
+    }
+
+    function _fbConfirmRerecord(iStep, sCategory) {
+        var sLabel = VaibifyUtilities.fsTestCategoryLabel(sCategory);
+        return new Promise(function (resolve) {
+            VaibifyApp.fnShowConfirmModal(
+                "Re-record the " + sLabel.toLowerCase() + "?",
+                "The " + sLabel.toLowerCase() + " of step " +
+                VaibifyApp.fsComputeStepLabel(iStep) + " compare its " +
+                "outputs with " + _DICT_RERECORD_WHAT[sCategory] + ". " +
+                "Re-recording replaces those with the step's current " +
+                "outputs. Do it only if you have checked that the " +
+                "current outputs are right; if they are not, fix the " +
+                "step and run it again instead.",
+                function () { resolve(true); },
+                {sConfirmLabel: "Re-record",
+                    fnOnCancel: function () { resolve(false); }}
+            );
+        });
     }
 
     function fbIsMissingOutputsRefusal(error) {
@@ -168,16 +228,43 @@ var VaibifyTestManager = (function () {
                 ". Running\u2026" : "."),
             dictTally.listErrors.length === 0 ? "success" : "error");
         fnNotifyStochasticity(sStepLabel, dictResult);
-        if (dictResult.sSupersededNotice) {
-            /* The hub's own sentence: which earlier test file the
-               regeneration left in place, and why. */
-            VaibifyApp.fnShowToast(
-                sStepLabel + ": " + dictResult.sSupersededNotice,
-                "warning");
+        _fnOfferKeptFilesThenRun(iStep, dictResult);
+    }
+
+    async function _fnOfferKeptFilesThenRun(iStep, dictResult) {
+        /* A regeneration keeps an earlier test file it cannot prove is
+           vaibify's unedited output, and no command runs it any more,
+           so it holds its tier at untested. The hub's sentence says
+           which and why; the researcher decides, before the fresh
+           tests run, whether they go. */
+        var listKeptTests = (dictResult.listSupersededKeptFiles || [])
+            .filter(function (sFile) { return /^test_.*\.py$/.test(sFile); });
+        if (listKeptTests.length > 0 &&
+                await _fbConfirmDeletingKeptFiles(iStep, dictResult)) {
+            await _fnPostUnusedTestDeletion(iStep, listKeptTests);
+        } else if (dictResult.sSupersededNotice) {
+            VaibifyApp.fnShowToast(VaibifyApp.fsComputeStepLabel(iStep) +
+                ": " + dictResult.sSupersededNotice, "warning");
         }
-        if ((dictStep.saTestCommands || []).length > 0) {
+        var dictStep = VaibifyApp.fdictGetWorkflow().listSteps[iStep];
+        if (dictStep && (dictStep.saTestCommands || []).length > 0) {
             fnRunStepTests(iStep);
         }
+    }
+
+    function _fbConfirmDeletingKeptFiles(iStep, dictResult) {
+        return new Promise(function (resolve) {
+            VaibifyApp.fnShowConfirmModal(
+                "Delete the earlier test files too?",
+                VaibifyApp.fsComputeStepLabel(iStep) + ": " +
+                dictResult.sSupersededNotice + "\n\nNo test command " +
+                "runs them now, so they keep their tests at untested. " +
+                "Delete them, with the standards files they read?",
+                function () { resolve(true); },
+                {sConfirmLabel: "Delete them", sCancelLabel: "Keep them",
+                    fnOnCancel: function () { resolve(false); }}
+            );
+        });
     }
 
     function _fdictTallyGeneratedCategories(dictResult) {
@@ -476,11 +563,7 @@ var VaibifyTestManager = (function () {
             VaibifyApp.fnRenderStepList();
             VaibifyApp.fnUpdateHighlightState();
             var sOutput = fsCollectTestOutput(dictResult);
-            VaibifyApp.fnShowToast(
-                dictResult.bPassed ?
-                    "Tests passed" : "Tests FAILED",
-                dictResult.bPassed ? "success" : "error"
-            );
+            _fnToastRunOutcome(iStepIndex, "Tests", dictResult.bPassed);
             VaibifyFigureViewer.fnDisplayTestOutput(
                 sOutput, dictResult.bPassed);
         } catch (error) {
@@ -639,10 +722,41 @@ var VaibifyTestManager = (function () {
         VaibifyApp.fnClearOutputModified(iStepIndex);
         _fnAdoptWhatTheHubSaved(dictResult);
         VaibifyApp.fnRenderStepList();
-        var sLabel = VaibifyUtilities.fsTestCategoryLabel(sCategory);
-        VaibifyApp.fnShowToast(sLabel + ": " +
-            (dictResult.bPassed ? "Passed" : "Failed"),
-            dictResult.bPassed ? "success" : "error");
+        _fnToastRunOutcome(iStepIndex,
+            VaibifyUtilities.fsTestCategoryLabel(sCategory),
+            dictResult.bPassed);
+        VaibifyFigureViewer.fnDisplayTestOutput(
+            dictResult.sOutput || "(no output)", dictResult.bPassed);
+    }
+
+    function _fnToastRunOutcome(iStepIndex, sWhat, bPassed) {
+        /* What the run did, and, when the tests that ran passed but a
+           tier is still held back by a file no command runs, the hub's
+           own sentence about that file: "passed" with nothing on the
+           screen changing told the researcher nothing. A failure says
+           where its output went. */
+        if (!bPassed) {
+            VaibifyApp.fnShowToast(sWhat + " failed. The test output " +
+                "is in the viewer.", "error");
+            return;
+        }
+        var listHeld = flistTierHoldingNotes(iStepIndex);
+        if (!listHeld.length) {
+            VaibifyApp.fnShowToast(sWhat + " passed", "success");
+            return;
+        }
+        VaibifyApp.fnShowToast("The tests that ran passed. " +
+            listHeld.join(" "), "warning");
+    }
+
+    function flistTierHoldingNotes(iStep) {
+        /* The hub's sentences about files that hold a tier back, tier by
+           tier: the ones a run's pass cannot clear. */
+        var dictNotes = _dictUnrunFileNotesByStep[String(iStep)] || {};
+        return ["integrity", "qualitative", "quantitative"].map(
+            function (sCategory) {
+                return (dictNotes[sCategory] || {}).sNote || "";
+            }).filter(function (sNote) { return Boolean(sNote); });
     }
 
     function fnComputeAggregateTestState(iStepIndex) {
@@ -972,13 +1086,29 @@ var VaibifyTestManager = (function () {
            whose last results still pass (sPassingNote). Null when the
            hub sent neither. The page shows them and composes none. */
         if (!dictState || !(dictState.sUnrunFilesNote ||
-                dictState.sUndeclaredPassingNote)) return null;
+                dictState.sUndeclaredPassingNote ||
+                dictState.sUnneededTierNote)) return null;
         return {
             sNote: dictState.sUnrunFilesNote || "",
             listFiles: (dictState.listUndeclaredFiles || []).concat(
                 dictState.listCoverageUnknownFiles || []),
             sPassingNote: dictState.sUndeclaredPassingNote || "",
+            sUnneededNote: dictState.sUnneededTierNote || "",
+            listDeletable: _flistDeletableFilesOfState(dictState),
         };
+    }
+
+    function _flistDeletableFilesOfState(dictState) {
+        /* The files the hub PROVED no test command names, the only ones
+           offered for deletion. A file whose coverage vaibify could not
+           read may be the one a command runs, so it is never offered;
+           the hub checks every name again before deleting. */
+        var listFiles = (dictState.listUndeclaredFiles || []).concat(
+            dictState.listUndeclaredPassingFiles || [],
+            dictState.listUnneededTierFiles || []);
+        return listFiles.filter(function (sFile, iIndex) {
+            return listFiles.indexOf(sFile) === iIndex;
+        });
     }
 
     function _fdictUnrunFileNotes(dictCategoryStates) {
@@ -1021,6 +1151,69 @@ var VaibifyTestManager = (function () {
         var dictNote = (_dictUnrunFileNotesByStep[String(iStep)] ||
             {})[sCategory];
         return dictNote ? dictNote.sPassingNote : "";
+    }
+
+    function fsUnneededTierFilesNote(iStep, sCategory) {
+        /* The hub's note about files left in a tier the step declares
+           not applicable: information, never a warning. */
+        var dictNote = (_dictUnrunFileNotesByStep[String(iStep)] ||
+            {})[sCategory];
+        return dictNote ? dictNote.sUnneededNote : "";
+    }
+
+    function flistDeletableTestFiles(iStep, sCategory) {
+        var dictNote = (_dictUnrunFileNotesByStep[String(iStep)] ||
+            {})[sCategory];
+        return dictNote ? (dictNote.listDeletable || []).slice() : [];
+    }
+
+    async function fnDeleteUnusedTestFiles(iStep, listFileNames) {
+        /* Asks first, naming each file, then lets the hub re-check and
+           delete them. The answer's sentence is the hub's report of
+           what went and what stayed, and a fresh poll redraws the tiers
+           from what is left in the folder. */
+        var bConfirmed = await _fbConfirmUnusedTestDeletion(
+            iStep, listFileNames);
+        if (!bConfirmed) return;
+        await _fnPostUnusedTestDeletion(iStep, listFileNames);
+    }
+
+    async function _fnPostUnusedTestDeletion(iStep, listFileNames) {
+        var sContainerId = VaibifyApp.fsGetContainerId();
+        try {
+            var dictResult = await VaibifyApi.fdictPost(
+                "/api/steps/" + sContainerId + "/" + iStep +
+                "/delete-unused-test-files",
+                {listTestFileNames: listFileNames});
+            VaibifyApp.fnShowToast(dictResult.sMessage,
+                (dictResult.listKept || []).length ? "warning" : "success");
+        } catch (error) {
+            VaibifyApp.fnShowToast(
+                VaibifyUtilities.fsSanitizeErrorForUser(error.message),
+                "error");
+        }
+        await VaibifyPolling.fnPollFileStatusOnce(sContainerId);
+    }
+
+    function _fbConfirmUnusedTestDeletion(iStep, listFileNames) {
+        var sLabel = VaibifyApp.fsComputeStepLabel(iStep);
+        var bOne = listFileNames.length === 1;
+        return new Promise(function (resolve) {
+            VaibifyApp.fnShowConfirmModal(
+                "Delete " + (bOne ? listFileNames[0] : "these test files") +
+                    "?",
+                (bOne ? "" : listFileNames.join("\n") + "\n\n") +
+                "No test command of step " + sLabel + " names " +
+                (bOne ? "this file" : "these files") + ". Deleting " +
+                (bOne ? "it" : "them") + " also deletes the standards " +
+                "file each one reads, unless the step's tests use it. " +
+                "If the project's repository has committed " +
+                (bOne ? "it" : "them") + ", git keeps the earlier copy.",
+                function () { resolve(true); },
+                {sConfirmLabel: "Delete",
+                    fnOnCancel: function () { resolve(false); }}
+            );
+        });
     }
 
     function flistGetTierNotesForStep(iStep) {
@@ -1187,6 +1380,10 @@ var VaibifyTestManager = (function () {
         flistNeverRunTestFiles: flistNeverRunTestFiles,
         fsUnrunTestFilesNote: fsUnrunTestFilesNote,
         fsUndeclaredPassingTestFilesNote: fsUndeclaredPassingTestFilesNote,
+        fsUnneededTierFilesNote: fsUnneededTierFilesNote,
+        flistDeletableTestFiles: flistDeletableTestFiles,
+        fnDeleteUnusedTestFiles: fnDeleteUnusedTestFiles,
+        fnRerecordCategoryFromOutputs: fnRerecordCategoryFromOutputs,
         flistUndeclaredPassingTestFileNotes:
             flistUndeclaredPassingTestFileNotes,
         flistGetTierNotesForStep: flistGetTierNotesForStep,

@@ -95,6 +95,40 @@ step's test commands. Running the step's tests changes none of this: a
 run says nothing about a category that holds such a file, by the first
 limit below.
 
+Each file the row names this way has a **Delete** button beneath the
+note. It asks first, then deletes the file together with the standards
+file its name pairs with (`test_integrity.py` with
+`integrity_standards.json`), unless a category of the step declares
+that standards file. The hub checks the name again before it deletes:
+it refuses anything that is not a `test_<category>…py` file, any file a
+test command names, and any file whose coverage it cannot read, and a
+refusal deletes nothing. It never deletes a file that is the same file
+as one the step's tests use (a hard link, or another spelling on a
+case-insensitive disk), and it never follows a symbolic link. A file
+whose coverage vaibify cannot read gets no button, because a command
+might run it. A leftover test file in a category the step declares not
+applicable is named too, as plain information with no ⚠, so it can be
+deleted the same way. Deleting a committed file leaves its earlier copy
+in git.
+
+When the tests that ran pass but a category is still held back by such
+a file, the toast says so in the row's own words instead of a bare
+"passed". When tests fail, their output opens in a viewer, for one
+category as for the whole step, and the failed category's row offers
+**Show the output** and, for the quantitative and qualitative
+categories, **Re-record from current outputs…**. Re-recording replaces
+the values or names the tests were written against with the step's
+current outputs. It is a judgment that those outputs are right, so it
+asks first; if they are not right, fix the step and run it again
+instead.
+
+**Replace Tests** writes a fresh set from the step's current outputs
+over vaibify's own test files. An earlier test file that vaibify cannot
+prove is its own unedited output (it carries no vaibify stamp, or it
+was edited) is kept rather than deleted, and when the regeneration
+finishes vaibify lists those files and offers to delete them, with
+their standards files, before the fresh tests run.
+
 The badge after a test run comes from the results that run recorded,
 never from the command's exit status: a command that exits 0 says
 nothing about a test file it did not run. That holds whether you run a

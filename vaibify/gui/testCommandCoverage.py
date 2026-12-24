@@ -51,9 +51,11 @@ __all__ = [
     "S_UNDECLARED_FILES_KEY",
     "S_COVERAGE_UNKNOWN_FILES_KEY",
     "S_UNDECLARED_PASSING_FILES_KEY",
+    "S_UNNEEDED_TIER_FILES_KEY",
     "fdictCoverageOfTestFiles",
     "fdictUnrunFilesByCategory",
     "fsDescribeUndeclaredPassingFiles",
+    "fsDescribeUnneededTierFiles",
     "fsDescribeUnrunFiles",
     "fsetTestFilesCommandsName",
 ]
@@ -71,6 +73,10 @@ S_COVERAGE_UNKNOWN_FILES_KEY = "listCoverageUnknownFiles"
 # still pass. Never part of the annotation above: such a file holds
 # nothing back, so the gate has no hint to read about it.
 S_UNDECLARED_PASSING_FILES_KEY = "listUndeclaredPassingFiles"
+# A category state's list of files no command names, in a category the
+# step declares not applicable. Information, never a warning: the tier
+# counts for nothing, so its files can hold nothing back.
+S_UNNEEDED_TIER_FILES_KEY = "listUnneededTierFiles"
 
 # A word holding any of these means the shell does more than run one
 # program, or hands pytest other words than the command spells, which
@@ -397,3 +403,22 @@ def fsDescribeUndeclaredPassingFiles(sCategory, listFiles):
         "and the " + sCategory + " tests will stop being current. Delete "
         + ("it if it is" if bOne else "them if they are")
         + " obsolete, or add " + sThem + " to the step's test commands.")
+
+
+def fsDescribeUnneededTierFiles(sCategory, listFiles):
+    """Return the note for files left in a tier the step does not need, or "".
+
+    Information, not a warning: the step declares the tier not
+    applicable, so its files change no verdict. The note says where the
+    files are and that nothing runs them, so a leftover is not left
+    invisible.
+    """
+    if not listFiles:
+        return ""
+    bOne = len(listFiles) == 1
+    return (
+        _fsJoinNames(listFiles) + (" is" if bOne else " are")
+        + " in this step's tests folder, but this step does not need "
+        + sCategory + " tests and none of its test commands names "
+        + ("it" if bOne else "them") + ". Delete "
+        + ("it if it is" if bOne else "them if they are") + " left over.")

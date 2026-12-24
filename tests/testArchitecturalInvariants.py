@@ -5616,7 +5616,13 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # fingerprints of the workflow as the route saved it, from one
     # helper the generate answer now shares, so the page's next edit
     # is compared with what the hub holds and is not refused as stale.
-    "routes/testRoutes.py": 1370,
+    # 1370 -> 1432 (2026-12-23): a route deletes, at the researcher's
+    # word, test files no command names, each with its unclaimed
+    # standards file; the confined delete it runs is now one helper the
+    # regeneration's retirement shares; and a generation answers with
+    # the names of the files it kept, so the page can offer to delete
+    # them. The rules live in unusedTestFiles; only the wiring is here.
+    "routes/testRoutes.py": 1432,
     # +21 (2026-07-09): removing the arXiv connection also clears its
     # cached verify result (_fsClearArxivSyncCache) so the dashboard
     # cannot render a ghost divergence count — cohesive with the
@@ -6458,7 +6464,9 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 3820 -> 3821 (2026-11-07): mounts the saved dashboard layout routes.
     # 3821 -> 3822 (2026-12-14): re-exports fbDropContentVouchedModifications, as it does every fileStatusManager public name.
     # 3822 -> 3820 (2026-12-18): a scan's own failure handling moved to stepDependencyScan with the rest of its lifecycle; the scan-flight map is registered here.
-    "pipelineServer.py": 3820,
+    # 3820 -> 3825 (2026-12-23): the body model for deleting test files
+    # no command runs, beside the other test-route bodies.
+    "pipelineServer.py": 3825,
     # NEW at 975 (2026-07-31): the commit-guard carrier (design §8) is
     # one normative unit — three commit modes, the shielded supervisor
     # + registry, the out-of-band cancellation plane, the parent-gated
@@ -7714,7 +7722,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 1651 -> 1654 (2026-12-08): the build-config patch route is excluded from the agent lane, with why (merged with main, re-measured).
     # 1654 -> 1656 (2026-12-09): switch-to-rebuilt-image is excluded from the agent lane (rebuild-and-tools-tier plan, A1); merged with main, re-measured.
     # 1656 -> 1658 (2026-12-09): update-tools is excluded from the agent lane (rebuild-and-tools-tier plan, A1).
-    "actionCatalog.py": 1658,
+    # 1658 -> 1668 (2026-12-23): delete-unused-test-files, the user-only delete of test files no command names, with why.
+    "actionCatalog.py": 1668,
     # +105 (2026-07-26): reconcile-remote-state — the one action that
     # repairs the dashboard after a push vaibify did not make (an
     # agent or a terminal 'git push'). It is fetch + verify-cache

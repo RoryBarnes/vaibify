@@ -196,7 +196,12 @@ def test_a_run_that_exits_zero_never_paints_a_held_back_category_passed(
         _fdictRunAnswer(
             {"quantitative": _fdictHeldBackQuantitative()}, "untested")))
     pageDashboard.evaluate("() => VaibifyTestManager.fnRunStepTests(0)")
-    pageDashboard.wait_for_selector("text=Tests passed", timeout=15000)
+    # The tests that ran passed, and the toast says why the held tier
+    # did not move, in the hub's words (researcher-reported 2026-12-23).
+    elToast = pageDashboard.locator(
+        "#toastContainer .toast", has_text="The tests that ran passed.").first
+    elToast.wait_for(state="visible", timeout=15000)
+    assert S_SERVER_SENTENCE in elToast.inner_text()
     assert "passed" not in _flistAssignments(pageDashboard), (
         _flistAssignments(pageDashboard))
     dictVerification = pageDashboard.evaluate(
@@ -465,7 +470,8 @@ def test_a_category_runs_standards_refusal_is_stored_as_error_too(
     pageDashboard.evaluate(
         "() => VaibifyTestManager.fnRunCategoryTests(0, 'quantitative')")
     pageDashboard.wait_for_selector(
-        '#toastContainer .toast:has-text(": Failed")', timeout=15000)
+        '#toastContainer .toast:has-text("Quantitative Tests failed")',
+        timeout=15000)
     assert _flistAssignments(pageDashboard) == ["error"]
     dictVerification = pageDashboard.evaluate(
         "() => VaibifyApp.fdictGetWorkflow().listSteps[0].dictVerification")

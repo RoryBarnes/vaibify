@@ -148,6 +148,18 @@ var VaibifyEventBindings = (function () {
             elMatch.dataset.category);
     }
 
+    function _fnHandleDeleteUnusedTest(event, elMatch) {
+        event.stopPropagation();
+        VaibifyTestManager.fnDeleteUnusedTestFiles(
+            parseInt(elMatch.dataset.step, 10), [elMatch.dataset.file]);
+    }
+
+    function _fnHandleRerecordTier(event, elMatch) {
+        event.stopPropagation();
+        VaibifyTestManager.fnRerecordCategoryFromOutputs(
+            parseInt(elMatch.dataset.step, 10), elMatch.dataset.category);
+    }
+
     function _fnHandleRunFalsification(event, elMatch) {
         VaibifyTestManager.fdictRunFalsification(
             parseInt(elMatch.dataset.step));
@@ -630,6 +642,8 @@ var VaibifyEventBindings = (function () {
         ".btn-run-tests": _fnHandleRunTests,
         ".btn-run-all-tests": _fnHandleRunTests,
         ".btn-run-category": _fnHandleRunCategory,
+        ".btn-delete-unused-test": _fnHandleDeleteUnusedTest,
+        ".btn-rerecord-tier": _fnHandleRerecordTier,
         ".btn-run-falsification": _fnHandleRunFalsification,
         ".btn-run-data": _fnHandleRunData,
         ".btn-run-plots": _fnHandleRunPlots,
@@ -639,6 +653,7 @@ var VaibifyEventBindings = (function () {
         ".test-category-file": _fnHandleTestCategoryFile,
         ".test-standards-link": _fnHandleTestStandardsLink,
         ".test-log-link": _fnHandleTestLogLink,
+        ".btn-show-tier-output": _fnHandleTestLogLink,
         ".test-edit-cmd": _fnHandleTestEditCmd,
         ".test-delete-cmd": _fnHandleTestDeleteCmd,
         ".btn-ai-declaration-open": _fnHandleAiDeclarationOpen,

@@ -58,6 +58,7 @@ __all__ = [
     "fnPlanSupersededRemovals",
     "fnRecordRemovalReport",
     "fsDescribeKeptFiles",
+    "fsPairedStandardsName",
 ]
 
 logger = logging.getLogger("vaibify")
@@ -119,7 +120,7 @@ def _fdictCurrentTemplateHashes():
 # ---------------------------------------------------------------------------
 
 
-def _fsPairedStandardsName(sTestName, sCategory):
+def fsPairedStandardsName(sTestName, sCategory):
     """Return the standards file name a test file's name pairs with, or ""."""
     sStem = sTestName[:-len(".py")] if sTestName.endswith(".py") else ""
     sPrefix = "test_" + sCategory
@@ -148,7 +149,7 @@ def _fdictDeclaredPair(dictDeclared, sCategory, sProjectRepoPath):
         (dictDeclared or {}).get("sFilePath", ""), sProjectRepoPath)
     if not sTestPath:
         return {}
-    sPairedName = _fsPairedStandardsName(
+    sPairedName = fsPairedStandardsName(
         posixpath.basename(sTestPath), sCategory)
     sRecorded = _fsAbsolutePath(
         (dictDeclared or {}).get("sStandardsPath", ""), sProjectRepoPath)

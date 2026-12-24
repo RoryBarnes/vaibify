@@ -4643,6 +4643,20 @@ pre.quarantine-remedy {
     font-size: 11px;
 }
 
+/* The remedy under a tier's notes: one Delete button per file the hub
+   proved no test command names. */
+.sub-test-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 0 0 4px 16px;
+}
+
+.sub-test-actions .btn {
+    font-size: 11px;
+    padding: 1px 8px;
+}
+
 .falsification-block {
     margin-top: 6px;
     padding-top: 4px;

@@ -44405,9 +44405,7 @@ LIST_FALSIFICATIONS = [
         ),
         source='vaibify/gui/testCategoryVerdict.py',
         old=(
-            '    if not _fbCategoryDemandsAResult(\n'
-            '            dictStep or {}, "dict" + sCategory.capitalize(),\n'
-            '            "s" + sCategory.capitalize()):\n'
+            '    if not _fbStepCountsCategory(dictStep, sCategory):\n'
             '        dictState[sKey] = []\n'
         ),
         new='',
@@ -44630,5 +44628,131 @@ LIST_FALSIFICATIONS = [
             '                dictContext.flistGetTierNotesForStep(iIndex) : null,\n'
         ),
         new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testDeletingAnUnusedTestFile.py::'
+            'testAFileNoCommandNamesGoesWithItsUnclaimedPair'
+        ),
+        source='vaibify/gui/unusedTestFiles.py',
+        old=('        return [sName, sPaired]\n'),
+        new=('        return [sName]\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testDeletingAnUnusedTestFile.py::'
+            'testAFileACommandNamesIsRefusedAndNothingIsPlanned'
+        ),
+        source='vaibify/gui/unusedTestFiles.py',
+        old=('        return S_REASON_NAMED_BY_A_COMMAND\n'),
+        new=('        return ""\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testDeletingAnUnusedTestFile.py::'
+            'testAFileWhoseCoverageCannotBeReadIsRefused'
+        ),
+        source='vaibify/gui/unusedTestFiles.py',
+        old=('        return S_REASON_COVERAGE_UNKNOWN\n'),
+        new=('        return ""\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testDeletingAnUnusedTestFile.py::'
+            'testAnythingButATestFileIsRefused'
+        ),
+        source='vaibify/gui/unusedTestFiles.py',
+        old=('    if not _fbIsPlainName(sName) or not _fsCategoryOfTestName(sName):\n'),
+        new=('    if not _fbIsPlainName(sName):\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testDeletingAnUnusedTestFile.py::'
+            'testADeclaredStandardsFileIsNeverPairedForDeletion'
+        ),
+        source='vaibify/gui/unusedTestFiles.py',
+        old=('    if sPaired and sPaired not in setDeclaredStandards:\n'),
+        new=('    if sPaired:\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testDeletingAnUnusedTestFile.py::'
+            'testAHardLinkToTheFileACommandRunsIsKept'
+        ),
+        source='vaibify/gui/unusedTestFiles.py',
+        old=('    listProtected = sorted(\n        testCommandCoverage.fsetTestFilesCommandsName(dictStep)\n        | setDeclaredStandards)\n'),
+        new=('    listProtected = []\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testDeletingAnUnusedTestFile.py::'
+            'testTheRouteRefusesTheWholeRequestWhenOneNameMayNotGo'
+        ),
+        source='vaibify/gui/routes/testRoutes.py',
+        old=('    if dictPlan["listRefused"]:\n        raise HTTPException(409, {\n            "sRefusal": unusedTestFiles.S_REFUSAL_NOT_UNUSED,\n'),
+        new=('    if False:\n        raise HTTPException(409, {\n            "sRefusal": unusedTestFiles.S_REFUSAL_NOT_UNUSED,\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testDeletingAnUnusedTestFile.py::'
+            'testALeftoverInATierTheStepDoesNotNeedIsNamedAsInformation'
+        ),
+        source='vaibify/gui/testCategoryVerdict.py',
+        old=('        _fnNameFilesOfAnUnneededTier(dictStep, sCategory, dictState)\n'),
+        new=(''),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testEveryTestFileNoteOffersItsRemedy.py::'
+            'test_each_file_the_hub_names_gets_a_delete_button_that_sends_its_name'
+        ),
+        source='vaibify/gui/static/scriptStepRenderer.js',
+        old=('            _fsRenderDeleteUnusedButtons(sCategory, iIndex, dictContext) +\n'),
+        new=(''),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testEveryTestFileNoteOffersItsRemedy.py::'
+            'test_an_unneeded_tiers_leftover_is_named_and_offered'
+        ),
+        source='vaibify/gui/static/scriptStepRenderer.js',
+        old=('            _fsRenderUnneededTierNote(sState, sCategory, iIndex, dictContext) +\n'),
+        new=(''),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testEveryTestFileNoteOffersItsRemedy.py::'
+            'test_a_run_that_cannot_clear_a_held_tier_says_why'
+        ),
+        source='vaibify/gui/static/scriptTestManager.js',
+        old=('        if (!listHeld.length) {\n'),
+        new=('        if (true) {\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testEveryTestFileNoteOffersItsRemedy.py::'
+            'test_a_failed_tier_offers_its_output_and_rerecording'
+        ),
+        source='vaibify/gui/static/scriptStepRenderer.js',
+        old=('            _fsRenderFailedTierRemedy(sState, sCategory, iIndex);\n'),
+        new=('            "";\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testEveryTestFileNoteOffersItsRemedy.py::'
+            'test_running_one_tier_shows_its_output_in_the_viewer'
+        ),
+        source='vaibify/gui/static/scriptTestManager.js',
+        old=('        VaibifyFigureViewer.fnDisplayTestOutput(\n            dictResult.sOutput || "(no output)", dictResult.bPassed);\n'),
+        new=(''),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testEveryTestFileNoteOffersItsRemedy.py::'
+            'test_replace_tests_offers_to_delete_the_files_it_kept'
+        ),
+        source='vaibify/gui/static/scriptTestManager.js',
+        old=('        if (listKeptTests.length > 0 &&\n'),
+        new=('        if (false &&\n'),
     ),
 ]
