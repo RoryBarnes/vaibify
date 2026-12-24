@@ -110,6 +110,29 @@ pub(crate) fn fjsonBuildAutomaticStepEvent(
     Ok(json!({"sType": "stepStarted", "iStepNumber": iIndex + 1, "fWallClockBudgetSeconds": dBudget}))
 }
 
+// Scaling the binary value before rounding can move it onto a decimal tie.
+fn fdRoundRunSeconds(dSeconds: f64) -> Result<f64, &'static str> {
+    if !dSeconds.is_finite() { return Err("Expected finite run seconds"); }
+    format!("{dSeconds:.1}").parse().map_err(|_| "Could not round run seconds")
+}
+
+/// Wall duration and the UTC finish stamp use separate samples, as in the runner.
+pub(crate) fn fjsonBuildStepStats(
+    iStepNumber: usize, dStartedEpoch: f64, dEndedEpoch: f64, iFinishedUnixNanoseconds: i128,
+    optionaldCpuTime: Option<f64>, optionaliExitCode: Option<i64>, optionalbDeterminismApplied: Option<bool>,
+) -> Result<Value, &'static str> {
+    let (sClock, _) = crate::calendarClock::foptionaltFormatUtcClock(iFinishedUnixNanoseconds)
+        .ok_or("Step finish time is outside the UTC calendar")?;
+    let mut jsonStats = json!({
+        "fWallClock": fdRoundRunSeconds(dEndedEpoch - dStartedEpoch)?,
+        "sFinishedUtc": format!("{sClock}Z"),
+    });
+    if let Some(dCpuTime) = optionaldCpuTime { jsonStats["fCpuTime"] = json!(fdRoundRunSeconds(dCpuTime)?); }
+    if let Some(iExitCode) = optionaliExitCode { jsonStats["iExitCode"] = json!(iExitCode); }
+    if let Some(bApplied) = optionalbDeterminismApplied { jsonStats["bDeterminismEnvApplied"] = json!(bApplied); }
+    Ok(json!({"sType":"stepStats", "iStepNumber":iStepNumber, "dictRunStats":jsonStats}))
+}
+
 /// Stamp the timer when the writer receives the event.
 pub(crate) fn fjsonBuildStepUpdateFromEvent(jsonEvent: &Value, sNowIso: &str) -> Result<Value, &'static str> {
     if jsonEvent["sType"] != "stepStarted" { return Err("Expected a stepStarted event"); }
@@ -552,5 +575,32 @@ mod tests {
             assert!(sStamp.ends_with("+00:00") && foptionaldReadRunnerEpoch(sStamp).is_some());
         }
         assert_ne!(jsonFirst, jsonNext);
+    }
+
+    #[test]
+    fn fnKeepUnknownRunStatsDistinctFromMeasuredZerosAndFalse() {
+        let jsonAbsent = fjsonBuildStepStats(7, 0.0, 0.25, -1, None, None, None).unwrap();
+        assert_eq!(jsonAbsent, json!({"sType":"stepStats", "iStepNumber":7, "dictRunStats":{
+            "fWallClock":0.2, "sFinishedUtc":"1969-12-31T23:59:59Z",
+        }}));
+        let jsonZero = fjsonBuildStepStats(8, 2.0, 2.75, 951_782_400_999_999_999,
+            Some(0.0), Some(0), Some(false)).unwrap();
+        assert_eq!(jsonZero["dictRunStats"], json!({
+            "fWallClock":0.8, "sFinishedUtc":"2000-02-29T00:00:00Z", "fCpuTime":0.0,
+            "iExitCode":0, "bDeterminismEnvApplied":false,
+        }));
+    }
+
+    #[test]
+    fn fnRoundTheActualBinaryDurationsAndKeepTheFailedOutcome() {
+        let jsonEvent = fjsonBuildStepStats(3, 0.0, 0.15, 0, Some(0.05), Some(17), Some(true)).unwrap();
+        assert_eq!(jsonEvent["dictRunStats"], json!({
+            "fWallClock":0.1, "sFinishedUtc":"1970-01-01T00:00:00Z", "fCpuTime":0.1,
+            "iExitCode":17, "bDeterminismEnvApplied":true,
+        }));
+        assert!(fdRoundRunSeconds(-0.02).unwrap().is_sign_negative());
+        assert!(fjsonBuildStepStats(1, 0.0, f64::NAN, 0, None, None, None).is_err());
+        assert!(fjsonBuildStepStats(1, 0.0, 1.0, 0, Some(f64::INFINITY), None, None).is_err());
+        assert!(fjsonBuildStepStats(1, 0.0, 1.0, i128::MAX, None, None, None).is_err());
     }
 }

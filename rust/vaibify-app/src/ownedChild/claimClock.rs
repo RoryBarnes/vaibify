@@ -1,12 +1,10 @@
 //! UTC conversion for the modern claim timestamp format.
 
 use crate::calendarClock::{
-    I_MICROSECONDS_PER_SECOND, I_MICROSECONDS_PER_MINUTE, I_MICROSECONDS_PER_DAY,
-    fiCountDaysBeforeYear, ftReadCalendarDate, foptionaliReadUtcMicroseconds,
+    I_UTC_LIMIT_MICROSECONDS, foptionaliReadUtcMicroseconds, foptionaltFormatUtcClock,
 };
 
 pub(super) use crate::calendarClock::I_UNIX_EPOCH_MICROSECONDS;
-const I_UTC_LIMIT_MICROSECONDS: i64 = fiCountDaysBeforeYear(10_000) * I_MICROSECONDS_PER_DAY;
 
 /// Read an explicit-offset journal claim as signed UTC Unix microseconds.
 pub(super) fn foptionaliReadClaimMicroseconds(sClaim: &str) -> Option<i64> {
@@ -16,17 +14,7 @@ pub(super) fn foptionaliReadClaimMicroseconds(sClaim: &str) -> Option<i64> {
 
 /// Format a UTC clock reading at Python's automatic microsecond precision.
 pub(super) fn foptionalsFormatClaimTime(iUnixNanoseconds: i128) -> Option<String> {
-    let iUtc = i64::try_from(iUnixNanoseconds.div_euclid(1_000) + i128::from(I_UNIX_EPOCH_MICROSECONDS)).ok()?;
-    if !(0..I_UTC_LIMIT_MICROSECONDS).contains(&iUtc) {
-        return None;
-    }
-    let (iYear, iMonth, iDay) = ftReadCalendarDate(iUtc / I_MICROSECONDS_PER_DAY);
-    let iClock = iUtc % I_MICROSECONDS_PER_DAY;
-    let iHour = iClock / (60 * I_MICROSECONDS_PER_MINUTE);
-    let iMinute = iClock / I_MICROSECONDS_PER_MINUTE % 60;
-    let iSecond = iClock / I_MICROSECONDS_PER_SECOND % 60;
-    let iMicrosecond = iClock % I_MICROSECONDS_PER_SECOND;
-    let sClock = format!("{iYear:04}-{iMonth:02}-{iDay:02}T{iHour:02}:{iMinute:02}:{iSecond:02}");
+    let (sClock, iMicrosecond) = foptionaltFormatUtcClock(iUnixNanoseconds)?;
     if iMicrosecond == 0 {
         Some(format!("{sClock}+00:00"))
     } else {

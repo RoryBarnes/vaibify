@@ -6,7 +6,7 @@ use std::io;
 use std::time::{Duration, SystemTime};
 use serde_json::{Value, json};
 use vaibify_domain::stepExitExplanation::fsExplainExitCode;
-use vaibify_runtime::workflowPlanning::fsResolveWorkflowVariables;
+use vaibify_runtime::workflowPlanning::{flistCreateTestCommandGroups, fsResolveWorkflowVariables};
 
 const RECORD_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(15);
 
@@ -128,6 +128,48 @@ where
         let _ = genericTest().await?;
     }
     Ok((0, optionaldTotal))
+}
+
+/// Run the resolved categories of an ordinary step. The supplied handlers
+/// own execution and saving the log. An empty plan emits no verdict.
+pub(crate) async fn fiReportStepTests<F, G, H>(
+    jsonStep: &Value, iStepNumber: usize, sStepLabel: &str,
+    mut genericRun: F, genericSave: G, mut genericDeliver: H,
+) -> io::Result<i64>
+where
+    F: AsyncFnMut(&str, &[String]) -> io::Result<(i64, String)>,
+    G: AsyncFnOnce(usize, Vec<String>) -> io::Result<()>,
+    H: AsyncFnMut(Value) -> io::Result<()>,
+{
+    let listGroups = flistCreateTestCommandGroups(jsonStep)
+        .map_err(|sReason| io::Error::new(io::ErrorKind::InvalidInput, sReason))?;
+    if listGroups.is_empty() { return Ok(0); }
+    genericDeliver(json!({"sType":"output", "sLine":"--- Running unit tests ---"})).await?;
+    let mut jsonDetails = json!({});
+    let mut saOutputs = Vec::new();
+    let mut saLog = Vec::new();
+    let mut bPassed = true;
+    for (sKey, saCommands) in listGroups {
+        let sSection = match sKey.as_str() {
+            "dictIntegrity" => "integrity", "dictQualitative" => "qualitative",
+            "dictQuantitative" => "quantitative", "legacy" => "legacy",
+            _ => return Err(io::Error::other("Unknown test category")),
+        };
+        let sScope = if sStepLabel.is_empty() { String::new() } else { format!("{sStepLabel}.{sSection}") };
+        let (iExitCode, sOutput) = genericRun(&sScope, &saCommands).await?;
+        bPassed &= iExitCode == 0;
+        let sStatus = if iExitCode == 0 { "passed" } else { "failed" };
+        jsonDetails[&sKey] = json!({"sStatus":sStatus, "sOutput":sOutput});
+        if !sOutput.is_empty() { saLog.extend(sOutput.split('\n').map(str::to_owned)); }
+        saOutputs.push(sOutput);
+    }
+    genericSave(iStepNumber, saLog).await?;
+    let sResult = if bPassed { "passed" } else { "failed" };
+    genericDeliver(json!({
+        "sType":"testResult", "iStepNumber":iStepNumber, "sResult":sResult,
+        "sOutput":saOutputs.join("\n"), "dictCategoryResults":jsonDetails,
+    })).await?;
+    Ok(i64::from(!bPassed))
 }
 
 #[cfg(test)]
@@ -478,5 +520,92 @@ mod tests {
             async |_| panic!("unexpected message"),
         ).await.unwrap_err();
         assert_eq!(errorRecord.to_string(), "record failed");
+    }
+
+    #[tokio::test]
+    async fn fnCollectAllCategoriesInOrderAndSaveTheLogBeforeReportingFailure() {
+        let jsonStep = json!({"dictTests":{
+            "dictQuantitative":{"saCommands":["compare"]},
+            "dictIntegrity":{"saCommands":["check"]},
+            "dictQualitative":{"saCommands":["view"]}
+        }, "saTestCommands":["check","manual","compare","view"]});
+        let recordTrace = RefCell::new(Vec::new());
+        let iExit = fiReportStepTests(&jsonStep, 9, "A04",
+            async |sScope: &str, saCommands: &[String]| {
+                recordTrace.borrow_mut().push(json!([sScope, saCommands]));
+                let (iCode, sOutput) = match sScope {
+                    "A04.integrity" => (0, "left\n"), "A04.qualitative" => (-9, ""),
+                    "A04.quantitative" => (17, "line\r\nend"), "A04.legacy" => (0, "ok"),
+                    _ => panic!("unexpected scope"),
+                };
+                Ok((iCode, sOutput.to_owned()))
+            },
+            async |iStep, saLines| { recordTrace.borrow_mut().push(json!(["save",iStep,saLines])); Ok(()) },
+            async |jsonEvent| { recordTrace.borrow_mut().push(jsonEvent); Ok(()) },
+        ).await.unwrap();
+        assert_eq!(iExit, 1);
+        assert_eq!(recordTrace.into_inner(), vec![
+            json!({"sType":"output","sLine":"--- Running unit tests ---"}),
+            json!(["A04.integrity",["check"]]), json!(["A04.qualitative",["view"]]),
+            json!(["A04.quantitative",["compare"]]), json!(["A04.legacy",["manual"]]),
+            json!(["save",9,["left","","line\r","end","ok"]]),
+            json!({"sType":"testResult","iStepNumber":9,"sResult":"failed","sOutput":"left\n\n\nline\r\nend\nok",
+                "dictCategoryResults":{
+                    "dictIntegrity":{"sStatus":"passed","sOutput":"left\n"},
+                    "dictQualitative":{"sStatus":"failed","sOutput":""},
+                    "dictQuantitative":{"sStatus":"failed","sOutput":"line\r\nend"},
+                    "legacy":{"sStatus":"passed","sOutput":"ok"}
+                }}),
+        ]);
+    }
+
+    #[tokio::test]
+    async fn fnDistinguishAnEmptyTestPlanFromPassingTestsWithNoOutput() {
+        for jsonStep in [json!({}), json!({"saTestCommands":[]}), json!({"saTestCommands":[1]})] {
+            let resultRun = fiReportStepTests(&jsonStep, 0, "", async |_, _| panic!("unexpected command"),
+                async |_, _| panic!("unexpected log"), async |_| panic!("unexpected verdict")).await;
+            if jsonStep["saTestCommands"] == json!([1]) {
+                assert_eq!(resultRun.unwrap_err().kind(), io::ErrorKind::InvalidInput);
+            } else { assert_eq!(resultRun.unwrap(), 0); }
+        }
+        let mut listEvents = Vec::new();
+        let mut bSaved = false;
+        let iExit = fiReportStepTests(&json!({"saTestCommands":["silent"]}), 7, "",
+            async |sScope: &str, _| { assert!(sScope.is_empty()); Ok((0, String::new())) },
+            async |iStep, saLines: Vec<String>| {
+                assert_eq!(iStep, 7);
+                assert!(saLines.is_empty());
+                bSaved = true;
+                Ok(())
+            },
+            async |jsonEvent| { listEvents.push(jsonEvent); Ok(()) },
+        ).await.unwrap();
+        assert!(bSaved);
+        assert_eq!(iExit, 0);
+        assert_eq!(listEvents.len(), 2);
+        assert_eq!(listEvents[1], json!({"sType":"testResult","iStepNumber":7,"sResult":"passed","sOutput":"",
+            "dictCategoryResults":{"legacy":{"sStatus":"passed","sOutput":""}}}));
+    }
+
+    #[tokio::test]
+    async fn fnPropagateTestHandlerErrorsWithoutInventingAVerdict() {
+        for sFailure in ["announce", "run", "save", "deliver"] {
+            let mut iDelivered = 0;
+            let errorRun = fiReportStepTests(&json!({"saTestCommands":["check"]}), 1, "A01",
+                async |_, _| {
+                    if sFailure == "run" { return Err(io::Error::other("run")); }
+                    Ok((0, "done".to_owned()))
+                },
+                async |_, _| if sFailure == "save" { Err(io::Error::other("save")) } else { Ok(()) },
+                async |_| {
+                    iDelivered += 1;
+                    let sStage = if iDelivered == 1 { "announce" } else { "deliver" };
+                    if sStage == sFailure { return Err(io::Error::other(sStage)); }
+                    Ok(())
+                },
+            ).await.unwrap_err();
+            assert_eq!(errorRun.to_string(), sFailure);
+            assert_eq!(iDelivered, if sFailure == "deliver" { 2 } else { 1 });
+        }
     }
 }

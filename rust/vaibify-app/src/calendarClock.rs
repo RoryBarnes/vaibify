@@ -1,4 +1,4 @@
-//! Calendar validation shared by journal claims and Docker timestamps.
+//! Calendar conversion for claims, pipeline timing and Docker timestamps.
 
 mod localOffset;
 
@@ -119,6 +119,24 @@ pub(crate) fn foptionalsNormalizeDockerTime(sTime: &str) -> Option<String> {
 }
 
 pub(crate) const I_UNIX_EPOCH_MICROSECONDS: i64 = fiCountDaysBeforeYear(1970) * I_MICROSECONDS_PER_DAY;
+
+pub(crate) const I_UTC_LIMIT_MICROSECONDS: i64 = fiCountDaysBeforeYear(10_000) * I_MICROSECONDS_PER_DAY;
+
+/// Keep the fractional part separate. Claims retain it and step statistics use whole seconds.
+pub(crate) fn foptionaltFormatUtcClock(iUnixNanoseconds: i128) -> Option<(String, i64)> {
+    let iUtc = i64::try_from(iUnixNanoseconds.div_euclid(1_000) + i128::from(I_UNIX_EPOCH_MICROSECONDS)).ok()?;
+    if !(0..I_UTC_LIMIT_MICROSECONDS).contains(&iUtc) {
+        return None;
+    }
+    let (iYear, iMonth, iDay) = ftReadCalendarDate(iUtc / I_MICROSECONDS_PER_DAY);
+    let iClock = iUtc % I_MICROSECONDS_PER_DAY;
+    let iHour = iClock / (60 * I_MICROSECONDS_PER_MINUTE);
+    let iMinute = iClock / I_MICROSECONDS_PER_MINUTE % 60;
+    let iSecond = iClock / I_MICROSECONDS_PER_SECOND % 60;
+    let iMicrosecond = iClock % I_MICROSECONDS_PER_SECOND;
+    let sClock = format!("{iYear:04}-{iMonth:02}-{iDay:02}T{iHour:02}:{iMinute:02}:{iSecond:02}");
+    Some((sClock, iMicrosecond))
+}
 
 pub(crate) fn ftReadCalendarDate(iCalendarDay: i64) -> (i64, i64, i64) {
     let (mut iYear, mut iUpperYear) = (1, 10_000);
