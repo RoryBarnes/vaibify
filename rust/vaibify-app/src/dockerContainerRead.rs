@@ -255,6 +255,32 @@ pub(crate) async fn foptionalsResolveRunningContainerId(
     if !crate::resourceAcquisition::fbIsValidResourceName(sName) {
         return Err(DockerContainerReadError::InvalidName);
     }
+    let listRunning = flistReadRunningContainerIdentities(recordDocker).await?;
+    Ok(listRunning.into_iter().find_map(|(sContainerId, optionalsDaemonName)| {
+        optionalsDaemonName.as_deref().is_some_and(|sDaemonName| sDaemonName.trim_start_matches('/') == sName)
+            .then_some(sContainerId)
+    }))
+}
+
+/// The caller supplies a current, in-memory host registry snapshot at commit.
+/// An incomplete Docker listing cannot establish that a container stopped.
+pub(crate) async fn fsetSweepPipelineHistory<F>(
+    recordDocker: Docker, lockRegistry: &tokio::sync::Mutex<RuntimeOwnershipRegistry>,
+    genericReadRegisteredHosts: F,
+) -> Result<BTreeSet<String>, DockerContainerReadError>
+where F: FnOnce() -> BTreeSet<String>,
+{
+    let listRunning = flistReadRunningContainerIdentities(recordDocker).await?;
+    let setRunning = listRunning.into_iter().map(|(sContainerId, _)| sContainerId).collect();
+    let mut lockCurrent = lockRegistry.lock().await;
+    let setHosts = genericReadRegisteredHosts();
+    Ok(lockCurrent.fsetSweepPipelineHistory(Some(&setRunning), &setHosts))
+}
+
+/// Complete every container inspection before reading the images, as the Python SDK does.
+async fn flistReadRunningContainerIdentities(
+    recordDocker: Docker,
+) -> Result<Vec<(String, Option<String>)>, DockerContainerReadError> {
     let recordDocker = crate::dockerDaemon::frecordPrepareDockerReadClient(recordDocker).await
         .map_err(|_| DockerContainerReadError::VersionNegotiation)?;
     let dictFilters = HashMap::from([("status", vec!["running"])]);
@@ -272,20 +298,16 @@ pub(crate) async fn foptionalsResolveRunningContainerId(
         listInspections.push((sContainerId, recordInspection.name, recordInspection.image));
     }
 
-    let mut optionalsMatch = None;
+    let mut listRunning = Vec::with_capacity(listInspections.len());
     for (sContainerId, optionalsDaemonName, optionalsImageId) in listInspections {
         let sImageId = optionalsImageId.as_deref().ok_or(DockerContainerReadError::Inspection)?;
-        fnRequireClaimImageReads(&recordDocker, sImageId).await?;
-        if optionalsMatch.is_none()
-            && optionalsDaemonName.as_deref().is_some_and(|sDaemonName| sDaemonName.trim_start_matches('/') == sName)
-        {
-            optionalsMatch = Some(sContainerId);
-        }
+        fnRequireContainerImageReads(&recordDocker, sImageId).await?;
+        listRunning.push((sContainerId, optionalsDaemonName));
     }
-    Ok(optionalsMatch)
+    Ok(listRunning)
 }
 
-async fn fnRequireClaimImageReads(recordDocker: &Docker, sImageDigest: &str) -> Result<(), DockerContainerReadError> {
+async fn fnRequireContainerImageReads(recordDocker: &Docker, sImageDigest: &str) -> Result<(), DockerContainerReadError> {
     let sImageId = sImageDigest.strip_prefix("sha256:").filter(|sImageId| fbIsLowercaseHexIdentifier(sImageId, 64))
         .ok_or(DockerContainerReadError::Inspection)?;
     // Python reads the tags, the display tag or short ID, and the immutable ID separately.
@@ -898,6 +920,69 @@ pub(crate) mod tests {
         for (sRequest, sPath) in saRequests[2..].iter().zip(saPaths) {
             assert_eq!(*sRequest, format!("GET /v1.24{sPath} HTTP/1.1"));
         }
+    }
+
+    #[tokio::test]
+    async fn fnSweepHistoryOnlyAfterTheFinalImageAndCurrentHostLookup() {
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let _ = ftAddLiveProject(&mut dictRegistry, S_CLAIM_FIRST_ID, "first", "/one");
+        let _ = ftAddLiveProject(&mut dictRegistry, S_CLAIM_SECOND_ID, "second", "/two");
+        let sAbsent = "31".repeat(32);
+        let sHost = "82".repeat(32);
+        let (_, recordMember) = ftAddLiveProject(&mut dictRegistry, &sAbsent, "stopped", "/old");
+        let _ = ftAddLiveProject(&mut dictRegistry, &sHost, "host", "/host");
+        let lockRegistry = tokio::sync::Mutex::new(dictRegistry);
+        let (listReplies, saPaths) = ftPrepareRunningClaimFixture(Some("/first"), "/second", false);
+        let (recordDocker, recordEntered, recordRelease, taskProtocol) = ftStartGatedContainerProtocolFixture(listReplies).await;
+        let (recordSendHosts, mut recordHosts) = oneshot::channel();
+        let mut futureSweep = std::pin::pin!(fsetSweepPipelineHistory(recordDocker, &lockRegistry,
+            || recordHosts.try_recv().expect("host lookup must follow the complete inventory")));
+        tokio::select! {
+            resultRequest = recordEntered => assert_eq!(resultRequest.unwrap(),
+                format!("GET /v1.24/images/{S_CLAIM_SECOND_IMAGE_ID}/json HTTP/1.1")),
+            _ = &mut futureSweep => panic!("sweep returned before final image inspection"),
+        }
+        {
+            let lockCurrent = lockRegistry.try_lock().expect("Docker read must leave registry available");
+            assert_eq!(lockCurrent.foptionaltBorrowLastPipelineRun(&sAbsent, "/old"), Some(("/old", "/old/project.json")));
+        }
+        recordSendHosts.send(BTreeSet::from([sHost.clone()])).unwrap();
+        recordRelease.send(()).unwrap();
+        assert_eq!(futureSweep.await, Ok(BTreeSet::from([sAbsent.clone()])));
+        fnRequireRunningClaimRequests(&flistFinishContainerProtocolFixture(taskProtocol).await, &saPaths);
+        let mut lockCurrent = lockRegistry.lock().await;
+        assert_eq!(lockCurrent.foptionaltBorrowLastPipelineRun(&sAbsent, "/old"), None);
+        assert_eq!(lockCurrent.foptionaltBorrowLastPipelineRun(&sHost, "/host"), Some(("/host", "/host/project.json")));
+        assert!(lockCurrent.fbFinishDurableTaskMember(&recordMember));
+    }
+
+    #[tokio::test]
+    async fn fnLeaveHistoryIntactOnFailedListingsAndClearItOnConfirmedAbsence() {
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let (_, recordMember) = ftAddLiveProject(&mut dictRegistry, S_CREATED_CONTAINER_ID, "stopped", "/old");
+        assert!(dictRegistry.fbFinishDurableTaskMember(&recordMember));
+        let lockRegistry = tokio::sync::Mutex::new(dictRegistry);
+        let (mut listReplies, saPaths) = ftPrepareRunningClaimFixture(None, "/second", true);
+        *listReplies.last_mut().unwrap() = Some((500, r#"{"message":"unavailable"}"#.into()));
+        let (recordDocker, taskProtocol) = ftStartContainerProtocolFixture(listReplies).await;
+        assert_eq!(fsetSweepPipelineHistory(recordDocker, &lockRegistry, BTreeSet::new).await,
+            Err(DockerContainerReadError::Inspection));
+        fnRequireRunningClaimRequests(&flistFinishContainerProtocolFixture(taskProtocol).await, &saPaths);
+        for (sReply, bComplete) in [("[", false), ("[]", true)] {
+            assert_eq!(lockRegistry.lock().await.foptionaltBorrowLastPipelineRun(S_CREATED_CONTAINER_ID, "/old"),
+                Some(("/old", "/old/project.json")));
+            let (recordDocker, taskProtocol) = ftStartContainerProtocolFixture(vec![
+                Some((200, r#"{"ApiVersion":"1.24"}"#.into())), Some((200, sReply.into())),
+            ]).await;
+            let resultSweep = fsetSweepPipelineHistory(recordDocker, &lockRegistry, BTreeSet::new).await;
+            if bComplete {
+                assert_eq!(resultSweep, Ok(BTreeSet::from([S_CREATED_CONTAINER_ID.to_owned()])));
+            } else {
+                assert_eq!(resultSweep, Err(DockerContainerReadError::Inspection));
+            }
+            fnRequireRunningClaimRequests(&flistFinishContainerProtocolFixture(taskProtocol).await, &[]);
+        }
+        assert_eq!(lockRegistry.lock().await.foptionaltBorrowLastPipelineRun(S_CREATED_CONTAINER_ID, "/old"), None);
     }
 
     #[tokio::test]
