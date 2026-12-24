@@ -1041,6 +1041,28 @@ impl CanonicalJournalOwner {
             .await.map_err(JournalOwnerError::JournalWorker)?
     }
 
+    /// Display the launch hint only for a stopped inspection of this Start's amended ID.
+    pub(crate) fn foptionalsDescribeStoppedStart(
+        &self, errorInspection: &JournalOwnerError, optionalsTrustChoice: Option<&str>,
+    ) -> Option<String> {
+        let JournalOwnerError::StartInspectionRefused(DockerContainerObservation::Present(recordStopped)) =
+            errorInspection else { return None; };
+        let sCreatedId = recordStopped.sRequestedContainer.as_str();
+        self.fnRequireRetainedStartContainerId(sCreatedId).ok()?;
+        if recordStopped.optionalsContainerId.as_deref() != Some(sCreatedId) || recordStopped.optionalbRunning != Some(false)
+        { return None; }
+        let sName = self.recordOwnership.fsBorrowResourceName().fsBorrowName();
+        let sHint = if optionalsTrustChoice == Some("restricted") {
+            "It was started restricted (no root, no capabilities, and its own entrypoint replaced by an idle shell), \
+             and this image may need root or its own entrypoint to run. Choose another option for this image, \
+             or check that it contains a shell the unprivileged user can run."
+        } else {
+            "Check the image's command, then start it again."
+        };
+        Some(format!("Container '{sName}' was created and started, but it is not running -- \
+            its entrypoint exited immediately. {sHint}"))
+    }
+
     /// Preserve the unanswered-list fallback while requiring a running exact inspection when answered.
     pub(crate) async fn frecordObserveSuccessfulStart(
         recordOwner: &Arc<CanonicalJournalOwner>, lockRegistry: &Mutex<RuntimeOwnershipRegistry>,
@@ -3859,6 +3881,8 @@ mod tests {
         for sCase in ["stopped", "missing-state", "absent", "inspect-failed", "wrong-id"] {
             let resultObserved = frecordObserveStartCompletionFixture(&recordOwner, &lockRegistry,
                 &recordReservation, &recordTask, &identityLease, &sCreatedId, sCase).await;
+            let errorInspection = resultObserved.as_ref().err().expect("expected inspection refusal");
+            assert_eq!(recordOwner.foptionalsDescribeStoppedStart(errorInspection, None).is_some(), sCase == "stopped");
             assert!(match sCase {
                 "stopped" | "missing-state" => matches!(resultObserved,
                     Err(JournalOwnerError::StartInspectionRefused(DockerContainerObservation::Present(recordStopped)))
@@ -3874,6 +3898,65 @@ mod tests {
         assert_eq!(fs::read(&pathJournal).unwrap(), baBefore);
         fnRequireCanonicalBusy(&recordFixture);
         fnDisposeCanonicalStartFixture(recordFixture, Arc::try_unwrap(recordOwner).unwrap());
+    }
+
+    fn fnRefuseMismatchedStoppedStartHints(recordOwner: &CanonicalJournalOwner, mut errorInspection: JournalOwnerError) {
+        let JournalOwnerError::StartInspectionRefused(DockerContainerObservation::Present(recordStopped)) =
+            &mut errorInspection else { panic!("expected exact inspection"); };
+        recordStopped.optionalsContainerId = Some("c1".repeat(32));
+        assert_eq!(recordOwner.foptionalsDescribeStoppedStart(&errorInspection, None), None);
+        if let JournalOwnerError::StartInspectionRefused(DockerContainerObservation::Present(recordOther)) = &mut errorInspection {
+            recordOther.sRequestedContainer = "c1".repeat(32);
+        }
+        assert_eq!(recordOwner.foptionalsDescribeStoppedStart(&errorInspection, None), None);
+    }
+
+    #[tokio::test]
+    async fn fnDeliverOnlyTheExactStoppedStartHintThroughFailureSettlement() {
+        let sCreatedId = "da58".repeat(16);
+        let sDefault = "Check the image's command, then start it again.";
+        let sRestricted = concat!(
+            "It was started restricted (no root, no capabilities, and its own entrypoint replaced by an idle shell), ",
+            "and this image may need root or its own entrypoint to run. Choose another option for this image, ",
+            "or check that it contains a shell the unprivileged user can run.",
+        );
+        for (sChoice, sHint, bQuarantined) in [
+            ("as-built", sDefault, false), ("restricted", sRestricted, false),
+            ("restricted ", sDefault, false), ("restricted", sRestricted, true),
+        ] {
+            let recordFixture = JournalMutationFixture::frecordCreate();
+            let (recordOwner, lockRegistry, recordReservation, mut recordTask, identityLease) =
+                ftPrepareObservedStartFixture(&recordFixture, false, &sCreatedId).await;
+            let errorInspection = frecordObserveStartCompletionFixture(&recordOwner, &lockRegistry,
+                &recordReservation, &recordTask, &identityLease, &sCreatedId, "stopped").await.err().unwrap();
+            let sExpected = format!("Container 'fixture-owner' was created and started, but it is not running -- \
+                its entrypoint exited immediately. {sHint}");
+            let sMessage = recordOwner.foptionalsDescribeStoppedStart(&errorInspection, Some(sChoice)).unwrap();
+            assert_eq!(sMessage, sExpected);
+            fnRefuseMismatchedStoppedStartHints(&recordOwner, errorInspection);
+            let mut recordOwner = Arc::try_unwrap(recordOwner).unwrap();
+            let mut dictRegistry = lockRegistry.into_inner();
+            recordTask.fnRequestCancel(&recordReservation).unwrap();
+            let recordDaemon = frecordObserveStartFixture(&recordTask, &recordReservation,
+                if bQuarantined { None } else { Some(&[]) }, Some(&[]));
+            let recordFailure = StartFailure::Launch { sDisplayMessage: &sMessage, sExceptionName: "RuntimeError" };
+            let recordSettled = BrowserBootstrapEngine::frecordCreate().frecordSettleCanonicalFailedStart(
+                &mut dictRegistry, &mut recordOwner, &recordReservation, &recordTask, &identityLease,
+                recordDaemon, (recordFailure, DockerRuntime::Unknown)).unwrap();
+            assert_eq!(recordSettled.optionalresultOwnership, Some(Ok((true, !bQuarantined))));
+            let sError = format!("Start of 'fixture-owner' failed: {:.240}{}", sExpected, if bQuarantined {
+                " The container could not be proven clean (the Docker daemon did not answer the reservation-label query), \
+                 so it is quarantined; run 'vaibify reconcile' before starting it again."
+            } else { "" });
+            let sName = recordOwner.frecordBorrowOwnership().fsBorrowResourceName();
+            let identityBrowser = BrowserSessionIdentity::fidentityCreateSession("literal-browser-distinct".into());
+            let recordPoll = dictRegistry.frecordObserveStartPoll(sName, Some(&identityBrowser));
+            crate::nativeBootstrapHttp::fnRequirePollHttpReply(sName, recordPoll, 200, serde_json::json!({
+                "sName":"fixture-owner", "sState":"FAILED", "sReservationId":recordTask.fsBorrowReservationLabel(&recordReservation).unwrap(),
+                "sError":sError, "bQuarantined":bQuarantined,
+            })).await;
+            fnDisposeCanonicalStartFixture(recordFixture, recordOwner);
+        }
     }
 
     #[tokio::test]
