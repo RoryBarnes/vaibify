@@ -6,6 +6,8 @@ use std::future::Future;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+pub(crate) const I_MEMORY_READ_TIMEOUT_SECONDS: u64 = 5;
+
 pub(crate) struct PendingContainerReads {
     lockKeys: Arc<Mutex<BTreeSet<String>>>,
     recordTimeout: Duration,
@@ -13,7 +15,7 @@ pub(crate) struct PendingContainerReads {
 
 impl Default for PendingContainerReads {
     fn default() -> Self {
-        Self { lockKeys: Arc::default(), recordTimeout: Duration::from_secs(5) }
+        Self { lockKeys: Arc::default(), recordTimeout: Duration::from_secs(I_MEMORY_READ_TIMEOUT_SECONDS) }
     }
 }
 

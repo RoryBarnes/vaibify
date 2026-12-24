@@ -2,38 +2,16 @@
 
 use crate::calendarClock::{
     I_MICROSECONDS_PER_SECOND, I_MICROSECONDS_PER_MINUTE, I_MICROSECONDS_PER_DAY,
-    fiCountDaysBeforeYear, fiReadMonthLength, foptionaltReadLocalTime,
+    fiCountDaysBeforeYear, ftReadCalendarDate, foptionaliReadUtcMicroseconds,
 };
 
-pub(super) const I_UNIX_EPOCH_MICROSECONDS: i64 = fiCountDaysBeforeYear(1970) * I_MICROSECONDS_PER_DAY;
+pub(super) use crate::calendarClock::I_UNIX_EPOCH_MICROSECONDS;
 const I_UTC_LIMIT_MICROSECONDS: i64 = fiCountDaysBeforeYear(10_000) * I_MICROSECONDS_PER_DAY;
 
 /// Read an explicit-offset journal claim as signed UTC Unix microseconds.
 pub(super) fn foptionaliReadClaimMicroseconds(sClaim: &str) -> Option<i64> {
-    let (iLocalDay, iLocalClock, iOffsetMinutes) = foptionaltReadLocalTime(sClaim)?;
-    let iUtc = iLocalDay * I_MICROSECONDS_PER_DAY + iLocalClock - iOffsetMinutes * I_MICROSECONDS_PER_MINUTE;
+    let iUtc = foptionaliReadUtcMicroseconds(sClaim)?;
     (0..I_UTC_LIMIT_MICROSECONDS).contains(&iUtc).then_some(iUtc - I_UNIX_EPOCH_MICROSECONDS)
-}
-
-fn ftReadCalendarDate(iCalendarDay: i64) -> (i64, i64, i64) {
-    let (mut iYear, mut iUpperYear) = (1, 10_000);
-    while iUpperYear - iYear > 1 {
-        let iCandidate = (iYear + iUpperYear) / 2;
-        if fiCountDaysBeforeYear(iCandidate) <= iCalendarDay {
-            iYear = iCandidate;
-        } else {
-            iUpperYear = iCandidate;
-        }
-    }
-    let mut iDay = iCalendarDay - fiCountDaysBeforeYear(iYear);
-    for iMonth in 1..=12 {
-        let iMonthLength = fiReadMonthLength(iYear, iMonth);
-        if iDay < iMonthLength {
-            return (iYear, iMonth, iDay + 1);
-        }
-        iDay -= iMonthLength;
-    }
-    unreachable!("valid UTC day belongs to a calendar month")
 }
 
 /// Format a UTC clock reading at Python's automatic microsecond precision.

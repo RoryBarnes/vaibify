@@ -2,6 +2,8 @@
 //! Observations confer no authority to remove a container.
 #![forbid(unsafe_code)]
 
+pub(crate) mod current;
+pub(crate) mod incident;
 pub(crate) mod sampler;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -14,6 +16,8 @@ use crate::cgroupMemory::{CgroupMemoryError, CgroupMemorySample, frecordParseCgr
 use crate::dockerContainerRead::{
     DockerContainerObservation, DockerContainerSnapshot, fbIsLowercaseHexIdentifier, frecordInspectSelectedDockerContainer,
 };
+
+const S_RAISE_CONTAINER_LIMIT: &str = "To raise the limit, open Settings.";
 
 fn foptionalsBorrowExitedId<'a>(recordSnapshot: &'a DockerContainerSnapshot, sTarget: &str) -> Option<&'a str> {
     let sId = recordSnapshot.optionalsContainerId.as_deref()?;
@@ -36,6 +40,10 @@ pub(crate) struct ExitedMemoryEvidence {
 }
 
 impl ExitedMemoryEvidence {
+    fn fbConfirmsExitedOomKill(&self) -> bool {
+        self.bSameStoppedContainer && self.bOomKilled
+    }
+
     pub(crate) async fn frecordRead(
         recordDocker: bollard::Docker, sName: &ResourceName, recordPrior: &DockerContainerSnapshot,
     ) -> Self {
@@ -201,7 +209,7 @@ impl ContainerMemoryStore {
     }
 
     pub(crate) fn fnRecordExitedEvidence(&self, sName: &ResourceName, recordEvidence: &ExitedMemoryEvidence) {
-        if !recordEvidence.bSameStoppedContainer || !recordEvidence.bOomKilled { return; }
+        if !recordEvidence.fbConfirmsExitedOomKill() { return; }
         self.fnRecordExitedOomKill(sName, &recordEvidence.sContainerId, &recordEvidence.sFinishedIso);
     }
 

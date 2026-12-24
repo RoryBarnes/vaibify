@@ -65,6 +65,7 @@ DICT_RUST_TYPE_FAMILIES = {
         "ContainerMemoryStore", "ContainerMemorySampler", "ExitedMemoryEvidence",
         "CgroupMemorySample",
         "MemoryIncident", "MemoryBaseline", "MemoryMeasurement", "MemoryHistory",
+        "MemoryReport", "ReportedMemoryIncident",
         "PendingContainerReads", "PendingContainerRead",
         "ClaimProjectMode", "ClaimContainerResolution", "ClaimTargetObservation",
         "ExecInspectResponse", "DockerExecSnapshot", "DockerExecObservation",
