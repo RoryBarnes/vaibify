@@ -10,7 +10,7 @@ use bollard::models::{ContainerInspectResponse, ContainerSummary};
 use bollard::query_parameters::{InspectImageOptions, ListContainersOptionsBuilder};
 use tokio::time::Instant;
 use vaibify_domain::resourceIdentity::ResourceName;
-use vaibify_runtime::ownershipRegistry::StartReservation;
+use vaibify_runtime::ownershipRegistry::{OwnershipRegistryError, OwnershipSnapshot, RuntimeOwnershipRegistry, StartReservation};
 use crate::ownedChild::{OwnedChildRefusal, ReservedStartTask};
 
 const I_CONTAINER_LIST_PROBE_TIMEOUT_SECONDS: u64 = 10;
@@ -387,16 +387,21 @@ pub(crate) async fn frecordReloadDockerContainer(
     Ok(frecordDescribeContainerState(sContainerId, optionalrecordReply))
 }
 
-/// The caller supplies the selected client and the live projects for this exact container.
-/// Failed inspections leave the limits unknown while preserving the sharing warning.
+/// Read only for an already selected container. Let runs finish or join during
+/// inspection, then recheck the owner and report only the projects still live.
 pub(crate) async fn foptionaljsonReadConcurrentRunNotice(
     recordDocker: &Docker, sContainerId: &str, setFetchedContainerIds: &mut BTreeSet<String>,
-    taLiveProjects: &[(&str, &str)], sRunProject: &str,
-) -> Option<serde_json::Value> {
-    crate::containerLimits::concurrentRun::foptionaljsonDescribeConcurrentRun(taLiveProjects, sRunProject, async || {
-        if !fbIsLowercaseHexIdentifier(sContainerId, 64) { return None; }
+    lockRegistry: &tokio::sync::Mutex<RuntimeOwnershipRegistry>, recordOwner: &OwnershipSnapshot, sRunProject: &str,
+) -> Result<Option<serde_json::Value>, OwnershipRegistryError> {
+    let listBefore = lockRegistry.lock().await.flistCaptureContainerProjects(recordOwner, sContainerId)?;
+    if !listBefore.iter().any(|(_, sPath)| sPath != sRunProject) { return Ok(None); }
+    let optionalrecordReply = if fbIsLowercaseHexIdentifier(sContainerId, 64) {
         foptionalrecordReloadInspection(recordDocker, sContainerId, setFetchedContainerIds).await.ok().flatten()
-    }).await
+    } else { None };
+    let listCurrent = lockRegistry.lock().await.flistCaptureContainerProjects(recordOwner, sContainerId)?;
+    let listProjects: Vec<_> = listCurrent.iter().map(|(sName, sPath)| (sName.as_str(), sPath.as_str())).collect();
+    Ok(crate::containerLimits::concurrentRun::foptionaljsonDescribeConcurrentRun(
+        &listProjects, sRunProject, async || optionalrecordReply).await)
 }
 
 /// An empty successful list is an answered observation. None is inconclusive.
@@ -507,7 +512,7 @@ pub(crate) mod tests {
     use vaibify_domain::resourceIdentity::{
         BrowserSessionIdentity, LeaseGeneration, LeaseIdentity, ResourceId, ResourceName,
     };
-    use vaibify_runtime::ownershipRegistry::{OwnershipSnapshot, RuntimeOwnershipRegistry};
+    use vaibify_runtime::ownershipRegistry::{DurableTaskMember, PipelineRun};
 
     const S_CREATED_CONTAINER_ID: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
@@ -524,6 +529,125 @@ pub(crate) mod tests {
             Err(ClaimTargetChange::Name));
     }
 
+    fn ftAddLiveProject(
+        dictRegistry: &mut RuntimeOwnershipRegistry, sId: &str, sName: &str, sRepo: &str,
+    ) -> (OwnershipSnapshot, DurableTaskMember) {
+        let sResource = ResourceName::fsCreate(sName.into());
+        let identityResource = ResourceId::fidentityCreateId(format!("resource-{sName}"));
+        let identityOwner = OwnershipIdentity::fidentityRecordOwnership(
+            LeaseIdentity::fidentityCreateLease(S_NO_PRIOR_OWNER.into()),
+            LeaseIdentity::fidentityCreateLease(format!("lease-{sName}")),
+            LeaseGeneration::fiCreateGeneration(JournalInteger::fiCreateFromDecimal("7").unwrap()),
+            BrowserSessionIdentity::fidentityCreateSession(format!("browser-{sName}")),
+        );
+        dictRegistry.fnRecordAdoptedOwnerWithContainerId(sResource.clone(), identityResource.clone(),
+            identityOwner, None, Some(sId.to_owned())).unwrap();
+        let recordOwner = dictRegistry.frecordCaptureOwnership(&sResource, &identityResource).unwrap();
+        let recordMember = dictRegistry.frecordBeginPipelineRun(&recordOwner, format!("task-{sName}"), &PipelineRun {
+            sProjectRepoPath: sRepo.into(), sWorkflowName: format!("workflow-{sName}"),
+            sWorkflowPath: format!("{sRepo}/project.json"), sRunId: format!("marker-{sName}"),
+        }).unwrap();
+        (recordOwner, recordMember)
+    }
+
+    #[test]
+    fn fnReserveOneLiveSlotPerContainerAndRepositoryAcrossOwnerRows() {
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let sId = "d4".repeat(32);
+        let (recordOwner, recordFirst) = ftAddLiveProject(&mut dictRegistry, &sId, "one", "/shared");
+        let (recordPeer, _) = ftAddLiveProject(&mut dictRegistry, &sId, "two", "/distinct");
+        let _ = ftAddLiveProject(&mut dictRegistry, &"a6".repeat(32), "elsewhere", "/shared");
+        let recordRetry = PipelineRun {
+            sProjectRepoPath: "/shared".into(), sWorkflowName: "changed".into(),
+            sWorkflowPath: "/shared/project.json".into(), sRunId: "retry".into(),
+        };
+        assert!(matches!(dictRegistry.frecordBeginPipelineRun(&recordPeer, "proposal".into(), &recordRetry),
+            Err(OwnershipRegistryError::DurableTaskBusy { .. })));
+        assert!(matches!(dictRegistry.frecordBeginDurableTaskMember(
+            &recordPeer, "proposal".into(), "run".into(), "pipeline-runs", "/shared"),
+            Err(OwnershipRegistryError::DurableTaskBusy { .. })));
+        assert_eq!(dictRegistry.flistCaptureContainerProjects(&recordOwner, &sId).unwrap().len(), 2);
+        assert!(dictRegistry.fbFinishDurableTaskMember(&recordFirst));
+        let recordNext = dictRegistry.frecordBeginPipelineRun(&recordPeer, "proposal".into(), &recordRetry).unwrap();
+        assert!(!dictRegistry.fbFinishDurableTaskMember(&recordFirst));
+        assert_eq!(dictRegistry.flistCaptureContainerProjects(&recordOwner, &sId).unwrap(), [
+            ("workflow-two".into(), "/distinct".into()), ("changed".into(), "/shared".into()),
+        ]);
+        assert!(dictRegistry.fbFinishDurableTaskMember(&recordNext));
+    }
+
+    #[test]
+    fn fnKeepOnlyProjectsFromTheSelectedContainerInRegistrationOrder() {
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let sId = "63".repeat(32);
+        let sOther = "24".repeat(32);
+        let (recordOwner, recordFirst) = ftAddLiveProject(&mut dictRegistry, &sId, "zulu", "/z");
+        let (recordPeer, _) = ftAddLiveProject(&mut dictRegistry, &sId, "alpha", "/a");
+        let _ = ftAddLiveProject(&mut dictRegistry, &sOther, &sId, "/unrelated");
+        assert_eq!(dictRegistry.flistCaptureContainerProjects(&recordOwner, &sOther),
+            Err(OwnershipRegistryError::WrongResource));
+        assert_eq!(dictRegistry.flistCaptureContainerProjects(&recordOwner, &sId).unwrap(), [
+            ("workflow-zulu".into(), "/z".into()), ("workflow-alpha".into(), "/a".into()),
+        ]);
+        assert!(dictRegistry.fbFinishDurableTaskMember(&recordFirst));
+        assert_eq!(dictRegistry.flistCaptureContainerProjects(&recordPeer, &sId).unwrap(), [
+            ("workflow-alpha".into(), "/a".into()),
+        ]);
+    }
+
+    #[tokio::test]
+    async fn fnRecheckSharingAndTheOwnerAfterTheInspection() {
+        let sId = "c3".repeat(32);
+        for sChange in ["finish", "replace", "transfer"] {
+            let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+            let (recordOwner, recordMember) = ftAddLiveProject(&mut dictRegistry, &sId, "old", "/old");
+            let lockRegistry = tokio::sync::Mutex::new(dictRegistry);
+            let mut setFetched = BTreeSet::from([sId.clone()]);
+            let (recordClient, recordEntered, recordRelease, taskProtocol) = ftStartGatedContainerProtocolFixture(vec![
+                Some((200, r#"{"ApiVersion":"1.24"}"#.into())),
+                Some((200, serde_json::json!({"Id":sId, "HostConfig":{"NanoCpus":500000000}}).to_string())),
+            ]).await;
+            let recordDocker = crate::dockerDaemon::frecordPrepareDockerReadClient(recordClient).await.unwrap();
+            let mut futureNotice = std::pin::pin!(foptionaljsonReadConcurrentRunNotice(
+                &recordDocker, &sId, &mut setFetched, &lockRegistry, &recordOwner, "/new"));
+            tokio::select! {
+                resultRequest = recordEntered => assert_eq!(resultRequest.unwrap(),
+                    format!("GET /v1.24/containers/{sId}/json HTTP/1.1")),
+                _ = &mut futureNotice => panic!("notice returned before refresh"),
+            }
+            {
+                let mut lockCurrent = lockRegistry.try_lock().expect("inspection must leave the registry available");
+                if sChange == "transfer" {
+                    let identityNext = OwnershipIdentity::fidentityRecordOwnership(
+                        LeaseIdentity::fidentityCreateLease("lease-old".into()),
+                        LeaseIdentity::fidentityCreateLease("lease-next".into()),
+                        LeaseGeneration::fiCreateGeneration(JournalInteger::fiCreateFromDecimal("8").unwrap()),
+                        BrowserSessionIdentity::fidentityCreateSession("next-browser".into()),
+                    );
+                    lockCurrent.frecordReplaceAdoptedOwnership(&recordOwner, identityNext).unwrap();
+                } else {
+                    assert!(lockCurrent.fbFinishDurableTaskMember(&recordMember));
+                    if sChange == "replace" {
+                        let _ = ftAddLiveProject(&mut lockCurrent, &sId, "peer", "/peer");
+                    }
+                }
+            }
+            recordRelease.send(()).unwrap();
+            let resultNotice = futureNotice.await;
+            match sChange {
+                "finish" => assert_eq!(resultNotice, Ok(None)),
+                "transfer" => assert_eq!(resultNotice, Err(OwnershipRegistryError::StaleOwnership)),
+                _ => {
+                    let jsonNotice = resultNotice.unwrap().unwrap();
+                    assert_eq!(jsonNotice["listRunningProjects"], serde_json::json!([
+                        {"sWorkflowName":"workflow-peer","sProjectRepoPath":"/peer"}]));
+                    assert_eq!(jsonNotice["dictContainerLimits"]["fCpuLimit"], 0.5);
+                }
+            }
+            assert_eq!(flistFinishContainerProtocolFixture(taskProtocol).await.len(), 2);
+        }
+    }
+
     #[tokio::test]
     async fn fnShowOnlyFreshLimitsAcrossNoticeAndStateReads() {
         let sId = "19fa".repeat(16);
@@ -538,23 +662,26 @@ pub(crate) mod tests {
         let (recordClient, taskProtocol) = ftStartContainerProtocolFixture(listReplies).await;
         let recordDocker = crate::dockerDaemon::frecordPrepareDockerReadClient(recordClient).await.unwrap();
         let mut setFetched = BTreeSet::new();
-        let taProjects = [("live", "/live")];
-        assert!(foptionaljsonReadConcurrentRunNotice(&recordDocker, &sId, &mut setFetched, &taProjects, "/live")
-            .await.is_none());
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let (recordOwner, _) = ftAddLiveProject(&mut dictRegistry, &sId, "live", "/live");
+        let (recordOther, _) = ftAddLiveProject(&mut dictRegistry, "name", "short", "/short");
+        let lockRegistry = tokio::sync::Mutex::new(dictRegistry);
+        assert!(foptionaljsonReadConcurrentRunNotice(
+            &recordDocker, &sId, &mut setFetched, &lockRegistry, &recordOwner, "/live").await.unwrap().is_none());
         assert!(setFetched.is_empty());
-        let jsonUnknown = foptionaljsonReadConcurrentRunNotice(&recordDocker, "name", &mut setFetched, &taProjects, "/new")
-            .await.unwrap();
+        let jsonUnknown = foptionaljsonReadConcurrentRunNotice(
+            &recordDocker, "name", &mut setFetched, &lockRegistry, &recordOther, "/new").await.unwrap().unwrap();
         assert_eq!(jsonUnknown["dictContainerLimits"], serde_json::json!({"fCpuLimit":null,"fMemoryGigabytes":null}));
         assert!(setFetched.is_empty());
-        let jsonFirst = foptionaljsonReadConcurrentRunNotice(&recordDocker, &sId, &mut setFetched, &taProjects, "/new")
-            .await.unwrap();
+        let jsonFirst = foptionaljsonReadConcurrentRunNotice(
+            &recordDocker, &sId, &mut setFetched, &lockRegistry, &recordOwner, "/new").await.unwrap().unwrap();
         assert_eq!(jsonFirst["dictContainerLimits"], serde_json::json!({"fCpuLimit":1.5, "fMemoryGigabytes":1.25}));
         assert!(!jsonFirst.to_string().contains("unused"));
         assert!(setFetched.contains(&sId));
         let recordState = frecordReloadDockerContainer(&recordDocker, &sId, &mut setFetched).await.ok().unwrap();
         assert!(matches!(recordState, DockerContainerObservation::Present(recordSnapshot) if recordSnapshot.bReportedRunning));
-        let jsonNext = foptionaljsonReadConcurrentRunNotice(&recordDocker, &sId, &mut setFetched, &taProjects, "/new")
-            .await.unwrap();
+        let jsonNext = foptionaljsonReadConcurrentRunNotice(
+            &recordDocker, &sId, &mut setFetched, &lockRegistry, &recordOwner, "/new").await.unwrap().unwrap();
         assert_eq!(jsonNext["dictContainerLimits"], serde_json::json!({"fCpuLimit":0.5, "fMemoryGigabytes":null}));
         let saRequests = flistFinishContainerProtocolFixture(taskProtocol).await;
         assert_eq!(saRequests[1..], vec![format!("GET /v1.24/containers/{sId}/json HTTP/1.1"); 4]);
@@ -564,6 +691,9 @@ pub(crate) mod tests {
     async fn fnKeepTheNoticeAndWithholdUnconfirmedLimitsAtBothInspections() {
         let sId = "1a".repeat(32);
         let sOther = "2b".repeat(32);
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let (recordOwner, _) = ftAddLiveProject(&mut dictRegistry, &sId, "other", "/other");
+        let lockRegistry = tokio::sync::Mutex::new(dictRegistry);
         let sCurrent = serde_json::json!({"Id":sId, "HostConfig":{"Memory":1073741824}}).to_string();
         for (iStatus, sReply) in [
             (200, serde_json::json!({"Id":sOther,"HostConfig":{"Memory":1073741824}}).to_string()),
@@ -578,7 +708,7 @@ pub(crate) mod tests {
                 let recordDocker = crate::dockerDaemon::frecordPrepareDockerReadClient(recordClient).await.unwrap();
                 let mut setFetched = BTreeSet::new();
                 let jsonNotice = foptionaljsonReadConcurrentRunNotice(
-                    &recordDocker, &sId, &mut setFetched, &[("other", "/other")], "/new").await.unwrap();
+                    &recordDocker, &sId, &mut setFetched, &lockRegistry, &recordOwner, "/new").await.unwrap().unwrap();
                 assert_eq!(jsonNotice["dictContainerLimits"], serde_json::json!({"fCpuLimit":null,"fMemoryGigabytes":null}));
                 assert_eq!(jsonNotice["iRunningProjectCount"], 1);
                 assert_eq!(setFetched.contains(&sId), bOnRefresh);
@@ -592,6 +722,9 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn fnRefreshAfterAMissingLimitReplyButFetchAgainAfterAMissingState() {
         let sId = "a2".repeat(32);
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let (recordOwner, _) = ftAddLiveProject(&mut dictRegistry, &sId, "other", "/other");
+        let lockRegistry = tokio::sync::Mutex::new(dictRegistry);
         let sCurrent = serde_json::json!({"Id":sId, "HostConfig":{"NanoCpus":2000000000}}).to_string();
         let sMissing = r#"{"message":"gone"}"#;
         let (recordClient, taskProtocol) = ftStartContainerProtocolFixture(vec![
@@ -606,7 +739,7 @@ pub(crate) mod tests {
             .into_iter().enumerate()
         {
             let jsonNotice = foptionaljsonReadConcurrentRunNotice(
-                &recordDocker, &sId, &mut setFetched, &[("other", "/other")], "/new").await.unwrap();
+                &recordDocker, &sId, &mut setFetched, &lockRegistry, &recordOwner, "/new").await.unwrap().unwrap();
             assert_eq!(jsonNotice["dictContainerLimits"]["fCpuLimit"], jsonExpected);
             if iIndex == 1 {
                 assert!(matches!(frecordReloadDockerContainer(&recordDocker, &sId, &mut setFetched).await,

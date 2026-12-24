@@ -1726,6 +1726,25 @@ mod tests {
     }
 
     #[test]
+    fn fnAvoidAttributingAnEarlierRunToAReplacementContainer() {
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let sName = ResourceName::fsCreate("fixture".into());
+        let identityResource = ResourceId::fidentityCreateId("project".into());
+        dictRegistry.fnRecordAdoptedOwnerWithContainerId(sName.clone(), identityResource.clone(),
+            fidentityCreateFixture("lease-A", "7", "browser-A"), None, Some(S_FIRST_CREATED_CONTAINER_ID.into())).unwrap();
+        let recordOwner = dictRegistry.frecordCaptureOwnership(&sName, &identityResource).unwrap();
+        let recordFirst = dictRegistry.frecordBeginDurableTaskMember(
+            &recordOwner, "group".into(), "run".into(), "pipeline-runs", "/first").unwrap();
+        assert_eq!(dictRegistry.flistCaptureContainerProjects(&recordOwner, S_FIRST_CREATED_CONTAINER_ID).unwrap(),
+            [(String::new(), "/first".into())]);
+        dictRegistry.dictOwners.get_mut(&sName).unwrap().optionalsContainerId = Some(S_SECOND_CREATED_CONTAINER_ID.into());
+        assert_eq!(dictRegistry.flistCaptureContainerProjects(&recordOwner, S_FIRST_CREATED_CONTAINER_ID),
+            Err(OwnershipRegistryError::WrongResource));
+        assert!(dictRegistry.flistCaptureContainerProjects(&recordOwner, S_SECOND_CREATED_CONTAINER_ID).unwrap().is_empty());
+        assert!(dictRegistry.fbFinishDurableTaskMember(&recordFirst));
+    }
+
+    #[test]
     fn fnKeepPipelineSlotsInDispatchOrderAcrossTransferAndLateCompletion() {
         let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
         let recordOwner = frecordAdoptFixture(&mut dictRegistry, "alpha-name", "alpha-id", "lease-A", "7", "browser-A");

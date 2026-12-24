@@ -19,6 +19,7 @@ pub struct PipelineRun {
 
 struct DurableMemberIdentity {
     iRegistrationOrder: u128,
+    optionalsContainerId: Option<String>,
     optionalrecordRun: Option<PipelineRun>,
 }
 
@@ -175,18 +176,22 @@ impl RuntimeOwnershipRegistry {
                 });
             }
         }
-        let iRegistrationOrder = self.iNextDurableTaskRegistrationOrder;
-        let recordOwner = self.frecordReadCurrentOwnerMut(recordSnapshot)?;
+        let recordOwner = self.frecordReadCurrentOwner(recordSnapshot)?;
         if recordOwner.optionalsPoison.is_some() { return Err(OwnershipRegistryError::Poisoned); }
-        let bNewGroup = recordOwner.optionalrecordDurableTask.is_none();
-        if bNewGroup && sTaskId.is_empty() {
+        if recordOwner.optionalrecordDurableTask.is_none() && sTaskId.is_empty() {
             return Err(OwnershipRegistryError::InvalidDurableTaskId);
         }
+        let optionalsContainerId = optionalrecordRun.as_ref().and(recordOwner.optionalsContainerId.as_ref()).cloned();
+        if let Some(sContainerId) = &optionalsContainerId {
+            self.fnRequireFreePipelineSlot(sContainerId, sMemberKey)?;
+        }
+        let iRegistrationOrder = self.iNextDurableTaskRegistrationOrder;
+        let recordOwner = self.frecordReadCurrentOwnerMut(recordSnapshot)?;
         let recordGroup = recordOwner.optionalrecordDurableTask.get_or_insert_with(|| DurableTaskGroup {
             iRegistrationOrder, sTaskId, sOperation, sJoinableKind: sJoinableKind.into(), dictMembers: BTreeMap::new(),
         });
         let recordMemberIdentity = Arc::new(DurableMemberIdentity {
-            iRegistrationOrder, optionalrecordRun,
+            iRegistrationOrder, optionalsContainerId, optionalrecordRun,
         });
         let _ = recordGroup.dictMembers.insert(sMemberKey.into(), Arc::clone(&recordMemberIdentity));
         let recordMember = DurableTaskMember { sName: recordSnapshot.sName.clone(),
@@ -195,6 +200,21 @@ impl RuntimeOwnershipRegistry {
         self.iNextDurableTaskRegistrationOrder = iRegistrationOrder.checked_add(1)
             .expect("durable task registration order overflow");
         Ok(recordMember)
+    }
+
+    /// The per-owner task group alone cannot exclude a second run of the
+    /// same repository through another owner of the same container.
+    fn fnRequireFreePipelineSlot(&self, sContainerId: &str, sRepo: &str) -> Result<(), OwnershipRegistryError> {
+        for recordGroup in self.dictOwners.values().filter_map(|recordRow| recordRow.optionalrecordDurableTask.as_ref()) {
+            if recordGroup.dictMembers.get(sRepo).is_some_and(|recordMember|
+                recordMember.optionalsContainerId.as_deref() == Some(sContainerId))
+            {
+                return Err(OwnershipRegistryError::DurableTaskBusy {
+                    sTaskId: recordGroup.sTaskId.clone(), sOperation: recordGroup.sOperation.clone(),
+                });
+            }
+        }
+        Ok(())
     }
 
     /// Read the live slots in dispatch order. A replaced owner's view is stale.
@@ -208,6 +228,31 @@ impl RuntimeOwnershipRegistry {
         ).collect();
         listRuns.sort_unstable_by_key(|&(iOrder, _)| iOrder);
         Ok(listRuns.into_iter().map(|(_, recordRun)| recordRun).collect())
+    }
+
+    /// Capture only the project labels needed for a sharing notice. Several
+    /// rows can refer to one container. A later replacement must not inherit
+    /// the old container's runs. The caller has already selected the project.
+    pub fn flistCaptureContainerProjects(
+        &self, recordSnapshot: &OwnershipSnapshot, sContainerId: &str,
+    ) -> Result<Vec<(String, String)>, OwnershipRegistryError> {
+        let recordOwner = self.frecordReadCurrentOwner(recordSnapshot)?;
+        if sContainerId.is_empty() || recordOwner.optionalsContainerId.as_deref() != Some(sContainerId) {
+            return Err(OwnershipRegistryError::WrongResource);
+        }
+        let mut listProjects = Vec::new();
+        for recordGroup in self.dictOwners.values().filter_map(|recordRow| recordRow.optionalrecordDurableTask.as_ref()) {
+            for recordMember in recordGroup.dictMembers.values() {
+                if recordMember.optionalsContainerId.as_deref() != Some(sContainerId) { continue; }
+                if let Some(recordRun) = &recordMember.optionalrecordRun {
+                    listProjects.push((recordMember.iRegistrationOrder, recordRun));
+                }
+            }
+        }
+        listProjects.sort_unstable_by_key(|&(iOrder, _)| iOrder);
+        Ok(listProjects.into_iter().map(|(_, recordRun)|
+            (recordRun.sWorkflowName.clone(), recordRun.sProjectRepoPath.clone())
+        ).collect())
     }
 
     /// Observe the current generation of the exact ongoing member.
