@@ -28,6 +28,7 @@ mod pendingContainerReads;
 mod cgroupMemory;
 mod executionOutput;
 mod pipelineRunEvents;
+mod modTimeBaseline;
 mod pipelineTestRunner;
 mod pipelineValidator;
 mod runAnnouncements;
