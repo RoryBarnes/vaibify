@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
-use serde_json::Value;
+use serde_json::{Value, json};
 use crate::journalJsonValue::fbHasPythonJsonTruth;
 use crate::pipelineRunEvents::fsDisplayStepName;
 use crate::pythonCharacters::{foptionalsReadUnicode, fsQuotePythonString};
@@ -137,11 +137,31 @@ where
     Ok(saErrors)
 }
 
+/// Report a run refused before its first step. The log callback also delivers
+/// each event it logs, and the log is written before the final event names it.
+pub(crate) async fn fiReportPreflightFailure<F, G, H>(
+    sAction: &str, sLogPath: &str, saErrors: &[String],
+    mut genericLog: F, mut genericDeliver: G, genericWriteLog: H,
+) -> io::Result<i64>
+where
+    F: AsyncFnMut(Value) -> io::Result<()>,
+    G: AsyncFnMut(Value) -> io::Result<()>,
+    H: AsyncFnOnce() -> io::Result<()>,
+{
+    genericLog(json!({"sType":"started", "sCommand":sAction})).await?;
+    for sError in saErrors {
+        genericLog(json!({"sType":"output", "sLine":format!("ERROR: {sError}")})).await?;
+    }
+    genericDeliver(json!({"sType":"preflightFailed", "listErrors":saErrors})).await?;
+    genericWriteLog().await?;
+    genericDeliver(json!({"sType":"failed", "iExitCode":1, "sLogPath":sLogPath})).await?;
+    Ok(1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::journalJsonNumber::JournalIntegerDigitPolicy;
-    use serde_json::json;
 
     fn fdictReadWorkflow(sWorkflow: &str) -> DecodedJournalObject {
         let recordPolicy = JournalIntegerDigitPolicy::frecordCreate(0).unwrap();
@@ -241,6 +261,31 @@ mod tests {
             let errorRead = fsaFindPreflightErrors(&fdictReadWorkflow(sWorkflow), &json!({}), 1, None,
                 async |_: &str| panic!("unexpected read"), async |_: &str, _: &str| panic!("unexpected read")).await.unwrap_err();
             assert_eq!(errorRead.to_string(), sReason);
+        }
+    }
+
+    #[tokio::test]
+    async fn fnWriteTheLogBeforeTheFinalEventAndStopAtAFailedDelivery() {
+        let listExpected = [
+            json!(["log", {"sType":"started", "sCommand":"runFrom:2"}]),
+            json!(["log", {"sType":"output", "sLine":"ERROR: first"}]),
+            json!(["log", {"sType":"output", "sLine":"ERROR: second"}]),
+            json!(["event", {"sType":"preflightFailed", "listErrors":["first", "second"]}]),
+            json!(["write"]),
+            json!(["event", {"sType":"failed", "iExitCode":1, "sLogPath":"/logs/run.log"}]),
+        ];
+        for iFailure in 0..=listExpected.len() {
+            let listCalls = std::cell::RefCell::new(Vec::new());
+            let fnRecordCall = |jsonCall: Value| {
+                listCalls.borrow_mut().push(jsonCall);
+                if listCalls.borrow().len() == iFailure + 1 { Err(io::Error::other("stopped")) } else { Ok(()) }
+            };
+            let resultReport = fiReportPreflightFailure("runFrom:2", "/logs/run.log", &["first".into(), "second".into()],
+                async |jsonEvent| fnRecordCall(json!(["log", jsonEvent])),
+                async |jsonEvent| fnRecordCall(json!(["event", jsonEvent])), async || fnRecordCall(json!(["write"]))).await;
+            assert_eq!(*listCalls.borrow(), listExpected[..listExpected.len().min(iFailure + 1)]);
+            if iFailure == listExpected.len() { assert_eq!(resultReport.unwrap(), 1); }
+            else { assert_eq!(resultReport.unwrap_err().to_string(), "stopped"); }
         }
     }
 
