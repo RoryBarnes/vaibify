@@ -278,8 +278,9 @@ def test_the_poll_wire_carries_states_and_a_run_summary_never_the_test_lists(
     outgrow the batched read. The wire carries only what the page
     applies: each category's derived state with its counts, the names
     of any test file no run has recorded and of any that no command is
-    known to run, with the hub's sentences about the latter (file
-    names, never node ids), the newest run's identity with the hub's
+    known to run, with the hub's sentences about the latter, and of any
+    left over in a category the step does not count, with its sentence
+    (file names, never node ids), the newest run's identity with the hub's
     word on whether
     it started that run, and whether that run still stands. The per-run
     verdicts the file half computes ride a private key that is popped
@@ -304,7 +305,8 @@ def test_the_poll_wire_carries_states_and_a_run_summary_never_the_test_lists(
             "bHasMarkerInfo", "bLegacy", "sNotCurrentBecause",
             "listNeverRunFiles", "listUndeclaredFiles",
             "listCoverageUnknownFiles", "sUnrunFilesNote",
-            "listUndeclaredPassingFiles", "sUndeclaredPassingNote"}
+            "listUndeclaredPassingFiles", "sUndeclaredPassingNote",
+            "listUnneededTierFiles", "sUnneededTierNote"}
         assert dictState["sState"] in ("failed", "passed", "untested")
         assert dictState["listNeverRunFiles"] == []
         assert dictState["listUndeclaredFiles"] == []
@@ -312,4 +314,6 @@ def test_the_poll_wire_carries_states_and_a_run_summary_never_the_test_lists(
         assert dictState["sUnrunFilesNote"] == ""
         assert dictState["listUndeclaredPassingFiles"] == []
         assert dictState["sUndeclaredPassingNote"] == ""
+        assert dictState["listUnneededTierFiles"] == []
+        assert dictState["sUnneededTierNote"] == ""
     assert "dictTestFiles" not in json.dumps(dictAnswer)
