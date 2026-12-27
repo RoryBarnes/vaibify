@@ -35,6 +35,7 @@ from .. import researcherNotices
 from .. import runOutputBaseline
 from .. import scriptChangeEvidence
 from .. import stepDependencyScan
+from .. import testCategoryAnswers
 from .. import testCategoryVerdict
 from .. import testCommandCoverage
 from .. import verificationProgress
@@ -1596,6 +1597,11 @@ async def _fdictFetchOutputStatus(
         dependencyEdges.fdictDescribeEdgesByStep(
             dictWorkflow, dictRest.get("dictMaxMtimeByStep"),
             dictUpstreamEvidence, dictRest.get("dictStepLevels")))
+    dictRest[dependencyEdges.S_VERDICTS_WIRE_KEY] = (
+        dependencyEdges.fdictFoldVerdictsByStep(
+            dictRest[dependencyEdges.S_EDGES_WIRE_KEY]))
+    dictRest[testCategoryAnswers.S_ANSWERS_WIRE_KEY] = (
+        testCategoryAnswers.fdictDescribeAnswersByStep(dictWorkflow))
     _fnSaveIfLevelHighWaterChanged(
         dictCtx, sContainerId, dictWorkflow, dictRest,
     )
@@ -4047,8 +4053,9 @@ _LIST_MARKER_CATEGORY_KEYS = [
 def _fbApplyCategoryState(dictVerify, sVerifyKey, sNewValue):
     """Write one derived category state; return True if it changed.
 
-    A workflow with no commands for a category declares it
-    ``unnecessary`` and that is never silently re-locked: a derived
+    ``unnecessary`` stands only for a category with a stated reason
+    or on a step that need not answer (the derivation withdraws it
+    anywhere else), and that is never silently re-locked: a derived
     pass or fail is refused with a warning so the discrepancy stays
     observable, and a derived ``untested`` is simply not applied.
     """
@@ -4058,9 +4065,9 @@ def _fbApplyCategoryState(dictVerify, sVerifyKey, sNewValue):
     if sCurrent == "unnecessary":
         if sNewValue != "untested":
             logger.warning(
-                "Marker reports %s for %s but the workflow declares this "
-                "category as empty (\"unnecessary\"); ignoring marker so "
-                "the derived state stays observable.",
+                "Marker reports %s for %s but the workflow says this "
+                "category needs no tests (\"unnecessary\"); ignoring marker "
+                "so the derived state stays observable.",
                 sNewValue, sVerifyKey,
             )
         return False

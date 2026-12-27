@@ -38,6 +38,7 @@ from pathlib import Path
 import pytest
 
 from tests.sessionTokenTestHelper import fsBootstrapCredential
+from tests.stepTestFixtures import fdictTestsWithReasons
 
 
 pytestmark = pytest.mark.exclusive
@@ -108,6 +109,9 @@ def test_numbers_were_written():
 """
 
 
+_S_TEST_COMMAND = "python3 -m pytest tests/test_integrity_makeNumbers.py"
+
+
 def _fdictProjectDocument():
     return {
         "sPlotDirectory": "Plot", "sFigureType": "png", "iNumberOfCores": 1,
@@ -119,7 +123,15 @@ def _fdictProjectDocument():
             ],
             "saInputDataFiles": [S_INPUT],
             "saOutputDataFiles": [S_OUTPUT],
-            "saTestCommands": ["python3 -m pytest tests/test_integrity_makeNumbers.py"],
+            "saTestCommands": [_S_TEST_COMMAND],
+            # Each category is answered: integrity by the step's test,
+            # the other two by a stated reason.
+            "dictTests": dict(
+                fdictTestsWithReasons(["qualitative", "quantitative"]),
+                dictIntegrity={
+                    "saCommands": [_S_TEST_COMMAND],
+                    "sFilePath": S_STEP + "/tests/"
+                                 "test_integrity_makeNumbers.py"}),
             "saPlotCommands": [
                 f"python3 makePlot.py --output {S_PLOT_TEMPLATE}",
             ],
@@ -135,6 +147,8 @@ def _fdictProjectDocument():
             "saInputDataFiles": [S_SCALE],
             "saOutputDataFiles": [S_DOWNSTREAM_OUTPUT],
             "saTestCommands": [], "saPlotCommands": [], "saPlotFiles": [],
+            "dictTests": fdictTestsWithReasons(
+                ["integrity", "qualitative", "quantitative"]),
         }],
     }
 

@@ -460,3 +460,55 @@ def testThePollCallsIdenticalBytesCurrentAndSetsNoFlag():
         "sUpToDate"] == "current"
     assert not project.fdictVerificationOf("B").get("bUpstreamModified")
     assert "dictTestSourceMtimeByStep" not in dictAnswer
+
+
+# ------------------------------------------ the badge's verdict is the hub's
+
+
+def _fdictEdge(sUpstreamStatus, sUpToDate):
+    return {"iUpstreamStep": 0, "sUpstreamStatus": sUpstreamStatus,
+            "sUpToDate": sUpToDate, "sReason": ""}
+
+
+@pytest.mark.falsification
+@pytest.mark.parametrize("listEdges,sExpected", [
+    ([_fdictEdge("passed", "current")], "passed"),
+    ([_fdictEdge("failed", "current")], "failed"),
+    ([_fdictEdge("passed", "stale")], "failed"),
+    ([_fdictEdge("unknown", "current")], "untested"),
+    ([_fdictEdge("passed", "unknown")], "untested"),
+    ([_fdictEdge("passed", "current"), _fdictEdge("passed", "unknown")],
+     "untested"),
+    ([_fdictEdge("passed", "unknown"), _fdictEdge("failed", "current")],
+     "failed"),
+])
+def testTheDependenciesVerdictIsFoldedByTheHub(listEdges, sExpected):
+    """The badge fails on a failing or stale edge, and is unknown otherwise
+    unless every edge is known good.
+
+    The fold the page once did for itself, stated as a table: an
+    upstream step that does not hold Level 1, or a stale edge, fails
+    the badge; an edge the hub could not judge leaves it untested; only
+    edges that are all current under steps that all hold Level 1 pass.
+
+    Kills: reading an edge the hub could not judge as passed.
+    """
+    assert dependencyEdges.fsFoldEdgeVerdicts(listEdges) == sExpected
+
+
+@pytest.mark.falsification
+def testEveryPollShipsTheDependenciesVerdict():
+    """The real poll carries each step's folded verdict beside its edges.
+
+    Step B (index 1, label A02) reads step A by a token and A's file
+    differs from what B used, so B's verdict is failed. Steps A and C
+    have no upstream step and are absent.
+
+    Kills: the poll no longer shipping the Dependencies verdict.
+    """
+    project = _projectWithTheUpstreamNewer({"StepA/out.dat": "9" * 64})
+    dictAnswer = _fdictRealPoll(project)
+    assert dictAnswer["dictDependencyVerdictByStep"] == {"1": "failed"}
+    projectCurrent = _projectWithTheUpstreamNewer({"StepA/out.dat": "0" * 64})
+    assert _fdictRealPoll(projectCurrent)[
+        "dictDependencyVerdictByStep"] == {"1": "passed"}

@@ -273,8 +273,8 @@ def testTheRouteRefusesTheWholeRequestWhenOneNameMayNotGo():
 def testALeftoverInATierTheStepDoesNotNeedIsNamedAsInformation(tmp_path):
     """Kills: leaving a not-applicable tier's leftover file unnamed.
 
-    The step declares no qualitative commands, so that tier is not
-    applicable and no warning is written for it. Its files are still in
+    The step states a reason its qualitative tier does not apply, so
+    no warning is written for it. Its files are still in
     the folder -- the old one and the one its commands used to name --
     and the researcher can delete only what is named: the hub names
     them in a note of their own. The step keeps Level 1.
@@ -282,7 +282,9 @@ def testALeftoverInATierTheStepDoesNotNeedIsNamedAsInformation(tmp_path):
     sRepo = _fsBuildProjectWithOldPassingFiles(tmp_path, [S_OLD_QUALITATIVE])
     dictWorkflow = _fdictWorkflowFor(sRepo)
     dictStep = dictWorkflow["listSteps"][0]
-    dictStep["dictTests"]["dictQualitative"]["saCommands"] = []
+    dictStep["dictTests"]["dictQualitative"] = {
+        "saCommands": [], "sFilePath": "",
+        "sNotApplicableReason": "The outputs have no names to check."}
     dictStep["dictVerification"]["sQualitative"] = "unnecessary"
     dictWorkflow, _dictCtx, dictAnswer = _ftPollASignedOffStep(
         sRepo, dictWorkflow)

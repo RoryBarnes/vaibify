@@ -24,6 +24,7 @@ call time, as ``llmTestGeneration`` does, so a patch of a
 import posixpath
 
 from . import testGenerator as moduleGenerator
+from .testCategoryAnswers import S_NO_DATA_OUTPUTS_SENTENCE
 
 
 __all__ = [
@@ -49,7 +50,7 @@ def _fsIntegrityNotApplicableReason(listdictReports, dictStandards):
     if dictStandards["listStandards"]:
         return ""
     if not listdictReports:
-        return "This step declares no output data files to check."
+        return S_NO_DATA_OUTPUTS_SENTENCE
     raise RuntimeError(
         "Integrity standards came out empty although the step's outputs "
         "exist; an existing output always yields existence and size "
@@ -62,7 +63,7 @@ def _fsQualitativeNotApplicableReason(listdictReports, dictStandards):
     if dictStandards["listStandards"]:
         return ""
     if not listdictReports:
-        return "This step declares no output data files to check."
+        return S_NO_DATA_OUTPUTS_SENTENCE
     if not _fbEveryOutputWasAnalyzed(listdictReports):
         return ""
     sUnreadable = _fsDescribeUnreadableNames(listdictReports)
@@ -94,7 +95,7 @@ def _fsDescribeUnreadableNames(listdictReports):
 def _fsQuantitativeNotApplicableReason(listdictReports):
     """Return why quantitative checks are N/A, or "" when they apply."""
     if not listdictReports:
-        return "This step declares no output data files to check."
+        return S_NO_DATA_OUTPUTS_SENTENCE
     if not _fbEveryOutputWasAnalyzed(listdictReports):
         return ""
     if any(dictReport.get("listBenchmarks") for dictReport in listdictReports):

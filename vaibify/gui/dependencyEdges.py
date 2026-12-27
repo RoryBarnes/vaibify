@@ -34,6 +34,12 @@ Every poll therefore ships, for each edge of the server's own graph:
 
 The page draws these and computes none of them. A step with no upstream
 step is absent from the answer.
+
+The Dependencies badge is the fold of a step's edges, and the poll
+ships that too (``dictDependencyVerdictByStep``): ``failed`` when an
+upstream step does not hold Level 1 or an edge is stale, ``untested``
+when either is unknown for any edge, ``passed`` otherwise. The page
+folded the edges itself until 2026-12-27, a second judge of one badge.
 """
 
 from vaibify.reproducibility import levelGates
@@ -47,12 +53,20 @@ __all__ = [
     "S_STANDING_FAILED",
     "S_STANDING_PASSED",
     "S_STANDING_UNKNOWN",
+    "S_VERDICTS_WIRE_KEY",
     "fdictDescribeEdgesByStep",
+    "fdictFoldVerdictsByStep",
+    "fsFoldEdgeVerdicts",
     "fsDescribeStaleEdge",
     "fsDescribeUnjudgedEdge",
 ]
 
 S_EDGES_WIRE_KEY = "dictDependencyEdgesByStep"
+S_VERDICTS_WIRE_KEY = "dictDependencyVerdictByStep"
+
+S_VERDICT_FAILED = "failed"
+S_VERDICT_UNTESTED = "untested"
+S_VERDICT_PASSED = "passed"
 
 S_STANDING_PASSED = levelGates.S_LEVEL_ONE_STANDING_PASSED
 S_STANDING_FAILED = levelGates.S_LEVEL_ONE_STANDING_FAILED
@@ -227,3 +241,28 @@ def fdictDescribeEdgesByStep(
                 _fdictDescribeEdge(dictWorkflow, iStep, iUpstream, dictContext)
                 for iUpstream in listUpstream]
     return dictResult
+
+
+def fsFoldEdgeVerdicts(listEdges):
+    """Return the Dependencies verdict of a step, from its edges.
+
+    ``failed`` when any upstream step does not hold Level 1 or any edge
+    is stale; otherwise ``untested`` when a standing or an edge is
+    unknown; otherwise ``passed``.
+    """
+    bAnyUnknown = False
+    for dictEdge in listEdges:
+        if dictEdge.get("sUpstreamStatus") == S_STANDING_FAILED or (
+                dictEdge.get("sUpToDate") == fileStatusManager._S_EDGE_STALE):
+            return S_VERDICT_FAILED
+        bAnyUnknown = bAnyUnknown or (
+            dictEdge.get("sUpstreamStatus") != S_STANDING_PASSED
+            or dictEdge.get("sUpToDate") != fileStatusManager._S_EDGE_CURRENT)
+    return S_VERDICT_UNTESTED if bAnyUnknown else S_VERDICT_PASSED
+
+
+def fdictFoldVerdictsByStep(dictEdgesByStep):
+    """Return ``{str(iStep): verdict}`` for every step that has an edge."""
+    return {
+        sStep: fsFoldEdgeVerdicts(listEdges)
+        for sStep, listEdges in (dictEdgesByStep or {}).items()}

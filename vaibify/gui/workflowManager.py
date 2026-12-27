@@ -10,6 +10,7 @@ from collections import OrderedDict
 
 from vaibify.config.registryManager import fbIsHostProject
 from vaibify.docker.execLane import S_HUB_PYTHON_COMMAND
+from vaibify.reproducibility import stepPredicates
 from . import stateManager, workflowMigrations
 from .pipelineUtils import fdictCarryRunScriptRecord
 from .workflowFieldTypes import fsDescribeUntypedField
@@ -1240,13 +1241,6 @@ T_VERIFICATION_STATES = (
 )
 
 
-_T_VERIFICATION_CATEGORY_KEYS = (
-    ("dictIntegrity", "sIntegrity"),
-    ("dictQualitative", "sQualitative"),
-    ("dictQuantitative", "sQuantitative"),
-)
-
-
 def fbStepRequiresTests(dictStep):
     """Return True when data commands exist but no test commands."""
     bHasData = len(dictStep.get("saDataCommands", [])) > 0
@@ -1254,53 +1248,68 @@ def fbStepRequiresTests(dictStep):
     return bHasData and not bHasTests
 
 
-def _fbApplyUnnecessaryUnitTest(dictVerify, dictTests):
-    """Mark sUnitTest unnecessary when no category defines commands.
+def _fbApplyUnnecessaryUnitTest(dictVerify, dictStep):
+    """Keep the aggregate's "unnecessary" true to the step's commands.
 
-    Aggregate stays "unnecessary" only when every per-category command
-    list is empty. Idempotent. Returns True when the field changed.
+    "unnecessary" says the step has no test to run. An "untested"
+    aggregate of a step with no test command becomes it; one beside a
+    command, in a category or outside them, returns to "untested",
+    because that command has not run. Returns True on a change.
     """
-    bAnyCommands = False
-    for sCategory, _sVerifyKey in _T_VERIFICATION_CATEGORY_KEYS:
-        if dictTests.get(sCategory, {}).get("saCommands"):
-            bAnyCommands = True
-            break
-    if bAnyCommands:
+    bHasCommands = stepPredicates.fbStepHasTestCommands(dictStep)
+    sCurrent = dictVerify.get("sUnitTest")
+    if (sCurrent, bHasCommands) not in (
+            ("untested", False), ("unnecessary", True)):
         return False
-    if dictVerify.get("sUnitTest") != "untested":
-        return False
-    dictVerify["sUnitTest"] = "unnecessary"
+    dictVerify["sUnitTest"] = "untested" if bHasCommands else "unnecessary"
     return True
 
 
-def _fbApplyUnnecessaryToStep(dictStep):
-    """Rewrite empty-command verification fields to "unnecessary".
+def _fsDeriveCategoryWord(dictStep, sTestsKey, sCurrent):
+    """Return the word a test category's field holds, given its answer.
 
-    Only flips a field that is currently "untested" — preserves any
-    pass/fail/error result already recorded. Returns True when any
-    field changed.
+    "unnecessary" stands only where there is nothing to run and that is
+    an answer: a stated reason, or a step that need not answer. A
+    category with tests or with no answer returns to "untested". Only
+    those two words are exchanged; a recorded result is kept, and an
+    underived category (sError) is an error, never green N/A.
+    """
+    sAnswer = stepPredicates.fsTestCategoryAnswer(dictStep, sTestsKey)
+    bNothingToRun = sAnswer in (
+        stepPredicates.S_ANSWER_NOT_APPLICABLE,
+        stepPredicates.S_ANSWER_NOT_REQUIRED)
+    dictCategory = (dictStep.get("dictTests") or {}).get(sTestsKey) or {}
+    if bNothingToRun and sCurrent == "untested" and not (
+            dictCategory.get("sError")):
+        return "unnecessary"
+    if not bNothingToRun and sCurrent == "unnecessary":
+        return "untested"
+    return sCurrent
+
+
+def _fbApplyUnnecessaryToStep(dictStep):
+    """Make each test field's "unnecessary" agree with the step's answers.
+
+    Returns True when any field changed.
     """
     dictVerify = dictStep.setdefault("dictVerification", {})
-    dictTests = dictStep.get("dictTests", {}) or {}
     bChanged = False
-    for sCategory, sVerifyKey in _T_VERIFICATION_CATEGORY_KEYS:
-        dictCategory = dictTests.get(sCategory, {})
-        # An underived category (sError) is an error, never green N/A.
-        if dictCategory.get("saCommands") or dictCategory.get("sError"):
-            continue
-        if dictVerify.get(sVerifyKey) != "untested":
-            continue
-        dictVerify[sVerifyKey] = "unnecessary"
-        bChanged = True
-    if _fbApplyUnnecessaryUnitTest(dictVerify, dictTests):
+    for _sName, sTestsKey, sVerifyKey in stepPredicates.T_TEST_CATEGORIES:
+        sCurrent = dictVerify.get(sVerifyKey)
+        sDerived = _fsDeriveCategoryWord(dictStep, sTestsKey, sCurrent)
+        if sDerived != sCurrent:
+            dictVerify[sVerifyKey] = sDerived
+            bChanged = True
+    if _fbApplyUnnecessaryUnitTest(dictVerify, dictStep):
         bChanged = True
     return bChanged
 
 
 def fbDeriveUnnecessaryVerification(dictWorkflow):
-    """Rewrite "untested" → "unnecessary" for every command-free category.
+    """Make every step's stored "unnecessary" agree with its answers.
 
-    The single source of truth for the "no tests defined here" state.
+    The one place the word is written or withdrawn for a step's test
+    fields (``stepPredicates.fsTestCategoryAnswer`` holds the rule).
     Idempotent — safe to call on load and on save. Returns True when
     any step changed so callers can persist.
     """

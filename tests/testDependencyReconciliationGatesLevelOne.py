@@ -27,6 +27,7 @@ import pytest
 from vaibify.gui import stepDependencyScan
 from vaibify.reproducibility import dependencyFindings, levelGates
 from vaibify.reproducibility.repoFiles import HostRepoFiles
+from tests.stepTestFixtures import fnDeclareTestsInEveryCategory
 
 
 S_PLOT_SCRIPT = "PlotResults/plot.py"
@@ -42,11 +43,13 @@ def _fdictPassedVerification():
 
 
 def _fdictStep(sStepId, sLabel, sDirectory, sOutput, sCommand):
-    return {"sStepId": sStepId, "sName": sDirectory, "sLabel": sLabel,
-            "sDirectory": sDirectory, "bNoInputData": True,
-            "saOutputDataFiles": [sOutput], "saPlotFiles": [],
-            "saDataCommands": [sCommand],
-            "dictVerification": _fdictPassedVerification()}
+    dictStep = {"sStepId": sStepId, "sName": sDirectory, "sLabel": sLabel,
+                "sDirectory": sDirectory, "bNoInputData": True,
+                "saOutputDataFiles": [sOutput], "saPlotFiles": [],
+                "saDataCommands": [sCommand],
+                "dictVerification": _fdictPassedVerification()}
+    fnDeclareTestsInEveryCategory(dictStep)
+    return dictStep
 
 
 def _fsSha256(sText):

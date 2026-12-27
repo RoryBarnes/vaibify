@@ -28,6 +28,7 @@ import pytest
 from vaibify.gui import dependencyEdges
 from vaibify.reproducibility import levelGates
 from vaibify.reproducibility.repoFiles import HostRepoFiles
+from tests.stepTestFixtures import fnDeclareTestsInEveryCategory
 
 
 S_BELOW = levelGates.S_UPSTREAM_BELOW_LEVEL_ONE_CRITERION
@@ -49,11 +50,13 @@ def _fdictFailedVerification():
 
 
 def _fdictStep(sStepId, sLabel, sDirectory, sOutput, sCommand):
-    return {"sStepId": sStepId, "sName": sDirectory, "sLabel": sLabel,
-            "sDirectory": sDirectory, "bNoInputData": True,
-            "saOutputDataFiles": [sOutput], "saPlotFiles": [],
-            "saDataCommands": [sCommand],
-            "dictVerification": _fdictPassedVerification()}
+    dictStep = {"sStepId": sStepId, "sName": sDirectory, "sLabel": sLabel,
+                "sDirectory": sDirectory, "bNoInputData": True,
+                "saOutputDataFiles": [sOutput], "saPlotFiles": [],
+                "saDataCommands": [sCommand],
+                "dictVerification": _fdictPassedVerification()}
+    fnDeclareTestsInEveryCategory(dictStep)
+    return dictStep
 
 
 def _fdictChain(sRepo):

@@ -69,12 +69,21 @@ from .repoFiles import ffilesEnsureRepoFiles, fsRepoRootOf
 from .manifestPaths import fdictWorkflowTemplateValues
 from .reproduceScriptGenerator import S_REPRODUCE_SCRIPT_FILENAME
 from .stepPredicates import (
-    _T_GREEN_VERIF_VALUES,
+    S_ANSWER_NOT_REQUIRED,
+    S_ANSWER_TESTED,
+    S_ANSWER_UNANSWERED,
+    T_TEST_CATEGORIES,
     _T_TEST_VERIF_KEYS,
     fbSignOffCoversDataFiles,
+    fbStepHasTestCommands,
+    fbStepTestResultsGreen,
     fbStepTestsPassing,
     fbStepTimingClean,
     fbStepUserApproved,
+    fbTestCategoryAnswerMet,
+    fbUnitTestAggregateGreen,
+    flistUnansweredTestCategories,
+    fsTestCategoryAnswer,
 )
 
 __all__ = [
@@ -596,8 +605,14 @@ def flistLevel1Blockers(
     ``sCriterion`` is one of ``"input-data-undeclared"``,
     ``"user-not-approved"``, ``"upstream-modified"``,
     ``"outputs-modified"``, ``"script-stale"``, ``"axis-not-green"``,
-    ``"test-freshness-unchecked"``, ``"attestation-stale"``,
+    ``"test-category-unanswered"``, ``"test-freshness-unchecked"``,
+    ``"attestation-stale"``,
     ``"upstream-below-level-one"`` or ``"upstream-level-one-unknown"``.
+    ``test-category-unanswered`` fires for a step that must answer its
+    test categories (``stepPredicates.fbStepMustAnswerTestCategories``)
+    when one has neither tests nor a stated reason; the entry names
+    them in ``listUnansweredCategories``. It is not a failing test: no
+    test exists to fail.
     The last two go to a step with no blocker of its own when a step it
     depends on does not hold Level 1 (or cannot be checked): a step is
     no more self-consistent than the outputs it uses. A step that has
@@ -620,7 +635,8 @@ def flistLevel1Blockers(
     the step's own files did (``listModifiedFiles``), and names exactly
     those files. Priority order is ``input-data-undeclared`` >
     ``upstream-modified`` > ``outputs-modified`` > ``script-stale``
-    > ``axis-not-green`` > ``test-freshness-unchecked`` >
+    > ``axis-not-green`` > ``test-category-unanswered`` >
+    ``test-freshness-unchecked`` >
     ``attestation-stale`` > ``user-not-approved``.
     The list is sorted by ``iStepIndex`` so rendering order is
     deterministic. Returns ``[]`` for an L1-clean workflow or one with
@@ -742,7 +758,7 @@ def _fdictBuildStepBlocker(
 
     Priority: ``input-data-undeclared`` > ``upstream-modified`` >
     ``outputs-modified`` > ``script-stale`` > ``axis-not-green`` >
-    ``test-freshness-unchecked``
+    ``test-category-unanswered`` > ``test-freshness-unchecked``
     > ``attestation-stale`` > ``user-not-approved``. The declaration
     criterion leads because it
     is a contract gap, not a freshness signal — until the researcher
@@ -779,10 +795,14 @@ def _fdictBuildStepBlocker(
             dictWorkflow, iStepIndex, dictStep,
             (dictScriptStatus or {}).get(iStepIndex),
         )
-    if not fbStepTestsPassing(dictStep):
+    if not fbStepTestResultsGreen(dictStep):
         return _fdictAxisNotGreenBlocker(
             dictWorkflow, iStepIndex, dictStep, filesRepo,
         )
+    listUnanswered = flistUnansweredTestCategories(dictStep)
+    if listUnanswered:
+        return _fdictTestCategoryUnansweredBlocker(
+            dictWorkflow, iStepIndex, listUnanswered)
     listUnchecked = (dictUnknownFreshnessByStep or {}).get(iStepIndex)
     if listUnchecked:
         return _fdictFreshnessUncheckedBlocker(
@@ -1100,6 +1120,47 @@ def _fnApplyUpstreamLevelOne(dictWorkflow, dictBlockerByStep, dictVerdicts):
             dictWorkflow, sCriterion, listBelow)
 
 
+S_TEST_CATEGORY_UNANSWERED_CRITERION = "test-category-unanswered"
+
+
+def fsDescribeUnansweredCategories(listUnanswered):
+    """Return the sentence naming a step's unanswered test categories.
+
+    It names every way to answer one. A reason is the researcher's to
+    give, or the test generator's when it finds nothing to check; the
+    sentence says so because an agent cannot give one.
+    """
+    bOne = len(listUnanswered) == 1
+    return (
+        "No tests and no stated reason for "
+        + ", ".join(listUnanswered) + ". Each test category needs tests "
+        "that pass or a reason it does not apply: generate tests for "
+        + ("it" if bOne else "them") + ", or state the reason from the "
+        "category's ⋯ menu (the researcher's to give).")
+
+
+def _fdictTestCategoryUnansweredBlocker(
+    dictWorkflow, iStepIndex, listUnanswered,
+):
+    """Build the ``test-category-unanswered`` blocker entry for one step.
+
+    Every test the step declares passes, and a category it must answer
+    has neither tests nor a stated reason. Nothing failed and nothing
+    is stale, so no file is marked: the answer is what is missing.
+    """
+    return {
+        "iLevel": 1,
+        "iStepIndex": iStepIndex,
+        "sStepLabel": _fsLabelForStep(dictWorkflow, iStepIndex),
+        "sScope": "step",
+        "sCriterion": S_TEST_CATEGORY_UNANSWERED_CRITERION,
+        "listUnansweredCategories": list(listUnanswered),
+        "listOffendingFiles": [],
+        "listOffendingUpstreamSteps": [],
+        "sRemediationHint": fsDescribeUnansweredCategories(listUnanswered),
+    }
+
+
 def _fdictFreshnessUncheckedBlocker(dictWorkflow, iStepIndex, listPaths):
     """Build the ``test-freshness-unchecked`` blocker entry for one step.
 
@@ -1282,25 +1343,36 @@ _S_MARKER_DRIFT_HINT = (
 )
 
 
-_T_AXIS_CATEGORY_NAMES = (
-    ("sUnitTest", "unit"),
-    ("sIntegrity", "integrity"),
-    ("sQualitative", "qualitative"),
-    ("sQuantitative", "quantitative"),
-)
+def _fsNonGreenAxisValue(dictV, sAxisKey):
+    """Return what a non-green axis reads, for the hint and the sub-state.
+
+    A test that has commands and no recorded result, or the stale word
+    ``unnecessary`` beside them, has not been run: ``untested``.
+    """
+    sValue = dictV.get(sAxisKey)
+    if sValue is None or sValue == "unnecessary":
+        return "untested"
+    return sValue
 
 
 def _flistNonGreenAxes(dictStep):
-    """Return ``[(sCategoryName, sValue)]`` for every non-green test axis."""
+    """Return ``[(sCategoryName, sValue)]`` for every non-green test axis.
+
+    The aggregate, and each category that has an answer and is not met.
+    A category with no answer is not a test result and is not listed:
+    it belongs to ``test-category-unanswered``.
+    """
     dictV = dictStep.get("dictVerification", {}) or {}
     listResult = []
-    for sAxisKey, sCategoryName in _T_AXIS_CATEGORY_NAMES:
-        if sAxisKey not in dictV:
+    if not fbUnitTestAggregateGreen(dictStep):
+        listResult.append(("unit", _fsNonGreenAxisValue(dictV, "sUnitTest")))
+    for sCategoryName, sTestsKey, sAxisKey in T_TEST_CATEGORIES:
+        if fsTestCategoryAnswer(dictStep, sTestsKey) == S_ANSWER_UNANSWERED:
             continue
-        sValue = dictV[sAxisKey]
-        if sValue in _T_GREEN_VERIF_VALUES:
+        if fbTestCategoryAnswerMet(dictStep, sTestsKey, sAxisKey):
             continue
-        listResult.append((sCategoryName, sValue))
+        listResult.append(
+            (sCategoryName, _fsNonGreenAxisValue(dictV, sAxisKey)))
     return listResult
 
 
@@ -5887,37 +5959,46 @@ def _fbStepHasNoActivity(dictStep):
 
 
 def _ftCountGreenAxes(dictStep):
-    """Return ``(iGreen, iPresent)`` over the step's present test axes."""
+    """Return ``(iGreen, iPresent)`` over the step's test requirements."""
+    listRequirements = _flistStepTestAxisRequirements(dictStep, False)
+    iGreen = sum(1 for _sAxisKey, bMet in listRequirements if bMet is True)
+    return (iGreen, len(listRequirements))
+
+
+def _flistStepTestAxisRequirements(dictStep, bFreshnessUnchecked):
+    """Return ``[(sAxisKey, bMet)]`` over the step's test requirements.
+
+    The aggregate, when the step records one, and one entry per
+    category. A category that has tests, a stated reason or no answer
+    is listed whether or not the verification holds a field for it: a
+    missing field once left the category unasked. A category of a step
+    that need not answer is listed only when its field is present.
+
+    A recorded pass whose digests could not be compared with the files
+    is neither met nor unmet: ``bMet`` is None, which counts in the
+    total and never as satisfied, exactly as an unverifiable remote
+    does at L2. Anything else stays as it reads however the freshness
+    check went: a reason was never a test result.
+    """
     dictV = {}
     if isinstance(dictStep, dict):
         dictV = dictStep.get("dictVerification") or {}
     if not isinstance(dictV, dict):
-        dictV = {}
-    iGreen, iPresent = 0, 0
-    for sAxisKey in _T_TEST_VERIF_KEYS:
-        if sAxisKey not in dictV:
-            continue
-        iPresent += 1
-        if dictV[sAxisKey] in _T_GREEN_VERIF_VALUES:
-            iGreen += 1
-    return (iGreen, iPresent)
-
-
-def _flistStepTestAxisRequirements(dictV, bFreshnessUnchecked):
-    """Return ``[(sAxisKey, bMet)]`` over the step's PRESENT test axes.
-
-    A green axis whose recorded digests could not be compared with the
-    files is neither met nor unmet: ``bMet`` is None, which counts in
-    the total and never as satisfied, exactly as an unverifiable remote
-    does at L2. A red axis stays False however the freshness check went.
-    """
+        return []
     listRequirements = []
-    for sAxisKey in _T_TEST_VERIF_KEYS:
-        if sAxisKey not in dictV:
+    if "sUnitTest" in dictV:
+        bGreen = fbUnitTestAggregateGreen(dictStep)
+        bUnchecked = bFreshnessUnchecked and bGreen and (
+            fbStepHasTestCommands(dictStep))
+        listRequirements.append(("sUnitTest", None if bUnchecked else bGreen))
+    for _sCategory, sTestsKey, sAxisKey in T_TEST_CATEGORIES:
+        sAnswer = fsTestCategoryAnswer(dictStep, sTestsKey)
+        if sAnswer == S_ANSWER_NOT_REQUIRED and sAxisKey not in dictV:
             continue
-        bGreen = dictV[sAxisKey] in _T_GREEN_VERIF_VALUES
-        listRequirements.append(
-            (sAxisKey, None if bGreen and bFreshnessUnchecked else bGreen))
+        bMet = fbTestCategoryAnswerMet(dictStep, sTestsKey, sAxisKey)
+        bUnchecked = bFreshnessUnchecked and bMet and (
+            sAnswer == S_ANSWER_TESTED)
+        listRequirements.append((sAxisKey, None if bUnchecked else bMet))
     return listRequirements
 
 
@@ -5926,7 +6007,9 @@ def _flistStepLevel1Requirements(
 ):
     """Return ``[(sName, bMet)]`` over the step's L1 requirements.
 
-    Requirements: one per PRESENT test axis, plus user attestation,
+    Requirements: the test aggregate and one per test category that
+    has tests, a stated reason or no answer
+    (``_flistStepTestAxisRequirements``), plus user attestation,
     plus timing cleanliness, plus an explicit input-data declaration
     (files listed in ``saInputDataFiles`` or the ``bNoInputData``
     flag). The declaration requirement is read directly from the
@@ -5945,13 +6028,8 @@ def _flistStepLevel1Requirements(
     """
     if fbStepIsAiDeclaration(dictStep):
         return []
-    dictV = {}
-    if isinstance(dictStep, dict):
-        dictV = dictStep.get("dictVerification") or {}
-    if not isinstance(dictV, dict):
-        dictV = {}
     listRequirements = _flistStepTestAxisRequirements(
-        dictV, bool(listUncheckedFreshnessFiles),
+        dictStep, bool(listUncheckedFreshnessFiles),
     )
     listRequirements.append(
         ("user-attestation", fbStepUserApproved(dictStep)))

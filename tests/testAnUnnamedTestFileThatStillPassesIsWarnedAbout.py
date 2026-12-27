@@ -190,8 +190,8 @@ def testAFileWhoseCoverageCannotBeReadIsNotWarnedAbout(tmp_path):
 def testACategoryTheStepDoesNotCountMakesNoClaim(tmp_path):
     """Not applicable means the marker is ignored, so nothing can stop being current.
 
-    The step declares no qualitative commands, so that category is not
-    applicable and the poll ignores whatever the marker says of it. An
+    The step states a reason its qualitative category does not apply,
+    so the poll ignores whatever the marker says of that category. An
     old qualitative file sits beside an old integrity file. The
     integrity category counts and is warned about; the qualitative one
     carries no sentence and names no file.
@@ -202,7 +202,9 @@ def testACategoryTheStepDoesNotCountMakesNoClaim(tmp_path):
         tmp_path, [S_OLD_INTEGRITY, S_OLD_QUALITATIVE])
     dictWorkflow = _fdictWorkflowFor(sRepo)
     dictStep = dictWorkflow["listSteps"][0]
-    dictStep["dictTests"]["dictQualitative"]["saCommands"] = []
+    dictStep["dictTests"]["dictQualitative"] = {
+        "saCommands": [], "sFilePath": "",
+        "sNotApplicableReason": "The outputs have no names to check."}
     dictStep["dictVerification"]["sQualitative"] = "unnecessary"
     dictWorkflow, _dictCtx, dictAnswer = _ftPollASignedOffStep(
         sRepo, dictWorkflow)

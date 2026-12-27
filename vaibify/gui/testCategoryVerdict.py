@@ -50,6 +50,8 @@ applied, which is where the Level 1 gate reads its hint from.
 import logging
 import posixpath
 
+from vaibify.reproducibility import stepPredicates
+
 from . import hubStartedTestRuns
 from . import testCommandCoverage
 from . import testMarkerContract
@@ -129,8 +131,21 @@ def _fbStepCountsCategory(dictStep, sCategory):
         "s" + sCategory.capitalize())
 
 
+def _fbStepNeedsNoTestsOf(dictStep, sCategory):
+    """True when the category is answered without tests, or needs no answer.
+
+    A stated reason, or a step that need not answer. A category with
+    no answer is neither: the step still owes it tests or a reason, so
+    a file in it is not called left over.
+    """
+    return stepPredicates.fsTestCategoryAnswer(
+        dictStep or {}, "dict" + sCategory.capitalize()) in (
+        stepPredicates.S_ANSWER_NOT_APPLICABLE,
+        stepPredicates.S_ANSWER_NOT_REQUIRED)
+
+
 def _fnNameFilesOfAnUnneededTier(dictStep, sCategory, dictState):
-    """Name the files no command names in a category the step does not count.
+    """Name the files no command names in a category that needs no tests.
 
     Read before the passing warning empties its list: in such a tier a
     file is neither a warning nor a hold, but it is still a leftover in
@@ -138,7 +153,7 @@ def _fnNameFilesOfAnUnneededTier(dictStep, sCategory, dictState):
     named. Information only; it feeds no blocker and no glyph.
     """
     sKey = testCommandCoverage.S_UNNEEDED_TIER_FILES_KEY
-    listFiles = [] if _fbStepCountsCategory(dictStep, sCategory) else (
+    listFiles = [] if not _fbStepNeedsNoTestsOf(dictStep, sCategory) else (
         list(dictState.get(testCommandCoverage.S_UNDECLARED_FILES_KEY) or [])
         + list(dictState.get(
             testCommandCoverage.S_UNDECLARED_PASSING_FILES_KEY) or []))

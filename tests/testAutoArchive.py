@@ -7,6 +7,7 @@ import pytest
 from tests.remoteBindingFixtures import (  # noqa: F401  (autouse fixture)
     fixtureBindingsFollowProjectJson,
 )
+from tests.stepTestFixtures import fdictTestsWithReasons
 from tests.dockerConnectionDoubles import (
     fconnectionDoubleWithNoContainerPaths,
 )
@@ -175,6 +176,8 @@ def _fdictBuildWorkflow():
                 "saPlotFiles": ["Plot/figure.pdf"],
                 "saOutputDataFiles": ["data.out"],
                 "bNoInputData": True,
+                "dictTests": fdictTestsWithReasons(
+                    ["integrity", "qualitative", "quantitative"]),
             },
         ],
         "dictSyncStatus": {

@@ -18,7 +18,9 @@ same failure on every machine.
 import copy
 
 import pytest
-from hypothesis import HealthCheck, given, settings, strategies as st
+from hypothesis import (
+    HealthCheck, find, given, settings, strategies as st,
+)
 
 from vaibify.gui import truthDerivation
 from vaibify.gui.fileStatusManager import (
@@ -57,9 +59,32 @@ S_STEP_DIRECTORY = "stepAlpha"
 S_OUTPUT_PATH = f"{S_REPO_ROOT}/{S_STEP_DIRECTORY}/table.csv"
 
 
+# How a generated step answers a test category. A stated reason is
+# drawn twice as often, so a step that answers all three is common
+# enough for the search to reach Level 1.
+LIST_CATEGORY_ANSWERS = ["reason", "reason", "tests", "empty"]
+
+
+def _fdictDeclareCategory(sAnswer, sTestsKey):
+    """Return one category's declaration for a drawn answer."""
+    if sAnswer == "tests":
+        return {"saCommands": ["python3 -m pytest tests/" + sTestsKey + ".py"],
+                "sFilePath": "tests/" + sTestsKey + ".py"}
+    if sAnswer == "reason":
+        return {"saCommands": [], "sFilePath": "",
+                "sNotApplicableReason": "Nothing of this kind to check."}
+    return {"saCommands": [], "sFilePath": ""}
+
+
 @st.composite
 def fdictGenerateStep(draw):
-    """Draw one step: any axis values, any sign-off, any freshness flags."""
+    """Draw one step: any axis values, any sign-off, any freshness flags.
+
+    The step declares a data output, so each of its three test
+    categories is drawn too: tests, a stated reason, or neither. A
+    generator that drew no answers produced only steps that could never
+    hold Level 1, and every property about Level 1 then held of nothing.
+    """
     dictVerification = draw(st.dictionaries(
         st.sampled_from(LIST_AXIS_KEYS), st.sampled_from(LIST_AXIS_VALUES)))
     dictVerification["sUser"] = draw(st.sampled_from(LIST_USER_VALUES))
@@ -68,14 +93,39 @@ def fdictGenerateStep(draw):
     if draw(st.booleans()):
         dictVerification["listModifiedFiles"] = [
             f"{S_STEP_DIRECTORY}/table.csv"]
+    dictTests = {
+        sTestsKey: _fdictDeclareCategory(
+            draw(st.sampled_from(LIST_CATEGORY_ANSWERS)), sTestsKey)
+        for sTestsKey, _sAxisKey in LIST_CATEGORIES}
     dictStep = {
         "sName": "Step Alpha", "sDirectory": S_STEP_DIRECTORY,
         "saOutputDataFiles": ["table.csv"], "saPlotFiles": ["figure.pdf"],
+        "dictTests": dictTests,
+        "saTestCommands": [
+            sCommand for dictCategory in dictTests.values()
+            for sCommand in dictCategory["saCommands"]],
         "dictVerification": dictVerification,
     }
     if draw(st.booleans()):
         dictStep["bNoInputData"] = True
     return dictStep
+
+
+def testTheGeneratorReachesBothSidesOfLevelOne():
+    """The search finds a step that holds Level 1 and one that does not.
+
+    A property about Level 1 says nothing when no generated step can
+    hold it. That happened when every category became a requirement:
+    the steps drawn here declared no tests, none could hold the level,
+    and the property below agreed with itself on every example while
+    its mutation survived.
+    """
+    for bWanted in (True, False):
+        dictFound = find(
+            fdictGenerateStep(),
+            lambda dictStep: fbStepIsAtLeastLevel1(dictStep) is bWanted,
+            settings=SETTINGS_PROPERTY)
+        assert fbStepIsAtLeastLevel1(dictFound) is bWanted
 
 
 @pytest.mark.falsification

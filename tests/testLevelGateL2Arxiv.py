@@ -32,6 +32,7 @@ from tests.syncStatusFixtures import (
 from vaibify.reproducibility.aiDeclarationStep import (
     S_AI_DECLARATION_STEP_KIND,
 )
+from tests.stepTestFixtures import fnDeclareTestsInEveryCategory
 from vaibify.reproducibility import overleafSync
 from vaibify.reproducibility.levelGates import (
     _fbComputeLevel2,
@@ -120,7 +121,7 @@ def _fnWriteAllGreenSyncCache(sProjectRepo):
 
 def _fdictGreenStep(sName="A"):
     """Return a step dict that satisfies every L1 criterion."""
-    return {
+    dictStep = {
         "sName": sName, "sDirectory": sName,
         "saOutputDataFiles": [sName + "/data.csv"],
         "saPlotFiles": [sName + "/plot.pdf"],
@@ -133,6 +134,8 @@ def _fdictGreenStep(sName="A"):
             "sQuantitative": "passed",
         },
     }
+    fnDeclareTestsInEveryCategory(dictStep)
+    return dictStep
 
 
 def _fdictAiDeclarationStep():

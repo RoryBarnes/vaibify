@@ -23,6 +23,7 @@ from tests.snapshotProgramHarness import (
     fdictSteadyHashEntry,
     fsContainerRootAbsentFromThisHost,
 )
+from tests.stepTestFixtures import fnDeclareTestsInEveryCategory
 from vaibify.gui import workflowManager
 from vaibify.gui.routes import pipelineRoutes
 
@@ -103,16 +104,20 @@ def fdictStepFor(sStepName, listUpstreamNames=(), dictVerification=None):
         "python run.py {step:step-%s.out}" % sUpstream.lower()
         for sUpstream in listUpstreamNames
     ]
-    return {
+    dictStep = {
         "sName": "Step " + sStepName, "sLabel": "A0" + str(
             LIST_STEP_NAMES.index(sStepName) + 1),
         "sStepId": "step-" + sStepName.lower(),
         "sDirectory": "Step" + sStepName, "bNoInputData": True,
         "saOutputDataFiles": ["out.dat"], "saPlotFiles": [],
-        "saDataCommands": listCommands, "saTestCommands": [],
+        "saDataCommands": listCommands,
         "dictVerification": dict(
             dictVerification or fdictVerifiedFor(sStepName)),
     }
+    # A step that declares a data output answers its three test
+    # categories; each one's recorded pass has a declared test behind it.
+    fnDeclareTestsInEveryCategory(dictStep)
+    return dictStep
 
 
 def fdictVerifiedFor(sStepName):

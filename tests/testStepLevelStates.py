@@ -28,6 +28,8 @@ from vaibify.reproducibility.levelGates import (
     fiStepProofLevel,
 )
 
+from tests.stepTestFixtures import fnDeclareTestsInEveryCategory
+
 
 def fdictComputeStepLevelStates(*tArgs, **dictKwargs):
     """The wire projection with ``listRequirements`` stripped.
@@ -48,14 +50,22 @@ def _fdictActiveCleanStep(sName="stepOne"):
 
     Declares one data file so exactly one L3 criterion
     (``missing-from-manifest``) has a domain on the step — an
-    "attained" L3 cell on this fixture is earned, not vacuous.
+    "attained" L3 cell on this fixture is earned, not vacuous. A step
+    that declares a data output answers its three test categories, so
+    each one declares a test and records its pass.
     """
-    return {
+    dictStep = {
         "sName": sName, "sDirectory": sName,
         "saOutputDataFiles": [sName + "/output.json"], "saPlotFiles": [],
         "bNoInputData": True,
-        "dictVerification": {"sUser": "passed", "sUnitTest": "passed"},
+        "dictVerification": {
+            "sUser": "passed", "sUnitTest": "passed",
+            "sIntegrity": "passed", "sQualitative": "passed",
+            "sQuantitative": "passed",
+        },
     }
+    fnDeclareTestsInEveryCategory(dictStep)
+    return dictStep
 
 
 def _fdictWorkflowWithSteps(listSteps, sProjectRepoPath="/repo"):
@@ -119,11 +129,14 @@ def _fdictCell(sState, iSatisfied, iTotal, bRegression=False):
 
 
 def testCleanStepAttainsAllThreeLevelsWithFullCounts():
+    """Level 1 counts seven requirements on a step that declares a data
+    output: the test aggregate, its three categories, the sign-off,
+    timing and the input declaration."""
     dictStates = fdictComputeStepLevelStates(
         _fdictWorkflowWithCleanSteps(1), [], [], [],
     )
     assert dictStates == {0: {
-        "s1": _fdictCell("attained", 4, 4),
+        "s1": _fdictCell("attained", 7, 7),
         "s2": _fdictCell("attained", 2, 2),
         "s3": _fdictCell("attained", 1, 1),
     }}
@@ -180,7 +193,7 @@ def testBlockersOnlyAffectTheirOwnStep():
         dictWorkflow, listLevel1, [], [],
     )
     assert dictStates[0]["s1"]["sState"] == "attained"
-    assert dictStates[1]["s1"] == _fdictCell("partial", 3, 4)
+    assert dictStates[1]["s1"] == _fdictCell("partial", 6, 7)
     assert dictStates[2]["s1"]["sState"] == "attained"
 
 
@@ -197,12 +210,18 @@ def testProjectionCoversEveryStepIndex():
 
 
 def testLevel1TotalCountsEachPresentAxisPlusUserPlusTimingPlusInput():
+    """A category is counted whether or not its field is present.
+
+    The step declares a data output, so each of its three categories is
+    a requirement; a category whose result is not on record is one the
+    step fails, never one that goes uncounted.
+    """
     dictStep = _fdictActiveCleanStep()
-    dictStep["dictVerification"]["sQuantitative"] = "passed"
+    del dictStep["dictVerification"]["sQuantitative"]
     dictStates = fdictComputeStepLevelStates(
         _fdictWorkflowWithSteps([dictStep]), [], [], [],
     )
-    assert dictStates[0]["s1"] == _fdictCell("attained", 5, 5)
+    assert dictStates[0]["s1"] == _fdictCell("partial", 6, 7)
 
 
 def testLevel1FailedAxisAndMissingAttestationCountedSeparately():
@@ -225,7 +244,7 @@ def testLevel1TimingRequirementFailsOnUpstreamModifiedFlag():
     dictStates = fdictComputeStepLevelStates(
         _fdictWorkflowWithSteps([dictStep]), [], [], [],
     )
-    assert dictStates[0]["s1"] == _fdictCell("partial", 3, 4)
+    assert dictStates[0]["s1"] == _fdictCell("partial", 6, 7)
 
 
 def testLevel1TimingRequirementFailsOnScriptStaleBlocker():
@@ -233,7 +252,7 @@ def testLevel1TimingRequirementFailsOnScriptStaleBlocker():
     dictStates = fdictComputeStepLevelStates(
         _fdictWorkflowWithCleanSteps(1), listLevel1, [], [],
     )
-    assert dictStates[0]["s1"] == _fdictCell("partial", 3, 4)
+    assert dictStates[0]["s1"] == _fdictCell("partial", 6, 7)
 
 
 def testLevel1TimingRequirementFailsOnStaleAttestation():
@@ -245,7 +264,7 @@ def testLevel1TimingRequirementFailsOnStaleAttestation():
     dictStates = fdictComputeStepLevelStates(
         _fdictWorkflowWithSteps([dictStep]), [], [], [],
     )
-    assert dictStates[0]["s1"] == _fdictCell("partial", 2, 4)
+    assert dictStates[0]["s1"] == _fdictCell("partial", 5, 7)
 
 
 # ------------------------------------------------------------------------
@@ -1093,6 +1112,7 @@ def testUndeclaredInputBlocksLevel1Cell():
             "sQuantitative": "passed",
         },
     }
+    fnDeclareTestsInEveryCategory(dictStep)
     dictStates = fdictComputeStepLevelStates(
         _fdictWorkflowWithSteps([dictStep]), [], [], [],
     )

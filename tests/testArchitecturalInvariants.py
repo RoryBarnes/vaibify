@@ -5481,7 +5481,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 4451 -> 4452 (2026-12-20): the poll hashes every script the dependency scans on record read, the list the gate asks for (dependencyFindings holds it).
     # 4452 -> 4453 (2026-12-20): the script status goes on the wire with the gate's script-stale sentence (levelGates words it).
     # 4453 -> 4456 (2026-12-21): the poll says of each step's newest test run whether this hub started it (hubStartedTestRuns holds the memory).
-    "routes/pipelineRoutes.py": 4456,
+    # 4456 -> 4463 (2026-12-27): the poll ships each step's test answers and Unit Tests verdict, and its Dependencies verdict, so the page judges neither (testCategoryAnswers and dependencyEdges hold the logic).
+    "routes/pipelineRoutes.py": 4463,
     # NEW at 820 (2026-10-28): systemRoutes.py crossed the cap with the
     # bind-mount mode drift finding beside the X11 and limit findings it
     # already renders; one more comparison of the running container
@@ -5865,7 +5866,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 2774 -> 2790 (2026-12-18): a script the sign-off recorded is judged by its bytes: the status entry joins the content verdict, the timestamp rule skips those scripts, and the manifest shortcut never clears them (scriptChangeEvidence holds the rule).
     # 2790 -> 2799 (2026-12-20): one function judges a single dependency edge and the upstream flag folds it; the edge evidence carries each file's own mtime for the stale sentence (dependencyEdges holds the sentence and the poll payload). The test-source time helper, read only by the page rule this retires, is gone.
     # 2799 -> 2806 (2026-12-20): the timestamp rule skips a script only when the content rule judged that script, so one it cannot hash keeps the rule it always had.
-    "fileStatusManager.py": 2806,
+    # 2806 -> 2812 (2026-12-27): the module docstring says what "unnecessary" now means: nothing to run and an answer for it (a stated reason, or a step that need not answer). No logic changed.
+    "fileStatusManager.py": 2812,
     # main +35 (2026-07-10): single serialization authority
     # (_ftSplitAndSerializeWorkflow + fsComputeWorkflowFingerprint)
     # and the loader's _sSourceFingerprint stamp for byte-exact,
@@ -6033,7 +6035,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 2994 + 2968 -> 2995 (2026-10-29): the two
     # lines of work above, merged.
     # 2995 -> 3000 (2026-12-20): the one function every client step update passes through keeps the stored run script record, so a client can neither plant nor clobber it.
-    "workflowManager.py": 3000,
+    # 3000 -> 3009 (2026-12-27): the stored word "unnecessary" follows the step's test answers and is withdrawn where a category has tests or no answer, and the aggregate counts a command outside the categories (stepPredicates holds the rule).
+    "workflowManager.py": 3009,
     # NEW at 802 (2026-08-13): stateManager.py crossed the default cap
     # adding the schema-v3 workflow namespace. state.json is
     # repo-scoped and a repo may hold several projects, but v2 kept one

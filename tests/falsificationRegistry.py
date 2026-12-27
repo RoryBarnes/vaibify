@@ -31017,10 +31017,14 @@ LIST_FALSIFICATIONS = [
         ),
         source='vaibify/reproducibility/levelGates.py',
         old=(
-            '    if not fbStepTestsPassing(dictStep):\n'
+            '    if not fbStepTestResultsGreen(dictStep):\n'
             '        return _fdictAxisNotGreenBlocker(\n'
             '            dictWorkflow, iStepIndex, dictStep, filesRepo,\n'
             '        )\n'
+            '    listUnanswered = flistUnansweredTestCategories(dictStep)\n'
+            '    if listUnanswered:\n'
+            '        return _fdictTestCategoryUnansweredBlocker(\n'
+            '            dictWorkflow, iStepIndex, listUnanswered)\n'
             '    listUnchecked = (dictUnknownFreshnessByStep or {}).get(iStepIndex)\n'
             '    if listUnchecked:\n'
             '        return _fdictFreshnessUncheckedBlocker(\n'
@@ -31033,10 +31037,14 @@ LIST_FALSIFICATIONS = [
             '        return _fdictFreshnessUncheckedBlocker(\n'
             '            dictWorkflow, iStepIndex, listUnchecked,\n'
             '        )\n'
-            '    if not fbStepTestsPassing(dictStep):\n'
+            '    if not fbStepTestResultsGreen(dictStep):\n'
             '        return _fdictAxisNotGreenBlocker(\n'
             '            dictWorkflow, iStepIndex, dictStep, filesRepo,\n'
             '        )\n'
+            '    listUnanswered = flistUnansweredTestCategories(dictStep)\n'
+            '    if listUnanswered:\n'
+            '        return _fdictTestCategoryUnansweredBlocker(\n'
+            '            dictWorkflow, iStepIndex, listUnanswered)\n'
         ),
     ),
     Falsification(
@@ -31046,11 +31054,11 @@ LIST_FALSIFICATIONS = [
         ),
         source='vaibify/reproducibility/levelGates.py',
         old=(
-            '        dictV, bool(listUncheckedFreshnessFiles),\n'
+            '        dictStep, bool(listUncheckedFreshnessFiles),\n'
             '    )\n'
         ),
         new=(
-            '        dictV, "test-freshness-unchecked" in setCriteria,\n'
+            '        dictStep, "test-freshness-unchecked" in setCriteria,\n'
             '    )\n'
         ),
     ),
@@ -31060,8 +31068,14 @@ LIST_FALSIFICATIONS = [
             'test_a_red_axis_stays_unmet_and_a_checked_pass_stays_met'
         ),
         source='vaibify/reproducibility/levelGates.py',
-        old='            (sAxisKey, None if bGreen and bFreshnessUnchecked else bGreen))\n',
-        new='            (sAxisKey, None if bFreshnessUnchecked else bGreen))\n',
+        old=(
+            '        listRequirements.append('
+            '(sAxisKey, None if bUnchecked else bMet))\n'
+        ),
+        new=(
+            '        listRequirements.append('
+            '(sAxisKey, None if bFreshnessUnchecked else bMet))\n'
+        ),
     ),
     Falsification(
         nodeid=(
@@ -44819,5 +44833,161 @@ LIST_FALSIFICATIONS = [
         source='vaibify/gui/llmInvoker.py',
         old=('        sContainerId, list(_T_CLAUDE_PRINT_COMMAND),\n'),
         new=('        sContainerId, list(_T_CLAUDE_PRINT_COMMAND) + [sPrompt],\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testEveryTestCategoryIsAnswered.py::'
+            'testAnEmptyCategoryWithoutAReasonHoldsTheStepBelowLevelOne'
+        ),
+        source='vaibify/reproducibility/stepPredicates.py',
+        old=(
+            '    if dictCategory.get("sNotApplicableReason"):\n'
+            '        return S_ANSWER_NOT_APPLICABLE\n'
+        ),
+        new=(
+            '    if not dictCategory.get("saCommands"):\n'
+            '        return S_ANSWER_NOT_APPLICABLE\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testEveryTestCategoryIsAnswered.py::'
+            'testAMissingVerificationFieldStillAsksForAnAnswer'
+        ),
+        source='vaibify/reproducibility/levelGates.py',
+        old=(
+            '        if sAnswer == S_ANSWER_NOT_REQUIRED and sAxisKey not in dictV:\n'
+            '            continue\n'
+        ),
+        new=(
+            '        if sAxisKey not in dictV:\n'
+            '            continue\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testEveryTestCategoryIsAnswered.py::'
+            'testAReasonedCategoryPassesAndAFigureOnlyStepAsksNothing'
+        ),
+        source='vaibify/reproducibility/stepPredicates.py',
+        old=(
+            '    return any(dictStep.get("saOutputDataFiles") or [])\n'
+        ),
+        new=(
+            '    return True\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testEveryTestCategoryIsAnswered.py::'
+            'testAnInteractiveStepNeedsNoAnswers'
+        ),
+        source='vaibify/reproducibility/stepPredicates.py',
+        old=(
+            '    if fbStepIsInteractive(dictStep):\n'
+            '        return False\n'
+        ),
+        new=(
+            '    if False:\n'
+            '        return False\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testEveryTestCategoryIsAnswered.py::'
+            'testTheStoredUnnecessaryWordIsNeverTrusted'
+        ),
+        source='vaibify/reproducibility/stepPredicates.py',
+        old=(
+            '        return dictV.get(sAxisKey) in _T_PASSED_VERIF_VALUES\n'
+        ),
+        new=(
+            '        return dictV.get(sAxisKey) in _T_GREEN_VERIF_VALUES\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testEveryTestCategoryIsAnswered.py::'
+            'testACommandOutsideTheCategoriesIsATestThatMustRun'
+        ),
+        source='vaibify/reproducibility/stepPredicates.py',
+        old=(
+            '    if any(dictStep.get("saTestCommands") or []):\n'
+            '        return True\n'
+        ),
+        new=(
+            '    if False:\n'
+            '        return True\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testEveryTestCategoryIsAnswered.py::'
+            'testTheDerivationWithdrawsAnUnreasonedUnnecessary'
+        ),
+        source='vaibify/gui/workflowManager.py',
+        old=(
+            '    bNothingToRun = sAnswer in (\n'
+            '        stepPredicates.S_ANSWER_NOT_APPLICABLE,\n'
+            '        stepPredicates.S_ANSWER_NOT_REQUIRED)\n'
+        ),
+        new=(
+            '    bNothingToRun = sAnswer != stepPredicates.S_ANSWER_TESTED\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testEveryTestCategoryIsAnswered.py::'
+            'testTheUnitTestsVerdictFollowsTheGatesOrder'
+        ),
+        source='vaibify/gui/testCategoryAnswers.py',
+        old=(
+            '    if stepPredicates.flistUnansweredTestCategories(dictStep):\n'
+            '        return S_VERDICT_UNANSWERED\n'
+        ),
+        new=(
+            '    if False:\n'
+            '        return S_VERDICT_UNANSWERED\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testDependencyEdgesAreJudgedOnce.py::'
+            'testTheDependenciesVerdictIsFoldedByTheHub'
+        ),
+        source='vaibify/gui/dependencyEdges.py',
+        old=(
+            '    return S_VERDICT_UNTESTED if bAnyUnknown else S_VERDICT_PASSED\n'
+        ),
+        new=(
+            '    return S_VERDICT_PASSED\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testDependencyEdgesAreJudgedOnce.py::'
+            'testEveryPollShipsTheDependenciesVerdict'
+        ),
+        source='vaibify/gui/routes/pipelineRoutes.py',
+        old=(
+            '        dependencyEdges.fdictFoldVerdictsByStep(\n'
+            '            dictRest[dependencyEdges.S_EDGES_WIRE_KEY]))\n'
+        ),
+        new=(
+            '        {})\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testEveryTestCategoryIsAnswered.py::'
+            'testEveryPollShipsEachStepsTestAnswers'
+        ),
+        source='vaibify/gui/routes/pipelineRoutes.py',
+        old=(
+            '        testCategoryAnswers.fdictDescribeAnswersByStep(dictWorkflow))\n'
+        ),
+        new=(
+            '        {})\n'
+        ),
     ),
 ]

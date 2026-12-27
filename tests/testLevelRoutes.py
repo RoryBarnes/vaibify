@@ -32,6 +32,7 @@ def _fdictBuildWorkflow(sProjectRepo):
 
 
 from tests.carrierStandDown import fnStandCarrierDown
+from tests.stepTestFixtures import fdictTestsWithReasons
 from vaibify.gui.routes import levelRoutes
 @pytest.fixture
 def fixtureCarrierStoodDown(monkeypatch):
@@ -131,6 +132,8 @@ def test_readiness_carries_level_1_blockers_with_human_hints(
         "saDataCommands": ["python3 makeNumbers.py"],
         "saOutputDataFiles": ["numbers.json"],
         "bNoInputData": True,
+        "dictTests": fdictTestsWithReasons(
+            ["integrity", "qualitative", "quantitative"]),
         "dictVerification": {"sUser": "untested"},
     }]
     response = fixtureClient.get(

@@ -25,6 +25,8 @@ from vaibify.reproducibility.levelGates import (
     _fbComputeLevel1,
 )
 
+from tests.stepTestFixtures import fnDeclareTestsInEveryCategory
+
 
 def _fdictAllGreenStep(sName="A"):
     """Return a step dict that satisfies every L1 criterion.
@@ -32,8 +34,10 @@ def _fdictAllGreenStep(sName="A"):
     Outputs are declared STEP-relative, matching production: the
     collectors prefix ``sDirectory`` themselves, so declaring
     "A/data.csv" under sDirectory "A" resolved to "A/A/data.csv".
+    Each category whose verification reads passed declares its tests,
+    as a real step with a recorded pass does.
     """
-    return {
+    dictStep = {
         "sName": sName, "sDirectory": sName,
         "saOutputDataFiles": ["data.csv"],
         "saPlotFiles": ["plot.pdf"],
@@ -46,6 +50,8 @@ def _fdictAllGreenStep(sName="A"):
             "sQuantitative": "passed",
         },
     }
+    fnDeclareTestsInEveryCategory(dictStep)
+    return dictStep
 
 
 def _fdictWorkflowWithSteps(listSteps):
@@ -481,7 +487,7 @@ def _fdictManifestFriendlyStep():
     directory prefix at resolution time; this fixture matches the
     production convention where ``saOutputDataFiles`` entries are step-
     directory-relative names (e.g. ``data.csv``), not repo-relative."""
-    return {
+    dictStep = {
         "sName": "stepOne", "sDirectory": "stepOne",
         "saOutputDataFiles": ["data.csv"],
         "saPlotFiles": ["plot.pdf"],
@@ -494,6 +500,8 @@ def _fdictManifestFriendlyStep():
             "sQuantitative": "passed",
         },
     }
+    fnDeclareTestsInEveryCategory(dictStep)
+    return dictStep
 
 
 def testScriptStaleSuppressedWhenManifestHashMatches(tmp_path):

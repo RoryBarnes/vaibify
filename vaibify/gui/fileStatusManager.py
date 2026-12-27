@@ -10,10 +10,16 @@ Each step carries a ``dictVerification`` with orthogonal state fields:
 - ``sQualitative``:   untested | passed | failed | unnecessary
 - ``sQuantitative``:  untested | passed | failed | unnecessary
 
-``unnecessary`` is the derivation-hook value for a category whose
-``saCommands`` list is empty — no tests are defined, so there is
-nothing to run. ``fbStepTestsPassing`` treats it as green;
-invalidation skips it; marker-application leaves it sticky.
+``unnecessary`` is the derivation-hook value for a field with nothing
+to run AND an answer for that: a category with no commands that states
+a reason it does not apply, or belongs to a step that need not answer
+(interactive, or declaring no output data file), and the aggregate of
+a step with no test command at all. A category with no commands and no
+reason on a step that must answer is ``untested``, and the Level 1
+gate reads its answer from ``dictTests``, never from this word
+(``stepPredicates.fsTestCategoryAnswer``; researcher ruling,
+2026-12-27). Where it stands, invalidation skips it and
+marker-application leaves it sticky.
 
 **User verification** (set by researcher clicking UI badge):
 - ``sUser``:          untested | passed | failed | stale
