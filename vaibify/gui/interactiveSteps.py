@@ -177,6 +177,7 @@ async def _fiRunInteractiveAndRecord(
     """Run the interactive terminal session and record results."""
     import time
     from .pipelineUtils import _fnEmitStepResult, _fnRecordRunStats
+    from .upstreamConsumption import fnKeepLastRecord
 
     fStartTime = time.time()
     await _fnEmitTerminalStart(
@@ -187,10 +188,13 @@ async def _fiRunInteractiveAndRecord(
         _fnClearAwaiting(dictInteractive)
     if iExitCode == I_ABANDONED_EXIT_CODE:
         await _fnEmitAbandonedEvent(fnStatusCallback, iStepNumber)
+    dictPriorStats = dictStep.get("dictRunStats")
     _fnRecordRunStats(dictStep, fStartTime, 0.0, iExitCode=iExitCode)
+    dictRunStats = dictStep.get("dictRunStats", {})
+    fnKeepLastRecord(dictStep, dictPriorStats)
     await fnStatusCallback({
         "sType": "stepStats", "iStepNumber": iStepNumber,
-        "dictRunStats": dictStep.get("dictRunStats", {}),
+        "dictRunStats": dictRunStats,
     })
     await _fnEmitStepResult(fnStatusCallback, iStepNumber, iExitCode)
     return iExitCode

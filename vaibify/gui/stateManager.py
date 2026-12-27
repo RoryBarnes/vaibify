@@ -586,7 +586,8 @@ def fdictMergeRunResultsIntoState(
     destroyed. Instead the run's delta — ``{sStepId: dictRunStats}``
     for the steps that actually EXECUTED — is applied entry-by-entry
     into the document read from disk NOW. Within each entry only
-    ``dictRunStats`` is replaced and the run-invalidated modification
+    ``dictRunStats`` is replaced (keeping the last recorded upstream
+    digests when this run has none) and the run-invalidated modification
     flags are cleared; a ``dictVerification`` the researcher updated
     mid-run survives untouched.
 
@@ -599,6 +600,7 @@ def fdictMergeRunResultsIntoState(
     than raising, because this runs inside a carrier worker where an
     expected failure must not poison the journal record.
     """
+    from .fileStatusManager import S_CONSUMED_UPSTREAM_DIGESTS_KEY
     from .pipelineUtils import T_RUN_CLEARED_VERIFICATION_FLAGS
     if not sStatePath:
         return {
@@ -631,6 +633,16 @@ def fdictMergeRunResultsIntoState(
                 else:
                     dictEntry = {}
                 dictStepMap[sStepId] = dictEntry
+            # Only a successful run says what the step consumed, so a run
+            # with nothing to say about it leaves the last answer standing.
+            dictFresh = dictRunStats.get(S_CONSUMED_UPSTREAM_DIGESTS_KEY)
+            bConfirmed = bool(dictFresh) and None not in dictFresh.values()
+            dictPriorStats = dictEntry.get("dictRunStats") or {}
+            if S_CONSUMED_UPSTREAM_DIGESTS_KEY in dictPriorStats:
+                dictRunStats = {
+                    S_CONSUMED_UPSTREAM_DIGESTS_KEY: dictPriorStats[
+                        S_CONSUMED_UPSTREAM_DIGESTS_KEY],
+                    **dictRunStats}
             dictEntry["dictRunStats"] = dictRunStats
             if sRunDefinitionFingerprint:
                 # The producer stamp (§4.4): these stats were made
@@ -646,6 +658,8 @@ def fdictMergeRunResultsIntoState(
             dictVerification = dictEntry.get("dictVerification")
             if isinstance(dictVerification, dict):
                 for sFlag in T_RUN_CLEARED_VERIFICATION_FLAGS:
+                    if sFlag == "bUpstreamModified" and not bConfirmed:
+                        continue
                     dictVerification.pop(sFlag, None)
         dictPersisted = fdictInstallWorkflowSection(
             dictDocument, sWorkflowKey, dictSection,

@@ -46,7 +46,8 @@ content: a byte-identical file with a newer mtime changes nothing.
                         longer current: a plot is a declared output
 - Upstream changes   -> same resets as data file changes, plus bUpstreamModified = True,
                         judged by the bytes of the upstream files the step
-                        names by token against the ones it consumed
+                        names by token against the ones its last
+                        successful run recorded (dictRunStats)
 - Tests pass/fail    -> sUnitTest, sIntegrity, sQualitative, sQuantitative updated
 - User clicks verify -> sUser cycles: untested -> passed -> failed -> untested;
                         a sign-off records the bytes of every declared plot
@@ -72,14 +73,15 @@ _LIST_CATEGORY_KEYS = (
 __all__ = [
     "fdictCollectOutputPathsByStep",
     "fdictContentVouchedPathsByStep",
-    "fdictUpstreamEvidenceByEdge",
-    "S_CONSUMED_UPSTREAM_DIGESTS_KEY",
+    "fdictUpstreamEvidenceByStep",
+    "fdictUpstreamPathsByStep",
     "fdictWithSignedOffPlots",
     "fdictMatchedPathsByStep",
     "fdictOutputMtimesByStep",
     "flistStepPlotsRepoRelative",
     "ftCaptureStepPlotHashes",
     "S_USER_VERIFIED_HASHES_KEY",
+    "S_CONSUMED_UPSTREAM_DIGESTS_KEY",
     "fsStepFileRepoRelative",
     "fdictCollectInputPathsByStep",
     "fdictHandleCollectScriptPathsByStep",
@@ -152,7 +154,13 @@ from . import workflowManager
 from .commandUtilities import flistExtractScripts
 from .fileIntegrity import _fsNormalizePath
 from .pathContract import flistNormalizeModifiedFiles
+from .pipelineUtils import fbStepIsInteractive
 
+
+# In a step's dictRunStats: the SHA-256 of each upstream file its last
+# successful run read, None where the run could not confirm one. Only a
+# run writes it, so a poll cannot adopt bytes the step never used.
+S_CONSUMED_UPSTREAM_DIGESTS_KEY = "dictConsumedUpstreamDigests"
 
 _T_DATA_SCRIPT_KEYS = ("saDataCommands", "saSetupCommands", "saCommands")
 _T_PLOT_SCRIPT_KEYS = ("saPlotCommands",)
@@ -1034,28 +1042,18 @@ def _fdictNamedUpstreamPaths(dictWorkflow, dictVars):
     return dictResult
 
 
-S_CONSUMED_UPSTREAM_DIGESTS_KEY = "dictConsumedUpstreamDigests"
+def fdictUpstreamPathsByStep(dictWorkflow, dictVars):
+    """Return ``{iStep: {repo-relative path: path}}``: the upstream files each step reads.
 
-
-def fdictUpstreamEvidenceByEdge(dictWorkflow, dictModTimes, dictVars, filesPoll):
-    """Return, for each dependency edge, the upstream files the step reads.
-
-    ``{(iUpstream, iDownstream): {"iMtime", "dictDigests"}}``. The files
-    are the ones the downstream names by step token -- a plot it never
-    reads is no reason to flag it -- or every upstream output when it
-    names none. ``iMtime`` is their newest mtime; ``dictDigests`` maps
-    each (repo-relative) to the SHA-256 this poll's snapshot measured,
-    ``None`` when it measured none. See :func:`fbReconcileUpstreamFlags`.
+    The files are the ones the step names by step token -- a plot it
+    never reads is no reason to flag it -- or every output of an
+    upstream step when it names none. The run that records what a step
+    consumed and the poll that judges it both take the files from here.
     """
-    from . import hashStaleness
     from .pathContract import fsAbsToRepoRelative
     sRepoRoot = _fsResolveRepoRoot(dictWorkflow, dictVars)
-    dictHashEntries = hashStaleness.fdictHashEntriesOfSnapshot(filesPoll)
     dictNamed = _fdictNamedUpstreamPaths(dictWorkflow, dictVars)
     dictPathsByStep = fdictCollectOutputPathsByStep(dictWorkflow, dictVars)
-    dictMtimes = {
-        posixpath.normpath(sPath): int(sMtime)
-        for sPath, sMtime in dictModTimes.items()}
     dictResult = {}
     for iUp, setDownstream in workflowManager.fdictBuildDirectDependencies(
         dictWorkflow,
@@ -1064,87 +1062,68 @@ def fdictUpstreamEvidenceByEdge(dictWorkflow, dictModTimes, dictVars, filesPoll)
             listPaths = dictNamed.get((iUp, iDown)) or [
                 posixpath.normpath(sPath)
                 for sPath in dictPathsByStep.get(iUp, [])]
-            dictResult[(iUp, iDown)] = {
-                "iMtime": max((dictMtimes[sPath] for sPath in listPaths
-                               if sPath in dictMtimes), default=0),
-                "dictDigests": {
-                    sRelative: (dictHashEntries.get(sRelative) or {}).get(
-                        "sSha256")
-                    for sRelative in (
-                        fsAbsToRepoRelative(sPath, sRepoRoot)
-                        for sPath in listPaths)},
-            }
+            dictResult.setdefault(iDown, {}).update({
+                fsAbsToRepoRelative(sPath, sRepoRoot): sPath
+                for sPath in listPaths})
     return dictResult
 
 
-def _fbStepConsumedTheseBytes(dictVerify, dictEdge):
-    """Return True when every upstream file the step reads is the bytes it consumed.
+def fdictUpstreamEvidenceByStep(dictWorkflow, dictModTimes, dictVars, filesPoll):
+    """Return, for each step, what this poll measured about its upstream files.
 
-    The step recorded the digests while its outputs were newer than
-    those files (:func:`_fbRecordConsumedDigests`); an unmeasured digest
-    or a file with no record proves nothing and returns False.
+    ``{iStep: {"listOutputMtimes", "dictUpstreamFiles"}}``: the mtime of
+    each output the step declares, and the ``iMtime`` and ``sSha256`` of
+    each upstream file it reads. ``None`` stands for whatever this poll
+    did not measure. See :func:`fbReconcileUpstreamFlags`.
     """
-    if not dictEdge or not dictEdge["dictDigests"]:
-        return False
-    dictConsumed = dictVerify.get(S_CONSUMED_UPSTREAM_DIGESTS_KEY) or {}
-    return all(
-        sSha256 and dictConsumed.get(sPath) == sSha256
-        for sPath, sSha256 in dictEdge["dictDigests"].items())
+    from . import hashStaleness
+    dictHashEntries = hashStaleness.fdictHashEntriesOfSnapshot(filesPoll)
+    dictUpstreamPaths = fdictUpstreamPathsByStep(dictWorkflow, dictVars)
+    dictMtimes = {
+        posixpath.normpath(sPath): int(sMtime)
+        for sPath, sMtime in dictModTimes.items()}
+    return {
+        iStep: {
+            "listOutputMtimes": [
+                dictMtimes.get(posixpath.normpath(sPath))
+                for sPath in listPaths],
+            "dictUpstreamFiles": {
+                sRelative: {
+                    "iMtime": dictMtimes.get(sPath),
+                    "sSha256": (dictHashEntries.get(sRelative) or {}).get(
+                        "sSha256"),
+                } for sRelative, sPath in
+                dictUpstreamPaths.get(iStep, {}).items()},
+        } for iStep, listPaths in fdictCollectOutputPathsByStep(
+            dictWorkflow, dictVars).items()}
 
 
-def _fbRecordConsumedDigests(dictVerify, listEdges):
-    """Record the upstream bytes a current step consumed; True when it changed.
-
-    Called only while the step is current against every upstream, so
-    the files are older than its outputs, or carry the bytes already
-    recorded. A digest this poll did not measure is never recorded.
-    """
-    dictMeasured = {}
-    for dictEdge in listEdges:
-        for sPath, sSha256 in dictEdge["dictDigests"].items():
-            if sSha256:
-                dictMeasured[sPath] = sSha256
-    dictConsumed = dictVerify.get(S_CONSUMED_UPSTREAM_DIGESTS_KEY) or {}
-    if all(dictConsumed.get(sPath) == sSha256
-           for sPath, sSha256 in dictMeasured.items()):
-        return False
-    dictConsumed.update(dictMeasured)
-    dictVerify[S_CONSUMED_UPSTREAM_DIGESTS_KEY] = dictConsumed
-    return True
-
-
-def fbReconcileUpstreamFlags(
-    dictWorkflow, dictMaxMtimeByStep, dictUpstreamEvidenceByEdge=None,
-):
-    """Sync bUpstreamModified with the current mtime state on every step.
+def fbReconcileUpstreamFlags(dictWorkflow, dictUpstreamEvidenceByStep):
+    """Sync bUpstreamModified with this poll's evidence on every step.
 
     Makes ``bUpstreamModified`` a pure derived field rather than an
-    edge-triggered flag that lags reality. Sets it on steps whose
-    output is older than any upstream's output; clears it on steps
-    where current mtimes say nothing is stale. The flag blocks Level 1.
+    edge-triggered flag that lags reality. The flag blocks Level 1.
 
-    With ``dictUpstreamEvidenceByEdge`` (see
-    :func:`fdictUpstreamEvidenceByEdge`) an upstream is judged by the
-    files the step names by token, and by their bytes: while a step is
-    current it records the digests of the upstream files it consumed
-    (``dictConsumedUpstreamDigests``), and a later upstream file that is
-    newer but carries exactly those bytes -- a re-run that reproduced
-    them, a touch -- does not flag it. New bytes, or bytes never
-    recorded, do. Steps with no output mtime (never run) are left
-    alone — no comparison is possible. Returns True when any flag or
-    record changed so the caller can persist.
+    Each upstream file is compared with the digest the step's last
+    successful run recorded consuming (``dictConsumedUpstreamDigests``
+    in its ``dictRunStats``). Different bytes flag the step whatever the
+    times say; the same bytes never do. This function only reads that
+    record: a poll cannot tell what a step consumed. A file with no
+    record -- the step last ran outside vaibify, or is interactive, so
+    no run of its commands was watched -- is judged by time,
+    and clears only when every declared output is strictly newer.
+    Evidence that settles neither way leaves the flag as it was.
+    Returns True when any flag changed so the caller can persist.
     """
-    dictUpstream = _fdictBuildUpstreamMap(dictWorkflow)
-    dictEdges = dictUpstreamEvidenceByEdge or {}
-    listSteps = dictWorkflow.get("listSteps", [])
     bAnyChanged = False
-    for iStep, dictStep in enumerate(listSteps):
+    for iStep, dictStep in enumerate(dictWorkflow.get("listSteps", [])):
         dictVerify = dictStep.setdefault("dictVerification", {})
-        iSignal = _fiMtimeStalenessSignal(
-            iStep, dictUpstream, dictMaxMtimeByStep, dictVerify, dictEdges,
+        iSignal = _fiUpstreamStalenessSignal(
+            (dictUpstreamEvidenceByStep or {}).get(iStep),
+            {} if fbStepIsInteractive(dictStep) else
+            (dictStep.get("dictRunStats") or {}).get(
+                S_CONSUMED_UPSTREAM_DIGESTS_KEY) or {},
         )
-        if iSignal < 0:
-            continue
         bHasFlag = dictVerify.get("bUpstreamModified") is True
         if iSignal == 1 and not bHasFlag:
             dictVerify["bUpstreamModified"] = True
@@ -1152,45 +1131,32 @@ def fbReconcileUpstreamFlags(
         elif iSignal == 0 and bHasFlag:
             dictVerify.pop("bUpstreamModified", None)
             bAnyChanged = True
-        listEdges = [
-            dictEdges[(iUp, iStep)] for iUp in dictUpstream.get(iStep, set())
-            if (iUp, iStep) in dictEdges]
-        if iSignal == 0 and _fbRecordConsumedDigests(dictVerify, listEdges):
-            bAnyChanged = True
     return bAnyChanged
 
 
-def _fdictBuildUpstreamMap(dictWorkflow):
-    """Invert fdictBuildDirectDependencies to {iStep: set(iUpstream)}."""
-    dictDirect = workflowManager.fdictBuildDirectDependencies(
-        dictWorkflow,
-    )
-    dictUpstream = {}
-    for iUp, setDown in dictDirect.items():
-        for iDown in setDown:
-            dictUpstream.setdefault(iDown, set()).add(iUp)
-    return dictUpstream
-
-
-def _fiMtimeStalenessSignal(
-    iStep, dictUpstream, dictMaxMtimeByStep, dictVerify=None, dictEdges=None,
-):
-    """Return 1 (stale), 0 (fresh), or -1 (unknown — step not run)."""
-    iMyMtime = int(
-        dictMaxMtimeByStep.get(str(iStep), "0") or 0,
-    )
-    if not iMyMtime:
+def _fiUpstreamStalenessSignal(dictEvidence, dictConsumed):
+    """Return 1 (stale), 0 (fresh), or -1 (not settled, or never run)."""
+    listOutputMtimes = (dictEvidence or {}).get("listOutputMtimes") or []
+    listMeasured = [iMtime for iMtime in listOutputMtimes if iMtime is not None]
+    if not listMeasured:
         return -1
-    for iUp in dictUpstream.get(iStep, set()):
-        dictEdge = (dictEdges or {}).get((iUp, iStep))
-        iUpMtime = dictEdge["iMtime"] if dictEdge else int(
-            dictMaxMtimeByStep.get(str(iUp), "0") or 0,
-        )
-        if iUpMtime and iUpMtime > iMyMtime and not (
-            _fbStepConsumedTheseBytes(dictVerify or {}, dictEdge)
+    bSettled = True
+    for sPath, dictFile in dictEvidence["dictUpstreamFiles"].items():
+        bRecorded = sPath in dictConsumed
+        if bRecorded and dictConsumed[sPath] is None:
+            return 1
+        if bRecorded and dictFile["sSha256"]:
+            if dictConsumed[sPath] != dictFile["sSha256"]:
+                return 1
+            continue
+        iUpMtime, iOldest = dictFile["iMtime"], min(listMeasured)
+        if iUpMtime is not None and (
+            iUpMtime > iOldest or (iUpMtime == iOldest and not bRecorded)
         ):
             return 1
-    return 0
+        if bRecorded or iUpMtime is None or None in listOutputMtimes:
+            bSettled = False
+    return 0 if bSettled else -1
 
 
 def _flistNewerPaths(listPaths, dictModTimes, iThreshold):

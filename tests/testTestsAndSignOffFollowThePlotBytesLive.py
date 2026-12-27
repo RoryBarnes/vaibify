@@ -356,6 +356,25 @@ def _fnCaseNewUpstreamDataFlagsTheStepBelow(dashboard):
                    listUpstreamBlockers=["A02"])
 
 
+def _fnCaseRerunningTheStepBelowClearsTheFlag(dashboard):
+    """Case l: the rerun records the bytes it read."""
+    dashboard.flistRun({"sAction": "runSelected", "listStepIndices": [1],
+                        "sRunMode": "full"})
+    _fnAssertEvery(dashboard.flistPoll(), bDownstreamFlagged=False)
+
+
+def _fnCaseUpstreamBytesSwappedWithAnOlderMtimeAreCaught(dashboard):
+    """Case m: older than everything the step below wrote, and different."""
+    pathData = Path(dashboard.sRepo, S_STEP, S_OUTPUT)
+    baConsumed, fConsumedMtime = pathData.read_bytes(), pathData.stat().st_mtime
+    pathData.write_text(json.dumps({"listValues": [7, 7, 7]}))
+    _fnSetMtime(pathData, fConsumedMtime - 3600)
+    _fnAssertEvery(dashboard.flistPoll(3), bDownstreamFlagged=True)
+    pathData.write_bytes(baConsumed)
+    _fnSetMtime(pathData, fConsumedMtime + 120)
+    _fnAssertEvery(dashboard.flistPoll(3), bDownstreamFlagged=False)
+
+
 def test_the_tests_and_the_sign_off_follow_the_plot_bytes(hubHost):
     client, sRepo = hubHost
 
@@ -371,6 +390,8 @@ def test_the_tests_and_the_sign_off_follow_the_plot_bytes(hubHost):
         _fnCaseASignOffOverAnUnreadablePlotIsRefused(dashboard)
         _fnCaseAMarkerWithoutPlotDigestsFallsBackToTheClock(dashboard)
         _fnCaseNewUpstreamDataFlagsTheStepBelow(dashboard)
+        _fnCaseRerunningTheStepBelowClearsTheFlag(dashboard)
+        _fnCaseUpstreamBytesSwappedWithAnOlderMtimeAreCaught(dashboard)
     _fdashboardOpen(client, sRepo, fnBody)
 
 

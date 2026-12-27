@@ -17,6 +17,7 @@ from vaibify.config.registryManager import fbIsHostProject
 from . import outputProvenance
 from . import pipelineState
 from . import stateManager
+from . import upstreamConsumption
 from . import workflowManager
 
 __all__ = [
@@ -54,6 +55,7 @@ S_RUN_MODE_RERUN = "rerun"
 # Re-exports from pipelineUtils (true leaf — breaks circular imports).
 # ---------------------------------------------------------------------------
 
+from .fileStatusManager import S_CONSUMED_UPSTREAM_DIGESTS_KEY
 from .workflowMigrations import S_DIGEST_TIMESTAMP_KEY
 from .rerunEvidence import (  # noqa: F401
     S_RERUN_EVIDENCE_KEY,
@@ -1308,19 +1310,36 @@ async def _fiExecuteAndRecord(
         connectionDocker, sContainerId, sStepDir,
         _fiDiscoveryMaxDepthForStep(dictStep),
     )
+    bRebuilds = upstreamConsumption.fbRunRebuildsEveryOutput(
+        dictStep, sRunMode)
+    dictUpstreamBefore = (
+        await upstreamConsumption.fdictHashUpstreamFiles(
+            connectionDocker, sContainerId, dictVariables, iStepNumber)
+        if bRebuilds else {})
     iExitCode, fCpuTime = await ftRunStepCommands(
         connectionDocker, sContainerId,
         dictStep, sWorkdir, dictVariables, fnStatusCallback,
         iStepNumber=iStepNumber, sRunMode=sRunMode,
         sStepLabel=sStepLabel or "",
     )
+    dictPriorStats = dictStep.get("dictRunStats")
     _fnRecordRunStats(
         dictStep, fStartTime, fCpuTime, iExitCode=iExitCode,
         bDeterminismApplied=dictVariables.get(S_DETERMINISM_APPLIED_KEY),
     )
+    dictRunStats = dictStep["dictRunStats"]
+    upstreamConsumption.fnKeepLastRecord(dictStep, dictPriorStats)
+    if iExitCode == 0 and dictUpstreamBefore:
+        dictRunStats[S_CONSUMED_UPSTREAM_DIGESTS_KEY] = (
+            upstreamConsumption.fdictConfirmConsumedDigests(
+                dictUpstreamBefore,
+                await upstreamConsumption.fdictHashUpstreamFiles(
+                    connectionDocker, sContainerId, dictVariables,
+                    iStepNumber)))
+        dictStep["dictRunStats"] = dictRunStats
     await fnStatusCallback({
         "sType": "stepStats", "iStepNumber": iStepNumber,
-        "dictRunStats": dictStep["dictRunStats"],
+        "dictRunStats": dictRunStats,
     })
     dictProvenance = await _fdictRecordRemoteDataProvenance(
         connectionDocker, sContainerId, dictStep,
@@ -1790,6 +1809,7 @@ async def _ftPrepareLogAndVariables(
         dictExecutionProfile=(dictRerunEvidence or {}).get(
             "dictExecutionProfile"),
     )
+    upstreamConsumption.fnPrepareUpstreamPaths(dictWorkflow, dictVariables)
     outputProvenance.fnPrepareRunProvenance(
         sContainerId, dictWorkflow, dictVariables)
     if dictRerunEvidence is not None:
@@ -1879,7 +1899,9 @@ async def fiRunAllSteps(
     """
     if bForceRun:
         for dictStep in dictWorkflow.get("listSteps", []):
+            dictPriorStats = dictStep.get("dictRunStats")
             dictStep["dictRunStats"] = {}
+            upstreamConsumption.fnKeepLastRecord(dictStep, dictPriorStats)
     return await _fiRunWithLogging(
         connectionDocker, sContainerId, dictWorkflow,
         sWorkdir, fnStatusCallback,

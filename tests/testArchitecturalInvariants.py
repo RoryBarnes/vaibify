@@ -5825,7 +5825,9 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 2658 -> 2692 (2026-10-29): the unattended auto-archive takes its
     # Overleaf and Zenodo targets from the host-side binding record.
     # 2692 -> 2694 (2026-11-02): it names the project-record kind and logs a coded refusal's sentence (binding-and-rotation plan, A3, A5).
-    "fileStatusManager.py": 2694,
+    # 2694 -> 2651 (2026-12-27): the poll reads what a step consumed and
+    # no longer records it (upstreamConsumption holds the recording).
+    "fileStatusManager.py": 2651,
     # main +35 (2026-07-10): single serialization authority
     # (_ftSplitAndSerializeWorkflow + fsComputeWorkflowFingerprint)
     # and the loader's _sSourceFingerprint stamp for byte-exact,
@@ -6067,7 +6069,9 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # sentinel).
     # 1316 -> 1318 (2026-10-31): in-flight completion receipts join the
     # auto-managed .gitignore body (proof-receipt plan, approval A1).
-    "stateManager.py": 1318,
+    # 1318 -> 1332 (2026-12-27): a run that recorded no upstream digests
+    # leaves the last recorded ones, and the upstream flag, standing.
+    "stateManager.py": 1332,
     # +44 (2026-07-04): the one-live-pipeline-action dispatch guard
     # (_fbRefuseWhilePipelineTaskLive + the runRefused event) — run
     # exclusivity enforced at dispatch for every lane, cohesive with
@@ -6421,7 +6425,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 3809 + 3792 -> 3820 (2026-10-29): the two
     # lines of work above, merged.
     # 3820 -> 3821 (2026-11-07): mounts the saved dashboard layout routes.
-    "pipelineServer.py": 3821,
+    # 3821 -> 3822 (2026-12-27): the re-export of the upstream file list a run hashes.
+    "pipelineServer.py": 3822,
     # NEW at 975 (2026-07-31): the commit-guard carrier (design §8) is
     # one normative unit — three commit modes, the shielded supervisor
     # + registry, the out-of-band cancellation plane, the parent-gated
@@ -7110,7 +7115,12 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # researcher's own program (execLane holds the rule).
     # 1958 -> 1960 (2026-10-28): the integrity-read lane import for the
     # remote-data hasher.
-    "pipelineRunner.py": 1960,
+    # 1960 -> 1976 (2026-12-27): the runner says WHEN a step's upstream
+    # files are hashed, before and after its commands; the record lives
+    # in upstreamConsumption.
+    # 1976 -> 1982 (2026-12-27): a run that records nothing keeps the
+    # last record in memory too.
+    "pipelineRunner.py": 1982,
     # NEW at 876 (2026-08-13, slice 1): pipelineState.py crossed the
     # default cap gaining the acknowledged-write path
     # (fbWriteStateAcknowledged) and the StateWriter's terminal flush

@@ -84,7 +84,7 @@ from ..fileStatusManager import (
     fdictHandleCollectMarkerPathsByStep,
     fdictHashDriftToInvalidate,
     fdictContentVouchedPathsByStep,
-    fdictUpstreamEvidenceByEdge,
+    fdictUpstreamEvidenceByStep,
     fdictWithSignedOffPlots,
     fdictMarkerVerdictsByStep,
     fdictMatchedPathsByStep,
@@ -1483,7 +1483,7 @@ async def _fdictFetchOutputStatus(
         ),
         bPipelineRunning=bPipelineRunning,
         dictContentVouchedByStep=dictContentVouchedByStep,
-        dictUpstreamEvidenceByEdge=fdictUpstreamEvidenceByEdge(
+        dictUpstreamEvidenceByStep=fdictUpstreamEvidenceByStep(
             dictWorkflow, dictModTimes, dictVars, filesPoll,
         ),
     )
@@ -1752,7 +1752,7 @@ def _fdictPathsByStepForVerdict(dictMarkerVerdicts, sVerdictKey):
 def _flistRunPollSideEffects(
     dictCtx, sContainerId, dictWorkflow, dictModTimes, dictVars,
     dictHashStaleByStep, bPipelineRunning=False,
-    dictContentVouchedByStep=None, dictUpstreamEvidenceByEdge=None,
+    dictContentVouchedByStep=None, dictUpstreamEvidenceByStep=None,
 ):
     """Invalidate on mtime and hash drift, log, reconcile; return invalidated.
 
@@ -1776,13 +1776,9 @@ def _flistRunPollSideEffects(
         dictContentVouchedByStep=dictContentVouchedByStep,
     )
     _fnLogInvalidations(sContainerId, listInvalidated)
-    dictPathsByStep = fdictCollectOutputPathsByStep(dictWorkflow, dictVars)
-    dictMaxMtimeByStep = _fdictComputeMaxMtimeByStep(
-        dictPathsByStep, dictModTimes,
-    )
     bAnyReconciled = (
         fbReconcileUpstreamFlags(
-            dictWorkflow, dictMaxMtimeByStep, dictUpstreamEvidenceByEdge)
+            dictWorkflow, dictUpstreamEvidenceByStep)
         | fbReconcileUserVerificationTimestamps(dictWorkflow)
     )
     if bAnyReconciled:

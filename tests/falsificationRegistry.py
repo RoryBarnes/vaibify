@@ -1559,16 +1559,10 @@ LIST_FALSIFICATIONS = [
         new='if iSignal == 2 and not bHasFlag:  # mutant',
     ),
     Falsification(
-        nodeid='tests/testFileStatusManagerStaleness.py::test_fiMtimeStalenessSignal_equal_mtimes_is_fresh',
+        nodeid='tests/testFileStatusManagerStaleness.py::test_equal_mtimes_with_no_record_do_not_prove_the_step_current',
         source='vaibify/gui/fileStatusManager.py',
-        old='iUpMtime > iMyMtime',
-        new='iUpMtime >= iMyMtime',
-    ),
-    Falsification(
-        nodeid='tests/testFileStatusManagerStaleness.py::test_fiMtimeStalenessSignal_older_downstream_is_stale',
-        source='vaibify/gui/fileStatusManager.py',
-        old='iUpMtime > iMyMtime',
-        new='iUpMtime > iMyMtime + 1000',
+        old='iUpMtime == iOldest and not bRecorded',
+        new='False',
     ),
     Falsification(
         nodeid='tests/testFileStatusManagerStaleness.py::test_flistNewerPaths_excludes_equal_boundary',
@@ -1865,19 +1859,58 @@ LIST_FALSIFICATIONS = [
         source='vaibify/gui/fileStatusManager.py',
         # The upstream check judges by the timestamp alone again: a
         # re-run that reproduced the same bytes drops the step below.
-        old='            _fbStepConsumedTheseBytes(dictVerify or {}, dictEdge)\n',
-        new='            False\n',
+        old='        if bRecorded and dictFile["sSha256"]:\n',
+        new='        if False:\n',
     ),
     Falsification(
         nodeid=(
             'tests/testOutputFreshnessByContent.py::'
-            'test_a_flagged_step_never_records_the_new_upstream_bytes'
+            'test_new_upstream_bytes_flag_the_step_below_whatever_the_times_say'
         ),
         source='vaibify/gui/fileStatusManager.py',
-        # A stale step records the new upstream bytes as consumed, so
-        # the next poll clears a flag nothing earned.
-        old='        if iSignal == 0 and _fbRecordConsumedDigests(dictVerify, listEdges):\n',
-        new='        if _fbRecordConsumedDigests(dictVerify, listEdges):\n',
+        # Different bytes count only when the file is also newer.
+        old='            if dictConsumed[sPath] != dictFile["sSha256"]:\n',
+        new=(
+            '            if dictConsumed[sPath] != dictFile["sSha256"] and (\n'
+            '                    dictFile["iMtime"] > min(listMeasured)):\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testOutputFreshnessByContent.py::'
+            'test_a_poll_never_records_what_a_step_consumed'
+        ),
+        source='vaibify/gui/fileStatusManager.py',
+        # The poll adopts what it measures as what the step consumed.
+        old='        bHasFlag = dictVerify.get("bUpstreamModified") is True\n',
+        new=(
+            '        bHasFlag = dictVerify.get("bUpstreamModified") is True\n'
+            '        dictStep.setdefault("dictRunStats", {})[\n'
+            '            S_CONSUMED_UPSTREAM_DIGESTS_KEY] = {\n'
+            '                sPath: dictFile["sSha256"] for sPath, dictFile in\n'
+            '                ((dictUpstreamEvidenceByStep or {}).get(iStep) or {})\n'
+            '                .get("dictUpstreamFiles", {}).items()}\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testOutputFreshnessByContent.py::'
+            'test_with_no_record_every_output_must_be_newer_than_the_upstream'
+        ),
+        source='vaibify/gui/fileStatusManager.py',
+        # The step is as current as its newest output again.
+        old='dictFile["iMtime"], min(listMeasured)\n',
+        new='dictFile["iMtime"], max(listMeasured)\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testOutputFreshnessByContent.py::'
+            'test_evidence_that_settles_nothing_leaves_the_flag_as_it_was'
+        ),
+        source='vaibify/gui/fileStatusManager.py',
+        # Evidence that settles nothing clears the flag.
+        old='    return 0 if bSettled else -1\n',
+        new='    return 0\n',
     ),
     Falsification(
         nodeid=(
@@ -1889,6 +1922,96 @@ LIST_FALSIFICATIONS = [
         # the step below never reads drops that step from Level 1.
         old='            listPaths = dictNamed.get((iUp, iDown)) or [\n',
         new='            listPaths = None or [\n',
+    ),
+    Falsification(
+        nodeid='tests/testUpstreamConsumption.py::test_a_step_with_nothing_to_build_with_records_nothing',
+        source='vaibify/gui/upstreamConsumption.py',
+        old='        (bHasData or bHasPlot)\n        and (bRunsData',
+        new='        (True)\n        and (bRunsData',
+    ),
+    Falsification(
+        nodeid='tests/testUpstreamConsumption.py::test_the_open_project_keeps_the_last_record_after_any_other_run',
+        source='vaibify/gui/pipelineRunner.py',
+        old='    dictRunStats = dictStep["dictRunStats"]\n    upstreamConsumption.fnKeepLastRecord(dictStep, dictPriorStats)\n',
+        new='    dictRunStats = dictStep["dictRunStats"]\n',
+    ),
+    Falsification(
+        nodeid='tests/testUpstreamConsumption.py::test_the_event_a_run_sends_holds_only_what_that_run_found',
+        source='vaibify/gui/pipelineRunner.py',
+        old='        "dictRunStats": dictRunStats,\n',
+        new='        "dictRunStats": dictStep["dictRunStats"],\n',
+    ),
+    Falsification(
+        nodeid='tests/testUpstreamConsumption.py::test_starting_a_forced_run_keeps_the_last_record',
+        source='vaibify/gui/pipelineRunner.py',
+        old='            dictStep["dictRunStats"] = {}\n            upstreamConsumption.fnKeepLastRecord(dictStep, dictPriorStats)\n',
+        new='            dictStep["dictRunStats"] = {}\n',
+    ),
+    Falsification(
+        nodeid='tests/testUpstreamConsumption.py::test_an_interactive_run_keeps_the_last_record',
+        source='vaibify/gui/interactiveSteps.py',
+        old='    fnKeepLastRecord(dictStep, dictPriorStats)\n',
+        new='',
+    ),
+    Falsification(
+        nodeid='tests/testUpstreamConsumption.py::test_only_a_confirmed_run_clears_the_saved_upstream_flag',
+        source='vaibify/gui/stateManager.py',
+        old='                    if sFlag == "bUpstreamModified" and not bConfirmed:\n',
+        new='                    if False:\n',
+    ),
+    Falsification(
+        nodeid='tests/testUpstreamConsumption.py::test_an_interactive_step_is_judged_by_time',
+        source='vaibify/gui/fileStatusManager.py',
+        old='            {} if fbStepIsInteractive(dictStep) else\n',
+        new='',
+    ),
+    Falsification(
+        nodeid='tests/testOutputFreshnessByContent.py::test_a_file_the_run_could_not_confirm_flags_the_step_below',
+        source='vaibify/gui/fileStatusManager.py',
+        old='        if bRecorded and dictConsumed[sPath] is None:\n',
+        new='        if False:\n',
+    ),
+    Falsification(
+        nodeid='tests/testUpstreamConsumption.py::test_a_successful_run_records_the_bytes_it_read',
+        source='vaibify/gui/pipelineRunner.py',
+        old='    if iExitCode == 0 and dictUpstreamBefore:\n',
+        new='    if False:\n',
+    ),
+    Falsification(
+        nodeid='tests/testUpstreamConsumption.py::test_a_file_changed_while_the_step_ran_is_recorded_as_unconfirmed',
+        source='vaibify/gui/upstreamConsumption.py',
+        old='        sPath: sSha256 if dictAfter.get(sPath) == sSha256 else None\n',
+        new='        sPath: sSha256\n',
+    ),
+    Falsification(
+        nodeid='tests/testUpstreamConsumption.py::test_a_failed_run_records_nothing',
+        source='vaibify/gui/pipelineRunner.py',
+        old='    if iExitCode == 0 and dictUpstreamBefore:\n',
+        new='    if dictUpstreamBefore:\n',
+    ),
+    Falsification(
+        nodeid='tests/testUpstreamConsumption.py::test_only_a_run_that_rebuilds_every_output_records',
+        source='vaibify/gui/pipelineRunner.py',
+        old='        if bRebuilds else {})\n',
+        new='        if True else {})\n',
+    ),
+    Falsification(
+        nodeid='tests/testUpstreamConsumption.py::test_files_that_cannot_be_hashed_are_unconfirmed_and_never_stop_the_run',
+        source='vaibify/gui/upstreamConsumption.py',
+        old='        dictHashes = {}\n',
+        new='        return {}\n',
+    ),
+    Falsification(
+        nodeid='tests/testUpstreamConsumption.py::test_a_control_plane_refusal_is_never_read_as_an_unreadable_file',
+        source='vaibify/gui/upstreamConsumption.py',
+        old='        fnReRaiseControlPlaneRefusal(error)\n',
+        new='',
+    ),
+    Falsification(
+        nodeid='tests/testUpstreamConsumption.py::test_a_run_with_no_record_keeps_the_last_one',
+        source='vaibify/gui/stateManager.py',
+        old='            if S_CONSUMED_UPSTREAM_DIGESTS_KEY in dictPriorStats:\n',
+        new='            if False:\n',
     ),
     Falsification(
         nodeid=(
@@ -31277,24 +31400,16 @@ LIST_FALSIFICATIONS = [
             '        dictContentVouchedByStep=dictContentVouchedByStep,\n'
             '    )\n'
             '    _fnLogInvalidations(sContainerId, listInvalidated)\n'
-            '    dictPathsByStep = fdictCollectOutputPathsByStep(dictWorkflow, dictVars)\n'
-            '    dictMaxMtimeByStep = _fdictComputeMaxMtimeByStep(\n'
-            '        dictPathsByStep, dictModTimes,\n'
-            '    )\n'
             '    bAnyReconciled = (\n'
             '        fbReconcileUpstreamFlags(\n'
-            '            dictWorkflow, dictMaxMtimeByStep, dictUpstreamEvidenceByEdge)\n'
+            '            dictWorkflow, dictUpstreamEvidenceByStep)\n'
             '        | fbReconcileUserVerificationTimestamps(dictWorkflow)\n'
             '    )\n'
         ),
         new=(
-            '    dictPathsByStep = fdictCollectOutputPathsByStep(dictWorkflow, dictVars)\n'
-            '    dictMaxMtimeByStep = _fdictComputeMaxMtimeByStep(\n'
-            '        dictPathsByStep, dictModTimes,\n'
-            '    )\n'
             '    bAnyReconciled = (\n'
             '        fbReconcileUpstreamFlags(\n'
-            '            dictWorkflow, dictMaxMtimeByStep, dictUpstreamEvidenceByEdge)\n'
+            '            dictWorkflow, dictUpstreamEvidenceByStep)\n'
             '        | fbReconcileUserVerificationTimestamps(dictWorkflow)\n'
             '    )\n'
             '    listInvalidated = _fdictDetectAndInvalidate(\n'
