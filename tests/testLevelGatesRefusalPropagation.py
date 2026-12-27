@@ -211,8 +211,8 @@ LIST_SWALLOWING_GATES = [
         lambda files: levelGates._fsEnvelopeStateFingerprint(files),
     ),
     (
-        "_fsetDriftedBinaryPaths",
-        lambda files: levelGates._fsetDriftedBinaryPaths(
+        "_fdictCompareDeclaredBinaries",
+        lambda files: levelGates._fdictCompareDeclaredBinaries(
             DICT_WORKFLOW, files,
         ),
     ),
@@ -316,3 +316,22 @@ def testEverySwallowSiteIsCovered():
         "silent reproducibility-level downgrade waiting to happen. Add "
         "it to LIST_SWALLOWING_GATES."
     )
+
+
+@pytest.mark.falsification
+def testARefusedProgramReadIsNotReportedAsUnreadable(monkeypatch):
+    """The shared workflow above declares no program, so it never hashes one.
+
+    Kills: levelGates._fdictCompareDeclaredBinaries absorbing the
+    refusal, which would call every program unreadable.
+    """
+    sBinaryPath = "/usr/local/bin/solver"
+    monkeypatch.setattr(
+        levelGates, "_fdictCapturedBinaryHashes",
+        lambda _files: {sBinaryPath: "0" * 64})
+    dictWorkflow = {"listDeclaredBinaries": [{
+        "sBinaryPath": sBinaryPath, "sPurpose": "solver",
+        "sExpectedVersion": "1"}]}
+    with pytest.raises(MutationNotAdmittedError):
+        levelGates._fdictCompareDeclaredBinaries(
+            dictWorkflow, RefusingRepoFiles("fdictHashAbsolutePaths"))

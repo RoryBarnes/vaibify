@@ -467,18 +467,16 @@ def test_randomness_criterion_requires_literal_true():
 
 def test_binary_reference_reads_the_declared_path():
     """A step referencing a declared binary (by path or basename) has
-    the capture criterion applicable; empty command lists never match.
+    the capture criterion applicable; a step with no commands does not.
 
-    Kills: levelGates.py _fbStepReferencesAnyDeclaredBinary
+    Kills: levelGates.py flistStepDependedBinaryPaths
     'dictEntry.get("sBinaryPath") or ""' -> 'and ""'.
     """
     listDeclared = [{"sBinaryPath": "/usr/local/bin/simtool"}]
-    assert levelGates._fbStepReferencesAnyDeclaredBinary(
-        ["simtool run config.in"], listDeclared,
-    ) is True
-    assert levelGates._fbStepReferencesAnyDeclaredBinary(
-        [], listDeclared,
-    ) is False
+    assert levelGates.flistStepDependedBinaryPaths(
+        {"saDataCommands": ["simtool run config.in"]}, listDeclared,
+    ) == ["/usr/local/bin/simtool"]
+    assert levelGates.flistStepDependedBinaryPaths({}, listDeclared) == []
     assert levelGates._fbStepInvokesAnyKnownBinary(
         [], listDeclared,
     ) is False

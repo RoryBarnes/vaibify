@@ -31,16 +31,15 @@ fn fsReadProgramName(sBinaryPath: &str) -> &str {
     sBinaryPath.rsplit('/').find(|sPart| !sPart.is_empty() && *sPart != ".").unwrap_or_default()
 }
 
-/// Find a name in a command where a word starts or ends on both sides, as
-/// Python's `\b` does. A name that ends in a symbol, such as `g++`, therefore
-/// matches only when a letter, digit or underscore follows it.
+/// Find a name in a command with no letter, digit or underscore against either
+/// end, as Python does, so a name that ends in a symbol, such as `g++`, is
+/// found too.
 fn fbCommandNames(sCommand: &str, sName: &str) -> bool {
     let fbIsWord = |sCharacter| char::is_alphanumeric(sCharacter) || sCharacter == '_';
-    let fbIsBoundary = |iOffset: usize| {
-        sCommand[..iOffset].chars().next_back().is_some_and(fbIsWord) != sCommand[iOffset..].chars().next().is_some_and(fbIsWord)
-    };
-    (0..=sCommand.len()).filter(|&iOffset| sCommand.is_char_boundary(iOffset))
-        .any(|iOffset| sCommand[iOffset..].starts_with(sName) && fbIsBoundary(iOffset) && fbIsBoundary(iOffset + sName.len()))
+    (0..=sCommand.len()).filter(|&iOffset| sCommand.is_char_boundary(iOffset)).any(|iOffset| {
+        !sCommand[..iOffset].chars().next_back().is_some_and(fbIsWord)
+            && sCommand[iOffset..].strip_prefix(sName).is_some_and(|sAfter| !sAfter.chars().next().is_some_and(fbIsWord))
+    })
 }
 
 /// List the declared programs a step uses: those its data or plot commands
@@ -110,7 +109,8 @@ mod tests {
         for (sCommand, sPath, bExpected) in [
             ("run -x", "/b/run", true), ("./run.sh", "/b/run/", true), ("rerun", "/b/run", false), ("run_all; run", "/b/run", true),
             ("run_all", "/b/run", false), ("Run", "/b/run", false), ("\u{e9}run", "/b/run", false), ("x/b/runs", "/b/run", true),
-            ("g++ a.c", "/b/g++", false), ("aaa", "/b/aa", false), ("run", "/b/run/.", true), ("ls", "/", true), ("--", "/", false), ("ls", "/b/run/", false),
+            ("g++ a.c", "/b/g++", true), ("clang++ a.c", "/b/g++", false), ("g++x", "/b/g++", false), ("aaa", "/b/aa", false), ("run", "/b/run/.", true),
+            ("ls", "/", false), ("--", "/", true), ("ls", "/b/run/", false),
         ] {
             let saDeclared = [sPath.to_string()];
             assert_eq!(!flistFindStepBinaries(&json!({"saDataCommands":[sCommand]}), &saDeclared).unwrap().is_empty(), bExpected, "{sCommand} {sPath}");

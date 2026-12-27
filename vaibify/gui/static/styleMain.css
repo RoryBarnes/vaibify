@@ -7541,6 +7541,7 @@ body.proof-level-3 .vaibify-checkmark[data-proof-level="3"] {
 .step-blocker-glyph-l3-binary-declared,
 .step-blocker-glyph-l3-binary-captured,
 .step-blocker-glyph-l3-binary-drifted,
+.step-blocker-glyph-l3-binary-unknown,
 .step-blocker-glyph-l3-workflow-dockerfile,
 .step-blocker-glyph-l3-workflow-lock,
 .step-blocker-glyph-l3-workflow-env,

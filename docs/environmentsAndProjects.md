@@ -863,7 +863,7 @@ catalog the dashboard draws from.
 | Red circle | No requirements met. |
 | Orange circle | Partially met. |
 | Vaibify badge | Attained: every requirement at this level is met. |
-| Question mark | Unknown: remotes have not been checked recently; refresh to find out. |
+| Question mark | Unknown: a requirement could not be checked, or its last check is out of date. The details of that level say which. |
 | Dash | Not applicable: no requirements at this level. |
 
 The gray states never claim verification, and a remote that has never

@@ -3338,8 +3338,8 @@ LIST_FALSIFICATIONS = [
     Falsification(
         nodeid='tests/testDeclarationPushMutationCoverage.py::test_step_l3_satisfied_arithmetic_is_subtraction',
         source='vaibify/reproducibility/levelGates.py',
-        old='        (sCriterion, sCriterion not in setFailing)',
-        new='        (sCriterion, sCriterion in setFailing)',
+        old='        sCriterion: sCriterion not in setFailing\n',
+        new='        sCriterion: sCriterion in setFailing\n',
     ),
     Falsification(
         nodeid='tests/testDeclarationPushMutationCoverage.py::test_randomness_criterion_requires_literal_true',
@@ -3350,8 +3350,58 @@ LIST_FALSIFICATIONS = [
     Falsification(
         nodeid='tests/testDeclarationPushMutationCoverage.py::test_binary_reference_reads_the_declared_path',
         source='vaibify/reproducibility/levelGates.py',
-        old='        _fbStepReferencesDeclaredBinary(\n            listCommands, dictEntry.get("sBinaryPath") or "",\n        )',
-        new='        _fbStepReferencesDeclaredBinary(\n            listCommands, dictEntry.get("sBinaryPath") and "",\n        )',
+        old='        (dictEntry.get("sBinaryPath") or "")\n',
+        new='        (dictEntry.get("sBinaryPath") and "")\n',
+    ),
+    # Every declared program a step uses is checked, and one that cannot
+    # be read is unknown, never unchanged.
+    Falsification(
+        nodeid='tests/testBinaryDrift.py::test_a_program_name_is_found_as_a_whole_word',
+        source='vaibify/reproducibility/levelGates.py',
+        old='_re.compile(r"(?<!\\w)" + _re.escape(sBinary) + r"(?!\\w)")',
+        new='_re.compile(r"\\b" + _re.escape(sBinary) + r"\\b")',
+    ),
+    Falsification(
+        nodeid='tests/testBinaryDrift.py::test_an_unhashed_program_the_step_only_lists_blocks_level_three',
+        source='vaibify/reproducibility/levelGates.py',
+        old='        sPath for sPath in flistStepDependedBinaryPaths(\n            dictStep, dictContext["listDeclaredBinaries"])\n',
+        new='        sPath for sPath in flistStepDependedBinaryPaths(\n            {**dictStep, "saBinaryDependencies": []},\n            dictContext["listDeclaredBinaries"])\n',
+    ),
+    Falsification(
+        nodeid='tests/testLevelCellsNeverOverstate.py::testAProgramThatCannotBeReadIsUnknownAndDeniesLevelThree',
+        source='vaibify/reproducibility/levelGates.py',
+        old='            sPath for sPath in listPaths if not dictLive.get(sPath)\n',
+        new='            sPath for sPath in listPaths if False\n',
+    ),
+    Falsification(
+        nodeid='tests/testLevelCellsNeverOverstate.py::testAnUnreadableProgramDoesNotHideOneThatChanged',
+        source='vaibify/reproducibility/levelGates.py',
+        old='    if "binary-uncheckable" in setFailing and (\n            "binary-drifted" not in setFailing):\n',
+        new='    if "binary-uncheckable" in setFailing:\n',
+    ),
+    Falsification(
+        nodeid='tests/testLevelGatesRefusalPropagation.py::testARefusedProgramReadIsNotReportedAsUnreadable',
+        source='vaibify/reproducibility/levelGates.py',
+        old='            dictLive = filesRepo.fdictHashAbsolutePaths(listPaths)\n        except (OSError, ValueError) as error:\n            fnReRaiseControlPlaneRefusal(error)\n',
+        new='            dictLive = filesRepo.fdictHashAbsolutePaths(listPaths)\n        except Exception:\n            pass\n',
+    ),
+    Falsification(
+        nodeid='tests/browser/testAnUncheckedPassIsNeverShownAsPassed.py::test_an_unread_program_says_it_could_not_be_read',
+        source='vaibify/gui/static/scriptStepRenderer.js',
+        old='        if (sName === "binary-drifted") {\n            return "(hollow circle = the program could not be read, " +\n',
+        new='        if (false) {\n            return "(hollow circle = the program could not be read, " +\n',
+    ),
+    Falsification(
+        nodeid='tests/browser/testAnUncheckedPassIsNeverShownAsPassed.py::test_an_unknown_level_does_not_blame_a_remote_check',
+        source='vaibify/gui/static/scriptApplication.js',
+        old='"unknown — a requirement could not be checked, " +',
+        new='"unknown — GitHub/Zenodo have not been checked, " +',
+    ),
+    Falsification(
+        nodeid='tests/testBinaryDrift.py::test_a_step_field_level_three_reads_is_not_answered_from_the_cache',
+        source='vaibify/reproducibility/levelGates.py',
+        old='        "saBinaryDependencies", "sDeclarationFile",\n',
+        new='',
     ),
     # The commit guard had three byte-identical copies (2026-07-02
     # added it to two variants, 2026-08-26 to the third after it

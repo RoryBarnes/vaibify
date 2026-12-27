@@ -103,10 +103,12 @@ def _fnAlterThePollToAnUncheckedPass(dictBody):
     return dictBody
 
 
-def _fnInterceptThePoll(pageDashboard):
+def _fnInterceptThePoll(
+    pageDashboard, fdictAlterBody=_fnAlterThePollToAnUncheckedPass,
+):
     def fnHandle(routePoll):
         responsePoll = routePoll.fetch()
-        dictBody = _fnAlterThePollToAnUncheckedPass(responsePoll.json())
+        dictBody = fdictAlterBody(responsePoll.json())
         routePoll.fulfill(
             response=responsePoll, body=json.dumps(dictBody),
             headers={"content-type": "application/json"})
@@ -238,3 +240,82 @@ def test_clicking_the_unchecked_badge_runs_the_diagnosis_it_promises(
     assert pageDashboard.locator(
         ".step-detail[data-index=\"0\"] .unit-tests-expanded").count() == (
         iExpandedBefore)
+
+
+def _fdictAlterThePollToAnUnreadProgram(dictBody):
+    """Rewrite step 0's Level 3 cell to what an unreadable program gives."""
+    dictLevels = dictBody.setdefault("dictStepLevels", {}).setdefault("0", {})
+    dictLevels["s3"] = {
+        "sState": "partial", "iSatisfied": 1, "iTotal": 2,
+        "bRegression": False,
+        "listRequirements": [
+            {"sName": "binary-not-captured", "bMet": True},
+            {"sName": "binary-drifted", "bMet": None}],
+    }
+    return dictBody
+
+
+@pytest.mark.falsification
+def test_an_unread_program_says_it_could_not_be_read(
+    pageDashboard, serverHub,
+):
+    """The Level 3 row names the program, not a stale remote check.
+
+    Kills: rendering an unread program with the stale-remote wording,
+    a remedy for a different problem.
+    """
+    _fnInterceptThePoll(pageDashboard, _fdictAlterThePollToAnUnreadProgram)
+    fnOpenTheSeededHostWorkflow(pageDashboard, serverHub)
+    pageDashboard.wait_for_selector(
+        '.step-item[data-index="0"] .step-level-strip '
+        '.step-level-cell.level-cell-partial[data-level="3"]',
+        timeout=20000)
+    pageDashboard.click('.step-item[data-index="0"] .step-name')
+    pageDashboard.click(
+        '.step-detail[data-index="0"] .step-level-info[data-level="3"]')
+    pageDashboard.wait_for_selector(
+        "#modalInfo .step-level-requirement-row", timeout=10000)
+    elRow = pageDashboard.locator(
+        "#modalInfo .step-level-requirement-row",
+        has_text="Binaries match their captured hashes")
+    elMark = elRow.locator(".envelope-light-unknown")
+    assert elMark.count() == 1
+    assert "could not be read" in elMark.get_attribute("title")
+    sMeaning = elRow.locator(
+        ".step-level-requirement-meaning").inner_text()
+    assert "the program could not be read" in sMeaning, sMeaning
+    assert "remote verify" not in sMeaning, sMeaning
+
+
+def _fdictAlterThePollToALevelNobodyCouldCheck(dictBody):
+    """One program has no recorded hash and the other cannot be read."""
+    dictLevels = dictBody.setdefault("dictStepLevels", {}).setdefault("0", {})
+    dictLevels["s3"] = {
+        "sState": "unknown", "iSatisfied": 0, "iTotal": 2,
+        "bRegression": False,
+        "listRequirements": [
+            {"sName": "binary-not-captured", "bMet": False},
+            {"sName": "binary-drifted", "bMet": None}],
+    }
+    return dictBody
+
+
+@pytest.mark.falsification
+def test_an_unknown_level_does_not_blame_a_remote_check(
+    pageDashboard, serverHub,
+):
+    """The cell says something could not be checked, not which remote.
+
+    Kills: the unknown cell always naming GitHub and Zenodo, which sent
+    the researcher to refresh a remote when a program was unreadable.
+    """
+    _fnInterceptThePoll(
+        pageDashboard, _fdictAlterThePollToALevelNobodyCouldCheck)
+    fnOpenTheSeededHostWorkflow(pageDashboard, serverHub)
+    sCell = ('.step-item[data-index="0"] .step-level-strip '
+             '.step-level-cell.level-cell-unknown[data-level="3"]')
+    pageDashboard.wait_for_selector(sCell, timeout=20000)
+    sTooltip = pageDashboard.locator(sCell).first.get_attribute("title")
+    assert "could not be checked" in sTooltip, sTooltip
+    assert "GitHub" not in sTooltip and "Zenodo" not in sTooltip, sTooltip
+    assert "remote status" not in sTooltip, sTooltip

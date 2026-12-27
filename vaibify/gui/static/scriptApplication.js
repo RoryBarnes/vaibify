@@ -3704,6 +3704,13 @@ const VaibifyApp = (function () {
                 "the published binary.",
             sClass: "step-blocker-glyph-l3-binary-drifted",
         },
+        "binary-uncheckable": {
+            sIcon: "?",
+            sLabel: "The program could not be read, so it was not " +
+                "compared with its recorded hash — Level 3 stays " +
+                "blocked until it can be checked",
+            sClass: "step-blocker-glyph-l3-binary-unknown",
+        },
         "dockerfile-not-pinned": {
             sIcon: "⚠",
             sLabel: "Dockerfile base image not pinned to an exact " +
@@ -3975,8 +3982,9 @@ const VaibifyApp = (function () {
         "none": "no requirements met",
         "partial": "partially met",
         "attained": "attained",
-        "unknown": "unknown — GitHub/Zenodo have not been checked " +
-            "recently; refresh remote status to find out",
+        "unknown": "unknown — a requirement could not be checked, " +
+            "or its last check is out of date; the details of this " +
+            "level say which",
         "not-applicable":
             "not applicable — this step has no requirements at " +
             "this level",

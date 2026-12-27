@@ -12,7 +12,10 @@ import hashlib
 import json
 import os
 
+import pytest
+
 from vaibify.reproducibility.levelGates import (
+    fdictComputeStepLevelStates,
     flistLevel3Blockers,
     flistStepDependedBinaryPaths,
     flistWorkflowBinaryPaths,
@@ -223,3 +226,97 @@ def test_fingerprint_changes_when_the_binary_is_rebuilt(tmp_path):
         dictWorkflow, ffilesEnsureRepoFiles(sRepo),
     )
     assert sBefore != sAfter
+
+
+# --------- which programs a step uses ---------
+
+
+@pytest.mark.falsification
+@pytest.mark.parametrize("sCommand, sBinaryPath, bExpected", [
+    ("g++ a.c", "/b/g++", True),
+    ("/opt/b/g++ a.c", "/b/g++", True),
+    ("clang++ a.c", "/b/g++", False),
+    ("g++x", "/b/g++", False),
+    ("run -x", "/b/run", True),
+    ("./run.sh", "/b/run/", True),
+    ("rerun", "/b/run", False),
+    ("run_all; run", "/b/run", True),
+    ("run_all", "/b/run", False),
+    ("Run", "/b/run", False),
+    ("\u00e9run", "/b/run", False),
+    ("ls", "/", False),
+    ("--", "/", True),
+])
+def test_a_program_name_is_found_as_a_whole_word(
+    sCommand, sBinaryPath, bExpected,
+):
+    """A name ending in a symbol is found; part of a longer word is not.
+
+    The Rust test ``fnMatchAProgramNameAsAWholeWord`` holds the same
+    cases.
+
+    Kills: levelGates._fbCommandsInvokeBinary matching with ``\\b`` on
+    both sides, which misses ``g++`` followed by a space.
+    """
+    listFound = flistStepDependedBinaryPaths(
+        {"saDataCommands": [sCommand]}, [{"sBinaryPath": sBinaryPath}])
+    assert listFound == ([sBinaryPath] if bExpected else [])
+
+
+@pytest.mark.falsification
+@pytest.mark.parametrize("dictCommands", [
+    {}, {"saDataCommands": ["maxlev config.in"]},
+])
+def test_an_unhashed_program_the_step_only_lists_blocks_level_three(
+    tmp_path, dictCommands,
+):
+    """A listed dependency needs a recorded hash as a run one does.
+
+    Kills: levelGates._flistDeclaredBinariesNotCaptured looking only at
+    the step's commands, so a program named only in
+    ``saBinaryDependencies`` passed with no hash at all.
+    """
+    dictWorkflow = _fdictWorkflow(str(tmp_path), "/opt/bin/vplanet", [
+        {"sDirectory": "MaxLev", "saBinaryDependencies": ["vplanet"],
+         **dictCommands}])
+    listBlockers = flistLevel3Blockers(dictWorkflow, str(tmp_path), False)
+    listStep = [d for d in listBlockers if d["iStepIndex"] == 0]
+    assert [d["sCriterion"] for d in listStep] == ["binary-not-captured"]
+    assert listStep[0]["listOffendingFiles"] == ["/opt/bin/vplanet"]
+    dictCell = fdictComputeStepLevelStates(
+        dictWorkflow, [], [], listBlockers)[0]["s3"]
+    assert {"sName": "binary-not-captured", "bMet": False} in (
+        dictCell["listRequirements"])
+
+
+@pytest.mark.falsification
+@pytest.mark.parametrize("dictAdded, sCriterion", [
+    ({"saBinaryDependencies": ["vplanet"]}, "binary-not-captured"),
+    ({"sDeclarationFile": "declaration.md"}, "missing-from-manifest"),
+])
+def test_a_step_field_level_three_reads_is_not_answered_from_the_cache(
+    tmp_path, dictAdded, sCriterion,
+):
+    """Adding the field changes the answer although no file changed.
+
+    Kills: leaving ``saBinaryDependencies`` or ``sDeclarationFile`` out
+    of the blocker cache key, so a cached Level 3 pass outlived the
+    dependency that denies it.
+    """
+    _fnWriteManifest(str(tmp_path), {})
+    dictStep = {
+        "sDirectory": "MaxLev", "sStepKind": "ai-declaration",
+        "saDataCommands": ["maxlev config.in"]}
+
+    def fsetStepCriteria(dictStepNow):
+        return {
+            sName for dictBlocker in flistLevel3Blockers(
+                _fdictWorkflow(
+                    str(tmp_path), "/opt/bin/vplanet", [dictStepNow]),
+                str(tmp_path), False)
+            if dictBlocker["iStepIndex"] == 0
+            for sName in dictBlocker["listFailingCriteria"]}
+
+    assert sCriterion not in fsetStepCriteria(dictStep)
+    assert sCriterion in fsetStepCriteria({**dictStep, **dictAdded})
+    assert sCriterion not in fsetStepCriteria(dictStep)

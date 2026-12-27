@@ -318,6 +318,7 @@ def _fdictBlockerRelevantStep(dictStep):
         "saInputDataFiles", "bNoInputData",
         "saDataCommands", "saPlotCommands", "saTestCommands",
         "saSetupCommands", "saCommands", "saDependencies",
+        "saBinaryDependencies", "sDeclarationFile",
         "dictVerification", "dictTests", "sLastUserUpdate",
         "bInteractive",
     )}
@@ -4460,6 +4461,10 @@ _DICT_L3_REMEDIATION_HINTS = {
         ".vaibify/environment.json — it was rebuilt or replaced after "
         "the outputs were produced. Re-run the step with the current "
         "binary and re-capture, or restore the published binary.",
+    "binary-uncheckable":
+        "The binary could not be read, so it cannot be compared with the "
+        "hash captured in .vaibify/environment.json. Restore it at its "
+        "declared path and check that it is readable.",
 }
 
 
@@ -4522,17 +4527,20 @@ def _fdictL3PerStepContext(dictWorkflow, filesRepo):
         "listDeclaredBinaries": _flistDeclaredBinariesNormalized(
             dictWorkflow,
         ),
-        "setDriftedBinaryPaths": _fsetDriftedBinaryPaths(
-            dictWorkflow, filesRepo,
-        ),
+        **_fdictCompareDeclaredBinaries(dictWorkflow, filesRepo),
         "bWaiver": bool(
             (dictWorkflow or {}).get("bNoStandaloneBinaries", False),
         ),
     }
 
 
-def _fsetDriftedBinaryPaths(dictWorkflow, filesRepo):
-    """Return declared-binary paths whose live hash != the env snapshot.
+def _fdictCompareDeclaredBinaries(dictWorkflow, filesRepo):
+    """Compare each declared binary's live hash with the env snapshot.
+
+    Returns the paths that differ (``setDriftedBinaryPaths``) and those
+    with a captured hash but no live one to compare it with
+    (``setUncheckableBinaryPaths``): a missing or unreadable program is
+    unknown, never unchanged.
 
     "Reproducible" (L3) means a third party rebuilding gets the same
     bytes, so the binary present must match the hash captured in
@@ -4544,24 +4552,27 @@ def _fsetDriftedBinaryPaths(dictWorkflow, filesRepo):
     doubles as a build-reproducibility test: a rebuilt binary that does
     not match the published hash correctly drifts.
     """
-    listPaths = flistWorkflowBinaryPaths(dictWorkflow)
-    if not listPaths:
-        return set()
     dictCaptured = _fdictCapturedBinaryHashes(filesRepo)
-    if not dictCaptured:
-        return set()
-    try:
-        dictLive = filesRepo.fdictHashAbsolutePaths(listPaths)
-    except (OSError, ValueError) as error:
-        fnReRaiseControlPlaneRefusal(error)
-        return set()
-    setDrifted = set()
-    for sPath in listPaths:
-        sCaptured = dictCaptured.get(sPath)
-        sLive = dictLive.get(sPath)
-        if sCaptured and sLive and sLive != sCaptured:
-            setDrifted.add(sPath)
-    return setDrifted
+    listPaths = [
+        sPath for sPath in flistWorkflowBinaryPaths(dictWorkflow)
+        if sPath in dictCaptured
+    ]
+    dictLive = {}
+    if listPaths:
+        try:
+            dictLive = filesRepo.fdictHashAbsolutePaths(listPaths)
+        except (OSError, ValueError) as error:
+            fnReRaiseControlPlaneRefusal(error)
+    return {
+        "setDriftedBinaryPaths": {
+            sPath for sPath in listPaths
+            if dictLive.get(sPath)
+            and dictLive[sPath] != dictCaptured[sPath]
+        },
+        "setUncheckableBinaryPaths": {
+            sPath for sPath in listPaths if not dictLive.get(sPath)
+        },
+    }
 
 
 def _fdictCapturedBinaryHashes(filesRepo):
@@ -4646,7 +4657,8 @@ def _fdictBuildL3StepBlocker(
 
     Priority order: ``missing-from-manifest`` > ``script-not-pinned`` >
     ``nondeterminism-undeclared`` > ``binary-not-declared`` >
-    ``binary-not-captured``. The first failing criterion wins so a
+    ``binary-not-captured`` > ``binary-drifted`` >
+    ``binary-uncheckable``. The first failing criterion wins so a
     single dashboard glyph has a deterministic source; the entry also
     carries ``listFailingCriteria`` (every failing criterion, in
     priority order) so the level-cell projection can count each unmet
@@ -4696,21 +4708,19 @@ def _flistL3StepFailures(iStepIndex, dictStep, dictContext):
     )
     if listUncaptured:
         listFailures.append(("binary-not-captured", listUncaptured))
-    listDriftedBinaries = _flistStepDriftedBinaries(dictStep, dictContext)
-    if listDriftedBinaries:
-        listFailures.append(("binary-drifted", listDriftedBinaries))
-    return listFailures
-
-
-def _flistStepDriftedBinaries(dictStep, dictContext):
-    """Return the step's depended-on binaries that drifted from the snapshot."""
-    setDrifted = dictContext.get("setDriftedBinaryPaths") or set()
-    if not setDrifted:
-        return []
     listDepended = flistStepDependedBinaryPaths(
         dictStep, dictContext["listDeclaredBinaries"],
     )
-    return [sPath for sPath in listDepended if sPath in setDrifted]
+    for sCriterion, sContextKey in (
+        ("binary-drifted", "setDriftedBinaryPaths"),
+        ("binary-uncheckable", "setUncheckableBinaryPaths"),
+    ):
+        setPaths = dictContext.get(sContextKey) or set()
+        listOffenders = [
+            sPath for sPath in listDepended if sPath in setPaths]
+        if listOffenders:
+            listFailures.append((sCriterion, listOffenders))
+    return listFailures
 
 
 def _fdictBuildL3StepEntry(
@@ -4840,12 +4850,15 @@ def _fsetDeclaredBasenames(listDeclared):
 def _fbCommandsInvokeBinary(listCommands, sBinary):
     """Return True iff ``sBinary`` appears as a word in any command.
 
+    A word here has no letter, digit or underscore against either end,
+    so a name that ends in a symbol, such as ``g++``, is found too.
+
     Match is case-sensitive: POSIX binary names on Linux/macOS are
     case-sensitive, and matching ``VPLANET`` against ``vplanet`` would
     produce false positives on case-preserving file systems.
     """
     import re as _re
-    regexBinary = _re.compile(r"\b" + _re.escape(sBinary) + r"\b")
+    regexBinary = _re.compile(r"(?<!\w)" + _re.escape(sBinary) + r"(?!\w)")
     for sCommand in listCommands:
         if regexBinary.search(sCommand):
             return True
@@ -4853,23 +4866,13 @@ def _fbCommandsInvokeBinary(listCommands, sBinary):
 
 
 def _flistDeclaredBinariesNotCaptured(dictStep, dictContext):
-    """Return declared binary paths referenced by step but missing from env."""
+    """Return declared binaries the step depends on but env never hashed."""
     from .environmentSnapshot import fbBinaryCaptured
-    listDeclared = dictContext["listDeclaredBinaries"]
-    if not listDeclared:
-        return []
-    listCommands = _flistStepCommandStrings(dictStep)
-    if not listCommands:
-        return []
-    dictEnv = dictContext["dictEnvironment"]
-    listUncaptured = []
-    for dictEntry in listDeclared:
-        sPath = dictEntry.get("sBinaryPath") or ""
-        if not _fbStepReferencesDeclaredBinary(listCommands, sPath):
-            continue
-        if not fbBinaryCaptured(dictEnv, sPath):
-            listUncaptured.append(sPath)
-    return listUncaptured
+    return [
+        sPath for sPath in flistStepDependedBinaryPaths(
+            dictStep, dictContext["listDeclaredBinaries"])
+        if not fbBinaryCaptured(dictContext["dictEnvironment"], sPath)
+    ]
 
 
 def _fbStepReferencesDeclaredBinary(listCommands, sBinaryPath):
@@ -4965,7 +4968,8 @@ def flistStepDependedBinaryPaths(dictStep, listDeclaredBinaries):
 # unassessed sits below ``none`` on the ladder because it asserts only
 # existence, never quality. ``none`` — activity exists but zero
 # requirements satisfied. ``partial`` — some but not all. ``attained``
-# — all satisfied. ``unknown`` — ONLY for per-step L2 when the
+# — all satisfied. ``unknown`` — nothing is satisfied and at least one
+# requirement could not be checked (a program, at Level 3). At Level 2, when the
 # github/zenodo verify cache is stale: the per-step sync truth is
 # unavailable and must never render as attained from a stale cache.
 # ``not-applicable`` — ONLY for per-step L3 when no criterion has a
@@ -5568,11 +5572,16 @@ def _flistStepLevel3Requirements(dictStep, setFailing, dictContext):
         dictContext.get("bArchiveTests", True),
     )
     setApplicable |= set(setFailing) & set(_T_STEP_LEVEL3_CRITERIA)
-    return [
-        (sCriterion, sCriterion not in setFailing)
+    dictMet = {
+        sCriterion: sCriterion not in setFailing
         for sCriterion in _T_STEP_LEVEL3_CRITERIA
         if sCriterion in setApplicable
-    ]
+    }
+    if "binary-uncheckable" in setFailing and (
+            "binary-drifted" not in setFailing):
+        # Unknown: counted in the total, never as satisfied.
+        dictMet["binary-drifted"] = None
+    return list(dictMet.items())
 
 
 def _ftStepLevel3Counts(dictStep, setFailing, dictContext):
@@ -5617,12 +5626,8 @@ def _fsetStepApplicableLevel3Criteria(
     listCommands = _flistStepCommandStrings(dictStep)
     if _fbStepInvokesAnyKnownBinary(listCommands, listDeclaredBinaries):
         setApplicable.add("binary-not-declared")
-    if _fbStepReferencesAnyDeclaredBinary(
-        listCommands, listDeclaredBinaries,
-    ):
-        setApplicable.add("binary-not-captured")
     if flistStepDependedBinaryPaths(dictStep, listDeclaredBinaries):
-        setApplicable.add("binary-drifted")
+        setApplicable |= {"binary-not-captured", "binary-drifted"}
     return setApplicable
 
 
@@ -5635,18 +5640,6 @@ def _fbStepInvokesAnyKnownBinary(listCommands, listDeclaredBinaries):
     return any(
         _fbCommandsInvokeBinary(listCommands, sName)
         for sName in setNames
-    )
-
-
-def _fbStepReferencesAnyDeclaredBinary(listCommands, listDeclaredBinaries):
-    """Return True iff a command references any declared binary."""
-    if not listCommands:
-        return False
-    return any(
-        _fbStepReferencesDeclaredBinary(
-            listCommands, dictEntry.get("sBinaryPath") or "",
-        )
-        for dictEntry in listDeclaredBinaries
     )
 
 
