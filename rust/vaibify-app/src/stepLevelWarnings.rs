@@ -49,7 +49,7 @@ fn fnRequireLevelCells(jsonCells: &Value) -> Result<(), String> {
 
 /// Read each blocker's step number and reason. A blocker that cannot be read is
 /// an error, so it never vanishes from a warning or a count.
-fn flistReadBlockers(listBlockers: &[Value]) -> Result<Vec<(i64, &str)>, String> {
+pub(crate) fn flistReadBlockers(listBlockers: &[Value]) -> Result<Vec<(i64, &str)>, String> {
     listBlockers.iter().map(|jsonBlocker| {
         jsonBlocker["iStepIndex"].as_i64().zip(jsonBlocker["sCriterion"].as_str()).ok_or_else(|| "Expected a step number and a reason for each blocker".into())
     }).collect()

@@ -398,7 +398,7 @@ pub fn fjsonCreateStepOutputVariables(jsonWorkflow: &Value, jsonVariables: &Valu
     Ok(json!(dictStepVariables))
 }
 
-pub(crate) fn fsNormalizePosixPathText(sPath: &str) -> String {
+pub fn fsNormalizePosixPathText(sPath: &str) -> String {
     let iLeadingSlashes = if sPath.starts_with("//") && !sPath.starts_with("///") { 2 }
         else if sPath.starts_with('/') { 1 } else { 0 };
     let mut listParts = Vec::new();
