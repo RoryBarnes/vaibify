@@ -4471,7 +4471,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 978 -> 991 (2026-11-07): the post-push verify carries its failure
     # back, as the manual verify route does; raised in the worker, it
     # quarantined the container over a verify that wrote nothing.
-    "routeContext.py": 991,
+    # 991 -> 1009 (2026-12-27): the fingerprints a saving route hands the page moved here from testRoutes, because a second route module answers with them.
+    "routeContext.py": 1009,
     # NEW at 808 (2026-09-03): conftestManager.py sat at exactly the
     # cap and crossed it when the generated conftest gained the walk
     # that locates the project repo from its own file. The stamped
@@ -5623,7 +5624,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # regeneration's retirement shares; and a generation answers with
     # the names of the files it kept, so the page can offer to delete
     # them. The rules live in unusedTestFiles; only the wiring is here.
-    "routes/testRoutes.py": 1432,
+    # 1432 -> 1422 (2026-12-27): lowered: the saved-fingerprints helper moved to routeContext; a generation keeps a researcher's reason unless it writes tests.
+    "routes/testRoutes.py": 1422,
     # +21 (2026-07-09): removing the arXiv connection also clears its
     # cached verify result (_fsClearArxivSyncCache) so the dashboard
     # cannot render a ghost divergence count — cohesive with the
@@ -6036,7 +6038,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # lines of work above, merged.
     # 2995 -> 3000 (2026-12-20): the one function every client step update passes through keeps the stored run script record, so a client can neither plant nor clobber it.
     # 3000 -> 3009 (2026-12-27): the stored word "unnecessary" follows the step's test answers and is withdrawn where a category has tests or no answer, and the aggregate counts a command outside the categories (stepPredicates holds the rule).
-    "workflowManager.py": 3009,
+    # 3009 -> 3014 (2026-12-27): the one function every client step update passes through keeps the stored reasons a test category states, so a client can neither plant nor erase one (testCategoryAnswers holds the rule).
+    "workflowManager.py": 3014,
     # NEW at 802 (2026-08-13): stateManager.py crossed the default cap
     # adding the schema-v3 workflow namespace. state.json is
     # repo-scoped and a repo may hold several projects, but v2 kept one
@@ -6469,7 +6472,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 3822 -> 3820 (2026-12-18): a scan's own failure handling moved to stepDependencyScan with the rest of its lifecycle; the scan-flight map is registered here.
     # 3820 -> 3825 (2026-12-23): the body model for deleting test files
     # no command runs, beside the other test-route bodies.
-    "pipelineServer.py": 3825,
+    # 3825 -> 3826 (2026-12-27): mounts testAnswerRoutes.
+    "pipelineServer.py": 3826,
     # NEW at 975 (2026-07-31): the commit-guard carrier (design §8) is
     # one normative unit — three commit modes, the shielded supervisor
     # + registry, the out-of-band cancellation plane, the parent-gated
@@ -7729,7 +7733,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 1654 -> 1656 (2026-12-09): switch-to-rebuilt-image is excluded from the agent lane (rebuild-and-tools-tier plan, A1); merged with main, re-measured.
     # 1656 -> 1658 (2026-12-09): update-tools is excluded from the agent lane (rebuild-and-tools-tier plan, A1).
     # 1658 -> 1668 (2026-12-23): delete-unused-test-files, the user-only delete of test files no command names, with why.
-    "actionCatalog.py": 1668,
+    # 1668 -> 1686 (2026-12-27): declare- and withdraw-test-category-not-applicable, the user-only way to answer a test category with a stated reason, with why the agent lane may not.
+    "actionCatalog.py": 1686,
     # +105 (2026-07-26): reconcile-remote-state — the one action that
     # repairs the dashboard after a push vaibify did not make (an
     # agent or a terminal 'git push'). It is fetch + verify-cache

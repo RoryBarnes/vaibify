@@ -33,6 +33,7 @@ __all__ = [
     "fdictRunRemoteVerifyBlocking",
     "ffilesForWorkflow",
     "fdictCommitWorkflowSave",
+    "fdictFingerprintsAsSaved",
     "S_REFUSAL_PROJECT_SWITCHED",
     "fnRefuseSaveIntoAnotherProject",
     "fnRecordAttributionEvent",
@@ -989,3 +990,20 @@ def fcontextHoldLifecycleLocksOrConflict(listNames, sOperation):
         yield
     finally:
         fnReleaseLifecycleLocks(listHandles)
+
+
+def fdictFingerprintsAsSaved(dictWorkflow):
+    """Return the workflow's fingerprints as this request leaves it.
+
+    A route that saves the workflow hands these to the page, which
+    adopts them. Its next edit is then compared with what the hub
+    holds now, not with what the page read before the route ran: a
+    test run stores each category's output in the step, so the page's
+    earlier fingerprint is stale the moment the run is recorded.
+    """
+    from . import workflowManager
+    return {
+        "sWorkflowFingerprint":
+            workflowManager.fsComputeWorkflowFingerprint(dictWorkflow),
+        "sExactSourceFingerprint": dictWorkflow.get("_sSourceFingerprint", ""),
+    }

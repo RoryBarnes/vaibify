@@ -24,7 +24,10 @@ call time, as ``llmTestGeneration`` does, so a patch of a
 import posixpath
 
 from . import testGenerator as moduleGenerator
-from .testCategoryAnswers import S_NO_DATA_OUTPUTS_SENTENCE
+from .testCategoryAnswers import (
+    S_NO_DATA_OUTPUTS_SENTENCE,
+    S_REASON_BY_GENERATOR,
+)
 
 
 __all__ = [
@@ -294,6 +297,7 @@ def _fdictCarryOutPlan(connectionDocker, sContainerId, dictPlan):
         return {
             "sFilePath": "", "sStandardsPath": "", "saCommands": [],
             "sNotApplicableReason": dictPlan["sNotApplicableReason"],
+            "sNotApplicableBy": S_REASON_BY_GENERATOR,
             "listFilesToRemove": _flistExistingFilesOfPlan(
                 connectionDocker, sContainerId, dictPlan,
             ),

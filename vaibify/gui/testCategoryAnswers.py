@@ -39,6 +39,11 @@ __all__ = [
     "S_VERDICT_PASSED",
     "S_VERDICT_UNANSWERED",
     "S_VERDICT_UNTESTED",
+    "T_REASON_KEYS",
+    "fbResearcherReasonStands",
+    "fdictBuildEmptyCategory",
+    "fdictBuildReasonedCategory",
+    "fdictCarryStatedReasons",
     "fdictDescribeAnswersByStep",
     "fdictDescribeStepAnswers",
     "fsStepTestVerdict",
@@ -55,6 +60,13 @@ S_VERDICT_NOT_REQUIRED = "not-required"
 
 S_REASON_BY_GENERATOR = "generator"
 S_REASON_BY_RESEARCHER = "researcher"
+
+# What a stated reason is made of. Only the test generator and the
+# researcher's own route write these; ``fdictCarryStatedReasons`` holds
+# that line for every other writer of ``dictTests``.
+T_REASON_KEYS = (
+    "sNotApplicableReason", "sNotApplicableBy", "sNotApplicableRecordedUtc",
+)
 
 # The test generator's own sentence for a step with nothing to examine.
 S_NO_DATA_OUTPUTS_SENTENCE = (
@@ -152,3 +164,70 @@ def fdictDescribeAnswersByStep(dictWorkflow):
         str(iStep): fdictDescribeStepAnswers(dictStep)
         for iStep, dictStep in enumerate(
             dictWorkflow.get("listSteps", []) or [])}
+
+
+def fdictBuildEmptyCategory():
+    """Return a test category with no tests and no stated reason."""
+    return {"saCommands": [], "sFilePath": ""}
+
+
+def fdictBuildReasonedCategory(sReason, sReasonBy, sRecordedUtc=""):
+    """Return a test category answered by a stated reason, with its author."""
+    dictCategory = dict(
+        fdictBuildEmptyCategory(),
+        sNotApplicableReason=sReason, sNotApplicableBy=sReasonBy)
+    if sRecordedUtc:
+        dictCategory["sNotApplicableRecordedUtc"] = sRecordedUtc
+    return dictCategory
+
+
+def _fdictWithoutReason(dictCategory):
+    """Return a category as offered, with any reason it states removed."""
+    if not isinstance(dictCategory, dict):
+        return dictCategory
+    return {sField: dictCategory[sField] for sField in dictCategory
+            if sField not in T_REASON_KEYS}
+
+
+def fdictCarryStatedReasons(dictStoredTests, dictOfferedTests):
+    """Return the offered ``dictTests``, holding the STORED reasons.
+
+    Only the test generator and the researcher's own route state a
+    reason, so one an update offers is dropped and the stored one kept:
+    a client's update can neither plant a reason nor, by leaving the
+    category out, erase one. A category the update gives commands
+    loses its reason, because tests are the stronger answer.
+    """
+    dictCarried = {
+        sKey: _fdictWithoutReason(dictOfferedTests[sKey])
+        for sKey in dictOfferedTests or {}}
+    for _sCategory, sTestsKey, _sAxisKey in stepPredicates.T_TEST_CATEGORIES:
+        dictStored = (dictStoredTests or {}).get(sTestsKey)
+        if not isinstance(dictStored, dict) or not dictStored.get(
+                "sNotApplicableReason"):
+            continue
+        dictOffered = dictCarried.get(sTestsKey)
+        if isinstance(dictOffered, dict) and dictOffered.get("saCommands"):
+            continue
+        dictKept = dict(dictOffered) if isinstance(
+            dictOffered, dict) else fdictBuildEmptyCategory()
+        dictKept.update({sField: dictStored[sField]
+                         for sField in T_REASON_KEYS if sField in dictStored})
+        dictCarried[sTestsKey] = dictKept
+    return dictCarried
+
+
+def fbResearcherReasonStands(dictStoredCategory, dictGeneratedCategory):
+    """Return True iff a generation leaves the researcher's reason in place.
+
+    The generator replaces a researcher's reason only by writing tests
+    for that category. When it again finds nothing to check, or cannot
+    read the outputs, the researcher's statement stands.
+    """
+    if not isinstance(dictStoredCategory, dict):
+        return False
+    if dictStoredCategory.get("sNotApplicableBy") != S_REASON_BY_RESEARCHER:
+        return False
+    if not dictStoredCategory.get("sNotApplicableReason"):
+        return False
+    return not (dictGeneratedCategory or {}).get("saCommands")

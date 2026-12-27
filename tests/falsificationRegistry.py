@@ -44287,7 +44287,7 @@ LIST_FALSIFICATIONS = [
         source='vaibify/gui/routes/testRoutes.py',
         old=(
             '            bAllPassed, dictCategoryResults), **dictVerdict,\n'
-            '            **_fdictFingerprintsAsSaved(dictWorkflow))\n'
+            '            **fdictFingerprintsAsSaved(dictWorkflow))\n'
         ),
         new=('            bAllPassed, dictCategoryResults), **dictVerdict)\n'),
     ),
@@ -44299,7 +44299,7 @@ LIST_FALSIFICATIONS = [
         source='vaibify/gui/routes/testRoutes.py',
         old=(
             '            bPassed, tExecResult), **dictVerdict,\n'
-            '            **_fdictFingerprintsAsSaved(dictWorkflow))\n'
+            '            **fdictFingerprintsAsSaved(dictWorkflow))\n'
         ),
         new=('            bPassed, tExecResult), **dictVerdict)\n'),
     ),
@@ -44311,7 +44311,7 @@ LIST_FALSIFICATIONS = [
         source='vaibify/gui/routes/testRoutes.py',
         old=(
             '            _fdictBuildSaveRunResponse(bPassed, tExecResult), **dictVerdict,\n'
-            '            **_fdictFingerprintsAsSaved(dictWorkflow))\n'
+            '            **fdictFingerprintsAsSaved(dictWorkflow))\n'
         ),
         new=('            _fdictBuildSaveRunResponse(bPassed, tExecResult), **dictVerdict)\n'),
     ),
@@ -44988,6 +44988,97 @@ LIST_FALSIFICATIONS = [
         ),
         new=(
             '        {})\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testAResearcherStatesWhyACategoryDoesNotApply.py::'
+            'testACategoryThatHasTestsTakesNoReason'
+        ),
+        source='vaibify/gui/routes/testAnswerRoutes.py',
+        old=(
+            '    if dictCategory.get("saCommands"):\n'
+            '        raise HTTPException(\n'
+            '            409, f"The {sCategory} category has tests, and tests are the "\n'
+        ),
+        new=(
+            '    if False:\n'
+            '        raise HTTPException(\n'
+            '            409, f"The {sCategory} category has tests, and tests are the "\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testAResearcherStatesWhyACategoryDoesNotApply.py::'
+            'testTheAgentLaneMayNotStateAReason'
+        ),
+        source='vaibify/gui/actionCatalog.py',
+        old=(
+            '              "/test-category-not-applicable",\n'
+            '     "bAgentSafe": False,\n'
+        ),
+        new=(
+            '              "/test-category-not-applicable",\n'
+            '     "bAgentSafe": True,\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testAResearcherStatesWhyACategoryDoesNotApply.py::'
+            'testTheAgentLaneMayNotWithdrawAReason'
+        ),
+        source='vaibify/gui/actionCatalog.py',
+        old=(
+            '              "/test-category-not-applicable/withdraw",\n'
+            '     "bAgentSafe": False,\n'
+        ),
+        new=(
+            '              "/test-category-not-applicable/withdraw",\n'
+            '     "bAgentSafe": True,\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testAResearcherStatesWhyACategoryDoesNotApply.py::'
+            'testAnUpdateCannotPlantAReason'
+        ),
+        source='vaibify/gui/workflowManager.py',
+        old=(
+            '        dictUpdates = dict(dictUpdates, dictTests=fdictCarryStatedReasons(\n'
+            '            dictStep.get("dictTests"), dictUpdates["dictTests"]))\n'
+        ),
+        new=(
+            '        pass\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testAResearcherStatesWhyACategoryDoesNotApply.py::'
+            'testAnUpdateCannotEraseOrRewordTheResearchersReason'
+        ),
+        source='vaibify/gui/testCategoryAnswers.py',
+        old=(
+            '        dictCarried[sTestsKey] = dictKept\n'
+        ),
+        new=(
+            '        pass\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testAResearcherStatesWhyACategoryDoesNotApply.py::'
+            'testAGenerationThatFindsNothingKeepsTheResearchersReason'
+        ),
+        source='vaibify/gui/routes/testRoutes.py',
+        old=(
+            '        if sCategory not in dictResult or (\n'
+            '                testCategoryAnswers.fbResearcherReasonStands(\n'
+            '                    dictTests.get(sCategory), dictResult[sCategory])):\n'
+            '            continue\n'
+        ),
+        new=(
+            '        if sCategory not in dictResult:\n'
+            '            continue\n'
         ),
     ),
 ]

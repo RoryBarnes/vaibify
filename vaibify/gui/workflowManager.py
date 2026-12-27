@@ -13,6 +13,7 @@ from vaibify.docker.execLane import S_HUB_PYTHON_COMMAND
 from vaibify.reproducibility import stepPredicates
 from . import stateManager, workflowMigrations
 from .pipelineUtils import fdictCarryRunScriptRecord
+from .testCategoryAnswers import fdictCarryStatedReasons
 from .workflowFieldTypes import fsDescribeUntypedField
 from .workflowMigrations import (
     fbMigrateModifiedFilesToRepoRelative,
@@ -1506,6 +1507,10 @@ def fnUpdateStep(dictWorkflow, iStepIndex, dictUpdates):
         # Only a run says which script bytes a step ran.
         dictUpdates = dict(dictUpdates, dictRunStats=fdictCarryRunScriptRecord(
             dictStep.get("dictRunStats"), dictUpdates["dictRunStats"]))
+    if isinstance(dictUpdates.get("dictTests"), dict):
+        # Only the generator and the researcher's own route state a reason.
+        dictUpdates = dict(dictUpdates, dictTests=fdictCarryStatedReasons(
+            dictStep.get("dictTests"), dictUpdates["dictTests"]))
     for sKey, value in dictUpdates.items():
         dictStep[sKey] = value
     if "dictVerification" in dictUpdates:

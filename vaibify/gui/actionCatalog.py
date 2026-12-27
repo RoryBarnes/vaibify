@@ -203,6 +203,24 @@ LIST_AGENT_ACTIONS = [
                      "standards file. Args: {listTestFileNames}. "
                      "User-only: destructive, like deleting generated "
                      "tests."},
+    {"sName": "declare-test-category-not-applicable",
+     "sCategory": "verification", "sMethod": "POST",
+     "sPath": "/api/steps/{sContainerId}/{iStepIndex}"
+              "/test-category-not-applicable",
+     "bAgentSafe": False,
+     "sDescription": "State why a test category has no tests on a step "
+                     "that must answer it. Args: {sCategory: "
+                     "'integrity'|'qualitative'|'quantitative', sReason}. "
+                     "Saved in the Project file and published. "
+                     "User-only: the reason is the researcher's to give."},
+    {"sName": "withdraw-test-category-not-applicable",
+     "sCategory": "verification", "sMethod": "POST",
+     "sPath": "/api/steps/{sContainerId}/{iStepIndex}"
+              "/test-category-not-applicable/withdraw",
+     "bAgentSafe": False,
+     "sDescription": "Withdraw a test category's stated reason; the "
+                     "category then has no answer. Args: {sCategory}. "
+                     "User-only: the reason is the researcher's."},
     {"sName": "accept-plots-as-standard", "sCategory": "verification",
      "sMethod": "POST",
      "sPath": "/api/steps/{sContainerId}/{iStepIndex}/standardize-plots",

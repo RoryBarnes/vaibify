@@ -22,6 +22,7 @@ from ..routeContext import (
     fdictRequireLaneTupleForCommit,
     ffilesForWorkflow,
     fdictCommitWorkflowSave,
+    fdictFingerprintsAsSaved,
     fgenericRunWorkerUnderTheDrain,
     fnRejectAgentTokenLane,
 )
@@ -56,6 +57,7 @@ from ..testGenerator import T_GENERATED_TEST_CATEGORIES
 from .. import researcherNotices
 from .. import standardsFiles
 from .. import supersededTests
+from .. import testCategoryAnswers
 from .. import testCategoryVerdict
 from .. import unusedTestFiles
 from ..pipelineUtils import MissingStepOutputsError, fsLabelFromStepIndex
@@ -208,11 +210,15 @@ def _fnApplyGeneratedTests(
     dictTests = dictStep.setdefault("dictTests", {})
     dictVerification = dictStep.setdefault("dictVerification", {})
     for sCategory, sVerifKey in _LIST_TEST_CATEGORIES:
-        if sCategory in dictResult:
-            dictTests[sCategory] = dictResult[sCategory]
-            _fnSetAxisForGeneratedCategory(
-                dictVerification, sVerifKey, dictResult[sCategory],
-            )
+        # Only tests replace a reason the researcher stated.
+        if sCategory not in dictResult or (
+                testCategoryAnswers.fbResearcherReasonStands(
+                    dictTests.get(sCategory), dictResult[sCategory])):
+            continue
+        dictTests[sCategory] = dictResult[sCategory]
+        _fnSetAxisForGeneratedCategory(
+            dictVerification, sVerifKey, dictResult[sCategory],
+        )
     fnMigrateAbsoluteTestPaths(
         dictWorkflow, dictWorkflow.get("sProjectRepoPath", ""),
     )
@@ -350,22 +356,6 @@ def _ftRunConfinedRemoval(
     )["result"]
 
 
-def _fdictFingerprintsAsSaved(dictWorkflow):
-    """Return the workflow's fingerprints as this request leaves it.
-
-    A route that saves the workflow hands these to the page, which
-    adopts them. Its next edit is then compared with what the hub
-    holds now, not with what the page read before the route ran: a
-    test run stores each category's output in the step, so the page's
-    earlier fingerprint is stale the moment the run is recorded.
-    """
-    return {
-        "sWorkflowFingerprint":
-            workflowManager.fsComputeWorkflowFingerprint(dictWorkflow),
-        "sExactSourceFingerprint": dictWorkflow.get("_sSourceFingerprint", ""),
-    }
-
-
 def _fdictBuildGenerateResponse(dictResult, dictWorkflow, iStepIndex):
     """Build the HTTP response dict for test generation.
 
@@ -376,7 +366,7 @@ def _fdictBuildGenerateResponse(dictResult, dictWorkflow, iStepIndex):
     from ..pipelineUtils import fdictStepWithLabel
     return {
         "dictStep": fdictStepWithLabel(dictWorkflow, iStepIndex),
-        **_fdictFingerprintsAsSaved(dictWorkflow),
+        **fdictFingerprintsAsSaved(dictWorkflow),
         "bGenerated": True,
         "dictIntegrity": dictResult.get("dictIntegrity", {}),
         "dictQualitative": dictResult.get(
@@ -1282,7 +1272,7 @@ def _fnRegisterTestSaveAndRun(app, dictCtx):
         )
         return dict(
             _fdictBuildSaveRunResponse(bPassed, tExecResult), **dictVerdict,
-            **_fdictFingerprintsAsSaved(dictWorkflow))
+            **fdictFingerprintsAsSaved(dictWorkflow))
 
 
 def _fnRegisterTestRun(app, dictCtx):
@@ -1349,7 +1339,7 @@ def _fnRegisterTestRun(app, dictCtx):
         )
         return dict(_fdictBuildTestResponse(
             bAllPassed, dictCategoryResults), **dictVerdict,
-            **_fdictFingerprintsAsSaved(dictWorkflow))
+            **fdictFingerprintsAsSaved(dictWorkflow))
 
     @ffnAgentAction("run-test-category")
     @app.post(
@@ -1418,10 +1408,10 @@ def _fnRegisterTestRun(app, dictCtx):
             return dict(
                 _fdictStandardsErrorResult(sOutput),
                 dictTestAxes=testCategoryVerdict.fdictTestAxesOfStep(dictStep),
-                **_fdictFingerprintsAsSaved(dictWorkflow))
+                **fdictFingerprintsAsSaved(dictWorkflow))
         return dict(_fdictBuildRunCategoryResponse(
             bPassed, tExecResult), **dictVerdict,
-            **_fdictFingerprintsAsSaved(dictWorkflow))
+            **fdictFingerprintsAsSaved(dictWorkflow))
 
 
 def fnRegisterAll(app, dictCtx):

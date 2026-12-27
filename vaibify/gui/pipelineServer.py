@@ -3683,6 +3683,7 @@ def _fnRegisterAllRoutes(app, dictCtx, sWorkspaceRoot):
     routes.settingsRoutes.fnRegisterAll(app, dictCtx)
     routes.stepRoutes.fnRegisterAll(app, dictCtx)
     routes.testRoutes.fnRegisterAll(app, dictCtx)
+    routes.testAnswerRoutes.fnRegisterAll(app, dictCtx)
     routes.plotRoutes.fnRegisterAll(app, dictCtx)
     routes.figureRoutes.fnRegisterAll(app, dictCtx)
     routes.systemRoutes.fnRegisterAll(app, dictCtx)
