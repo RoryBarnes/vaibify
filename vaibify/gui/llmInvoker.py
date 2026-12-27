@@ -330,20 +330,31 @@ def fsBuildPrompt(sDirectory, dictStep, sScriptContents, sPreviews):
     )
 
 
+_T_CLAUDE_PRINT_COMMAND = (
+    "sh", "-c", "cd /workspace && CLAUDECODE= exec claude --print",
+)
+
+
 def ftResultGenerateViaClaude(
     connectionDocker, sContainerId, sPrompt, sUser=None,
 ):
-    """Run claude --print from /workspace so CLAUDE.md is loaded."""
-    from .pipelineRunner import fsShellQuote
+    """Run claude --print from /workspace so CLAUDE.md is loaded.
 
-    sCommand = (
-        f"cd /workspace && CLAUDECODE= claude --print"
-        f" {fsShellQuote(sPrompt)}"
+    The prompt travels on the program's standard input, never its
+    command line: Linux caps one command-line argument at 128 KiB, and
+    a step with large outputs builds a prompt past that, which failed
+    with "Argument list too long" before Claude ever ran. ``sUser`` is
+    not honored: a stdin-fed program always runs as the resolved
+    container user, the account the callers' ``sUser`` names anyway,
+    and that exec path takes no chosen user by design.
+    """
+    del sUser
+    tExecResult = connectionDocker.ftRunProgramWithStdin(
+        sContainerId, list(_T_CLAUDE_PRINT_COMMAND),
+        sPrompt.encode("utf-8"), sLane=S_EXEC_LANE_RESEARCHER_COMMAND,
     )
-    return connectionDocker.ftResultExecuteCommand(
-        sContainerId, sCommand, sUser=sUser,
-        sLane=S_EXEC_LANE_RESEARCHER_COMMAND,
-    )
+    return (tExecResult.iExitCode,
+            tExecResult.sStdout + tExecResult.sStderr)
 
 
 def fsGenerateViaApi(sPrompt, sApiKey):

@@ -7190,7 +7190,10 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 1215 -> 1213 (2026-10-19): two calls joined while the
     # introspection failures became OutputAnalysisError.
     # 1213 -> 1214 (2026-12-21): a ruler line's empty key is no name.
-    "introspectionScript.py": 1214,
+    # 1214 -> 1224 (2026-12-24): JSON that is itself a string of JSON
+    # is decoded once more, as the quantitative loader does; without it
+    # the generator found no values or keys in such files.
+    "introspectionScript.py": 1224,
     # +30 (2026-08-24): per-category deterministic generation. A
     # researcher or agent asking for one tier must not have the other
     # two silently rewritten underneath them, so each write is gated

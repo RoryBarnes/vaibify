@@ -43368,11 +43368,9 @@ LIST_FALSIFICATIONS = [
             'tests/testDependencyEdgesAreJudgedOnce.py::'
             'testTheUpstreamStandingIsItsLevelOneCell'
         ),
-        source='vaibify/gui/dependencyEdges.py',
-        old=('    if sState == "attained":\n'
-             '        return S_STANDING_PASSED\n'),
-        new=('    if sState in ("attained", "unknown", "not-applicable"):\n'
-             '        return S_STANDING_PASSED\n'),
+        source='vaibify/reproducibility/levelGates.py',
+        old=('    if sCellState in ("attained", "not-applicable"):\n'),
+        new=('    if sCellState in ("attained", "not-applicable", "unknown"):\n'),
     ),
     Falsification(
         nodeid=(
@@ -44754,5 +44752,72 @@ LIST_FALSIFICATIONS = [
         source='vaibify/gui/static/scriptTestManager.js',
         old=('        if (listKeptTests.length > 0 &&\n'),
         new=('        if (false &&\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testAStepIsNoMoreSelfConsistentThanItsInputs.py::'
+            'testACleanStepBelowAFailingStepDoesNotHoldLevelOne'
+        ),
+        source='vaibify/reproducibility/levelGates.py',
+        old=('        if not sCriterion or not isinstance(dictStep, dict) or \\\n'),
+        new=('        if True or not sCriterion or not isinstance(dictStep, dict) or \\\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testAStepIsNoMoreSelfConsistentThanItsInputs.py::'
+            'testTheDependenciesRowFailsExactlyWhenTheCellsRequirementFails'
+        ),
+        source='vaibify/gui/dependencyEdges.py',
+        old=('    return levelGates.fsLevelOneStanding((dictCell or {}).get("sState"))\n'),
+        new=('    return S_STANDING_PASSED\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testAStepBelowAFailingStepSaysWhyOnScreen.py::'
+            'test_the_glyph_names_the_upstream_step_and_level_one_is_not_shown'
+        ),
+        source='vaibify/gui/static/scriptApplication.js',
+        old=('        "upstream-below-level-one": {\n'),
+        new=('        "upstream-below-level-one-retired": {\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testAStepBelowAFailingStepSaysWhyOnScreen.py::'
+            'test_a_step_awaiting_sign_off_still_names_the_upstream_step'
+        ),
+        source='vaibify/gui/static/scriptApplication.js',
+        old=('            listReasons.push(dictBlocker.sUpstreamLevelOneHint);\n'),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testDoublyEncodedJsonIsReadByTheGenerator.py::'
+            'testTheGeneratorReadsTheValuesAndKeysUnderTheSecondLayer'
+        ),
+        source='vaibify/gui/introspectionScript.py',
+        old=('        dictData = _fjsonDecodeSecondLayer(json.load(fileHandle))\n'),
+        new=('        dictData = json.load(fileHandle)\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testDoublyEncodedJsonIsReadByTheGenerator.py::'
+            'testTheGeneratedQualitativeTestPassesAndNoticesALostKey'
+        ),
+        source='vaibify/gui/templateManager.py',
+        old=('    if isinstance(dictData, str):\n'
+             '        try:\n'
+             '            dictData = json.loads(dictData)\n'),
+        new=('    if False:\n'
+             '        try:\n'
+             '            dictData = json.loads(dictData)\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testTheModelPromptTravelsOnStdin.py::'
+            'testALargePromptTravelsOnStdinAndTheCommandLineStaysSmall'
+        ),
+        source='vaibify/gui/llmInvoker.py',
+        old=('        sContainerId, list(_T_CLAUDE_PRINT_COMMAND),\n'),
+        new=('        sContainerId, list(_T_CLAUDE_PRINT_COMMAND) + [sPrompt],\n'),
     ),
 ]

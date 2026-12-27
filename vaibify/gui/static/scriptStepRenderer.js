@@ -280,6 +280,7 @@ var VaibifyStepRenderer = (function () {
         "timing-clean": "Nothing changed since verification",
         "input-data-declared": "Input data declared",
         "dependencies-reconciled": "No undeclared dependencies",
+        "upstream-at-level-one": "Steps it uses hold Level 1",
         // "Outputs" until 2026-08-25, when the projection behind
         // these rows widened from the step's output arrays to every
         // path it declares — inputs, scripts, test standards,

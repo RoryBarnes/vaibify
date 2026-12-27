@@ -386,10 +386,17 @@ def _fsStandingFor(dictStepLevels):
     ("attained", "passed"),
     ("partial", "failed"), ("none", "failed"),
     ("unassessed", "failed"), ("not-started", "failed"),
-    ("unknown", "unknown"), ("not-applicable", "unknown"),
+    ("unknown", "unknown"), ("not-applicable", "passed"),
 ])
 def testTheUpstreamStandingIsItsLevelOneCell(sCellState, sExpected):
-    """Kills: a Level 1 cell that says nothing reading as passed."""
+    """Kills: a Level 1 cell that says nothing reading as passed.
+
+    A not-applicable cell (the AI declaration has no Level 1
+    requirement) holds no step below it back, and reads passed: the
+    gate's upstream requirement reads the same function, and a row
+    reading unknown beside a step the gate lets attain Level 1 would be
+    a row the cell outranks.
+    """
     assert _fsStandingFor(
         {"0": {"s1": {"sState": sCellState}}}) == sExpected
 

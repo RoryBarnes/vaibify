@@ -199,16 +199,23 @@ def test_fdictGenerateAllTests_creates_three_categories(
             return (0, "")
         if "which claude" in sCommand:
             return (0, "/usr/bin/claude")
-        if "claude --print" in sCommand:
-            if "integrity" in sCommand.lower():
-                return (0, sIntegrityCode)
-            if "qualitative" in sCommand.lower():
-                return (0, sQualitativeCode)
-            if "quantitative" in sCommand.lower():
-                return (0, sQuantitativeJson)
         return (0, "")
 
+    def fMockPrompt(sContainerId, listCommand, baStdin, sLane=None):
+        """Answer claude --print by the prompt it was handed on stdin."""
+        from vaibify.docker.dockerConnection import ExecResult
+        assert "claude --print" in listCommand[-1]
+        sPrompt = baStdin.decode("utf-8").lower()
+        for sCategory, sAnswer in (
+                ("integrity", sIntegrityCode),
+                ("qualitative", sQualitativeCode),
+                ("quantitative", sQuantitativeJson)):
+            if sCategory in sPrompt:
+                return ExecResult(iExitCode=0, sStdout=sAnswer, sStderr="")
+        return ExecResult(iExitCode=0, sStdout="", sStderr="")
+
     mockConnectionDocker.ftResultExecuteCommand.side_effect = fMockExecute
+    mockConnectionDocker.ftRunProgramWithStdin.side_effect = fMockPrompt
     mockConnectionDocker.fnWriteFile = MagicMock()
     mockConnectionDocker.fbaFetchFile = MagicMock(return_value=b"")
 

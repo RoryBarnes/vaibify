@@ -83,6 +83,7 @@ TUPLE_EXEC_METHOD_NAMES = (
     "ftResultExecuteCommand",
     "ftRunInContainerStreamed",
     "ftRunInContainerStreamedWithChunks",
+    "ftRunProgramWithStdin",
 )
 I_COMMAND_POSITIONAL_INDEX = 1
 S_COMMAND_KEYWORD = "sCommand"

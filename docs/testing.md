@@ -26,7 +26,7 @@ reads its expectations from a JSON **test standards** file beside it.
 | Category | What it checks | Files |
 |---|---|---|
 | **Integrity** | Each declared output file exists and is not empty. NumPy, CSV, JSON, JSON Lines, HDF5, whitespace-delimited and key-value files are also loaded and checked for the expected shape and, where it held at generation time, for the absence of NaN and infinity. Catches a file an agent wrote in the wrong format or left truncated. | `test_integrity_<step>.py`, `integrity_standards_<step>.json` |
-| **Qualitative** | The names each output carries are unchanged: the column names of a CSV or whitespace-delimited table, the array names of a NumPy archive, the keys of a JSON Lines or key-value file whose values are not plain numbers, and the top-level keys of a JSON file. | `test_qualitative_<step>.py`, `qualitative_standards_<step>.json` |
+| **Qualitative** | The names each output carries are unchanged: the column names of a CSV or whitespace-delimited table, the array names of a NumPy archive, the keys of a JSON Lines or key-value file whose values are not plain numbers, and the top-level keys of a JSON file. A JSON file whose content is itself a string of JSON (written as `json.dumps(json.dumps(...))`) is decoded once more, by the generator and by the quantitative and qualitative tests. | `test_qualitative_<step>.py`, `qualitative_standards_<step>.json` |
 | **Quantitative** | Numerical outputs (single values, means, and for stochastic steps, standard deviations and percentiles) match the stored benchmarks within a relative and absolute tolerance. | `test_quantitative_<step>.py`, `quantitative_standards_<step>.json` |
 
 An output in any other format is checked only for being non-empty: a

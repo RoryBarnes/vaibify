@@ -134,6 +134,13 @@ __all__ = [
     "fiLowestNonAttainedLevel",
     "fiStepProofLevel",
     "flistLevel1Blockers",
+    "fsLevelOneStanding",
+    "S_LEVEL_ONE_STANDING_FAILED",
+    "S_LEVEL_ONE_STANDING_PASSED",
+    "S_LEVEL_ONE_STANDING_UNKNOWN",
+    "S_UPSTREAM_BELOW_LEVEL_ONE_CRITERION",
+    "S_UPSTREAM_LEVEL_ONE_UNKNOWN_CRITERION",
+    "S_UPSTREAM_REQUIREMENT",
     "fdictScriptStatusWithHints",
     "fsDescribeStaleSignOff",
     "flistLevel2Blockers",
@@ -589,7 +596,14 @@ def flistLevel1Blockers(
     ``sCriterion`` is one of ``"input-data-undeclared"``,
     ``"user-not-approved"``, ``"upstream-modified"``,
     ``"outputs-modified"``, ``"script-stale"``, ``"axis-not-green"``,
-    ``"test-freshness-unchecked"``, or ``"attestation-stale"``.
+    ``"test-freshness-unchecked"``, ``"attestation-stale"``,
+    ``"upstream-below-level-one"`` or ``"upstream-level-one-unknown"``.
+    The last two go to a step with no blocker of its own when a step it
+    depends on does not hold Level 1 (or cannot be checked): a step is
+    no more self-consistent than the outputs it uses. A step that has
+    its own blocker keeps it and carries ``sUpstreamLevelOneCriterion``,
+    ``listUpstreamBelowLevelOne`` and ``sUpstreamLevelOneHint`` instead,
+    so its cell still lists the requirement it fails.
     ``test-freshness-unchecked`` fires for a step whose test axes are
     green but whose recorded digests the poll could not compare with
     the files (``dictUnknownFreshnessByStep``, ``{iStepIndex: [paths]}``,
@@ -690,7 +704,7 @@ def _flistComputeLevel1Blockers(
         dictDependencyStates = _fdictDependencyStatesByStep(
             dictWorkflow, filesRepo)
     dictUpstreamByStep = _fdictUpstreamStepsByConsumer(dictWorkflow)
-    listBlockers = []
+    dictBlockerByStep = {}
     for iStepIndex, dictStep in enumerate(listSteps):
         dictState = dictDependencyStates.get(iStepIndex) or {}
         dictBlocker = _fdictBuildStepBlocker(
@@ -708,8 +722,14 @@ def _flistComputeLevel1Blockers(
                     "sReason", "")
                 dictBlocker["sDependencyCause"] = dictState.get(
                     "sCause", "")
-            listBlockers.append(dictBlocker)
-    return sorted(listBlockers, key=lambda dictEntry: dictEntry["iStepIndex"])
+            dictBlockerByStep[iStepIndex] = dictBlocker
+    _fnApplyUpstreamLevelOne(dictWorkflow, dictBlockerByStep,
+                             _fdictUpstreamLevelOneByStep(
+                                 listSteps, list(dictBlockerByStep.values()),
+                                 dictUpstreamByStep,
+                                 dictUnknownFreshnessByStep))
+    return [dictBlockerByStep[iStepIndex]
+            for iStepIndex in sorted(dictBlockerByStep)]
 
 
 def _fdictBuildStepBlocker(
@@ -869,6 +889,215 @@ def _fsRescanRemedy(sCause):
                 "one inside it in the step's command.")
     return ("Scan again from the step's Undeclared dependencies row, or "
             + S_RESCAN_COMMAND_REMEDY)
+
+
+# A step uses its upstream steps' outputs, so it is no more
+# self-consistent than they are: a step below one that does not hold
+# Level 1 does not hold it either (researcher ruling, 2026-12-24, after
+# a step attained Level 1 under a Dependencies row reading failed).
+S_UPSTREAM_BELOW_LEVEL_ONE_CRITERION = "upstream-below-level-one"
+S_UPSTREAM_LEVEL_ONE_UNKNOWN_CRITERION = "upstream-level-one-unknown"
+S_UPSTREAM_REQUIREMENT = "upstream-at-level-one"
+S_LEVEL_ONE_STANDING_PASSED = "passed"
+S_LEVEL_ONE_STANDING_FAILED = "failed"
+S_LEVEL_ONE_STANDING_UNKNOWN = "unknown"
+
+
+def fsLevelOneStanding(sCellState):
+    """Return whether a step holds Level 1, as far as a step below it goes.
+
+    Read off the step's Level 1 cell state. ``passed`` for an attained
+    cell, and for a not-applicable one: a step Level 1 does not apply
+    to (the AI declaration) holds no step below it back. ``unknown``
+    for a cell that says nothing. Every other state is ``failed``. The
+    Dependencies row and the gate's upstream requirement both read
+    this, so the row and the cell beside it cannot disagree.
+    """
+    if sCellState in ("attained", "not-applicable"):
+        return S_LEVEL_ONE_STANDING_PASSED
+    if not sCellState or sCellState == "unknown":
+        return S_LEVEL_ONE_STANDING_UNKNOWN
+    return S_LEVEL_ONE_STANDING_FAILED
+
+
+def _fsStepLevelOneCellState(dictStep, setCriteria, listUncheckedFiles):
+    """Return the Level 1 cell state the step will render, from its criteria.
+
+    The same requirement list, counts and state rule the cell builder
+    uses. An inactive step reads ``not-started`` here where the cell
+    may read ``unassessed``; both are ``failed`` standings, and so is
+    a corrupt step entry, which the gate blocks as not approved.
+    """
+    if not isinstance(dictStep, dict):
+        return "not-started"
+    listRequirements = _flistStepLevel1Requirements(
+        dictStep, setCriteria, listUncheckedFiles)
+    iSatisfied, iTotal, bUnknown = _ftCountsFromRequirementList(
+        listRequirements)
+    sInactivityState = (
+        "not-started" if _fbStepHasNoActivity(dictStep) else None)
+    return _fsLevelCellState(iSatisfied, iTotal, sInactivityState, bUnknown)
+
+
+def _fsUpstreamCriterionFor(listStandings):
+    """Return the upstream criterion for the standings of the steps below."""
+    if S_LEVEL_ONE_STANDING_FAILED in listStandings:
+        return S_UPSTREAM_BELOW_LEVEL_ONE_CRITERION
+    if listStandings:
+        return S_UPSTREAM_LEVEL_ONE_UNKNOWN_CRITERION
+    return ""
+
+
+def _fnResolveLevelOneStanding(iStep, dictContext):
+    """Resolve one step's standing, its upstream steps' first.
+
+    A step met again while it is being resolved is a cycle in the
+    graph, which proves nothing: it reads unknown to the step that
+    reached it.
+    """
+    dictResult = dictContext["dictResult"]
+    if iStep in dictResult or iStep in dictContext["setVisiting"]:
+        return
+    dictContext["setVisiting"].add(iStep)
+    listSteps = dictContext["listSteps"]
+    listUpstream = sorted({
+        iUpstream for iUpstream in dictContext["dictUpstream"].get(iStep, [])
+        if iUpstream != iStep and 0 <= iUpstream < len(listSteps)})
+    for iUpstream in listUpstream:
+        _fnResolveLevelOneStanding(iUpstream, dictContext)
+    dictBelow = {
+        iUpstream: dictResult.get(iUpstream, {}).get(
+            "sStanding", S_LEVEL_ONE_STANDING_UNKNOWN)
+        for iUpstream in listUpstream}
+    dictBelow = {iUpstream: sStanding for iUpstream, sStanding
+                 in dictBelow.items()
+                 if sStanding != S_LEVEL_ONE_STANDING_PASSED}
+    sCriterion = _fsUpstreamCriterionFor(list(dictBelow.values()))
+    setCriteria = set(dictContext["dictCriteria"].get(iStep, set()))
+    if sCriterion:
+        setCriteria.add(sCriterion)
+    dictResult[iStep] = {
+        "sStanding": fsLevelOneStanding(_fsStepLevelOneCellState(
+            listSteps[iStep], setCriteria,
+            dictContext["dictUnchecked"].get(iStep))),
+        "sCriterion": sCriterion,
+        "listBelow": sorted(dictBelow),
+    }
+    dictContext["setVisiting"].discard(iStep)
+
+
+def _fdictUpstreamLevelOneByStep(
+    listSteps, listOwnBlockers, dictUpstreamByStep,
+    dictUnknownFreshnessByStep,
+):
+    """Return ``{iStep: {"sStanding", "sCriterion", "listBelow"}}``.
+
+    ``sStanding`` is the step's Level 1 standing counting the steps it
+    depends on; ``sCriterion`` names the upstream requirement it fails
+    (``""`` when every upstream step holds the level) and ``listBelow``
+    the upstream steps that do not. Resolved upstream first, so a
+    failure two steps up reaches the bottom of the chain.
+    """
+    dictContext = {
+        "listSteps": listSteps,
+        "dictCriteria": _fdictLevel1CriteriaByStep(listOwnBlockers),
+        "dictUpstream": dictUpstreamByStep or {},
+        "dictUnchecked": dictUnknownFreshnessByStep or {},
+        "dictResult": {},
+        "setVisiting": set(),
+    }
+    for iStep in range(len(listSteps)):
+        _fnResolveLevelOneStanding(iStep, dictContext)
+    return dictContext["dictResult"]
+
+
+def _fsUpstreamLevelOneHint(dictWorkflow, sCriterion, listBelow):
+    """Return the sentence naming the steps that hold this one back."""
+    sLabels = ", ".join(
+        _fsLabelForStep(dictWorkflow, iUpstream) for iUpstream in listBelow)
+    bOne = len(listBelow) == 1
+    sTheir = "its" if bOne else "their"
+    if sCriterion == S_UPSTREAM_LEVEL_ONE_UNKNOWN_CRITERION:
+        return (
+            "Whether " + sLabels + (" holds" if bOne else " hold")
+            + " Level 1 could not be checked, and this step uses "
+            + sTheir + " outputs: it cannot hold Level 1 until that is "
+            "known. Open " + sLabels + " to see what is unchecked.")
+    return (
+        sLabels + (" does" if bOne else " do") + " not hold Level 1, and "
+        "this step uses " + sTheir + " outputs: it cannot hold Level 1 "
+        "until " + ("that step does" if bOne else "they do") + ". Open "
+        + sLabels + " to see what holds " + ("it" if bOne else "them")
+        + " back.")
+
+
+def _fdictUpstreamBelowLevelOneBlocker(dictWorkflow, iStepIndex, listBelow):
+    """Build the ``upstream-below-level-one`` blocker for one step."""
+    sHint = _fsUpstreamLevelOneHint(
+        dictWorkflow, S_UPSTREAM_BELOW_LEVEL_ONE_CRITERION, listBelow)
+    return {
+        "iLevel": 1,
+        "iStepIndex": iStepIndex,
+        "sStepLabel": _fsLabelForStep(dictWorkflow, iStepIndex),
+        "sScope": "step",
+        "sCriterion": "upstream-below-level-one",
+        "listOffendingFiles": [],
+        "listOffendingUpstreamSteps": list(listBelow),
+        "sRemediationHint": sHint,
+    }
+
+
+def _fdictUpstreamLevelOneUnknownBlocker(
+    dictWorkflow, iStepIndex, listBelow,
+):
+    """Build the ``upstream-level-one-unknown`` blocker for one step.
+
+    Not a failure: an upstream step's own Level 1 could not be checked
+    (a test-freshness or dependency-scan answer is missing), so nothing
+    is known about this step's either.
+    """
+    sHint = _fsUpstreamLevelOneHint(
+        dictWorkflow, S_UPSTREAM_LEVEL_ONE_UNKNOWN_CRITERION, listBelow)
+    return {
+        "iLevel": 1,
+        "iStepIndex": iStepIndex,
+        "sStepLabel": _fsLabelForStep(dictWorkflow, iStepIndex),
+        "sScope": "step",
+        "sCriterion": "upstream-level-one-unknown",
+        "listOffendingFiles": [],
+        "listOffendingUpstreamSteps": list(listBelow),
+        "sRemediationHint": sHint,
+    }
+
+
+def _fnApplyUpstreamLevelOne(dictWorkflow, dictBlockerByStep, dictVerdicts):
+    """Give each step held back by an upstream step its blocker or note.
+
+    A step with no blocker of its own gets the upstream blocker. One
+    that has its own keeps it (one blocker per step, so the glyph has
+    one source), and carries the upstream criterion and sentence so its
+    Level 1 cell still lists the requirement it fails.
+    """
+    listSteps = dictWorkflow.get("listSteps", []) or []
+    for iStep, dictVerdict in dictVerdicts.items():
+        sCriterion = dictVerdict["sCriterion"]
+        dictStep = listSteps[iStep]
+        if not sCriterion or not isinstance(dictStep, dict) or \
+                fbStepIsAiDeclaration(dictStep):
+            continue
+        listBelow = dictVerdict["listBelow"]
+        dictBlocker = dictBlockerByStep.get(iStep)
+        if dictBlocker is None:
+            fnBuild = (
+                _fdictUpstreamBelowLevelOneBlocker
+                if sCriterion == S_UPSTREAM_BELOW_LEVEL_ONE_CRITERION
+                else _fdictUpstreamLevelOneUnknownBlocker)
+            dictBlocker = fnBuild(dictWorkflow, iStep, listBelow)
+            dictBlockerByStep[iStep] = dictBlocker
+        dictBlocker["sUpstreamLevelOneCriterion"] = sCriterion
+        dictBlocker["listUpstreamBelowLevelOne"] = list(listBelow)
+        dictBlocker["sUpstreamLevelOneHint"] = _fsUpstreamLevelOneHint(
+            dictWorkflow, sCriterion, listBelow)
 
 
 def _fdictFreshnessUncheckedBlocker(dictWorkflow, iStepIndex, listPaths):
@@ -5499,11 +5728,15 @@ def _fdictLevel1CriteriaByStep(listLevel1Blockers):
     """
     dictResult = _fdictCriteriaByStep(listLevel1Blockers)
     for dictEntry in listLevel1Blockers or []:
-        sPseudo = _DICT_DEPENDENCY_PSEUDO_CRITERIA.get(
-            dictEntry.get("sDependencyState"))
         iStepIndex = dictEntry.get("iStepIndex", -1)
-        if sPseudo and isinstance(iStepIndex, int) and iStepIndex >= 0:
-            dictResult.setdefault(iStepIndex, set()).add(sPseudo)
+        if not (isinstance(iStepIndex, int) and iStepIndex >= 0):
+            continue
+        for sPseudo in (
+                _DICT_DEPENDENCY_PSEUDO_CRITERIA.get(
+                    dictEntry.get("sDependencyState")),
+                dictEntry.get("sUpstreamLevelOneCriterion")):
+            if sPseudo:
+                dictResult.setdefault(iStepIndex, set()).add(sPseudo)
     return dictResult
 
 
@@ -5733,6 +5966,12 @@ def _flistStepLevel1Requirements(
     elif "dependency-scan-not-current" in setCriteria:
         # Unknown: counted in the total, never as satisfied.
         listRequirements.append(("dependencies-reconciled", None))
+    # Counted only while it fails, so a step whose upstream steps hold
+    # Level 1 keeps the totals it had.
+    if S_UPSTREAM_BELOW_LEVEL_ONE_CRITERION in setCriteria:
+        listRequirements.append((S_UPSTREAM_REQUIREMENT, False))
+    elif S_UPSTREAM_LEVEL_ONE_UNKNOWN_CRITERION in setCriteria:
+        listRequirements.append((S_UPSTREAM_REQUIREMENT, None))
     return listRequirements
 
 

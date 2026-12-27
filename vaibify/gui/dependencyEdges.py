@@ -36,6 +36,8 @@ The page draws these and computes none of them. A step with no upstream
 step is absent from the answer.
 """
 
+from vaibify.reproducibility import levelGates
+
 from . import fileStatusManager
 from .pipelineUtils import fsLabelFromStepIndex
 
@@ -52,25 +54,21 @@ __all__ = [
 
 S_EDGES_WIRE_KEY = "dictDependencyEdgesByStep"
 
-S_STANDING_PASSED = "passed"
-S_STANDING_FAILED = "failed"
-S_STANDING_UNKNOWN = "unknown"
-
-# Level 1 cell states that say nothing about whether the step holds
-# the level: a check that could not be made, and a step the level does
-# not apply to. Neither may read as passed.
-_T_CELL_STATES_SAYING_NOTHING = ("unknown", "not-applicable")
+S_STANDING_PASSED = levelGates.S_LEVEL_ONE_STANDING_PASSED
+S_STANDING_FAILED = levelGates.S_LEVEL_ONE_STANDING_FAILED
+S_STANDING_UNKNOWN = levelGates.S_LEVEL_ONE_STANDING_UNKNOWN
 
 
 def _fsUpstreamStanding(dictStepLevels, iUpstream):
-    """Return whether the upstream step holds Level 1, as its cell reads."""
+    """Return whether the upstream step holds Level 1, as its cell reads.
+
+    The gate's own reading (``levelGates.fsLevelOneStanding``): the
+    step below fails its Level 1 exactly when this row reads failed for
+    one of its upstream steps, and is unknown exactly when it reads
+    unknown, so the row never fails beside an attained cell.
+    """
     dictCell = ((dictStepLevels or {}).get(str(iUpstream)) or {}).get("s1")
-    sState = (dictCell or {}).get("sState")
-    if sState == "attained":
-        return S_STANDING_PASSED
-    if not sState or sState in _T_CELL_STATES_SAYING_NOTHING:
-        return S_STANDING_UNKNOWN
-    return S_STANDING_FAILED
+    return levelGates.fsLevelOneStanding((dictCell or {}).get("sState"))
 
 
 def _fsNameOrPronoun(listFiles, listNewer, sPluralPronoun):

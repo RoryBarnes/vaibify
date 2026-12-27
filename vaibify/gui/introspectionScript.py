@@ -378,9 +378,19 @@ def _fnAddStatsBenchmarks(
             dictReport, dictMeta,
         )
 
+def _fjsonDecodeSecondLayer(jsonValue):
+    # JSON that is itself a string of JSON (json.dumps(json.dumps(...)))
+    # is decoded once more, as the quantitative tests' loader does.
+    if not isinstance(jsonValue, str):
+        return jsonValue
+    try:
+        return json.loads(jsonValue)
+    except ValueError:
+        return jsonValue
+
 def _fnBenchmarkJson(sFullPath, sFileName, dictReport):
     with open(sFullPath, encoding="utf-8", errors="replace") as fileHandle:
-        dictData = json.load(fileHandle)
+        dictData = _fjsonDecodeSecondLayer(json.load(fileHandle))
     if isinstance(dictData, dict):
         dictReport["listJsonTopKeys"] = list(dictData.keys())
         _fnWalkJsonValues(

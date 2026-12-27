@@ -203,6 +203,16 @@ pattern wholesale.
   drawn only while that flag is true, and the cause
   `outside-repository` gets its reason with no **Scan again**, because
   no scan can read a script the project repository does not hold.
+- A step below one that does not hold Level 1 does not hold it either.
+  The hub fails its `upstream-at-level-one` requirement and gives it
+  the `upstream-below-level-one` blocker (or `upstream-level-one-unknown`),
+  whose sentence names the upstream step; a step whose own blocker won
+  carries the sentence as `sUpstreamLevelOneHint`, and the warning
+  column lists it too. The Dependencies row's upstream standing and
+  that requirement read one function (`levelGates.fsLevelOneStanding`),
+  so the row never reads failed beside an attained cell. At Level 1
+  the path from the glyph is the Dependencies row, which names the
+  upstream step; there is no requirement row to hang a hint on.
 - The **Dependencies** badge draws the hub's verdict on each edge
   (`flistDependencyEdgesOfStep`, from the poll's
   `dictDependencyEdgesByStep`): its **Step Status** and **Up to date**

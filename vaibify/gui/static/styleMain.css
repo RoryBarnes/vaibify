@@ -7509,7 +7509,9 @@ body.proof-level-3 .vaibify-checkmark[data-proof-level="3"] {
    pending work, and a scan that is not current is unknown, never a
    pass: both orange, like the other recoverable marks. */
 .step-blocker-glyph-l1-dependency,
-.step-blocker-glyph-l1-dependency-unknown {
+.step-blocker-glyph-l1-dependency-unknown,
+.step-blocker-glyph-l1-upstream,
+.step-blocker-glyph-l1-upstream-unknown {
     color: var(--color-orange);
 }
 

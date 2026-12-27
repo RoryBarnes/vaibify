@@ -675,9 +675,10 @@ def test_fsInvokeLlm_claude_failure():
 def test_fdictGenerateTest_via_claude():
     mockDocker = MagicMock()
     mockDocker.fbaFetchFile.return_value = b"import numpy"
-    mockDocker.ftResultExecuteCommand.return_value = (
-        0, "```python\nimport pytest\ndef test_a(): pass\n```"
-    )
+    sReply = "```python\nimport pytest\ndef test_a(): pass\n```"
+    mockDocker.ftResultExecuteCommand.return_value = (0, sReply)
+    mockDocker.ftRunProgramWithStdin.return_value = ExecResult(
+        iExitCode=0, sStdout=sReply, sStderr="")
     mockDocker.fnWriteFile = MagicMock()
     dictWorkflow = {
         "listSteps": [{

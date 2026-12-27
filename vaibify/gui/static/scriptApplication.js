@@ -3394,6 +3394,14 @@ const VaibifyApp = (function () {
                     dictBlocker.sRemediationHint || dictMeta.sLabel);
             }
         }
+        if (dictBlocker && dictBlocker.sUpstreamLevelOneHint &&
+                dictBlocker.sRemediationHint !==
+                    dictBlocker.sUpstreamLevelOneHint) {
+            // The hub's sentence naming the steps this one uses that
+            // do not hold Level 1, when the step's own blocker won the
+            // glyph: both hold it back, and the ⚠ says so.
+            listReasons.push(dictBlocker.sUpstreamLevelOneHint);
+        }
         var dictLevel2Blocker = (_dictWorkflowState
             .dictBlockersByStepLevel2 || {})[iStepIndex];
         if (dictLevel2Blocker &&
@@ -3534,6 +3542,22 @@ const VaibifyApp = (function () {
                 "step's output that the workflow does not declare — " +
                 "declare it or dismiss it",
             sClass: "step-blocker-glyph-l1-dependency",
+        },
+        "upstream-below-level-one": {
+            /* Orange: the step's own work may be sound; a step whose
+             * outputs it uses does not hold Level 1, and the server's
+             * hint names that step. Red stays with the failure
+             * itself, on the upstream step's own row. */
+            sIcon: "⚠",
+            sLabel: "A step this one uses does not hold Level 1 — " +
+                "bring that step to Level 1 first",
+            sClass: "step-blocker-glyph-l1-upstream",
+        },
+        "upstream-level-one-unknown": {
+            sIcon: "?",
+            sLabel: "Whether a step this one uses holds Level 1 could " +
+                "not be checked",
+            sClass: "step-blocker-glyph-l1-upstream-unknown",
         },
         "dependency-scan-not-current": {
             sIcon: "?",

@@ -85,7 +85,7 @@ SET_PRIOR_TEMPLATE_HASHES = frozenset({
     "d9eaaaee8d060432", "e8ecfeb08b7c4baa",
     "2f2bcca297cdbe84", "a0b0edd935351486", "cb40b69c8238fb37",
     "306871107a074847", "58c5e9fcc16b62ec",
-    "15914651d5c3886f",
+    "15914651d5c3886f", "8b0221fffe19b9af",
 })
 
 
@@ -573,9 +573,19 @@ def _flistLoadColumns(sFullPath, sFormat):
 
 
 def _flistLoadJsonKeys(sFullPath):
-    """Load top-level keys from a JSON file."""
+    """Load top-level keys from a JSON file.
+
+    A file whose JSON is itself a string of JSON (written as
+    json.dumps(json.dumps(...))) is decoded once more, as the
+    quantitative tests' loader and the generator both do.
+    """
     with open(sFullPath, encoding="utf-8") as fileHandle:
         dictData = json.load(fileHandle)
+    if isinstance(dictData, str):
+        try:
+            dictData = json.loads(dictData)
+        except ValueError:
+            return []
     if isinstance(dictData, dict):
         return list(dictData.keys())
     return []
