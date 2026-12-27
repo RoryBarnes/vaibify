@@ -483,7 +483,7 @@ class TestFnInvalidateDownstreamStep:
         _fnInvalidateDownstreamStep(dictStep)
         assert dictStep["dictVerification"]["sUnitTest"] == "failed"
 
-    def test_downstream_resets_category_states(self):
+    def test_downstream_resets_passed_categories_and_keeps_a_failure(self):
         dictStep = {
             "dictVerification": {
                 "sUnitTest": "passed",
@@ -496,7 +496,7 @@ class TestFnInvalidateDownstreamStep:
         dictVerif = dictStep["dictVerification"]
         assert dictVerif["sUnitTest"] == "untested"
         assert dictVerif["sIntegrity"] == "untested"
-        assert dictVerif["sQualitative"] == "untested"
+        assert dictVerif["sQualitative"] == "failed"
         assert dictVerif["sQuantitative"] == "untested"
 
 

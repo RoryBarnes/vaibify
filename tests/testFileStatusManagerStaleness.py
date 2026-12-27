@@ -81,6 +81,80 @@ def test_fnInvalidateDownstreamStep_demotes_passed_states(sPassedState):
 
 
 # ---------------------------------------------------------------
+# A pass beside a failed or untested category must still demote.
+# ---------------------------------------------------------------
+
+
+def _fdictMixedVerification(sOverall):
+    """Return one passed, one failed and one unnecessary category."""
+    return {
+        "sUnitTest": sOverall, "sIntegrity": "passed",
+        "sQualitative": "failed", "sQuantitative": "unnecessary",
+    }
+
+
+def _fnAssertOnlyThePassWasReset(dictVerification, sOverall):
+    """The failure and the category with no commands are left as they were."""
+    assert dictVerification["sIntegrity"] == "untested"
+    assert dictVerification["sQualitative"] == "failed"
+    assert dictVerification["sQuantitative"] == "unnecessary"
+    assert dictVerification["sUnitTest"] == sOverall
+
+
+@pytest.mark.parametrize("sOverall", ["failed", "untested"])
+def test_a_data_change_resets_a_pass_beside_a_failure(sOverall):
+    """New output bytes reset a pass even when the overall result is not green.
+
+    Kills: skipping the reset unless the overall result has passed.
+    """
+    dictStep = {
+        "saOutputDataFiles": ["data.out"],
+        "dictVerification": _fdictMixedVerification(sOverall),
+    }
+    _fnInvalidateStepFiles(dictStep, ["/repo/data.out"], {}, "/repo")
+    _fnAssertOnlyThePassWasReset(dictStep["dictVerification"], sOverall)
+
+
+@pytest.mark.parametrize("sOverall", ["failed", "untested"])
+def test_an_input_change_resets_a_pass_beside_a_failure(sOverall):
+    """New input bytes reset a pass even when the overall result is not green.
+
+    Kills: skipping the reset unless the overall result has passed.
+    """
+    dictStep = {
+        "saInputDataFiles": ["input.csv"],
+        "dictVerification": _fdictMixedVerification(sOverall),
+    }
+    _fnInvalidateStepFiles(dictStep, ["/repo/input.csv"], {}, "/repo")
+    _fnAssertOnlyThePassWasReset(dictStep["dictVerification"], sOverall)
+
+
+@pytest.mark.parametrize("sOverall", ["failed", "untested"])
+def test_an_upstream_change_resets_a_pass_beside_a_failure(sOverall):
+    """An upstream change resets a pass even when the overall is not green.
+
+    Kills: skipping the reset unless the overall result has passed.
+    """
+    dictStep = {"dictVerification": _fdictMixedVerification(sOverall)}
+    _fnInvalidateDownstreamStep(dictStep)
+    _fnAssertOnlyThePassWasReset(dictStep["dictVerification"], sOverall)
+
+
+def test_a_data_change_does_not_erase_a_failure():
+    """A failed test stays failed until it is run again.
+
+    Kills: resetting every category that has commands, passed or not.
+    """
+    dictStep = {
+        "saOutputDataFiles": ["data.out"],
+        "dictVerification": {"sUnitTest": "failed", "sIntegrity": "failed"},
+    }
+    _fnInvalidateStepFiles(dictStep, ["/repo/data.out"], {}, "/repo")
+    assert dictStep["dictVerification"]["sUnitTest"] == "failed"
+    assert dictStep["dictVerification"]["sIntegrity"] == "failed"
+
+
+# ---------------------------------------------------------------
 # Plot-standards badge must flip 'passed' -> 'stale' on a plot change.
 # ---------------------------------------------------------------
 

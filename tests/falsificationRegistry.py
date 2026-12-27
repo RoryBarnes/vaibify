@@ -1486,6 +1486,43 @@ LIST_FALSIFICATIONS = [
         new="""_SET_PASSED_TEST_STATES = frozenset({"passed"})""",
     ),
     Falsification(
+        nodeid='tests/testFileStatusManagerStaleness.py::test_a_data_change_resets_a_pass_beside_a_failure',
+        source='vaibify/gui/fileStatusManager.py',
+        old='    if not _fbAnyDataFileChanged(listChangedPaths, listDataFiles):\n',
+        new=(
+            '    if (dictVerification.get("sUnitTest") not in _SET_PASSED_TEST_STATES\n'
+            '            or not _fbAnyDataFileChanged(listChangedPaths, listDataFiles)):\n'
+        ),
+    ),
+    Falsification(
+        nodeid='tests/testFileStatusManagerStaleness.py::test_an_input_change_resets_a_pass_beside_a_failure',
+        source='vaibify/gui/fileStatusManager.py',
+        old='    if not set(listChangedPaths) & set(listResolvedInputPaths):\n',
+        new=(
+            '    if (dictVerification.get("sUnitTest") not in _SET_PASSED_TEST_STATES\n'
+            '            or not set(listChangedPaths) & set(listResolvedInputPaths)):\n'
+        ),
+    ),
+    Falsification(
+        nodeid='tests/testFileStatusManagerStaleness.py::test_an_upstream_change_resets_a_pass_beside_a_failure',
+        source='vaibify/gui/fileStatusManager.py',
+        old=(
+            '    _fnDemoteTestVerifications(dictVerification)\n'
+            '    dictVerification["bUpstreamModified"] = True\n'
+        ),
+        new=(
+            '    if dictVerification.get("sUnitTest") in _SET_PASSED_TEST_STATES:\n'
+            '        _fnDemoteTestVerifications(dictVerification)\n'
+            '    dictVerification["bUpstreamModified"] = True\n'
+        ),
+    ),
+    Falsification(
+        nodeid='tests/testFileStatusManagerStaleness.py::test_a_data_change_does_not_erase_a_failure',
+        source='vaibify/gui/fileStatusManager.py',
+        old='        if dictVerification.get(sVerifKey) in _SET_PASSED_TEST_STATES:\n',
+        new='        if dictVerification.get(sVerifKey) not in (None, "unnecessary"):\n',
+    ),
+    Falsification(
         nodeid='tests/testFileStatusManagerStaleness.py::test_fnInvalidateStepFiles_plot_standards_goes_stale_on_plot_change',
         source='vaibify/gui/fileStatusManager.py',
         old='''dictVerification["sPlotStandards"] = "stale"''',

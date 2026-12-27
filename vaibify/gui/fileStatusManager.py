@@ -871,33 +871,27 @@ _SET_PASSED_TEST_STATES = frozenset({"passed", "passed-from-marker"})
 def _fnApplyDataInvalidation(
     dictVerification, listChangedPaths, listDataFiles,
 ):
-    """Reset ``sUnitTest`` + per-category verifications on a data-file change.
+    """Reset every passed test when one of the step's data files changed.
 
     Mutations-only on ``dictVerification``; outer caller persists.
-    Steps whose category is ``unnecessary`` (no commands) stay sticky
-    so the dashboard does not show false invalidation. Marker-bootstrapped
-    steps (``passed-from-marker``) demote on data change just like fresh
-    ``passed`` — the guard short-circuits only the no-op states.
     """
-    if dictVerification.get("sUnitTest") not in _SET_PASSED_TEST_STATES:
-        return
     if not _fbAnyDataFileChanged(listChangedPaths, listDataFiles):
         return
     _fnDemoteTestVerifications(dictVerification)
 
 
 def _fnDemoteTestVerifications(dictVerification):
-    """Demote sUnitTest and category verifications to ``untested``.
+    """Demote every passed test verification to ``untested``.
 
-    ``unnecessary`` stays sticky — there is nothing to re-run for a
-    category with no commands. Shared by the data, input, and
-    downstream invalidation paths.
+    Each category is judged on its own, whatever the overall result
+    says: one failed or untested category must not let a pass earned on
+    the old bytes survive beside it. A failure stays failed, and
+    ``unnecessary`` stays too, having nothing to re-run. Shared by the
+    data, input, and downstream invalidation paths.
     """
-    dictVerification["sUnitTest"] = "untested"
-    for _sCatKey, sVerifKey in _LIST_CATEGORY_KEYS:
-        if dictVerification.get(sVerifKey) == "unnecessary":
-            continue
-        if sVerifKey in dictVerification:
+    listVerifKeys = [sVerifKey for _, sVerifKey in _LIST_CATEGORY_KEYS]
+    for sVerifKey in ["sUnitTest", *listVerifKeys]:
+        if dictVerification.get(sVerifKey) in _SET_PASSED_TEST_STATES:
             dictVerification[sVerifKey] = "untested"
 
 
@@ -910,8 +904,6 @@ def _fnApplyInputInvalidation(
     against the repo root, so the basename shortcut the output
     matchers use (and its collision weakness) is not inherited.
     """
-    if dictVerification.get("sUnitTest") not in _SET_PASSED_TEST_STATES:
-        return
     if not set(listChangedPaths) & set(listResolvedInputPaths):
         return
     _fnDemoteTestVerifications(dictVerification)
@@ -984,8 +976,7 @@ def _fnInvalidateStepFiles(dictStep, listChangedPaths,
 def _fnInvalidateDownstreamStep(dictStep):
     """Mark a downstream step as affected by upstream changes."""
     dictVerification = dictStep.get("dictVerification", {})
-    if dictVerification.get("sUnitTest") in _SET_PASSED_TEST_STATES:
-        _fnDemoteTestVerifications(dictVerification)
+    _fnDemoteTestVerifications(dictVerification)
     dictVerification["bUpstreamModified"] = True
     dictStep["dictVerification"] = dictVerification
 
