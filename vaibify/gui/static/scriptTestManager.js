@@ -1382,21 +1382,42 @@ var VaibifyTestManager = (function () {
         return (dictAnswers.dictCategories || {})[sCategory] || {};
     }
 
-    function _flistCategoryMenuItems(dictAnswer) {
+    function _flistCategoryMenuItems(dictAnswer, sCategory) {
         if (dictAnswer.sAnswer === "not-applicable") {
             return [
                 {sLabel: "Change reason\u2026", sAction: "declare"},
                 {sLabel: "Withdraw reason", sAction: "withdraw"},
             ];
         }
-        return [{sLabel: "Not applicable\u2026", sAction: "declare"}];
+        var listItems = [];
+        if (dictAnswer.sMovableCommand) {
+            /* The hub offers a test the step already runs, outside the
+               categories, whose file is named for this one. */
+            listItems.push({
+                sLabel: "Move " + dictAnswer.sMovableFile + " into " +
+                    VaibifyUtilities.fsTestCategoryLabel(sCategory),
+                sAction: "move", bPrimary: true});
+        }
+        listItems.push(
+            {sLabel: "Not applicable\u2026", sAction: "declare"});
+        return listItems;
     }
 
     function fnOpenCategoryMenu(elAnchor, iStep, sCategory) {
         var dictAnswer = _fdictCategoryAnswerOf(iStep, sCategory);
         VaibifySyncManager.fnOpenActionMenu(
-            elAnchor, _flistCategoryMenuItems(dictAnswer),
+            elAnchor, _flistCategoryMenuItems(dictAnswer, sCategory),
             function (dictItem) {
+                if (dictItem.sAction === "move") {
+                    _fnSendCategoryAnswer(
+                        iStep, "/move-test-command",
+                        {sCategory: sCategory,
+                         sCommand: dictAnswer.sMovableCommand},
+                        "Test moved into " +
+                        VaibifyUtilities.fsTestCategoryLabel(sCategory) +
+                        ".");
+                    return;
+                }
                 if (dictItem.sAction === "withdraw") {
                     _fnSendCategoryAnswer(
                         iStep, "/test-category-not-applicable/withdraw",

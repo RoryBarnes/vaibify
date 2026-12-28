@@ -1,4 +1,4 @@
-"""Routes by which a researcher answers a test category without tests.
+"""Routes by which a test category is answered without generating tests.
 
 Every test category of a step that must be tested is answered: by
 tests that pass, or by a stated reason it does not apply
@@ -14,10 +14,17 @@ reason is therefore a statement the researcher made or the generator
 derived, never one an agent wrote to excuse its own step.
 
 A reason is saved in the Project file and published with it.
+
+A third route moves a test command the step already holds outside the
+categories into the category its test file is named for. It is
+agent-safe, because it writes no command text and excuses nothing: the
+moved test must still run and pass. An agent could already make the
+same declaration through ``update-step``.
 """
 
 __all__ = ["fnRegisterAll"]
 
+import posixpath
 from datetime import datetime, timezone
 
 from fastapi import HTTPException, Request
@@ -26,6 +33,7 @@ from pydantic import BaseModel
 from vaibify.reproducibility import stepPredicates
 
 from .. import testCategoryAnswers
+from .. import testCommandCoverage
 from ..actionCatalog import ffnAgentAction
 from ..pipelineServer import fdictRequireWorkflow
 from ..pipelineUtils import fdictStepWithLabel
@@ -49,6 +57,13 @@ class WithdrawReasonRequest(BaseModel):
     """The category whose stated reason the researcher withdraws."""
 
     sCategory: str
+
+
+class MoveTestCommandRequest(BaseModel):
+    """A test command the step already holds, and the category it joins."""
+
+    sCategory: str
+    sCommand: str
 
 
 def _fdictRequireStep(dictWorkflow, iStepIndex):
@@ -186,6 +201,56 @@ def _fnRegisterNotApplicable(app, dictCtx):
         return _fdictAnswerSaved(dictWorkflow, iStepIndex)
 
 
+def _fsRequireMovableFile(dictStep, sCategory, sCommand):
+    """Return the test file of the command the hub offers, or refuse (409).
+
+    The route takes no new command text: test commands are stored and
+    run later, so it accepts only the command the step already holds
+    outside the categories and the hub itself offers for this category.
+    """
+    sOffered, sFilePath = testCommandCoverage.ftMovableCommandOfCategory(
+        dictStep, sCategory)
+    if not sOffered or sCommand != sOffered:
+        raise HTTPException(
+            409, f"That is not a test command this step holds outside "
+            f"the test categories and named for {sCategory}. Only such "
+            "a command can be moved; nothing was changed.")
+    return sFilePath
+
+
+def _fnRegisterMoveTestCommand(app, dictCtx):
+    """Register the move of a test command into its own category."""
+
+    @ffnAgentAction("move-test-command-into-category")
+    @app.post("/api/steps/{sContainerId}/{iStepIndex}/move-test-command")
+    @ffnDeclareCarrierMode(S_CARRIER_MODE_A_SYNCHRONOUS)
+    async def fdictMoveTestCommand(
+        sContainerId: str, iStepIndex: int,
+        request: MoveTestCommandRequest, requestHttp: Request,
+    ):
+        """Declare a test the step already runs as its category's test."""
+        dictCtx["require"](sContainerId)
+        dictWorkflow = fdictRequireWorkflow(
+            dictCtx["workflows"], sContainerId)
+        dictStep = _fdictRequireStep(dictWorkflow, iStepIndex)
+        sTestsKey, sAxisKey = _ftRequireCategoryKeys(request.sCategory)
+        sFilePath = _fsRequireMovableFile(
+            dictStep, request.sCategory, request.sCommand)
+        dictStep.setdefault("dictTests", {})[sTestsKey] = {
+            "saCommands": [request.sCommand],
+            "sFilePath": posixpath.join(
+                dictStep.get("sDirectory", ""), sFilePath),
+        }
+        # Not run as this category's test yet; the poll reads its marker.
+        dictStep.setdefault("dictVerification", {})[sAxisKey] = "untested"
+        fdictCommitWorkflowSave(
+            dictCtx, sContainerId, dictWorkflow, requestHttp,
+            "Moving a test command into its category",
+        )
+        return _fdictAnswerSaved(dictWorkflow, iStepIndex)
+
+
 def fnRegisterAll(app, dictCtx):
     """Register the test-category answer routes."""
     _fnRegisterNotApplicable(app, dictCtx)
+    _fnRegisterMoveTestCommand(app, dictCtx)

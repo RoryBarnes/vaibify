@@ -221,6 +221,16 @@ LIST_AGENT_ACTIONS = [
      "sDescription": "Withdraw a test category's stated reason; the "
                      "category then has no answer. Args: {sCategory}. "
                      "User-only: the reason is the researcher's."},
+    {"sName": "move-test-command-into-category",
+     "sCategory": "verification", "sMethod": "POST",
+     "sPath": "/api/steps/{sContainerId}/{iStepIndex}/move-test-command",
+     "bAgentSafe": True,
+     "sDescription": "Declare a test command the step already runs "
+                     "outside the three categories as the test of the "
+                     "category its file is named for (test_<category>"
+                     "*.py in the step's tests folder). Args: "
+                     "{sCategory, sCommand}, the command verbatim. No "
+                     "new command text is accepted."},
     {"sName": "accept-plots-as-standard", "sCategory": "verification",
      "sMethod": "POST",
      "sPath": "/api/steps/{sContainerId}/{iStepIndex}/standardize-plots",

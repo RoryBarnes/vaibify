@@ -418,7 +418,11 @@ def testEveryPollShipsEachStepsTestAnswers():
     """
     project = MarkerPollProject()
     dictStepC = project.dictWorkflow["listSteps"][2]
+    listTakenAway = dictStepC["dictTests"]["dictQuantitative"]["saCommands"]
     dictStepC["dictTests"]["dictQuantitative"] = _fdictEmptyCategory()
+    dictStepC["saTestCommands"] = [
+        sCommand for sCommand in dictStepC["saTestCommands"]
+        if sCommand not in listTakenAway]
     dictAnswer = asyncio.run(pipelineRoutes._fdictFetchOutputStatus(
         project.dictCtx, S_CONTAINER_ID, project.dictWorkflow,
         fileStatusManager._fdictBuildFileStatusVars(project.dictWorkflow)))

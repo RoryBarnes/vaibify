@@ -15,7 +15,10 @@ This module is its wire form: every poll ships, for each step,
   has none;
 * ``dictCategories`` -- for each category, its answer, the stated
   reason and who gave it, and the hub's sentence for a category that
-  has no reason to show.
+  has no reason to show. A category with no answer also carries the
+  test command the hub offers to move into it (``sMovableCommand``,
+  ``sMovableFile``), when one of the step's commands outside the
+  categories runs a file named for that category.
 
 The page draws these and computes none of them. It once judged the
 step's tests by a rule of its own, which read only the three
@@ -134,7 +137,7 @@ def _fdictDescribeCategory(dictStep, sTestsKey):
         sNote = S_UNANSWERED_SENTENCE
     elif sAnswer == stepPredicates.S_ANSWER_NOT_REQUIRED:
         sNote = _fsNotRequiredSentence(dictStep)
-    return {
+    dictAnswer = {
         "sAnswer": sAnswer,
         "sReason": sReason,
         # A reason recorded before authorship was kept is the test
@@ -143,6 +146,23 @@ def _fdictDescribeCategory(dictStep, sTestsKey):
                       or S_REASON_BY_GENERATOR) if sReason else "",
         "sNote": sNote,
     }
+    if sAnswer == stepPredicates.S_ANSWER_UNANSWERED:
+        dictAnswer.update(_fdictMovableCommand(dictStep, sTestsKey))
+    return dictAnswer
+
+
+def _fdictMovableCommand(dictStep, sTestsKey):
+    """Return the test command the hub offers to move into a category, or {}.
+
+    Read lazily: the command reader imports the workflow manager, which
+    imports this module.
+    """
+    from . import testCommandCoverage
+    sCommand, sFilePath = testCommandCoverage.ftMovableCommandOfCategory(
+        dictStep, sTestsKey[len("dict"):].lower())
+    if not sCommand:
+        return {}
+    return {"sMovableCommand": sCommand, "sMovableFile": sFilePath}
 
 
 def fdictDescribeStepAnswers(dictStep):

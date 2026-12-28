@@ -259,6 +259,51 @@ def test_each_category_row_draws_the_hubs_answer(pageDashboard, serverHub):
     assert pageDashboard.listPageErrors == []
 
 
+# ------------------------------------- a test outside the categories
+
+
+def test_a_test_outside_the_categories_is_offered_its_category(
+    pageDashboard, serverHub,
+):
+    """The hub names a command; the menu leads with it and sends it verbatim.
+
+    The page composes no command: the one it sends is the one the hub
+    offered for that category.
+    """
+    sCommand = "pytest tests/test_integrity.py"
+    dictHolder = {"dictTestAnswersByStep": {str(I_STEP): fdictStepTestAnswers(
+        "unanswered", {"integrity": dict(
+            fdictCategoryAnswer(
+                "unanswered", sNote="No tests and no stated reason."),
+            sMovableCommand=sCommand,
+            sMovableFile="tests/test_integrity.py")})}}
+    listPosted = []
+
+    def fnHandleMove(routeMove):
+        listPosted.append(routeMove.request.post_data_json)
+        routeMove.fulfill(
+            status=200, body=json.dumps({
+                "dictStep": {},
+                "dictTestAnswers": fdictStepTestAnswers("untested")}),
+            headers={"content-type": "application/json"})
+    pageDashboard.route("**/api/steps/*/0/move-test-command", fnHandleMove)
+    _fnOpenTheStep(pageDashboard, serverHub, dictHolder)
+    _fnExpandTheUnitTests(pageDashboard)
+    pageDashboard.click(_fsCategoryRow("integrity") + " .category-menu-btn")
+    pageDashboard.wait_for_selector(
+        "#rowOverflowMenu:not([hidden]) .picklist-item", timeout=10000)
+    assert pageDashboard.locator(
+        "#rowOverflowMenu .picklist-item").all_text_contents() == [
+            "Move tests/test_integrity.py into Integrity Tests",
+            "Not applicable\u2026"]
+    assert listPosted == []
+    pageDashboard.click("#rowOverflowMenu .picklist-item >> nth=0")
+    pageDashboard.wait_for_selector(
+        "text=Test moved into Integrity Tests.", timeout=15000)
+    assert listPosted == [{"sCategory": "integrity", "sCommand": sCommand}]
+    assert pageDashboard.listPageErrors == []
+
+
 # --------------------------------------- stating a reason, on the real hub
 
 

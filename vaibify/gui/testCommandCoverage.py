@@ -58,6 +58,7 @@ __all__ = [
     "fsDescribeUnneededTierFiles",
     "fsDescribeUnrunFiles",
     "fsetTestFilesCommandsName",
+    "ftMovableCommandOfCategory",
 ]
 
 S_COVERAGE_DECLARED = "declared"
@@ -422,3 +423,46 @@ def fsDescribeUnneededTierFiles(sCategory, listFiles):
         + sCategory + " tests and none of its test commands names "
         + ("it" if bOne else "them") + ". Delete "
         + ("it if it is" if bOne else "them if they are") + " left over.")
+
+
+# ---------------------------------------------------------------------------
+# A test command that runs outside the categories, named for one of them
+# ---------------------------------------------------------------------------
+
+
+def _fsOnlyTestFileOfCommand(sCommand):
+    """Return ``tests/<file>.py`` when that is all the command names, or "".
+
+    Only a command read word for word as plain pytest counts, naming one
+    file directly inside the step's own ``tests`` folder.
+    """
+    bUnderstood, listPaths = _ftPytestPathsOfCommand(sCommand)
+    if not bUnderstood or len(listPaths) != 1:
+        return ""
+    sPath = posixpath.normpath(listPaths[0])
+    if posixpath.dirname(sPath) != "tests" or not sPath.endswith(".py"):
+        return ""
+    return sPath
+
+
+def ftMovableCommandOfCategory(dictStep, sCategory):
+    """Return ``(sCommand, sFilePath)`` the hub offers to move, or ("", "").
+
+    A step's test command outside the three categories is offered to a
+    category that has no commands when its one test file, in the step's
+    ``tests`` folder, is named ``test_<category>...``. The name only
+    decides what is OFFERED: nothing is attributed to a category until
+    the move is made, which is an explicit act. The first such command
+    is offered; the file path is relative to the step directory.
+    """
+    dictTests = dictStep.get("dictTests") or {}
+    sTestsKey = "dict" + sCategory.capitalize()
+    if (dictTests.get(sTestsKey) or {}).get("saCommands"):
+        return ("", "")
+    listOutside = workflowManager.fdictResolveTestCommandGroups(
+        dictStep).get(workflowManager.S_LEGACY_TEST_GROUP, [])
+    for sCommand in listOutside:
+        sFilePath = _fsOnlyTestFileOfCommand(sCommand)
+        if posixpath.basename(sFilePath).startswith("test_" + sCategory):
+            return (sCommand, sFilePath)
+    return ("", "")

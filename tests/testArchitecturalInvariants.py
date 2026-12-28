@@ -7735,7 +7735,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 1656 -> 1658 (2026-12-09): update-tools is excluded from the agent lane (rebuild-and-tools-tier plan, A1).
     # 1658 -> 1668 (2026-12-23): delete-unused-test-files, the user-only delete of test files no command names, with why.
     # 1668 -> 1686 (2026-12-27): declare- and withdraw-test-category-not-applicable, the user-only way to answer a test category with a stated reason, with why the agent lane may not.
-    "actionCatalog.py": 1686,
+    # 1686 -> 1696 (2026-12-27): move-test-command-into-category, the agent-safe move of a test command the step already holds into the category its file is named for.
+    "actionCatalog.py": 1696,
     # +105 (2026-07-26): reconcile-remote-state — the one action that
     # repairs the dashboard after a push vaibify did not make (an
     # agent or a terminal 'git push'). It is fetch + verify-cache

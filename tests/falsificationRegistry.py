@@ -45137,4 +45137,30 @@ LIST_FALSIFICATIONS = [
             '            sText + \'</div>\';\n'
         ),
     ),
+    Falsification(
+        nodeid=(
+            'tests/testMovingATestCommandIntoItsCategory.py::'
+            'testTheHubOffersOnlyACommandWhoseOneFileIsNamedForTheCategory'
+        ),
+        source='vaibify/gui/testCommandCoverage.py',
+        old=(
+            '        if posixpath.basename(sFilePath).startswith("test_" + sCategory):\n'
+        ),
+        new=(
+            '        if sFilePath:\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testMovingATestCommandIntoItsCategory.py::'
+            'testACommandTheStepDoesNotHoldIsRefused'
+        ),
+        source='vaibify/gui/routes/testAnswerRoutes.py',
+        old=(
+            '    if not sOffered or sCommand != sOffered:\n'
+        ),
+        new=(
+            '    if not sOffered:\n'
+        ),
+    ),
 ]

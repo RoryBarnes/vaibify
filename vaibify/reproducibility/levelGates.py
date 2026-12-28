@@ -1120,20 +1120,44 @@ def _fnApplyUpstreamLevelOne(dictWorkflow, dictBlockerByStep, dictVerdicts):
             dictWorkflow, sCriterion, listBelow)
 
 
-def fsDescribeUnansweredCategories(listUnanswered):
+def fsDescribeUnansweredCategories(listUnanswered, dictMovableFiles=None):
     """Return the sentence naming a step's unanswered test categories.
 
     It names every way to answer one. A reason is the researcher's to
     give, or the test generator's when it finds nothing to check; the
     sentence says so because an agent cannot give one.
+    ``dictMovableFiles`` is ``{category: test file}`` for a category
+    one of the step's test commands outside the categories is named
+    for: moving that command answers the category with the test the
+    step already has.
     """
     bOne = len(listUnanswered) == 1
-    return (
+    sSentence = (
         "No tests and no stated reason for "
         + ", ".join(listUnanswered) + ". Each test category needs tests "
         "that pass or a reason it does not apply: generate tests for "
         + ("it" if bOne else "them") + ", or state the reason from the "
         "category's ⋯ menu (the researcher's to give).")
+    for sCategory in listUnanswered:
+        sFile = (dictMovableFiles or {}).get(sCategory)
+        if sFile:
+            sSentence += (
+                " " + sFile + " runs outside the test categories: move "
+                "it into " + sCategory + " from the same menu "
+                "(move-test-command-into-category).")
+    return sSentence
+
+
+def _fdictMovableFilesOfStep(dictStep, listUnanswered):
+    """Return ``{category: test file}`` the hub offers to move into each."""
+    from vaibify.gui import testCommandCoverage
+    dictFiles = {}
+    for sCategory in listUnanswered:
+        _sCommand, sFile = testCommandCoverage.ftMovableCommandOfCategory(
+            dictStep, sCategory)
+        if sFile:
+            dictFiles[sCategory] = sFile
+    return dictFiles
 
 
 def _fdictTestCategoryUnansweredBlocker(
@@ -1154,7 +1178,9 @@ def _fdictTestCategoryUnansweredBlocker(
         "listUnansweredCategories": list(listUnanswered),
         "listOffendingFiles": [],
         "listOffendingUpstreamSteps": [],
-        "sRemediationHint": fsDescribeUnansweredCategories(listUnanswered),
+        "sRemediationHint": fsDescribeUnansweredCategories(
+            listUnanswered, _fdictMovableFilesOfStep(
+                dictWorkflow["listSteps"][iStepIndex], listUnanswered)),
     }
 
 
