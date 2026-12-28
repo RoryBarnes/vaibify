@@ -2835,15 +2835,17 @@ const VaibifyApp = (function () {
 
     function _fnRenderStepListImmediate() {
         if (typeof VaibifySyncManager !== "undefined"
-            && typeof VaibifySyncManager.fnDismissAllPicklists
+            && typeof VaibifySyncManager.fnDismissPicklistsBeforeRender
                 === "function") {
-            VaibifySyncManager.fnDismissAllPicklists();
+            VaibifySyncManager.fnDismissPicklistsBeforeRender();
         }
         var elList = document.getElementById("listSteps");
         if (!_dictWorkflowState.dictWorkflow || !_dictWorkflowState.dictWorkflow.listSteps) {
             elList.innerHTML = "";
             _fnInvalidateAllRenderCaches();
             _fnRenderToolbarReproductionBadge(null);
+            // No step is left for a menu to hang from.
+            VaibifySyncManager.fnDismissAllPicklists();
             return;
         }
         var listSteps = _dictWorkflowState.dictWorkflow.listSteps;
@@ -2866,6 +2868,11 @@ const VaibifyApp = (function () {
         VaibifyStepRenderer.fnFillAiDeclarationPreviews();
         VaibifyFileOps.fnScheduleFileExistenceCheck(
             _dictWorkflowState);
+        if (typeof VaibifySyncManager !== "undefined"
+            && typeof VaibifySyncManager.fnReanchorActionMenuAfterRender
+                === "function") {
+            VaibifySyncManager.fnReanchorActionMenuAfterRender();
+        }
     }
 
     function _fnRenderStepListFull(
@@ -6772,31 +6779,63 @@ const VaibifyApp = (function () {
         return await fnPutStepEdit(iStep, dictUpdate);
     }
 
-    async function fnCycleUserVerification(iStep) {
+    var _SET_SIGN_OFF_TARGETS = new Set(["passed", "failed", "untested"]);
+
+    function _flistSignOffMenuItems(sCurrent) {
+        /* The three things a researcher can say about a step, by
+           name. A stale sign-off is signed again: they have already
+           looked once, and signing again is the remedy the warning
+           names. The state the step holds is marked and is no choice. */
+        return [
+            {sLabel: sCurrent === "stale" ? "Sign off again" : "Sign off",
+                sAction: "passed", bCurrent: sCurrent === "passed"},
+            {sLabel: "Mark failed", sAction: "failed",
+                bCurrent: sCurrent === "failed"},
+            {sLabel: "Clear sign-off", sAction: "untested",
+                bCurrent: sCurrent === "untested"},
+        ];
+    }
+
+    function fbStepIsStillAt(dictStep, iStep) {
+        /* Whether the step a menu was opened for is still the step at
+           that position. A reload or a reorder puts another object
+           there, and a choice keyed by position would then act on a
+           step the researcher did not open the menu for. */
+        var dictWorkflow = _dictWorkflowState.dictWorkflow;
+        return Boolean(dictWorkflow && dictWorkflow.listSteps) &&
+            dictWorkflow.listSteps[iStep] === dictStep;
+    }
+
+    function fnOpenSignOffMenu(elAnchor, iStep) {
+        /* Opening the menu sends nothing; a choice does. */
+        var dictStep = _dictWorkflowState.dictWorkflow.listSteps[iStep];
+        var sCurrent = fdictGetVerification(dictStep).sUser || "untested";
+        VaibifySyncManager.fnOpenActionMenu(
+            elAnchor, _flistSignOffMenuItems(sCurrent),
+            function (dictItem) {
+                fnSetUserVerification(iStep, dictItem.sAction);
+            }, {
+                sSelector: '.sign-off-button[data-step="' + iStep + '"]',
+                fbStillValid: function () {
+                    return fbStepIsStillAt(dictStep, iStep);
+                },
+            });
+    }
+
+    async function fnSetUserVerification(iStep, sTarget) {
         // Success-only: build the NEXT verification as a fresh dict,
         // persist it, and commit to the step only if the save landed.
         // The old code mutated the step's verification in place before
         // the PUT, so a failed save (a network outage, where the
         // re-sync also fails) left a "passed" badge on screen that the
         // server never recorded — the sharpest ground-truth breach.
+        if (!_SET_SIGN_OFF_TARGETS.has(sTarget)) return;
         var dictStep = _dictWorkflowState.dictWorkflow.listSteps[iStep];
         var dictVerify = fdictGetVerification(dictStep);
-        var listStates = [
-            "untested", "passed", "failed", "error"
-        ];
-        var sCurrent = dictVerify.sUser || "untested";
-        // A stale sign-off is one click from a fresh one: the
-        // researcher has already looked once, and signing again is
-        // the remedy the warning names.
-        if (sCurrent === "stale") {
-            sCurrent = "untested";
-        }
-        var iNext = (listStates.indexOf(sCurrent) + 1) %
-            listStates.length;
         var dictNext = Object.assign({}, dictVerify);
-        dictNext.sUser = listStates[iNext];
+        dictNext.sUser = sTarget;
         dictNext.sLastUserUpdate = fsFormatUtcTimestamp();
-        if (listStates[iNext] === "passed") {
+        if (sTarget === "passed") {
             delete dictNext.listModifiedFiles;
             delete dictNext.bOutputModified;
         }
@@ -6813,6 +6852,9 @@ const VaibifyApp = (function () {
         _dictWorkflowState.dictUserVerifiedAt[iStep] = Date.now();
         fnRenderStepList();
         fnUpdateHighlightState();
+        /* What the sign-off does to the step's level is the hub's to
+           say, so one poll is asked for now rather than waited for. */
+        VaibifyPolling.fnPollFileStatusOnce(_dictSessionState.sContainerId);
     }
 
     function fiClientProofLevel() {
@@ -8473,7 +8515,9 @@ const VaibifyApp = (function () {
         fnDeleteDetailItem: fnDeleteDetailItem,
         fnAddDiscoveredOutput: fnAddDiscoveredOutput,
         fnAddNewItem: fnAddNewItem,
-        fnCycleUserVerification: fnCycleUserVerification,
+        fnOpenSignOffMenu: fnOpenSignOffMenu,
+        fbStepIsStillAt: fbStepIsStillAt,
+        fnSetUserVerification: fnSetUserVerification,
         fsetGetExpandedCategory: fsetGetExpandedCategory,
         fnToggleUnitTestExpand: fnToggleUnitTestExpand,
         fnToggleDepsExpand: fnToggleDepsExpand,

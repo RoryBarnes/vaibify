@@ -142,7 +142,10 @@ def test_the_theme_carries_the_hubs_level_whatever_the_page_holds(
     dictHolder = {"iProofLevel": 1,
                   "dictTestAnswersByStep": {
                       str(I_STEP): fdictStepTestAnswers("passed")}}
-    _fnOpenTheStep(pageDashboard, serverHub, dictHolder)
+    # The step is left closed: reaching Level 1 for the first time
+    # collapses the step list, and this is a claim about the theme.
+    _fnInterceptThePoll(pageDashboard, dictHolder)
+    fnOpenTheSeededHostWorkflow(pageDashboard, serverHub)
     pageDashboard.evaluate(
         """() => {
             const dictStep = VaibifyApp.fdictGetWorkflow().listSteps[0];

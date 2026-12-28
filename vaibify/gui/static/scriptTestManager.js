@@ -1405,6 +1405,7 @@ var VaibifyTestManager = (function () {
 
     function fnOpenCategoryMenu(elAnchor, iStep, sCategory) {
         var dictAnswer = _fdictCategoryAnswerOf(iStep, sCategory);
+        var dictStep = VaibifyApp.fdictGetWorkflow().listSteps[iStep];
         VaibifySyncManager.fnOpenActionMenu(
             elAnchor, _flistCategoryMenuItems(dictAnswer, sCategory),
             function (dictItem) {
@@ -1425,6 +1426,12 @@ var VaibifyTestManager = (function () {
                     return;
                 }
                 _fnAskForReason(iStep, sCategory, dictAnswer);
+            }, {
+                sSelector: '.category-menu-btn[data-step="' + iStep +
+                    '"][data-category="' + sCategory + '"]',
+                fbStillValid: function () {
+                    return VaibifyApp.fbStepIsStillAt(dictStep, iStep);
+                },
             });
     }
 

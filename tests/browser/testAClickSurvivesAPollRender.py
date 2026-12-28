@@ -21,6 +21,10 @@ import time
 
 import pytest
 
+from tests.browser.signOffMenu import (
+    S_OPEN_MENU_ITEM,
+    fnChooseFromTheSignOffMenu,
+)
 from tests.browser.conftest import (
     S_HOST_DECLARATION_STEP_NAME,
     S_HOST_PROJECT_READY,
@@ -48,6 +52,7 @@ S_SIGN_OFF_ROW = (
     S_DECLARATION_BODY + ' .ai-declaration-attestation '
     '.verification-row[data-approver="user"]'
 )
+S_SIGN_OFF_BUTTON = S_SIGN_OFF_ROW + " .sign-off-button"
 
 
 def _fdictReadTheBoxOf(pageDashboard, sSelector):
@@ -120,10 +125,7 @@ def _fnReleaseOnTheStampedElement(pageDashboard, sSelector):
 
 def _fnSignOffThrough(pageDashboard, listLabels):
     for sLabel in listLabels:
-        pageDashboard.click(S_SIGN_OFF_ROW)
-        pageDashboard.wait_for_selector(
-            S_SIGN_OFF_ROW + f' .verification-badge:has-text("{sLabel}")',
-            timeout=15000)
+        fnChooseFromTheSignOffMenu(pageDashboard, S_SIGN_OFF_ROW, sLabel)
 
 
 @pytest.mark.falsification
@@ -144,17 +146,21 @@ def test_a_sign_off_click_survives_the_file_state_answer_landing_inside_it(
         pageDashboard.wait_for_selector(
             S_DECLARATION_BODY + " .ai-declaration-preview", timeout=15000)
         pageDashboard.wait_for_timeout(500)
-        _fnPressTheCenterOf(pageDashboard, S_SIGN_OFF_ROW)
+        _fnPressTheCenterOf(pageDashboard, S_SIGN_OFF_BUTTON)
         # The fetch that raced, re-asked through the module's own seam;
-        # its answer rebuilds the slot that holds the pressed row.
+        # its answer rebuilds the slot that holds the pressed button.
         pageDashboard.evaluate(
             "VaibifyStepRenderer.fnRefreshAiDeclarationFileSlots()")
-        _fnWaitForTheRebuildToBeRequested(pageDashboard, S_SIGN_OFF_ROW)
-        _fnReleaseOnTheStampedElement(pageDashboard, S_SIGN_OFF_ROW)
+        _fnWaitForTheRebuildToBeRequested(pageDashboard, S_SIGN_OFF_BUTTON)
+        _fnReleaseOnTheStampedElement(pageDashboard, S_SIGN_OFF_BUTTON)
+        # The click arrived: the button's menu is open. Choosing from
+        # it is what signs the step off.
+        pageDashboard.wait_for_selector(S_OPEN_MENU_ITEM, timeout=15000)
+        pageDashboard.click(S_OPEN_MENU_ITEM + ':has-text("Sign off")')
         pageDashboard.wait_for_selector(
             S_SIGN_OFF_ROW + ' .verification-badge:has-text("Passed")',
             timeout=15000)
-        _fnSignOffThrough(pageDashboard, ["Failed", "Error", "Untested"])
+        _fnSignOffThrough(pageDashboard, ["Failed", "Untested"])
         assert pageDashboard.listPageErrors == []
     finally:
         if os.path.exists(sDeclaration):

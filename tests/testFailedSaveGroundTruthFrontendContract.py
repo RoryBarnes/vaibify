@@ -128,8 +128,8 @@ def test_toggle_plot_only_is_success_only():
     assert "if (!dictResult)" in sBlock
 
 
-def test_cycle_user_verification_is_success_only():
-    sBlock = _fsBlock("async function fnCycleUserVerification(")
+def test_set_user_verification_is_success_only():
+    sBlock = _fsBlock("async function fnSetUserVerification(")
     iPut = sBlock.find("fnPutStepEdit(")
     iGuard = sBlock.find("if (!dictResult) return;")
     iMutate = sBlock.find("dictStep.dictVerification = dictNext;")

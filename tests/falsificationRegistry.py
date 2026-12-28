@@ -45163,4 +45163,60 @@ LIST_FALSIFICATIONS = [
             '    if not sOffered:\n'
         ),
     ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testTheSignOffIsChosenFromAMenu.py::'
+            'test_the_sign_off_is_a_button_with_the_plain_button_border'
+        ),
+        source='vaibify/gui/static/styleMain.css',
+        old=(
+            '.verification-badge.sign-off-button {\n'
+            '    border: 1px solid var(--border-color);\n'
+        ),
+        new=(
+            '.verification-badge.sign-off-button {\n'
+            '    border: 1px solid var(--color-orange);\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testTheSignOffIsChosenFromAMenu.py::'
+            'test_the_menu_stays_open_through_a_render_of_the_step_list'
+        ),
+        source='vaibify/gui/static/scriptSyncManager.js',
+        old=(
+            '        if (_dictActionMenuAnchor) return;\n'
+            '        fnDismissAllPicklists();\n'
+        ),
+        new=(
+            '        fnDismissAllPicklists();\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testTheSignOffIsChosenFromAMenu.py::'
+            'test_each_choice_sends_one_save_carrying_that_choice'
+        ),
+        source='vaibify/gui/static/scriptApplication.js',
+        # the click-to-cycle the menu replaced
+        old=('        dictNext.sUser = sTarget;\n'),
+        new=(
+            '        var listCycle = ["untested", "passed", "failed", "error"];\n'
+            '        dictNext.sUser = listCycle[(listCycle.indexOf(\n'
+            '            dictVerify.sUser || "untested") + 1) % listCycle.length];\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testTheSignOffIsChosenFromAMenu.py::'
+            'test_the_menu_closes_when_its_step_is_replaced'
+        ),
+        source='vaibify/gui/static/scriptSyncManager.js',
+        old=(
+            '        if (!elMenu || elMenu.hidden || !dictAnchor.fbStillValid()) {\n'
+        ),
+        new=(
+            '        if (!elMenu || elMenu.hidden) {\n'
+        ),
+    ),
 ]

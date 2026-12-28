@@ -85,7 +85,8 @@ def testAHostileVerificationStateNeverBecomesAnAttribute(
     assert dictResult["iBadges"] >= 3
     assert dictResult["iInjected"] == 0
     assert set(dictResult["listClasses"]) == {
-        "verification-badge state-untested"}
+        "verification-badge state-untested",
+        "verification-badge sign-off-button state-untested"}
 
 
 S_HOSTILE_REASON = (

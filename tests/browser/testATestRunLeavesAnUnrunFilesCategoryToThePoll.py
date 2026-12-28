@@ -229,7 +229,7 @@ def _fnOpenTheStepHoldingLevelOne(pageDashboard, serverHub, sStepDirectory):
         timeout=60000)
     if not pageDashboard.evaluate(_S_IS_THE_STEP_SIGNED_OFF):
         pageDashboard.evaluate(
-            "() => VaibifyApp.fnCycleUserVerification(0)")
+            "() => VaibifyApp.fnSetUserVerification(0, 'passed')")
         _fnPoll(pageDashboard, 2)
     pageDashboard.wait_for_selector(S_LEVEL_ONE_ATTAINED, timeout=60000)
     pageDashboard.wait_for_selector(

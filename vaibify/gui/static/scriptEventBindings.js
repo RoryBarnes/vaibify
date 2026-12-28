@@ -66,10 +66,11 @@ var VaibifyEventBindings = (function () {
         );
     }
 
-    function _fnHandleVerificationClickable(event, elMatch) {
-        VaibifyApp.fnCycleUserVerification(
-            parseInt(elMatch.dataset.step)
-        );
+    function _fnHandleSignOffButton(event, elMatch) {
+        event.preventDefault();
+        event.stopPropagation();
+        VaibifyApp.fnOpenSignOffMenu(
+            elMatch, parseInt(elMatch.dataset.step));
     }
 
     function _fnHandleSubTestRow(event, elMatch) {
@@ -636,8 +637,7 @@ var VaibifyEventBindings = (function () {
         ".row-overflow-btn": _fnHandleRowOverflow,
         ".test-add": _fnHandleTestAdd,
         ".section-add": _fnHandleSectionAdd,
-        ".verification-row.clickable":
-            _fnHandleVerificationClickable,
+        ".sign-off-button": _fnHandleSignOffButton,
         ".sub-test-row": _fnHandleSubTestRow,
         ".verification-row.expandable":
             _fnHandleVerificationExpandable,

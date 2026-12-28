@@ -2959,12 +2959,22 @@ pre.quarantine-remedy {
     transition: background var(--transition-speed);
 }
 
-.verification-row.clickable {
+/* The researcher's sign-off is a control, and looks like one: the
+   plain button border, which turns to the highlight colour under the
+   pointer or the keyboard focus. Never orange: on this page orange
+   means "needs attention", and a sign-off waiting to be given is not
+   a warning. */
+.verification-badge.sign-off-button {
+    border: 1px solid var(--border-color);
     cursor: pointer;
+    font-family: inherit;
+    line-height: inherit;
 }
 
-.verification-row.clickable:hover {
-    background: rgba(0, 0, 0, 0.2);
+.verification-badge.sign-off-button:hover,
+.verification-badge.sign-off-button:focus-visible {
+    border-color: var(--highlight-color);
+    outline: none;
 }
 
 .verification-label {

@@ -1602,8 +1602,10 @@ var VaibifyStepRenderer = (function () {
     function fsRenderVerificationRow(
         sLabel, sState, sApprover, iIndex, dictContext
     ) {
-        var sClickClass = sApprover === "user" ? " clickable" :
-            " expandable";
+        /* The researcher's own row is not a click target: its badge
+           is a button that opens the sign-off menu. The other rows
+           expand. */
+        var sClickClass = sApprover === "user" ? "" : " expandable";
         var sTriangle = "";
         var sLabelGlyph = "";
         if (sApprover === "unitTest") {
@@ -1628,12 +1630,31 @@ var VaibifyStepRenderer = (function () {
         if (_fbStepAxisPassIsUnchecked(dictContext, iIndex, sApprover)) {
             sBadge = _fsBuildUncheckedBadge();
         }
+        if (sApprover === "user") {
+            sBadge = _fsBuildSignOffButton(sState, iIndex, dictContext);
+        }
         return '<div class="verification-row' + sClickClass +
             '" data-step="' + iIndex +
             '" data-approver="' + sApprover + '">' +
             '<span class="verification-label">' +
             sTriangle + fnEscapeHtml(sLabel) + sLabelGlyph + '</span>' +
             sBadge + '</div>';
+    }
+
+    function _fsBuildSignOffButton(sState, iIndex, dictContext) {
+        /* The researcher's sign-off, as a real button so it works from
+           the keyboard and reads as a control. It opens a menu and
+           changes nothing itself: a click used to step the sign-off
+           through passed, failed and error, so undoing a sign-off took
+           three saves and passed through two verdicts nobody meant.
+           Its border is the plain button border, never orange, which
+           on this page means "needs attention". */
+        var sStateClass = fsVerificationStateClass(sState);
+        return '<button type="button" class="verification-badge ' +
+            'sign-off-button state-' + sStateClass +
+            '" aria-haspopup="menu" data-step="' + iIndex + '">' +
+            dictContext.fsVerificationStateIcon(sState) + ' ' +
+            dictContext.fsVerificationStateLabel(sState) + '</button>';
     }
 
     function fsRenderGenerateButton(step, iIndex, dictContext) {
