@@ -46,9 +46,11 @@ __all__ = [
     "fbResearcherReasonStands",
     "fdictBuildEmptyCategory",
     "fdictBuildReasonedCategory",
+    "fdictCarryResearcherReasons",
     "fdictCarryStatedReasons",
     "fdictDescribeAnswersByStep",
     "fdictDescribeStepAnswers",
+    "fdictSelectGeneratedCategoryToStore",
     "fsStepTestVerdict",
 ]
 
@@ -83,7 +85,13 @@ _T_FAILED_VERIF_VALUES = ("failed", "error")
 
 
 def _fbAnyTestFailed(dictStep):
-    """Return True iff the aggregate or an answered category reads failed."""
+    """Return True iff the aggregate or an answered category reads failed.
+
+    A category with no answer has no test to fail: the gate names it
+    unanswered whatever word its field still holds, and a badge that
+    read that stale word said "failed" beside a blocker saying no test
+    exists.
+    """
     dictV = dictStep.get("dictVerification") or {}
     if not isinstance(dictV, dict):
         return False
@@ -91,8 +99,10 @@ def _fbAnyTestFailed(dictStep):
         return True
     return any(
         dictV.get(sAxisKey) in _T_FAILED_VERIF_VALUES
-        for _sCategory, _sTestsKey, sAxisKey
-        in stepPredicates.T_TEST_CATEGORIES)
+        for _sCategory, sTestsKey, sAxisKey
+        in stepPredicates.T_TEST_CATEGORIES
+        if stepPredicates.fsTestCategoryAnswer(dictStep, sTestsKey)
+        != stepPredicates.S_ANSWER_UNANSWERED)
 
 
 def fsStepTestVerdict(dictStep):
@@ -128,10 +138,10 @@ def _fsNotRequiredSentence(dictStep):
 def _fdictDescribeCategory(dictStep, sTestsKey):
     """Return one category's answer, its reason, and the hub's sentence."""
     sAnswer = stepPredicates.fsTestCategoryAnswer(dictStep, sTestsKey)
-    dictCategory = (dictStep.get("dictTests") or {}).get(sTestsKey) or {}
+    dictCategory = stepPredicates.fdictGetTestCategory(dictStep, sTestsKey)
     sReason = ""
     if sAnswer == stepPredicates.S_ANSWER_NOT_APPLICABLE:
-        sReason = str(dictCategory.get("sNotApplicableReason") or "")
+        sReason = stepPredicates.fsExtractStatedReason(dictCategory)
     sNote = ""
     if sAnswer == stepPredicates.S_ANSWER_UNANSWERED:
         sNote = S_UNANSWERED_SENTENCE
@@ -140,15 +150,25 @@ def _fdictDescribeCategory(dictStep, sTestsKey):
     dictAnswer = {
         "sAnswer": sAnswer,
         "sReason": sReason,
-        # A reason recorded before authorship was kept is the test
-        # generator's: nothing else was known to write one.
-        "sReasonBy": (dictCategory.get("sNotApplicableBy")
-                      or S_REASON_BY_GENERATOR) if sReason else "",
+        "sReasonBy": _fsReasonAuthor(dictCategory) if sReason else "",
         "sNote": sNote,
     }
     if sAnswer == stepPredicates.S_ANSWER_UNANSWERED:
         dictAnswer.update(_fdictMovableCommand(dictStep, sTestsKey))
     return dictAnswer
+
+
+def _fsReasonAuthor(dictCategory):
+    """Return who stated a category's reason, from the closed pair.
+
+    A reason recorded before authorship was kept is the test
+    generator's: nothing else was known to write one. Any other value
+    reads the same way, so only the researcher's own route can make a
+    reason read as theirs.
+    """
+    if dictCategory.get("sNotApplicableBy") == S_REASON_BY_RESEARCHER:
+        return S_REASON_BY_RESEARCHER
+    return S_REASON_BY_GENERATOR
 
 
 def _fdictMovableCommand(dictStep, sTestsKey):
@@ -222,12 +242,12 @@ def fdictCarryStatedReasons(dictStoredTests, dictOfferedTests):
         sKey: _fdictWithoutReason(dictOfferedTests[sKey])
         for sKey in dictOfferedTests or {}}
     for _sCategory, sTestsKey, _sAxisKey in stepPredicates.T_TEST_CATEGORIES:
-        dictStored = (dictStoredTests or {}).get(sTestsKey)
-        if not isinstance(dictStored, dict) or not dictStored.get(
-                "sNotApplicableReason"):
+        dictStored = stepPredicates.fdictGetTestCategory(
+            {"dictTests": dictStoredTests}, sTestsKey)
+        if not stepPredicates.fsExtractStatedReason(dictStored):
             continue
         dictOffered = dictCarried.get(sTestsKey)
-        if isinstance(dictOffered, dict) and dictOffered.get("saCommands"):
+        if stepPredicates.flistExtractTestCommands(dictOffered):
             continue
         dictKept = dict(dictOffered) if isinstance(
             dictOffered, dict) else fdictBuildEmptyCategory()
@@ -248,6 +268,42 @@ def fbResearcherReasonStands(dictStoredCategory, dictGeneratedCategory):
         return False
     if dictStoredCategory.get("sNotApplicableBy") != S_REASON_BY_RESEARCHER:
         return False
-    if not dictStoredCategory.get("sNotApplicableReason"):
+    if not stepPredicates.fsExtractStatedReason(dictStoredCategory):
         return False
-    return not (dictGeneratedCategory or {}).get("saCommands")
+    return not stepPredicates.flistExtractTestCommands(dictGeneratedCategory)
+
+
+def fdictSelectGeneratedCategoryToStore(dictStep, dictGenerated):
+    """Return what a generation stores for one category of a step.
+
+    The generator's reason is stored only on a step that must answer.
+    For a step that owes no answer it would be a sentence about the
+    step as it stood ("declares no output data files"), kept after the
+    step changed: declaring outputs later left three reasons standing
+    in place of the answers the step then owed.
+    """
+    bOnlyAReason = stepPredicates.fsExtractStatedReason(dictGenerated) and (
+        not stepPredicates.flistExtractTestCommands(dictGenerated))
+    if bOnlyAReason and not (
+            stepPredicates.fbStepMustAnswerTestCategories(dictStep)):
+        return fdictBuildEmptyCategory()
+    return dictGenerated
+
+
+def fdictCarryResearcherReasons(dictStoredTests, dictNewTests):
+    """Return ``dictNewTests`` holding each reason the RESEARCHER stated.
+
+    For a writer that resets a step's test declarations, such as
+    deleting its generated tests: the generator's own reasons go with
+    its tests, and the researcher's statement is not a generated test.
+    """
+    dictCarried = dict(dictNewTests or {})
+    for _sCategory, sTestsKey, _sAxisKey in stepPredicates.T_TEST_CATEGORIES:
+        dictStored = stepPredicates.fdictGetTestCategory(
+            {"dictTests": dictStoredTests}, sTestsKey)
+        if fbResearcherReasonStands(dictStored, dictCarried.get(sTestsKey)):
+            dictCarried[sTestsKey] = dict(
+                dictCarried.get(sTestsKey) or fdictBuildEmptyCategory(),
+                **{sField: dictStored[sField]
+                   for sField in T_REASON_KEYS if sField in dictStored})
+    return dictCarried

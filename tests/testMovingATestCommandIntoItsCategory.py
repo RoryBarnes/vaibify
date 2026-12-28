@@ -250,3 +250,92 @@ def testAMarkerPassForAnUnansweredCategoryIsAppliedWithoutAWarning(caplog):
     assert dictStep["dictVerification"]["sIntegrity"] == "passed"
     assert [recordLog for recordLog in caplog.records
             if "Marker reports" in recordLog.getMessage()] == []
+
+
+# --------------------------- the offer says everything the command does
+
+
+@pytest.mark.falsification
+@pytest.mark.parametrize("sCommand", [
+    "LD_PRELOAD=/tmp/hook.so pytest tests/test_integrity.py",
+    "PYTHONPATH=/tmp/shadow pytest tests/test_integrity.py",
+    "/tmp/elsewhere/pytest tests/test_integrity.py",
+    "pytest tests/test_integrity.py --basetemp=/workspace/project/data",
+    "pytest tests/test_integrity.py --junitxml=/workspace/project/fit.json",
+    "pytest tests/test_integrity.py -W error::shadowpackage.hook.Warn",
+    "pytest -q tests/test_integrity.py",
+    "pytest link/../tests/test_integrity.py",
+    "pytest tests/test_integrity.py::test_always_true",
+    'pytest "tests/test_integrity x.py"',
+    "pytest tests/test_integrity.py\n",
+    "pytest  tests/test_integrity.py",
+])
+def testACommandThatDoesMoreThanRunTheOneFileIsNotOffered(sCommand):
+    """The menu shows a file name, so the command runs that file and no more.
+
+    An environment assignment, another program path, an option, a node
+    id and a path that leaves the folder were each offered under the
+    file's name alone, by a reader that accepted any command it could
+    parse.
+
+    Kills: offering a command that merely contains a plain run of the
+    file.
+    """
+    dictStep = _fdictStepWithHandAddedTests([sCommand])
+    assert testCommandCoverage.ftMovableCommandOfCategory(
+        dictStep, "integrity") == ("", "")
+
+
+@pytest.mark.parametrize("sCommand", [
+    "pytest tests/test_integrity.py",
+    "python -m pytest tests/test_integrity.py",
+    "python3 -m pytest ./tests/test_integrity.py",
+])
+def testEachPlainSpellingOfARunOfTheOneFileIsOffered(sCommand):
+    dictStep = _fdictStepWithHandAddedTests([sCommand])
+    assert testCommandCoverage.ftMovableCommandOfCategory(
+        dictStep, "integrity") == (sCommand, "tests/test_integrity.py")
+
+
+@pytest.mark.falsification
+def testACategoryThatStatesAReasonIsOfferedNoMove(tLanes):
+    """The move never replaces a stated reason.
+
+    The dashboard offers a move only for a category with no answer,
+    and the route once accepted one for a category holding the
+    researcher's reason, which the agent lane could send.
+
+    Kills: offering a move into a category that states a reason.
+    """
+    clientBrowser, clientAgent, _app = tLanes
+    sReason = "The fit writes no file whose structure could change."
+    responseHttp = clientBrowser.post(
+        f"/api/steps/{S_CONTAINER_ID}/{I_COMPUTING_STEP}"
+        "/test-category-not-applicable",
+        json={"sCategory": "integrity", "sReason": sReason})
+    assert responseHttp.status_code == 200, responseHttp.text
+    dictStep = _fdictStoredStep(clientBrowser)
+    assert testCommandCoverage.ftMovableCommandOfCategory(
+        dictStep, "integrity") == ("", "")
+    assert _fresponseMove(clientAgent).status_code == 409
+    dictCategory = _fdictStoredStep(
+        clientBrowser)["dictTests"]["dictIntegrity"]
+    assert dictCategory["sNotApplicableReason"] == sReason
+    assert dictCategory["saCommands"] == []
+
+
+def testAMoveSentForAWorkflowThatMovedIsRefused(tLanes):
+    """The move carries the fingerprint the caller read, as the others do."""
+    clientBrowser, clientAgent, _app = tLanes
+    sFingerprintRead = clientBrowser.put(
+        f"/api/steps/{S_CONTAINER_ID}/{I_COMPUTING_STEP}",
+        json={"sDescription": "read"}).json()["sWorkflowFingerprint"]
+    assert clientAgent.put(
+        f"/api/steps/{S_CONTAINER_ID}/{I_COMPUTING_STEP}",
+        json={"sDescription": "changed since"}).status_code == 200
+    responseHttp = clientBrowser.post(S_MOVE_URL, json={
+        "sCategory": "integrity", "sCommand": S_HAND_COMMAND,
+        "sBaseFingerprint": sFingerprintRead})
+    assert responseHttp.status_code == 409, responseHttp.text
+    assert _fdictStoredStep(
+        clientBrowser)["dictTests"]["dictIntegrity"]["saCommands"] == []

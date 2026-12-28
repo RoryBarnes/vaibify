@@ -2950,10 +2950,9 @@ def fnUpdateSyncStatus(
 
 def flistBuildTestCommands(dictStep):
     """Aggregate all test commands from dictTests into a flat list."""
-    dictTests = dictStep.get("dictTests", {})
     listCommands = []
     for sKey in ("dictQualitative", "dictQuantitative", "dictIntegrity"):
-        dictCategory = dictTests.get(sKey, {})
+        dictCategory = stepPredicates.fdictGetTestCategory(dictStep, sKey)
         listCommands.extend(dictCategory.get("saCommands", []))
     return listCommands
 
@@ -2982,11 +2981,11 @@ def fdictResolveTestCommandGroups(dictStep):
     Keys are ordered as the lanes execute them, so callers may iterate
     the mapping directly.
     """
-    dictTests = dictStep.get("dictTests", {})
     dictGroups = {}
     setStructured = set()
     for sKey, _sVerificationKey in T_STRUCTURED_TEST_GROUPS:
-        listCommands = dictTests.get(sKey, {}).get("saCommands", [])
+        listCommands = stepPredicates.fdictGetTestCategory(
+            dictStep, sKey).get("saCommands", [])
         if listCommands:
             dictGroups[sKey] = list(listCommands)
             setStructured.update(listCommands)

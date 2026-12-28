@@ -65,7 +65,10 @@ __all__ = [
     "fbStepUserApproved",
     "fbTestCategoryAnswerMet",
     "fbUnitTestAggregateGreen",
+    "fdictGetTestCategory",
+    "flistExtractTestCommands",
     "flistUnansweredTestCategories",
+    "fsExtractStatedReason",
     "fsTestCategoryAnswer",
 ]
 
@@ -151,8 +154,13 @@ def _fdictVerificationOf(dictStep):
     return dictV if isinstance(dictV, dict) else {}
 
 
-def _fdictTestCategoryOf(dictStep, sTestsKey):
-    """Return one category's declaration from ``dictTests``, or {}."""
+def fdictGetTestCategory(dictStep, sTestsKey):
+    """Return one category's declaration from ``dictTests``, or {}.
+
+    Every reader of a category goes through this: a step whose
+    ``dictTests`` or category is not a dictionary reads as declaring
+    nothing, where an unguarded ``.get`` raised on every poll.
+    """
     if not isinstance(dictStep, dict):
         return {}
     dictTests = dictStep.get("dictTests")
@@ -160,6 +168,39 @@ def _fdictTestCategoryOf(dictStep, sTestsKey):
         return {}
     dictCategory = dictTests.get(sTestsKey)
     return dictCategory if isinstance(dictCategory, dict) else {}
+
+
+def _flistSelectNonBlankStrings(listValues):
+    """Return the entries of a list that are strings holding more than blanks."""
+    if not isinstance(listValues, list):
+        return []
+    return [sValue for sValue in listValues
+            if isinstance(sValue, str) and sValue.strip()]
+
+
+def flistExtractTestCommands(dictCategory):
+    """Return the commands a test category declares.
+
+    Only a non-blank string is a command. An empty string, a blank one
+    or a value of another type once counted as a test, so a category
+    holding ``[""]`` read as tested and a stale pass beside it as its
+    result.
+    """
+    if not isinstance(dictCategory, dict):
+        return []
+    return _flistSelectNonBlankStrings(dictCategory.get("saCommands"))
+
+
+def fsExtractStatedReason(dictCategory):
+    """Return the reason a test category states, or "" when it states none.
+
+    A reason is a string holding more than blanks: a single space, a
+    number or ``True`` is not a statement anyone made.
+    """
+    if not isinstance(dictCategory, dict):
+        return ""
+    sReason = dictCategory.get("sNotApplicableReason")
+    return sReason.strip() if isinstance(sReason, str) else ""
 
 
 def fbStepMustAnswerTestCategories(dictStep):
@@ -190,10 +231,10 @@ def fsTestCategoryAnswer(dictStep, sTestsKey):
     ``unanswered`` when a step that must answer has neither. Read from
     ``dictTests`` alone.
     """
-    dictCategory = _fdictTestCategoryOf(dictStep, sTestsKey)
-    if dictCategory.get("saCommands"):
+    dictCategory = fdictGetTestCategory(dictStep, sTestsKey)
+    if flistExtractTestCommands(dictCategory):
         return S_ANSWER_TESTED
-    if dictCategory.get("sNotApplicableReason"):
+    if fsExtractStatedReason(dictCategory):
         return S_ANSWER_NOT_APPLICABLE
     if not fbStepMustAnswerTestCategories(dictStep):
         return S_ANSWER_NOT_REQUIRED
@@ -234,10 +275,10 @@ def fbStepHasTestCommands(dictStep):
     """
     if not isinstance(dictStep, dict):
         return False
-    if any(dictStep.get("saTestCommands") or []):
+    if _flistSelectNonBlankStrings(dictStep.get("saTestCommands")):
         return True
     return any(
-        _fdictTestCategoryOf(dictStep, sTestsKey).get("saCommands")
+        flistExtractTestCommands(fdictGetTestCategory(dictStep, sTestsKey))
         for _sCategory, sTestsKey, _sAxisKey in T_TEST_CATEGORIES)
 
 

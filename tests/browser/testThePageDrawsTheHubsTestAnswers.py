@@ -139,11 +139,13 @@ def test_the_theme_carries_the_hubs_level_whatever_the_page_holds(
     Kills: the page lowering the hub's level by a check of its own on
     each step's categories.
     """
-    dictHolder = {"iProofLevel": 1,
+    dictHolder = {"iProofLevel": 0,
                   "dictTestAnswersByStep": {
                       str(I_STEP): fdictStepTestAnswers("passed")}}
-    # The step is left closed: reaching Level 1 for the first time
-    # collapses the step list, and this is a claim about the theme.
+    # The hub says Level 1 only once the workflow is open, and the step
+    # is left closed: reaching Level 1 for the first time collapses the
+    # step list, which hid the step the open waits for whenever the
+    # first poll landed before it looked (it did, under Firefox).
     _fnInterceptThePoll(pageDashboard, dictHolder)
     fnOpenTheSeededHostWorkflow(pageDashboard, serverHub)
     pageDashboard.evaluate(
@@ -152,6 +154,7 @@ def test_the_theme_carries_the_hubs_level_whatever_the_page_holds(
             dictStep.saTestCommands = ["pytest tests/test_by_hand.py"];
             VaibifyApp.fnRenderStepList();
         }""")
+    dictHolder["iProofLevel"] = 1
     _fnPollOnce(pageDashboard)
     pageDashboard.wait_for_function(
         "() => document.body.classList.contains('proof-level-1')",
@@ -265,13 +268,19 @@ def test_each_category_row_draws_the_hubs_answer(pageDashboard, serverHub):
 # ------------------------------------- a test outside the categories
 
 
+@pytest.mark.falsification
 def test_a_test_outside_the_categories_is_offered_its_category(
     pageDashboard, serverHub,
 ):
     """The hub names a command; the menu leads with it and sends it verbatim.
 
     The page composes no command: the one it sends is the one the hub
-    offered for that category.
+    offered for that category. It sends the fingerprint of the workflow
+    it held when the menu opened, which the hub compares before it
+    writes: the route names the step by position.
+
+    Kills: sending a category answer without the fingerprint the page
+    read.
     """
     sCommand = "pytest tests/test_integrity.py"
     dictHolder = {"dictTestAnswersByStep": {str(I_STEP): fdictStepTestAnswers(
@@ -300,10 +309,15 @@ def test_a_test_outside_the_categories_is_offered_its_category(
             "Move tests/test_integrity.py into Integrity Tests",
             "Not applicable\u2026"]
     assert listPosted == []
+    sFingerprintHeld = pageDashboard.evaluate(
+        "() => VaibifyApp.fsGetWorkflowFingerprint()")
+    assert sFingerprintHeld
     pageDashboard.click("#rowOverflowMenu .picklist-item >> nth=0")
     pageDashboard.wait_for_selector(
         "text=Test moved into Integrity Tests.", timeout=15000)
-    assert listPosted == [{"sCategory": "integrity", "sCommand": sCommand}]
+    assert listPosted == [{
+        "sCategory": "integrity", "sCommand": sCommand,
+        "sBaseFingerprint": sFingerprintHeld}]
     assert pageDashboard.listPageErrors == []
 
 
@@ -316,6 +330,84 @@ def _fnChooseFromTheCategoryMenu(pageDashboard, sCategory, sItem):
         "#rowOverflowMenu:not([hidden]) .picklist-item", timeout=10000)
     pageDashboard.click(
         f'#rowOverflowMenu .picklist-item:has-text("{sItem}")')
+
+
+_S_REPLACE_THE_STEP = """() => {
+    const listSteps = VaibifyApp.fdictGetWorkflow().listSteps;
+    listSteps[0] = Object.assign({}, listSteps[0]);
+}"""
+
+
+@pytest.mark.falsification
+def test_a_reason_typed_while_the_step_was_replaced_is_not_sent(
+    pageDashboard, serverHub,
+):
+    """The reason dialog re-checks its step when the researcher saves.
+
+    The dialog stays open for as long as the researcher types, and the
+    route names the step by position. The step at that position is
+    replaced while the dialog is open; Save sends nothing and says why.
+
+    Kills: sending the reason without checking the step the menu was
+    opened for.
+    """
+    listAnswerRequests = []
+    pageDashboard.on("request", lambda request: (
+        listAnswerRequests.append(request.method + " " + request.url)
+        if S_ANSWER_ROUTE in request.url else None))
+    _fnOpenTheStep(pageDashboard, serverHub)
+    _fnWaitForText(pageDashboard, S_UNIT_BADGE, "No tests")
+    _fnExpandTheUnitTests(pageDashboard)
+    _fnChooseFromTheCategoryMenu(
+        pageDashboard, "qualitative", "Not applicable")
+    pageDashboard.wait_for_selector("#modalReason", timeout=10000)
+    pageDashboard.evaluate(_S_REPLACE_THE_STEP)
+    pageDashboard.fill("#inputReason", S_REASON)
+    pageDashboard.click("#btnReasonConfirm")
+    pageDashboard.wait_for_selector(
+        "text=The project changed while this was open", timeout=15000)
+    assert listAnswerRequests == []
+    assert pageDashboard.listPageErrors == []
+
+
+_S_READ_THE_VERDICT_HELD_FOR_POSITION_ZERO = (
+    "(VaibifyApp.fdictStepTestAnswers(0) || {}).sTestVerdict || ''")
+_S_REORDER_AND_READ_THE_VERDICT = """async () => {
+    await VaibifyApp.fnReorderStep(0, 1);
+    return %s;
+}""" % _S_READ_THE_VERDICT_HELD_FOR_POSITION_ZERO
+
+
+@pytest.mark.falsification
+def test_a_reordered_page_draws_no_answer_keyed_by_the_old_position(
+    pageDashboard, serverHub,
+):
+    """After the page moves a step, no row holds another step's verdict.
+
+    The hub's answers are keyed by position. The page's reorder puts
+    another step at position 0, and the verdict the page held for that
+    position is read in the same task, before any poll can answer: it
+    is gone, not the moved step's.
+
+    Kills: keeping the hub's position-keyed answers after the page
+    reorders its steps.
+    """
+    dictHolder = {"dictTestAnswersByStep": {
+        str(I_STEP): fdictStepTestAnswers("passed")}}
+    _fnOpenTheStep(pageDashboard, serverHub, dictHolder)
+    _fnWaitForText(pageDashboard, S_UNIT_BADGE, "Passed")
+    listSteps = pageDashboard.evaluate(
+        "() => VaibifyApp.fdictGetWorkflow().listSteps")
+    assert len(listSteps) >= 2
+    pageDashboard.route(
+        "**/api/steps/*/reorder", lambda routeReorder: routeReorder.fulfill(
+            status=200, headers={"content-type": "application/json"},
+            body=json.dumps({"listSteps": [
+                listSteps[1], listSteps[0]] + listSteps[2:]})))
+    assert pageDashboard.evaluate(
+        "() => " + _S_READ_THE_VERDICT_HELD_FOR_POSITION_ZERO) == "passed"
+    assert pageDashboard.evaluate(_S_REORDER_AND_READ_THE_VERDICT) == ""
+    assert pageDashboard.listPageErrors == []
 
 
 def test_the_researcher_states_a_reason_and_withdraws_it(

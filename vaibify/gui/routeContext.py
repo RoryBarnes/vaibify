@@ -34,6 +34,7 @@ __all__ = [
     "ffilesForWorkflow",
     "fdictCommitWorkflowSave",
     "fdictFingerprintsAsSaved",
+    "fnRequireFingerprintMatch",
     "S_REFUSAL_PROJECT_SWITCHED",
     "fnRefuseSaveIntoAnotherProject",
     "fnRecordAttributionEvent",
@@ -990,6 +991,31 @@ def fcontextHoldLifecycleLocksOrConflict(listNames, sOperation):
         yield
     finally:
         fnReleaseLifecycleLocks(listHandles)
+
+
+def fnRequireFingerprintMatch(dictWorkflow, sBaseFingerprint):
+    """Reject a stale compare-and-swap edit with 409 Conflict.
+
+    A ``None`` fingerprint opts out (unconditional write, the legacy
+    behavior). When supplied, it must equal the workflow's current
+    fingerprint — otherwise a concurrent writer (the dashboard or
+    another agent) has moved the workflow since the caller read it,
+    and applying the edit would silently clobber that change, or land
+    it on whatever step now sits at the position the caller named.
+    """
+    if sBaseFingerprint is None:
+        return
+    from . import workflowManager
+    sCurrent = workflowManager.fsComputeWorkflowFingerprint(dictWorkflow)
+    if sBaseFingerprint != sCurrent:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Workflow changed since you read it "
+                f"(expected {sBaseFingerprint[:12]}…, now "
+                f"{sCurrent[:12]}…). Re-read and retry."
+            ),
+        )
 
 
 def fdictFingerprintsAsSaved(dictWorkflow):

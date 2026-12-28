@@ -1406,12 +1406,19 @@ var VaibifyTestManager = (function () {
     function fnOpenCategoryMenu(elAnchor, iStep, sCategory) {
         var dictAnswer = _fdictCategoryAnswerOf(iStep, sCategory);
         var dictStep = VaibifyApp.fdictGetWorkflow().listSteps[iStep];
+        /* What the researcher answers is the step as this menu showed
+           it: its object, and the fingerprint of the workflow the page
+           held then, which the hub compares before it writes. */
+        var dictTarget = {
+            iStep: iStep, dictStep: dictStep,
+            sBaseFingerprint: VaibifyApp.fsGetWorkflowFingerprint(),
+        };
         VaibifySyncManager.fnOpenActionMenu(
             elAnchor, _flistCategoryMenuItems(dictAnswer, sCategory),
             function (dictItem) {
                 if (dictItem.sAction === "move") {
                     _fnSendCategoryAnswer(
-                        iStep, "/move-test-command",
+                        dictTarget, "/move-test-command",
                         {sCategory: sCategory,
                          sCommand: dictAnswer.sMovableCommand},
                         "Test moved into " +
@@ -1421,11 +1428,11 @@ var VaibifyTestManager = (function () {
                 }
                 if (dictItem.sAction === "withdraw") {
                     _fnSendCategoryAnswer(
-                        iStep, "/test-category-not-applicable/withdraw",
+                        dictTarget, "/test-category-not-applicable/withdraw",
                         {sCategory: sCategory}, "Reason withdrawn.");
                     return;
                 }
-                _fnAskForReason(iStep, sCategory, dictAnswer);
+                _fnAskForReason(dictTarget, sCategory, dictAnswer);
             }, {
                 sSelector: '.category-menu-btn[data-step="' + iStep +
                     '"][data-category="' + sCategory + '"]',
@@ -1435,7 +1442,7 @@ var VaibifyTestManager = (function () {
             });
     }
 
-    function _fnAskForReason(iStep, sCategory, dictAnswer) {
+    function _fnAskForReason(dictTarget, sCategory, dictAnswer) {
         VaibifyModals.fnShowReasonModal({
             sTitle: VaibifyUtilities.fsTestCategoryLabel(sCategory) +
                 ": not applicable",
@@ -1446,18 +1453,35 @@ var VaibifyTestManager = (function () {
             sConfirmLabel: "Save reason",
         }, function (sReason) {
             _fnSendCategoryAnswer(
-                iStep, "/test-category-not-applicable",
+                dictTarget, "/test-category-not-applicable",
                 {sCategory: sCategory, sReason: sReason},
                 "Reason recorded.");
         });
     }
 
-    async function _fnSendCategoryAnswer(iStep, sPathSuffix, dictBody, sDone) {
+    var _S_ANSWER_TARGET_CHANGED = "The project changed while this was " +
+        "open, so nothing was saved. Open the category's menu again.";
+
+    async function _fnSendCategoryAnswer(
+        dictTarget, sPathSuffix, dictBody, sDone
+    ) {
+        /* The reason dialog stays open for as long as the researcher
+           types, and the route names the step by position. Nothing is
+           sent once the step at that position is another object, and
+           the hub refuses (409) when the workflow moved in a way the
+           page has not seen yet. */
         var sContainerId = VaibifyApp.fsGetContainerId();
+        var iStep = dictTarget.iStep;
+        if (!VaibifyApp.fbStepIsStillAt(dictTarget.dictStep, iStep)) {
+            VaibifyApp.fnShowToast(_S_ANSWER_TARGET_CHANGED, "warning");
+            return;
+        }
         try {
             var dictResult = await VaibifyApi.fdictPost(
                 "/api/steps/" + sContainerId + "/" + iStep + sPathSuffix,
-                dictBody);
+                Object.assign(
+                    {sBaseFingerprint: dictTarget.sBaseFingerprint},
+                    dictBody));
             _fnAdoptStepAsSaved(iStep, dictResult || {});
             VaibifyApp.fnRenderStepList();
             VaibifyApp.fnShowToast(sDone, "info");
@@ -1466,6 +1490,12 @@ var VaibifyTestManager = (function () {
                for. */
             await VaibifyPolling.fnPollFileStatusOnce(sContainerId);
         } catch (error) {
+            if (error && error.iStatus === 409 &&
+                    /changed since you read it/.test(error.message || "")) {
+                VaibifyApp.fnShowToast(_S_ANSWER_TARGET_CHANGED, "warning");
+                VaibifyPolling.fnPollFileStatusOnce(sContainerId);
+                return;
+            }
             VaibifyApp.fnShowToast(
                 VaibifyUtilities.fsSanitizeErrorForUser(error.message),
                 "error");

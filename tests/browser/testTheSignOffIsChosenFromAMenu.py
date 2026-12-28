@@ -226,6 +226,42 @@ def test_the_menu_closes_when_its_step_is_replaced(pageAtTheDeclaration):
     assert pageAtTheDeclaration.listPageErrors == []
 
 
+_S_REPLACE_THE_STEP_AND_CHOOSE = """(sName) => {
+    const listSteps = VaibifyApp.fdictGetWorkflow().listSteps;
+    const iStep = listSteps.findIndex(dictStep => dictStep.sName === sName);
+    listSteps[iStep] = Object.assign({}, listSteps[iStep]);
+    document.querySelector(
+        "#rowOverflowMenu:not([hidden]) .picklist-item:not(.disabled)"
+    ).click();
+}"""
+
+
+@pytest.mark.falsification
+def test_a_choice_made_after_the_step_was_replaced_sends_nothing(
+    pageAtTheDeclaration,
+):
+    """The choice is checked as it is made, not only after a render.
+
+    Renders are held while a pointer is down, so a reload landing
+    during the press replaces the step and leaves the menu open over
+    it. The step is replaced and the item chosen in one task, with no
+    render between them: nothing is saved, and the page says why.
+
+    Kills: sending a choice without checking the step the menu was
+    opened for.
+    """
+    fnOpenTheSignOffMenu(pageAtTheDeclaration, S_SIGN_OFF_ROW)
+    pageAtTheDeclaration.evaluate(
+        _S_REPLACE_THE_STEP_AND_CHOOSE, S_HOST_DECLARATION_STEP_NAME)
+    pageAtTheDeclaration.wait_for_selector(
+        "text=The project changed while this menu was open",
+        timeout=15000)
+    pageAtTheDeclaration.wait_for_selector(
+        S_OPEN_MENU_ITEM, state="hidden", timeout=15000)
+    assert pageAtTheDeclaration.listStepSaves == []
+    assert pageAtTheDeclaration.listPageErrors == []
+
+
 @pytest.mark.falsification
 def test_each_choice_sends_one_save_carrying_that_choice(
     pageAtTheDeclaration,

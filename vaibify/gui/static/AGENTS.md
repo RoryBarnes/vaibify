@@ -218,7 +218,12 @@ pattern wholesale.
   sends the state chosen. Opening a menu sends nothing. A render of
   the step list does not close an open action menu: it is moved to the
   rebuilt control, and closes only when the step object at that
-  position was replaced, since its choice is keyed by position.
+  position was replaced, since its choice is keyed by position. The
+  same check runs again as a choice is made and when the reason dialog
+  is saved, and a category answer carries the workflow fingerprint the
+  page held when its menu opened. After the page reorders or deletes a
+  step it drops the hub's position-keyed test answers and dependency
+  verdicts and asks for one poll (`_fnForgetAnswersKeyedByPosition`).
 - The **Undeclared dependencies** row is drawn in the Level 1
   workbench (`_fsRenderUndeclaredDependenciesRow`), only while the
   Level 1 cell's `listRequirements` carries `dependencies-reconciled`,

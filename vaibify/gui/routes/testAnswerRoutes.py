@@ -9,11 +9,20 @@ researcher's own: stating a reason, and withdrawing one.
 Who may give a reason is the point of the module. Both actions are
 user-only in the action catalog, which the server enforces for the
 agent lane, and ``update-step`` keeps the stored reason whatever a
-client sends (``testCategoryAnswers.fdictCarryStatedReasons``). A
-reason is therefore a statement the researcher made or the generator
-derived, never one an agent wrote to excuse its own step.
+client sends (``testCategoryAnswers.fdictCarryStatedReasons``). Through
+the hub, a reason is therefore a statement the researcher made or the
+generator derived, never one an agent wrote to excuse its own step.
 
-A reason is saved in the Project file and published with it.
+A reason is saved in the Project file and published with it. That is
+also the limit of the guarantee: the Project file lives in the
+container, where an agent with a shell can edit it directly, and the
+hub adopts the file as it finds it. Nothing held outside the container
+records who stated a reason (``docs/knownDebt.md``).
+
+Each route takes the fingerprint of the workflow the caller read
+(``sBaseFingerprint``), as ``update-step`` does. The routes name a step
+by position, and without it a step inserted after the page was drawn
+moved the researcher's reason onto the step that took its place.
 
 A third route moves a test command the step already holds outside the
 categories into the category its test file is named for. It is
@@ -28,6 +37,8 @@ import posixpath
 from datetime import datetime, timezone
 
 from fastapi import HTTPException, Request
+from typing import Optional
+
 from pydantic import BaseModel
 
 from vaibify.reproducibility import stepPredicates
@@ -40,6 +51,7 @@ from ..pipelineUtils import fdictStepWithLabel
 from ..routeContext import (
     fdictCommitWorkflowSave,
     fdictFingerprintsAsSaved,
+    fnRequireFingerprintMatch,
 )
 from ..routeScope import S_CARRIER_MODE_A_SYNCHRONOUS, ffnDeclareCarrierMode
 
@@ -51,12 +63,14 @@ class NotApplicableRequest(BaseModel):
 
     sCategory: str
     sReason: str
+    sBaseFingerprint: Optional[str] = None
 
 
 class WithdrawReasonRequest(BaseModel):
     """The category whose stated reason the researcher withdraws."""
 
     sCategory: str
+    sBaseFingerprint: Optional[str] = None
 
 
 class MoveTestCommandRequest(BaseModel):
@@ -64,10 +78,16 @@ class MoveTestCommandRequest(BaseModel):
 
     sCategory: str
     sCommand: str
+    sBaseFingerprint: Optional[str] = None
 
 
-def _fdictRequireStep(dictWorkflow, iStepIndex):
-    """Return the step, or 404 by index."""
+def _fdictRequireStep(dictWorkflow, iStepIndex, sBaseFingerprint):
+    """Return the step the caller read at this position, or refuse.
+
+    409 when the workflow moved since the caller read it, so the step
+    at the position may be another one; 404 by index.
+    """
+    fnRequireFingerprintMatch(dictWorkflow, sBaseFingerprint)
     listSteps = dictWorkflow.get("listSteps", []) or []
     if iStepIndex < 0 or iStepIndex >= len(listSteps):
         raise HTTPException(404, f"Step index {iStepIndex} out of range")
@@ -114,8 +134,8 @@ def _fnRefuseACategoryThatCannotTakeAReason(dictStep, sCategory, sTestsKey):
             409, "This step need not answer its test categories, so "
             "there is no reason to state: it is interactive, or it "
             "declares no output data file.")
-    dictCategory = (dictStep.get("dictTests") or {}).get(sTestsKey) or {}
-    if dictCategory.get("saCommands"):
+    if stepPredicates.fsTestCategoryAnswer(
+            dictStep, sTestsKey) == stepPredicates.S_ANSWER_TESTED:
         raise HTTPException(
             409, f"The {sCategory} category has tests, and tests are the "
             "stronger answer. Remove the step's tests first "
@@ -157,7 +177,8 @@ def _fnRegisterNotApplicable(app, dictCtx):
         dictCtx["require"](sContainerId)
         dictWorkflow = fdictRequireWorkflow(
             dictCtx["workflows"], sContainerId)
-        dictStep = _fdictRequireStep(dictWorkflow, iStepIndex)
+        dictStep = _fdictRequireStep(
+            dictWorkflow, iStepIndex, request.sBaseFingerprint)
         sTestsKey, sAxisKey = _ftRequireCategoryKeys(request.sCategory)
         _fnRefuseACategoryThatCannotTakeAReason(
             dictStep, request.sCategory, sTestsKey)
@@ -185,10 +206,11 @@ def _fnRegisterNotApplicable(app, dictCtx):
         dictCtx["require"](sContainerId)
         dictWorkflow = fdictRequireWorkflow(
             dictCtx["workflows"], sContainerId)
-        dictStep = _fdictRequireStep(dictWorkflow, iStepIndex)
+        dictStep = _fdictRequireStep(
+            dictWorkflow, iStepIndex, request.sBaseFingerprint)
         sTestsKey, _sAxisKey = _ftRequireCategoryKeys(request.sCategory)
-        dictCategory = (dictStep.get("dictTests") or {}).get(sTestsKey) or {}
-        if not dictCategory.get("sNotApplicableReason"):
+        if stepPredicates.fsTestCategoryAnswer(
+                dictStep, sTestsKey) != stepPredicates.S_ANSWER_NOT_APPLICABLE:
             raise HTTPException(
                 409, f"The {request.sCategory} category states no reason "
                 "to withdraw.")
@@ -232,7 +254,8 @@ def _fnRegisterMoveTestCommand(app, dictCtx):
         dictCtx["require"](sContainerId)
         dictWorkflow = fdictRequireWorkflow(
             dictCtx["workflows"], sContainerId)
-        dictStep = _fdictRequireStep(dictWorkflow, iStepIndex)
+        dictStep = _fdictRequireStep(
+            dictWorkflow, iStepIndex, request.sBaseFingerprint)
         sTestsKey, sAxisKey = _ftRequireCategoryKeys(request.sCategory)
         sFilePath = _fsRequireMovableFile(
             dictStep, request.sCategory, request.sCommand)

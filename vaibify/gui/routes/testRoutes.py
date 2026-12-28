@@ -215,7 +215,9 @@ def _fnApplyGeneratedTests(
                 testCategoryAnswers.fbResearcherReasonStands(
                     dictTests.get(sCategory), dictResult[sCategory])):
             continue
-        dictTests[sCategory] = dictResult[sCategory]
+        dictTests[sCategory] = (
+            testCategoryAnswers.fdictSelectGeneratedCategoryToStore(
+                dictStep, dictResult[sCategory]))
         _fnSetAxisForGeneratedCategory(
             dictVerification, sVerifKey, dictResult[sCategory],
         )
@@ -931,20 +933,16 @@ def _fnRegisterTestGenerate(app, dictCtx):
         _fdictCommitTestDirectoryRemoval(
             dictCtx, sContainerId, dictWorkflow, dictStep, requestHttp,
         )
-        dictStep["dictTests"] = {
-            "dictQualitative": {
-                "saCommands": [], "sFilePath": "",
-            },
-            "dictQuantitative": {
-                "saCommands": [],
-                "sFilePath": "",
-                "sStandardsPath": "",
-            },
-            "dictIntegrity": {
-                "saCommands": [], "sFilePath": "",
-            },
-            "listUserTests": [],
-        }
+        # The researcher's stated reasons are not generated tests.
+        dictStep["dictTests"] = testCategoryAnswers.fdictCarryResearcherReasons(
+            dictStep.get("dictTests"), {
+                "dictQualitative": {"saCommands": [], "sFilePath": ""},
+                "dictQuantitative": {
+                    "saCommands": [], "sFilePath": "", "sStandardsPath": "",
+                },
+                "dictIntegrity": {"saCommands": [], "sFilePath": ""},
+                "listUserTests": [],
+            })
         dictStep["saTestCommands"] = []
         dictVerification = dictStep.setdefault(
             "dictVerification", {})

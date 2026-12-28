@@ -7159,12 +7159,25 @@ const VaibifyApp = (function () {
         }
     }
 
+    function _fnForgetAnswersKeyedByPosition() {
+        /* The hub's test answers and dependency verdicts are keyed by
+           a step's position. Once the page moves or removes a step,
+           each key names another step until the next poll, and a row
+           drew another step's verdict, reason and menu for that long.
+           They are dropped, which draws no verdict, and one poll is
+           asked for now. */
+        _dictWorkflowState.dictTestAnswersByStep = null;
+        _dictWorkflowState.dictDependencyVerdictByStep = null;
+        VaibifyPolling.fnPollFileStatusOnce(_dictSessionState.sContainerId);
+    }
+
     async function fnReorderStep(iFromIndex, iToIndex) {
         try {
             var result = await VaibifyApi.fdictPost(
                 "/api/steps/" + _dictSessionState.sContainerId + "/reorder",
                 {iFromIndex: iFromIndex, iToIndex: iToIndex});
             _dictWorkflowState.dictWorkflow.listSteps = result.listSteps;
+            _fnForgetAnswersKeyedByPosition();
             fnRenderStepList();
             fnShowToast(
                 "Step reordered (references renumbered)",
@@ -8224,6 +8237,7 @@ const VaibifyApp = (function () {
             var result = await VaibifyApi.fnDelete(
                 "/api/steps/" + _dictSessionState.sContainerId + "/" + iIndex);
             _dictWorkflowState.dictWorkflow.listSteps = result.listSteps;
+            _fnForgetAnswersKeyedByPosition();
             if (_dictUiState.iSelectedStepIndex === iIndex) _dictUiState.iSelectedStepIndex = -1;
             _dictUiState.setExpandedSteps.delete(iIndex);
             fnPruneStaleStatuses();

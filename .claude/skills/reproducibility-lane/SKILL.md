@@ -1155,8 +1155,8 @@ Before this the gate read only the stored verification word. An empty
 category was derived to `unnecessary`, which counted green, and a
 category whose field was missing from the verification was never asked
 about, so a step with data commands and no test at all held Level 1.
-The one check that required a test lived in the page. Seven things not
-to undo, each kill-confirmed in `tests/testEveryTestCategoryIsAnswered.py`,
+The one check that required a test lived in the page. These are the
+things not to undo, each kill-confirmed in `tests/testEveryTestCategoryIsAnswered.py`,
 `tests/testAResearcherStatesWhyACategoryDoesNotApply.py` or
 `tests/testMovingATestCommandIntoItsCategory.py`:
 
@@ -1170,13 +1170,39 @@ to undo, each kill-confirmed in `tests/testEveryTestCategoryIsAnswered.py`,
   no answer, whether or not the field exists, so the cell and its
   blocker (`test-category-unanswered`, ranked after `axis-not-green`
   and before `test-freshness-unchecked`) fail on the same set.
-- **Only the test generator and the researcher state a reason.** The
-  two routes that state or withdraw one are user-only in the action
-  catalog, and `fnUpdateStep` keeps the stored reasons whatever a
-  client sends (`testCategoryAnswers.fdictCarryStatedReasons`), on
-  both lanes: the agent lane may write `dictTests`, and it replaced
-  the dictionary wholesale. A reason with no author recorded reads as
-  the generator's.
+- **Through the hub, only the test generator and the researcher state
+  a reason.** The two routes that state or withdraw one are user-only
+  in the action catalog, and `fnUpdateStep` keeps the stored reasons
+  whatever a client sends (`testCategoryAnswers.fdictCarryStatedReasons`),
+  on both lanes: the agent lane may write `dictTests`, and it replaced
+  the dictionary wholesale. A reason with no author recorded, or any
+  author but the researcher, reads as the generator's. The limit,
+  recorded in `docs/knownDebt.md`: authorship lives in the Project
+  file, which an agent with a shell in the container can edit, and the
+  hub adopts that file on reload. Do not write a doc or a message that
+  claims more than the hub's own lanes.
+- **Only a test is a test, and only a reason is a reason.** A command
+  is a non-blank string and a reason a non-blank string
+  (`stepPredicates.flistExtractTestCommands`, `fsExtractStatedReason`);
+  every reader of a category goes through those two and
+  `fdictGetTestCategory`. `[""]` once read as tested with a stale pass
+  as its result, a single space as a reason, and a category that was a
+  string raised on every poll. `update-step` refuses (400) a category
+  that is not a declaration before the save: raised inside the save,
+  it left a journal record to reconcile and locked the researcher out
+  of every later save.
+- **The three answer routes compare the fingerprint the caller read**
+  (`sBaseFingerprint`, `routeContext.fnRequireFingerprintMatch`). They
+  name a step by position, and a step inserted after the page was
+  drawn moved the researcher's reason onto its neighbor.
+- **The cell lists the aggregate whenever the step has a test
+  command**, field or no field, so it fails with the `axis-not-green`
+  blocker instead of reading attained above it; and the Unit Tests
+  verdict reads no field of an unanswered category.
+- **The generator's reason is stored only on a step that must answer**
+  (`fdictSelectGeneratedCategoryToStore`), and deleting a step's
+  generated tests keeps the researcher's reasons
+  (`fdictCarryResearcherReasons`).
 - **Only tests replace a researcher's reason.** A generation that again
   finds nothing to check, or cannot read the outputs, leaves it.
 - **No command is attributed to a category by its file's name at the
@@ -1184,6 +1210,12 @@ to undo, each kill-confirmed in `tests/testEveryTestCategoryIsAnswered.py`,
   (`testCommandCoverage.ftMovableCommandOfCategory`); the move is an
   explicit act, and its route takes the command verbatim and accepts
   no new command text, because test commands are stored and run later.
+  The offer is one of three exact spellings (`pytest`, `python -m
+  pytest`, `python3 -m pytest`) followed by one file in the step's
+  `tests` folder, matched whole: the menu shows a file name, and a
+  reader that accepted anything it could parse offered
+  `LD_PRELOAD=... pytest <file>` under that name. A category that
+  states a reason is offered nothing.
 - **No Project file is written on load or migration** to add an answer
   or an author. A write offered to reach one rung lowers another.
 - **A test command outside the categories is a test.** The aggregate is

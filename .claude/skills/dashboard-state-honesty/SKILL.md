@@ -134,8 +134,21 @@ menu, so a poll landing while the researcher read one took it away. The
 menu now stays open and is moved to the rebuilt control; it closes when
 the step object at that position was replaced (a reload, a reorder),
 because its choice is keyed by position and would land on another step.
-Opening a menu sends nothing. `tests/browser/testTheSignOffIsChosenFromAMenu.py`
-guards all three.
+A choice is checked again as it is made (renders are held while a
+pointer is down, so a reload during the press leaves the menu open),
+and the reason dialog re-checks its step when the researcher saves; a
+category answer also carries the fingerprint the page held when the
+menu opened, which the hub compares before it writes. Opening a menu
+sends nothing. `tests/browser/testTheSignOffIsChosenFromAMenu.py` and
+`tests/browser/testThePageDrawsTheHubsTestAnswers.py` guard these.
+
+**The hub's answers are keyed by position, so the page drops them when
+it moves a step.** After a reorder or a delete made from the page, each
+key of `dictTestAnswersByStep` and `dictDependencyVerdictByStep` names
+another step until the next poll. They are dropped, which draws no
+verdict, and one poll is asked for at once. `dictStepLevels` is not
+dropped (an absent cell would draw as not attained, which is also
+false); the poll asked for replaces it.
 
 **A level CELL and the rows beneath it must fail on the same set.**
 The Project header's L2 cell counts criteria from a fixed tuple

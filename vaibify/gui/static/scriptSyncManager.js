@@ -2339,6 +2339,9 @@ var VaibifySyncManager = (function () {
         _fnAttachAutoDismissListeners();
     }
 
+    var S_MENU_TARGET_CHANGED = "The project changed while this menu " +
+        "was open, so nothing was sent. Open the menu again.";
+
     function fnOpenActionMenu(
         elAnchor, listItems, fnOnSelect, dictAnchor
     ) {
@@ -2350,7 +2353,11 @@ var VaibifySyncManager = (function () {
            ({sSelector, fbStillValid}) keeps the menu open through a
            re-render: see fnReanchorActionMenuAfterRender. The first
            choice takes the focus, so the menu works from the
-           keyboard. */
+           keyboard. A choice is checked against fbStillValid as it is
+           made: renders are held while a pointer is down, so a reload
+           landing during the press replaced the step and left the
+           menu open over it, and the choice went to whatever step
+           then sat at that position. */
         var elMenu = document.getElementById("rowOverflowMenu");
         if (!elMenu) return;
         fnDismissAllPicklists();
@@ -2365,7 +2372,14 @@ var VaibifySyncManager = (function () {
             elList.appendChild(_fnRenderPicklistItem(
                 dictItem,
                 function (dictSelected) {
+                    var bStillValid = !dictAnchor ||
+                        dictAnchor.fbStillValid();
                     fnDismissAllPicklists();
+                    if (!bStillValid) {
+                        VaibifyApp.fnShowToast(
+                            S_MENU_TARGET_CHANGED, "warning");
+                        return;
+                    }
                     fnOnSelect(dictSelected);
                 },
             ));

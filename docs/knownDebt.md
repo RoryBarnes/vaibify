@@ -236,7 +236,30 @@ without discussion:
   category to unanswered when they differ, and deciding first what a
   changed CONTENT of an unchanged list should do: the generator's
   reason "no column names" stops being true the day a column appears.
-  Deferred by the researcher's decision (2026-12-27).
+  Deferred by the researcher's decision (2026-12-27). A review the
+  same day showed the gap can be driven on purpose from the agent
+  lane: change the step's declared outputs, generate tests against
+  them, and change them back, and the generator's reason stands over
+  outputs it never examined. The plainest form is closed (the
+  generator's reason is not stored on a step that owes no answer); the
+  general one waits on that decision.
+- Who stated a reason is recorded only in the Project file
+  (`sNotApplicableBy`), and that file lives in the container. The hub
+  refuses the agent lane both reason routes and keeps stored reasons
+  through every step update, but an agent with a shell in the container
+  can edit the file directly, and the hub adopts the file as it finds
+  it on the next reload (`workflowReloadDetector`). A reason marked as
+  the researcher's can therefore be written without the researcher. The
+  same is true of every field of that file; what differs here is that
+  the dashboard then prints "your reason". Closing it means holding
+  authorship where the container cannot write, as the remote bindings
+  are held. Until then the researcher's sign-off is the control.
+- Whether a step owes test answers rests on fields the agent lane may
+  write. A step owes none when it is interactive or declares no output
+  data file; `create-step` and `insert-step` accept `bInteractive` from
+  an agent (`update-step` refuses it), and `update-step` may empty
+  `saOutputDataFiles`. Both show in the step itself, an interactive
+  step carries an `I` label, and neither removes the sign-off.
 - A reason recorded before authorship was kept (`sNotApplicableBy`,
   2026-12-27) reads as the test generator's, because the generator was
   the only writer vaibify knew of. Until that date the agent lane could

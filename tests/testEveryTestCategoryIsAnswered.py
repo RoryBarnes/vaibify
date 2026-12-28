@@ -435,3 +435,165 @@ def testEveryPollShipsEachStepsTestAnswers():
         "sNote": "No tests and no stated reason."}
     assert dictAnswers["2"]["dictCategories"]["integrity"][
         "sAnswer"] == "tested"
+
+
+# ------------------------------- only a test is a test, only a reason a reason
+
+
+def _fdictStepWithQualitative(dictQualitative):
+    """Integrity and quantitative pass; qualitative is as given."""
+    return _fdictComputingStep(
+        {"dictIntegrity": _fdictCategoryWithTests("integrity"),
+         "dictQualitative": dictQualitative,
+         "dictQuantitative": _fdictCategoryWithTests("quantitative")},
+        {"sUnitTest": "passed", "sIntegrity": "passed",
+         "sQualitative": "passed", "sQuantitative": "passed"})
+
+
+def _fnAssertQualitativeIsUnanswered(dictStep):
+    dictWorkflow = _fdictWorkflow(dictStep)
+    assert stepPredicates.fsTestCategoryAnswer(
+        dictStep, "dictQualitative") == stepPredicates.S_ANSWER_UNANSWERED
+    listBlockers = _flistBlockers(dictWorkflow)
+    assert [dictBlocker["sCriterion"] for dictBlocker in listBlockers] == [
+        "test-category-unanswered"]
+    assert listBlockers[0]["listUnansweredCategories"] == ["qualitative"]
+    assert _fdictLevelOneCell(
+        dictWorkflow, I_COMPUTING_STEP)["sState"] != "attained"
+    assert testCategoryAnswers.fsStepTestVerdict(dictStep) == "unanswered"
+
+
+@pytest.mark.falsification
+@pytest.mark.parametrize("listCommands", [[""], ["   "], [None], [0], "x"])
+def testACommandThatIsNotACommandIsNotATest(listCommands):
+    """A blank or non-string command beside a stale pass answers nothing.
+
+    The field still reads ``passed`` from an earlier test. A category
+    holding ``[""]`` once read as tested, and that stale word as its
+    result.
+
+    Kills: counting any truthy ``saCommands`` as tests.
+    """
+    _fnAssertQualitativeIsUnanswered(_fdictStepWithQualitative(
+        {"saCommands": listCommands, "sFilePath": ""}))
+
+
+@pytest.mark.falsification
+@pytest.mark.parametrize("reasonValue", [" ", "\t", True, 1, ["x"]])
+def testAReasonThatIsNotASentenceIsNotAReason(reasonValue):
+    """A blank or non-string reason is not a statement anyone made.
+
+    Kills: counting any truthy ``sNotApplicableReason`` as a reason.
+    """
+    _fnAssertQualitativeIsUnanswered(_fdictStepWithQualitative(
+        {"saCommands": [], "sFilePath": "",
+         "sNotApplicableReason": reasonValue}))
+
+
+@pytest.mark.falsification
+def testAStepWithACommandAndNoRecordFailsItsCellWithItsBlocker():
+    """The cell lists the aggregate whenever the step has a test command.
+
+    Three stated reasons, one test command added by hand and never
+    run, and a verification with no ``sUnitTest`` field. The blocker
+    list demands a recorded pass of that command; the cell skipped the
+    missing field and read attained above it.
+
+    Kills: listing the aggregate in the cell only when its field is
+    present.
+    """
+    dictStep = _fdictComputingStep(
+        {"dictIntegrity": _fdictReasonedCategory(),
+         "dictQualitative": _fdictReasonedCategory(),
+         "dictQuantitative": _fdictReasonedCategory()}, {})
+    dictStep["saTestCommands"] = ["pytest tests/test_by_hand.py"]
+    assert "sUnitTest" not in dictStep["dictVerification"]
+    dictWorkflow = _fdictWorkflow(dictStep)
+    assert [dictBlocker["sCriterion"]
+            for dictBlocker in _flistBlockers(dictWorkflow)] == [
+        "axis-not-green"]
+    dictCell = _fdictLevelOneCell(dictWorkflow, I_COMPUTING_STEP)
+    assert dictCell["sState"] == "partial"
+    assert _fdictRequirementRows(
+        dictWorkflow, I_COMPUTING_STEP)["sUnitTest"] is False
+    assert testCategoryAnswers.fsStepTestVerdict(dictStep) == "untested"
+
+
+@pytest.mark.falsification
+def testAStaleFailedWordOnAnUnansweredCategoryIsNotAFailedTest():
+    """The badge and the blocker name the same thing: no test exists.
+
+    Qualitative has neither tests nor a reason, and its field still
+    holds ``failed`` from a test that is gone. The gate says
+    unanswered; the badge once read the stale word and said failed.
+
+    Kills: reading the field of a category that has no answer.
+    """
+    dictStep = _fdictStepWithQualitative(_fdictEmptyCategory())
+    dictStep["dictVerification"]["sQualitative"] = "failed"
+    dictWorkflow = _fdictWorkflow(dictStep)
+    assert [dictBlocker["sCriterion"]
+            for dictBlocker in _flistBlockers(dictWorkflow)] == [
+        "test-category-unanswered"]
+    assert testCategoryAnswers.fsStepTestVerdict(dictStep) == "unanswered"
+
+
+@pytest.mark.falsification
+@pytest.mark.parametrize("malformedCategory", ["x", None, 3, ["x"]])
+def testACategoryThatIsNotADeclarationReadsAsDeclaringNothing(
+    malformedCategory,
+):
+    """A malformed category is unanswered, and no reader raises on it.
+
+    Every poll describes every step, so one step whose category was a
+    string raised on each of them.
+
+    Kills: handing a reader a category that is not a dictionary.
+    """
+    dictStep = _fdictStepWithQualitative(_fdictEmptyCategory())
+    dictStep["dictTests"]["dictQualitative"] = malformedCategory
+    _fnAssertQualitativeIsUnanswered(dictStep)
+    dictAnswers = testCategoryAnswers.fdictDescribeStepAnswers(dictStep)
+    assert dictAnswers["dictCategories"]["qualitative"]["sAnswer"] == (
+        "unanswered")
+    assert workflowManager.fdictResolveTestCommandGroups(dictStep).keys() == {
+        "dictIntegrity", "dictQuantitative"}
+
+
+def testTestDeclarationsThatAreNotADictionaryDeclareNothing():
+    """``dictTests`` itself malformed: three unanswered, nothing raised."""
+    dictStep = _fdictComputingStep({}, {})
+    dictStep["dictTests"] = "x"
+    assert stepPredicates.flistUnansweredTestCategories(dictStep) == [
+        "integrity", "qualitative", "quantitative"]
+    assert testCategoryAnswers.fdictDescribeStepAnswers(
+        dictStep)["sTestVerdict"] == "unanswered"
+    assert _flistBlockers(_fdictWorkflow(dictStep))[0]["sCriterion"] == (
+        "test-category-unanswered")
+
+
+@pytest.mark.falsification
+def testAGenerationStoresNoReasonOnAStepThatOwesNoAnswer():
+    """The generator's reason is kept only where a category must answer.
+
+    A step with no declared output data file owes no answer, and the
+    generator's sentence about it ("declares no output data files") was
+    stored all the same. Declaring outputs afterwards left three
+    reasons standing where the step then owed three answers.
+
+    Kills: storing the generator's reason on a step that need not
+    answer.
+    """
+    dictGenerated = {"saCommands": [], "sFilePath": "",
+                     "sNotApplicableReason": S_REASON,
+                     "sNotApplicableBy": "generator"}
+    dictNoOutputs = _fdictComputingStep({}, {})
+    dictNoOutputs["saOutputDataFiles"] = []
+    assert testCategoryAnswers.fdictSelectGeneratedCategoryToStore(
+        dictNoOutputs, dictGenerated) == {"saCommands": [], "sFilePath": ""}
+    dictWithOutputs = _fdictComputingStep({}, {})
+    assert testCategoryAnswers.fdictSelectGeneratedCategoryToStore(
+        dictWithOutputs, dictGenerated) is dictGenerated
+    dictTests = _fdictCategoryWithTests("integrity")
+    assert testCategoryAnswers.fdictSelectGeneratedCategoryToStore(
+        dictNoOutputs, dictTests) is dictTests

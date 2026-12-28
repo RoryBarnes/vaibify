@@ -4472,7 +4472,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # back, as the manual verify route does; raised in the worker, it
     # quarantined the container over a verify that wrote nothing.
     # 991 -> 1009 (2026-12-27): the fingerprints a saving route hands the page moved here from testRoutes, because a second route module answers with them.
-    "routeContext.py": 1009,
+    # 1009 -> 1035 (2026-12-27): the workflow-fingerprint check moved here from stepRoutes, because the test-answer routes need it too: they name a step by position.
+    "routeContext.py": 1035,
     # NEW at 808 (2026-09-03): conftestManager.py sat at exactly the
     # cap and crossed it when the generated conftest gained the walk
     # that locates the project repo from its own file. The stamped
@@ -5626,7 +5627,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # them. The rules live in unusedTestFiles; only the wiring is here.
     # 1432 -> 1422 (2026-12-27): lowered: the saved-fingerprints helper moved to routeContext; a generation keeps a researcher's reason unless it writes tests.
     # 1422 -> 1426 (2026-12-27): a run answer and the generation answer carry the hub's verdict on the step's tests beside the axes (testCategoryAnswers folds it), so the page folds nothing.
-    "routes/testRoutes.py": 1426,
+    # 1426 -> 1424 (2026-12-27): lowered: deleting generated tests keeps the researcher's stated reasons through testCategoryAnswers.
+    "routes/testRoutes.py": 1424,
     # +21 (2026-07-09): removing the arXiv connection also clears its
     # cached verify result (_fsClearArxivSyncCache) so the dashboard
     # cannot render a ghost divergence count — cohesive with the
@@ -6040,7 +6042,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 2995 -> 3000 (2026-12-20): the one function every client step update passes through keeps the stored run script record, so a client can neither plant nor clobber it.
     # 3000 -> 3009 (2026-12-27): the stored word "unnecessary" follows the step's test answers and is withdrawn where a category has tests or no answer, and the aggregate counts a command outside the categories (stepPredicates holds the rule).
     # 3009 -> 3014 (2026-12-27): the one function every client step update passes through keeps the stored reasons a test category states, so a client can neither plant nor erase one (testCategoryAnswers holds the rule).
-    "workflowManager.py": 3014,
+    # 3014 -> 3013 (2026-12-27): lowered: the two command aggregators read a category through stepPredicates, which tolerates one that is not a dictionary.
+    "workflowManager.py": 3013,
     # NEW at 802 (2026-08-13): stateManager.py crossed the default cap
     # adding the schema-v3 workflow namespace. state.json is
     # repo-scoped and a repo may hold several projects, but v2 kept one
@@ -7909,7 +7912,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # goes, phase by phase, so a slow sign-off is measured.
     # 1076 -> 1077 (2026-12-14): a plot-less step's sign-off records its data files.
     # 1077 -> 1081 (2026-12-18): a sign-off records its scripts' bytes and every other update carries the stored record forward.
-    "routes/stepRoutes.py": 1081,
+    # 1081 -> 1085 (2026-12-27): update-step refuses a dictTests category that is not a declaration (400) before the save; the fingerprint check moved to routeContext.
+    "routes/stepRoutes.py": 1085,
     # NEW at 962 (2026-08-05): replayRoutes.py crossed the cap when its
     # five remaining routes were migrated (phase 2, under the
     # 2026-08-05 ruling above). Three of the five are probe-then-write

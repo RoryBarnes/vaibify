@@ -40,6 +40,8 @@ import posixpath
 import re
 import shlex
 
+from vaibify.reproducibility import stepPredicates
+
 from . import workflowManager
 
 
@@ -430,34 +432,48 @@ def fsDescribeUnneededTierFiles(sCategory, listFiles):
 # ---------------------------------------------------------------------------
 
 
-def _fsOnlyTestFileOfCommand(sCommand):
-    """Return ``tests/<file>.py`` when that is all the command names, or "".
+_RE_PLAIN_TEST_FILE_COMMAND = re.compile(
+    r"(?:pytest|python3? -m pytest) (?:\./)?"
+    r"(tests/[A-Za-z0-9_][A-Za-z0-9_.-]*\.py)")
 
-    Only a command read word for word as plain pytest counts, naming one
-    file directly inside the step's own ``tests`` folder.
+
+def _fsOnlyTestFileOfCommand(sCommand):
+    """Return ``tests/<file>.py`` when the command only runs that file, or "".
+
+    The offer shows the researcher a file name and nothing else, so
+    the command may do nothing the name does not say. Only the three
+    plain spellings count (``pytest``, ``python -m pytest``,
+    ``python3 -m pytest``) followed by one file directly inside the
+    step's own ``tests`` folder: no option, no environment assignment,
+    no other program path, no node id. A reader that accepted any
+    command it could parse offered ``LD_PRELOAD=... pytest <file>`` and
+    ``pytest <file> --basetemp=<a data directory>`` under the file's
+    name alone.
     """
-    bUnderstood, listPaths = _ftPytestPathsOfCommand(sCommand)
-    if not bUnderstood or len(listPaths) != 1:
+    if not isinstance(sCommand, str):
         return ""
-    sPath = posixpath.normpath(listPaths[0])
-    if posixpath.dirname(sPath) != "tests" or not sPath.endswith(".py"):
-        return ""
-    return sPath
+    matchPlain = _RE_PLAIN_TEST_FILE_COMMAND.fullmatch(sCommand)
+    return matchPlain.group(1) if matchPlain else ""
 
 
 def ftMovableCommandOfCategory(dictStep, sCategory):
     """Return ``(sCommand, sFilePath)`` the hub offers to move, or ("", "").
 
     A step's test command outside the three categories is offered to a
-    category that has no commands when its one test file, in the step's
-    ``tests`` folder, is named ``test_<category>...``. The name only
-    decides what is OFFERED: nothing is attributed to a category until
-    the move is made, which is an explicit act. The first such command
-    is offered; the file path is relative to the step directory.
+    category that has neither commands nor a stated reason when its one
+    test file, in the step's ``tests`` folder, is named
+    ``test_<category>...``. The name only decides what is OFFERED:
+    nothing is attributed to a category until the move is made, which
+    is an explicit act. A category that states a reason is offered
+    nothing: the move would replace the statement, and the route once
+    accepted for such a category what the dashboard never offered. The
+    first such command is offered; the file path is relative to the
+    step directory.
     """
-    dictTests = dictStep.get("dictTests") or {}
-    sTestsKey = "dict" + sCategory.capitalize()
-    if (dictTests.get(sTestsKey) or {}).get("saCommands"):
+    dictCategory = stepPredicates.fdictGetTestCategory(
+        dictStep, "dict" + sCategory.capitalize())
+    if stepPredicates.flistExtractTestCommands(dictCategory) or (
+            stepPredicates.fsExtractStatedReason(dictCategory)):
         return ("", "")
     listOutside = workflowManager.fdictResolveTestCommandGroups(
         dictStep).get(workflowManager.S_LEGACY_TEST_GROUP, [])

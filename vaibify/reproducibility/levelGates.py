@@ -5991,8 +5991,12 @@ def _ftCountGreenAxes(dictStep):
 def _flistStepTestAxisRequirements(dictStep, bFreshnessUnchecked):
     """Return ``[(sAxisKey, bMet)]`` over the step's test requirements.
 
-    The aggregate, when the step records one, and one entry per
-    category. A category that has tests, a stated reason or no answer
+    The aggregate, when the step records one or declares any test
+    command, and one entry per category. The aggregate of a step with
+    a command is listed whether or not its field exists: the blocker
+    list demanded a recorded pass of it while a cell that skipped the
+    missing field read attained. A category that has tests, a stated
+    reason or no answer
     is listed whether or not the verification holds a field for it: a
     missing field once left the category unasked. A category of a step
     that need not answer is listed only when its field is present.
@@ -6009,7 +6013,7 @@ def _flistStepTestAxisRequirements(dictStep, bFreshnessUnchecked):
     if not isinstance(dictV, dict):
         return []
     listRequirements = []
-    if "sUnitTest" in dictV:
+    if "sUnitTest" in dictV or fbStepHasTestCommands(dictStep):
         bGreen = fbUnitTestAggregateGreen(dictStep)
         bUnchecked = bFreshnessUnchecked and bGreen and (
             fbStepHasTestCommands(dictStep))

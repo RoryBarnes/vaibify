@@ -44841,11 +44841,11 @@ LIST_FALSIFICATIONS = [
         ),
         source='vaibify/reproducibility/stepPredicates.py',
         old=(
-            '    if dictCategory.get("sNotApplicableReason"):\n'
+            '    if fsExtractStatedReason(dictCategory):\n'
             '        return S_ANSWER_NOT_APPLICABLE\n'
         ),
         new=(
-            '    if not dictCategory.get("saCommands"):\n'
+            '    if not flistExtractTestCommands(dictCategory):\n'
             '        return S_ANSWER_NOT_APPLICABLE\n'
         ),
     ),
@@ -44912,7 +44912,7 @@ LIST_FALSIFICATIONS = [
         ),
         source='vaibify/reproducibility/stepPredicates.py',
         old=(
-            '    if any(dictStep.get("saTestCommands") or []):\n'
+            '    if _flistSelectNonBlankStrings(dictStep.get("saTestCommands")):\n'
             '        return True\n'
         ),
         new=(
@@ -44997,7 +44997,8 @@ LIST_FALSIFICATIONS = [
         ),
         source='vaibify/gui/routes/testAnswerRoutes.py',
         old=(
-            '    if dictCategory.get("saCommands"):\n'
+            '    if stepPredicates.fsTestCategoryAnswer(\n'
+            '            dictStep, sTestsKey) == stepPredicates.S_ANSWER_TESTED:\n'
             '        raise HTTPException(\n'
             '            409, f"The {sCategory} category has tests, and tests are the "\n'
         ),
@@ -45217,6 +45218,229 @@ LIST_FALSIFICATIONS = [
         ),
         new=(
             '        if (!elMenu || elMenu.hidden) {\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testEveryTestCategoryIsAnswered.py::'
+            'testACommandThatIsNotACommandIsNotATest'
+        ),
+        source='vaibify/reproducibility/stepPredicates.py',
+        old=(
+            '    return _flistSelectNonBlankStrings(dictCategory.get("saCommands"))\n'
+        ),
+        new=(
+            '    return dictCategory.get("saCommands") or []\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testEveryTestCategoryIsAnswered.py::'
+            'testAReasonThatIsNotASentenceIsNotAReason'
+        ),
+        source='vaibify/reproducibility/stepPredicates.py',
+        old=(
+            '    return sReason.strip() if isinstance(sReason, str) else ""\n'
+        ),
+        new=(
+            '    return sReason or ""\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testEveryTestCategoryIsAnswered.py::'
+            'testAStepWithACommandAndNoRecordFailsItsCellWithItsBlocker'
+        ),
+        source='vaibify/reproducibility/levelGates.py',
+        old=(
+            '    if "sUnitTest" in dictV or fbStepHasTestCommands(dictStep):\n'
+        ),
+        new=(
+            '    if "sUnitTest" in dictV:\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testEveryTestCategoryIsAnswered.py::'
+            'testAStaleFailedWordOnAnUnansweredCategoryIsNotAFailedTest'
+        ),
+        source='vaibify/gui/testCategoryAnswers.py',
+        old=(
+            '        in stepPredicates.T_TEST_CATEGORIES\n'
+            '        if stepPredicates.fsTestCategoryAnswer(dictStep, sTestsKey)\n'
+            '        != stepPredicates.S_ANSWER_UNANSWERED)\n'
+        ),
+        new=(
+            '        in stepPredicates.T_TEST_CATEGORIES)\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testEveryTestCategoryIsAnswered.py::'
+            'testACategoryThatIsNotADeclarationReadsAsDeclaringNothing'
+        ),
+        source='vaibify/reproducibility/stepPredicates.py',
+        old=(
+            '    dictCategory = dictTests.get(sTestsKey)\n'
+            '    return dictCategory if isinstance(dictCategory, dict) else {}\n'
+        ),
+        new=(
+            '    dictCategory = dictTests.get(sTestsKey)\n'
+            '    return dictCategory\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testEveryTestCategoryIsAnswered.py::'
+            'testAGenerationStoresNoReasonOnAStepThatOwesNoAnswer'
+        ),
+        source='vaibify/gui/testCategoryAnswers.py',
+        old=(
+            '    if bOnlyAReason and not (\n'
+            '            stepPredicates.fbStepMustAnswerTestCategories(dictStep)):\n'
+            '        return fdictBuildEmptyCategory()\n'
+        ),
+        new=(
+            '    if False:\n'
+            '        return fdictBuildEmptyCategory()\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testAResearcherStatesWhyACategoryDoesNotApply.py::'
+            'testAReasonSentForAWorkflowThatMovedIsRefused'
+        ),
+        source='vaibify/gui/routes/testAnswerRoutes.py',
+        old=(
+            '    fnRequireFingerprintMatch(dictWorkflow, sBaseFingerprint)\n'
+            '    listSteps = dictWorkflow.get("listSteps", []) or []\n'
+        ),
+        new=(
+            '    listSteps = dictWorkflow.get("listSteps", []) or []\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testAResearcherStatesWhyACategoryDoesNotApply.py::'
+            'testABlankCommandFromTheAgentLeavesTheResearchersReason'
+        ),
+        source='vaibify/gui/testCategoryAnswers.py',
+        old=(
+            '        if stepPredicates.flistExtractTestCommands(dictOffered):\n'
+            '            continue\n'
+        ),
+        new=(
+            '        if isinstance(dictOffered, dict) and dictOffered.get("saCommands"):\n'
+            '            continue\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testAResearcherStatesWhyACategoryDoesNotApply.py::'
+            'testATestDeclarationThatIsNotOneIsRefusedBeforeTheSave'
+        ),
+        source='vaibify/gui/routes/stepRoutes.py',
+        old=(
+            '        if not isinstance(listCommands, list) or not all(\n'
+            '                isinstance(sCommand, str) for sCommand in listCommands):\n'
+        ),
+        new=(
+            '        if False:\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testAResearcherStatesWhyACategoryDoesNotApply.py::'
+            'testDeletingTheGeneratedTestsKeepsTheResearchersReason'
+        ),
+        source='vaibify/gui/testCategoryAnswers.py',
+        old=(
+            '        if fbResearcherReasonStands(dictStored, dictCarried.get(sTestsKey)):\n'
+        ),
+        new=(
+            '        if False:\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testMovingATestCommandIntoItsCategory.py::'
+            'testACommandThatDoesMoreThanRunTheOneFileIsNotOffered'
+        ),
+        source='vaibify/gui/testCommandCoverage.py',
+        old=(
+            '    matchPlain = _RE_PLAIN_TEST_FILE_COMMAND.fullmatch(sCommand)\n'
+        ),
+        new=(
+            '    matchPlain = _RE_PLAIN_TEST_FILE_COMMAND.search(sCommand)\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testMovingATestCommandIntoItsCategory.py::'
+            'testACategoryThatStatesAReasonIsOfferedNoMove'
+        ),
+        source='vaibify/gui/testCommandCoverage.py',
+        old=(
+            '    if stepPredicates.flistExtractTestCommands(dictCategory) or (\n'
+            '            stepPredicates.fsExtractStatedReason(dictCategory)):\n'
+        ),
+        new=(
+            '    if stepPredicates.flistExtractTestCommands(dictCategory):\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testThePageDrawsTheHubsTestAnswers.py::'
+            'test_a_test_outside_the_categories_is_offered_its_category'
+        ),
+        source='vaibify/gui/static/scriptTestManager.js',
+        old=(
+            '                    {sBaseFingerprint: dictTarget.sBaseFingerprint},\n'
+        ),
+        new=(
+            '                    {},\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testThePageDrawsTheHubsTestAnswers.py::'
+            'test_a_reason_typed_while_the_step_was_replaced_is_not_sent'
+        ),
+        source='vaibify/gui/static/scriptTestManager.js',
+        old=(
+            '        if (!VaibifyApp.fbStepIsStillAt(dictTarget.dictStep, iStep)) {\n'
+        ),
+        new=(
+            '        if (false) {\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testThePageDrawsTheHubsTestAnswers.py::'
+            'test_a_reordered_page_draws_no_answer_keyed_by_the_old_position'
+        ),
+        source='vaibify/gui/static/scriptApplication.js',
+        old=(
+            '            _dictWorkflowState.dictWorkflow.listSteps = result.listSteps;\n'
+            '            _fnForgetAnswersKeyedByPosition();\n'
+            '            fnRenderStepList();\n'
+        ),
+        new=(
+            '            _dictWorkflowState.dictWorkflow.listSteps = result.listSteps;\n'
+            '            fnRenderStepList();\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testTheSignOffIsChosenFromAMenu.py::'
+            'test_a_choice_made_after_the_step_was_replaced_sends_nothing'
+        ),
+        source='vaibify/gui/static/scriptSyncManager.js',
+        old=(
+            '                    if (!bStillValid) {\n'
+        ),
+        new=(
+            '                    if (false) {\n'
         ),
     ),
 ]

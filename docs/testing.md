@@ -68,24 +68,38 @@ passes. There are three ways to answer it:
   and your words; the same menu offers **Change reason…** and
   **Withdraw reason**. From a terminal on your computer these are
   `vaibify do declare-test-category-not-applicable` and
-  `vaibify do withdraw-test-category-not-applicable`. Only you can give
-  a reason: an in-container agent is refused both actions, and nothing
-  it writes to a step can add, change, or remove one. Tests take
-  precedence, so a category that has tests accepts no reason.
+  `vaibify do withdraw-test-category-not-applicable`. Through vaibify,
+  only you can give a reason: an in-container agent is refused both
+  actions, and a step update it sends can neither add a reason nor
+  reword one. It can give the category tests, which replace your reason
+  and then have to pass. Tests take precedence, so a category that has
+  tests accepts no reason. This is a control on vaibify's own actions,
+  not on the files: the Project file lives in the container, where an
+  agent with a shell can edit it directly, and vaibify keeps no record
+  outside it of who stated a reason.
 - Move a test the step already runs. A test command you added by hand
   runs outside the three categories and answers none of them, whatever
-  its file is called. When such a command runs one file in the step's
-  `tests/` directory whose name starts with the category's
-  (`test_integrity…`, for example), the **⋯** menu leads with
-  **Move ‹file› into ‹category›**
+  its file is called. When a category has no answer and such a command
+  is exactly `pytest`, `python -m pytest` or `python3 -m pytest`
+  followed by one file in the step's `tests/` directory whose name
+  starts with the category's (`test_integrity…`, for example), the
+  **⋯** menu leads with **Move ‹file› into ‹category›**
   (`vaibify do move-test-command-into-category`, which an agent may
   also run). The command is moved as it stands and the file keeps its
-  name.
+  name. A command that does anything more (an option, an environment
+  assignment, a second file) is not offered, because the menu shows
+  only the file's name.
 
 Generating tests replaces a reason you stated only by writing tests for
 that category. If the generator again finds nothing to check, or cannot
-read the outputs, your reason stands. A reason written by the generator
-before vaibify recorded who gave each reason reads as the generator's.
+read the outputs, your reason stands. Deleting a step's generated tests
+keeps a reason you stated and removes the generator's. A reason written
+by the generator before vaibify recorded who gave each reason reads as
+the generator's. The generator states no reason for a step that owes no
+answer.
+
+A blank command is not a test and a blank reason is not a reason: a
+category holding either has no answer.
 
 A **Passed** badge is a claim about files. Every poll compares the
 content digests recorded by the last test run with the files as the

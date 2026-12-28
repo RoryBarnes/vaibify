@@ -369,3 +369,208 @@ def testAGenerationThatFindsNothingKeepsTheResearchersReason(monkeypatch):
     assert dictStep["dictVerification"]["sQualitative"] == "unnecessary"
     assert dictStep["dictVerification"]["sQuantitative"] == "unnecessary"
     assert dictStep["dictVerification"]["sIntegrity"] == "untested"
+
+
+# ------------------------------------- the step the researcher read, or none
+
+
+S_STEP_URL = f"/api/steps/{S_CONTAINER_ID}/{I_COMPUTING_STEP}"
+
+
+def _fsFingerprintTheResearcherRead(clientBrowser):
+    """Return the workflow fingerprint a page holds after its last save."""
+    responseHttp = clientBrowser.put(S_STEP_URL, json={"sDescription": "read"})
+    assert responseHttp.status_code == 200, responseHttp.text
+    return responseHttp.json()["sWorkflowFingerprint"]
+
+
+def _fnInsertAnAgentStepAtTheComputingPosition(clientAgent):
+    responseHttp = clientAgent.post(
+        f"/api/steps/{S_CONTAINER_ID}/insert/{I_COMPUTING_STEP}", json={
+            "sName": "Agent Step", "sDirectory": "agentStep",
+            "bNoInputData": True, "saDataCommands": ["python make.py"],
+            "saOutputDataFiles": ["made.json"]})
+    assert responseHttp.status_code == 200, responseHttp.text
+
+
+@pytest.mark.falsification
+def testAReasonSentForAWorkflowThatMovedIsRefused(tLanes):
+    """The reason lands on the step the researcher read, or on none.
+
+    The routes name a step by position. An agent inserts a step at
+    that position after the page was drawn, so the position now holds
+    the agent's step. The researcher's reason, sent with the
+    fingerprint the page read, is refused and no step states it; sent
+    for the step's new position with the current fingerprint, it lands
+    on the step it was written for.
+
+    Kills: answering a category without comparing the fingerprint the
+    caller read.
+    """
+    clientBrowser, clientAgent, _app = tLanes
+    sFingerprintRead = _fsFingerprintTheResearcherRead(clientBrowser)
+    _fnInsertAnAgentStepAtTheComputingPosition(clientAgent)
+    assert _fdictStoredStep(clientBrowser)["sName"] == "Agent Step"
+    responseHttp = clientBrowser.post(
+        S_DECLARE_URL.format(iStep=I_COMPUTING_STEP),
+        json={"sCategory": "qualitative", "sReason": S_REASON,
+              "sBaseFingerprint": sFingerprintRead})
+    assert responseHttp.status_code == 409, responseHttp.text
+    for iStep in (I_COMPUTING_STEP, I_COMPUTING_STEP + 1):
+        assert "sNotApplicableReason" not in _fdictStoredStep(
+            clientBrowser, iStep)["dictTests"]["dictQualitative"]
+    sFingerprintNow = clientBrowser.put(
+        f"/api/steps/{S_CONTAINER_ID}/{I_COMPUTING_STEP + 1}",
+        json={"sDescription": "read again"}).json()["sWorkflowFingerprint"]
+    responseHttp = clientBrowser.post(
+        S_DECLARE_URL.format(iStep=I_COMPUTING_STEP + 1),
+        json={"sCategory": "qualitative", "sReason": S_REASON,
+              "sBaseFingerprint": sFingerprintNow})
+    assert responseHttp.status_code == 200, responseHttp.text
+    assert responseHttp.json()["dictStep"]["sName"] == "Fit Model"
+
+
+def testAWithdrawalSentForAWorkflowThatMovedIsRefused(tLanes):
+    """The withdrawal carries the same fingerprint, and the same refusal."""
+    clientBrowser, clientAgent, _app = tLanes
+    responseDeclared = _fresponseDeclare(clientBrowser)
+    assert responseDeclared.status_code == 200
+    sFingerprintRead = responseDeclared.json()["sWorkflowFingerprint"]
+    _fnInsertAnAgentStepAtTheComputingPosition(clientAgent)
+    responseHttp = clientBrowser.post(
+        S_WITHDRAW_URL.format(iStep=I_COMPUTING_STEP),
+        json={"sCategory": "qualitative",
+              "sBaseFingerprint": sFingerprintRead})
+    assert responseHttp.status_code == 409, responseHttp.text
+    assert _fdictStoredStep(clientBrowser, I_COMPUTING_STEP + 1)[
+        "dictTests"]["dictQualitative"]["sNotApplicableReason"] == S_REASON
+
+
+def testACallerThatSendsNoFingerprintIsNotCompared(tLanes):
+    """The command line names a step when it sends, so it sends none."""
+    clientBrowser, _clientAgent, _app = tLanes
+    assert _fresponseDeclare(clientBrowser).status_code == 200
+    assert _fresponseWithdraw(clientBrowser).status_code == 200
+
+
+# ----------------------------- what an agent's update may do to a reason
+
+
+@pytest.mark.falsification
+@pytest.mark.parametrize("listCommands", [[""], ["   "]])
+def testABlankCommandFromTheAgentLeavesTheResearchersReason(
+    tLanes, listCommands,
+):
+    """A blank command is not a test, so it replaces no reason.
+
+    Tests replace a reason, and ``[""]`` once counted as tests: one
+    update from the agent lane dropped the researcher's statement.
+
+    Kills: letting any truthy ``saCommands`` an update offers replace
+    the stored reason.
+    """
+    clientBrowser, clientAgent, _app = tLanes
+    assert _fresponseDeclare(clientBrowser).status_code == 200
+    dictTests = _fdictTestsTheAgentSends(
+        _fdictStoredStep(clientBrowser),
+        {"saCommands": listCommands, "sFilePath": ""})
+    responseHttp = clientAgent.put(S_STEP_URL, json={"dictTests": dictTests})
+    assert responseHttp.status_code == 200, responseHttp.text
+    dictStep = _fdictStoredStep(clientBrowser)
+    dictCategory = dictStep["dictTests"]["dictQualitative"]
+    assert dictCategory["sNotApplicableReason"] == S_REASON
+    assert dictCategory["sNotApplicableBy"] == "researcher"
+    assert testCategoryAnswers.fdictDescribeStepAnswers(dictStep)[
+        "dictCategories"]["qualitative"]["sAnswer"] == "not-applicable"
+
+
+@pytest.mark.falsification
+@pytest.mark.parametrize("malformedCategory", [
+    None, "x", ["x"], {"saCommands": "x"}, {"saCommands": [None]}])
+def testATestDeclarationThatIsNotOneIsRefusedBeforeTheSave(
+    tLanes, malformedCategory,
+):
+    """400, nothing stored, and the researcher's next save still works.
+
+    A category that was not a dictionary was stored as sent and raised
+    inside the save. That left a journal record to reconcile, and every
+    later save of the project was refused until someone reconciled it
+    from the host: one request locked the researcher out.
+
+    Kills: saving a ``dictTests`` category that is not a declaration.
+    """
+    clientBrowser, clientAgent, _app = tLanes
+    dictBefore = _fdictStoredStep(clientBrowser)["dictTests"]
+    responseHttp = clientAgent.put(S_STEP_URL, json={
+        "dictTests": dict(dictBefore, dictQualitative=malformedCategory)})
+    assert responseHttp.status_code == 400, responseHttp.text
+    assert "dictQualitative" in responseHttp.text
+    assert _fdictStoredStep(clientBrowser)["dictTests"] == dictBefore
+    responseNext = clientBrowser.put(
+        S_STEP_URL, json={"sDescription": "an ordinary edit"})
+    assert responseNext.status_code == 200, responseNext.text
+
+
+# ------------------------------------ writers that reset the declarations
+
+
+@pytest.mark.falsification
+def testDeletingTheGeneratedTestsKeepsTheResearchersReason(tLanes):
+    """The researcher's statement is not a generated test.
+
+    Deleting a step's generated tests reset all three categories, the
+    researcher's reason with them, and it is the action a refusal sends
+    the researcher to.
+
+    Kills: resetting the step's test declarations without carrying the
+    researcher's reasons.
+    """
+    clientBrowser, _clientAgent, _app = tLanes
+    assert _fresponseDeclare(clientBrowser).status_code == 200
+    responseHttp = clientBrowser.delete(S_STEP_URL + "/generated-test")
+    assert responseHttp.status_code == 200, responseHttp.text
+    dictStep = _fdictStoredStep(clientBrowser)
+    dictCategory = dictStep["dictTests"]["dictQualitative"]
+    assert dictCategory["sNotApplicableReason"] == S_REASON
+    assert dictCategory["sNotApplicableBy"] == "researcher"
+    assert dictStep["dictTests"]["dictIntegrity"]["saCommands"] == []
+    assert dictStep["dictVerification"]["sQualitative"] == "unnecessary"
+    assert dictStep["dictVerification"]["sIntegrity"] == "untested"
+
+
+def testDeletingTheGeneratedTestsDropsTheGeneratorsReason():
+    """The generator's reasons go with its tests."""
+    dictGenerators = testCategoryAnswers.fdictBuildReasonedCategory(
+        S_REASON, "generator")
+    dictEmpty = testCategoryAnswers.fdictBuildEmptyCategory()
+    assert testCategoryAnswers.fdictCarryResearcherReasons(
+        {"dictQualitative": dictGenerators},
+        {"dictQualitative": dict(dictEmpty)}) == {
+            "dictQualitative": dictEmpty}
+
+
+def testAGenerationOnAStepWithNoOutputsStoresNoReason(monkeypatch):
+    """A step that owes no answer keeps no sentence about its old self."""
+    monkeypatch.setattr(
+        testRoutes, "fdictCommitWorkflowSave",
+        lambda *tArgs, **dictKwargs: None)
+    dictStep = {"sName": "Fit Model", "sDirectory": "fitModel",
+                "saOutputDataFiles": [], "dictTests": {},
+                "dictVerification": {}}
+    dictWorkflow = {"sProjectRepoPath": "/workspace", "listSteps": [
+        {"sName": "Pick Events", "sDirectory": "pickEvents"}, dictStep]}
+    dictGenerated = {"saCommands": [], "sFilePath": "",
+                     "sNotApplicableReason": "This step declares no "
+                                             "output data files to check.",
+                     "sNotApplicableBy": "generator"}
+    testRoutes._fnApplyGeneratedTests(
+        {}, S_CONTAINER_ID, dictWorkflow, I_COMPUTING_STEP, {
+            sKey: copy.deepcopy(dictGenerated) for sKey in (
+                "dictIntegrity", "dictQualitative", "dictQuantitative")},
+        None)
+    for sKey in ("dictIntegrity", "dictQualitative", "dictQuantitative"):
+        assert dictStep["dictTests"][sKey] == {
+            "saCommands": [], "sFilePath": ""}
+    dictStep["saOutputDataFiles"] = ["fit.json"]
+    assert testCategoryAnswers.fdictDescribeStepAnswers(
+        dictStep)["sTestVerdict"] == "unanswered"

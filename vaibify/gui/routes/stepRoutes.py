@@ -25,6 +25,7 @@ from ..routeContext import (
     ffilesForWorkflow,
     fdictCommitWorkflowSave,
     fgenericRunWorkerUnderTheDrain,
+    fnRequireFingerprintMatch as _fnRequireFingerprintMatch,
 )
 from ..researcherNotices import fnAnnounceAgentWorkflowChange
 from ..serverMiddleware import fbRequestRidesAgentLane
@@ -267,6 +268,7 @@ def _fnRegisterStepUpdate(app, dictCtx):
         dictUpdates = _fdictExtractStepUpdates(request)
         if fbRequestRidesAgentLane(requestHttp):
             _fnRefuseFieldsOutsideAgentAllowlist(dictUpdates)
+        _fnRefuseMalformedTestDeclarations(dictUpdates)
         _fnRejectContractBreakingUpdates(
             dictWorkflow, iStepIndex, dictUpdates,
         )
@@ -569,27 +571,29 @@ def _fnRejectContractBreakingUpdates(
                 "parent path is free.")
 
 
-def _fnRequireFingerprintMatch(dictWorkflow, sBaseFingerprint):
-    """Reject a stale compare-and-swap edit with 409 Conflict.
+def _fnRefuseMalformedTestDeclarations(dictUpdates):
+    """Refuse (400) a ``dictTests`` whose categories are not declarations.
 
-    A ``None`` fingerprint opts out (unconditional write, the legacy
-    behavior). When supplied, it must equal the workflow's current
-    fingerprint — otherwise a concurrent writer (the dashboard or
-    another agent) has moved the workflow since the caller read it,
-    and applying the edit would silently clobber that change.
+    Each category is a dictionary and its commands a list of strings.
+    Anything else was stored as sent and raised inside the save, which
+    left a journal record to reconcile and refused every later save of
+    the project: one request from either lane locked the researcher
+    out.
     """
-    if sBaseFingerprint is None:
+    dictNewTests = dictUpdates.get("dictTests")
+    if dictNewTests is None:
         return
-    sCurrent = workflowManager.fsComputeWorkflowFingerprint(dictWorkflow)
-    if sBaseFingerprint != sCurrent:
-        raise HTTPException(
-            status_code=409,
-            detail=(
-                "Workflow changed since you read it "
-                f"(expected {sBaseFingerprint[:12]}…, now "
-                f"{sCurrent[:12]}…). Re-read and retry."
-            ),
-        )
+    for sKey, _sVerificationKey in workflowManager.T_STRUCTURED_TEST_GROUPS:
+        if sKey not in dictNewTests:
+            continue
+        dictCategory = dictNewTests[sKey]
+        listCommands = dictCategory.get("saCommands", []) if isinstance(
+            dictCategory, dict) else None
+        if not isinstance(listCommands, list) or not all(
+                isinstance(sCommand, str) for sCommand in listCommands):
+            raise HTTPException(
+                400, f"dictTests.{sKey} must be an object whose "
+                "saCommands is a list of strings. Nothing was changed.")
 
 
 def _fnRequireDestructiveConfirm(
