@@ -17,7 +17,7 @@ const LIST_LEVEL_TWO_REASONS: [&str; 7] = [
 ];
 
 /// Read an object field, taking a missing or null one as empty.
-fn fjsonReadObject<'a>(jsonParent: &'a Value, sField: &str) -> Result<&'a Value, String> {
+pub(crate) fn fjsonReadObject<'a>(jsonParent: &'a Value, sField: &str) -> Result<&'a Value, String> {
     match jsonParent.get(sField) {
         None | Some(Value::Null) => Ok(&Value::Null),
         Some(jsonValue) if jsonValue.is_object() => Ok(jsonValue),
@@ -26,7 +26,7 @@ fn fjsonReadObject<'a>(jsonParent: &'a Value, sField: &str) -> Result<&'a Value,
 }
 
 /// Report whether a list field names anything.
-fn fbListsAnything(jsonParent: &Value, sField: &str) -> Result<bool, String> {
+pub(crate) fn fbListsAnything(jsonParent: &Value, sField: &str) -> Result<bool, String> {
     match &jsonParent[sField] {
         Value::Null => Ok(false),
         jsonValue => jsonValue.as_array().map(|listItems| !listItems.is_empty()).ok_or_else(|| format!("{sField} must be a list")),
@@ -44,7 +44,7 @@ fn fsetCollectStepReasons<'a>(listReasons: &[(i64, &'a str)], iStep: usize, saKn
 
 /// Name a step that has no recorded run, test or sign-off: `unassessed` when
 /// some of its outputs exist, otherwise `not-started`.
-fn foptionalsNameInactivity(jsonStep: &Value, jsonVerification: &Value, bHasOutputs: bool) -> Result<Option<&'static str>, String> {
+pub(crate) fn foptionalsNameInactivity(jsonStep: &Value, jsonVerification: &Value, bHasOutputs: bool) -> Result<Option<&'static str>, String> {
     let bRan = fjsonReadObject(jsonStep, "dictRunStats")?.as_object().is_some_and(|dictStats| !dictStats.is_empty());
     let bSigned = !matches!(jsonVerification["sLastUserUpdate"].as_str(), None | Some(""))
         || !(jsonVerification["sUser"].is_null() || jsonVerification["sUser"] == "untested");
@@ -102,7 +102,7 @@ fn flistJudgeLevelTwo(jsonStep: &Value, setReasons: &BTreeSet<&str>, bGithubUnkn
 
 /// Build one step's status at a level from its requirements, so that the counts
 /// and the listed requirements always agree.
-fn fjsonBuildStepCell(jsonStep: &Value, sLevel: &str, listRequirements: &[(&str, Option<bool>)], optionalsInactivity: Option<&str>) -> Result<Value, String> {
+pub(crate) fn fjsonBuildStepCell(jsonStep: &Value, sLevel: &str, listRequirements: &[(&str, Option<bool>)], optionalsInactivity: Option<&str>) -> Result<Value, String> {
     let bReached = fjsonReadObject(jsonStep, "dictLevelHighWater")?.get(sLevel).is_some();
     let iMet = listRequirements.iter().filter(|(_, optionalbMet)| *optionalbMet == Some(true)).count();
     let bUnknown = listRequirements.iter().any(|(_, optionalbMet)| optionalbMet.is_none());

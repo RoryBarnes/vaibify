@@ -1,0 +1,34 @@
+{
+  "dictGeneratorVersions": {
+    "0": ["accepted", "written before scripts recorded their generator version; otherwise identical to version 1"],
+    "1": ["current", ""]
+  },
+  "dictProcedures": {
+    "242876cee6eb0d891dba55d2d0c7015fe0d3a8af904f3766b29227dd3bcc24d6": ["accepted", "superseded on 2026-11-04 by recording an x86-64 instruction floor as not applicable on an arm64 processor; the settings a run drops and the verdict it reaches are unchanged"],
+    "53dbdf62de88abebc5793c5f59c5f8bb92689c4531f0f2f01a0d37b480d5633b": ["current", ""],
+    "6064ab63372428ac14d5aa2c936195d8e4adebd64b3294cd0ab27bc984be3855": ["accepted", "superseded on 2026-11-05 by reading a Mac host's processor through sysctl; an assessor in a repository runs only inside a Linux container, where the reading is unchanged"]
+  },
+  "listCases": [
+    {
+      "sCase": "oneStep",
+      "sEarlierScriptSha256": "b6b29d804faa4307ea44214c199130a4acc46d71652de19ed6f0b006187cf322",
+      "sScriptSha256": "45af37780950b2db320668099e5fe36d08e74f4fa6a1e3a3d49357b30114d46e",
+      "sCheckerSha256": "8a2dd5f3e5f516755307c46273acfccf6e3b7783199b9d3b09ff3e7bca900d48",
+      "dictWorkflow": {"listSteps": [{"sName": "Step one", "sDirectory": "StepOne", "bRunEnabled": true, "saDataCommands": ["python3 make.py"], "saOutputDataFiles": ["values.json"], "saPlotFiles": ["figure.png"], "saPlotCommands": ["python3 plot.py"]}]}
+    },
+    {
+      "sCase": "twoSteps",
+      "sEarlierScriptSha256": "1085b9b082a57f04a38c2ab1ba2d160f651c096454da67273339672f05a71084",
+      "sScriptSha256": "bc8911c3a1358c97bb83904827acd84042efb81b4d7aad5f008395bd2bfbc68e",
+      "sCheckerSha256": "ff7224fd73b9644143c2078e2e50534627493b8f456cc7357c27cfe912667588",
+      "dictWorkflow": {"sPlotDirectory": "Plot", "listSteps": [{"sName": "Make data", "sDirectory": "MakeData", "bRunEnabled": true, "saDataCommands": ["python3 makeData.py --seed 7"], "saOutputDataFiles": ["table.csv"], "saTestCommands": ["python3 -m pytest -q test_table.py"]}, {"sName": "Plot data", "sDirectory": "PlotData", "bRunEnabled": true, "saDataCommands": ["python3 summarize.py"], "saOutputDataFiles": ["summary.json"], "saPlotCommands": ["python3 plotSummary.py"], "saPlotFiles": ["summary.pdf"]}]}
+    },
+    {
+      "sCase": "everyFeature",
+      "sEarlierScriptSha256": "a05c6e72caf4c69c811e9907c46c8c5b4c8d571e4b060278992b562b2f59a124",
+      "sScriptSha256": "cac3065e3061c9e29ab5953ea82b15ea5cdffac595d8a2171b14bccc4568b2a0",
+      "sCheckerSha256": "e9564ba6e54db9ad93c854ff710d621c3cf642f6fd4ec96e5c7f12efbcb11d7f",
+      "dictWorkflow": {"sPlotDirectory": "Plot", "sFigureType": "pdf", "listSteps": [{"sName": "It's all", "sStepId": "s-all", "sDirectory": "Every Part", "bRunEnabled": true, "saInputDataFiles": ["in.csv"], "saDataCommands": ["python3 make.py 'a b'", "true"], "saOutputDataFiles": ["table.csv", "values.npy", "odd.xyz"], "saPlotCommands": ["python3 plot.py {step:s-all.table}"], "saPlotFiles": ["{sPlotDirectory}/a.{sFigureType}", "b.png", "c.jpg", "d.jpeg", "e.tif", "f.tiff", "g.svg", "h.eps", "i.ps", "j.gif"], "saScratchDirs": ["scratch"], "dictTests": {"dictIntegrity": {"saCommands": ["python3 -m pytest tests/test_integrity.py"], "sFilePath": "tests/test_integrity.py", "sStandardsPath": "tests/integrity_standards.json"}, "dictQualitative": {"saCommands": ["python3 -m pytest tests/test_qualitative.py"], "sFilePath": "tests/test_qualitative.py", "sStandardsPath": "tests/qualitative_standards.json"}, "dictQuantitative": {"saCommands": ["python3 -m pytest tests/test_quantitative.py"], "sFilePath": "tests/test_quantitative.py", "sStandardsPath": "tests/quantitative_standards.json"}}}, {"sName": "By hand", "sDirectory": "ByHand", "bInteractive": true, "bRunEnabled": true, "saDataCommands": ["edit"], "saOutputDataFiles": ["drawn.txt"]}, {"sName": "Off", "sDirectory": "Off", "bRunEnabled": false, "saDataCommands": ["python3 off.py"], "saOutputDataFiles": ["off.csv"]}]}
+    }
+  ]
+}

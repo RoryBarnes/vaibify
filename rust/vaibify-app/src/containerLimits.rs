@@ -15,7 +15,7 @@ const I_NANO_CPUS_PER_CPU: i128 = 1_000_000_000;
 pub(crate) struct DesiredContainerLimits {
     // Truncating a finite binary64 product gives the exact integer Python
     // stores, even when the configured count exceeds the daemon's range.
-    optionaldMemoryBytes: Option<f64>,
+    pub(crate) optionaldMemoryBytes: Option<f64>,
     pub(crate) iCpuCount: usize,
 }
 

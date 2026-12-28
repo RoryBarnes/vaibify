@@ -16,7 +16,7 @@ pub(crate) fn fsQuotePythonString(sValue: &PythonString) -> String {
                 sQuoted.push('\\');
                 sQuoted.push(sCharacter);
             }
-            Some(sCharacter) if IA_PRINTABLE_BOUNDARIES.partition_point(|&iBoundary| iBoundary <= iPoint) % 2 == 1 => {
+            Some(sCharacter) if fbIsPythonPrintable(iPoint) => {
                 sQuoted.push(sCharacter);
             }
             _ if iPoint <= 255 => sQuoted.push_str(&format!("\\x{iPoint:02x}")),
@@ -26,6 +26,11 @@ pub(crate) fn fsQuotePythonString(sValue: &PythonString) -> String {
     }
     sQuoted.push(sQuote);
     sQuoted
+}
+
+/// Say whether Python shows a character as it is and not as an escape.
+pub(crate) fn fbIsPythonPrintable(iPoint: u32) -> bool {
+    IA_PRINTABLE_BOUNDARIES.partition_point(|&iBoundary| iBoundary <= iPoint) % 2 == 1
 }
 
 pub(crate) fn foptionalsReadUnicode(sValue: &PythonString) -> Option<String> {

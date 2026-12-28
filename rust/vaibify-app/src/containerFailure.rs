@@ -18,7 +18,7 @@ pub(crate) enum StartFailure<'a> {
     Launch { sDisplayMessage: &'a str, sExceptionName: &'a str },
 }
 
-fn fbIsDiskFull(sLower: &str) -> bool {
+pub(crate) fn fbIsDiskFull(sLower: &str) -> bool {
     // Python's case-insensitive search also matches the long s.
     let sFolded = sLower.replace('ſ', "s");
     if sFolded.contains("no space left") { return true; }
@@ -50,14 +50,14 @@ fn foptionalsFindAllocatedPort(sLower: &str) -> Option<&str> {
     None
 }
 
-fn fsDescribeColimaCommand(sVerb: &str, sProfile: &str) -> String {
+pub(crate) fn fsDescribeColimaCommand(sVerb: &str, sProfile: &str) -> String {
     match sProfile {
         "" | "default" => format!("colima {sVerb}"),
         _ => format!("colima {sVerb} --profile {sProfile}"),
     }
 }
 
-fn ftDescribeUnknownRuntime() -> (String, String) {
+pub(crate) fn ftDescribeUnknownRuntime() -> (String, String) {
     (concat!(
         "vaibify could not identify which Docker runtime this host uses, ",
         "so it will not guess at the command that manages it. Find out ",
@@ -66,7 +66,7 @@ fn ftDescribeUnknownRuntime() -> (String, String) {
     ).into(), "docker context ls".into())
 }
 
-fn ftDescribeUnavailableDaemon(recordRuntime: DockerRuntime<'_>) -> (String, String) {
+pub(crate) fn ftDescribeUnavailableDaemon(recordRuntime: DockerRuntime<'_>) -> (String, String) {
     match recordRuntime {
         DockerRuntime::Colima { sProfile } => ("The Colima virtual machine is not running.".into(),
             fsDescribeColimaCommand("start", sProfile)),
@@ -89,7 +89,7 @@ fn ftDescribeUnavailableDaemon(recordRuntime: DockerRuntime<'_>) -> (String, Str
     }
 }
 
-fn ftDescribePermissionFailure(recordRuntime: DockerRuntime<'_>) -> (String, String) {
+pub(crate) fn ftDescribePermissionFailure(recordRuntime: DockerRuntime<'_>) -> (String, String) {
     let (sHint, sCommand) = match recordRuntime {
         DockerRuntime::LinuxRootful => return (concat!(
             "Docker socket permission was denied. Add your ",
@@ -110,9 +110,10 @@ fn ftDescribePermissionFailure(recordRuntime: DockerRuntime<'_>) -> (String, Str
     (format!("Docker socket permission was denied, so the socket is not owned the way this host expects. {sHint}"), sCommand)
 }
 
-fn ftDescribeFullDisk(recordRuntime: DockerRuntime<'_>) -> (String, String) {
-    let mut sHint = String::from(concat!(
-        "The Docker daemon's disk is full. `docker system df` shows what holds it. ",
+pub(crate) fn ftDescribeFullDisk(recordRuntime: DockerRuntime<'_>, sCause: &str) -> (String, String) {
+    let mut sHint = String::from(sCause);
+    sHint.push_str(concat!(
+        " `docker system df` shows what holds it. ",
         "Reclaim the build cache first -- it is usually the largest ",
         "reclaimable thing and no envelope pins it. Then `docker ",
         "image prune` for dangling layers. Do NOT run `docker system ",
@@ -159,8 +160,14 @@ fn ftDescribeBusyPort(sLower: &str) -> (String, String) {
     ), sWhich = sWhich), sCommand)
 }
 
+pub(crate) fn fbIsDaemonUnavailable(sLower: &str) -> bool {
+    (sLower.contains("cannot connect") && (sLower.contains("daemon") || sLower.contains("docker.sock")))
+        || (sLower.contains("connection refused") && sLower.contains("docker"))
+        || sLower.contains("is the docker daemon running")
+}
+
 fn foptionaltDiagnoseFailure(sName: &str, sLower: &str, recordRuntime: DockerRuntime<'_>) -> Option<(String, String)> {
-    if fbIsDiskFull(sLower) { return Some(ftDescribeFullDisk(recordRuntime)); }
+    if fbIsDiskFull(sLower) { return Some(ftDescribeFullDisk(recordRuntime, "The Docker daemon's disk is full.")); }
     if ["unable to find image", "pull access denied", "repository does not exist", "no such image"]
         .iter().any(|sPhrase| sLower.contains(*sPhrase)) {
         return Some((format!(concat!(
@@ -186,9 +193,7 @@ fn foptionaltDiagnoseFailure(sName: &str, sLower: &str, recordRuntime: DockerRun
             "project's bind mounts, then start again.",
         ).into(), String::new()));
     }
-    if (sLower.contains("cannot connect") && (sLower.contains("daemon") || sLower.contains("docker.sock")))
-        || (sLower.contains("connection refused") && sLower.contains("docker"))
-        || sLower.contains("is the docker daemon running") {
+    if fbIsDaemonUnavailable(sLower) {
         return Some(ftDescribeUnavailableDaemon(recordRuntime));
     }
     sLower.contains("permission denied").then(|| ftDescribePermissionFailure(recordRuntime))

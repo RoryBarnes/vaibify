@@ -17,7 +17,8 @@ const SA_STEP_STATE_FIELDS: [&str; 4] = [
 const SA_TOP_STATE_FIELDS: [&str; 4] = [
     "bArchiveTrackingMigrated", "iProofLevel", "dictWorkflowLevelHighWater", "bWarnedHundredSteps",
 ];
-const SA_TOP_BOOKKEEPING_FIELDS: [&str; 6] = [
+/// The top-level workflow fields that a push or a publish writes.
+pub const SA_TOP_BOOKKEEPING_FIELDS: [&str; 6] = [
     "dictSyncStatus", "listPendingPromotions", "sZenodoDepositionId",
     "sZenodoLatestDoi", "sZenodoConceptDoi", "sZenodoLatestUrl",
 ];

@@ -27,14 +27,14 @@ pub(crate) fn flistReadDeclaredBinaries(jsonWorkflow: &Value) -> Result<Vec<Stri
     Ok(setPaths.into_iter().collect())
 }
 
-fn fsReadProgramName(sBinaryPath: &str) -> &str {
+pub(crate) fn fsReadProgramName(sBinaryPath: &str) -> &str {
     sBinaryPath.rsplit('/').find(|sPart| !sPart.is_empty() && *sPart != ".").unwrap_or_default()
 }
 
 /// Find a name in a command with no letter, digit or underscore against either
 /// end, as Python does, so a name that ends in a symbol, such as `g++`, is
 /// found too.
-fn fbCommandNames(sCommand: &str, sName: &str) -> bool {
+pub(crate) fn fbCommandNames(sCommand: &str, sName: &str) -> bool {
     let fbIsWord = |sCharacter| char::is_alphanumeric(sCharacter) || sCharacter == '_';
     (0..=sCommand.len()).filter(|&iOffset| sCommand.is_char_boundary(iOffset)).any(|iOffset| {
         !sCommand[..iOffset].chars().next_back().is_some_and(fbIsWord)
@@ -42,13 +42,18 @@ fn fbCommandNames(sCommand: &str, sName: &str) -> bool {
     })
 }
 
-/// List the declared programs a step uses: those its data or plot commands
-/// name, and those it lists by path or file name.
-fn flistFindStepBinaries<'a>(jsonStep: &Value, saDeclared: &'a [String]) -> Result<Vec<&'a str>, String> {
+/// List the data and then the plot commands of a step, leaving out empty ones.
+pub(crate) fn flistReadStepCommands(jsonStep: &Value) -> Result<Vec<&str>, String> {
     if !jsonStep.is_object() { return Err("Expected a workflow step".into()); }
     let listData = flistReadOptional(jsonStep, "saDataCommands")?;
     let listPlots = flistReadOptional(jsonStep, "saPlotCommands")?;
-    let saCommands: Vec<&str> = listData.iter().chain(listPlots).filter_map(Value::as_str).filter(|sCommand| !sCommand.is_empty()).collect();
+    Ok(listData.iter().chain(listPlots).filter_map(Value::as_str).filter(|sCommand| !sCommand.is_empty()).collect())
+}
+
+/// List the declared programs a step uses: those its data or plot commands
+/// name, and those it lists by path or file name.
+pub(crate) fn flistFindStepBinaries<'a>(jsonStep: &Value, saDeclared: &'a [String]) -> Result<Vec<&'a str>, String> {
+    let saCommands = flistReadStepCommands(jsonStep)?;
     let listListed = flistReadOptional(jsonStep, "saBinaryDependencies")?;
     let saListed: Vec<&str> = listListed.iter().filter_map(Value::as_str).filter(|sName| !sName.is_empty()).collect();
     Ok(saDeclared.iter().map(String::as_str).filter(|sPath| {

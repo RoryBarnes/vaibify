@@ -45,7 +45,7 @@ DICT_RUST_TYPE_FAMILIES = {
         "DockerRuntime", "StartFailure", "StartRetryObservation", "DockerStartRefusal", "StartDetail",
         "StartResultState", "StartProgress", "StartCancelOutcome", "StartCancelObservation", "StartCancelState", "Waker",
         "BrowserStartCancelWait", "BrowserStartCancelReport", "Condvar",
-        "BrowserContainerRead",
+        "BrowserContainerRead", "DownloadDecision", "ArchiveRecord", "LevelOneFacts", "LevelTwoFacts", "LevelEvidence", "ArchivedDeposit", "DepositAnswer", "HostEvidence", "RerunFacts", "CheckerAnswer", "RecordFacts", "ReportFacts", "LabelEvidence", "RequirementRule", "RerunWatch", "RemoteChecks", "GitDouble", "LockAnswers", "StampFacts", "LayerKind", "LayerEntry", "ImageLayer", "RebuildLock", "LimitChange", "HostConfig",
         "ReadinessReport", "ReadinessProbe", "ReadinessDetails",
         "DesiredContainerLimits", "PipelineRun", "PipelineObservation", "DurableWork",
         "BrowserLane", "BrowserActivity", "BrowserConnection", "BrowserSocketTask", "StartReservation", "LiveStartReservation",

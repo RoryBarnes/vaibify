@@ -3,12 +3,14 @@
 //! opens a path must refuse one that leaves the repository.
 #![forbid(unsafe_code)]
 
+use std::collections::BTreeSet;
 use serde_json::Value;
 use vaibify_domain::pythonWhitespace::fbIsPythonWhitespace;
 use vaibify_runtime::workflowPlanning::fsNormalizePosixPathText;
+use crate::imageDeposit::fbIsBlank;
 
 /// Read a text field, taking a missing or null one as empty.
-fn fsReadText<'a>(jsonParent: &'a Value, sField: &str) -> Result<&'a str, String> {
+pub(crate) fn fsReadText<'a>(jsonParent: &'a Value, sField: &str) -> Result<&'a str, String> {
     if !jsonParent.is_object() { return Err(format!("Expected an object that may hold {sField}")); }
     match &jsonParent[sField] {
         Value::Null => Ok(""),
@@ -17,7 +19,7 @@ fn fsReadText<'a>(jsonParent: &'a Value, sField: &str) -> Result<&'a str, String
 }
 
 /// Read a list of text, taking a missing or null one as empty.
-fn flistReadTexts<'a>(jsonStep: &'a Value, sField: &str) -> Result<Vec<&'a str>, String> {
+pub(crate) fn flistReadTexts<'a>(jsonStep: &'a Value, sField: &str) -> Result<Vec<&'a str>, String> {
     if !jsonStep.is_object() { return Err("Expected a workflow step".into()); }
     match &jsonStep[sField] {
         Value::Null => Ok(Vec::new()),
@@ -28,7 +30,7 @@ fn flistReadTexts<'a>(jsonStep: &'a Value, sField: &str) -> Result<Vec<&'a str>,
 
 /// Spell a path relative to the repository by dropping `/workspace/`, or the
 /// leading slash of any other absolute path.
-fn fsMakeRepoRelative(sPath: &str) -> String {
+pub(crate) fn fsMakeRepoRelative(sPath: &str) -> String {
     if sPath.is_empty() { return String::new(); }
     let sNormal = fsNormalizePosixPathText(sPath);
     if sNormal == "/workspace" { return String::new(); }
@@ -36,7 +38,7 @@ fn fsMakeRepoRelative(sPath: &str) -> String {
 }
 
 /// Resolve a path that a step wrote relative to its own folder.
-fn fsResolveFromStep(sPath: &str, sDirectory: &str) -> String {
+pub(crate) fn fsResolveFromStep(sPath: &str, sDirectory: &str) -> String {
     if sPath.starts_with('/') || sDirectory.is_empty() { return fsMakeRepoRelative(sPath); }
     fsMakeRepoRelative(&format!("{sDirectory}{}{sPath}", if sDirectory.ends_with('/') { "" } else { "/" }))
 }
@@ -65,7 +67,7 @@ pub(crate) fn flistResolveScriptRepoPaths(jsonStep: &Value) -> Result<Vec<String
 /// not to the step; one that cannot be filled is left out. An absolute path is
 /// returned as written, so that the manifest writer refuses it. Python fills
 /// placeholders in file order, which is not kept here, so a path whose result
-/// could depend on that order is an error.
+/// could depend on that order is an error, and so is a field name with a brace.
 pub(crate) fn flistResolveOutputRepoPaths(jsonStep: &Value, jsonWorkflow: &Value) -> Result<Vec<String>, String> {
     let dictWorkflow = jsonWorkflow.as_object().ok_or("Expected a workflow")?;
     let sDirectory = fsReadText(jsonStep, "sDirectory")?;
@@ -80,6 +82,7 @@ pub(crate) fn flistResolveOutputRepoPaths(jsonStep: &Value, jsonWorkflow: &Value
         let mut sFilled = sFile.to_string();
         for (sKey, jsonValue) in dictWorkflow {
             let Some(sValue) = jsonValue.as_str() else { continue; };
+            if sKey.contains(['{', '}']) { return Err(format!("The name {sKey} cannot be used in a path")); }
             let sPlaceholder = format!("{{{sKey}}}");
             let iWritten = sFile.matches(&sPlaceholder).count();
             if sFilled.matches(&sPlaceholder).count() != iWritten { return Err(format!("Filling {sFile} changed how often {sPlaceholder} appears")); }
@@ -117,10 +120,95 @@ pub(crate) fn foptionalsResolveDeclarationRepoPath(jsonStep: &Value) -> Result<O
     Ok((!sPath.is_empty()).then(|| fsMakeRepoRelative(sPath)))
 }
 
+/// List the input files a step declares. They are relative to the repository.
+pub(crate) fn flistResolveInputRepoPaths(jsonStep: &Value) -> Result<Vec<String>, String> {
+    Ok(flistReadTexts(jsonStep, "saInputDataFiles")?.into_iter().filter(|sFile| !sFile.is_empty() && !sFile.contains('{'))
+        .map(|sFile| if sFile.starts_with('/') { sFile.to_string() } else { fsNormalizePosixPathText(sFile) }).collect())
+}
+
+/// Resolve a test file, which some steps record from the repository and others
+/// from their own folder.
+pub(crate) fn fsResolveTestRepoPath(sFile: &str, sDirectory: &str) -> String {
+    let sVerbatim = fsMakeRepoRelative(sFile);
+    let bNamesFolder = !sDirectory.is_empty() && (sVerbatim == sDirectory || sVerbatim.starts_with(&format!("{sDirectory}/")));
+    if bNamesFolder { sVerbatim } else { fsResolveFromStep(sFile, sDirectory) }
+}
+
+/// List the test files a step names, in its records and then in its commands. A file
+/// that both name is listed once.
+pub(crate) fn flistResolveTestRepoPaths(jsonStep: &Value) -> Result<Vec<String>, String> {
+    let sDirectory = fsReadText(jsonStep, "sDirectory")?;
+    let mut saPaths = Vec::new();
+    for sKind in ["dictQualitative", "dictQuantitative", "dictIntegrity"] {
+        let jsonTest = &jsonStep["dictTests"][sKind];
+        if jsonTest.is_null() { continue; }
+        let sFile = fsReadText(jsonTest, "sFilePath")?;
+        if !sFile.is_empty() && !sFile.contains('{') { saPaths.push(fsResolveTestRepoPath(sFile, sDirectory)); }
+    }
+    for sCommand in flistReadTexts(jsonStep, "saTestCommands")? {
+        saPaths.extend(sCommand.split(|sCharacter| fbIsPythonWhitespace(u32::from(sCharacter)))
+            .filter(|sWord| sWord.ends_with(".py") && !sWord.contains('{') && !sWord.starts_with('-')).map(|sWord| fsResolveFromStep(sWord, sDirectory)));
+    }
+    let mut setSeen = BTreeSet::new();
+    saPaths.retain(|sPath| setSeen.insert(sPath.clone()));
+    Ok(saPaths)
+}
+
+/// List every file a step declares, of any kind, in the order that reports use.
+pub(crate) fn flistResolvePublishedRepoPaths(jsonStep: &Value, jsonWorkflow: &Value) -> Result<Vec<String>, String> {
+    let mut saPaths = flistResolveOutputRepoPaths(jsonStep, jsonWorkflow)?;
+    saPaths.sort();
+    saPaths.extend(flistResolveInputRepoPaths(jsonStep)?);
+    saPaths.extend(flistResolveScriptRepoPaths(jsonStep)?);
+    saPaths.extend(flistResolveStandardRepoPaths(jsonStep)?);
+    saPaths.extend(foptionalsResolveDeclarationRepoPath(jsonStep)?);
+    saPaths.extend(flistResolveTestRepoPaths(jsonStep)?);
+    saPaths.retain(|sPath| !sPath.is_empty());
+    Ok(saPaths)
+}
+
+/// Collect every file the project declares, which is what its manifest pins.
+/// Files that a reproduction writes are left out: they would grade themselves.
+pub(crate) fn fsetCollectDeclaredRepoPaths(jsonWorkflow: &Value, listSteps: &[Value]) -> Result<BTreeSet<String>, String> {
+    let bWithTests = jsonWorkflow.get("bArchiveTests").is_none_or(|jsonAnswer| !fbIsBlank(jsonAnswer));
+    let mut setPaths = BTreeSet::new();
+    for jsonStep in listSteps {
+        setPaths.extend(flistResolveOutputRepoPaths(jsonStep, jsonWorkflow)?);
+        setPaths.extend(flistResolveInputRepoPaths(jsonStep)?);
+        setPaths.extend(flistResolveScriptRepoPaths(jsonStep)?);
+        setPaths.extend(foptionalsResolveDeclarationRepoPath(jsonStep)?);
+        if bWithTests {
+            setPaths.extend(flistResolveStandardRepoPaths(jsonStep)?);
+            setPaths.extend(flistResolveTestRepoPaths(jsonStep)?);
+        }
+    }
+    setPaths.retain(|sPath| !sPath.is_empty() && sPath != "REPRODUCED.sha256" && !sPath.starts_with(".vaibify/reproducedManifests/") && !sPath.starts_with(".vaibify/reproductions/"));
+    Ok(setPaths)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn fnCollectEveryKindOfDeclaredFile() {
+        let mut jsonWorkflow = json!({"listSteps":[{"sDirectory":"S", "saOutputDataFiles":["o.csv"], "saInputDataFiles":["raw/in.csv", "REPRODUCED.sha256", ".vaibify/reproductions/r.json", ".vaibify/reproducedManifests/m", "{x}/a"],
+            "saDataCommands":["python run.py"], "sStepKind":"ai-declaration", "sDeclarationFile":" AI.md ", "saTestCommands":["pytest t.py --x.py"],
+            "dictTests":{"dictIntegrity":{"sFilePath":"S/tests/i.py", "sStandardsPath":"S/tests/s.json"}, "dictQualitative":null}}]});
+        let fsCollect = |jsonProject: &Value| fsetCollectDeclaredRepoPaths(jsonProject, jsonProject["listSteps"].as_array().unwrap()).unwrap().into_iter().collect::<Vec<_>>().join(" ");
+        assert_eq!(fsCollect(&jsonWorkflow), "AI.md S/o.csv S/run.py S/t.py S/tests/i.py S/tests/s.json raw/in.csv");
+        jsonWorkflow["bArchiveTests"] = json!(false);
+        assert_eq!(fsCollect(&jsonWorkflow), "AI.md S/o.csv S/run.py raw/in.csv");
+    }
+
+    #[test]
+    fn fnRefuseAPlaceholderNameThatHoldsABrace() {
+        for sKey in ["x{sB", "x}y"] {
+            assert!(flistResolveOutputRepoPaths(&json!({"saPlotFiles":["{sB}"]}), &json!({"sB":"v", sKey:"Plot/a.csv"})).is_err(), "{sKey}");
+        }
+        assert_eq!(flistResolveOutputRepoPaths(&json!({"saPlotFiles":["a.csv"]}), &json!({"x{sB":"v"})).unwrap(), ["a.csv"]);
+    }
 
     #[test]
     fn fnFindTheScriptEachCommandRuns() {
@@ -171,6 +259,14 @@ mod tests {
         ] {
             assert_eq!(foptionalsResolveDeclarationRepoPath(&jsonDeclaration).unwrap().as_deref(), optionalsExpected);
         }
+    }
+
+    #[test]
+    fn fnListOutputsInOrderBeforeOtherFiles() {
+        let jsonStep = json!({"sDirectory":"S", "saPlotFiles":["z.pdf", "b.pdf"], "saOutputDataFiles":["c.csv"], "saInputDataFiles":["a.csv"]});
+        assert_eq!(flistResolvePublishedRepoPaths(&jsonStep, &json!({})).unwrap()[..4], ["S/b.pdf", "S/c.csv", "S/z.pdf", "a.csv"]);
+        let jsonStep = json!({"sDirectory":"S", "dictTests":{"dictIntegrity":{"sFilePath":"S/tests/i.py"}}, "saTestCommands":["python -m pytest tests/i.py", "pytest tests/u.py"]});
+        assert_eq!(flistResolvePublishedRepoPaths(&jsonStep, &json!({})).unwrap(), ["S/tests/i.py", "S/tests/u.py"]);
     }
 
     #[test]
