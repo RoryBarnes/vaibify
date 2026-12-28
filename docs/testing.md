@@ -41,6 +41,52 @@ are part of the step's Level 1 surface; see
 [The PROOF Ladder](proofLadder.md) for how their state feeds the
 project's level.
 
+### Every category is answered
+
+Each of the three categories of a step that must be tested is
+answered: by tests that pass, or by a stated reason it does not apply.
+A category with neither holds the step below Level 1. A step must
+answer when it is not interactive, is not the AI Declaration, and
+declares at least one output data file, because the declared data
+outputs are what all three categories read. An interactive step's
+outputs are given by a person, and your sign-off is the check. A step
+that declares no output data file has nothing for a category to
+examine, and its Unit Tests row is not shown unless it has tests.
+
+A category with no tests and no reason reads **No tests**, in gray,
+with "No tests and no stated reason." beneath it, and the step's Unit
+Tests badge reads **No tests** too once every test the step does have
+passes. There are three ways to answer it:
+
+- **Generate** tests. For each category the generator writes tests or,
+  when it finds nothing of that kind in the step's outputs, states its
+  own reason (see N/A, below).
+- State a reason yourself. The category's **⋯** menu offers
+  **Not applicable…**, which asks for one paragraph of up to 500
+  characters. The reason is saved in the Project file and published
+  with it. The row then reads N/A with "Not applicable (your reason):"
+  and your words; the same menu offers **Change reason…** and
+  **Withdraw reason**. From a terminal on your computer these are
+  `vaibify do declare-test-category-not-applicable` and
+  `vaibify do withdraw-test-category-not-applicable`. Only you can give
+  a reason: an in-container agent is refused both actions, and nothing
+  it writes to a step can add, change, or remove one. Tests take
+  precedence, so a category that has tests accepts no reason.
+- Move a test the step already runs. A test command you added by hand
+  runs outside the three categories and answers none of them, whatever
+  its file is called. When such a command runs one file in the step's
+  `tests/` directory whose name starts with the category's
+  (`test_integrity…`, for example), the **⋯** menu leads with
+  **Move ‹file› into ‹category›**
+  (`vaibify do move-test-command-into-category`, which an agent may
+  also run). The command is moved as it stands and the file keeps its
+  name.
+
+Generating tests replaces a reason you stated only by writing tests for
+that category. If the generator again finds nothing to check, or cannot
+read the outputs, your reason stands. A reason written by the generator
+before vaibify recorded who gave each reason reads as the generator's.
+
 A **Passed** badge is a claim about files. Every poll compares the
 content digests recorded by the last test run with the files as the
 container holds them, hashed inside the container. When that comparison
@@ -228,9 +274,13 @@ sampler:
 | `unintrospectable` | Output files exist but none could be loaded | None from vaibify; the introspector's errors are recorded and the tier is an **Error** naming them, unless the fallback below applies |
 
 A tier with nothing to check is **N/A**: no test file is written for it
-and it reads a gray N/A with the reason beside it (for example, a
-numeric array has no column names or JSON keys for the qualitative tier
-to pin). N/A never blocks Level 1. It means *inapplicable*, never
+and it reads a gray N/A with the reason beside it, marked as found by
+the test generator (for example, a numeric array has no column names
+or JSON keys for the qualitative tier to pin). N/A never blocks
+Level 1, because a stated reason is an answer; a tier with no tests
+and no reason is not N/A (see
+[Every category is answered](#every-category-is-answered)). It means
+*inapplicable*, never
 *unknown*: a tier is N/A only when every declared output was loaded and
 analyzed and none held anything of the tier's kind. If any output could
 not be read, the tier is an **Error** saying which, never N/A and never

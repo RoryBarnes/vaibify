@@ -525,11 +525,17 @@ Level 1 holds the step's own material:
 | **Verification** | Unit tests, dependencies, and your own approval. |
 
 Every step needs your approval. The Verification section has a row
-labeled with your user name; click it to record that you have
-inspected the step's outputs (clicking again cycles through passed,
-failed, and error). No test substitutes for it, and an in-container
-agent cannot set it. Unit tests come in three kinds (integrity,
-qualitative, quantitative) and are built by **Generate Tests**; see the
+labeled with your user name, and the badge on it is a button. Click it
+(or press Enter on it) and choose from its menu: **Sign off** records
+that you have inspected the step's outputs, **Mark failed** records
+that they are wrong, and **Clear sign-off** withdraws either. Opening
+the menu changes nothing, and the choice the step already holds is
+marked. When a sign-off has gone stale the first item reads
+**Sign off again**. No test substitutes for your approval, and an
+in-container agent cannot set it. Unit tests come in three kinds
+(integrity, qualitative, quantitative) and are built by
+**Generate Tests**. A step that declares an output data file must
+answer each kind, with tests or with a reason you state; see the
 [Testing Model](testing.md).
 
 ### Dependencies
@@ -964,11 +970,13 @@ been checked is never shown as passing.
 The ⚠ glyph collects every warning a step carries; hover it for the
 reasons and remedies. **Red** means something is broken now (a test
 failed, a declared file is missing). **Orange** means pending work or
-staleness (something changed since it was verified), or a problem in
-waiting: a test file that none of the step's test commands names,
-whose passing results nothing will renew (see [Testing](testing.md)).
-That last warning costs the step no level. The pencil ✎ on a file
-means it changed since its last verified run.
+staleness (something changed since it was verified), a test category
+with neither tests nor a stated reason (it reads **No tests**; see
+[Every category is answered](testing.md#every-category-is-answered)),
+or a problem in waiting: a test file that none of the step's test
+commands names, whose passing results nothing will renew (see
+[Testing](testing.md)). That last warning costs the step no level. The
+pencil ✎ on a file means it changed since its last verified run.
 
 A file name in red is itself a diagnosis: upright red means the
 declared file is missing, red with a dotted underline means it changed
@@ -1035,8 +1043,8 @@ The rest are optional:
 | `saInputDataFiles` | string array | `[]` | Raw files the step reads that no step produces. |
 | `bNoInputData` | boolean | `false` | Declares that the step needs no input data. |
 | `saDependencies` | string array | `[]` | Extra `{step:…}` tokens for dependencies not in a command. |
-| `saTestCommands` | string array | `[]` | Additional test commands, run after the plots. |
-| `dictTests` | object | — | The step's generated integrity, qualitative, and quantitative tests. |
+| `saTestCommands` | string array | `[]` | Every test command of the step. One that no category lists runs after the categories' and answers none of them. |
+| `dictTests` | object | — | The step's three test categories (`dictIntegrity`, `dictQualitative`, `dictQuantitative`). Each holds its commands (`saCommands`) and test file, or the reason it does not apply (`sNotApplicableReason`), who gave it (`sNotApplicableBy`: `generator` or `researcher`), and, for your own, when (`sNotApplicableRecordedUtc`). The reason fields are written only by the test generator and by your own action; a step update keeps them as stored. |
 | `listRemoteData` | array | `[]` | Provenance of files fetched from a remote source. |
 | `fWallClockBudgetSeconds` | number | `0` (use the Project default) | The step's runtime limit. |
 

@@ -1141,6 +1141,64 @@ space, `iDaemonMemoryBytes` bounds the container — and
 `tests/testDaemonCapacity.py` drives them 16x apart so a test cannot
 pass while reading the wrong one.
 
+## Every test category is answered (Level 1, ruled 2026-12-27)
+
+Each of the three test categories of a step that must be tested is
+answered: by tests that pass, or by a stated reason it does not apply.
+No answer fails, exactly as for the determinism question and for the
+same reason: a value cannot express that someone considered the
+question. A step must answer when it is not interactive, is not the AI
+Declaration, and declares at least one output data file
+(`stepPredicates.fbStepMustAnswerTestCategories`).
+
+Before this the gate read only the stored verification word. An empty
+category was derived to `unnecessary`, which counted green, and a
+category whose field was missing from the verification was never asked
+about, so a step with data commands and no test at all held Level 1.
+The one check that required a test lived in the page. Seven things not
+to undo, each kill-confirmed in `tests/testEveryTestCategoryIsAnswered.py`,
+`tests/testAResearcherStatesWhyACategoryDoesNotApply.py` or
+`tests/testMovingATestCommandIntoItsCategory.py`:
+
+- **The gate reads the answer from `dictTests`, never the stored word.**
+  `stepPredicates.fsTestCategoryAnswer` answers tested, not-applicable,
+  unanswered or not-required. A tested category is met by a recorded
+  pass only: `unnecessary` beside commands is not a pass. `state.json`
+  can hold a stale `unnecessary` until the next derivation.
+- **A missing verification field never skips a category.** The Level 1
+  cell lists one requirement per category that has tests, a reason or
+  no answer, whether or not the field exists, so the cell and its
+  blocker (`test-category-unanswered`, ranked after `axis-not-green`
+  and before `test-freshness-unchecked`) fail on the same set.
+- **Only the test generator and the researcher state a reason.** The
+  two routes that state or withdraw one are user-only in the action
+  catalog, and `fnUpdateStep` keeps the stored reasons whatever a
+  client sends (`testCategoryAnswers.fdictCarryStatedReasons`), on
+  both lanes: the agent lane may write `dictTests`, and it replaced
+  the dictionary wholesale. A reason with no author recorded reads as
+  the generator's.
+- **Only tests replace a researcher's reason.** A generation that again
+  finds nothing to check, or cannot read the outputs, leaves it.
+- **No command is attributed to a category by its file's name at the
+  gate.** The name only decides what the hub OFFERS to move
+  (`testCommandCoverage.ftMovableCommandOfCategory`); the move is an
+  explicit act, and its route takes the command verbatim and accepts
+  no new command text, because test commands are stored and run later.
+- **No Project file is written on load or migration** to add an answer
+  or an author. A write offered to reach one rung lowers another.
+- **A test command outside the categories is a test.** The aggregate is
+  `unnecessary` only for a step with no test command at all; a
+  hand-added command that has not run is `untested`.
+
+Fixtures state their answers through `tests/stepTestFixtures.py`; fix a
+failing fixture by giving it tests or a reason, never by weakening the
+rule. A generator of steps for a property test must be able to reach
+Level 1 (`testTheGeneratorReachesBothSidesOfLevelOne`): when every
+category became a requirement, a generator that drew no answers left
+its property holding of nothing while its mutation survived. Open,
+recorded in `docs/knownDebt.md`: a reason is not tied to the outputs it
+was given for.
+
 ## Contracts added with the appendix-consistency work
 
 - **Unseeded randomness** is written by the lint into

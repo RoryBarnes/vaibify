@@ -91,6 +91,52 @@ half. A step whose outputs were made under other settings or hardware
 carries the server's neutral note (`dictOutputContextNotes`), never
 red (`tests/browser/testOutputContextNoteIsNeutral.py`).
 
+**The page decides no level, no test verdict and no dependency verdict
+(ruled 2026-12-27).** The status check lives in one place, the hub. The
+page once computed a step's Level 1 for itself (the input declaration,
+the sign-off, a fold of the dependency edges, a fold of the tests that
+read only the three categories) and lowered the hub's level wherever
+that check failed. A step whose one test ran outside the categories was
+drawn untested, its files orange and the theme at level 0, beside a
+Level 1 the hub had granted; and that page check was the only place a
+computing step was required to have a test at all. Five things not to
+undo:
+
+- `fiClientProofLevel` returns the hub's `iProofLevel`, and
+  `fbStepIsAtLeastLevel1` reads the hub's Level 1 cell. Do not lower
+  the level in the page "just between polls": after the researcher's
+  own action, ask for one poll (`VaibifyPolling.fnPollFileStatusOnce`).
+- The Unit Tests badge draws `sTestVerdict` and each category row draws
+  its entry of `dictCategories`, both from `dictTestAnswersByStep`
+  (`vaibify/gui/testCategoryAnswers.py`). Every run answer, pipeline test event and
+  generation answer carries the same field (`dictTestAnswers`) beside
+  the axes, so nothing is folded in the page while a poll is awaited.
+- A category with neither tests nor a stated reason reads "No tests":
+  muted, never green, never N/A. N/A is for a stated reason, drawn with
+  whose reason it is, or for a step that need not answer.
+- The Dependencies badge draws `dictDependencyVerdictByStep`, the hub's
+  fold of the step's edges (`dependencyEdges.fsFoldEdgeVerdicts`).
+- A journey that alters the poll to describe a step the seeded project
+  does not hold must carry the hub's answers for that step
+  (`tests/browser/hubTestAnswers.py`), or its rows read "No tests"
+  over the markers it supplies.
+
+`tests/browser/testThePageDrawsTheHubsTestAnswers.py` is the
+kill-confirmed guard; `tests/testDashboardColumnsFrontendContract.py`
+holds the deleted functions out. One page-side fold remains and is
+recorded in `docs/knownDebt.md` (`fnComputeAggregateTestState`).
+
+**A menu acts on the step it was opened for, and a render does not take
+it away.** The sign-off and a test category's actions are chosen from a
+menu (`VaibifySyncManager.fnOpenActionMenu`). Every render of the step
+list rebuilds the control the menu hangs from, and it once closed every
+menu, so a poll landing while the researcher read one took it away. The
+menu now stays open and is moved to the rebuilt control; it closes when
+the step object at that position was replaced (a reload, a reorder),
+because its choice is keyed by position and would land on another step.
+Opening a menu sends nothing. `tests/browser/testTheSignOffIsChosenFromAMenu.py`
+guards all three.
+
 **A level CELL and the rows beneath it must fail on the same set.**
 The Project header's L2 cell counts criteria from a fixed tuple
 (`_T_WORKFLOW_LEVEL2_BASE_CRITERIA`) and INTERSECTS the live blocker
@@ -218,7 +264,9 @@ a screen that contradicted the gate behind it:
   the upstream step's test files were newer than this step's outputs,
   a rule the Level 1 gate never had, so regenerating one step's tests
   turned every step below it red. One function judges an edge now,
-  `_fsJudgeUpstreamEdge`; do not add a comparison to the page. For a
+  `_fsJudgeUpstreamEdge`; do not add a comparison to the page. The
+  badge itself is the hub's fold of those edges
+  (`dictDependencyVerdictByStep`), never one made in the page. For a
   step with a measured output the flag is "any edge is stale". A step
   with none is not judged, so its flag is left as it stood while its
   edges read unknown; the hub's sentence for such an edge says the step

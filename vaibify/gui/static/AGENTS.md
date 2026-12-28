@@ -192,7 +192,33 @@ pattern wholesale.
   exception by design: an undeclared dependency clears when the
   researcher declares it or presses **Dismiss** (a recorded,
   researcher-only decision bound to the script's bytes), and a scan
-  that is not current clears when a scan answers.
+  that is not current clears when a scan answers. A third,
+  `test-category-unanswered`, clears when the category gets tests or
+  the researcher states a reason it does not apply from the category's
+  **⋯** menu (recorded in the Project file, published, and refused to
+  the agent lane).
+- **The page decides no level and no verdict.** The theme's level is
+  the hub's `iProofLevel` (`fiClientProofLevel`), a step holds Level 1
+  when the hub's Level 1 cell says so (`fbStepIsAtLeastLevel1`), the
+  Unit Tests badge and each category row draw the hub's answers
+  (`fdictStepTestAnswers`, from the poll's `dictTestAnswersByStep` and
+  from the `dictTestAnswers` every run answer carries), and the
+  Dependencies badge draws the hub's fold (`fsStepDependencyVerdict`).
+  The page once judged all four, by rules that differed from the
+  gate's. Do not put a fold back, even between polls: after the
+  researcher's own action ask for one poll
+  (`VaibifyPolling.fnPollFileStatusOnce`). A category with no tests and
+  no reason reads "No tests", muted and never green; N/A is for a
+  stated reason, drawn with its author.
+- **The sign-off and a category's actions are chosen from a menu**
+  (`VaibifySyncManager.fnOpenActionMenu`). The sign-off badge is a
+  `<button>` with the plain `.btn` border, never orange; its menu holds
+  Sign off (or Sign off again), Mark failed and Clear sign-off, with
+  the held state marked and disabled, and `fnSetUserVerification`
+  sends the state chosen. Opening a menu sends nothing. A render of
+  the step list does not close an open action menu: it is moved to the
+  rebuilt control, and closes only when the step object at that
+  position was replaced, since its choice is keyed by position.
 - The **Undeclared dependencies** row is drawn in the Level 1
   workbench (`_fsRenderUndeclaredDependenciesRow`), only while the
   Level 1 cell's `listRequirements` carries `dependencies-reconciled`,
@@ -216,7 +242,9 @@ pattern wholesale.
 - The **Dependencies** badge draws the hub's verdict on each edge
   (`flistDependencyEdgesOfStep`, from the poll's
   `dictDependencyEdgesByStep`): its **Step Status** and **Up to date**
-  rows, the hub's sentence for the edge, and the ⚠ line. A stale edge's
+  rows, the hub's sentence for the edge, and the ⚠ line. The badge
+  above them is the hub's fold of the edges
+  (`dictDependencyVerdictByStep`). A stale edge's
   sentence is drawn as a warning; an edge the hub could not judge draws
   the dash with its sentence beneath as a plain note, which says the
   step has no output to compare and whether it is flagged all the same.

@@ -136,16 +136,31 @@ dashboard never hears about.
 
 Committing (`commit-canonical`) and the manifest are L2 preparation,
 not L1 requirements: git-dirty-but-consistent files block L2, never
-L1. A test category with no commands counts green ("N/A") — never
-fabricate trivial tests to satisfy the dashboard.
+L1.
+
+**Every test category is answered.** Each of the three categories of a
+step that declares an output data file needs tests that pass or a
+stated reason it does not apply. A category with neither reads
+"No tests" and holds the step below Level 1 (`test-category-unanswered`;
+its sentence names the categories). Interactive steps and the AI
+Declaration owe no answer. You can answer a category two ways:
+generate its tests (`vaibify-do generate-tests-deterministic`, which
+writes tests or states its own reason when it finds nothing to check),
+or, when the step already runs a test outside the categories whose one
+file is named for the category, `vaibify-do
+move-test-command-into-category`. Stating a reason is the researcher's
+alone: `declare-test-category-not-applicable` is user-only, and a
+reason you put inside `dictTests` is dropped. Never write a trivial
+test to answer a category; if nothing can be tested, tell the
+researcher why and let them state the reason.
 
 All three tiers read a step's declared `saOutputDataFiles`, never its
 figures: integrity says the artifact loads, qualitative says its
 columns/keys/array names are still there, quantitative says the
 numbers match within tolerance. Accepting plots as standard is a
 separate figure-comparison mechanism and does NOT create or enable a
-qualitative test — a step whose only outputs are figures has none, and
-that is N/A, not a gap. The full statement of what each tier does and
+qualitative test — a step whose only outputs are figures owes no
+category an answer, and that is not a gap. The full statement of what each tier does and
 does not prove is in the repo-root agent guide.
 
 L1 also requires the researcher's per-step attestation (`sUser` is
@@ -411,10 +426,11 @@ rather than what to do.
 
 Identifiers are for two situations only: the researcher asked for one,
 or you are writing code or a command they will run. "Step A02 has no
-qualitative tests defined, which counts as N/A — nothing is blocking
-you there" is a report. "`sQualitative` is `unnecessary` because
-`dictQualitative.saCommands` is empty" is the same fact addressed to
-the wrong reader.
+qualitative tests and no stated reason, so it is below Level 1 — I can
+generate them, or you can state why they do not apply" is a report.
+"`dictQualitative.saCommands` is empty and carries no
+`sNotApplicableReason`" is the same fact addressed to the wrong
+reader.
 
 One caveat to state rather than hide: `bScriptStalenessEvaluated` comes
 back `false`, because that one criterion needs a scan only the

@@ -225,6 +225,43 @@ without discussion:
   one (a run of one category when another group's command names the
   file, or a command that selects some of a file's tests) reads the
   category untested until the next poll.
+- A stated reason that a test category does not apply is not tied to
+  the outputs it was given for. The reason, the generator's or the
+  researcher's, stands until it is withdrawn or replaced by tests, so
+  a step that later declares a different output data file is not asked
+  again (`stepPredicates.fsTestCategoryAnswer` reads only whether a
+  reason is stated). The dismissal of a scan-found dependency is bound
+  to its script's bytes; a reason has no such binding. Closing it means
+  recording the declared outputs with the reason and returning the
+  category to unanswered when they differ, and deciding first what a
+  changed CONTENT of an unchanged list should do: the generator's
+  reason "no column names" stops being true the day a column appears.
+  Deferred by the researcher's decision (2026-12-27).
+- A reason recorded before authorship was kept (`sNotApplicableBy`,
+  2026-12-27) reads as the test generator's, because the generator was
+  the only writer vaibify knew of. Until that date the agent lane could
+  have written one through `update-step`, which replaced `dictTests`
+  wholesale, so an old reason is not proof the generator derived it. No
+  Project file is rewritten to say otherwise: a write on load is how a
+  level was once lowered by the act of opening a project.
+- The dashboard still folds one test verdict. When the answer to
+  running a single test category carries no aggregate,
+  `fnComputeAggregateTestState` (`scriptTestManager.js`) folds the
+  step's `sUnitTest` from its category states in the page's copy of the
+  step. The hub's answer to that route carries the aggregate, the axes
+  and its own verdict on every branch (`dictTestAxes`,
+  `dictTestAnswers`), so the fold is a fallback that a hub of this
+  version does not reach, and the Unit Tests badge reads the hub's
+  verdict, never the folded value. It is still a verdict decided in the
+  page, and a later step save from the page sends its copy of the
+  verification.
+- Generating tests rewrites a step's `saTestCommands` from its three
+  categories alone (`_fnApplyGeneratedTests`), so a test command added
+  by hand, which lives outside the categories, is dropped from the
+  list. Its file stays in the `tests/` folder, where the "no test
+  command names it" warning then finds it. A hand-added command whose
+  file is named for a category can be moved into that category first
+  (`move-test-command-into-category`), which keeps it.
 - The files of a test category that became N/A are deleted with no
   re-check of their bytes. The deterministic writer judges them when it
   plans (`_flistFilesAPlanWouldOverwrite`) and names them by path

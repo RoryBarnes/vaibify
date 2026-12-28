@@ -150,9 +150,18 @@ docstring; read it in full before modifying any transition.
 Summary of the fields and invariants:
 
 - `sUnitTest`, `sIntegrity`, `sQualitative`, `sQuantitative` — each is
-  `untested | passed | failed | unnecessary`; `unnecessary` marks a
-  category with no commands, counts as green, and survives
-  invalidation.
+  `untested | passed | failed | unnecessary`. `unnecessary` marks a
+  field with nothing to run and an answer for that: a category with no
+  commands that states a reason it does not apply or belongs to a step
+  that need not answer, and the aggregate of a step with no test
+  command at all. It survives invalidation. A category with no commands
+  and no reason on a step that must answer is `untested`, and the
+  Level 1 gate reads each category's answer from `dictTests`
+  (`stepPredicates.fsTestCategoryAnswer`), never from this word: the
+  `reproducibility-lane` skill has the rule. The poll ships each
+  step's answers and Unit Tests verdict (`dictTestAnswersByStep`,
+  `testCategoryAnswers.py`), and every test-run answer carries the
+  same for its step, so the page folds no test verdict.
 - `sUser` — `untested | passed | failed | stale`.
 - `sPlotStandards` — `passed | stale`.
 - `bUpstreamModified` flags a step whose upstream outputs have
@@ -179,8 +188,9 @@ Invariants:
   is not judged, so its edges read `unknown` and its flag is left as it
   stood, and there the two can differ. Every poll ships each edge's
   verdict and sentence (`dictDependencyEdgesByStep`,
-  `dependencyEdges.py`) for the Dependencies badge, which computes none
-  of it; the sentence for an unjudged edge says the step has no output
+  `dependencyEdges.py`), and the badge's own verdict folded from them
+  (`dictDependencyVerdictByStep`), for the Dependencies badge, which
+  computes none of it; the sentence for an unjudged edge says the step has no output
   to compare and whether it is flagged all the same. An upstream step's
   test files never enter the judgment.
   `testAnEdgeIsStaleExactlyWhenTheFlagIsSet` binds the two for a step

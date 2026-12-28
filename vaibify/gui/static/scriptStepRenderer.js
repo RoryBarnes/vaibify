@@ -273,9 +273,12 @@ var VaibifyStepRenderer = (function () {
 
     var _DICT_REQUIREMENT_LABELS = {
         "sUnitTest": "Unit tests pass",
-        "sIntegrity": "Integrity tests pass",
-        "sQualitative": "Qualitative tests pass",
-        "sQuantitative": "Quantitative tests pass",
+        /* A category is answered by tests that pass or by a stated
+           reason, so its row does not say "pass" alone: a row met by
+           a reason would then claim a test that does not exist. */
+        "sIntegrity": "Integrity tests pass, or a reason is stated",
+        "sQualitative": "Qualitative tests pass, or a reason is stated",
+        "sQuantitative": "Quantitative tests pass, or a reason is stated",
         "user-attestation": "Your sign-off recorded",
         "timing-clean": "Nothing changed since verification",
         "input-data-declared": "Input data declared",
