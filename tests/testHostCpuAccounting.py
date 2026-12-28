@@ -98,8 +98,18 @@ def testAHostCommandsCpuReadingReachesTheRunner(fixtureHostRegistry):
 
 
 @pytest.mark.falsification
-def testHostTimingTextReachesTheOutputUnchanged(fixtureHostRegistry):
-    """Kills: parsing a host command's literal output as a CPU marker."""
+def testHostTimingTextReachesTheOutputUnchanged(
+    fixtureHostRegistry, monkeypatch,
+):
+    """Host output is kept even when it holds the exact marker.
+
+    The marker is random in production; here it is fixed, so that the
+    printed lines match it and only the host rule can keep them.
+
+    Kills: parsing a host command's literal output as a CPU marker.
+    """
+    monkeypatch.setattr(
+        "vaibify.gui.pipelineRunner.secrets.token_hex", lambda iBytes: "")
     listLines = [
         ("stdout", "item __VAIBIFY_CPU__ units"),
         ("stderr", "__VAIBIFY_CPU__ 2 3"),

@@ -28,7 +28,6 @@ from click.testing import CliRunner
 
 from vaibify.cli import commandReconcile
 from vaibify.cli.commandReconcile import fiRunReconcileCommand
-from vaibify.cli.main import main
 from vaibify.config import containerLock, operationJournal
 from vaibify.gui import containerOwnership, hostControlChannel
 from vaibify.gui.hostBusyOracle import fbHostProjectHasLiveRun
@@ -413,7 +412,14 @@ def _fnRunCommandInChild(
     sRegistryDirectory, sRegistryPath, sControlDirectory, listArguments,
     queueResults,
 ):
-    """Child: run one vaibify command as a researcher's terminal would."""
+    """Child: run one vaibify command as a researcher's terminal would.
+
+    Importing the command line runs the first-time setup, which writes to
+    the home folder. So the child gets a home of its own first, and this
+    module, which every spawned child imports, does not import it.
+    """
+    os.environ["HOME"] = sRegistryDirectory
+    from vaibify.cli.main import main
     containerLock._S_LOCK_DIRECTORY = sLockDirectory
     operationJournal._S_JOURNAL_DIRECTORY = sJournalDirectory
     moduleRegistryCoordinator._S_LOCK_PATH = sCoordinatorPath

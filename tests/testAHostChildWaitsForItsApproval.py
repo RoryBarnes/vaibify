@@ -10,6 +10,7 @@ import os
 import pty
 import subprocess
 import sys
+import threading
 
 import pytest
 
@@ -52,6 +53,18 @@ def test_an_approved_command_runs_and_gets_its_own_input(tmp_path):
     assert (tmp_path / "received").read_bytes() == b"  first\nlast"
 
 
+def _fnReadTerminalUntilItCloses(iMaster):
+    """Read what the shell prints, as the hub does.
+
+    On macOS a shell cannot finish while its output lies unread.
+    """
+    try:
+        while os.read(iMaster, 4096):
+            pass
+    except OSError:
+        pass
+
+
 def _fiRunTerminalStub(tmp_path, baApproval):
     """Return the exit code of the stub, or of the shell it became."""
     iMaster, iSlave = pty.openpty()
@@ -64,6 +77,9 @@ def _fiRunTerminalStub(tmp_path, baApproval):
         pass_fds=(iGateRead,), close_fds=True)
     os.close(iSlave)
     os.close(iGateRead)
+    threadReader = threading.Thread(
+        target=_fnReadTerminalUntilItCloses, args=(iMaster,), daemon=True)
+    threadReader.start()
     try:
         if baApproval:
             os.write(iGateWrite, baApproval)
@@ -73,7 +89,8 @@ def _fiRunTerminalStub(tmp_path, baApproval):
     finally:
         if processChild.poll() is None:
             processChild.kill()
-            processChild.wait()
+            processChild.wait(timeout=F_SECONDS)
+        threadReader.join(timeout=F_SECONDS)
         os.close(iMaster)
 
 
