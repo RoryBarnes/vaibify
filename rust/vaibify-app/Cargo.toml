@@ -22,7 +22,7 @@ axum = { version = "=0.8.9", default-features = false, features = ["form", "http
 clap = { version = "=4.6.10", default-features = false, features = ["derive", "error-context", "help", "std", "string", "usage"] }
 bollard = { version = "=0.22.0", default-features = false, features = ["http", "pipe", "ssh", "ssl"] }
 serde = { version = "=1.0.230", default-features = false, features = ["derive", "std"] }
-serde_json = { version = "=1.0.149", default-features = false, features = ["std"] }
+serde_json = { version = "=1.0.149", default-features = false, features = ["std", "float_roundtrip"] }
 futures-util = { version = "=0.3.34", default-features = false, features = ["std", "async-await", "sink"] }
 libc = { version = "=0.2.191", default-features = false, features = ["std"] }
 

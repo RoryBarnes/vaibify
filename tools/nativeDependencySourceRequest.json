@@ -12,7 +12,8 @@
         "version": "=1.0.149",
         "default-features": false,
         "features": [
-          "std"
+          "std",
+          "float_roundtrip"
         ]
       },
       "sha2": {
@@ -99,7 +100,8 @@
       "sVersion": "=1.0.149",
       "bDefaultFeatures": false,
       "saFeatures": [
-        "std"
+        "std",
+        "float_roundtrip"
       ]
     },
     "futures-util": {

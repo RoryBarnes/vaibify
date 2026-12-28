@@ -58,6 +58,9 @@ S_LOG_WARNING_PREFIX = "WARNING: "
 class _DropNotice(str):
     """The line that stands where output was dropped, and how much was."""
 
+    # Each notice sets its own; declared here so that readers and checkers see it.
+    iDropped = 0
+
     def __new__(cls, iDropped):
         sNotice = super().__new__(cls, (
             f"{S_LOG_WARNING_PREFIX}{iDropped} line(s) of output are "

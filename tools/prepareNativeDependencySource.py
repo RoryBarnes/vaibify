@@ -16,7 +16,7 @@ DICT_BASELINE = {
     "vaibify-domain": {},
     "vaibify-runtime": {
         "vaibify-domain": {"path": "../vaibify-domain"},
-        "serde_json": {"version": "=1.0.149", "default-features": False, "features": ["std"]},
+        "serde_json": {"version": "=1.0.149", "default-features": False, "features": ["std", "float_roundtrip"]},
         "sha2": {"version": "=0.10.9", "default-features": False, "features": ["std"]},
     },
     "vaibify-app": {"vaibify-domain": {"path": "../vaibify-domain"}, "vaibify-runtime": {"path": "../vaibify-runtime"}},

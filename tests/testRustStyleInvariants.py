@@ -43,7 +43,7 @@ DICT_EXPECTED_TYPE_FAMILIES = {
         "DockerRuntime", "StartFailure", "StartRetryObservation", "DockerStartRefusal", "StartDetail",
         "StartResultState", "StartProgress", "StartCancelOutcome", "StartCancelObservation", "StartCancelState", "Waker",
         "BrowserStartCancelWait", "BrowserStartCancelReport", "Condvar",
-        "BrowserContainerRead", "DownloadDecision", "ArchiveRecord", "LevelOneFacts", "LevelTwoFacts", "LevelEvidence", "ArchivedDeposit", "DepositAnswer", "HostEvidence", "RerunFacts", "CheckerAnswer", "RecordFacts", "ReportFacts", "LabelEvidence", "RequirementRule", "RerunWatch", "RemoteChecks", "GitDouble", "LockAnswers", "StampFacts", "LayerKind", "LayerEntry", "ImageLayer", "RebuildLock", "LimitChange", "HostConfig",
+        "BrowserContainerRead", "DownloadDecision", "HubSlot", "TemporaryFile", "MountHost", "BindingPlace", "BindingRefusal", "RecordUse", "SetAsideRefusal", "BindingFile", "RecordFolder", "MigrationJournal", "LayoutScope", "LayoutRefusal", "StoredLayout", "LayoutFolder", "ArchiveRecord", "LevelOneFacts", "LevelTwoFacts", "LevelEvidence", "ArchivedDeposit", "DepositAnswer", "HostEvidence", "RerunFacts", "CheckerAnswer", "RecordFacts", "ReportFacts", "LabelEvidence", "RequirementRule", "RerunWatch", "RemoteChecks", "GitDouble", "LockAnswers", "StampFacts", "LayerKind", "LayerEntry", "ImageLayer", "RebuildLock", "LimitChange", "HostConfig",
         "ReadinessReport", "ReadinessProbe", "ReadinessDetails",
         "DesiredContainerLimits", "PipelineRun", "PipelineObservation", "DurableWork",
         "BrowserLane", "BrowserActivity", "BrowserConnection", "BrowserSocketTask", "StartReservation", "LiveStartReservation",

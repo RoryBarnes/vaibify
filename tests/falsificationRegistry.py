@@ -44154,7 +44154,11 @@ LIST_FALSIFICATIONS = [
     Falsification(
         nodeid='tests/testKeepAliveSpawnLedger.py::test_a_listing_with_no_process_is_not_none_running',
         source='vaibify/config/processLiveness.py',
-        old='    return listRows if bListedAnyProcess else None\n',
+        old=(
+            '    if not bListedAnyProcess:\n'
+            '        return None\n'
+            '    return listRows\n'
+        ),
         new='    return listRows\n',
     ),
     Falsification(

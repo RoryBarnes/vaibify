@@ -318,7 +318,9 @@ def _flistParseProcessesNamed(sOutput, sCommandName, iOwnUid):
             "iPid": iPid, "iParentPid": iParentPid, "sCommand": sCommand,
             "datetimeStart": _fdatetimeStartFromElapsed(datetimeNow, tParts[3]),
         })
-    return listRows if bListedAnyProcess else None
+    if not bListedAnyProcess:
+        return None
+    return listRows
 
 
 def _fdatetimeStartFromElapsed(datetimeNow, sElapsed):

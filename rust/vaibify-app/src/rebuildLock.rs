@@ -32,13 +32,13 @@ fn fsNameLockFile(sResource: &str) -> String { format!("shadow-{}.lock", &fsComp
 
 fn fbNamesRebuildLock(sName: &str) -> bool { sName.strip_prefix("shadow-").and_then(|sRest| sRest.strip_suffix(".lock")).is_some_and(|sDigest| fbIsLowercaseHexIdentifier(sDigest, 16)) }
 
-fn ffileOpenLock(pathLock: &Path, bCreate: bool) -> io::Result<File> {
+pub(crate) fn ffileOpenLock(pathLock: &Path, bCreate: bool) -> io::Result<File> {
     OpenOptions::new().read(true).write(true).create(bCreate).truncate(false).mode(0o600).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC).open(pathLock)
 }
 
 /// Whether the open file is still the one at the path. A lock on a file that was removed in
 /// between would exclude nobody.
-fn fbIsStillThePath(fileLock: &File, pathLock: &Path) -> bool {
+pub(crate) fn fbIsStillThePath(fileLock: &File, pathLock: &Path) -> bool {
     let (Ok(recordOpen), Ok(recordNamed)) = (fileLock.metadata(), std::fs::symlink_metadata(pathLock)) else { return false };
     (recordOpen.ino(), recordOpen.dev()) == (recordNamed.ino(), recordNamed.dev())
 }

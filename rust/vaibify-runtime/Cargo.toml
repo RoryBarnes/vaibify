@@ -15,7 +15,7 @@ doctest = false
 
 [dependencies]
 vaibify-domain = { path = "../vaibify-domain" }
-serde_json = { version = "=1.0.149", default-features = false, features = ["std"] }
+serde_json = { version = "=1.0.149", default-features = false, features = ["std", "float_roundtrip"] }
 sha2 = { version = "=0.10.9", default-features = false, features = ["std"] }
 
 [[test]]

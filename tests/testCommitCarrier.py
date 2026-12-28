@@ -300,31 +300,35 @@ def test_cancelled_requester_leaves_drain_held_until_worker_ends():
         def fnWorker(supervisor):
             del supervisor
             eventStarted.set()
-            eventRelease.wait(5)
+            eventRelease.wait(60)
             listEffects.append("committed")
             return "done"
 
-        taskRequest = asyncio.get_running_loop().create_task(
-            commitCarrier.fdictRunLockHeldMutation(
-                appState, S_CONTAINER_NAME, S_CONTAINER_ID,
-                dictLaneTuple, "helper", "slowWrite", fnWorker,
-            ),
-        )
-        await asyncio.to_thread(eventStarted.wait, 5)
-        supervisor = next(
-            iter(appState.dictMutationSupervisors.values()),
-        )
-        taskRequest.cancel()
-        with pytest.raises(asyncio.CancelledError):
-            await taskRequest
-        lockMutation = sessionLifecycle.flockContainerMutationForAppState(
-            appState, S_CONTAINER_NAME,
-        )
-        with pytest.raises(asyncio.TimeoutError):
-            await asyncio.wait_for(lockMutation.acquire(), 0.3)
-        assert listEffects == []
-        eventRelease.set()
-        await asyncio.wait_for(supervisor.taskSupervisor, 5)
+        try:
+            taskRequest = asyncio.get_running_loop().create_task(
+                commitCarrier.fdictRunLockHeldMutation(
+                    appState, S_CONTAINER_NAME, S_CONTAINER_ID,
+                    dictLaneTuple, "helper", "slowWrite", fnWorker,
+                ),
+            )
+            assert await asyncio.to_thread(eventStarted.wait, 60)
+            supervisor = next(
+                iter(appState.dictMutationSupervisors.values()),
+            )
+            taskRequest.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await taskRequest
+            lockMutation = sessionLifecycle.flockContainerMutationForAppState(
+                appState, S_CONTAINER_NAME,
+            )
+            with pytest.raises(asyncio.TimeoutError):
+                await asyncio.wait_for(lockMutation.acquire(), 0.3)
+            assert listEffects == []
+        finally:
+            eventRelease.set()
+        # This limit only catches a hang. Settling starts the journal
+        # program twice, and each start may take up to 60 seconds.
+        await asyncio.wait_for(supervisor.taskSupervisor, 150)
         await asyncio.wait_for(lockMutation.acquire(), 2)
         lockMutation.release()
         assert listEffects == ["committed"]
