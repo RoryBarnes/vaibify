@@ -261,14 +261,18 @@ mod tests {
         }
         symlink(recordHost.pathHome.join(".ssh"), recordHost.pathHome.join("harmless")).unwrap();
         assert!(fnCheckFolder(&recordHost, "harmless", false).unwrap_err().contains("denied location"));
-        let jsonOutside = json!({"host": "/usr", "container": "/mnt"});
+        // A folder of this test, because a system folder can hold too much to be searched.
+        let pathOutside = recordHost.pathHome.with_extension("outside");
+        fs::create_dir_all(&pathOutside).unwrap();
+        let jsonOutside = json!({"host": pathOutside, "container": "/mnt"});
         assert!(fnCheckMount(&jsonOutside, &recordHost, None, None).unwrap_err().contains("outside the user's home"));
-        assert_eq!(fnCheckMount(&jsonOutside, &recordHost, Some(Path::new("/usr")), None), Ok(()));
-        recordHost.pathWorking = "/usr".into();
+        assert_eq!(fnCheckMount(&jsonOutside, &recordHost, Some(&pathOutside), None), Ok(()));
+        recordHost.pathWorking.clone_from(&pathOutside);
         for sNothing in ["", "/"] { assert!(fnCheckMount(&jsonOutside, &recordHost, Some(Path::new(sNothing)), None).is_err(), "{sNothing:?}"); }
         let pathReal = std::mem::take(&mut recordHost.pathHome);
         assert!(fnCheckMount(&jsonOutside, &recordHost, None, None).unwrap_err().contains("outside the user's home"));
         recordHost.pathHome = pathReal;
+        fs::remove_dir(&pathOutside).unwrap();
         fs::remove_dir_all(&recordHost.pathHome).unwrap();
     }
 

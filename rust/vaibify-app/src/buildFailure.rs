@@ -4,10 +4,11 @@
 
 use serde_json::{json, Value};
 use vaibify_domain::pythonWhitespace::fbIsPythonWhitespace;
-use crate::containerFailure::{fbIsDiskFull, fsDescribeColimaCommand, ftDescribeFullDisk, ftDescribeUnknownRuntime, DockerRuntime};
+use crate::containerFailure::{fbIsDiskFull, ftDescribeFullDisk, DockerRuntime};
 use crate::imageDeposit::fsTrim;
 use crate::levelThreeBlockers::flistSplitLines;
 use crate::pythonCharacters::fbIsPythonWordCharacter;
+use crate::runtimeRemedies::ftDescribeMoreMemory;
 
 const LIST_FAILURE_WORDS: [&str; 26] = [
     "this build stopped on purpose", "e: ", "error", "could not resolve", "temporary failure resolving", "failed to fetch", "no space left", "enospc", "errno 28",
@@ -63,12 +64,7 @@ fn fbWasKilled(sText: &str) -> bool {
 }
 
 fn fjsonDiagnoseKilled(recordRuntime: DockerRuntime<'_>) -> Value {
-    let (sRemedy, sCommand) = match recordRuntime {
-        DockerRuntime::Colima { sProfile } => ("Give the Colima virtual machine more memory. It must be stopped first, and every container it hosts stops with it.".to_string(), format!("{} && {} --memory 8", fsDescribeColimaCommand("stop", sProfile), fsDescribeColimaCommand("start", sProfile))),
-        DockerRuntime::Desktop { .. } => ("Raise the memory limit in Docker Desktop: Settings -> Resources -> Memory. There is no command-line equivalent.".into(), String::new()),
-        DockerRuntime::LinuxRootful | DockerRuntime::LinuxRootless => ("This daemon runs directly on the host, so it has as much memory as the host does. Lower the project's memory cap in vaibify.yml instead, or add host RAM.".into(), String::new()),
-        DockerRuntime::Unknown => ftDescribeUnknownRuntime(),
-    };
+    let (sRemedy, sCommand) = ftDescribeMoreMemory(recordRuntime);
     json!({"sHint":format!("A build step was killed (exit 137), which is what the kernel does to a process when the Docker daemon runs out of memory. {sRemedy}"), "sCommand":sCommand, "sBranch":"out-of-memory"})
 }
 

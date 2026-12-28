@@ -16,6 +16,12 @@ use crate::journalResourceLease::JournalResourceError;
 
 const S_LIFECYCLE_DIRECTORY: &str = "lifecycleLocks";
 const I_MAXIMUM_HOLDER_BYTES: u64 = 4096;
+/// What can happen to a container name, as others read it while its lock is held.
+pub(crate) const LIST_OPERATIONS: [&str; 18] = [
+    "built", "checked", "config-patch", "containerized", "created", "deleted", "destroyed",
+    "pinned", "promoted", "reconciled", "removed", "renamed", "repaired", "returned to host mode",
+    "started", "stopped", "switched", "tagged",
+];
 
 #[derive(Debug)]
 pub(crate) enum ClaimLifecycleLockError {
@@ -177,7 +183,7 @@ impl ClaimLifecycleRoot<'_> {
     ) -> Result<(), ResourceAcquisitionError> {
         let sStartedIso = crate::ownedChild::foptionalsReadCurrentClaimIso().ok_or_else(||
             ResourceAcquisitionError::ferrorRefuse(ResourceAcquisitionRefusal::ClaimClockOutOfRange))?;
-        let baPayload = fbaEncodeCheckedPayload(std::process::id(), sName, &sStartedIso);
+        let baPayload = fbaEncodeHolder(std::process::id(), "checked", sName, &sStartedIso);
         self.fgenericObserveVerifiedLockName(fileLock, recordLeaf, pathLock, |_| ())?;
         fileLock.seek(SeekFrom::Start(0)).and_then(|_| fileLock.set_len(0))
             .and_then(|()| fileLock.write_all(&baPayload)).map_err(|errorIo|
@@ -211,17 +217,17 @@ impl ClaimLifecycleRoot<'_> {
     }
 }
 
-fn fbaEncodeCheckedPayload(iPid: u32, sName: &str, sStartedIso: &str) -> Vec<u8> {
+pub(crate) fn fbaEncodeHolder(iPid: u32, sOperation: &str, sName: &str, sStartedIso: &str) -> Vec<u8> {
     // Python writes json.dumps(..., indent=2), with no trailing newline.
     format!(r#"{{
   "iPid": {iPid},
-  "sOperation": "checked",
+  "sOperation": "{sOperation}",
   "sStartedIso": "{sStartedIso}",
   "sProjectName": "{sName}"
 }}"#).into_bytes()
 }
 
-fn ftObserveBusyHolder(fileObserved: &mut File) -> (&'static str, u32) {
+pub(crate) fn ftObserveBusyHolder(fileObserved: &mut File) -> (&'static str, u32) {
     let optionaljsonHolder = (|| {
         let recordBefore = fileObserved.metadata().ok()?;
         if recordBefore.len() > I_MAXIMUM_HOLDER_BYTES { return None; }
@@ -235,11 +241,7 @@ fn ftObserveBusyHolder(fileObserved: &mut File) -> (&'static str, u32) {
     let Some(jsonHolder) = optionaljsonHolder else { return ("changed", 0); };
     let sOperation = jsonHolder.get("sOperation").and_then(serde_json::Value::as_str);
     // A known operation can be shown safely. Arbitrary file text never becomes a diagnostic.
-    let sKnownOperation = [
-        "built", "checked", "config-patch", "containerized", "created", "deleted", "destroyed",
-        "pinned", "promoted", "reconciled", "removed", "renamed", "repaired", "returned to host mode",
-        "started", "stopped", "switched", "tagged",
-    ].into_iter().find(|&sKnown| sOperation == Some(sKnown)).unwrap_or("changed");
+    let sKnownOperation = LIST_OPERATIONS.into_iter().find(|&sKnown| sOperation == Some(sKnown)).unwrap_or("changed");
     let iHolderPid = jsonHolder.get("iPid").and_then(serde_json::Value::as_u64)
         .and_then(|iPid| i32::try_from(iPid).ok()).unwrap_or_default() as u32;
     (sKnownOperation, iHolderPid)

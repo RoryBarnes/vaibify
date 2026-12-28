@@ -92,6 +92,14 @@ pub(crate) fn ffileHoldRecordLock(pathRecord: &Path) -> io::Result<File> {
     Ok(fileLock)
 }
 
+/// Make a folder that is closed to other users, or close the one that is there. One that belongs to
+/// somebody else stays as it is.
+pub(crate) fn fnMakePrivateFolder(pathFolder: &Path) -> io::Result<()> {
+    DirBuilder::new().recursive(true).mode(0o700).create(pathFolder)?;
+    let _ = std::fs::set_permissions(pathFolder, Permissions::from_mode(0o700));
+    Ok(())
+}
+
 /// Read a text file. Opening never waits, so that a pipe at this place cannot stop vaibify.
 pub(crate) fn fsReadOrdinaryFile(pathFile: &Path) -> io::Result<String> {
     let mut fileOpen = OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC).open(pathFile)?;

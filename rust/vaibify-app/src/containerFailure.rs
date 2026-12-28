@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 use crate::pythonCharacters::{fbIsPythonWordCharacter, foptionaliReadDecimalDigit};
+use crate::runtimeRemedies::{ftDescribeLargerDisk, ftDescribeReclaimedDisk, ftDescribeRestart, ftDescribeUnavailableDaemon};
 use vaibify_domain::pythonWhitespace::fbIsPythonWhitespace;
 
 #[derive(Clone, Copy)]
@@ -50,102 +51,24 @@ fn foptionalsFindAllocatedPort(sLower: &str) -> Option<&str> {
     None
 }
 
-pub(crate) fn fsDescribeColimaCommand(sVerb: &str, sProfile: &str) -> String {
-    match sProfile {
-        "" | "default" => format!("colima {sVerb}"),
-        _ => format!("colima {sVerb} --profile {sProfile}"),
-    }
-}
-
-pub(crate) fn ftDescribeUnknownRuntime() -> (String, String) {
-    (concat!(
-        "vaibify could not identify which Docker runtime this host uses, ",
-        "so it will not guess at the command that manages it. Find out ",
-        "which one is active first -- the command below lists every ",
-        "context and marks the current one.",
-    ).into(), "docker context ls".into())
-}
-
-pub(crate) fn ftDescribeUnavailableDaemon(recordRuntime: DockerRuntime<'_>) -> (String, String) {
-    match recordRuntime {
-        DockerRuntime::Colima { sProfile } => ("The Colima virtual machine is not running.".into(),
-            fsDescribeColimaCommand("start", sProfile)),
-        DockerRuntime::Desktop { bMacOs: true } => (concat!(
-            "Docker Desktop is not running. Start it and wait for ",
-            "the whale icon to stop animating.",
-        ).into(), "open -a Docker".into()),
-        DockerRuntime::Desktop { bMacOs: false } => (concat!(
-            "Docker Desktop is not running. Start it from your ",
-            "application launcher, or through its user service.",
-        ).into(), "systemctl --user start docker-desktop".into()),
-        DockerRuntime::LinuxRootless => (concat!(
-            "The rootless Docker daemon is not running. Start it as ",
-            "your own user -- `sudo` would start the rootful daemon, ",
-            "which your Docker context does not point at.",
-        ).into(), "systemctl --user start docker".into()),
-        DockerRuntime::LinuxRootful => ("The system Docker daemon is not running.".into(),
-            "sudo systemctl start docker".into()),
-        DockerRuntime::Unknown => ftDescribeUnknownRuntime(),
-    }
-}
-
+/// Say what to do when Docker's socket is closed to the user. The group `docker` governs only the
+/// daemon of the system, so nobody else is told to join it.
 pub(crate) fn ftDescribePermissionFailure(recordRuntime: DockerRuntime<'_>) -> (String, String) {
-    let (sHint, sCommand) = match recordRuntime {
-        DockerRuntime::LinuxRootful => return (concat!(
-            "Docker socket permission was denied. Add your ",
-            "user to the 'docker' group and re-login.",
-        ).into(), "sudo usermod -aG docker $USER".into()),
-        DockerRuntime::Colima { sProfile } => (concat!(
-            "Restart the Colima virtual machine. Every container it ",
-            "hosts stops with it.",
-        ).into(), fsDescribeColimaCommand("restart", sProfile)),
-        DockerRuntime::Desktop { .. } => (concat!(
-            "Restart Docker Desktop from its menu (Troubleshoot -> ",
-            "Restart). Every container it hosts stops with it.",
-        ).into(), String::new()),
-        DockerRuntime::LinuxRootless => ("Restart the rootless daemon. Every container it hosts stops with it.".into(),
-            "systemctl --user restart docker".into()),
-        DockerRuntime::Unknown => ftDescribeUnknownRuntime(),
-    };
+    if let DockerRuntime::LinuxRootful = recordRuntime {
+        return ("Docker socket permission was denied. Add your user to the 'docker' group and re-login.".into(), "sudo usermod -aG docker $USER".into());
+    }
+    let (sHint, sCommand) = ftDescribeRestart(recordRuntime);
     (format!("Docker socket permission was denied, so the socket is not owned the way this host expects. {sHint}"), sCommand)
 }
 
 pub(crate) fn ftDescribeFullDisk(recordRuntime: DockerRuntime<'_>, sCause: &str) -> (String, String) {
-    let mut sHint = String::from(sCause);
-    sHint.push_str(concat!(
-        " `docker system df` shows what holds it. ",
-        "Reclaim the build cache first -- it is usually the largest ",
-        "reclaimable thing and no envelope pins it. Then `docker ",
-        "image prune` for dangling layers. Do NOT run `docker system ",
-        "prune -a`: it removes every image without a running ",
-        "container, which on this machine includes the image your ",
-        "project's environment snapshot pins by digest. If that is not enough",
-    ));
-    match recordRuntime {
-        DockerRuntime::Unknown => sHint.push_str(", enlarge the daemon's disk."),
-        DockerRuntime::Desktop { .. } => sHint.push_str(concat!(
-            ": Raise the disk image size in Docker Desktop: Settings -> ",
-            "Resources -> Virtual disk limit.",
-        )),
-        DockerRuntime::LinuxRootful | DockerRuntime::LinuxRootless => sHint.push_str(concat!(
-            ": This daemon stores images on the host filesystem, so its ",
-            "headroom is the host's. Free space on the filesystem ",
-            "holding Docker's data root. (docker info --format '{{.DockerRootDir}}')",
-        )),
-        DockerRuntime::Colima { sProfile } => {
-            sHint.push_str(concat!(
-                ": Restart Colima asking for a larger disk. Current Colima ",
-                "versions grow the virtual machine's disk in place when ",
-                "the configured size increases; if yours does not, the ",
-                "size will simply be unchanged and nothing is lost. Only ",
-                "then consider recreating the VM -- which DESTROYS every ",
-                "image and volume in it, so deposit or push anything you need first.",
-            ));
-            sHint.push_str(&format!(" ({} && {} --disk 100)",
-                fsDescribeColimaCommand("stop", sProfile), fsDescribeColimaCommand("start", sProfile)));
-        }
-    }
-    (sHint, "docker builder prune".into())
+    let (sReclaim, sCommand) = ftDescribeReclaimedDisk();
+    let sEnlarge = match (recordRuntime, ftDescribeLargerDisk(recordRuntime)) {
+        (DockerRuntime::Unknown, _) => String::from(", enlarge the daemon's disk."),
+        (_, (sHint, sLarger)) if sLarger.is_empty() => format!(": {sHint}"),
+        (_, (sHint, sLarger)) => format!(": {sHint} ({sLarger})"),
+    };
+    (format!("{sCause} `docker system df` shows what holds it. {sReclaim} If that is not enough{sEnlarge}"), sCommand)
 }
 
 fn ftDescribeBusyPort(sLower: &str) -> (String, String) {

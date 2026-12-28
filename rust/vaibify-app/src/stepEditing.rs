@@ -10,7 +10,7 @@ use crate::pythonValues::fsReadLooseText;
 use crate::stateDocument::fsFingerprintDefinition;
 use crate::workflowMigrations::{fnChangeReferences, fnNameSteps, fnReferToStepsByName};
 
-const LIST_TEST_KINDS: [(&str, &str); 3] = [("dictIntegrity", "sIntegrity"), ("dictQualitative", "sQualitative"), ("dictQuantitative", "sQuantitative")];
+pub(crate) const LIST_TEST_KINDS: [(&str, &str); 3] = [("dictIntegrity", "sIntegrity"), ("dictQualitative", "sQualitative"), ("dictQuantitative", "sQuantitative")];
 
 /// Make a new step from what was asked for. A field that is missing or empty gets its default.
 pub(crate) fn fjsonMakeStep(jsonRequest: &Value) -> Value {

@@ -3,7 +3,8 @@
 
 use std::collections::BTreeSet;
 use vaibify_domain::pythonWhitespace::fbIsPythonWhitespace;
-use crate::containerFailure::{fbIsDaemonUnavailable, fbIsDiskFull, fsDescribeColimaCommand, ftDescribeFullDisk, ftDescribePermissionFailure, ftDescribeUnavailableDaemon, ftDescribeUnknownRuntime, DockerRuntime};
+use crate::containerFailure::{fbIsDaemonUnavailable, fbIsDiskFull, ftDescribeFullDisk, ftDescribePermissionFailure, DockerRuntime};
+use crate::runtimeRemedies::{ftDescribeStaleLock, ftDescribeUnavailableDaemon};
 
 const S_HIDDEN_PATH: &str = "<host path>";
 
@@ -13,11 +14,7 @@ fn fbHasAny(sText: &str, saParts: &[&str]) -> bool { saParts.iter().any(|sPart| 
 pub(crate) fn ftDiagnoseConnection(sError: &str, bOnLinux: bool, recordRuntime: DockerRuntime<'_>) -> (String, String) {
     let sLower = sError.to_lowercase();
     if fbIsDiskFull(&sLower) { return ftDescribeFullDisk(recordRuntime, "The Docker daemon's disk is full."); }
-    if sLower.contains("in use by instance") {
-        let DockerRuntime::Colima { sProfile } = recordRuntime else { return ftDescribeUnknownRuntime(); };
-        return ("Colima's VM lock is stale, likely from an unclean shutdown. Force-stop and restart it.".into(),
-            format!("{} --force && {}", fsDescribeColimaCommand("stop", sProfile), fsDescribeColimaCommand("start", sProfile)));
-    }
+    if sLower.contains("in use by instance") { return ftDescribeStaleLock(recordRuntime); }
     if fbIsDaemonUnavailable(&sLower) { return ftDescribeUnavailableDaemon(recordRuntime); }
     // A connection that finds no socket names neither the socket nor Docker, so it is looked for
     // before a missing program.

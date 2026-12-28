@@ -4,16 +4,15 @@
 //! The number of them is limited, so that a script that starts vaibify in a loop does no harm.
 #![forbid(unsafe_code)]
 
-use std::fs::{DirBuilder, File, Permissions, TryLockError};
+use std::fs::{File, TryLockError};
 use std::io::{self, Seek, Write};
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 
 use crate::calendarClock::{foptionaliReadUtcMicroseconds, I_UNIX_EPOCH_MICROSECONDS};
-use crate::durableFile::fsReadOrdinaryFile;
+use crate::durableFile::{fnMakePrivateFolder, fsReadOrdinaryFile};
 use crate::ownedChild::{foptionalsReadCurrentClaimIso, ftObserveProcessClaim, ProcessClaimObservation};
 use crate::pythonValues::fsWriteIndentedJson;
 use crate::rebuildLock::{fbIsStillThePath, ffileOpenLock};
@@ -77,10 +76,11 @@ async fn fbIsLeftOver(pathSlot: &Path) -> bool {
 /// Remove the files of sessions that are gone. One whose lock is held stays, whatever stands in it.
 async fn fnRemoveLeftOvers(pathVaibify: &Path) {
     for pathSlot in flistFindSlots(pathVaibify) {
+        let optionalsJudged = fsReadOrdinaryFile(&pathSlot).ok();
         if !fbIsLeftOver(&pathSlot).await { continue; }
         let Ok(fileSlot) = ffileOpenLock(&pathSlot, false) else { continue; };
         // A hub that has just started may have written the file anew before it was locked here.
-        if fileSlot.try_lock().is_ok() && fbIsLeftOver(&pathSlot).await { drop(HubSlot { fileSlot, pathSlot }); }
+        if fileSlot.try_lock().is_ok() && fsReadOrdinaryFile(&pathSlot).ok() == optionalsJudged { drop(HubSlot { fileSlot, pathSlot }); }
     }
 }
 
@@ -89,8 +89,7 @@ pub(crate) async fn frecordTakeSlot(pathVaibify: &Path, sRole: &str, iPort: u16,
     let (pathFolder, iPid) = (fpathFindFolder(pathVaibify), std::process::id());
     let pathSlot = pathFolder.join(format!("{iPid}.slot"));
     let fsDescribe = |errorIo: io::Error| format!("The list of vaibify sessions, {}, could not be written: {errorIo}", pathFolder.display());
-    DirBuilder::new().recursive(true).mode(0o700).create(&pathFolder).map_err(fsDescribe)?;
-    let _ = std::fs::set_permissions(&pathFolder, Permissions::from_mode(0o700));
+    fnMakePrivateFolder(&pathFolder).map_err(fsDescribe)?;
     fnRemoveLeftOvers(pathVaibify).await;
     let iActive = flistFindSlots(pathVaibify).iter().filter(|pathOther| fbIsHeld(pathOther)).count();
     if iActive >= I_MAXIMUM_SESSIONS {
@@ -132,6 +131,7 @@ pub(crate) fn foptionaljsonFindHub(pathVaibify: &Path, iPort: u16) -> Option<Val
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::{fs::Permissions, os::unix::fs::PermissionsExt};
 
     fn fpathMakeVaibify(sName: &str) -> PathBuf {
         let pathVaibify = std::env::temp_dir().join(format!("hubSlots-{}-{sName}", std::process::id()));
@@ -154,6 +154,7 @@ mod tests {
         for _ in 0..30 {
             fnRemoveLeftOvers(pathVaibify).await;
             if !fpathFindFolder(pathVaibify).join(sName).exists() { return; }
+            tokio::time::sleep(Duration::from_millis(100)).await;
         }
     }
 

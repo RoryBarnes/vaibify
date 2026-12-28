@@ -11,7 +11,7 @@ pub(crate) fn fdResolveTimeoutSeconds(
         .unwrap_or(dFallback)
 }
 
-fn foptionaldParseTimeoutSeconds(sValue: &str) -> Option<f64> {
+pub(crate) fn foptionaldParseTimeoutSeconds(sValue: &str) -> Option<f64> {
     let sTrimmed = sValue.trim_matches(|sCharacter| fbIsPythonWhitespace(sCharacter as u32));
     if ["never", "off", "none", "disabled"].iter().any(|sToken| sTrimmed.eq_ignore_ascii_case(sToken)) {
         return Some(f64::INFINITY);
