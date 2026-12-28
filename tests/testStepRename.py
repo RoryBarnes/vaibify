@@ -323,6 +323,25 @@ def test_apply_moves_the_marker_and_rewrites_its_directory():
     assert dictMarker["sDirectory"] == "NewStep"
 
 
+@pytest.mark.falsification
+def test_a_renamed_marker_that_named_no_directory_names_its_new_one():
+    """Older markers record none, and the new filename may be ambiguous.
+
+    Kills: rewriting the directory only when the marker already has one
+    """
+    sMarkerDir = ".vaibify/test_markers/study"
+    filesRepo = _FakeRepoFiles({
+        sMarkerDir + "/OldStep.json": json.dumps({"sLabel": "A01"}),
+    })
+    _fdictApply(_fdictWorkflow(), {
+        "test -e": (1, ""), "test -d": (0, ""), "git mv": (0, ""),
+    }, filesRepo)
+    dictMarker = json.loads(
+        filesRepo.dictFiles[sMarkerDir + "/NewStep.json"],
+    )
+    assert dictMarker["sDirectory"] == "NewStep"
+
+
 # --------------------------------------------------------------------------
 # Apply: the cascade is transactional, and a split state is LOUD.
 #

@@ -312,22 +312,29 @@ def _fdictTwoStepWorkflow():
 S_UPSTREAM_DATA = "Up/a.json"
 
 
-def _fdictDownstreamAfterReconcile(dictEdge, dictConsumed=None):
-    """Step 1's outputs date from 200; return its verification after one pass."""
+def _fdictDownstreamAfterReconcile(
+    iUpMtime, sMeasured, dictConsumed=None, listOutputMtimes=(200,),
+    bFlagged=False,
+):
+    """Return step 1's block after one poll of the evidence given."""
     from vaibify.gui.fileStatusManager import fbReconcileUpstreamFlags
     dictWorkflow = _fdictTwoStepWorkflow()
+    dictStep = dictWorkflow["listSteps"][1]
+    if bFlagged:
+        dictStep["dictVerification"]["bUpstreamModified"] = True
     if dictConsumed is not None:
-        dictWorkflow["listSteps"][1]["dictVerification"][
-            "dictConsumedUpstreamDigests"] = dict(dictConsumed)
-    fbReconcileUpstreamFlags(
-        dictWorkflow, {"0": "300", "1": "200"},
-        None if dictEdge is None else {(0, 1): dictEdge})
-    return dictWorkflow["listSteps"][1]["dictVerification"]
+        dictStep["dictRunStats"] = {
+            "dictConsumedUpstreamDigests": dict(dictConsumed)}
+    fbReconcileUpstreamFlags(dictWorkflow, {1: {
+        "listOutputMtimes": list(listOutputMtimes),
+        "dictUpstreamFiles": {S_UPSTREAM_DATA: {
+            "iMtime": iUpMtime, "sSha256": sMeasured}}}})
+    return dictStep
 
 
-def _fbDownstreamFlagged(dictEdge, dictConsumed=None):
-    return _fdictDownstreamAfterReconcile(dictEdge, dictConsumed).get(
-        "bUpstreamModified") is True
+def _fbDownstreamFlagged(*aEvidence, **dictEvidence):
+    return _fdictDownstreamAfterReconcile(*aEvidence, **dictEvidence)[
+        "dictVerification"].get("bUpstreamModified") is True
 
 
 @pytest.mark.falsification
@@ -335,57 +342,98 @@ def test_upstream_bytes_the_step_below_consumed_do_not_flag_it():
     """Kills: the upstream check judging by the timestamp alone again, so
     a re-run that reproduced the same bytes drops the step below."""
     assert _fbDownstreamFlagged(
-        {"iMtime": 300, "dictDigests": {S_UPSTREAM_DATA: "1" * 64}},
-        {S_UPSTREAM_DATA: "1" * 64}) is False
-
-
-def test_new_upstream_bytes_flag_the_step_below():
-    assert _fbDownstreamFlagged(
-        {"iMtime": 300, "dictDigests": {S_UPSTREAM_DATA: "2" * 64}},
-        {S_UPSTREAM_DATA: "1" * 64}) is True
-
-
-def test_upstream_bytes_never_recorded_or_unmeasured_flag_the_step_below():
-    assert _fbDownstreamFlagged(
-        {"iMtime": 300, "dictDigests": {S_UPSTREAM_DATA: "1" * 64}}) is True
-    assert _fbDownstreamFlagged(
-        {"iMtime": 300, "dictDigests": {S_UPSTREAM_DATA: None}},
-        {S_UPSTREAM_DATA: None}) is True
-    assert _fbDownstreamFlagged(None) is True
-
-
-def test_a_current_step_records_the_upstream_bytes_it_consumed():
-    dictVerification = _fdictDownstreamAfterReconcile(
-        {"iMtime": 150, "dictDigests": {S_UPSTREAM_DATA: "1" * 64}})
-    assert dictVerification["dictConsumedUpstreamDigests"] == {
-        S_UPSTREAM_DATA: "1" * 64}
-    assert not dictVerification.get("bUpstreamModified")
+        300, "1" * 64, {S_UPSTREAM_DATA: "1" * 64}, bFlagged=True) is False
 
 
 @pytest.mark.falsification
-def test_a_flagged_step_never_records_the_new_upstream_bytes():
-    """Kills: recording while the step is stale, so the new upstream bytes
-    are adopted as consumed and the next poll clears the flag."""
-    dictVerification = _fdictDownstreamAfterReconcile(
-        {"iMtime": 300, "dictDigests": {S_UPSTREAM_DATA: "2" * 64}},
-        {S_UPSTREAM_DATA: "1" * 64})
-    assert dictVerification["bUpstreamModified"] is True
-    assert dictVerification["dictConsumedUpstreamDigests"] == {
-        S_UPSTREAM_DATA: "1" * 64}
+@pytest.mark.parametrize("iUpMtime", [100, 200, 300])
+def test_new_upstream_bytes_flag_the_step_below_whatever_the_times_say(iUpMtime):
+    """Step 1's output dates from 200; the upstream file from either side.
+
+    Kills: comparing the bytes only when the upstream file is newer, so
+    a different file restored with an older time read as consumed.
+    """
+    assert _fbDownstreamFlagged(
+        iUpMtime, "2" * 64, {S_UPSTREAM_DATA: "1" * 64}) is True
+
+
+@pytest.mark.falsification
+@pytest.mark.parametrize("sMeasured", ["1" * 64, None])
+def test_a_file_the_run_could_not_confirm_flags_the_step_below(sMeasured):
+    """No later measurement can confirm it, so none is waited for.
+
+    Kills: leaving the step unflagged until the file can be hashed
+    """
+    assert _fbDownstreamFlagged(
+        100, sMeasured, {S_UPSTREAM_DATA: None}) is True
+
+
+@pytest.mark.falsification
+def test_a_poll_never_records_what_a_step_consumed():
+    """Kills: a poll adopting the bytes it measures because the times look
+    right, so a file swapped while the step ran is taken as consumed."""
+    dictStep = _fdictDownstreamAfterReconcile(100, "1" * 64)
+    assert dictStep["dictVerification"] == {}
+    assert "dictRunStats" not in dictStep
+    dictStep = _fdictDownstreamAfterReconcile(
+        100, "2" * 64, {S_UPSTREAM_DATA: "1" * 64})
+    assert dictStep["dictRunStats"] == {
+        "dictConsumedUpstreamDigests": {S_UPSTREAM_DATA: "1" * 64}}
+
+
+@pytest.mark.falsification
+@pytest.mark.parametrize("listOutputMtimes, bExpected", [
+    ((200, 201), False), ((100, 200), True), ((50, 200), True),
+])
+def test_with_no_record_every_output_must_be_newer_than_the_upstream(
+    listOutputMtimes, bExpected,
+):
+    """The upstream file dates from 100.
+
+    Kills: judging by the step's NEWEST output, so redrawing one plot
+    cleared the flag over data still built from the old upstream.
+    """
+    assert _fbDownstreamFlagged(
+        100, "1" * 64, listOutputMtimes=listOutputMtimes) is bExpected
+
+
+@pytest.mark.falsification
+@pytest.mark.parametrize("bFlagged", [False, True])
+@pytest.mark.parametrize("iUpMtime, sMeasured, dictConsumed, listOutputs", [
+    (100, None, {S_UPSTREAM_DATA: "1" * 64}, (200,)),
+    (None, None, None, (200,)),
+    (100, "1" * 64, None, (200, None)),
+    (300, "2" * 64, {S_UPSTREAM_DATA: "1" * 64}, (None,)),
+])
+def test_evidence_that_settles_nothing_leaves_the_flag_as_it_was(
+    iUpMtime, sMeasured, dictConsumed, listOutputs, bFlagged,
+):
+    """A file not hashed, a file not found, a missing output, a step not run.
+
+    Kills: clearing the flag on a poll that could not hash the file, so
+    one failed measurement hid a change an earlier poll had proven.
+    """
+    assert _fbDownstreamFlagged(
+        iUpMtime, sMeasured, dictConsumed, listOutputMtimes=listOutputs,
+        bFlagged=bFlagged) is bFlagged
 
 
 @pytest.mark.falsification
 def test_a_plot_the_step_below_never_names_is_not_compared():
     """Kills: comparing every upstream output, so redrawing a plot the
     step below never reads drops it from Level 1."""
-    from vaibify.gui.fileStatusManager import fdictUpstreamEvidenceByEdge
+    from vaibify.gui.fileStatusManager import (
+        fbReconcileUpstreamFlags, fdictUpstreamEvidenceByStep)
     dictWorkflow = _fdictTwoStepWorkflow()
     dictModTimes = {"/repo/Up/a.json": "100", "/repo/Plot/up.png": "300",
                     "/repo/Down/b.json": "200"}
-    dictEdges = fdictUpstreamEvidenceByEdge(
+    dictEvidence = fdictUpstreamEvidenceByStep(
         dictWorkflow, dictModTimes, {"sRepoRoot": "/repo",
                                      "sPlotDirectory": "/repo/Plot",
                                      "sFigureType": "png"}, None)
-    assert dictEdges[(0, 1)]["iMtime"] == 100
-    assert list(dictEdges[(0, 1)]["dictDigests"]) == [S_UPSTREAM_DATA]
-    assert _fbDownstreamFlagged(dictEdges[(0, 1)]) is False
+    assert dictEvidence[1] == {
+        "listOutputMtimes": [200],
+        "dictUpstreamFiles": {
+            S_UPSTREAM_DATA: {"iMtime": 100, "sSha256": None}}}
+    assert dictEvidence[0]["dictUpstreamFiles"] == {}
+    assert fbReconcileUpstreamFlags(dictWorkflow, dictEvidence) is False

@@ -6,9 +6,11 @@ import contextvars
 import logging
 import os
 import posixpath
+import secrets
 import threading
 import time
 
+from vaibify.docker.completeOutputRead import ContainerOutputLostError
 from vaibify.docker.execLane import (
     S_EXEC_LANE_INTEGRITY_READ, S_EXEC_LANE_RESEARCHER_COMMAND,
 )
@@ -17,6 +19,7 @@ from vaibify.config.registryManager import fbIsHostProject
 from . import outputProvenance
 from . import pipelineState
 from . import stateManager
+from . import upstreamConsumption
 from . import workflowManager
 
 __all__ = [
@@ -54,6 +57,7 @@ S_RUN_MODE_RERUN = "rerun"
 # Re-exports from pipelineUtils (true leaf — breaks circular imports).
 # ---------------------------------------------------------------------------
 
+from .fileStatusManager import S_CONSUMED_UPSTREAM_DIGESTS_KEY
 from .workflowMigrations import S_DIGEST_TIMESTAMP_KEY
 from .rerunEvidence import (  # noqa: F401
     S_RERUN_EVIDENCE_KEY,
@@ -402,14 +406,15 @@ async def _ftRunSingleCommand(
     # step would fail. The container branch keeps it, guarded by its
     # own ``-x`` test for the same reason in reverse. Host CPU comes
     # from the ``os.wait4`` reap instead (ExecResult.fCpuSeconds).
+    bHostProject = fbIsHostProject(sContainerId)
+    sCpuMarker = f"{_S_CPU_MARKER_STEM}{secrets.token_hex(16)} "
     sTimedCmd = fsRunMarkerPrefix(sContainerId) + sEnvPrefix + (
-        sResolved if fbIsHostProject(sContainerId)
-        else _fsWrapWithTime(sResolved)
+        sResolved if bHostProject else _fsWrapWithTime(sResolved, sCpuMarker)
     )
     loopMain = asyncio.get_running_loop()
-    dictAccum = {"fCpu": 0.0}
+    dictAccum = {"fCpu": 0.0, "sCpuMarker": sCpuMarker}
     fnEmitChunk, fnDrainPending = _ftBuildBatchingEmitter(
-        fnStatusCallback, loopMain, dictAccum,
+        fnStatusCallback, loopMain, dictAccum, bHostProject=bHostProject,
     )
     # The overlay kwarg travels only when an overlay exists (host lane
     # with determinism data); the container call stays byte-identical,
@@ -418,6 +423,7 @@ async def _ftRunSingleCommand(
     dictExecKeywords = {"sWorkdir": sWorkdir}
     if dictEnvironmentOverlay:
         dictExecKeywords["dictEnvironmentOverlay"] = dictEnvironmentOverlay
+    errorLost = None
     async with _fcontextWebSocketHeartbeat(fnStatusCallback):
         try:
             tExecResult = await asyncio.to_thread(
@@ -426,8 +432,19 @@ async def _ftRunSingleCommand(
                 sLane=S_EXEC_LANE_RESEARCHER_COMMAND,
                 **dictExecKeywords,
             )
+        except ContainerOutputLostError as error:
+            errorLost = error
         finally:
             await fnDrainPending()
+    if errorLost is not None:
+        await fnStatusCallback({
+            "sType": "commandFailed",
+            "sCommand": sResolved,
+            "sDirectory": sWorkdir,
+            "iExitCode": errorLost.iExitCode,
+            "sExitExplanation": str(errorLost),
+        })
+        return (errorLost.iExitCode or 1, None)
     if tExecResult.iExitCode != 0:
         await fnStatusCallback({
             "sType": "commandFailed",
@@ -440,11 +457,10 @@ async def _ftRunSingleCommand(
             # diagnoses. Empty for codes carrying no standard
             # meaning, where the program's own output is the answer.
             "sExitExplanation": fsExplainExitCode(
-                tExecResult.iExitCode, sResolved,
-                fbIsHostProject(sContainerId),
+                tExecResult.iExitCode, sResolved, bHostProject,
             ),
         })
-    if fbIsHostProject(sContainerId):
+    if bHostProject:
         return (tExecResult.iExitCode, tExecResult.fCpuSeconds)
     return (tExecResult.iExitCode, dictAccum["fCpu"])
 
@@ -458,7 +474,7 @@ F_BACKGROUND_THREAD_JOIN_SECONDS = 120.0
 F_BATCH_MAX_INTERVAL_SECONDS = 0.1
 
 
-def _ftBuildBatchingEmitter(fnStatusCallback, loopMain, dictAccum):
+def _ftBuildBatchingEmitter(fnStatusCallback, loopMain, dictAccum, bHostProject=False):
     """Build a ``(fnEmitChunk, fnDrainPending)`` pair that coalesces lines.
 
     Lines arriving on the worker thread are accumulated into a buffer
@@ -487,7 +503,8 @@ def _ftBuildBatchingEmitter(fnStatusCallback, loopMain, dictAccum):
     lockBuffer = threading.Lock()
 
     def fnEmitChunk(sStream, sLine):
-        sLine = _fsAbsorbCpuMarker(sLine, dictAccum)
+        if not bHostProject:
+            sLine = _fsAbsorbCpuMarker(sLine, dictAccum)
         if sLine is None or dictBatch["bDisabled"]:
             return
         listToSend, bFirstLine = _ftAppendAndMaybeDrainBatch(
@@ -714,7 +731,11 @@ async def _fnEmitHeartbeatLoop(fnStatusCallback):
             )
 
 
-def _fsWrapWithTime(sCommand):
+_S_CPU_MARKER_STEM = "__VAIBIFY_CPU__"
+S_CPU_MARKER = f"{_S_CPU_MARKER_STEM} "
+
+
+def _fsWrapWithTime(sCommand, sCpuMarker=S_CPU_MARKER):
     """Wrap a command with /usr/bin/time to capture CPU usage.
 
     GNU time executes its arguments directly, with no shell, so the
@@ -725,12 +746,9 @@ def _fsWrapWithTime(sCommand):
     sShellInvocation = f"/bin/bash -c {fsShellQuote(sCommand)}"
     return (
         f"{{ if [ -x /usr/bin/time ]; then "
-        f"/usr/bin/time -f '__VAIBIFY_CPU__ %U %S' "
+        f"/usr/bin/time -f '{sCpuMarker}%U %S' "
         f"{sShellInvocation}; else {sCommand}; fi; }} 2>&1"
     )
-
-
-S_CPU_MARKER = "__VAIBIFY_CPU__ "
 
 
 def _fsAbsorbCpuMarker(sLine, dictAccum):
@@ -739,18 +757,21 @@ def _fsAbsorbCpuMarker(sLine, dictAccum):
     GNU time writes its marker straight after the command's last output,
     so an unterminated final line arrives glued to it. The marker is
     split off and the text kept; ``None`` means only the marker was there.
+    ``dictAccum`` names the command's own marker, new for each command,
+    so a program that prints one like it keeps its line and its timing.
     """
-    iMarker = sLine.find(S_CPU_MARKER)
+    sCpuMarker = dictAccum.get("sCpuMarker", S_CPU_MARKER)
+    iMarker = sLine.find(sCpuMarker)
     if iMarker < 0:
         return sLine
-    dictAccum["fCpu"] = _ffParseCpuTime(sLine[iMarker:])
+    dictAccum["fCpu"] = _ffParseCpuTime(sLine[iMarker:], sCpuMarker)
     return sLine[:iMarker] or None
 
 
-def _ffParseCpuTime(sOutput):
+def _ffParseCpuTime(sOutput, sCpuMarker=S_CPU_MARKER):
     """Extract user+system CPU seconds from time output."""
     for sLine in sOutput.splitlines():
-        if sLine.startswith("__VAIBIFY_CPU__ "):
+        if sLine.startswith(sCpuMarker):
             listParts = sLine.split()
             try:
                 fUser = float(listParts[1])
@@ -1308,19 +1329,36 @@ async def _fiExecuteAndRecord(
         connectionDocker, sContainerId, sStepDir,
         _fiDiscoveryMaxDepthForStep(dictStep),
     )
+    bRebuilds = upstreamConsumption.fbRunRebuildsEveryOutput(
+        dictStep, sRunMode)
+    dictUpstreamBefore = (
+        await upstreamConsumption.fdictHashUpstreamFiles(
+            connectionDocker, sContainerId, dictVariables, iStepNumber)
+        if bRebuilds else {})
     iExitCode, fCpuTime = await ftRunStepCommands(
         connectionDocker, sContainerId,
         dictStep, sWorkdir, dictVariables, fnStatusCallback,
         iStepNumber=iStepNumber, sRunMode=sRunMode,
         sStepLabel=sStepLabel or "",
     )
+    dictPriorStats = dictStep.get("dictRunStats")
     _fnRecordRunStats(
         dictStep, fStartTime, fCpuTime, iExitCode=iExitCode,
         bDeterminismApplied=dictVariables.get(S_DETERMINISM_APPLIED_KEY),
     )
+    dictRunStats = dictStep["dictRunStats"]
+    upstreamConsumption.fnKeepLastRecord(dictStep, dictPriorStats)
+    if iExitCode == 0 and dictUpstreamBefore:
+        dictRunStats[S_CONSUMED_UPSTREAM_DIGESTS_KEY] = (
+            upstreamConsumption.fdictConfirmConsumedDigests(
+                dictUpstreamBefore,
+                await upstreamConsumption.fdictHashUpstreamFiles(
+                    connectionDocker, sContainerId, dictVariables,
+                    iStepNumber)))
+        dictStep["dictRunStats"] = dictRunStats
     await fnStatusCallback({
         "sType": "stepStats", "iStepNumber": iStepNumber,
-        "dictRunStats": dictStep["dictRunStats"],
+        "dictRunStats": dictRunStats,
     })
     dictProvenance = await _fdictRecordRemoteDataProvenance(
         connectionDocker, sContainerId, dictStep,
@@ -1790,6 +1828,7 @@ async def _ftPrepareLogAndVariables(
         dictExecutionProfile=(dictRerunEvidence or {}).get(
             "dictExecutionProfile"),
     )
+    upstreamConsumption.fnPrepareUpstreamPaths(dictWorkflow, dictVariables)
     outputProvenance.fnPrepareRunProvenance(
         sContainerId, dictWorkflow, dictVariables)
     if dictRerunEvidence is not None:
@@ -1879,7 +1918,9 @@ async def fiRunAllSteps(
     """
     if bForceRun:
         for dictStep in dictWorkflow.get("listSteps", []):
+            dictPriorStats = dictStep.get("dictRunStats")
             dictStep["dictRunStats"] = {}
+            upstreamConsumption.fnKeepLastRecord(dictStep, dictPriorStats)
     return await _fiRunWithLogging(
         connectionDocker, sContainerId, dictWorkflow,
         sWorkdir, fnStatusCallback,

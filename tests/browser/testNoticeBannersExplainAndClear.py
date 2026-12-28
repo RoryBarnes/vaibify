@@ -24,7 +24,10 @@ import re
 
 import pytest
 
-from tests.browser.conftest import fnOpenTheSeededHostWorkflow
+from tests.browser.conftest import (
+    S_HOST_PROJECT_READY,
+    fnOpenTheSeededHostWorkflow,
+)
 
 
 pytestmark = pytest.mark.browser
@@ -85,6 +88,23 @@ def fnAnswerJson(routeIntercepted, iStatus, dictBody):
         body=json.dumps(dictBody))
 
 
+def fnOpenWithBindingNotice(pageDashboard, serverHub, dictEntry):
+    sNoticeUrl = (f"{serverHub.sBaseUrl}/api/bindings/{S_HOST_PROJECT_READY}"
+                  "?bFetchEvidence=false")
+
+    def fnAnswerOpeningRead(routeIntercepted):
+        if routeIntercepted.request.method != "GET":
+            routeIntercepted.fallback()
+            return
+        fnAnswerJson(routeIntercepted, 200, fdictDescribed([dictEntry]))
+
+    pageDashboard.route(
+        re.compile(rf"^{re.escape(sNoticeUrl)}$"), fnAnswerOpeningRead, times=1)
+    fnOpenTheSeededHostWorkflow(pageDashboard, serverHub)
+    pageDashboard.locator("#remoteBindingBanner").get_by_text(
+        dictEntry["sNotice"], exact=True).wait_for(state="visible")
+
+
 def fsDisplay(pageDashboard, sBannerId):
     return pageDashboard.evaluate(S_DISPLAY_OF, sBannerId)
 
@@ -126,13 +146,12 @@ def testADismissedRowReturnsOnTheNextOpen(pageDashboard, serverHub):
 
 
 def testTheBindingNoticesHideUntilTheNoticesChange(pageDashboard, serverHub):
-    fnOpenTheSeededHostWorkflow(pageDashboard, serverHub)
-    dictFirst = fdictDescribed([fdictBindingEntry(S_NOTICE_ONE)])
-    pageDashboard.evaluate(S_RENDER_NOTICES, dictFirst)
+    dictFirstEntry = fdictBindingEntry(S_NOTICE_ONE)
+    fnOpenWithBindingNotice(pageDashboard, serverHub, dictFirstEntry)
     assert fsDisplay(pageDashboard, "remoteBindingBanner") == "block"
     pageDashboard.click("#btnDismissRemoteBindings")
     assert fsDisplay(pageDashboard, "remoteBindingBanner") == "none"
-    pageDashboard.evaluate(S_RENDER_NOTICES, dictFirst)
+    pageDashboard.evaluate(S_RENDER_NOTICES, fdictDescribed([dictFirstEntry]))
     assert fsDisplay(pageDashboard, "remoteBindingBanner") == "none"
     pageDashboard.evaluate(
         S_RENDER_NOTICES, fdictDescribed([fdictBindingEntry(S_NOTICE_TWO)]))
@@ -156,10 +175,9 @@ def testHidingABindingNoticeSendsNothingAndTheActionIsStillRefused(
     pageDashboard, serverHub,
 ):
     """Kills: a dismissal that reaches the server."""
-    fnOpenTheSeededHostWorkflow(pageDashboard, serverHub)
     dictEntry = dict(fdictBindingEntry(S_NOTICE_ONE), dictEvidence={
         "bSucceeded": True, "sState": "token-accepted", "listDepositTitles": []})
-    pageDashboard.evaluate(S_RENDER_NOTICES, fdictDescribed([dictEntry]))
+    fnOpenWithBindingNotice(pageDashboard, serverHub, dictEntry)
     listBindingRequests, listConfirms, listReconciles = [], [], []
     pageDashboard.on("request", lambda requestSeen: (
         listBindingRequests.append(requestSeen.url)
@@ -242,13 +260,12 @@ LIST_BANNERS_WITH_HELP = [
 
 
 def testEveryBannerSaysWhyItIsShowing(pageDashboard, serverHub):
-    fnOpenTheSeededHostWorkflow(pageDashboard, serverHub)
+    fnOpenWithBindingNotice(
+        pageDashboard, serverHub, fdictBindingEntry(S_NOTICE_ONE))
     pageDashboard.evaluate(S_SURFACE_EVERY_READINESS_BANNER)
     pageDashboard.evaluate(
         "(dictDescribed) => VaibifyZenodoTokens.fnRender(dictDescribed)",
         DICT_ZENODO_PENDING)
-    pageDashboard.evaluate(
-        S_RENDER_NOTICES, fdictDescribed([fdictBindingEntry(S_NOTICE_ONE)]))
     pageDashboard.evaluate(
         "() => VaibifyWorkflowManager._fnRenderDriftBannerForTest("
         "{sRefusal: 'diverged-branches', iAhead: 1, iBehind: 2, sBranch: 'main'})")

@@ -22,6 +22,7 @@ const VaibifyApp = (function () {
            records it when it is issued, so an answer that arrives after
            the researcher moved on is recognised as theirs no longer. */
         iViewGeneration: 0,
+        iAiDeclarationIntentGeneration: 0,
         /* The project whose run events the pipeline socket carries. It
            outlives a return to the Project Hub, because the socket does:
            opening a different project from there must still close it. */
@@ -3712,6 +3713,13 @@ const VaibifyApp = (function () {
                 "the published binary.",
             sClass: "step-blocker-glyph-l3-binary-drifted",
         },
+        "binary-uncheckable": {
+            sIcon: "?",
+            sLabel: "The program could not be read, so it was not " +
+                "compared with its recorded hash — Level 3 stays " +
+                "blocked until it can be checked",
+            sClass: "step-blocker-glyph-l3-binary-unknown",
+        },
         "dockerfile-not-pinned": {
             sIcon: "⚠",
             sLabel: "Dockerfile base image not pinned to an exact " +
@@ -3983,8 +3991,9 @@ const VaibifyApp = (function () {
         "none": "no requirements met",
         "partial": "partially met",
         "attained": "attained",
-        "unknown": "unknown — GitHub/Zenodo have not been checked " +
-            "recently; refresh remote status to find out",
+        "unknown": "unknown — a requirement could not be checked, " +
+            "or its last check is out of date; the details of this " +
+            "level say which",
         "not-applicable":
             "not applicable — this step has no requirements at " +
             "this level",
@@ -8022,12 +8031,30 @@ const VaibifyApp = (function () {
         }
     }
 
+    function _fbAiDeclarationIntentIsCurrent(
+        sContainerId, sWorkflowPath, iViewGeneration, iIntentGeneration
+    ) {
+        return sContainerId === _dictSessionState.sContainerId &&
+            sWorkflowPath === _dictWorkflowState.sWorkflowPath &&
+            iViewGeneration === _dictSessionState.iViewGeneration &&
+            iIntentGeneration ===
+                _dictSessionState.iAiDeclarationIntentGeneration;
+    }
+
     async function fnAttachAiDeclarationFile(sRelativePath) {
-        if (!_dictSessionState.sContainerId) return;
+        var sContainerId = _dictSessionState.sContainerId;
+        if (!sContainerId || !_dictWorkflowState.dictWorkflow) return;
+        var sWorkflowPath = _dictWorkflowState.sWorkflowPath;
+        var iViewGeneration = _dictSessionState.iViewGeneration;
+        var iIntentGeneration =
+            ++_dictSessionState.iAiDeclarationIntentGeneration;
         try {
             var dictResult = await VaibifyApi.fdictPost(
                 _fsAiDeclarationRouteUrl("attach"),
                 {sRelativePath: sRelativePath});
+            if (!_fbAiDeclarationIntentIsCurrent(
+                    sContainerId, sWorkflowPath,
+                    iViewGeneration, iIntentGeneration)) return;
             _fnApplyAttachedDeclaration(dictResult);
             fnRenderStepList();
             fnShowToast(dictResult.bSignOffWithdrawn ?
@@ -8039,22 +8066,38 @@ const VaibifyApp = (function () {
         } catch (error) {
             VaibifyDiagnosis.fnReportFailureFromError(error);
         }
-        VaibifyStepRenderer.fnRefreshAiDeclarationFileSlots();
+        if (_fbAiDeclarationIntentIsCurrent(
+                sContainerId, sWorkflowPath,
+                iViewGeneration, iIntentGeneration)) {
+            VaibifyStepRenderer.fnRefreshAiDeclarationFileSlots();
+        }
     }
 
     async function fnGenerateAiDeclarationTemplate(sRelativePath) {
         // Two explicit actions in turn: write the starter template,
-        // then attach it. Generation alone never attaches.
-        if (!_dictSessionState.sContainerId) return;
+        // then attach it while it is still the researcher's choice.
+        var sContainerId = _dictSessionState.sContainerId;
+        if (!sContainerId || !_dictWorkflowState.dictWorkflow) return;
+        var sWorkflowPath = _dictWorkflowState.sWorkflowPath;
+        var iViewGeneration = _dictSessionState.iViewGeneration;
+        var iIntentGeneration =
+            ++_dictSessionState.iAiDeclarationIntentGeneration;
         try {
             await VaibifyApi.fdictPost(
                 _fsAiDeclarationRouteUrl("generate-template"),
                 {sRelativePath: sRelativePath});
         } catch (error) {
             VaibifyDiagnosis.fnReportFailureFromError(error);
-            VaibifyStepRenderer.fnRefreshAiDeclarationFileSlots();
+            if (_fbAiDeclarationIntentIsCurrent(
+                    sContainerId, sWorkflowPath,
+                    iViewGeneration, iIntentGeneration)) {
+                VaibifyStepRenderer.fnRefreshAiDeclarationFileSlots();
+            }
             return;
         }
+        if (!_fbAiDeclarationIntentIsCurrent(
+                sContainerId, sWorkflowPath,
+                iViewGeneration, iIntentGeneration)) return;
         await fnAttachAiDeclarationFile(sRelativePath);
     }
 

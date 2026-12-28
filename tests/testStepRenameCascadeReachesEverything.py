@@ -158,7 +158,7 @@ def testVerificationRecordsKeyedByPathFollowTheRenamedDirectory():
     }})
     dictWorkflow["listSteps"].append({
         "sName": "Downstream", "sDirectory": "Downstream",
-        "dictVerification": {"dictConsumedUpstreamDigests": {
+        "dictRunStats": {"dictConsumedUpstreamDigests": {
             S_OLD_OUTPUT: "9" * 64}},
     })
     _fdictRename(dictWorkflow)
@@ -166,7 +166,7 @@ def testVerificationRecordsKeyedByPathFollowTheRenamedDirectory():
     assert dictRenamed["listModifiedFiles"] == [S_NEW_OUTPUT, "local.csv"]
     assert dictRenamed["dictUserVerifiedHashes"] == {
         "NewStep/figure.pdf": "f" * 64}
-    assert dictWorkflow["listSteps"][1]["dictVerification"][
+    assert dictWorkflow["listSteps"][1]["dictRunStats"][
         "dictConsumedUpstreamDigests"] == {S_NEW_OUTPUT: "9" * 64}
 
 
@@ -181,9 +181,9 @@ def testAnEntryAlreadyAtTheNewPathWinsOverOneMovedOntoIt():
     dictWorkflow = _fdictWorkflow()
     dictWorkflow["listSteps"].append({
         "sName": "Downstream", "sDirectory": "Downstream",
-        "dictVerification": {"dictConsumedUpstreamDigests": {
+        "dictRunStats": {"dictConsumedUpstreamDigests": {
             S_OLD_OUTPUT: "0" * 64, S_NEW_OUTPUT: "7" * 64}},
     })
     _fdictRename(dictWorkflow)
-    assert dictWorkflow["listSteps"][1]["dictVerification"][
+    assert dictWorkflow["listSteps"][1]["dictRunStats"][
         "dictConsumedUpstreamDigests"] == {S_NEW_OUTPUT: "7" * 64}

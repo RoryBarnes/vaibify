@@ -81,22 +81,22 @@ def test_item_outcome_words_follow_the_call_report(tmp_path):
 
 
 # ----------------------------------------------------------------------
-# Hole 2: sessionfinish marker filename must use '/'->'_' (not '-').
+# Hole 2: sessionfinish must write the marker name the host reads.
 # ----------------------------------------------------------------------
 
 
-def test_sessionfinish_marker_filename_uses_underscore_for_nested_dir(
+def test_sessionfinish_writes_the_marker_name_the_host_reads(
     tmp_path, monkeypatch,
 ):
-    """A nested step dir 'a/b' yields marker 'a_b.json' under the slug.
+    """A nested step dir 'a/b' yields marker 'a~1b.json' under the slug.
 
-    The host reader looks for the underscore-flattened name; a '-'
-    substitution writes a file the reader never finds (dashboard
-    desync). Asserting the exact underscore filename and the absence
-    of the hyphen variant kills that mutant.
+    The host reader looks for exactly that name; a '-' substitution
+    writes a file the reader never finds (dashboard desync). Asserting
+    the exact filename and the absence of the hyphen variant kills that
+    mutant.
 
-    Kills: Template pytest_sessionfinish (line 704): marker filename
-    sStepDirRel.replace('/','_') -> replace('/','-')
+    Kills: the conftest writing a hyphen for a slash instead of calling
+    the naming function it shares with the host
     """
     monkeypatch.setenv("VAIBIFY_ACTIVE_WORKFLOW_SLUG", "demoSlug")
     ns = _fnExecTemplateWithRoot(tmp_path)
@@ -104,7 +104,7 @@ def test_sessionfinish_marker_filename_uses_underscore_for_nested_dir(
     ns.__dict__["__file__"] = sConftestPath
     ns.pytest_sessionfinish(_FakeSession([]), 0)
     sMarkerDir = tmp_path / ".vaibify" / "test_markers" / "demoSlug"
-    assert (sMarkerDir / "a_b.json").is_file()
+    assert (sMarkerDir / "a~1b.json").is_file()
     assert not (sMarkerDir / "a-b.json").exists()
 
 

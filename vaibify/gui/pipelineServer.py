@@ -1831,18 +1831,24 @@ def _fnHandleInteractiveResponse(
 ):
     """Set the resume/skip response on the interactive context."""
     from .pipelineRunner import fnSetInteractiveResponse
+    iPauseSequence = dictRequest.get("iPauseSequence")
     if sAction == "interactiveResume":
-        fnSetInteractiveResponse(dictInteractive, "resume")
+        fnSetInteractiveResponse(
+            dictInteractive, "resume", iPauseSequence)
     elif sAction == "interactiveSkip":
-        fnSetInteractiveResponse(dictInteractive, "skip")
+        fnSetInteractiveResponse(
+            dictInteractive, "skip", iPauseSequence)
 
 
 def _fnHandleInteractiveComplete(dictInteractive, dictRequest):
-    """Signal that the interactive terminal command finished."""
+    """Signal the command's end; without its exit code nobody knows it."""
     from .pipelineRunner import fnSetInteractiveResponse
-    iExitCode = dictRequest.get("iExitCode", 0)
+    iExitCode = dictRequest.get("iExitCode")
+    if type(iExitCode) is not int:
+        return
     fnSetInteractiveResponse(
         dictInteractive, f"complete:{iExitCode}",
+        dictRequest.get("iPauseSequence"),
     )
 
 
@@ -1853,7 +1859,7 @@ def _fnHandleInteractiveComplete(dictInteractive, dictRequest):
 I_TERMINAL_ABNORMAL_EXIT_CODE = 130
 
 
-def fnSignalTerminalAbnormalExit(dictInteractive):
+def fnSignalTerminalAbnormalExit(dictInteractive, iPauseSequence):
     """Post a complete:130 sentinel to the interactive context.
 
     The runner's interactive paused-state awaits on
@@ -1865,6 +1871,8 @@ def fnSignalTerminalAbnormalExit(dictInteractive):
     Callers should pass ``dictInteractive`` only when the terminal
     session is tied to an active interactive step. ``None`` is a
     no-op so the helper is safe to call from generic terminal paths.
+    ``iPauseSequence`` is the wait the terminal opened during: closing
+    an earlier step's terminal must not end a later step's command.
     """
     if dictInteractive is None:
         return
@@ -1872,6 +1880,7 @@ def fnSignalTerminalAbnormalExit(dictInteractive):
     fnSetInteractiveResponse(
         dictInteractive,
         f"complete:{I_TERMINAL_ABNORMAL_EXIT_CODE}",
+        iPauseSequence,
     )
 
 
@@ -1921,12 +1930,15 @@ async def _fbReadOnceAndForward(session, websocket):
 
 async def fnTerminalReadLoop(
     session, websocket, dictInteractive=None, dictPendingResize=None,
+    iPauseSequence=None,
 ):
     """Continuously read terminal output and send to WebSocket.
 
     Posts ``complete:130`` to ``dictInteractive`` via
     :func:`fnSignalTerminalAbnormalExit` on abnormal exit so a runner
-    paused at ``interactiveComplete`` does not block forever.
+    paused at ``interactiveComplete`` does not block forever. It answers
+    the wait ``iPauseSequence`` the terminal was opened for, never the
+    one that is current when this loop starts or ends.
     """
     bAbnormal = False
     try:
@@ -1941,7 +1953,7 @@ async def fnTerminalReadLoop(
                 break
     finally:
         if bAbnormal or not session._bRunning:
-            fnSignalTerminalAbnormalExit(dictInteractive)
+            fnSignalTerminalAbnormalExit(dictInteractive, iPauseSequence)
 
 
 async def fnTerminalInputLoop(
@@ -2017,13 +2029,16 @@ async def fnRejectNotConnected(websocket):
 async def fnRunTerminalSession(
     session, websocket, dictTerminalSessions, dictInteractive=None,
     fbFrameCredentialStillActive=None, sIntroductionBanner="",
+    iPauseSequence=None,
 ):
     """Manage terminal session lifecycle after successful start.
 
-    ``dictInteractive`` is the active runner's interactive context; when
-    provided, ``fnTerminalReadLoop`` posts a ``complete:130`` sentinel
-    on abnormal exit so a runner paused at ``interactiveComplete`` does
-    not deadlock when the terminal-WS dies (audit HIGH #9).
+    ``dictInteractive`` is the context of the run whose interactive step
+    asked for this terminal, and ``iPauseSequence`` the wait it asked
+    during; a terminal nobody's step asked for has neither. With them,
+    ``fnTerminalReadLoop`` posts a ``complete:130`` sentinel on abnormal
+    exit so a runner paused at ``interactiveComplete`` does not deadlock
+    when the terminal-WS dies (audit HIGH #9).
 
     ``sIntroductionBanner`` is sent as the session's FIRST output
     bytes, before any shell output reaches the pane — the host lane's
@@ -2054,6 +2069,7 @@ async def fnRunTerminalSession(
         taskReader = asyncio.create_task(
             fnTerminalReadLoop(
                 session, websocket, dictInteractive, dictPendingResize,
+                iPauseSequence,
             )
         )
         await fnTerminalInputLoop(
@@ -3408,7 +3424,8 @@ from .fileStatusManager import (  # noqa: F401
     fdictCollectInputPathsByStep,
     fdictCollectOutputPathsByStep,
     fdictContentVouchedPathsByStep,
-    fdictUpstreamEvidenceByEdge,
+    fdictUpstreamEvidenceByStep,
+    fdictUpstreamPathsByStep,
     S_CONSUMED_UPSTREAM_DIGESTS_KEY,
     fdictMatchedPathsByStep,
     fdictWithSignedOffPlots,
@@ -3418,7 +3435,9 @@ from .fileStatusManager import (  # noqa: F401
     fsStepFileRepoRelative,
     ftCaptureSignOffHashes,
     S_USER_VERIFIED_HASHES_KEY,
+    fdictFormerMarkerPathsByStep,
     fdictHandleCollectMarkerPathsByStep,
+    fdictMarkerPathsInUse,
     fdictHandleCollectScriptPathsByStep,
     fbMaybeAutoArchive,
     fsMarkerNameFromStepDirectory,

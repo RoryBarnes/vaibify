@@ -1,0 +1,1160 @@
+{
+  "iSchemaVersion": 1,
+  "sPythonSourceSha256": "77b707153054dfe020719d64c040b4a00d9b9b1e11b3385c601324e9d8f53902",
+  "sScope": "Private ordinary comparison to existing domain kernel. JSON-scalar strings and numbers representable by current serde_json; canonical3 category names only; no raw custom Python objects/subclasses/dynamic Unicode categories/general int-string/coercion/version parity claim.",
+  "listCases": [
+    {
+      "sId": "hash-null",
+      "sFunction": "fsRunVerdictFromHashes",
+      "listArguments": [
+        null,
+        null
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": "unrecorded"
+      }
+    },
+    {
+      "sId": "hash-empty",
+      "sFunction": "fsRunVerdictFromHashes",
+      "listArguments": [
+        {},
+        {
+          "extra": "z"
+        }
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": "unrecorded"
+      }
+    },
+    {
+      "sId": "hash-distinct-match",
+      "sFunction": "fsRunVerdictFromHashes",
+      "listArguments": [
+        {
+          "left/result": "A",
+          "right/result": "B"
+        },
+        {
+          "left/result": "A",
+          "right/result": "B",
+          "other/result": "C"
+        }
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": "match"
+      }
+    },
+    {
+      "sId": "hash-swapped",
+      "sFunction": "fsRunVerdictFromHashes",
+      "listArguments": [
+        {
+          "left/result": "A",
+          "right/result": "B"
+        },
+        {
+          "left/result": "B",
+          "right/result": "A"
+        }
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": "outputs-changed"
+      }
+    },
+    {
+      "sId": "hash-wrong-key",
+      "sFunction": "fsRunVerdictFromHashes",
+      "listArguments": [
+        {
+          "left/result": "A"
+        },
+        {
+          "right/result": "A"
+        }
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": "outputs-missing"
+      }
+    },
+    {
+      "sId": "hash-missing-over-drift",
+      "sFunction": "fsRunVerdictFromHashes",
+      "listArguments": [
+        {
+          "left/result": "A",
+          "right/result": "B"
+        },
+        {
+          "left/result": "X"
+        }
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": "outputs-missing"
+      }
+    },
+    {
+      "sId": "hash-null-disk",
+      "sFunction": "fsRunVerdictFromHashes",
+      "listArguments": [
+        {
+          "left/result": "A"
+        },
+        null
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": "outputs-missing"
+      }
+    },
+    {
+      "sId": "hash-empty-token",
+      "sFunction": "fsRunVerdictFromHashes",
+      "listArguments": [
+        {
+          "left/result": "A"
+        },
+        {
+          "left/result": ""
+        }
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": "outputs-missing"
+      }
+    },
+    {
+      "sId": "hash-null-token",
+      "sFunction": "fsRunVerdictFromHashes",
+      "listArguments": [
+        {
+          "left/result": "A"
+        },
+        {
+          "left/result": null
+        }
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": "outputs-missing"
+      }
+    },
+    {
+      "sId": "hash-space-present",
+      "sFunction": "fsRunVerdictFromHashes",
+      "listArguments": [
+        {
+          "left/result": "A"
+        },
+        {
+          "left/result": " "
+        }
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": "outputs-changed"
+      }
+    },
+    {
+      "sId": "hash-case-key",
+      "sFunction": "fsRunVerdictFromHashes",
+      "listArguments": [
+        {
+          "Left/result": "A"
+        },
+        {
+          "left/result": "A"
+        }
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": "outputs-missing"
+      }
+    },
+    {
+      "sId": "hash-unicode-key",
+      "sFunction": "fsRunVerdictFromHashes",
+      "listArguments": [
+        {
+          "\u03b1/\ud83d\udca7": "A"
+        },
+        {
+          "\u03b1/\ud83d\udca7": "A"
+        }
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": "match"
+      }
+    },
+    {
+      "sId": "hash-empty-false-input",
+      "sFunction": "fsRunVerdictFromHashes",
+      "listArguments": [
+        false,
+        true
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": "unrecorded"
+      }
+    },
+    {
+      "sId": "hash-nonobject",
+      "sFunction": "fsRunVerdictFromHashes",
+      "listArguments": [
+        [
+          "truthy"
+        ],
+        {}
+      ],
+      "dictExpected": {
+        "sOutcome": "error",
+        "sErrorType": "AttributeError"
+      }
+    },
+    {
+      "sId": "aggregate-empty",
+      "sFunction": "fsAggregateUnitTestFromAxes",
+      "listArguments": [
+        []
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": "unnecessary"
+      }
+    },
+    {
+      "sId": "aggregate-fresh",
+      "sFunction": "fsAggregateUnitTestFromAxes",
+      "listArguments": [
+        [
+          "passed",
+          "passed"
+        ]
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": "passed"
+      }
+    },
+    {
+      "sId": "aggregate-marker",
+      "sFunction": "fsAggregateUnitTestFromAxes",
+      "listArguments": [
+        [
+          "passed-from-marker"
+        ]
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": "passed-from-marker"
+      }
+    },
+    {
+      "sId": "aggregate-mixed-green",
+      "sFunction": "fsAggregateUnitTestFromAxes",
+      "listArguments": [
+        [
+          "passed",
+          "passed-from-marker",
+          "unnecessary"
+        ]
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": "passed-from-marker"
+      }
+    },
+    {
+      "sId": "aggregate-failed",
+      "sFunction": "fsAggregateUnitTestFromAxes",
+      "listArguments": [
+        [
+          "passed-from-marker",
+          "failed",
+          "untested"
+        ]
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": "failed"
+      }
+    },
+    {
+      "sId": "aggregate-drift",
+      "sFunction": "fsAggregateUnitTestFromAxes",
+      "listArguments": [
+        [
+          "passed",
+          "outputs-changed"
+        ]
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": "untested"
+      }
+    },
+    {
+      "sId": "aggregate-missing",
+      "sFunction": "fsAggregateUnitTestFromAxes",
+      "listArguments": [
+        [
+          "passed",
+          "outputs-missing"
+        ]
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": "untested"
+      }
+    },
+    {
+      "sId": "aggregate-unnecessary",
+      "sFunction": "fsAggregateUnitTestFromAxes",
+      "listArguments": [
+        [
+          "unnecessary"
+        ]
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": "unnecessary"
+      }
+    },
+    {
+      "sId": "aggregate-fresh-unnecessary",
+      "sFunction": "fsAggregateUnitTestFromAxes",
+      "listArguments": [
+        [
+          "passed",
+          "unnecessary"
+        ]
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": "passed"
+      }
+    },
+    {
+      "sId": "aggregate-unknown",
+      "sFunction": "fsAggregateUnitTestFromAxes",
+      "listArguments": [
+        [
+          "PASSED"
+        ]
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": "untested"
+      }
+    },
+    {
+      "sId": "aggregate-null-axis",
+      "sFunction": "fsAggregateUnitTestFromAxes",
+      "listArguments": [
+        [
+          null
+        ]
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": "untested"
+      }
+    },
+    {
+      "sId": "aggregate-true-axis",
+      "sFunction": "fsAggregateUnitTestFromAxes",
+      "listArguments": [
+        [
+          true
+        ]
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": "untested"
+      }
+    },
+    {
+      "sId": "aggregate-empty-axis",
+      "sFunction": "fsAggregateUnitTestFromAxes",
+      "listArguments": [
+        [
+          ""
+        ]
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": "untested"
+      }
+    },
+    {
+      "sId": "aggregate-string-substring",
+      "sFunction": "fsAggregateUnitTestFromAxes",
+      "listArguments": [
+        "xfailedx"
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": "failed"
+      }
+    },
+    {
+      "sId": "aggregate-string-characters",
+      "sFunction": "fsAggregateUnitTestFromAxes",
+      "listArguments": [
+        "passed"
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": "untested"
+      }
+    },
+    {
+      "sId": "aggregate-map-keys",
+      "sFunction": "fsAggregateUnitTestFromAxes",
+      "listArguments": [
+        {
+          "passed": false
+        }
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": "passed"
+      }
+    },
+    {
+      "sId": "aggregate-null",
+      "sFunction": "fsAggregateUnitTestFromAxes",
+      "listArguments": [
+        null
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": "unnecessary"
+      }
+    },
+    {
+      "sId": "aggregate-noniterable",
+      "sFunction": "fsAggregateUnitTestFromAxes",
+      "listArguments": [
+        1
+      ],
+      "dictExpected": {
+        "sOutcome": "error",
+        "sErrorType": "TypeError"
+      }
+    },
+    {
+      "sId": "live-passed",
+      "sFunction": "fsResolveCategoryAxisFromState",
+      "listArguments": [
+        {
+          "sState": "passed"
+        }
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": "passed"
+      }
+    },
+    {
+      "sId": "live-failed",
+      "sFunction": "fsResolveCategoryAxisFromState",
+      "listArguments": [
+        {
+          "sState": "failed"
+        }
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": "failed"
+      }
+    },
+    {
+      "sId": "live-marker",
+      "sFunction": "fsResolveCategoryAxisFromState",
+      "listArguments": [
+        {
+          "sState": "passed-from-marker"
+        }
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": "untested"
+      }
+    },
+    {
+      "sId": "live-drift",
+      "sFunction": "fsResolveCategoryAxisFromState",
+      "listArguments": [
+        {
+          "sState": "untested",
+          "sNotCurrentBecause": "outputs-changed"
+        }
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": "untested"
+      }
+    },
+    {
+      "sId": "live-null",
+      "sFunction": "fsResolveCategoryAxisFromState",
+      "listArguments": [
+        null
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": "untested"
+      }
+    },
+    {
+      "sId": "live-empty",
+      "sFunction": "fsResolveCategoryAxisFromState",
+      "listArguments": [
+        {}
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": "untested"
+      }
+    },
+    {
+      "sId": "live-false",
+      "sFunction": "fsResolveCategoryAxisFromState",
+      "listArguments": [
+        false
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": "untested"
+      }
+    },
+    {
+      "sId": "live-case",
+      "sFunction": "fsResolveCategoryAxisFromState",
+      "listArguments": [
+        {
+          "sState": "Passed"
+        }
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": "untested"
+      }
+    },
+    {
+      "sId": "live-unknown-type",
+      "sFunction": "fsResolveCategoryAxisFromState",
+      "listArguments": [
+        {
+          "sState": 1
+        }
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": "untested"
+      }
+    },
+    {
+      "sId": "live-nonobject",
+      "sFunction": "fsResolveCategoryAxisFromState",
+      "listArguments": [
+        [
+          "truthy"
+        ]
+      ],
+      "dictExpected": {
+        "sOutcome": "error",
+        "sErrorType": "AttributeError"
+      }
+    },
+    {
+      "sId": "exit-zero",
+      "sFunction": "fsResolveUnitTestFromExitCode",
+      "listArguments": [
+        0
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": "passed"
+      }
+    },
+    {
+      "sId": "exit-positive",
+      "sFunction": "fsResolveUnitTestFromExitCode",
+      "listArguments": [
+        137
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": "failed"
+      }
+    },
+    {
+      "sId": "exit-negative",
+      "sFunction": "fsResolveUnitTestFromExitCode",
+      "listArguments": [
+        -9
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": "failed"
+      }
+    },
+    {
+      "sId": "exit-null",
+      "sFunction": "fsResolveUnitTestFromExitCode",
+      "listArguments": [
+        null
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": "passed"
+      }
+    },
+    {
+      "sId": "exit-false",
+      "sFunction": "fsResolveUnitTestFromExitCode",
+      "listArguments": [
+        false
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": "passed"
+      }
+    },
+    {
+      "sId": "exit-true",
+      "sFunction": "fsResolveUnitTestFromExitCode",
+      "listArguments": [
+        true
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": "failed"
+      }
+    },
+    {
+      "sId": "exit-positive-fraction",
+      "sFunction": "fsResolveUnitTestFromExitCode",
+      "listArguments": [
+        0.75
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": "passed"
+      }
+    },
+    {
+      "sId": "exit-negative-fraction",
+      "sFunction": "fsResolveUnitTestFromExitCode",
+      "listArguments": [
+        -0.75
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": "passed"
+      }
+    },
+    {
+      "sId": "exit-truncate-nonzero",
+      "sFunction": "fsResolveUnitTestFromExitCode",
+      "listArguments": [
+        1.75
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": "failed"
+      }
+    },
+    {
+      "sId": "exit-empty-list",
+      "sFunction": "fsResolveUnitTestFromExitCode",
+      "listArguments": [
+        []
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": "passed"
+      }
+    },
+    {
+      "sId": "exit-empty-object",
+      "sFunction": "fsResolveUnitTestFromExitCode",
+      "listArguments": [
+        {}
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": "passed"
+      }
+    },
+    {
+      "sId": "exit-empty-string",
+      "sFunction": "fsResolveUnitTestFromExitCode",
+      "listArguments": [
+        ""
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": "passed"
+      }
+    },
+    {
+      "sId": "exit-text-zero",
+      "sFunction": "fsResolveUnitTestFromExitCode",
+      "listArguments": [
+        "  +0_0  "
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": "passed"
+      }
+    },
+    {
+      "sId": "exit-text-negative",
+      "sFunction": "fsResolveUnitTestFromExitCode",
+      "listArguments": [
+        "-12"
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": "failed"
+      }
+    },
+    {
+      "sId": "exit-invalid-text",
+      "sFunction": "fsResolveUnitTestFromExitCode",
+      "listArguments": [
+        "unknown"
+      ],
+      "dictExpected": {
+        "sOutcome": "error",
+        "sErrorType": "ValueError"
+      }
+    },
+    {
+      "sId": "exit-nonempty-list",
+      "sFunction": "fsResolveUnitTestFromExitCode",
+      "listArguments": [
+        [
+          1
+        ]
+      ],
+      "dictExpected": {
+        "sOutcome": "error",
+        "sErrorType": "TypeError"
+      }
+    },
+    {
+      "sId": "axes-null-latest",
+      "sFunction": "fdictComputeTestAxes",
+      "listArguments": [
+        null,
+        null,
+        [
+          "integrity",
+          "qualitative",
+          "quantitative"
+        ],
+        {
+          "integrity": {
+            "bHasMarkerInfo": true,
+            "sState": "passed"
+          }
+        }
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": {
+          "sUser": "",
+          "sLastTestRun": "",
+          "listModifiedFiles": [],
+          "sUnitTest": "untested",
+          "sIntegrity": "untested",
+          "sQualitative": "untested",
+          "sQuantitative": "untested"
+        }
+      }
+    },
+    {
+      "sId": "axes-empty-latest",
+      "sFunction": "fdictComputeTestAxes",
+      "listArguments": [
+        {},
+        "ignored",
+        [
+          "integrity",
+          "qualitative",
+          "quantitative"
+        ],
+        {}
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": {
+          "sUser": "",
+          "sLastTestRun": "",
+          "listModifiedFiles": [],
+          "sUnitTest": "untested",
+          "sIntegrity": "untested",
+          "sQualitative": "untested",
+          "sQuantitative": "untested"
+        }
+      }
+    },
+    {
+      "sId": "axes-unmarked-available",
+      "sFunction": "fdictComputeTestAxes",
+      "listArguments": [
+        {
+          "sRunAtUtc": "T"
+        },
+        null,
+        [
+          "integrity",
+          "qualitative",
+          "quantitative"
+        ],
+        {}
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": {
+          "sUser": "",
+          "sLastTestRun": "T",
+          "listModifiedFiles": [],
+          "sIntegrity": "untested",
+          "sQualitative": "untested",
+          "sQuantitative": "untested",
+          "sUnitTest": "untested"
+        }
+      }
+    },
+    {
+      "sId": "axes-marker-passed",
+      "sFunction": "fdictComputeTestAxes",
+      "listArguments": [
+        {
+          "sRunAtUtc": "T",
+          "dictOutputHashes": {
+            "b/out": "B",
+            "a/out": "A"
+          }
+        },
+        {
+          "b/out": "B",
+          "a/out": "A"
+        },
+        [
+          "integrity",
+          "qualitative",
+          "quantitative"
+        ],
+        {
+          "integrity": {
+            "bHasMarkerInfo": true,
+            "sState": "passed"
+          }
+        }
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": {
+          "sUser": "",
+          "sLastTestRun": "T",
+          "listModifiedFiles": [],
+          "sIntegrity": "passed-from-marker",
+          "sQualitative": "untested",
+          "sQuantitative": "untested",
+          "sUnitTest": "passed-from-marker"
+        }
+      }
+    },
+    {
+      "sId": "axes-failure-dominance",
+      "sFunction": "fdictComputeTestAxes",
+      "listArguments": [
+        {
+          "sRunAtUtc": "T"
+        },
+        null,
+        [
+          "integrity",
+          "qualitative",
+          "quantitative"
+        ],
+        {
+          "integrity": {
+            "bHasMarkerInfo": true,
+            "sState": "passed"
+          },
+          "qualitative": {
+            "bHasMarkerInfo": true,
+            "sState": "failed"
+          }
+        }
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": {
+          "sUser": "",
+          "sLastTestRun": "T",
+          "listModifiedFiles": [],
+          "sIntegrity": "passed-from-marker",
+          "sQualitative": "failed",
+          "sQuantitative": "untested",
+          "sUnitTest": "failed"
+        }
+      }
+    },
+    {
+      "sId": "axes-mixed-drift",
+      "sFunction": "fdictComputeTestAxes",
+      "listArguments": [
+        {
+          "dictOutputHashes": {
+            "z/out": "Z",
+            "a/out": "A",
+            "m/out": "M"
+          }
+        },
+        {
+          "z/out": "changed-Z",
+          "a/out": "changed-A"
+        },
+        [],
+        {
+          "integrity": {
+            "bHasMarkerInfo": true,
+            "sState": "untested",
+            "sNotCurrentBecause": "outputs-missing"
+          },
+          "quantitative": {
+            "bHasMarkerInfo": true,
+            "sState": "passed"
+          }
+        }
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": {
+          "sUser": "",
+          "sLastTestRun": "",
+          "listModifiedFiles": [
+            "a/out",
+            "z/out"
+          ],
+          "sIntegrity": "outputs-missing",
+          "sQuantitative": "passed-from-marker",
+          "sUnitTest": "untested"
+        }
+      }
+    },
+    {
+      "sId": "axes-same-drift",
+      "sFunction": "fdictComputeTestAxes",
+      "listArguments": [
+        {
+          "sRunAtUtc": "T"
+        },
+        null,
+        [],
+        {
+          "integrity": {
+            "bHasMarkerInfo": true,
+            "sState": "untested",
+            "sNotCurrentBecause": "outputs-changed"
+          },
+          "qualitative": {
+            "bHasMarkerInfo": true,
+            "sState": "untested",
+            "sNotCurrentBecause": "outputs-changed"
+          }
+        }
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": {
+          "sUser": "",
+          "sLastTestRun": "T",
+          "listModifiedFiles": [],
+          "sIntegrity": "outputs-changed",
+          "sQualitative": "outputs-changed",
+          "sUnitTest": "outputs-changed"
+        }
+      }
+    },
+    {
+      "sId": "axes-no-marker-info",
+      "sFunction": "fdictComputeTestAxes",
+      "listArguments": [
+        {
+          "sRunAtUtc": "T"
+        },
+        null,
+        [
+          "integrity"
+        ],
+        {
+          "integrity": {
+            "bHasMarkerInfo": false,
+            "sState": "failed"
+          }
+        }
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": {
+          "sUser": "",
+          "sLastTestRun": "T",
+          "listModifiedFiles": [],
+          "sIntegrity": "untested",
+          "sUnitTest": "untested"
+        }
+      }
+    },
+    {
+      "sId": "axes-ignore-latest-exit",
+      "sFunction": "fdictComputeTestAxes",
+      "listArguments": [
+        {
+          "iExitStatus": 137
+        },
+        null,
+        [
+          "integrity"
+        ],
+        {
+          "integrity": {
+            "bHasMarkerInfo": true,
+            "sState": "passed"
+          }
+        }
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": {
+          "sUser": "",
+          "sLastTestRun": "",
+          "listModifiedFiles": [],
+          "sIntegrity": "passed-from-marker",
+          "sUnitTest": "passed-from-marker"
+        }
+      }
+    },
+    {
+      "sId": "axes-null-output-tokens",
+      "sFunction": "fdictComputeTestAxes",
+      "listArguments": [
+        {
+          "dictOutputHashes": {
+            "a": "A",
+            "b": "B"
+          }
+        },
+        {
+          "a": "",
+          "b": null
+        },
+        [],
+        {}
+      ],
+      "dictExpected": {
+        "sOutcome": "value",
+        "jsonValue": {
+          "sUser": "",
+          "sLastTestRun": "",
+          "listModifiedFiles": [],
+          "sUnitTest": "untested"
+        }
+      }
+    },
+    {
+      "sId": "axes-truthy-nonobject-latest",
+      "sFunction": "fdictComputeTestAxes",
+      "listArguments": [
+        [
+          1
+        ],
+        {},
+        [],
+        {}
+      ],
+      "dictExpected": {
+        "sOutcome": "error",
+        "sErrorType": "AttributeError"
+      }
+    },
+    {
+      "sId": "axes-truthy-nonobject-states",
+      "sFunction": "fdictComputeTestAxes",
+      "listArguments": [
+        {
+          "sRunAtUtc": "T"
+        },
+        null,
+        [],
+        [
+          1
+        ]
+      ],
+      "dictExpected": {
+        "sOutcome": "error",
+        "sErrorType": "AttributeError"
+      }
+    },
+    {
+      "sId": "axes-nonobject-one-state",
+      "sFunction": "fdictComputeTestAxes",
+      "listArguments": [
+        {
+          "sRunAtUtc": "T"
+        },
+        null,
+        [],
+        {
+          "integrity": null
+        }
+      ],
+      "dictExpected": {
+        "sOutcome": "error",
+        "sErrorType": "AttributeError"
+      }
+    }
+  ],
+  "listNormalizedRefusals": [
+    {
+      "sId": "category-extra-key",
+      "listAvailable": [
+        "custom"
+      ],
+      "dictStates": {}
+    },
+    {
+      "sId": "category-unicode-key",
+      "listAvailable": [],
+      "dictStates": {
+        "\u00df": {
+          "sState": "passed",
+          "bHasMarkerInfo": true
+        }
+      }
+    },
+    {
+      "sId": "category-nonstring",
+      "listAvailable": [
+        1
+      ],
+      "dictStates": {}
+    }
+  ]
+}

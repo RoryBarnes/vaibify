@@ -102,25 +102,27 @@ class _PollMarkerFiles:
             sContent)
 
 
-def _fprojectWithStepCRenamed():
+def _fprojectWithStepCRenamed(sParent="", sMarkerName="StepCee.json"):
     """Step C moved StepC -> StepCee; its marker kept the old path."""
-    sOld = ".vaibify/test_markers/%s/StepC.json" % S_WORKFLOW_SLUG
-    sNew = ".vaibify/test_markers/%s/StepCee.json" % S_WORKFLOW_SLUG
+    sMarkers = ".vaibify/test_markers/%s/" % S_WORKFLOW_SLUG
+    sNew = sMarkers + sMarkerName
     dictMarker = {
-        "sLabel": "A03", "sDirectory": "StepCee", "iExitStatus": 0,
-        "dictOutputHashes": {"StepC/out.dat": fsBaselineDigest("C")},
+        "sLabel": "A03", "sDirectory": sParent + "StepCee", "iExitStatus": 0,
+        "dictOutputHashes": {sParent + "StepC/out.dat": fsBaselineDigest("C")},
     }
     project = MarkerPollProject(
         dictHashOverrides={
-            "StepC/out.dat": DICT_MISSING,
-            "StepCee/out.dat": fdictSteadyHashEntry(fsBaselineDigest("C")),
+            sParent + "StepC/out.dat": DICT_MISSING,
+            sParent + "StepCee/out.dat": fdictSteadyHashEntry(
+                fsBaselineDigest("C")),
         },
         dictMarkerOverrides={sNew: dictMarker},
     )
-    del project.connection.dictMarkersByRelativePath[sOld]
+    del project.connection.dictMarkersByRelativePath[sMarkers + "StepC.json"]
     dictStep = project.dictWorkflow["listSteps"][2]
-    dictStep["sDirectory"] = "StepCee"
-    dictStep["dictVerification"]["listModifiedFiles"] = ["StepC/out.dat"]
+    dictStep["sDirectory"] = sParent + "StepCee"
+    dictStep["dictVerification"]["listModifiedFiles"] = [
+        sParent + "StepC/out.dat"]
     filesRepo = _PollMarkerFiles(project.connection)
     project.dictCtx["files"] = lambda sContainerId: filesRepo
     return project, filesRepo, sNew
@@ -144,6 +146,23 @@ def testThePollFinishesAnUnfinishedRenameOnceAndStopsReflagging():
         "dictOutputHashes"] == {"StepCee/out.dat": fsBaselineDigest("C")}
     project.fdictRunPoll()
     assert filesRepo.listWrites == [sNewMarker]
+
+
+@pytest.mark.falsification
+def testARenameIsFinishedInAMarkerThatStillHasItsFormerFilename():
+    """Kills: looking for the marker only under the current filename.
+
+    Older versions wrote a slash as ``_``. The markers that need this
+    repair are old ones, so for a nested step this is the usual case.
+    """
+    project, filesRepo, sMarker = _fprojectWithStepCRenamed(
+        "group/", "group_StepCee.json")
+    project.fdictRunPoll()
+    assert project.fdictVerificationOf("C")["sUnitTest"] == "passed"
+    assert project.connection.dictMarkersByRelativePath[sMarker][
+        "dictOutputHashes"] == {"group/StepCee/out.dat": fsBaselineDigest("C")}
+    project.fdictRunPoll()
+    assert filesRepo.listWrites == [sMarker]
 
 
 # --------------------------------------------------------------------------
@@ -279,6 +298,24 @@ def testTheApplyMovesTheMarkerThePollsCopyAndTheStepsRecords():
     assert dictMarkersByStep[0]["dictOutputHashes"] == {S_NEW_OUTPUT: S_BLOB}
     assert dictWorkflow["listSteps"][0]["dictVerification"][
         "listModifiedFiles"] == [S_NEW_OUTPUT]
+
+
+@pytest.mark.falsification
+def testTheRepairedCopyStillNamesTheFileItWasReadFrom():
+    """Kills: dropping the marker's own path from the poll's copy.
+
+    The poll takes the time of the last test run from that file, so a
+    copy without it would read the time of a file that may not exist.
+    The path belongs to the poll and is never written into the marker.
+    """
+    sReadPath = S_REPO + "/" + S_MARKER_PATH
+    dictOnDisk = _fdictMarker({S_OLD_OUTPUT: S_BLOB})
+    bChanged, _dictWorkflow, dictMarkersByStep, filesRepo = _ftApply(
+        dictOnDisk, dict(dictOnDisk, sMarkerPath=sReadPath))
+    assert bChanged is True
+    assert dictMarkersByStep[0]["sMarkerPath"] == sReadPath
+    assert "sMarkerPath" not in json.loads(
+        filesRepo.dictTextByPath[S_MARKER_PATH])
 
 
 @pytest.mark.falsification

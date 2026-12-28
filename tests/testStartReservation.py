@@ -14,9 +14,11 @@ a ``with`` block spins a fresh event loop per request and would drop the
 durable task a real uvicorn hub keeps running.
 """
 
+import asyncio
 import os
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
 import pytest
@@ -227,6 +229,59 @@ def test_start_answers_202_with_no_lease_and_holds_a_reservation(
         assert recordOwner.reservation is None
 
 
+@pytest.mark.parametrize("sAction", ["release", "revoke", "quit", "shutdown"])
+def testStartWaitsForMetadataBeforeMintingOnce(appHub, tmp_path, monkeypatch, sAction):
+    from vaibify.config import mutationAdmission, operationJournal
+    from vaibify.gui import commitCarrier
+
+    executor = HeldStartExecutor()
+    fnInstallExecutor(monkeypatch, executor)
+    sCredential = fsBootstrapCredential(appHub)
+    sSessionId = fsSessionIdOnApp(appHub, sCredential)
+    eventContended = threading.Event()
+    ftClaim = containerOwnership.ftClaim
+    sGateId = ""
+
+    with fclientLive(appHub, sCredential) as client:
+        fnRegisterProject(client, tmp_path)
+        with registryManager._ffileOpenRegistryLock() as fileCoordinator:
+            def fnReleaseOnHubLoop():
+                nonlocal sGateId
+                if sAction == "revoke":
+                    assert browserSession.fbRevokeSessionById(appHub.state.dictBrowserSessions, sSessionId)
+                elif sAction == "quit":
+                    sGateId = mutationAdmission.fsCloseAdmissions()
+                elif sAction == "shutdown":
+                    commitCarrier.fnCloseNewMutationAdmissions(appHub.state)
+                eventContended.set()
+                fileCoordinator.close()
+
+            def ftObserveClaim(*args, **kwargs):
+                iCode, dictBody = ftClaim(*args, **kwargs)
+                if dictBody.get("bCoordinationUnknown"):
+                    assert not appHub.state.dictContainerOwners and not executor.iCallCount
+                    asyncio.get_running_loop().call_later(0.05, fnReleaseOnHubLoop)
+                return iCode, dictBody
+
+            monkeypatch.setattr(containerOwnership, "ftClaim", ftObserveClaim)
+            try:
+                response = client.post(f"/api/containers/{S_PROJECT_NAME}/start")
+            finally:
+                if sGateId:
+                    mutationAdmission.fnReopenAdmissions(sGateId)
+        assert eventContended.is_set()
+        if sAction != "release":
+            assert response.status_code == (401 if sAction == "revoke" else 503)
+            assert not appHub.state.dictContainerOwners and not executor.iCallCount
+            assert not getattr(appHub.state, "dictStartResults", {})
+            assert not os.path.exists(operationJournal.fsJournalPathFor(S_PROJECT_NAME))
+            return
+        assert response.status_code == 202 and "sLeaseId" not in response.json()
+        executor.eventRelease.set()
+        fnWaitForSettledResult(client, appHub, response.json()["sReservationId"])
+        assert executor.iCallCount == 1
+
+
 def test_a_repeated_start_returns_the_same_reservation_and_no_lease(
     appHub, tmp_path, monkeypatch,
 ):
@@ -372,7 +427,11 @@ def test_an_unanswered_image_probe_does_not_refuse(
     with fclientLive(appHub, sCredential) as client:
         fnRegisterProject(client, tmp_path, S_PROJECT_NAME)
         responseStart = client.post(f"/api/containers/{S_PROJECT_NAME}/start")
-    assert responseStart.status_code == 202, responseStart.text
+        assert responseStart.status_code == 202, responseStart.text
+        executor.eventRelease.set()
+        fnWaitForSettledResult(
+            client, appHub, responseStart.json()["sReservationId"],
+        )
 
 
 def test_a_session_holding_another_container_cannot_start_a_second(
@@ -802,6 +861,7 @@ def test_a_failed_start_still_releases_the_ownership_it_created(
 # Wave 1: cancelling a start, and recovering a lease.
 # ------------------------------------------------------------------
 
+@pytest.mark.falsification
 def test_cancel_start_reaches_its_handler_while_a_start_is_live(
     appHub, tmp_path, monkeypatch,
 ):
@@ -816,6 +876,8 @@ def test_cancel_start_reaches_its_handler_while_a_start_is_live(
 
     Asserted on the CODE, not the wording: 409 with the gate's message
     means the request never reached ``ftCancelStart`` at all.
+
+    Kills: reporting every completed start task as cancelled, even on success.
     """
     executor = HeldStartExecutor()
     fnInstallExecutor(monkeypatch, executor)
@@ -827,10 +889,30 @@ def test_cancel_start_reaches_its_handler_while_a_start_is_live(
         ).json()
         assert executor.eventEntered.wait(timeout=5.0)
 
-        responseCancel = client.post(
-            f"/api/containers/{S_PROJECT_NAME}/start/cancel",
+        reservation = appHub.state.dictContainerOwners[S_PROJECT_NAME].reservation
+        assert reservation.sReservationId == dictStart["sReservationId"]
+        sLease = appHub.state.dictContainerOwners[S_PROJECT_NAME].sLeaseId
+        recordTask = reservation.recordStartTask
+        assert not recordTask.bCancelRequested
+        ffdictTerminate = recordTask.fdictTerminateLaunch
+
+        def fdictTerminateAndReleaseExecutor():
+            # Admission must set the flag before the termination method does.
+            assert recordTask.bCancelRequested
+            dictOutcome = ffdictTerminate()
+            executor.eventRelease.set()
+            return dictOutcome
+
+        monkeypatch.setattr(
+            recordTask, "fdictTerminateLaunch", fdictTerminateAndReleaseExecutor,
         )
-        executor.eventRelease.set()
+        try:
+            responseCancel = client.post(
+                f"/api/containers/{S_PROJECT_NAME}/start/cancel",
+            )
+            bReleasedByCancellation = executor.eventRelease.is_set()
+        finally:
+            executor.eventRelease.set()
 
         assert responseCancel.status_code != 409, (
             "the cancel was refused by the starting gate before it "
@@ -839,7 +921,89 @@ def test_cancel_start_reaches_its_handler_while_a_start_is_live(
         assert responseCancel.status_code == 200, responseCancel.text
         dictCancel = responseCancel.json()
         assert dictCancel["sReservationId"] == dictStart["sReservationId"]
-        fnWaitForSettledResult(client, appHub, dictStart["sReservationId"])
+        assert bReleasedByCancellation, (
+            "cancel did not reach the held start's termination method"
+        )
+        assert dictCancel["sState"] == "SUCCEEDED"
+        assert dictCancel["bCancelled"] is False
+        assert "too late" in dictCancel["sMessage"]
+        assert "sLeaseId" not in dictCancel
+        responsePoll = client.get(dictStart["sStatusPath"])
+        assert responsePoll.status_code == 200
+        dictPoll = responsePoll.json()
+        assert dictPoll["sState"] == "SUCCEEDED"
+        assert dictPoll["sContainerId"] == S_STARTED_CONTAINER_ID
+        assert sLease and dictPoll["sLeaseId"] == sLease
+
+
+@pytest.mark.falsification
+@pytest.mark.parametrize("bOtherSession", [False, True])
+def testCancelWaitsOnlyForTheOriginalStartAcrossASameNameRetry(
+    appHub, tmp_path, monkeypatch, bOtherSession,
+):
+    """Hold the first Cancel reply until a replacement start is running.
+
+    Kills: looking up the task by container name after requesting termination.
+    """
+    executor = HeldStartExecutor(startReservation.StartCancelledError("cancelled"))
+    fnInstallExecutor(monkeypatch, executor)
+    monkeypatch.setattr(startReservation, "_F_CANCEL_SETTLE_WAIT_SECONDS", 0.25)
+    sCredential = fsBootstrapCredential(appHub)
+    sNext = fsBootstrapCredential(appHub) if bOtherSession else sCredential
+    sRoute = f"/api/containers/{S_PROJECT_NAME}/start"
+    with fclientLive(appHub, sCredential) as client, ThreadPoolExecutor(max_workers=1) as executorPool:
+        fnRegisterProject(client, tmp_path)
+        dictFirst = client.post(sRoute).json()
+        sFirst = dictFirst["sReservationId"]
+        assert executor.eventEntered.wait(timeout=5)
+        recordTask = appHub.state.dictContainerOwners[S_PROJECT_NAME].reservation.recordStartTask
+        taskFirst = appHub.state.dictDurableTaskRecords[S_PROJECT_NAME].taskAsync
+        ffdictTerminate = recordTask.fdictTerminateLaunch
+        eventTerminated, eventReply = threading.Event(), threading.Event()
+
+        def fdictDelayFirstReply():
+            dictOutcome = ffdictTerminate()
+            if not eventTerminated.is_set():
+                eventTerminated.set()
+                assert eventReply.wait(timeout=10)
+            return dictOutcome
+
+        monkeypatch.setattr(recordTask, "fdictTerminateLaunch", fdictDelayFirstReply)
+        futureCancel = executorPool.submit(
+            client.post, sRoute + "/cancel", params={"sReservationId": sFirst},
+        )
+        try:
+            assert eventTerminated.wait(timeout=5)
+            executor.eventRelease.set()
+            assert fnWaitForSettledResult(client, appHub, sFirst).sState == "FAILED"
+            assert client.get(dictFirst["sStatusPath"]).json()["sState"] == "FAILED"
+            assert taskFirst.done()
+            executor.eventEntered.clear()
+            executor.eventRelease.clear()
+            responseNext = client.post(
+                sRoute, json={"sAcknowledgeReservationId": sFirst},
+                headers={"X-Session-Token": sNext},
+            )
+            assert responseNext.status_code == 202, responseNext.text
+            sSecond = responseNext.json()["sReservationId"]
+            assert sSecond != sFirst and executor.eventEntered.wait(timeout=5)
+            taskSecond = appHub.state.dictDurableTaskRecords[S_PROJECT_NAME].taskAsync
+            assert taskSecond is not taskFirst
+            eventReply.set()
+            responseCancel = futureCancel.result(timeout=5)
+            assert responseCancel.status_code == 200, responseCancel.text
+            assert responseCancel.json() == {
+                "sName": S_PROJECT_NAME, "sReservationId": sFirst,
+                "sState": "FAILED", "bCancelled": True,
+                "sMessage": "", "bQuarantined": False,
+            }
+            reservation = appHub.state.dictContainerOwners[S_PROJECT_NAME].reservation
+            assert reservation.sReservationId == sSecond
+            assert not taskSecond.done() and not reservation.recordStartTask.bCancelRequested
+        finally:
+            eventReply.set()
+            executor.eventRelease.set()
+        fnWaitForSettledResult(client, appHub, sSecond)
 
 
 def test_a_foreign_session_cannot_cancel_another_sessions_start(
@@ -1046,3 +1210,96 @@ def test_a_pending_result_is_never_expired_out_from_under_a_slow_start(
         assert dictStatus["sReservationId"] == dictStart["sReservationId"]
         executor.eventRelease.set()
         fnWaitForSettledResult(client, appHub, dictStart["sReservationId"])
+
+
+def _fnReapOwnedStartTestChild(processChild):
+    try:
+        if processChild.poll() is None:
+            processChild.kill()
+        processChild.wait(timeout=5.0)
+    finally:
+        if processChild.stdin is not None:
+            processChild.stdin.close()
+
+
+@pytest.mark.falsification
+@pytest.mark.parametrize("bTerminationFails", [False, True])
+def testJournalCancelFailureStillAttemptsOnlyTheAdoptedChildAfterTheLock(
+    monkeypatch, bTerminationFails,
+):
+    """Kills: skipping adopted-child cleanup when journal cancellation raises."""
+    import asyncio
+    import subprocess
+    import sys
+    from types import SimpleNamespace
+    from vaibify.config import operationJournal
+    from vaibify.gui import sessionLifecycle
+    processChild = subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.buffer.read()"],
+        stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
+    recordTask = startReservation.StartTaskRecord("task-not-id", "journal-operation")
+    recordTask.fnAdoptProcess(processChild)
+    reservation = startReservation.StartReservation("reservation-current", recordTask)
+    appState = SimpleNamespace(dictContainerOwners={"OwnedName": SimpleNamespace(
+        sBrowserSessionId="browser-owner", reservation=reservation)}, dictDurableTaskRecords={})
+    errorBackend = operationJournal.OperationJournalBackendError("controlled journal failure")
+    listCleanupFacts = []
+    ffdictTerminate = recordTask.fdictTerminateLaunch
+    def fnFailJournalCancel(sName, sOperation):
+        assert (sName, sOperation) == ("OwnedName", "journal-operation")
+        raise errorBackend
+    def fdictObserveOwnedTermination():
+        listCleanupFacts.append((sessionLifecycle.flockContainerMutationForAppState(
+            appState, "OwnedName").locked(), recordTask.bCancelRequested))
+        if bTerminationFails:
+            raise RuntimeError("controlled termination failure")
+        return ffdictTerminate()
+    monkeypatch.setattr(startReservation, "_fnRequestJournalCancelQuietly", fnFailJournalCancel)
+    monkeypatch.setattr(recordTask, "fdictTerminateLaunch", fdictObserveOwnedTermination)
+    try:
+        with pytest.raises(RuntimeError) as errorObserved:
+            asyncio.run(startReservation.ftCancelStart(appState, "OwnedName", "browser-owner",
+                sReservationId="reservation-current"))
+        assert listCleanupFacts == [(False, True)]
+        assert appState.dictContainerOwners["OwnedName"].reservation is reservation
+        if bTerminationFails:
+            assert str(errorObserved.value) == "controlled termination failure"
+            assert errorObserved.value.__context__ is errorBackend
+            assert processChild.poll() is None  # Product cleanup failed; test still owns it.
+        else:
+            assert errorObserved.value is errorBackend
+            assert processChild.poll() is not None
+            assert recordTask.bProcessWasSignalled
+    finally:
+        _fnReapOwnedStartTestChild(processChild)
+
+
+@pytest.mark.parametrize("sCaller,sRequested,bPresent,iExpected", [
+    ("foreign-browser", "reservation-current", True, 403),
+    ("browser-owner", "reservation-stale", True, 409),
+    ("browser-owner", "reservation-current", False, 409),
+])
+def testARefusedCancelDoesNotTouchTheUnreturnedOwnedChild(
+    monkeypatch, sCaller, sRequested, bPresent, iExpected,
+):
+    import asyncio
+    import subprocess
+    import sys
+    from types import SimpleNamespace
+    processChild = subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.buffer.read()"],
+        stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
+    recordTask = startReservation.StartTaskRecord("task-not-id", "journal-operation")
+    recordTask.fnAdoptProcess(processChild)
+    reservation = startReservation.StartReservation("reservation-current", recordTask)
+    appState = SimpleNamespace(dictContainerOwners={"OwnedName": SimpleNamespace(
+        sBrowserSessionId="browser-owner", reservation=reservation if bPresent else None)})
+    def fnMustNotRequestJournalCancel(sName, sOperation):
+        raise AssertionError("A refused caller reached journal cancellation")
+    monkeypatch.setattr(startReservation, "_fnRequestJournalCancelQuietly", fnMustNotRequestJournalCancel)
+    try:
+        iCode, dictBody = asyncio.run(startReservation.ftCancelStart(
+            appState, "OwnedName", sCaller, sReservationId=sRequested))
+        assert iCode == iExpected
+        assert not recordTask.bCancelRequested
+        assert processChild.poll() is None
+    finally:
+        _fnReapOwnedStartTestChild(processChild)

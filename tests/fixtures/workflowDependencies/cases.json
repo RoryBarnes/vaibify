@@ -1,0 +1,500 @@
+{
+  "iSchemaVersion": 1,
+  "sBoundary": "Ordered nonnegative adjacency projection: rowindex is upstream; rowmembers preserve childiterationorder; absentPythonkeys becomeemptyrows. This is actualpurehelper algorithm, not rawworkflow parsing/cache/set-order parity.",
+  "listCases": [
+    {
+      "sCase": "empty",
+      "listChildren": [],
+      "listExpectedReverseOrder": []
+    },
+    {
+      "sCase": "single",
+      "listChildren": [
+        []
+      ],
+      "listExpectedReverseOrder": [
+        0
+      ]
+    },
+    {
+      "sCase": "three-isolated",
+      "listChildren": [
+        [],
+        [],
+        []
+      ],
+      "listExpectedReverseOrder": [
+        2,
+        1,
+        0
+      ]
+    },
+    {
+      "sCase": "chain",
+      "listChildren": [
+        [
+          1
+        ],
+        [
+          2
+        ],
+        []
+      ],
+      "listExpectedReverseOrder": [
+        2,
+        1,
+        0
+      ]
+    },
+    {
+      "sCase": "backward-chain",
+      "listChildren": [
+        [],
+        [
+          0
+        ],
+        [
+          1
+        ]
+      ],
+      "listExpectedReverseOrder": [
+        0,
+        1,
+        2
+      ]
+    },
+    {
+      "sCase": "fanout-forward",
+      "listChildren": [
+        [
+          1,
+          2
+        ],
+        [],
+        []
+      ],
+      "listExpectedReverseOrder": [
+        2,
+        1,
+        0
+      ]
+    },
+    {
+      "sCase": "fanout-reverse",
+      "listChildren": [
+        [
+          2,
+          1
+        ],
+        [],
+        []
+      ],
+      "listExpectedReverseOrder": [
+        1,
+        2,
+        0
+      ]
+    },
+    {
+      "sCase": "fanin",
+      "listChildren": [
+        [
+          2
+        ],
+        [
+          2
+        ],
+        []
+      ],
+      "listExpectedReverseOrder": [
+        2,
+        1,
+        0
+      ]
+    },
+    {
+      "sCase": "diamond",
+      "listChildren": [
+        [
+          1,
+          2
+        ],
+        [
+          3
+        ],
+        [
+          3
+        ],
+        []
+      ],
+      "listExpectedReverseOrder": [
+        3,
+        2,
+        1,
+        0
+      ]
+    },
+    {
+      "sCase": "diamond-reverse-children",
+      "listChildren": [
+        [
+          2,
+          1
+        ],
+        [
+          3
+        ],
+        [
+          3
+        ],
+        []
+      ],
+      "listExpectedReverseOrder": [
+        3,
+        1,
+        2,
+        0
+      ]
+    },
+    {
+      "sCase": "disconnected-chains",
+      "listChildren": [
+        [
+          1
+        ],
+        [],
+        [
+          3
+        ],
+        []
+      ],
+      "listExpectedReverseOrder": [
+        3,
+        1,
+        2,
+        0
+      ]
+    },
+    {
+      "sCase": "self-cycle",
+      "listChildren": [
+        [
+          0
+        ]
+      ],
+      "listExpectedReverseOrder": [
+        0
+      ]
+    },
+    {
+      "sCase": "two-cycle",
+      "listChildren": [
+        [
+          1
+        ],
+        [
+          0
+        ]
+      ],
+      "listExpectedReverseOrder": [
+        1,
+        0
+      ]
+    },
+    {
+      "sCase": "three-cycle",
+      "listChildren": [
+        [
+          1
+        ],
+        [
+          2
+        ],
+        [
+          0
+        ]
+      ],
+      "listExpectedReverseOrder": [
+        2,
+        1,
+        0
+      ]
+    },
+    {
+      "sCase": "cycle-and-isolated",
+      "listChildren": [
+        [
+          1
+        ],
+        [
+          0
+        ],
+        []
+      ],
+      "listExpectedReverseOrder": [
+        1,
+        0,
+        2
+      ]
+    },
+    {
+      "sCase": "isolated-and-cycle",
+      "listChildren": [
+        [],
+        [
+          2
+        ],
+        [
+          1
+        ]
+      ],
+      "listExpectedReverseOrder": [
+        2,
+        1,
+        0
+      ]
+    },
+    {
+      "sCase": "tail-into-cycle",
+      "listChildren": [
+        [
+          1
+        ],
+        [
+          2
+        ],
+        [
+          1
+        ]
+      ],
+      "listExpectedReverseOrder": [
+        2,
+        1,
+        0
+      ]
+    },
+    {
+      "sCase": "cycle-into-tail",
+      "listChildren": [
+        [
+          1
+        ],
+        [
+          0,
+          2
+        ],
+        []
+      ],
+      "listExpectedReverseOrder": [
+        2,
+        1,
+        0
+      ]
+    },
+    {
+      "sCase": "cycle-and-acyclic-chain",
+      "listChildren": [
+        [
+          1
+        ],
+        [
+          0
+        ],
+        [
+          3
+        ],
+        []
+      ],
+      "listExpectedReverseOrder": [
+        1,
+        0,
+        3,
+        2
+      ]
+    },
+    {
+      "sCase": "ignored-large-children",
+      "listChildren": [
+        [
+          1,
+          9
+        ],
+        [
+          99
+        ],
+        []
+      ],
+      "listExpectedReverseOrder": [
+        1,
+        2,
+        0
+      ]
+    },
+    {
+      "sCase": "duplicate-child",
+      "listChildren": [
+        [
+          1,
+          1
+        ],
+        []
+      ],
+      "listExpectedReverseOrder": [
+        1,
+        0
+      ]
+    },
+    {
+      "sCase": "duplicates-and-parent",
+      "listChildren": [
+        [
+          2,
+          2
+        ],
+        [
+          2
+        ],
+        []
+      ],
+      "listExpectedReverseOrder": [
+        2,
+        1,
+        0
+      ]
+    },
+    {
+      "sCase": "ready-before-remainder",
+      "listChildren": [
+        [
+          1
+        ],
+        [
+          0
+        ],
+        [
+          3
+        ],
+        [],
+        []
+      ],
+      "listExpectedReverseOrder": [
+        1,
+        0,
+        3,
+        4,
+        2
+      ]
+    },
+    {
+      "sCase": "two-cycles-and-backward-chain",
+      "listChildren": [
+        [
+          1
+        ],
+        [
+          0
+        ],
+        [
+          3
+        ],
+        [
+          2
+        ],
+        [],
+        [
+          4
+        ]
+      ],
+      "listExpectedReverseOrder": [
+        3,
+        2,
+        1,
+        0,
+        4,
+        5
+      ]
+    },
+    {
+      "sCase": "invalid-only-child",
+      "listChildren": [
+        [
+          123
+        ],
+        []
+      ],
+      "listExpectedReverseOrder": [
+        1,
+        0
+      ]
+    },
+    {
+      "sCase": "self-cycle-with-tail",
+      "listChildren": [
+        [
+          0,
+          1
+        ],
+        []
+      ],
+      "listExpectedReverseOrder": [
+        1,
+        0
+      ]
+    },
+    {
+      "sCase": "all-self-cycles",
+      "listChildren": [
+        [
+          0
+        ],
+        [
+          1
+        ],
+        [
+          2
+        ]
+      ],
+      "listExpectedReverseOrder": [
+        2,
+        1,
+        0
+      ]
+    },
+    {
+      "sCase": "nonmonotonic-chain",
+      "listChildren": [
+        [
+          2
+        ],
+        [],
+        [
+          1
+        ]
+      ],
+      "listExpectedReverseOrder": [
+        1,
+        2,
+        0
+      ]
+    },
+    {
+      "sCase": "initial-ready-fifo",
+      "listChildren": [
+        [
+          3
+        ],
+        [
+          3
+        ],
+        [],
+        []
+      ],
+      "listExpectedReverseOrder": [
+        3,
+        2,
+        1,
+        0
+      ]
+    }
+  ]
+}

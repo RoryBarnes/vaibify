@@ -66,6 +66,7 @@ from vaibify.docker.dockerConnection import (
     _I_CONTAINER_DEFAULT_GID,
 )
 from vaibify.docker import daemonCapacity
+from vaibify.docker.completeOutputRead import ContainerOutputLostError
 from vaibify.docker.pathContainment import fsDescribeMemberEscape
 
 
@@ -482,7 +483,8 @@ def _ftExtractFramePayloads(baPending):
 
 
 def fdictPumpBoundedExecStream(socketRaw, iOutputByteCap,
-                               fDeadlineMonotonic):
+                               fDeadlineMonotonic,
+                               bExitCodeIsTheAnswer=False):
     """Read an exec stream under an output-byte cap and a deadline.
 
     Host-side enforcement: the poll timeout keeps every blocking read
@@ -490,11 +492,20 @@ def fdictPumpBoundedExecStream(socketRaw, iOutputByteCap,
     this loop past the deadline. Operates on an ALREADY-OPENED exec
     socket; the exec that produces the socket lives in the container
     module.
+
+    A connection that fails before the stream ends lost output, so it
+    raises. ``bExitCodeIsTheAnswer`` is for a program fed an archive,
+    which may stop reading before the last byte: Docker then resets the
+    connection, and its exit code says whether it worked. Even there,
+    part of a frame is an error. With it, ANY failed read counts as the
+    end, so the captured text may be short: use it to word an error,
+    never as a result.
     """
     baCaptured = b""
     baPending = b""
     bOutputCapExceeded = False
     bDeadlineExceeded = False
+    bConnectionLost = False
     while True:
         if time.monotonic() >= fDeadlineMonotonic:
             bDeadlineExceeded = True
@@ -504,6 +515,7 @@ def fdictPumpBoundedExecStream(socketRaw, iOutputByteCap,
         except socket.timeout:
             continue
         except OSError:
+            bConnectionLost = not bExitCodeIsTheAnswer
             break
         if not baChunk:
             break
@@ -515,6 +527,9 @@ def fdictPumpBoundedExecStream(socketRaw, iOutputByteCap,
             baCaptured = baCaptured[:iOutputByteCap]
             bOutputCapExceeded = True
             break
+    if bConnectionLost or (
+            baPending and not (bOutputCapExceeded or bDeadlineExceeded)):
+        raise ContainerOutputLostError()
     return {
         "baCaptured": baCaptured,
         "bOutputCapExceeded": bOutputCapExceeded,

@@ -96,7 +96,7 @@ def _fnServeMonitor(page, dictControl):
                           body='{"detail": "docker stats failed"}')
             return
         route.fulfill(status=200, content_type="application/json",
-                      body=json.dumps(_S_MONITOR_OK))
+                      body=json.dumps(dictControl.get("dictBody", _S_MONITOR_OK)))
     page.route("**/api/monitor/*", fnAnswer)
 
 
@@ -126,4 +126,27 @@ def testAFailedMonitorPollMarksTheFiguresStale(pageDashboard, serverHub):
         "() => document.getElementById('monitorPanel')"
         ".getAttribute('data-stale') === null", timeout=15000)
     assert pageDashboard.inner_text("#monitorUnavailable").strip() == ""
+    assert pageDashboard.listPageErrors == []
+
+
+@pytest.mark.falsification
+def testAnUnavailableReadingIsNotDrawnAsZero(pageDashboard, serverHub):
+    """Kills: printing the zeros the server puts in an unavailable reading."""
+    dictControl = {"dictBody": dict(
+        _S_MONITOR_OK, bAvailable=False, sReason="timeout",
+        fCpuPercent=0.0, fMemoryPercent=0.0, sMemoryUsage="0B",
+        sMemoryLimit="0B")}
+    fnOpenTheSeededHostWorkflow(pageDashboard, serverHub)
+    _fnServeMonitor(pageDashboard, dictControl)
+    pageDashboard.evaluate("() => VaibifyMonitor.fnTogglePanel()")
+    pageDashboard.wait_for_function(
+        "() => (document.getElementById('monitorUnavailable') || {})"
+        ".textContent === 'Resource monitor unavailable: "
+        "docker stats timed out'", timeout=10000)
+    assert pageDashboard.inner_text("#monitorCpuText") == "unavailable"
+    assert pageDashboard.inner_text("#monitorMemoryText") == "unavailable"
+    dictControl.pop("dictBody")
+    pageDashboard.wait_for_function(
+        "() => document.getElementById('monitorCpuText')"
+        ".textContent === '12.5%'", timeout=15000)
     assert pageDashboard.listPageErrors == []

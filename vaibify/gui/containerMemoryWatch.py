@@ -38,7 +38,8 @@ sampler that has stopped cannot clear its own flag.
 A container just opened has not been measured, and that is not a
 failure: until its first measurement since opening, the answer is
 PENDING ("Checking Memory"), never unknown. The opening is stamped on
-the first read for an owned name; once the name is no longer owned the
+the first read for each newly owned container ID. A late sample for
+the previous ID cannot extend that window. Once ownership ends the
 sampler forgets the opening -- its stamp and its latest measurement,
 never its incidents or kill baseline -- so a reopening starts afresh.
 A pending window that outlasts ``F_MEMORY_STALE_AFTER_SECONDS`` reads
@@ -294,8 +295,8 @@ def fnRecordFailure(dictStore, sName, sContainerId, sState, sReason, datetimeNow
         dictRecord["dictCurrent"] = dictCurrent
 
 
-def fnNoteWatchBegan(dictStore, sName, datetimeNow):
-    """Stamp when the dashboard began watching a name, unless it already has.
+def fnNoteWatchBegan(dictStore, sName, datetimeNow, sContainerId=""):
+    """Stamp the opening independently of the last sampled container ID.
 
     The stamp is the start of the window in which "no measurement since
     then" reads pending rather than unknown. It is taken on the first
@@ -305,6 +306,9 @@ def fnNoteWatchBegan(dictStore, sName, datetimeNow):
     """
     with _lockMemoryStore:
         dictRecord = _fdictRecordFor(dictStore, sName, "")
+        if sContainerId and sContainerId != dictRecord.get("sWatchedContainerId"):
+            dictRecord["sWatchedContainerId"] = sContainerId
+            dictRecord["sWatchedSinceIso"] = ""
         if not dictRecord.get("sWatchedSinceIso"):
             dictRecord["sWatchedSinceIso"] = datetimeNow.isoformat()
 
@@ -321,6 +325,7 @@ def fnForgetOpeningsOfUnownedNames(dictStore, setOwnedNames):
     with _lockMemoryStore:
         for sName, dictRecord in dictStore.items():
             if sName not in setOwnedNames:
+                dictRecord.pop("sWatchedContainerId", None)
                 dictRecord["sWatchedSinceIso"] = ""
                 dictRecord["dictCurrent"] = None
 
@@ -361,13 +366,17 @@ def _fbComputeNear(dictParsed, bWasNear):
 # Reading the record: level, sentences, chip
 # ---------------------------------------------------------------------
 
-def fdictDescribeMemory(dictStore, sName, datetimeNow, bHostProject=False):
+def fdictDescribeMemory(
+    dictStore, sName, datetimeNow, bHostProject=False, sExpectedContainerId="",
+):
     """Return the route's answer for a name, judged as of ``datetimeNow``."""
     if bHostProject:
         return _fdictDescribeHostProject(sName)
     with _lockMemoryStore:
         dictRecord = dictStore.get(sName) or {}
         dictCurrent = dict(dictRecord.get("dictCurrent") or {})
+        if sExpectedContainerId and dictCurrent.get("sContainerId") != sExpectedContainerId:
+            dictCurrent = {}
         listIncidents = [dict(d) for d in dictRecord.get("listIncidents", [])]
         sWatchedSinceIso = dictRecord.get("sWatchedSinceIso", "")
     dictCurrent = _fdictDescribeCurrent(
@@ -541,9 +550,10 @@ def fdictDescribeMemoryForContainerId(appState, sContainerId, datetimeNow):
     dictStore = getattr(appState, "dictContainerMemory", {})
     bHostProject = fbIsHostProject(sKey)
     if sName and not bHostProject:
-        fnNoteWatchBegan(dictStore, sName, datetimeNow)
+        fnNoteWatchBegan(dictStore, sName, datetimeNow, sContainerId)
     return fdictDescribeMemory(
-        dictStore, sKey, datetimeNow, bHostProject=bHostProject)
+        dictStore, sKey, datetimeNow, bHostProject=bHostProject,
+        sExpectedContainerId=sContainerId if sName else "")
 
 
 def fsDescribeKillCount(iKillCount):

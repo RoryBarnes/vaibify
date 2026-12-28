@@ -11,6 +11,9 @@ var VaibifyFiles = (function () {
        an unchanged directory untouched -- see fnRefreshCurrentDirectory. */
     var _sRenderedFingerprint = "";
     var _bRefreshInFlight = false;
+    var _iDirectoryGeneration = 0;
+    var _iListingRead = 0;
+    var _iAppliedListingRead = 0;
     /* The server's answer about the directory the list shows: whether
        a drop there is accepted, and if not, why. Rendered, never
        derived. bKnown is false while the question is in flight and
@@ -50,10 +53,30 @@ var VaibifyFiles = (function () {
             sDirectory.charAt(0) === "/" ? sDirectory : "";
     }
 
+    function _fdictCaptureListingRead(sContainerId) {
+        return {
+            sContainerId: sContainerId,
+            sDirectory: sCurrentPath,
+            iViewGeneration: VaibifyApp.fiGetViewGeneration(),
+            iDirectoryGeneration: _iDirectoryGeneration,
+            iRead: ++_iListingRead,
+        };
+    }
+
+    function _fbListingReadStillApplies(dictRead) {
+        return dictRead.sContainerId === VaibifyApp.fsGetContainerId() &&
+            dictRead.sDirectory === sCurrentPath &&
+            dictRead.iViewGeneration === VaibifyApp.fiGetViewGeneration() &&
+            dictRead.iDirectoryGeneration === _iDirectoryGeneration &&
+            dictRead.iRead >= _iAppliedListingRead;
+    }
+
     async function fnLoadDirectory(sPath) {
         sCurrentPath = sPath || VaibifyApp.fsGetWorkspaceRoot();
+        _iDirectoryGeneration += 1;
         var sContainerId = VaibifyApp.fsGetContainerId();
         if (!sContainerId) return;
+        var dictRead = _fdictCaptureListingRead(sContainerId);
 
         fnRenderBreadcrumb(sCurrentPath);
         _fnUpdateConvertButtonVisibility();
@@ -63,11 +86,15 @@ var VaibifyFiles = (function () {
         try {
             var listEntries = await VaibifyApi.fdictGet(
                 "/api/files/" + sContainerId +
-                VaibifyUtilities.fsEncodeUrlPath(sCurrentPath)
+                VaibifyUtilities.fsEncodeUrlPath(dictRead.sDirectory)
             );
+            if (!_fbListingReadStillApplies(dictRead)) return;
+            _iAppliedListingRead = dictRead.iRead;
             fnRenderFileList(listEntries);
             _sRenderedFingerprint = _fsListingFingerprint(listEntries);
         } catch (error) {
+            if (!_fbListingReadStillApplies(dictRead)) return;
+            _iAppliedListingRead = dictRead.iRead;
             /* "Error loading directory" hid the reason. The reason is
                usually actionable -- a refused claim names the tile to
                click, a stopped container names the start -- and the
@@ -102,11 +129,14 @@ var VaibifyFiles = (function () {
             return;
         }
         _bRefreshInFlight = true;
+        var dictRead = _fdictCaptureListingRead(sContainerId);
         try {
             var listEntries = await VaibifyApi.fdictGet(
                 "/api/files/" + sContainerId +
-                VaibifyUtilities.fsEncodeUrlPath(sCurrentPath)
+                VaibifyUtilities.fsEncodeUrlPath(dictRead.sDirectory)
             );
+            if (!_fbListingReadStillApplies(dictRead)) return;
+            _iAppliedListingRead = dictRead.iRead;
             var sFingerprint = _fsListingFingerprint(listEntries);
             if (sFingerprint !== _sRenderedFingerprint) {
                 fnRenderFileList(listEntries);

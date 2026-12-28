@@ -45,6 +45,7 @@ import socket
 import time
 
 from vaibify.docker import disposableSpecification
+from vaibify.docker.completeOutputRead import fdockerReadOutputCompletely
 from vaibify.docker.dockerConnection import (
     _fmoduleGetDocker,
     _fnEnsureDockerHost,
@@ -116,7 +117,8 @@ def fdockerCreateCouncilClient(iTimeoutSeconds=None):
     _fnEnsureDockerHost()
     if iTimeoutSeconds is None:
         iTimeoutSeconds = I_COUNCIL_DAEMON_TIMEOUT_SECONDS
-    return _fmoduleGetDocker().from_env(timeout=iTimeoutSeconds)
+    return fdockerReadOutputCompletely(
+        _fmoduleGetDocker().from_env(timeout=iTimeoutSeconds))
 
 
 def fdictCreateCouncilDockerGateway(dockerCouncil, dictRegistry,
@@ -349,7 +351,7 @@ def fnCopySnapshotIntoRunner(
         socketRaw.shutdown(socket.SHUT_WR)
         dictPumped = agentCouncilRunner.fdictPumpBoundedExecStream(
             socketRaw, agentCouncilRunner.I_DEFAULT_TURN_OUTPUT_CAP_BYTES,
-            fDeadlineMonotonic)
+            fDeadlineMonotonic, bExitCodeIsTheAnswer=True)
     finally:
         socketRaw.close()
     if dictPumped["bDeadlineExceeded"]:

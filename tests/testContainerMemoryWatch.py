@@ -394,6 +394,35 @@ def testAReopeningIsCheckedAfreshAndKeepsItsHistory():
 
 
 @pytest.mark.falsification
+def testAReplacementStartsOneMemoryWindowDespiteLateSamples():
+    """Kills: reusing the previous container's opening under the same name."""
+    dictStore = watch.fdictCreateMemoryStore()
+    dictOwners = {S_NAME: SimpleNamespace(sContainerId=S_ID_OLD)}
+    appState = SimpleNamespace(
+        dictContainerOwners=dictOwners, dictContainerMemory=dictStore)
+
+    def fdictRead(iSeconds):
+        return watch.fdictDescribeMemoryForContainerId(
+            appState, dictOwners[S_NAME].sContainerId,
+            _fdatetimeAfterOpening(iSeconds))["dictCurrent"]
+
+    assert fdictRead(0)["sLevel"] == "pending"
+    dictOwners[S_NAME] = SimpleNamespace(sContainerId=S_ID_NEW)
+    assert fdictRead(100)["sLevel"] == "pending"
+    watch.fnRecordFailure(
+        dictStore, S_NAME, S_ID_OLD, watch.S_STATE_TIMEOUT, "",
+        _fdatetimeAfterOpening(110))
+    assert fdictRead(112)["sLevel"] == "pending"
+    _fnMeasure(dictStore, _fdatetimeAfterOpening(140), S_ID_OLD)
+    assert fdictRead(145)["sLevel"] == "pending"
+    dictOverdue = fdictRead(146)
+    assert dictOverdue["sLevel"] == "unknown"
+    assert dictOverdue["iWorkingSetBytes"] is None
+    _fnMeasure(dictStore, _fdatetimeAfterOpening(147), S_ID_NEW)
+    assert fdictRead(148)["sLevel"] == "ok"
+
+
+@pytest.mark.falsification
 def testTheSamplerForgetsTheOpeningOfAReleasedContainer():
     """Kills: a sampler pass that never forgets a released name's opening."""
     dictStore = watch.fdictCreateMemoryStore()

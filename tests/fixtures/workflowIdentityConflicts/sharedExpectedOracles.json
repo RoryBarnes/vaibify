@@ -1,0 +1,1389 @@
+{
+  "listAccepted": [
+    {
+      "sName": "empty-list",
+      "sOperation": "stepId",
+      "dictWorkflow": {
+        "listSteps": []
+      },
+      "bRequirePresent": false,
+      "jsonExpectedWitness": null,
+      "sExpectedOriginalDiagnostic": ""
+    },
+    {
+      "sName": "absent-id-allowed",
+      "sOperation": "stepId",
+      "dictWorkflow": {
+        "listSteps": [
+          {}
+        ]
+      },
+      "bRequirePresent": false,
+      "jsonExpectedWitness": null,
+      "sExpectedOriginalDiagnostic": ""
+    },
+    {
+      "sName": "absent-id-required",
+      "sOperation": "stepId",
+      "dictWorkflow": {
+        "listSteps": [
+          {}
+        ]
+      },
+      "bRequirePresent": true,
+      "jsonExpectedWitness": {
+        "sKind": "MissingStepId",
+        "iStepIndex": 0
+      },
+      "sExpectedOriginalDiagnostic": "Step01 has no sStepId; run results cannot be attributed by identity"
+    },
+    {
+      "sName": "null-id-allowed",
+      "sOperation": "stepId",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": null
+          }
+        ]
+      },
+      "bRequirePresent": false,
+      "jsonExpectedWitness": null,
+      "sExpectedOriginalDiagnostic": ""
+    },
+    {
+      "sName": "null-id-required",
+      "sOperation": "stepId",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": null
+          }
+        ]
+      },
+      "bRequirePresent": true,
+      "jsonExpectedWitness": {
+        "sKind": "MissingStepId",
+        "iStepIndex": 0
+      },
+      "sExpectedOriginalDiagnostic": "Step01 has no sStepId; run results cannot be attributed by identity"
+    },
+    {
+      "sName": "empty-id-allowed",
+      "sOperation": "stepId",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": ""
+          }
+        ]
+      },
+      "bRequirePresent": false,
+      "jsonExpectedWitness": null,
+      "sExpectedOriginalDiagnostic": ""
+    },
+    {
+      "sName": "empty-id-required",
+      "sOperation": "stepId",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": ""
+          }
+        ]
+      },
+      "bRequirePresent": true,
+      "jsonExpectedWitness": {
+        "sKind": "MissingStepId",
+        "iStepIndex": 0
+      },
+      "sExpectedOriginalDiagnostic": "Step01 has no sStepId; run results cannot be attributed by identity"
+    },
+    {
+      "sName": "nonobject-entries-skipped-but-indices-count",
+      "sOperation": "stepId",
+      "dictWorkflow": {
+        "listSteps": [
+          null,
+          true,
+          7,
+          [],
+          "text",
+          {}
+        ]
+      },
+      "bRequirePresent": true,
+      "jsonExpectedWitness": {
+        "sKind": "MissingStepId",
+        "iStepIndex": 5
+      },
+      "sExpectedOriginalDiagnostic": "Step06 has no sStepId; run results cannot be attributed by identity"
+    },
+    {
+      "sName": "boolean-false-is-not-absent",
+      "sOperation": "stepId",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": false
+          }
+        ]
+      },
+      "bRequirePresent": true,
+      "jsonExpectedWitness": {
+        "sKind": "NonStringStepId",
+        "iStepIndex": 0,
+        "jsonStepId": false
+      },
+      "sExpectedOriginalDiagnostic": "Step01 has a non-string sStepId (False); step ids must be strings"
+    },
+    {
+      "sName": "integer-zero-is-not-absent",
+      "sOperation": "stepId",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": 0
+          }
+        ]
+      },
+      "bRequirePresent": false,
+      "jsonExpectedWitness": {
+        "sKind": "NonStringStepId",
+        "iStepIndex": 0,
+        "jsonStepId": 0
+      },
+      "sExpectedOriginalDiagnostic": "Step01 has a non-string sStepId (0); step ids must be strings"
+    },
+    {
+      "sName": "list-id-is-nonstring",
+      "sOperation": "stepId",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": [
+              "x"
+            ]
+          }
+        ]
+      },
+      "bRequirePresent": false,
+      "jsonExpectedWitness": {
+        "sKind": "NonStringStepId",
+        "iStepIndex": 0,
+        "jsonStepId": [
+          "x"
+        ]
+      },
+      "sExpectedOriginalDiagnostic": "Step01 has a non-string sStepId (['x']); step ids must be strings"
+    },
+    {
+      "sName": "object-id-is-nonstring",
+      "sOperation": "stepId",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": {
+              "key": 1
+            }
+          }
+        ]
+      },
+      "bRequirePresent": false,
+      "jsonExpectedWitness": {
+        "sKind": "NonStringStepId",
+        "iStepIndex": 0,
+        "jsonStepId": {
+          "key": 1
+        }
+      },
+      "sExpectedOriginalDiagnostic": "Step01 has a non-string sStepId ({'key': 1}); step ids must be strings"
+    },
+    {
+      "sName": "numeric-id-is-nonstring",
+      "sOperation": "stepId",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": 2.5
+          }
+        ]
+      },
+      "bRequirePresent": false,
+      "jsonExpectedWitness": {
+        "sKind": "NonStringStepId",
+        "iStepIndex": 0,
+        "jsonStepId": 2.5
+      },
+      "sExpectedOriginalDiagnostic": "Step01 has a non-string sStepId (2.5); step ids must be strings"
+    },
+    {
+      "sName": "numeric-looking-string-valid",
+      "sOperation": "stepId",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "0"
+          }
+        ]
+      },
+      "bRequirePresent": true,
+      "jsonExpectedWitness": null,
+      "sExpectedOriginalDiagnostic": ""
+    },
+    {
+      "sName": "whitespace-id-is-present",
+      "sOperation": "stepId",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": " \n"
+          }
+        ]
+      },
+      "bRequirePresent": true,
+      "jsonExpectedWitness": null,
+      "sExpectedOriginalDiagnostic": ""
+    },
+    {
+      "sName": "no-trimming-of-identity",
+      "sOperation": "stepId",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "a"
+          },
+          {
+            "sStepId": " a"
+          }
+        ]
+      },
+      "bRequirePresent": true,
+      "jsonExpectedWitness": null,
+      "sExpectedOriginalDiagnostic": ""
+    },
+    {
+      "sName": "no-casefold-of-identity",
+      "sOperation": "stepId",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "A"
+          },
+          {
+            "sStepId": "a"
+          }
+        ]
+      },
+      "bRequirePresent": true,
+      "jsonExpectedWitness": null,
+      "sExpectedOriginalDiagnostic": ""
+    },
+    {
+      "sName": "no-unicode-normalization",
+      "sOperation": "stepId",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "\u00e9"
+          },
+          {
+            "sStepId": "e\u0301"
+          }
+        ]
+      },
+      "bRequirePresent": true,
+      "jsonExpectedWitness": null,
+      "sExpectedOriginalDiagnostic": ""
+    },
+    {
+      "sName": "first-duplicate-index-retained",
+      "sOperation": "stepId",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "a"
+          },
+          {
+            "sStepId": "b"
+          },
+          {
+            "sStepId": "a"
+          }
+        ]
+      },
+      "bRequirePresent": true,
+      "jsonExpectedWitness": {
+        "sKind": "DuplicateStepId",
+        "iFirstStepIndex": 0,
+        "iSecondStepIndex": 2,
+        "sStepId": "a"
+      },
+      "sExpectedOriginalDiagnostic": "Step01 and Step03 share sStepId 'a'; step ids must be unique so results and cross-step references cannot attach to the wrong step"
+    },
+    {
+      "sName": "first-conflict-stops-scan",
+      "sOperation": "stepId",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "a"
+          },
+          {
+            "sStepId": "a"
+          },
+          {
+            "sStepId": 0
+          }
+        ]
+      },
+      "bRequirePresent": true,
+      "jsonExpectedWitness": {
+        "sKind": "DuplicateStepId",
+        "iFirstStepIndex": 0,
+        "iSecondStepIndex": 1,
+        "sStepId": "a"
+      },
+      "sExpectedOriginalDiagnostic": "Step01 and Step02 share sStepId 'a'; step ids must be unique so results and cross-step references cannot attach to the wrong step"
+    },
+    {
+      "sName": "missing-before-later-nonstring",
+      "sOperation": "stepId",
+      "dictWorkflow": {
+        "listSteps": [
+          {},
+          {
+            "sStepId": false
+          }
+        ]
+      },
+      "bRequirePresent": true,
+      "jsonExpectedWitness": {
+        "sKind": "MissingStepId",
+        "iStepIndex": 0
+      },
+      "sExpectedOriginalDiagnostic": "Step01 has no sStepId; run results cannot be attributed by identity"
+    },
+    {
+      "sName": "nonstring-before-later-duplicate",
+      "sOperation": "stepId",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": true
+          },
+          {
+            "sStepId": "a"
+          },
+          {
+            "sStepId": "a"
+          }
+        ]
+      },
+      "bRequirePresent": false,
+      "jsonExpectedWitness": {
+        "sKind": "NonStringStepId",
+        "iStepIndex": 0,
+        "jsonStepId": true
+      },
+      "sExpectedOriginalDiagnostic": "Step01 has a non-string sStepId (True); step ids must be strings"
+    },
+    {
+      "sName": "unicode-id",
+      "sOperation": "stepId",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "\u03b1"
+          },
+          {
+            "sStepId": "\u03b1"
+          }
+        ]
+      },
+      "bRequirePresent": true,
+      "jsonExpectedWitness": {
+        "sKind": "DuplicateStepId",
+        "iFirstStepIndex": 0,
+        "iSecondStepIndex": 1,
+        "sStepId": "\u03b1"
+      },
+      "sExpectedOriginalDiagnostic": "Step01 and Step02 share sStepId '\u03b1'; step ids must be unique so results and cross-step references cannot attach to the wrong step"
+    },
+    {
+      "sName": "quote-id",
+      "sOperation": "stepId",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "a'b"
+          },
+          {
+            "sStepId": "a'b"
+          }
+        ]
+      },
+      "bRequirePresent": true,
+      "jsonExpectedWitness": {
+        "sKind": "DuplicateStepId",
+        "iFirstStepIndex": 0,
+        "iSecondStepIndex": 1,
+        "sStepId": "a'b"
+      },
+      "sExpectedOriginalDiagnostic": "Step01 and Step02 share sStepId \"a'b\"; step ids must be unique so results and cross-step references cannot attach to the wrong step"
+    },
+    {
+      "sName": "backslash-id",
+      "sOperation": "stepId",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "a\\b"
+          },
+          {
+            "sStepId": "a\\b"
+          }
+        ]
+      },
+      "bRequirePresent": true,
+      "jsonExpectedWitness": {
+        "sKind": "DuplicateStepId",
+        "iFirstStepIndex": 0,
+        "iSecondStepIndex": 1,
+        "sStepId": "a\\b"
+      },
+      "sExpectedOriginalDiagnostic": "Step01 and Step02 share sStepId 'a\\\\b'; step ids must be unique so results and cross-step references cannot attach to the wrong step"
+    },
+    {
+      "sName": "nul-id",
+      "sOperation": "stepId",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "a\u0000b"
+          },
+          {
+            "sStepId": "a\u0000b"
+          }
+        ]
+      },
+      "bRequirePresent": true,
+      "jsonExpectedWitness": {
+        "sKind": "DuplicateStepId",
+        "iFirstStepIndex": 0,
+        "iSecondStepIndex": 1,
+        "sStepId": "a\u0000b"
+      },
+      "sExpectedOriginalDiagnostic": "Step01 and Step02 share sStepId 'a\\x00b'; step ids must be unique so results and cross-step references cannot attach to the wrong step"
+    },
+    {
+      "sName": "newline-id",
+      "sOperation": "stepId",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "a\nb"
+          },
+          {
+            "sStepId": "a\nb"
+          }
+        ]
+      },
+      "bRequirePresent": true,
+      "jsonExpectedWitness": {
+        "sKind": "DuplicateStepId",
+        "iFirstStepIndex": 0,
+        "iSecondStepIndex": 1,
+        "sStepId": "a\nb"
+      },
+      "sExpectedOriginalDiagnostic": "Step01 and Step02 share sStepId 'a\\nb'; step ids must be unique so results and cross-step references cannot attach to the wrong step"
+    },
+    {
+      "sName": "format-codepoint-id",
+      "sOperation": "stepId",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "a\u200bb"
+          },
+          {
+            "sStepId": "a\u200bb"
+          }
+        ]
+      },
+      "bRequirePresent": true,
+      "jsonExpectedWitness": {
+        "sKind": "DuplicateStepId",
+        "iFirstStepIndex": 0,
+        "iSecondStepIndex": 1,
+        "sStepId": "a\u200bb"
+      },
+      "sExpectedOriginalDiagnostic": "Step01 and Step02 share sStepId 'a\\u200bb'; step ids must be unique so results and cross-step references cannot attach to the wrong step"
+    },
+    {
+      "sName": "emoji-id",
+      "sOperation": "stepId",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "a\ud83d\ude03"
+          },
+          {
+            "sStepId": "a\ud83d\ude03"
+          }
+        ]
+      },
+      "bRequirePresent": true,
+      "jsonExpectedWitness": {
+        "sKind": "DuplicateStepId",
+        "iFirstStepIndex": 0,
+        "iSecondStepIndex": 1,
+        "sStepId": "a\ud83d\ude03"
+      },
+      "sExpectedOriginalDiagnostic": "Step01 and Step02 share sStepId 'a\ud83d\ude03'; step ids must be unique so results and cross-step references cannot attach to the wrong step"
+    },
+    {
+      "sName": "no-remote-records",
+      "sOperation": "remotePath",
+      "dictWorkflow": {
+        "listSteps": [
+          {}
+        ]
+      },
+      "jsonExpectedWitness": null,
+      "sExpectedOriginalDiagnostic": ""
+    },
+    {
+      "sName": "null-records",
+      "sOperation": "remotePath",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "listRemoteData": null
+          }
+        ]
+      },
+      "jsonExpectedWitness": null,
+      "sExpectedOriginalDiagnostic": ""
+    },
+    {
+      "sName": "nonobject-steps-and-records-skipped",
+      "sOperation": "remotePath",
+      "dictWorkflow": {
+        "listSteps": [
+          null,
+          {
+            "listRemoteData": [
+              null,
+              false,
+              17,
+              [],
+              "text",
+              {},
+              {
+                "sPath": null
+              },
+              {
+                "sPath": false
+              },
+              {
+                "sPath": 0
+              },
+              {
+                "sPath": []
+              },
+              {
+                "sPath": {}
+              },
+              {
+                "sPath": ""
+              }
+            ]
+          }
+        ]
+      },
+      "jsonExpectedWitness": null,
+      "sExpectedOriginalDiagnostic": ""
+    },
+    {
+      "sName": "template-bearing-paths-skipped",
+      "sOperation": "remotePath",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "listRemoteData": [
+              {
+                "sPath": "{root}/a"
+              },
+              {
+                "sPath": "{root}/a"
+              },
+              {
+                "sPath": "a{"
+              },
+              {
+                "sPath": "a{"
+              }
+            ]
+          }
+        ]
+      },
+      "jsonExpectedWitness": null,
+      "sExpectedOriginalDiagnostic": ""
+    },
+    {
+      "sName": "different-steps-may-repeat-path",
+      "sOperation": "remotePath",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "listRemoteData": [
+              {
+                "sPath": "data/a"
+              }
+            ]
+          },
+          {
+            "listRemoteData": [
+              {
+                "sPath": "data/a"
+              }
+            ]
+          }
+        ]
+      },
+      "jsonExpectedWitness": null,
+      "sExpectedOriginalDiagnostic": ""
+    },
+    {
+      "sName": "raw-backslash-is-not-posix-separator",
+      "sOperation": "remotePath",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "listRemoteData": [
+              {
+                "sPath": "a\\b"
+              },
+              {
+                "sPath": "a/b"
+              }
+            ]
+          }
+        ]
+      },
+      "jsonExpectedWitness": null,
+      "sExpectedOriginalDiagnostic": ""
+    },
+    {
+      "sName": "double-leading-slash-remains-distinct",
+      "sOperation": "remotePath",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "listRemoteData": [
+              {
+                "sPath": "//a"
+              },
+              {
+                "sPath": "///a"
+              }
+            ]
+          }
+        ]
+      },
+      "jsonExpectedWitness": null,
+      "sExpectedOriginalDiagnostic": ""
+    },
+    {
+      "sName": "path-case-remains-distinct",
+      "sOperation": "remotePath",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "listRemoteData": [
+              {
+                "sPath": "Data/a"
+              },
+              {
+                "sPath": "data/a"
+              }
+            ]
+          }
+        ]
+      },
+      "jsonExpectedWitness": null,
+      "sExpectedOriginalDiagnostic": ""
+    },
+    {
+      "sName": "path-unicode-normalization-not-applied",
+      "sOperation": "remotePath",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "listRemoteData": [
+              {
+                "sPath": "\u00e9/a"
+              },
+              {
+                "sPath": "e\u0301/a"
+              }
+            ]
+          }
+        ]
+      },
+      "jsonExpectedWitness": null,
+      "sExpectedOriginalDiagnostic": ""
+    },
+    {
+      "sName": "same-literal",
+      "sOperation": "remotePath",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "listRemoteData": [
+              {
+                "sPath": "data/a"
+              },
+              {
+                "sPath": "data/a"
+              }
+            ]
+          }
+        ]
+      },
+      "jsonExpectedWitness": {
+        "sKind": "DuplicateRemoteDataPath",
+        "iStepIndex": 0,
+        "sNormalizedPath": "data/a"
+      },
+      "sExpectedOriginalDiagnostic": "Step01 declares two listRemoteData records for 'data/a'; record paths must be unique within a step so a digest cannot attach to the wrong record"
+    },
+    {
+      "sName": "dot-and-repeated-separators",
+      "sOperation": "remotePath",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "listRemoteData": [
+              {
+                "sPath": "data//a"
+              },
+              {
+                "sPath": "./data/a"
+              }
+            ]
+          }
+        ]
+      },
+      "jsonExpectedWitness": {
+        "sKind": "DuplicateRemoteDataPath",
+        "iStepIndex": 0,
+        "sNormalizedPath": "data/a"
+      },
+      "sExpectedOriginalDiagnostic": "Step01 declares two listRemoteData records for 'data/a'; record paths must be unique within a step so a digest cannot attach to the wrong record"
+    },
+    {
+      "sName": "parent-components-cancel",
+      "sOperation": "remotePath",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "listRemoteData": [
+              {
+                "sPath": "a/../b"
+              },
+              {
+                "sPath": "b"
+              }
+            ]
+          }
+        ]
+      },
+      "jsonExpectedWitness": {
+        "sKind": "DuplicateRemoteDataPath",
+        "iStepIndex": 0,
+        "sNormalizedPath": "b"
+      },
+      "sExpectedOriginalDiagnostic": "Step01 declares two listRemoteData records for 'b'; record paths must be unique within a step so a digest cannot attach to the wrong record"
+    },
+    {
+      "sName": "relative-parent-preserved",
+      "sOperation": "remotePath",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "listRemoteData": [
+              {
+                "sPath": "../a"
+              },
+              {
+                "sPath": "./../a"
+              }
+            ]
+          }
+        ]
+      },
+      "jsonExpectedWitness": {
+        "sKind": "DuplicateRemoteDataPath",
+        "iStepIndex": 0,
+        "sNormalizedPath": "../a"
+      },
+      "sExpectedOriginalDiagnostic": "Step01 declares two listRemoteData records for '../a'; record paths must be unique within a step so a digest cannot attach to the wrong record"
+    },
+    {
+      "sName": "dot-normalized-path-is-data",
+      "sOperation": "remotePath",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "listRemoteData": [
+              {
+                "sPath": "."
+              },
+              {
+                "sPath": "a/.."
+              }
+            ]
+          }
+        ]
+      },
+      "jsonExpectedWitness": {
+        "sKind": "DuplicateRemoteDataPath",
+        "iStepIndex": 0,
+        "sNormalizedPath": "."
+      },
+      "sExpectedOriginalDiagnostic": "Step01 declares two listRemoteData records for '.'; record paths must be unique within a step so a digest cannot attach to the wrong record"
+    },
+    {
+      "sName": "absolute-parent-root",
+      "sOperation": "remotePath",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "listRemoteData": [
+              {
+                "sPath": "/.."
+              },
+              {
+                "sPath": "/"
+              }
+            ]
+          }
+        ]
+      },
+      "jsonExpectedWitness": {
+        "sKind": "DuplicateRemoteDataPath",
+        "iStepIndex": 0,
+        "sNormalizedPath": "/"
+      },
+      "sExpectedOriginalDiagnostic": "Step01 declares two listRemoteData records for '/'; record paths must be unique within a step so a digest cannot attach to the wrong record"
+    },
+    {
+      "sName": "three-slashes-collapse",
+      "sOperation": "remotePath",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "listRemoteData": [
+              {
+                "sPath": "///"
+              },
+              {
+                "sPath": "/"
+              }
+            ]
+          }
+        ]
+      },
+      "jsonExpectedWitness": {
+        "sKind": "DuplicateRemoteDataPath",
+        "iStepIndex": 0,
+        "sNormalizedPath": "/"
+      },
+      "sExpectedOriginalDiagnostic": "Step01 declares two listRemoteData records for '/'; record paths must be unique within a step so a digest cannot attach to the wrong record"
+    },
+    {
+      "sName": "exact-two-leading-slashes",
+      "sOperation": "remotePath",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "listRemoteData": [
+              {
+                "sPath": "//a"
+              },
+              {
+                "sPath": "//./a"
+              }
+            ]
+          }
+        ]
+      },
+      "jsonExpectedWitness": {
+        "sKind": "DuplicateRemoteDataPath",
+        "iStepIndex": 0,
+        "sNormalizedPath": "//a"
+      },
+      "sExpectedOriginalDiagnostic": "Step01 declares two listRemoteData records for '//a'; record paths must be unique within a step so a digest cannot attach to the wrong record"
+    },
+    {
+      "sName": "literal-backslash-duplicate",
+      "sOperation": "remotePath",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "listRemoteData": [
+              {
+                "sPath": "a\\b"
+              },
+              {
+                "sPath": "a\\b"
+              }
+            ]
+          }
+        ]
+      },
+      "jsonExpectedWitness": {
+        "sKind": "DuplicateRemoteDataPath",
+        "iStepIndex": 0,
+        "sNormalizedPath": "a\\b"
+      },
+      "sExpectedOriginalDiagnostic": "Step01 declares two listRemoteData records for 'a\\\\b'; record paths must be unique within a step so a digest cannot attach to the wrong record"
+    },
+    {
+      "sName": "unmatched-close-brace-not-template",
+      "sOperation": "remotePath",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "listRemoteData": [
+              {
+                "sPath": "}"
+              },
+              {
+                "sPath": "}"
+              }
+            ]
+          }
+        ]
+      },
+      "jsonExpectedWitness": {
+        "sKind": "DuplicateRemoteDataPath",
+        "iStepIndex": 0,
+        "sNormalizedPath": "}"
+      },
+      "sExpectedOriginalDiagnostic": "Step01 declares two listRemoteData records for '}'; record paths must be unique within a step so a digest cannot attach to the wrong record"
+    },
+    {
+      "sName": "nul-path-text",
+      "sOperation": "remotePath",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "listRemoteData": [
+              {
+                "sPath": "a\u0000b"
+              },
+              {
+                "sPath": "a\u0000b"
+              }
+            ]
+          }
+        ]
+      },
+      "jsonExpectedWitness": {
+        "sKind": "DuplicateRemoteDataPath",
+        "iStepIndex": 0,
+        "sNormalizedPath": "a\u0000b"
+      },
+      "sExpectedOriginalDiagnostic": "Step01 declares two listRemoteData records for 'a\\x00b'; record paths must be unique within a step so a digest cannot attach to the wrong record"
+    },
+    {
+      "sName": "unicode-path-text",
+      "sOperation": "remotePath",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "listRemoteData": [
+              {
+                "sPath": "\u03b1/../\u03b2"
+              },
+              {
+                "sPath": "\u03b2"
+              }
+            ]
+          }
+        ]
+      },
+      "jsonExpectedWitness": {
+        "sKind": "DuplicateRemoteDataPath",
+        "iStepIndex": 0,
+        "sNormalizedPath": "\u03b2"
+      },
+      "sExpectedOriginalDiagnostic": "Step01 declares two listRemoteData records for '\u03b2'; record paths must be unique within a step so a digest cannot attach to the wrong record"
+    },
+    {
+      "sName": "quote-path-text",
+      "sOperation": "remotePath",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "listRemoteData": [
+              {
+                "sPath": "a'b"
+              },
+              {
+                "sPath": "a'b"
+              }
+            ]
+          }
+        ]
+      },
+      "jsonExpectedWitness": {
+        "sKind": "DuplicateRemoteDataPath",
+        "iStepIndex": 0,
+        "sNormalizedPath": "a'b"
+      },
+      "sExpectedOriginalDiagnostic": "Step01 declares two listRemoteData records for \"a'b\"; record paths must be unique within a step so a digest cannot attach to the wrong record"
+    },
+    {
+      "sName": "same-parent-only",
+      "sOperation": "remotePath",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "listRemoteData": [
+              {
+                "sPath": ".."
+              },
+              {
+                "sPath": "a/../.."
+              }
+            ]
+          }
+        ]
+      },
+      "jsonExpectedWitness": {
+        "sKind": "DuplicateRemoteDataPath",
+        "iStepIndex": 0,
+        "sNormalizedPath": ".."
+      },
+      "sExpectedOriginalDiagnostic": "Step01 declares two listRemoteData records for '..'; record paths must be unique within a step so a digest cannot attach to the wrong record"
+    },
+    {
+      "sName": "first-step-conflict-before-later-step",
+      "sOperation": "remotePath",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "listRemoteData": [
+              {
+                "sPath": "a"
+              },
+              {
+                "sPath": "a"
+              }
+            ]
+          },
+          {
+            "listRemoteData": [
+              {
+                "sPath": "b"
+              },
+              {
+                "sPath": "b"
+              }
+            ]
+          }
+        ]
+      },
+      "jsonExpectedWitness": {
+        "sKind": "DuplicateRemoteDataPath",
+        "iStepIndex": 0,
+        "sNormalizedPath": "a"
+      },
+      "sExpectedOriginalDiagnostic": "Step01 declares two listRemoteData records for 'a'; record paths must be unique within a step so a digest cannot attach to the wrong record"
+    },
+    {
+      "sName": "ignored-step-preserves-original-index",
+      "sOperation": "remotePath",
+      "dictWorkflow": {
+        "listSteps": [
+          null,
+          {
+            "listRemoteData": [
+              {
+                "sPath": "a"
+              },
+              {
+                "sPath": "./a"
+              }
+            ]
+          }
+        ]
+      },
+      "jsonExpectedWitness": {
+        "sKind": "DuplicateRemoteDataPath",
+        "iStepIndex": 1,
+        "sNormalizedPath": "a"
+      },
+      "sExpectedOriginalDiagnostic": "Step02 declares two listRemoteData records for 'a'; record paths must be unique within a step so a digest cannot attach to the wrong record"
+    },
+    {
+      "sName": "first-normalized-conflict-not-later-one",
+      "sOperation": "remotePath",
+      "dictWorkflow": {
+        "listSteps": [
+          {
+            "listRemoteData": [
+              {
+                "sPath": "x"
+              },
+              {
+                "sPath": "a/../x"
+              },
+              {
+                "sPath": "z"
+              },
+              {
+                "sPath": "z"
+              }
+            ]
+          }
+        ]
+      },
+      "jsonExpectedWitness": {
+        "sKind": "DuplicateRemoteDataPath",
+        "iStepIndex": 0,
+        "sNormalizedPath": "x"
+      },
+      "sExpectedOriginalDiagnostic": "Step01 declares two listRemoteData records for 'x'; record paths must be unique within a step so a digest cannot attach to the wrong record"
+    },
+    {
+      "sName": "stepId-missing-steps",
+      "sOperation": "stepId",
+      "dictWorkflow": {},
+      "jsonExpectedWitness": null,
+      "sExpectedOriginalDiagnostic": "",
+      "bRequirePresent": false
+    },
+    {
+      "sName": "stepId-null-steps",
+      "sOperation": "stepId",
+      "dictWorkflow": {
+        "listSteps": null
+      },
+      "jsonExpectedWitness": null,
+      "sExpectedOriginalDiagnostic": "",
+      "bRequirePresent": false
+    },
+    {
+      "sName": "remotePath-missing-steps",
+      "sOperation": "remotePath",
+      "dictWorkflow": {},
+      "jsonExpectedWitness": null,
+      "sExpectedOriginalDiagnostic": ""
+    },
+    {
+      "sName": "remotePath-null-steps",
+      "sOperation": "remotePath",
+      "dictWorkflow": {
+        "listSteps": null
+      },
+      "jsonExpectedWitness": null,
+      "sExpectedOriginalDiagnostic": ""
+    }
+  ],
+  "listTypedRefusals": [
+    {
+      "sName": "null-workflow",
+      "sOperation": "stepId",
+      "jsonWorkflow": null,
+      "bRequirePresent": false,
+      "sNativeRefusalScope": "workflow must be a normalized JSON object; original raw exception/class parity excluded"
+    },
+    {
+      "sName": "array-workflow",
+      "sOperation": "stepId",
+      "jsonWorkflow": [],
+      "bRequirePresent": false,
+      "sNativeRefusalScope": "workflow must be a normalized JSON object; original raw exception/class parity excluded"
+    },
+    {
+      "sName": "scalar-workflow",
+      "sOperation": "stepId",
+      "jsonWorkflow": false,
+      "bRequirePresent": false,
+      "sNativeRefusalScope": "workflow must be a normalized JSON object; original raw exception/class parity excluded"
+    },
+    {
+      "sName": "stepId-unsupported-steps-false",
+      "sOperation": "stepId",
+      "jsonWorkflow": {
+        "listSteps": false
+      },
+      "bRequirePresent": false,
+      "sNativeRefusalScope": "normalized listSteps is absent/null/array only. Python falsey or iterable non-list behavior is expressly outside this entry schema; no production input rule changed."
+    },
+    {
+      "sName": "stepId-unsupported-steps-zero",
+      "sOperation": "stepId",
+      "jsonWorkflow": {
+        "listSteps": 0
+      },
+      "bRequirePresent": false,
+      "sNativeRefusalScope": "normalized listSteps is absent/null/array only. Python falsey or iterable non-list behavior is expressly outside this entry schema; no production input rule changed."
+    },
+    {
+      "sName": "stepId-unsupported-steps-empty-string",
+      "sOperation": "stepId",
+      "jsonWorkflow": {
+        "listSteps": ""
+      },
+      "bRequirePresent": false,
+      "sNativeRefusalScope": "normalized listSteps is absent/null/array only. Python falsey or iterable non-list behavior is expressly outside this entry schema; no production input rule changed."
+    },
+    {
+      "sName": "stepId-unsupported-steps-object",
+      "sOperation": "stepId",
+      "jsonWorkflow": {
+        "listSteps": {}
+      },
+      "bRequirePresent": false,
+      "sNativeRefusalScope": "normalized listSteps is absent/null/array only. Python falsey or iterable non-list behavior is expressly outside this entry schema; no production input rule changed."
+    },
+    {
+      "sName": "stepId-unsupported-steps-string",
+      "sOperation": "stepId",
+      "jsonWorkflow": {
+        "listSteps": "x"
+      },
+      "bRequirePresent": false,
+      "sNativeRefusalScope": "normalized listSteps is absent/null/array only. Python falsey or iterable non-list behavior is expressly outside this entry schema; no production input rule changed."
+    },
+    {
+      "sName": "stepId-unsupported-steps-true",
+      "sOperation": "stepId",
+      "jsonWorkflow": {
+        "listSteps": true
+      },
+      "bRequirePresent": false,
+      "sNativeRefusalScope": "normalized listSteps is absent/null/array only. Python falsey or iterable non-list behavior is expressly outside this entry schema; no production input rule changed."
+    },
+    {
+      "sName": "remotePath-unsupported-steps-false",
+      "sOperation": "remotePath",
+      "jsonWorkflow": {
+        "listSteps": false
+      },
+      "bRequirePresent": false,
+      "sNativeRefusalScope": "normalized listSteps is absent/null/array only. Python falsey or iterable non-list behavior is expressly outside this entry schema; no production input rule changed."
+    },
+    {
+      "sName": "remotePath-unsupported-steps-zero",
+      "sOperation": "remotePath",
+      "jsonWorkflow": {
+        "listSteps": 0
+      },
+      "bRequirePresent": false,
+      "sNativeRefusalScope": "normalized listSteps is absent/null/array only. Python falsey or iterable non-list behavior is expressly outside this entry schema; no production input rule changed."
+    },
+    {
+      "sName": "remotePath-unsupported-steps-empty-string",
+      "sOperation": "remotePath",
+      "jsonWorkflow": {
+        "listSteps": ""
+      },
+      "bRequirePresent": false,
+      "sNativeRefusalScope": "normalized listSteps is absent/null/array only. Python falsey or iterable non-list behavior is expressly outside this entry schema; no production input rule changed."
+    },
+    {
+      "sName": "remotePath-unsupported-steps-object",
+      "sOperation": "remotePath",
+      "jsonWorkflow": {
+        "listSteps": {}
+      },
+      "bRequirePresent": false,
+      "sNativeRefusalScope": "normalized listSteps is absent/null/array only. Python falsey or iterable non-list behavior is expressly outside this entry schema; no production input rule changed."
+    },
+    {
+      "sName": "remotePath-unsupported-steps-string",
+      "sOperation": "remotePath",
+      "jsonWorkflow": {
+        "listSteps": "x"
+      },
+      "bRequirePresent": false,
+      "sNativeRefusalScope": "normalized listSteps is absent/null/array only. Python falsey or iterable non-list behavior is expressly outside this entry schema; no production input rule changed."
+    },
+    {
+      "sName": "remotePath-unsupported-steps-true",
+      "sOperation": "remotePath",
+      "jsonWorkflow": {
+        "listSteps": true
+      },
+      "bRequirePresent": false,
+      "sNativeRefusalScope": "normalized listSteps is absent/null/array only. Python falsey or iterable non-list behavior is expressly outside this entry schema; no production input rule changed."
+    },
+    {
+      "sName": "unsupported-remote-collection-false",
+      "sOperation": "remotePath",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "listRemoteData": false
+          }
+        ]
+      },
+      "sNativeRefusalScope": "normalized listRemoteData is absent/null/array only; non-array Python iterable/falsey behavior excluded, while malformed entries inside arrays are source-skipped"
+    },
+    {
+      "sName": "unsupported-remote-collection-zero",
+      "sOperation": "remotePath",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "listRemoteData": 0
+          }
+        ]
+      },
+      "sNativeRefusalScope": "normalized listRemoteData is absent/null/array only; non-array Python iterable/falsey behavior excluded, while malformed entries inside arrays are source-skipped"
+    },
+    {
+      "sName": "unsupported-remote-collection-empty-string",
+      "sOperation": "remotePath",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "listRemoteData": ""
+          }
+        ]
+      },
+      "sNativeRefusalScope": "normalized listRemoteData is absent/null/array only; non-array Python iterable/falsey behavior excluded, while malformed entries inside arrays are source-skipped"
+    },
+    {
+      "sName": "unsupported-remote-collection-object",
+      "sOperation": "remotePath",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "listRemoteData": {}
+          }
+        ]
+      },
+      "sNativeRefusalScope": "normalized listRemoteData is absent/null/array only; non-array Python iterable/falsey behavior excluded, while malformed entries inside arrays are source-skipped"
+    },
+    {
+      "sName": "unsupported-remote-collection-string",
+      "sOperation": "remotePath",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "listRemoteData": "x"
+          }
+        ]
+      },
+      "sNativeRefusalScope": "normalized listRemoteData is absent/null/array only; non-array Python iterable/falsey behavior excluded, while malformed entries inside arrays are source-skipped"
+    }
+  ]
+}

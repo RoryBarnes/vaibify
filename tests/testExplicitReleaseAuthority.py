@@ -257,3 +257,38 @@ def testPermittedReleaseClosesChannelsBeforeFreeingTheFlock():
         "longer owned"
     )
     assert _fbFlockIsStillHeld(S_PROJECT_NAME) is False
+
+
+@pytest.mark.falsification
+@pytest.mark.parametrize("baBody,bExpected", [
+    (b'{"bForce": true}', True),
+    (b'{"bForce": false}', False),
+    (b'{"bForce": "false"}', False),
+    (b'{"bForce": "true"}', False),
+    (b'{"bForce": 1}', False),
+    (b'{"bForce": [0]}', False),
+    (b'{"bForce": null}', False),
+    (b'{}', False),
+    (b'[true]', False),
+    (b'"bForce"', False),
+    (b'not json', False),
+    (b'', False),
+])
+def testOnlyALiteralTrueForcesARelease(baBody, bExpected):
+    """Force overrides a refusal, so nothing may be mistaken for it.
+
+    Kills: accepting any value Python counts as true
+    """
+    from fastapi import FastAPI, Request
+    from fastapi.testclient import TestClient
+    from vaibify.gui.registryRoutes import _fbReadForceFlag
+    app = FastAPI()
+
+    @app.post("/release")
+    async def fdictReadForce(request: Request):
+        return {"bForce": await _fbReadForceFlag(request)}
+
+    with TestClient(app) as clientHttp:
+        responseHttp = clientHttp.post("/release", content=baBody)
+    assert responseHttp.status_code == 200
+    assert responseHttp.json() == {"bForce": bExpected}

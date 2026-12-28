@@ -381,6 +381,41 @@ def testAStoppedContainerNeedsNothingStopped():
         2 * I_GIB, 0, commandBuild.S_RESERVE_NOT_RUNNING)["bBeside"] is True
 
 
+@pytest.mark.falsification
+@pytest.mark.parametrize("sLiveId, bExpected", [
+    ("a" * 64, True), ("b" * 64, None), ("", None),
+])
+def testOnlyThisContainersOwnReadingDecidesTheRebuild(
+    monkeypatch, sLiveId, bExpected,
+):
+    """Kills: using the last reading taken under the container's name."""
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+    from vaibify.docker import containerManager
+    from vaibify.gui import containerMemoryWatch
+    from vaibify.gui.routes import rebuildRoutes
+    monkeypatch.setattr(
+        containerManager, "fdictGetContainerStatus",
+        lambda sName: {"bExists": True, "bRunning": True})
+    monkeypatch.setattr(
+        containerManager, "fjsonInspectContainer",
+        lambda sName: {"Id": sLiveId, "HostConfig": {"Memory": 0}})
+    monkeypatch.setattr(
+        commandBuild, "_fiDockerVmMemoryBytes", lambda: 16 * I_GIB)
+    monkeypatch.setattr(
+        "vaibify.docker.dockerContext.fdictClassifyDockerRuntime",
+        lambda: {"sRuntime": "docker-desktop"})
+    appState = SimpleNamespace(dictContainerMemory={S_NAME: {"dictCurrent": {
+        "sState": containerMemoryWatch.S_STATE_MEASURED,
+        "sSampledIso": datetime.now(timezone.utc).isoformat(),
+        "sContainerId": "a" * 64, "iWorkingSetBytes": 2 * I_GIB}}})
+    dictDecision = rebuildRoutes.fdictAssessBuildBesideForHub(
+        appState, {"sContainerName": S_NAME})
+    assert dictDecision["bBeside"] is bExpected
+    if bExpected is None:
+        assert "could not tell how much memory" in dictDecision["sMessage"]
+
+
 def testTheStopFirstMessageNamesTheFiguresAndTheColimaRemedy(monkeypatch):
     dictRuntime = {"sRuntime": "colima", "sColimaProfile": "default"}
     monkeypatch.setattr(

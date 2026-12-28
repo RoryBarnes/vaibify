@@ -199,10 +199,13 @@ def _fnHandleDockerRuntimeError(error, sProjectName):
 def _ffileAcquireProjectLockOrExit(sProjectName, iPort):
     """Acquire the per-container lock or exit with a clear message."""
     from vaibify.config.containerLock import (
-        ContainerLockedError, ffileAcquireContainerLock,
+        ContainerCoordinationError, ContainerLockedError, ffileAcquireContainerLock,
     )
     try:
         return ffileAcquireContainerLock(sProjectName, iPort)
+    except ContainerCoordinationError as error:
+        click.echo(f"Refused: {error}", err=True)
+        sys.exit(1)
     except ContainerLockedError as error:
         click.echo(
             f"Error: {error}\n"
@@ -228,11 +231,15 @@ def _ffileAcquireGuiSessionSlotOrExit(iPort):
 def _fiResolveLaunchPortOrExit(config, iExplicitPort, sConfigPath):
     """Resolve the launch port, exiting with a redacted error on conflict."""
     from vaibify.config.projectConfig import fnSaveToFile
+    from vaibify.config.containerLock import ContainerCoordinationError
     try:
         return fiResolveProjectPort(
             config, iExplicitPort, sConfigPath,
             fdictSaveConfig=fnSaveToFile,
         )
+    except ContainerCoordinationError as error:
+        click.echo(f"Refused: {error}", err=True)
+        sys.exit(1)
     except PortInUseError as errorPort:
         click.echo(f"Error: {errorPort}", err=True)
         sys.exit(1)

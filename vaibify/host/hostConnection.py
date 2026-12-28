@@ -114,16 +114,20 @@ S_STAGING_PREFIX = ".vaibify-write-"
 # gated launches serially, and that tax was most of its multi-second
 # stall (2026-08-20). The command rides in as "$1", data the outer
 # bash never parses; exec keeps the pid, so the journaled identity
-# survives unchanged.
+# survives unchanged. The command runs only on the exact approval line:
+# if the hub dies first, the pipe closes with no line, and the child
+# exits rather than run a command the journal may never have named.
 _S_GATED_LAUNCH_STUB = (
-    "read -r _sGate\n"
+    "IFS= read -r sGate || exit 126\n"
+    "[ \"$sGate\" = GO ] || exit 126\n"
     "exec /bin/bash -c \"$1\"\n"
 )
 
 # The terminal's launch stub. The gate rides a dedicated pipe (its fd
 # number arrives in argv — ``pass_fds`` preserves numbers, it does not
 # renumber) because the child's stdin IS the PTY, and a gate byte
-# through the PTY would echo into the researcher's terminal. After the
+# through the PTY would echo into the researcher's terminal. A closed
+# pipe or any other byte ends the child without a shell. After the
 # gate: ``setsid`` makes the journaled pid the session id, and
 # re-opening the tty as the fresh session's leader acquires it as the
 # CONTROLLING terminal — which is what gives bash working job control,
@@ -152,7 +156,8 @@ _S_TERMINAL_LAUNCH_STUB = (
     "import os,signal,sys\n"
     "signal.signal(signal.SIGINT,signal.SIG_DFL)\n"
     "signal.signal(signal.SIGQUIT,signal.SIG_DFL)\n"
-    "os.read(int(sys.argv[1]),1)\n"
+    "if os.read(int(sys.argv[1]),1) != b'G':\n"
+    "    sys.exit(126)\n"
     "os.setsid()\n"
     "iTty = os.open(os.ttyname(0), os.O_RDWR)\n"
     "os.close(iTty)\n"

@@ -207,7 +207,8 @@ class _RecordingConnection:
 
 
 _DICT_PAUSE = {"sType": "interactivePause", "iStepIndex": 1,
-               "sStepName": "Inspect fits"}
+               "sStepName": "Inspect fits", "sRunId": "run-1",
+               "iPauseSequence": 7}
 
 
 @pytest.mark.falsification
@@ -274,18 +275,26 @@ def testANonInteractiveRunIsStoppedSoItsReleaseNeedNotWait(monkeypatch):
     assert listSleeps == []
 
 
+@pytest.mark.falsification
 def testAnInteractiveRunAsksThenReportsTheExitCode(monkeypatch):
+    """Each reply names the run and the wait it answers.
+
+    Kills: leaving the wait's number out of the reply
+    """
     listAnswers = ["r", 0]
     monkeypatch.setattr(hubSession.click, "prompt",
                         lambda *args, **kwargs: listAnswers.pop(0))
     connection = _RecordingConnection([
         _DICT_PAUSE,
         {"sType": "interactiveTerminalStart", "sStepName": "Inspect fits",
+         "sRunId": "run-1", "iPauseSequence": 8,
          "dictStep": {"saDataCommands": ["python inspect.py"]}},
         {"sType": "completed", "iExitCode": 0},
     ])
     assert hubSession._fiStreamUntilTerminalEvent(
         connection, False, 5.0, False) == 0
     assert connection.listSent == [
-        {"sAction": "interactiveResume"},
-        {"sAction": "interactiveComplete", "iExitCode": 0}]
+        {"sAction": "interactiveResume", "sRunId": "run-1",
+         "iPauseSequence": 7},
+        {"sAction": "interactiveComplete", "iExitCode": 0,
+         "sRunId": "run-1", "iPauseSequence": 8}]

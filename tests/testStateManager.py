@@ -437,8 +437,9 @@ def test_bootstrap_returns_empty_state_for_empty_repo_path():
 
 
 def test_fetch_markers_encodes_nested_step_directory():
-    """Nested ``Step01/sub`` reads ``Step01_sub.json``, matching the
-    conftest's writer-side encoding instead of a literal ``Step01/sub.json``.
+    """Nested ``Step01/sub`` reads ``Step01~1sub.json``, the name the
+    conftest writes, and ``Step01_sub.json``, the name older versions
+    wrote -- never a literal ``Step01/sub.json``.
     """
     mockDocker = MagicMock()
     listProbed = []
@@ -456,6 +457,8 @@ def test_fetch_markers_encodes_nested_step_directory():
         "demo", listSteps,
     )
     assert listProbed == [
+        "/workspace/Project/.vaibify/test_markers/"
+        "demo/Step01~1sub.json",
         "/workspace/Project/.vaibify/test_markers/"
         "demo/Step01_sub.json",
     ]

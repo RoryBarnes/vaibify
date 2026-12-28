@@ -117,8 +117,8 @@ var VaibifyLegendPanel = (function () {
             sSampleHtml: '<span class="envelope-light ' +
                 'envelope-light-unknown ' +
                 'proof-legend-inline-sample"></span>',
-            sLabel: "Hollow grey circle — never checked: refresh " +
-                "remote status to find out",
+            sLabel: "Hollow grey circle — not checked yet, or could " +
+                "not be checked; hover over it to see why",
         },
     ];
 
@@ -159,9 +159,9 @@ var VaibifyLegendPanel = (function () {
         {
             sSampleHtml: VaibifyUtilities.fsBuildLevelCell(
                 "unknown", "legend sample"),
-            sLabel: "Question mark — unknown: GitHub/Zenodo have " +
-                "not been checked recently; refresh remote status " +
-                "to find out",
+            sLabel: "Question mark — unknown: a requirement could " +
+                "not be checked, or its last check is out of date; " +
+                "the details of that level say which",
         },
         {
             sSampleHtml: VaibifyUtilities.fsBuildLevelCell(

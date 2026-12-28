@@ -271,6 +271,7 @@ var VaibifyStepRenderer = (function () {
     };
 
     var _DICT_REQUIREMENT_LABELS = {
+        "test-freshness": "Files match the last test run",
         "sUnitTest": "Unit tests pass",
         "sIntegrity": "Integrity tests pass",
         "sQualitative": "Qualitative tests pass",
@@ -321,6 +322,12 @@ var VaibifyStepRenderer = (function () {
             "re-capture, or restore the published binary",
     };
 
+    // Shown when the binary-drifted row is unknown: the program has a
+    // recorded hash, but could not be read to compare with it.
+    var _S_BINARY_UNREAD_TITLE = "The program could not be read, so " +
+        "it was not compared with its recorded hash. Restore it at " +
+        "its declared path and check that it is readable.";
+
     // Row name -> the blocker-wire criterion that carries its
     // offending-file list.
     var _DICT_REQUIREMENT_BLOCKER_CRITERIA = {
@@ -351,6 +358,11 @@ var VaibifyStepRenderer = (function () {
     var _S_FRESHNESS_UNCHECKED_TITLE = "The tests passed, but vaibify " +
         "could not check whether the files still match that run. " +
         "This is not a failure, and nothing is marked stale. " +
+        "Click to run a diagnosis.";
+
+    var _S_NO_TESTS_UNCHECKED_TITLE = "This step has no test results, " +
+        "and vaibify could not check whether its files still match " +
+        "their last recorded run. This is not a failure. " +
         "Click to run a diagnosis.";
 
     var _DICT_TEST_AXIS_BY_APPROVER = {
@@ -405,6 +417,18 @@ var VaibifyStepRenderer = (function () {
                 'freshness-unchecked-diagnose" role="button" ' +
                 'tabindex="0" title="' +
                 fnEscapeHtml(_S_FRESHNESS_UNCHECKED_TITLE) +
+                '"></span>';
+        }
+        if (sName === "test-freshness") {
+            return '<span class="envelope-light envelope-light-unknown ' +
+                'freshness-unchecked-diagnose" role="button" ' +
+                'tabindex="0" title="' +
+                fnEscapeHtml(_S_NO_TESTS_UNCHECKED_TITLE) +
+                '"></span>';
+        }
+        if (sName === "binary-drifted") {
+            return '<span class="envelope-light envelope-light-unknown"' +
+                ' title="' + fnEscapeHtml(_S_BINARY_UNREAD_TITLE) +
                 '"></span>';
         }
         return '<span class="envelope-light envelope-light-unknown"' +
@@ -521,6 +545,10 @@ var VaibifyStepRenderer = (function () {
         if (dictReq.sName === "dependencies-reconciled") {
             return _fsDependencyFindingsHtml(dictReq, iIndex, dictContext);
         }
+        if (dictReq.sName === "binary-drifted" && dictReq.bMet === null) {
+            return '<div class="step-level-requirement-hint">' +
+                fnEscapeHtml(_S_BINARY_UNREAD_TITLE) + '</div>';
+        }
         var listParts = [];
         var listOffenders = _flistRequirementOffenders(
             dictReq, iIndex, iLevel, dictContext);
@@ -580,6 +608,14 @@ var VaibifyStepRenderer = (function () {
         if (_fbIsTestAxisRequirement(sName)) {
             return "(hollow circle = the tests passed, but could not " +
                 "be checked against the files right now)";
+        }
+        if (sName === "test-freshness") {
+            return "(hollow circle = the files could not be compared " +
+                "with the last test run right now)";
+        }
+        if (sName === "binary-drifted") {
+            return "(hollow circle = the program could not be read, " +
+                "so it was not compared)";
         }
         return "(hollow circle = not verifiable right now — " +
             "the last remote verify is stale)";

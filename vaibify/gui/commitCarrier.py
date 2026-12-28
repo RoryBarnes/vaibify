@@ -81,6 +81,8 @@ __all__ = [
 ]
 
 import asyncio
+
+from vaibify.config.journalRustBridge import fgenericAwaitJournalIo
 import inspect
 import logging
 import os
@@ -668,16 +670,28 @@ async def _fdictSuperviseLockHeldWorker(
                 f"'{supervisor.sName}': the lane tuple went stale while "
                 "waiting for the drain."
             )
-        supervisor.sOperationId = operationJournal.fsPrepareOperation(
+        supervisor.sOperationId = await fgenericAwaitJournalIo(
+            operationJournal.fsPrepareOperation,
             supervisor.sName, sOperationKind, sTarget,
         )
+        if not fbLaneTupleStillCurrent(appState, supervisor.dictLaneTuple):
+            await fgenericAwaitJournalIo(
+                _fnSettleNeverLaunchedRecord, supervisor.sName, supervisor.sOperationId,
+            )
+            raise CommitRefusedError("The owner lane changed while journal preparation completed")
         dictIdentity = dictHolderIdentity or {
             "iHolderPid": os.getpid(),
             "iHolderProcessGroup": os.getpgrp(),
         }
-        _fnPromoteAndGateBeforeAnyEffect(
+        await fgenericAwaitJournalIo(
+            _fnPromoteAndGateBeforeAnyEffect,
             supervisor.sName, supervisor.sOperationId, dictIdentity,
         )
+        if not fbLaneTupleStillCurrent(appState, supervisor.dictLaneTuple):
+            await fgenericAwaitJournalIo(
+                _fnSettleNeverLaunchedRecord, supervisor.sName, supervisor.sOperationId,
+            )
+            raise CommitRefusedError("The owner lane changed before the admitted worker started")
         return await _fdictRunAndSettleWorker(supervisor, fnWorker)
 
 
@@ -701,21 +715,25 @@ async def _fdictRunAndSettleWorker(supervisor, fnWorker):
             _fgenericCallWorkerSynchronously, fnWorker, supervisor,
         )
     except BaseException as errorWorker:
-        _fnSettleAfterFailedWorker(supervisor, errorWorker)
+        await _fnSettleAfterFailedWorker(supervisor, errorWorker)
         raise
     finally:
         fnDeactivateAdmission(tokenAdmission)
         fnResetEnforcedLane(tokenLane)
-    bJournalSettled = _fbSettleQuietly(
-        supervisor.sName, supervisor.sOperationId,
-    )
     supervisor.dictOutcome = {
         "bCommitted": True,
         "bCancelRequested": supervisor.eventCancelRequested.is_set(),
         "sOperationId": supervisor.sOperationId,
-        "bJournalSettled": bJournalSettled,
+        "bJournalSettled": False,
         "result": resultWorker,
     }
+    try:
+        supervisor.dictOutcome["bJournalSettled"] = await fgenericAwaitJournalIo(
+            _fbSettleQuietly, supervisor.sName, supervisor.sOperationId,
+        )
+    except operationJournal.OperationJournalBackendError as errorBackend:
+        supervisor.dictOutcome["sError"] = str(errorBackend)
+        raise
     return supervisor.dictOutcome
 
 
@@ -768,7 +786,7 @@ def _fgenericCallWorkerSynchronously(fnWorker, supervisor):
     return resultWorker
 
 
-def _fnSettleAfterFailedWorker(supervisor, errorWorker):
+async def _fnSettleAfterFailedWorker(supervisor, errorWorker):
     """Record the honest journal state for a worker that raised.
 
     A cancelled worker whose termination is unproven, or a failed
@@ -782,15 +800,19 @@ def _fnSettleAfterFailedWorker(supervisor, errorWorker):
         "sOperationId": supervisor.sOperationId,
         "sError": str(errorWorker),
     }
+    await fgenericAwaitJournalIo(
+        _fnPoisonFailedWorkerJournal, supervisor.sName, supervisor.sOperationId,
+        f"worker failed before settling: {errorWorker}",
+    )
+
+
+def _fnPoisonFailedWorkerJournal(sName, sOperationId, sNote):
     try:
-        operationJournal.fnMarkOperationNeedsReconciliation(
-            supervisor.sName, supervisor.sOperationId,
-            sNote=f"worker failed before settling: {errorWorker}",
-        )
+        operationJournal.fnMarkOperationNeedsReconciliation(sName, sOperationId, sNote=sNote)
     except operationJournal.OperationJournalError as errorJournal:
         logger.warning(
             "Could not poison journal record %s for container '%s': %s",
-            supervisor.sOperationId, supervisor.sName, errorJournal,
+            sOperationId, sName, errorJournal,
         )
 
 

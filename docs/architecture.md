@@ -214,8 +214,16 @@ and every poll ships each step's stored list
 files changed is blocked as `outputs-modified`, which names exactly
 those files. A step is flagged upstream-modified
 only by the upstream files it names by `{step:…}` token, and only when
-their bytes differ from the ones it recorded consuming while it was
-current (`dictConsumedUpstreamDigests`): redrawing a plot no step reads,
+their bytes differ from the ones its last successful run recorded
+(`dictConsumedUpstreamDigests`, in the step's run record), whatever the
+times say. That run hashes the files before its commands and again
+after them, and keeps a hash only where the two agree; a poll reads the
+record and never writes it. A step last run outside vaibify has no
+record, and is current only when every declared output is strictly newer
+than the upstream files it reads. An interactive step is judged by time
+too, because no run of its commands is watched. A run that fails, or that
+rebuilds only some outputs, leaves the last record standing. Redrawing a
+plot no step reads,
 or re-running a step that reproduces its data byte for byte, leaves the
 steps below it at their level. When an upstream step is modified, downstream steps
 are flagged as upstream-modified. The researcher sees verification
@@ -453,8 +461,12 @@ Test markers — JSON files that record each step's test results,
 including the output hashes each run was obtained against — live
 inside the repository at
 `<sProjectRepoPath>/.vaibify/test_markers/<workflowSlug>/<step>.json`
-where the file name is derived from the step's (repo-relative)
-`sDirectory`. Marker *writes* (by vaibify's marker plugin, which each
+where the file name is the step's (repo-relative)
+`sDirectory` with a slash written `~1` and a tilde `~0`, so no two steps
+share a file. Older versions wrote an underscore for a slash, which let
+`x/y` and `x_y` share one; a file under such a name still counts, but
+only for the step whose `sDirectory` it records. Marker *writes* (by
+vaibify's marker plugin, which each
 step's `tests/conftest.py` loads) and *reads* (by `fileStatusManager`,
 `gitRoutes`, `syncDispatcher`) both resolve the directory through
 `dictWorkflow["sProjectRepoPath"]` — no module hardcodes
@@ -1969,6 +1981,8 @@ These carry the core execution logic:
   imports. Contains `fsShellQuote` and all `_fnEmit*` event helpers.
   Exists to break circular import cycles. Do not add imports from
   `vaibify.gui` to this file.
+- `upstreamConsumption.py` — what a step's own run records about the
+  upstream bytes it read; `fileStatusManager.py` reads that record.
 - `pipelineValidator.py` — preflight validation (directory exists,
   scripts exist).
 - `pipelineLogger.py` — logging callbacks, log file writing, state

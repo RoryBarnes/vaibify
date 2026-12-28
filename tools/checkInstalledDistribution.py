@@ -20,6 +20,7 @@ that is not a vaibify checkout, so the repository cannot stand in for
 the installed package.
 """
 
+import hashlib
 import os
 import pathlib
 import subprocess
@@ -207,6 +208,29 @@ def fnCheckDashboardAssetsArePresent():
     print(f"  dashboard assets: {pathStatic}")
 
 
+
+def fnCheckThirdPartyNotices(pathSourceRoot=None):
+    """Require shipped notices and the exact selected source inventory."""
+    from importlib import resources
+    try:
+        baNotice = resources.files("vaibify").joinpath("docs").joinpath(
+            "thirdPartyNotices.md").read_bytes()
+    except OSError as errorNotice:
+        fnFailWith(f"third-party notices are missing or unreadable: {errorNotice}")
+    tRequiredText = (b"# Third-party notices for the Rust journal helper\n",
+                  b"Cargo.lock SHA-256:", b"Apache-2.0", b"MIT", b"Unlicense", b"Unicode-3.0")
+    if not all(baText in baNotice for baText in tRequiredText):
+        fnFailWith("third-party notices lack the locked inventory or required license texts")
+    if pathSourceRoot is not None:
+        try:
+            baExpected = (pathSourceRoot / "vaibify" / "docs" / "thirdPartyNotices.md").read_bytes()
+        except OSError as errorNotice:
+            fnFailWith(f"the selected source notice is missing or unreadable: {errorNotice}")
+        if baNotice != baExpected:
+            fnFailWith("installed third-party notices differ from the selected source inventory")
+    print("  third-party notices SHA-256: " + hashlib.sha256(baNotice).hexdigest())
+
+
 def fnCheckConsoleScriptRuns():
     """``vaibify`` and ``vaib`` must be on PATH and answer --version."""
     for sCommand in ("vaibify", "vaib"):
@@ -262,6 +286,7 @@ def fnCheckWorkflowTemplateRuns(pathScratch):
             f"'vaibify init --template workflow' exited "
             f"{resultProcess.returncode}: {resultProcess.stderr}"
         )
+    fnCheckNoBytecodeLeaksIntoNewProjects(pathProject)
     pathProjectFile = fpathRequireDiscoverableProjectFile(pathProject)
     dictWorkflow = json.loads(pathProjectFile.read_text())
     fnRunEveryStep(pathProject, dictWorkflow)
@@ -334,7 +359,7 @@ def fnRunStepCommand(sCommand, dictTokens, pathStep):
         )
 
 
-def fnCheckNoBytecodeLeaksIntoNewProjects(pathScratch):
+def fnCheckNoBytecodeLeaksIntoNewProjects(pathProject):
     """A scaffolded project must not inherit site-packages bytecode.
 
     pip byte-compiles the shipped template scripts at install time, so
@@ -343,8 +368,8 @@ def fnCheckNoBytecodeLeaksIntoNewProjects(pathScratch):
     paths.
     """
     listStray = sorted(
-        str(p.relative_to(pathScratch))
-        for p in pathScratch.rglob("__pycache__")
+        str(p.relative_to(pathProject))
+        for p in pathProject.rglob("__pycache__")
     )
     if listStray:
         fnFailWith(
@@ -379,20 +404,41 @@ def fnIsolateRegistryHome(pathScratch):
 
 def main():
     """Run every check, or exit non-zero at the first failure."""
+    import argparse
     import tempfile
+    import checkInstalledJournal
+    parserArguments = argparse.ArgumentParser(description=__doc__)
+    parserArguments.add_argument("--journal-wheel", type=pathlib.Path)
+    parserArguments.add_argument("--journal-source-root", type=pathlib.Path)
+    parserArguments.add_argument("--journal-latency", action="store_true")
+    namespaceArguments = parserArguments.parse_args()
+    if bool(namespaceArguments.journal_wheel) != bool(namespaceArguments.journal_source_root):
+        parserArguments.error("--journal-wheel and --journal-source-root must be supplied together")
+    if namespaceArguments.journal_latency and namespaceArguments.journal_source_root is None:
+        parserArguments.error("--journal-latency requires the exact --journal-source-root and --journal-wheel")
     print("Checking the installed vaibify distribution ...")
     fnCheckPackageIsNotTheCheckout()
     fnCheckTemplatesAreUsable()
     fnCheckContainerContextIsUsable()
     fnCheckClientDigestResolves()
     fnCheckDashboardAssetsArePresent()
+    fnCheckThirdPartyNotices(namespaceArguments.journal_source_root)
     fnCheckShellCompletionsResolve()
     fnCheckConsoleScriptRuns()
     with tempfile.TemporaryDirectory() as sScratch:
         pathScratch = pathlib.Path(sScratch)
         fnIsolateRegistryHome(pathScratch)
+        if namespaceArguments.journal_latency:
+            checkInstalledJournal.fnCheckJournalLatency(pathScratch, namespaceArguments.journal_source_root.resolve(),
+                namespaceArguments.journal_wheel.resolve())
+        checkInstalledJournal.fnCheckSelectedJournalProtocol()
+        if namespaceArguments.journal_wheel is not None:
+            checkInstalledJournal.fnCheckInstallationModes(pathScratch,
+                namespaceArguments.journal_wheel.resolve(), namespaceArguments.journal_source_root.resolve())
+            checkInstalledJournal.fnCheckInstalledBoundaryControls(pathScratch,
+                namespaceArguments.journal_wheel.resolve(), namespaceArguments.journal_source_root.resolve())
         fnCheckInitScaffoldsAProject(pathScratch)
-        fnCheckNoBytecodeLeaksIntoNewProjects(pathScratch)
+        fnCheckNoBytecodeLeaksIntoNewProjects(pathScratch / "installCheckProject")
         fnCheckWorkflowTemplateRuns(pathScratch)
         fnCheckPreparedContextIsComplete(pathScratch)
     print(

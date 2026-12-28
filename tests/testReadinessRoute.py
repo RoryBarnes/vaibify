@@ -14,7 +14,12 @@ cause four very different UI states:
 """
 
 import json
+import subprocess
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor, wait
+
+import pytest
 
 from vaibify.gui.routes import systemRoutes
 
@@ -162,6 +167,32 @@ def test_probe_stale_image_when_dir_old_and_no_marker():
     assert "Rebuild" in dictResult["sReason"]
 
 
+@pytest.mark.falsification
+def testAMissingDirectoryTimestampKeepsTheReadinessProbePolling(tmp_path, monkeypatch):
+    """Kills: treating a failed stat as a modification time at the Unix epoch."""
+    (tmp_path / ".vaibify").mkdir()
+    monkeypatch.setattr(systemRoutes, "_S_VAIBIFY_DIR_PATH", ".vaibify")
+    monkeypatch.setattr(systemRoutes, "_S_READY_MARKER_PATH", ".vaibify/.entrypoint_ready")
+    sProbe = systemRoutes._fsBuildReadinessProbeCommand()
+    for sShell in ("/bin/sh", "/bin/bash"):
+        for sStat, iAge, sExpected in (
+            ("return 1", 0, "missing"),
+            ("echo 900; return 1", 0, "missing"),
+            ("return 0", 0, "missing"),
+            ("echo 1001", -1, "missing"),
+            ("echo 971", 29, "missing"),
+            ("echo 970", 30, "stale-image"),
+        ):
+            sClock = "date() { echo 1000; }\n"
+            sReadTime = "stat() { " + sStat + "; }\n"
+            sOutput = subprocess.check_output(
+                [sShell, "-c", sClock + sReadTime + sProbe],
+                cwd=tmp_path, text=True, timeout=5,
+            )
+            assert sOutput == f"DIR_ONLY {iAge}\n", (sShell, sStat)
+            assert systemRoutes._ftParseProbeOutput(sOutput) == (sExpected, "")
+
+
 def test_probe_dir_only_below_threshold_reports_booting():
     """A young .vaibify dir (entrypoint mid-flight) stays in booting."""
     connectionDocker = _MockDockerConnection(
@@ -268,6 +299,87 @@ def test_probe_timeout_returns_stalled(monkeypatch):
     assert dictResult["bReady"] is False
     assert dictResult["sStatus"] == "stalled"
     assert "vaibify stop" in dictResult["sReason"]
+
+
+class _HeldMarkerConnection:
+    def __init__(self, bRaise):
+        self.bRaise = bRaise
+        self.eventStarted = threading.Event()
+        self.eventRelease = threading.Event()
+        self.eventFinished = threading.Event()
+
+    def ftResultExecuteCommand(self, sContainerId, sCommand):
+        self.eventStarted.set()
+        try:
+            assert self.eventRelease.wait(10)
+            if self.bRaise:
+                raise RuntimeError("late marker failure")
+            return 0, _fsMarkerPayload('{"sStatus":"failed"}')
+        finally:
+            self.eventFinished.set()
+
+
+@pytest.mark.falsification
+def testTheMarkerDeadlineReturnsWhileTheLateReadIsStillHeld(monkeypatch):
+    """Kills: joining the readiness worker after the marker deadline."""
+    assert systemRoutes._F_READY_PROBE_TIMEOUT_SECONDS == 5.0
+    monkeypatch.setattr(systemRoutes, "_F_READY_PROBE_TIMEOUT_SECONDS", 0.1)
+    for bRaise in (False, True):
+        connectionHeld = _HeldMarkerConnection(bRaise)
+        with ThreadPoolExecutor(max_workers=1) as executorCaller:
+            fStarted = time.monotonic()
+            futureCaller = executorCaller.submit(
+                systemRoutes._fdictProbeContainerReadiness, connectionHeld, "fixture",
+            )
+            try:
+                assert connectionHeld.eventStarted.wait(3)
+                dictReply = futureCaller.result(timeout=3)
+                assert 0.09 <= time.monotonic() - fStarted < 6
+                assert dictReply["sStatus"] == "stalled"
+                assert not dictReply["bReady"]
+                assert not connectionHeld.eventFinished.is_set()
+            finally:
+                connectionHeld.eventRelease.set()
+                assert connectionHeld.eventFinished.wait(3)
+        connectionReady = _MockDockerConnection((0, _fsMarkerPayload('{"sStatus":"ok"}')))
+        dictNext = systemRoutes._fdictProbeContainerReadiness(connectionReady, "fixture")
+        assert dictNext["bReady"] and dictNext["sStatus"] == "ok"
+        assert dictReply["sStatus"] == "stalled"
+
+
+@pytest.mark.falsification
+def testReadinessUsesCompletionTimeWhenTheCallerResumesLate(monkeypatch):
+    """Kills: accepting an overdue marker when the caller resumes late."""
+    fNow = 0.0
+
+    class _DelayedCaller(ThreadPoolExecutor):
+        def submit(self, *args, **kwargs):
+            nonlocal fNow
+            futureRead = super().submit(*args, **kwargs)
+            wait([futureRead], timeout=3)
+            assert futureRead.done()
+            fNow = 8.0
+            return futureRead
+
+    class _Marker:
+        def ftResultExecuteCommand(self, sContainerId, sCommand):
+            nonlocal fNow
+            fNow = fFinished
+            if bRaise:
+                raise RuntimeError("marker failure")
+            return 0, _fsMarkerPayload('{"sStatus":"ok"}')
+
+    monkeypatch.setattr(systemRoutes, "monotonic", lambda: fNow)
+    monkeypatch.setattr(
+        systemRoutes.concurrent.futures, "ThreadPoolExecutor", _DelayedCaller,
+    )
+    for fFinished, bRaise, sExpected in (
+        (4.0, False, "ok"), (4.0, True, "error"),
+        (6.0, False, "stalled"), (6.0, True, "stalled"),
+    ):
+        fNow = 0.0
+        dictReport = systemRoutes._fdictProbeContainerReadiness(_Marker(), "fixture")
+        assert dictReport["sStatus"] == sExpected
 
 
 def test_probe_docker_exception_returns_error():

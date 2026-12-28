@@ -24,6 +24,14 @@ from unittest.mock import patch
 from vaibify.docker import dockerContext
 
 
+def ffnStubInteractiveStartProbe(fnTest):
+    """Pair a simulated interactive start with its background status probe."""
+    return patch(
+        "vaibify.docker.containerManager.fbContainerIsRunning",
+        new=lambda sProjectName: True,
+    )(fnTest)
+
+
 def fnPinDockerRuntime(sRuntime, sColimaProfile="", sEndpoint=""):
     """Return a patch context fixing the classifier's whole answer."""
     return patch.object(

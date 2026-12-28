@@ -47,7 +47,13 @@ var VaibifyRemnants = (function () {
             return;
         }
         elGlyph.style.display = "";
-        elGlyph.textContent = iCount ? "⚠ " + iCount : "⚠";
+        var sGlyphText = iCount ? "⚠ " + iCount : "⚠";
+        if (elGlyph.childNodes.length === 1 &&
+                elGlyph.firstChild.nodeType === Node.TEXT_NODE) {
+            elGlyph.firstChild.nodeValue = sGlyphText;
+        } else {
+            elGlyph.textContent = sGlyphText;
+        }
         elGlyph.title = _fsGlyphTitle(dictSummary);
         elGlyph.classList.toggle("btn-icon--remnants-failed",
             bFailed || bScanError || _fbAnyAttentionBlocked());

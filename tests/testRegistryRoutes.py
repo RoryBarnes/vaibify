@@ -1097,3 +1097,53 @@ def testGetRegistryMarksATabsOwnInFlightStartAsItsOwn(
         for dictContainer in responseWithLease.json()["listContainers"]}
     assert dictWithLease["unboundLease"] is True
     assert dictWithLease["startedByMe"] is True
+
+
+@pytest.mark.falsification
+def test_a_tile_held_for_a_session_that_is_gone_says_how_to_free_it(
+    fixtureApp, fixtureClient, monkeypatch,
+):
+    """A locked tile sends no claim, so the listing has to carry the remedy.
+
+    A session that is still there keeps the ordinary message.
+
+    Kills: leaving the remedy to the refusal of a claim nobody sends
+    """
+    import time
+    from vaibify.gui import containerOwnership
+    monkeypatch.setattr(
+        "vaibify.config.registryManager.flistGetAllProjectsWithStatus",
+        lambda: [{"sName": sName, "sContainerName": sName,
+                  "sStatus": "running", "bRunning": True}
+                 for sName in ("sessionGone", "sessionHere")])
+    for sName, fAge in (("sessionGone", 100000), ("sessionHere", 0)):
+        recordOwner = containerOwnership.OwnerRecord(
+            sLeaseId="lease-" + sName, fileHandleLock=None,
+            sBrowserSessionId="another-session")
+        recordOwner.fLastSeenMonotonic = time.monotonic() - fAge
+        fixtureApp.state.dictContainerOwners[sName] = recordOwner
+    dictMessages = {
+        dictContainer["sName"]: dictContainer.get("sOwnerGoneMessage")
+        for dictContainer in
+        fixtureClient.get("/api/registry").json()["listContainers"]}
+    assert "vaibify stop --project sessionGone" in dictMessages["sessionGone"]
+    assert dictMessages["sessionHere"] is None
+
+
+@pytest.mark.falsification
+def test_a_host_project_held_for_a_gone_session_names_the_host_command(
+    monkeypatch,
+):
+    """There is no container to stop, so the way out is another command.
+
+    Kills: telling a host project's owner to stop a container
+    """
+    from vaibify.config import registryManager
+    from vaibify.gui import containerOwnership
+    monkeypatch.setattr(
+        registryManager, "fbIsHostProject", lambda sName: sName == "onHost")
+    sHost = containerOwnership.fsDescribeGoneOwner("onHost")
+    assert "'vaibify reconcile onHost'" in sHost
+    assert "vaibify stop" not in sHost
+    assert "'vaibify stop --project inContainer'" in (
+        containerOwnership.fsDescribeGoneOwner("inContainer"))

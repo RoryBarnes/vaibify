@@ -60,6 +60,15 @@ def fixtureIsolateHostState(tmp_path, monkeypatch):
     return tmp_path
 
 
+@pytest.fixture(name="fileCanonicalLock")
+def ffileAcquireCanonicalReconcileFixture():
+    fileHandle = containerLock.ffileAcquireReconciliationLock(S_PROJECT, 0)
+    try:
+        yield fileHandle
+    finally:
+        containerLock.fnReleaseContainerLock(fileHandle)
+
+
 def fappBuildHub():
     """Return a hand-built hub app carrying the state the handlers read."""
     return SimpleNamespace(state=SimpleNamespace(
@@ -147,8 +156,9 @@ def testTheFlockQuestionNeedsARecordThatActuallyHoldsTheFlock():
 # ----- reconcile -------------------------------------------------------------
 
 
-def testReconcileRefusesWhileAGuardedMutationHoldsTheDrain():
+def testReconcileRefusesWhileAGuardedMutationHoldsTheDrain(fileCanonicalLock):
     appHub = fappBuildHubHolding()
+    appHub.state.dictContainerOwners[S_PROJECT].fileHandleLock = fileCanonicalLock
     dictResponse = fdictAwaitWithDrainHeld(
         appHub, hostControlChannel._fdictHandleReconcile,
         {"sContainerName": S_PROJECT, "listExpectedOperationIds": ["op-1"]})
@@ -158,7 +168,7 @@ def testReconcileRefusesWhileAGuardedMutationHoldsTheDrain():
     assert "force-abandon it first" in dictResponse["sError"]
 
 
-def testReconcileReportsACleanupRefusalAndLeavesTheMarker(monkeypatch):
+def testReconcileReportsACleanupRefusalAndLeavesTheMarker(monkeypatch, fileCanonicalLock):
     """A proof that holds but whose cleanup refuses is not a reconcile."""
     listCleanups = []
     monkeypatch.setattr(
@@ -175,6 +185,7 @@ def testReconcileReportsACleanupRefusalAndLeavesTheMarker(monkeypatch):
     monkeypatch.setattr(
         reconciliation, "fnCleanupAndClearProvenRecords", fnRefuseCleanup)
     appHub = fappBuildHubHolding()
+    appHub.state.dictContainerOwners[S_PROJECT].fileHandleLock = fileCanonicalLock
     dictResponse = fdictAwait(
         appHub, hostControlChannel._fdictHandleReconcile,
         {"sContainerName": S_PROJECT, "listExpectedOperationIds": ["op-1"]})

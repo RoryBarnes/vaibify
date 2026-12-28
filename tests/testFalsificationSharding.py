@@ -444,9 +444,151 @@ def testNoSummaryIsWrittenIntoTheCheckout():
     )
 
 
+_S_MANUAL_PREPUSH_CONDITION = (
+    "github.event_name == 'workflow_dispatch' && "
+    "(inputs.prepush_request != '' || inputs.prepush_patch != '')"
+)
+
+
+def _fnRequireStandingSummaryArtifacts(dictWorkflow, sExpectedName):
+    """Validate the artifacts routed to the standing summary consumer."""
+    import fnmatch as moduleFnmatch
+    import re
+
+    dictJobs = dictWorkflow["jobs"]
+    listConsumers = [
+        dictJob for dictJob in dictJobs.values()
+        if any("tools/summarizeFalsificationShards.py" in dictStep.get("run", "")
+               for dictStep in dictJob.get("steps", []))
+    ]
+    assert len(listConsumers) == 1, "one standing summary consumer is required"
+    dictConsumer = listConsumers[0]
+    jsonNeeds = dictConsumer.get("needs", [])
+    saProducers = [jsonNeeds] if isinstance(jsonNeeds, str) else jsonNeeds
+    assert isinstance(saProducers, list) and saProducers, "the summary consumes no jobs"
+    assert all(isinstance(sJob, str) and sJob in dictJobs for sJob in saProducers)
+    saPatterns = [
+        dictStep.get("with", {}).get("pattern", "")
+        for dictStep in dictConsumer.get("steps", [])
+        if dictStep.get("uses", "").startswith("actions/download-artifact@")
+    ]
+    assert saPatterns and all(isinstance(sPattern, str) and sPattern for sPattern in saPatterns)
+    listWritten, listUploaded = [], []
+    for sJob, dictJob in dictJobs.items():
+        listUploads = [dictStep for dictStep in dictJob.get("steps", [])
+                       if dictStep.get("uses", "").startswith("actions/upload-artifact@")]
+        if sJob in saProducers:
+            saWritten = [sPath for dictStep in dictJob.get("steps", [])
+                         for sPath in re.findall(r'--summary-json "?([^"\s]+)', dictStep.get("run", ""))]
+            saUploaded = []
+            for dictStep in listUploads:
+                dictUpload = dictStep.get("with", {})
+                sName, sPaths = dictUpload.get("name", ""), dictUpload.get("path", "")
+                assert isinstance(sName, str) and any(
+                    moduleFnmatch.fnmatchcase(sName, sPattern) for sPattern in saPatterns
+                ), "a standing artifact is outside the consumer's download pattern"
+                assert isinstance(sPaths, str) and sPaths.strip(), "a standing upload has no paths"
+                saUploaded.extend(sPath.strip() for sPath in sPaths.splitlines() if sPath.strip())
+            assert saWritten and saUploaded, f"{sJob} writes or uploads no standing summary"
+            listWritten.extend(saWritten)
+            listUploaded.extend(saUploaded)
+        elif listUploads:
+            sCondition = dictJob.get("if", "")
+            assert isinstance(sCondition, str) and " ".join(sCondition.split()) == _S_MANUAL_PREPUSH_CONDITION
+            for dictStep in listUploads:
+                dictUpload = dictStep.get("with", {})
+                sName = dictUpload.get("name", "")
+                assert isinstance(sName, str) and sName.startswith("falsification-prepush-")
+                assert dictUpload.get("path") == "${{ runner.temp }}/falsification-prepush/"
+                assert not any(moduleFnmatch.fnmatchcase(sName, sPattern) for sPattern in saPatterns), (
+                    "manual prepush records must not enter the standing summary"
+                )
+    assert listWritten and listUploaded, "nothing writes or uploads"
+    for sPath in listWritten + listUploaded:
+        assert sPath.rsplit("/", 1)[-1] == sExpectedName, (
+            f"{sPath} does not end in {sExpectedName!r}, which is what "
+            "the summary job globs for -- its leg would report nothing "
+            "while its work passed"
+        )
+
+
+def _fdictCreateSummaryArtifactWorkflow():
+    return {"jobs": {
+        "partitionJob": {"steps": [
+            {"run": 'python reconfirm.py --summary-json "$RUNNER_TEMP/exclusive/shardSummary.json"'},
+            {"uses": "actions/upload-artifact@v4", "with": {
+                "name": "falsificationSummary-example", "path": "${{ runner.temp }}/exclusive/shardSummary.json"}},
+        ]},
+        "aggregateJob": {"needs": ["partitionJob"], "steps": [
+            {"uses": "actions/download-artifact@v4", "with": {"pattern": "falsificationSummary-*"}},
+            {"run": "python tools/summarizeFalsificationShards.py --directory shardSummaries"},
+        ]},
+        "boundedCheck": {"if": _S_MANUAL_PREPUSH_CONDITION, "steps": [
+            {"uses": "actions/upload-artifact@v4", "with": {
+                "name": "falsification-prepush-example", "path": "${{ runner.temp }}/falsification-prepush/"}},
+        ]},
+    }}
+
+
+def testSummaryArtifactsFollowTheirConsumerRoles():
+    """Exercise static artifact roles without running a workflow."""
+    for sCase, bAccepted in [
+        ('standing-producer-plus-explicit-manual-custody', True),
+        ('manual-job-renamed-with-same-role-fields', True),
+        ('producer-renamed-with-consumer-needs-updated', True),
+        ('registered-exclusive-writer-basename-mutation', False),
+        ('standing-upload-basename-mismatch', False),
+        ('standing-upload-name-outside-consumer-pattern', False),
+        ('manual-upload-name-enters-standing-pattern', False),
+        ('producer-removed-from-consumer-needs', False),
+        ('manual-added-to-consumer-needs', False),
+        ('manual-condition-opens-to-pull-request', False),
+        ('manual-custody-path-unknown', False),
+        ('standing-producer-has-no-writer', False),
+        ('standing-producer-has-no-upload', False),
+        ('empty-producer-roster', False),
+    ]:
+        dictWorkflow = _fdictCreateSummaryArtifactWorkflow()
+        dictJobs = dictWorkflow["jobs"]
+        dictProducer = dictJobs["partitionJob"]
+        dictManual = dictJobs["boundedCheck"]
+        if sCase == "manual-job-renamed-with-same-role-fields":
+            dictJobs["renamedManual"] = dictJobs.pop("boundedCheck")
+        elif sCase == "producer-renamed-with-consumer-needs-updated":
+            dictJobs["renamedProducer"] = dictJobs.pop("partitionJob")
+            dictJobs["aggregateJob"]["needs"] = ["renamedProducer"]
+        elif sCase == "registered-exclusive-writer-basename-mutation":
+            dictProducer["steps"][0]["run"] = 'python reconfirm.py --summary-json "$RUNNER_TEMP/exclusiveSummary.json"'
+        elif sCase == "standing-upload-basename-mismatch":
+            dictProducer["steps"][1]["with"]["path"] = "${{ runner.temp }}/exclusiveSummary.json"
+        elif sCase == "standing-upload-name-outside-consumer-pattern":
+            dictProducer["steps"][1]["with"]["name"] = "unconsumed-summary"
+        elif sCase == "manual-upload-name-enters-standing-pattern":
+            dictManual["steps"][0]["with"]["name"] = "falsificationSummary-manual"
+        elif sCase == "producer-removed-from-consumer-needs":
+            dictJobs["aggregateJob"]["needs"] = ["boundedCheck"]
+        elif sCase == "manual-added-to-consumer-needs":
+            dictJobs["aggregateJob"]["needs"].append("boundedCheck")
+        elif sCase == "manual-condition-opens-to-pull-request":
+            dictManual["if"] = "github.event_name == 'pull_request'"
+        elif sCase == "manual-custody-path-unknown":
+            dictManual["steps"][0]["with"]["path"] = "${{ runner.temp }}/other-records/"
+        elif sCase == "standing-producer-has-no-writer":
+            dictProducer["steps"].pop(0)
+        elif sCase == "standing-producer-has-no-upload":
+            dictProducer["steps"].pop(1)
+        elif sCase == "empty-producer-roster":
+            dictJobs["aggregateJob"]["needs"] = []
+        if bAccepted:
+            _fnRequireStandingSummaryArtifacts(dictWorkflow, "shardSummary.json")
+        else:
+            with pytest.raises(AssertionError):
+                _fnRequireStandingSummaryArtifacts(dictWorkflow, "shardSummary.json")
+
+
 @pytest.mark.falsification
 def testEveryUploadedSummaryIsOneTheAggregatorWillFind():
-    """The workflow writes files; the summary job globs for them.
+    """Standing jobs write summaries; their consumer globs for them.
 
     That is a contract, and nothing was checking it. When the macOS
     exclusive step began writing ``exclusiveSummary.json``, its
@@ -458,7 +600,7 @@ def testEveryUploadedSummaryIsOneTheAggregatorWillFind():
     a summary complaining about jobs that succeeded, pointing at the
     guard rather than the mismatch.
 
-    So the filename is canonical for every writer, the class lives in
+    So the filename is canonical for every standing writer, the class lives in
     the DIRECTORY instead, and this reads both halves and refuses to
     let them drift.
 
@@ -477,17 +619,8 @@ def testEveryUploadedSummaryIsOneTheAggregatorWillFind():
     assert matchGlob, "the aggregator's glob could not be read"
     sExpectedName = matchGlob.group(1)
 
-    listWritten = re.findall(r"--summary-json \"?([^\"\s]+)", sWorkflow)
-    listUploaded = re.findall(
-        r"path: \$\{\{ runner\.temp \}\}/(\S+)", sWorkflow,
-    )
-    assert listWritten and listUploaded, "nothing writes or uploads"
-    for sPath in listWritten + listUploaded:
-        assert sPath.rsplit("/", 1)[-1] == sExpectedName, (
-            f"{sPath} does not end in {sExpectedName!r}, which is what "
-            "the summary job globs for -- its leg would report nothing "
-            "while its work passed"
-        )
+    import yaml
+    _fnRequireStandingSummaryArtifacts(yaml.safe_load(sWorkflow), sExpectedName)
 
 
 @pytest.mark.falsification

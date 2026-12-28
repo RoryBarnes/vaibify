@@ -586,7 +586,8 @@ def fdictMergeRunResultsIntoState(
     destroyed. Instead the run's delta — ``{sStepId: dictRunStats}``
     for the steps that actually EXECUTED — is applied entry-by-entry
     into the document read from disk NOW. Within each entry only
-    ``dictRunStats`` is replaced and the run-invalidated modification
+    ``dictRunStats`` is replaced (keeping the last recorded upstream
+    digests when this run has none) and the run-invalidated modification
     flags are cleared; a ``dictVerification`` the researcher updated
     mid-run survives untouched.
 
@@ -599,6 +600,7 @@ def fdictMergeRunResultsIntoState(
     than raising, because this runs inside a carrier worker where an
     expected failure must not poison the journal record.
     """
+    from .fileStatusManager import S_CONSUMED_UPSTREAM_DIGESTS_KEY
     from .pipelineUtils import T_RUN_CLEARED_VERIFICATION_FLAGS
     if not sStatePath:
         return {
@@ -631,6 +633,16 @@ def fdictMergeRunResultsIntoState(
                 else:
                     dictEntry = {}
                 dictStepMap[sStepId] = dictEntry
+            # Only a successful run says what the step consumed, so a run
+            # with nothing to say about it leaves the last answer standing.
+            dictFresh = dictRunStats.get(S_CONSUMED_UPSTREAM_DIGESTS_KEY)
+            bConfirmed = bool(dictFresh) and None not in dictFresh.values()
+            dictPriorStats = dictEntry.get("dictRunStats") or {}
+            if S_CONSUMED_UPSTREAM_DIGESTS_KEY in dictPriorStats:
+                dictRunStats = {
+                    S_CONSUMED_UPSTREAM_DIGESTS_KEY: dictPriorStats[
+                        S_CONSUMED_UPSTREAM_DIGESTS_KEY],
+                    **dictRunStats}
             dictEntry["dictRunStats"] = dictRunStats
             if sRunDefinitionFingerprint:
                 # The producer stamp (§4.4): these stats were made
@@ -646,6 +658,8 @@ def fdictMergeRunResultsIntoState(
             dictVerification = dictEntry.get("dictVerification")
             if isinstance(dictVerification, dict):
                 for sFlag in T_RUN_CLEARED_VERIFICATION_FLAGS:
+                    if sFlag == "bUpstreamModified" and not bConfirmed:
+                        continue
                     dictVerification.pop(sFlag, None)
         dictPersisted = fdictInstallWorkflowSection(
             dictDocument, sWorkflowKey, dictSection,
@@ -1138,7 +1152,7 @@ def fdictBootstrapStateFromMarkers(
     )
     dictStepState = {}
     for dictStep, dictMarker in listMarkers:
-        if dictMarker is None:
+        if dictMarker is None or dictMarker.get("bMarkerUnreadable"):
             continue
         dictVerification = _fdictVerificationFromMarker(
             dictMarker, dictOnDiskHashes,
@@ -1161,39 +1175,51 @@ def _flistFetchMarkers(
 ):
     """Return ``[(dictStep, dictMarker_or_None), ...]`` for every step.
 
-    Marker filenames use the canonical ``fsMarkerNameFromStepDirectory``
-    encoding (slashes → underscores) so a nested step directory like
-    ``Step01/sub`` resolves to the same ``Step01_sub.json`` the conftest
-    writes — never a literal ``Step01/sub.json``. The step dict itself
-    rides along because the caller keys the synthesized state by the
-    step's stable id, while the marker file on disk is named by
-    directory.
+    Each step's current and former marker filenames are both read, and
+    ``testMarkerContract.fdictSelectMarkerOfStep`` says which one is the
+    step's own. The step dict itself rides along because the caller keys
+    the synthesized state by the step's stable id, while the marker file
+    on disk is named by directory.
     """
-    from .fileStatusManager import fsMarkerNameFromStepDirectory
-    listStepsWithPaths = [
-        (dictStep, posixpath.join(
-            sProjectRepoPath, S_TEST_MARKERS_RELATIVE, sWorkflowSlug,
-            fsMarkerNameFromStepDirectory(dictStep["sDirectory"]),
-        ))
-        for dictStep in listSteps if dictStep.get("sDirectory", "")
+    from . import testMarkerContract
+    from vaibify.docker.dockerConnection import UnreadableSmallFile
+    listMarkedSteps = [
+        dictStep for dictStep in listSteps if dictStep.get("sDirectory", "")
     ]
-    listPaths = [sPath for _, sPath in listStepsWithPaths]
+    dictNameByPath = {
+        posixpath.join(
+            sProjectRepoPath, S_TEST_MARKERS_RELATIVE, sWorkflowSlug, sName,
+        ): sName
+        for dictStep in listMarkedSteps
+        for sName in (
+            testMarkerContract.fsMarkerNameFromStepDirectory(
+                dictStep["sDirectory"]),
+            testMarkerContract.fsFormerMarkerNameFromStepDirectory(
+                dictStep["sDirectory"]),
+        )
+    }
+    listPaths = list(dictNameByPath)
     try:
         # ONE read for every marker (per-step reads took 4.95 s on a
-        # 73-step project, 2026-10-05); a failed read leaves all unread.
+        # 73-step project, 2026-10-05); a failed read leaves all unknown.
         dictContents = connectionDocker.fdictFetchSmallFiles(
             sContainerId, listPaths,
         )
     except ValueError:
         dictContents = _fdictFetchMarkersOneByOne(
             connectionDocker, sContainerId, listPaths)
-    except OSError:
-        dictContents = {}
+    except OSError as error:
+        dictContents = dict.fromkeys(
+            listPaths, UnreadableSmallFile(type(error).__name__))
+    dictMarkersByName = {
+        sName: _fdictParseMarker(dictContents.get(sPath), sPath)
+        for sPath, sName in dictNameByPath.items()
+    }
     return [
-        (dictStep, _fdictParseMarker(
-            dictContents.get(sMarkerPath), sMarkerPath,
+        (dictStep, testMarkerContract.fdictSelectMarkerOfStep(
+            dictMarkersByName, dictStep["sDirectory"],
         ))
-        for dictStep, sMarkerPath in listStepsWithPaths
+        for dictStep in listMarkedSteps
     ]
 
 
@@ -1207,6 +1233,7 @@ def _fdictFetchMarkersOneByOne(connectionDocker, sContainerId, listPaths):
     that rare refusal; the oversized marker comes back as an unreadable
     sentinel the freshness lane reports as unknown for its step.
     """
+    from vaibify.docker.dockerConnection import UnreadableSmallFile
     dictContents = {}
     for sPath in listPaths:
         try:
@@ -1216,22 +1243,19 @@ def _fdictFetchMarkersOneByOne(connectionDocker, sContainerId, listPaths):
             logger.warning(
                 "test marker %s cannot be read by the poll: %s",
                 sPath, errorOversized)
-            dictContents[sPath] = json.dumps({
-                "bMarkerUnreadable": True, "sMarkerPath": sPath,
-                "sReason": str(errorOversized),
-            }).encode("utf-8")
-        except OSError:
-            dictContents[sPath] = None
+            dictContents[sPath] = UnreadableSmallFile(str(errorOversized))
+        except OSError as error:
+            dictContents[sPath] = UnreadableSmallFile(type(error).__name__)
     return dictContents
 
 
 def _fdictParseMarker(baContent, sMarkerPath=""):
-    """Parse one marker's bytes; return None when missing or malformed.
+    """Parse one marker's bytes; return None only when the file is missing.
 
-    A marker the reader could not open is not missing: it comes back as
-    the unreadable sentinel the freshness lane reports as unknown, the
-    same shape the oversized case takes, so a permission refusal never
-    reads as "never tested".
+    A marker that could not be read, or whose content is not a marker, is
+    not missing: it comes back as the unreadable sentinel the freshness
+    lane reports as unknown. Its step keeps the file's time when no other
+    step could have written it, so a later script edit still shows.
     """
     from vaibify.docker.dockerConnection import UnreadableSmallFile
     if baContent is None:
@@ -1242,9 +1266,16 @@ def _fdictParseMarker(baContent, sMarkerPath=""):
             "sReason": baContent.sReason,
         }
     try:
-        return json.loads(baContent.decode("utf-8"))
+        dictMarker = json.loads(baContent.decode("utf-8"))
     except (ValueError, UnicodeDecodeError):
-        return None
+        dictMarker = None
+    if not isinstance(dictMarker, dict):
+        return {
+            "bMarkerUnreadable": True, "sMarkerPath": sMarkerPath,
+            "sReason": "its content is not a test marker",
+        }
+    dictMarker["sMarkerPath"] = sMarkerPath
+    return dictMarker
 
 
 def _flistAllMarkerOutputs(listMarkers):

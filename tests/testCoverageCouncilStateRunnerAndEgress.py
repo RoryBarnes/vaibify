@@ -17,6 +17,7 @@ import time
 
 import pytest
 
+from vaibify.docker.completeOutputRead import ContainerOutputLostError
 from vaibify.gui import agentCouncilEgress, agentCouncilRunner
 from vaibify.gui.agentCouncilEgress import EgressSetupError
 
@@ -315,11 +316,11 @@ def testPumpReassemblesFramesSplitAcrossReceivesAndSurvivesTimeouts():
     assert dictPumped["fStallSeconds"] == 30.0
 
 
-def testPumpDropsAnIncompleteTrailingFrame():
+def testPumpRefusesAnIncompleteTrailingFrame():
     baStream = fbaFrame(b"whole") + fbaFrame(b"truncated payload")[:12]
-    dictPumped = agentCouncilRunner.fdictPumpBoundedExecStream(
-        ScriptedExecSocket([baStream]), 1024, time.monotonic() + 30.0)
-    assert dictPumped["baCaptured"] == b"whole"
+    with pytest.raises(ContainerOutputLostError):
+        agentCouncilRunner.fdictPumpBoundedExecStream(
+            ScriptedExecSocket([baStream]), 1024, time.monotonic() + 30.0)
 
 
 def testPumpTruncatesAtTheOutputCapAndSaysSo():
@@ -343,11 +344,12 @@ def testPumpReportsTheDeadlineBeforeReadingAnything():
         agentCouncilRunner.F_DEFAULT_TURN_STALL_SECONDS)
 
 
-def testPumpEndsQuietlyOnASocketError():
+def testPumpEndsQuietlyOnASocketErrorWhenTheExitCodeIsTheAnswer():
     socketDouble = ScriptedExecSocket([
         fbaFrame(b"before the reset"), ConnectionResetError("reset")])
     dictPumped = agentCouncilRunner.fdictPumpBoundedExecStream(
-        socketDouble, 1024, time.monotonic() + 30.0)
+        socketDouble, 1024, time.monotonic() + 30.0,
+        bExitCodeIsTheAnswer=True)
     assert dictPumped["baCaptured"] == b"before the reset"
     assert dictPumped["bDeadlineExceeded"] is False
     assert dictPumped["bOutputCapExceeded"] is False

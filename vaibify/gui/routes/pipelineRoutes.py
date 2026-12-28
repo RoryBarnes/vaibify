@@ -82,10 +82,12 @@ from ..fileStatusManager import (
     fbReconcileUserVerificationTimestamps,
     fdictCollectInputPathsByStep,
     fdictCollectOutputPathsByStep,
+    fdictFormerMarkerPathsByStep,
     fdictHandleCollectMarkerPathsByStep,
+    fdictMarkerPathsInUse,
     fdictHashDriftToInvalidate,
     fdictContentVouchedPathsByStep,
-    fdictUpstreamEvidenceByEdge,
+    fdictUpstreamEvidenceByStep,
     fdictWithSignedOffPlots,
     fdictMarkerVerdictsByStep,
     fdictMatchedPathsByStep,
@@ -1507,7 +1509,7 @@ async def _fdictFetchOutputStatus(
         ),
         bPipelineRunning=bPipelineRunning,
         dictContentVouchedByStep=dictContentVouchedByStep,
-        dictUpstreamEvidenceByEdge=fdictUpstreamEvidenceByEdge(
+        dictUpstreamEvidenceByStep=fdictUpstreamEvidenceByStep(
             dictWorkflow, dictModTimes, dictVars, filesPoll,
         ),
     )
@@ -1535,6 +1537,7 @@ async def _fdictFetchOutputStatus(
         dictWorkflow, dictModTimes, dictVars, dictReload,
         sWorkflowPath, listInvalidated, sRepoRoot, filesPoll,
         fbIsHostProject(sContainerId),
+        dictMarkersByStep=dictMarkersByStep,
         dictUnknownFreshnessByStep=_fdictPathsByStepForVerdict(
             dictMarkerVerdicts, "listUnknown",
         ),
@@ -1620,9 +1623,11 @@ def _flistCollectPollPaths(dictWorkflow, dictVars, sWorkflowPath):
     sRepoRoot = dictWorkflow.get("sProjectRepoPath", "")
     listOutputPaths = _flistCollectOutputPaths(dictWorkflow, dictVars)
     listScriptPaths = flistExtractAllScriptPaths(dictWorkflow)
-    listMarkerPaths = list(fdictHandleCollectMarkerPathsByStep(
+    dictMarkerPaths = fdictHandleCollectMarkerPathsByStep(
         dictWorkflow, sRepoRoot, sWorkflowPath,
-    ).values())
+    )
+    listMarkerPaths = list(dictMarkerPaths.values()) + list(
+        fdictFormerMarkerPathsByStep(dictWorkflow, dictMarkerPaths).values())
     listTestSourcePaths = []
     for dictStep in dictWorkflow.get("listSteps", []):
         listTestSourcePaths.extend(
@@ -1799,7 +1804,7 @@ def _fdictPathsByStepForVerdict(dictMarkerVerdicts, sVerdictKey):
 def _flistRunPollSideEffects(
     dictCtx, sContainerId, dictWorkflow, dictModTimes, dictVars,
     dictHashStaleByStep, bPipelineRunning=False,
-    dictContentVouchedByStep=None, dictUpstreamEvidenceByEdge=None,
+    dictContentVouchedByStep=None, dictUpstreamEvidenceByStep=None,
 ):
     """Invalidate on mtime and hash drift, log, reconcile; return invalidated.
 
@@ -1823,13 +1828,9 @@ def _flistRunPollSideEffects(
         dictContentVouchedByStep=dictContentVouchedByStep,
     )
     _fnLogInvalidations(sContainerId, listInvalidated)
-    dictPathsByStep = fdictCollectOutputPathsByStep(dictWorkflow, dictVars)
-    dictMaxMtimeByStep = _fdictComputeMaxMtimeByStep(
-        dictPathsByStep, dictModTimes,
-    )
     bAnyReconciled = (
         fbReconcileUpstreamFlags(
-            dictWorkflow, dictMaxMtimeByStep, dictUpstreamEvidenceByEdge)
+            dictWorkflow, dictUpstreamEvidenceByStep)
         | fbReconcileUserVerificationTimestamps(dictWorkflow)
         | fbDropContentVouchedModifications(
             dictWorkflow, dictContentVouchedByStep)
@@ -2530,7 +2531,7 @@ def _fdictBuildPollResponseRest(
     sWorkflowPath, listInvalidated, sRepoRoot, filesPoll=None,
     bHostProject=False, *, bVerificationRunning, sRunningRecordKind,
     dictImageCurrency, dictImageArchive, dictUnknownFreshnessByStep,
-    dictContentVouchedByStep, dictLastNoVerdict=None,
+    dictContentVouchedByStep, dictMarkersByStep, dictLastNoVerdict=None,
     dictLockSatisfaction=None,
 ):
     """Return every poll-response key except ``dictModTimes``.
@@ -2556,13 +2557,15 @@ def _fdictBuildPollResponseRest(
     marker's freshness was checked", which is the claim it denies.
     ``dictContentVouchedByStep`` (``{iStepIndex: set of paths}`` whose
     bytes a recorded digest vouches for) is keyword-only for the same
-    reason: dropped, every touched file would read as stale again.
+    reason: dropped, every touched file would read as stale again. So is
+    ``dictMarkersByStep``: dropped, no step would have a last-run time and
+    a stale test would read as current.
     """
     if filesPoll is None:
         filesPoll = sRepoRoot
     dictMtimes, dictScriptStatus = _ftComputePollScriptContext(
         dictWorkflow, dictModTimes, dictVars, sWorkflowPath,
-        sRepoRoot, filesPoll, dictContentVouchedByStep,
+        sRepoRoot, filesPoll, dictMarkersByStep, dictContentVouchedByStep,
     )
     dictGates = _fdictComputePollLevelGates(
         dictWorkflow, dictMtimes, dictScriptStatus, filesPoll,
@@ -2588,11 +2591,13 @@ def _fdictBuildPollResponseRest(
 
 def _ftComputePollScriptContext(
     dictWorkflow, dictModTimes, dictVars, sWorkflowPath,
-    sRepoRoot, filesPoll, dictContentVouchedByStep=None,
+    sRepoRoot, filesPoll, dictMarkersByStep, dictContentVouchedByStep=None,
 ):
     """Compute the per-step mtimes and script status for one poll."""
-    dictMarkerPathsByStep = fdictHandleCollectMarkerPathsByStep(
-        dictWorkflow, sRepoRoot, sWorkflowPath,
+    dictMarkerPathsByStep = fdictMarkerPathsInUse(
+        dictWorkflow, fdictHandleCollectMarkerPathsByStep(
+            dictWorkflow, sRepoRoot, sWorkflowPath,
+        ), dictMarkersByStep,
     )
     dictMtimes = _fdictComputeAllPerStepMtimes(
         dictWorkflow, dictModTimes, dictVars, dictMarkerPathsByStep,
@@ -3943,9 +3948,9 @@ def _fdictBuildTestMarkerStatus(
     dictResult = {}
     for iIndex, dictStep in enumerate(dictWorkflow.get("listSteps", [])):
         sDir = dictStep.get("sDirectory", "")
-        sMarkerName = fsMarkerNameFromStepDirectory(sDir) if sDir else ""
         dictMarker = testMarkerContract.fdictNormalizeMarker(
-            dictMarkers.get(sMarkerName))
+            testMarkerContract.fdictSelectMarkerOfStep(dictMarkers, sDir)
+            if sDir else None)
         if dictMarker is None:
             continue
         dictFileInfo = dictTestFiles.get(sDir, {})

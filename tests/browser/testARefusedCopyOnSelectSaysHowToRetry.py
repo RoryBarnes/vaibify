@@ -65,9 +65,12 @@ window.bRefuseClipboardWrites = true;
 
 
 def fdictSelectThePrintedToken(pageDashboard, serverHub):
-    """Open a shell, print the token, and drag across the whole pane."""
+    """Wait for the completed shell prompt, then select the stable pane."""
     _fnOpenAHostShell(pageDashboard, serverHub, S_REFUSING_CLIPBOARD)
-    _fnTypeInTheShell(pageDashboard, f"echo {S_COPY_TOKEN}")
+    _fnTypeInTheShell(
+        pageDashboard,
+        f"PS1=$(printf '%s%s' {S_COPY_TOKEN[:-1]} {S_COPY_TOKEN[-1]})",
+    )
     _fnWaitForPaneText(pageDashboard, S_COPY_TOKEN, "the text to copy")
     dictBox = pageDashboard.locator(".xterm-screen").bounding_box()
     pageDashboard.mouse.move(dictBox["x"] + 2, dictBox["y"] + 4)

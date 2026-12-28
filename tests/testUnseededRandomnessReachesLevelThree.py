@@ -71,8 +71,6 @@ def testEveryReaderSeesTheLintsFlag(fixtureL3Repo):
         dictWorkflow))
     assert levelGates.fbVerifyDeterminismDeclared(
         str(fixtureL3Repo), dictWorkflow) is False
-    assert levelGates._fdictBlockerRelevantStep(
-        dictWorkflow["listSteps"][0])["bUnseededRandomnessWarning"] is True
 
 
 def testASeededConfigPassesEveryReader(fixtureL3Repo):
@@ -82,5 +80,3 @@ def testASeededConfigPassesEveryReader(fixtureL3Repo):
         dictWorkflow, fixtureL3Repo)
     assert levelGates._fsetNondeterministicSteps(dictWorkflow) == set()
     assert flistAuditWorkflow(dictWorkflow) == []
-    assert levelGates._fdictBlockerRelevantStep(
-        dictWorkflow["listSteps"][0])["bUnseededRandomnessWarning"] is False

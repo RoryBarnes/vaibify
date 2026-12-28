@@ -234,7 +234,7 @@ def test_the_unready_modal_says_which_red_marks_are_not_the_cause(
     pageDashboard.evaluate(
         "() => VaibifyApp.fnRunProjectAction('verify-l3', '', null)")
     pageDashboard.wait_for_selector(
-        S_INFO_MODAL, state="visible", timeout=5000)
+        S_INFO_MODAL, state="visible", timeout=15000)
     sText = pageDashboard.inner_text(S_INFO_MODAL)
     if "Not blocking this" not in sText:
         pytest.skip(

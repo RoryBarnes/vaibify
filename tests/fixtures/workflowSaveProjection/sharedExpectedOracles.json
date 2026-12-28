@@ -1,0 +1,4207 @@
+{
+  "listAccepted": [
+    {
+      "sName": "primary-001-missing-steps-materializes-empty",
+      "jsonWorkflow": {},
+      "sTimestamp": "2000-01-01T00:00:00Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": []
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2000-01-01T00:00:00Z",
+          "dictStepState": {},
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-002-top-transients-only-not-recursive",
+      "jsonWorkflow": {
+        "dictStateLoadNotice": {},
+        "_sSourceFingerprint": "old",
+        "_sLoadedFromPath": "old-file",
+        "_dictHostGithubBinding": {},
+        "listUnresolvedRemoteDataMarkers": [
+          "pending"
+        ],
+        "sProjectRepoPath": "root",
+        "sName": "Workflow",
+        "custom": {
+          "dictStateLoadNotice": "nested-kept"
+        },
+        "listSteps": []
+      },
+      "sTimestamp": "2000-01-01T00:00:00Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "sName": "Workflow",
+          "custom": {
+            "dictStateLoadNotice": "nested-kept"
+          },
+          "listSteps": []
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2000-01-01T00:00:00Z",
+          "dictStepState": {},
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-003-identity-is-id-not-name-label-or-directory",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "id-a",
+            "sDirectory": "DirectoryB",
+            "sName": "DisplayedC",
+            "sLabel": "A77",
+            "dictVerification": {
+              "sUser": "passed"
+            },
+            "dictRunStats": {},
+            "dictLevelHighWater": {
+              "1": "historical"
+            },
+            "dictDefinitionProducers": {
+              "dictVerification": "definition"
+            },
+            "dictStaleResultFields": {
+              "dictVerification": "old"
+            },
+            "saSourceCodeDeps": [
+              "computed"
+            ],
+            "saStepScripts": [
+              "computed"
+            ],
+            "saTestStandards": [
+              "computed"
+            ],
+            "dictDependencyScan": {
+              "bCurrent": true
+            },
+            "custom": [
+              0
+            ]
+          }
+        ]
+      },
+      "sTimestamp": "2000-01-01T00:00:00Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sStepId": "id-a",
+              "sDirectory": "DirectoryB",
+              "sName": "DisplayedC",
+              "custom": [
+                0
+              ]
+            }
+          ]
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2000-01-01T00:00:00Z",
+          "dictStepState": {
+            "id-a": {
+              "dictVerification": {
+                "sUser": "passed"
+              },
+              "dictRunStats": {},
+              "dictLevelHighWater": {
+                "1": "historical"
+              },
+              "dictDefinitionProducers": {
+                "dictVerification": "definition"
+              }
+            }
+          },
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-004-null-id-falls-back-to-directory-with-present-null-state",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": null,
+            "sDirectory": "Fallback",
+            "dictRunStats": null
+          }
+        ]
+      },
+      "sTimestamp": "2000-01-01T00:00:00Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sStepId": null,
+              "sDirectory": "Fallback"
+            }
+          ]
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2000-01-01T00:00:00Z",
+          "dictStepState": {
+            "Fallback": {
+              "dictRunStats": null
+            }
+          },
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-005-empty-key-extracted-state-is-not-installed",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "",
+            "sDirectory": "",
+            "dictVerification": false
+          }
+        ]
+      },
+      "sTimestamp": "2000-01-01T00:00:00Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sStepId": "",
+              "sDirectory": ""
+            }
+          ]
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2000-01-01T00:00:00Z",
+          "dictStepState": {},
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-006-duplicate-raw-split-key-last-record-not-merge",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "same",
+            "sDirectory": "First",
+            "dictVerification": {
+              "sUser": "passed"
+            },
+            "dictRunStats": {
+              "iCount": 1
+            }
+          },
+          {
+            "sStepId": "same",
+            "sDirectory": "Second",
+            "dictRunStats": {}
+          }
+        ]
+      },
+      "sTimestamp": "2000-01-01T00:00:00Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sStepId": "same",
+              "sDirectory": "First"
+            },
+            {
+              "sStepId": "same",
+              "sDirectory": "Second"
+            }
+          ]
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2000-01-01T00:00:00Z",
+          "dictStepState": {
+            "same": {
+              "dictRunStats": {}
+            }
+          },
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-007-present-falsey-top-state-replaces-default-by-presence",
+      "jsonWorkflow": {
+        "listSteps": [],
+        "bArchiveTrackingMigrated": null,
+        "iProofLevel": 0,
+        "dictWorkflowLevelHighWater": {},
+        "bWarnedHundredSteps": null
+      },
+      "sTimestamp": "2000-01-01T00:00:00Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": []
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2000-01-01T00:00:00Z",
+          "dictStepState": {},
+          "bWarnedHundredSteps": null,
+          "bArchiveTrackingMigrated": null,
+          "iProofLevel": 0,
+          "dictWorkflowLevelHighWater": {}
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-008-produced-top-fields-move-even-when-falsey",
+      "jsonWorkflow": {
+        "dictSyncStatus": {},
+        "listPendingPromotions": [],
+        "sZenodoDepositionId": null,
+        "sZenodoLatestDoi": "",
+        "sZenodoConceptDoi": false,
+        "sZenodoLatestUrl": 0,
+        "sZenodoDoi": "declared",
+        "dictZenodoMetadata": {}
+      },
+      "sTimestamp": "2000-01-01T00:00:00Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "sZenodoDoi": "declared",
+          "dictZenodoMetadata": {},
+          "listSteps": []
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2000-01-01T00:00:00Z",
+          "dictStepState": {},
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {
+          "dictSyncStatus": {},
+          "listPendingPromotions": [],
+          "sZenodoDepositionId": null,
+          "sZenodoLatestDoi": "",
+          "sZenodoConceptDoi": false,
+          "sZenodoLatestUrl": 0
+        }
+      }
+    },
+    {
+      "sName": "primary-009-declared-vs-produced-remotes-by-closed-service-fields",
+      "jsonWorkflow": {
+        "dictRemotes": {
+          "github": {
+            "sCommittedSha": "abc",
+            "sRemoteUrl": "declared-remote"
+          },
+          "overleaf": {
+            "sLastPushCommit": null,
+            "sProjectId": "declared-project"
+          },
+          "zenodo": {
+            "sRecordId": "11",
+            "sDoi": "declared-doi",
+            "sService": "sandbox",
+            "dictSuperseded": {},
+            "dictReceipt": null,
+            "listRecords": [
+              "20"
+            ],
+            "custom": "kept"
+          },
+          "custom": {
+            "sCommittedSha": "unrecognized-service-kept"
+          }
+        }
+      },
+      "sTimestamp": "2000-01-01T00:00:00Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [],
+          "dictRemotes": {
+            "github": {
+              "sRemoteUrl": "declared-remote"
+            },
+            "overleaf": {
+              "sProjectId": "declared-project"
+            },
+            "zenodo": {
+              "listRecords": [
+                "20"
+              ],
+              "custom": "kept"
+            },
+            "custom": {
+              "sCommittedSha": "unrecognized-service-kept"
+            }
+          }
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2000-01-01T00:00:00Z",
+          "dictStepState": {},
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {
+          "dictRemoteBookkeeping": {
+            "github": {
+              "sCommittedSha": "abc"
+            },
+            "overleaf": {
+              "sLastPushCommit": null
+            },
+            "zenodo": {
+              "sRecordId": "11",
+              "sDoi": "declared-doi",
+              "sService": "sandbox",
+              "dictSuperseded": {},
+              "dictReceipt": null
+            }
+          }
+        }
+      }
+    },
+    {
+      "sName": "primary-010-only-produced-remotes-drop-empty-service-and-root",
+      "jsonWorkflow": {
+        "dictRemotes": {
+          "github": {
+            "sCommittedSha": null
+          },
+          "overleaf": {
+            "sLastPushCommit": ""
+          },
+          "zenodo": {
+            "dictReceipt": false
+          }
+        }
+      },
+      "sTimestamp": "2000-01-01T00:00:00Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": []
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2000-01-01T00:00:00Z",
+          "dictStepState": {},
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {
+          "dictRemoteBookkeeping": {
+            "github": {
+              "sCommittedSha": null
+            },
+            "overleaf": {
+              "sLastPushCommit": ""
+            },
+            "zenodo": {
+              "dictReceipt": false
+            }
+          }
+        }
+      }
+    },
+    {
+      "sName": "primary-011-empty-known-entry-dropped-other-opaque-entries-stay",
+      "jsonWorkflow": {
+        "dictRemotes": {
+          "github": {},
+          "overleaf": null,
+          "zenodo": [],
+          "custom": {}
+        }
+      },
+      "sTimestamp": "2000-01-01T00:00:00Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [],
+          "dictRemotes": {
+            "overleaf": null,
+            "zenodo": [],
+            "custom": {}
+          }
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2000-01-01T00:00:00Z",
+          "dictStepState": {},
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-012-nonobject-remotes-are-opaque-definition-data",
+      "jsonWorkflow": {
+        "dictRemotes": []
+      },
+      "sTimestamp": "2000-01-01T00:00:00Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "dictRemotes": [],
+          "listSteps": []
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2000-01-01T00:00:00Z",
+          "dictStepState": {},
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-013-save-projection-keeps-remote-data-digests",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "a",
+            "sDirectory": "D",
+            "listRemoteData": [
+              {
+                "sPath": "file",
+                "sSha256": "recorded"
+              }
+            ],
+            "dictVerification": {}
+          }
+        ]
+      },
+      "sTimestamp": "2000-01-01T00:00:00Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sStepId": "a",
+              "sDirectory": "D",
+              "listRemoteData": [
+                {
+                  "sPath": "file",
+                  "sSha256": "recorded"
+                }
+              ]
+            }
+          ]
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2000-01-01T00:00:00Z",
+          "dictStepState": {
+            "a": {
+              "dictVerification": {}
+            }
+          },
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-014-nonempty-id-does-not-need-directory-fallback",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "a",
+            "sDirectory": null,
+            "dictDefinitionProducers": false
+          }
+        ]
+      },
+      "sTimestamp": "2000-01-01T00:00:00Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sStepId": "a",
+              "sDirectory": null
+            }
+          ]
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2000-01-01T00:00:00Z",
+          "dictStepState": {
+            "a": {
+              "dictDefinitionProducers": false
+            }
+          },
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-015-unknown-fields-not-recursively-classified",
+      "jsonWorkflow": {
+        "dictRemoteBookkeeping": {
+          "declared": "opaque"
+        },
+        "custom": {
+          "dictVerification": 1
+        },
+        "listSteps": [
+          {
+            "sDirectory": "D",
+            "custom": {
+              "dictSyncStatus": "opaque"
+            },
+            "sLabel": "M01"
+          }
+        ]
+      },
+      "sTimestamp": "2000-01-01T00:00:00Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "dictRemoteBookkeeping": {
+            "declared": "opaque"
+          },
+          "custom": {
+            "dictVerification": 1
+          },
+          "listSteps": [
+            {
+              "sDirectory": "D",
+              "custom": {
+                "dictSyncStatus": "opaque"
+              }
+            }
+          ]
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2000-01-01T00:00:00Z",
+          "dictStepState": {},
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-016-missing-steps",
+      "jsonWorkflow": {},
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": []
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {},
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-017-empty-steps",
+      "jsonWorkflow": {
+        "listSteps": []
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": []
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {},
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-018-unknown-values-preserved",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "id-a",
+            "sName": "Name b",
+            "sDirectory": "dir-c",
+            "dictUnknown": {
+              "n": null,
+              "a": [
+                false,
+                0,
+                ""
+              ]
+            }
+          }
+        ],
+        "custom": {
+          "x": []
+        }
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sStepId": "id-a",
+              "sName": "Name b",
+              "sDirectory": "dir-c",
+              "dictUnknown": {
+                "n": null,
+                "a": [
+                  false,
+                  0,
+                  ""
+                ]
+              }
+            }
+          ],
+          "custom": {
+            "x": []
+          }
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {},
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-019-six-top-removals",
+      "jsonWorkflow": {
+        "dictStateLoadNotice": {
+          "x": 1
+        },
+        "_sSourceFingerprint": "a",
+        "_sLoadedFromPath": "b",
+        "_dictHostGithubBinding": {
+          "x": 2
+        },
+        "listUnresolvedRemoteDataMarkers": [
+          1
+        ],
+        "sProjectRepoPath": "c",
+        "sKeep": "d"
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [],
+          "sKeep": "d"
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {},
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-020-six-step-removals",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "id-1",
+            "sDirectory": "dir-2",
+            "saSourceCodeDeps": [
+              1
+            ],
+            "saStepScripts": [
+              2
+            ],
+            "saTestStandards": [
+              3
+            ],
+            "dictDependencyScan": {
+              "x": 4
+            },
+            "sLabel": "A99",
+            "dictStaleResultFields": {
+              "y": 5
+            },
+            "sKeep": "kept"
+          }
+        ]
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sStepId": "id-1",
+              "sDirectory": "dir-2",
+              "sKeep": "kept"
+            }
+          ]
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {},
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-021-id-first-four-fields",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "owner-a",
+            "sName": "name-b",
+            "sDirectory": "directory-c",
+            "dictVerification": {
+              "a": 1
+            },
+            "dictRunStats": {
+              "b": 2
+            },
+            "dictLevelHighWater": {
+              "c": 3
+            },
+            "dictDefinitionProducers": {
+              "d": 4
+            }
+          }
+        ]
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sStepId": "owner-a",
+              "sName": "name-b",
+              "sDirectory": "directory-c"
+            }
+          ]
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {
+            "owner-a": {
+              "dictVerification": {
+                "a": 1
+              },
+              "dictRunStats": {
+                "b": 2
+              },
+              "dictLevelHighWater": {
+                "c": 3
+              },
+              "dictDefinitionProducers": {
+                "d": 4
+              }
+            }
+          },
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-022-directory-fallback",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "legacy-dir",
+            "dictRunStats": {
+              "exit": 0
+            }
+          }
+        ]
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sDirectory": "legacy-dir"
+            }
+          ]
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {
+            "legacy-dir": {
+              "dictRunStats": {
+                "exit": 0
+              }
+            }
+          },
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-023-false-id-fallback",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": false,
+            "sDirectory": "fallback",
+            "dictVerification": null
+          }
+        ]
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sStepId": false,
+              "sDirectory": "fallback"
+            }
+          ]
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {
+            "fallback": {
+              "dictVerification": null
+            }
+          },
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-024-null-id-fallback",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": null,
+            "sDirectory": "fallback",
+            "dictDefinitionProducers": {}
+          }
+        ]
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sStepId": null,
+              "sDirectory": "fallback"
+            }
+          ]
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {
+            "fallback": {
+              "dictDefinitionProducers": {}
+            }
+          },
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-025-no-key-extracted-dropped",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "owner": "unknown"
+            }
+          }
+        ]
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {}
+          ]
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {},
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-026-empty-key-extracted-dropped",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "",
+            "sDirectory": "",
+            "dictRunStats": null
+          }
+        ]
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sStepId": "",
+              "sDirectory": ""
+            }
+          ]
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {},
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-027-id-preserves-unused-directory-object",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "id",
+            "sDirectory": {
+              "unused": [
+                1
+              ]
+            },
+            "dictRunStats": {
+              "a": 2
+            }
+          }
+        ]
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sStepId": "id",
+              "sDirectory": {
+                "unused": [
+                  1
+                ]
+              }
+            }
+          ]
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {
+            "id": {
+              "dictRunStats": {
+                "a": 2
+              }
+            }
+          },
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-028-opaque-id-with-no-extraction",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": [
+              "unhashed"
+            ],
+            "sDirectory": "unused"
+          }
+        ]
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sStepId": [
+                "unhashed"
+              ],
+              "sDirectory": "unused"
+            }
+          ]
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {},
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-029-duplicate-last-whole-entry",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "same",
+            "sDirectory": "dir1",
+            "dictVerification": {
+              "first": 1
+            },
+            "dictRunStats": {
+              "old": 2
+            }
+          },
+          {
+            "sStepId": "same",
+            "sDirectory": "dir2",
+            "dictLevelHighWater": {
+              "last": 3
+            }
+          }
+        ]
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sStepId": "same",
+              "sDirectory": "dir1"
+            },
+            {
+              "sStepId": "same",
+              "sDirectory": "dir2"
+            }
+          ]
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {
+            "same": {
+              "dictLevelHighWater": {
+                "last": 3
+              }
+            }
+          },
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-030-duplicate-unextracted-nonerase",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "same",
+            "dictRunStats": {
+              "a": 1
+            }
+          },
+          {
+            "sStepId": "same",
+            "sLabel": "A02"
+          }
+        ]
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sStepId": "same"
+            },
+            {
+              "sStepId": "same"
+            }
+          ]
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {
+            "same": {
+              "dictRunStats": {
+                "a": 1
+              }
+            }
+          },
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-031-distinct-identity-distinct-state",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "id1",
+            "sDirectory": "dir1",
+            "dictRunStats": {
+              "a": 1
+            }
+          },
+          {
+            "sStepId": "id2",
+            "sDirectory": "dir1",
+            "dictRunStats": {
+              "a": 2
+            }
+          }
+        ]
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sStepId": "id1",
+              "sDirectory": "dir1"
+            },
+            {
+              "sStepId": "id2",
+              "sDirectory": "dir1"
+            }
+          ]
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {
+            "id1": {
+              "dictRunStats": {
+                "a": 1
+              }
+            },
+            "id2": {
+              "dictRunStats": {
+                "a": 2
+              }
+            }
+          },
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-032-top-state-overrides-default",
+      "jsonWorkflow": {
+        "bArchiveTrackingMigrated": null,
+        "iProofLevel": 0,
+        "dictWorkflowLevelHighWater": [],
+        "bWarnedHundredSteps": null,
+        "listSteps": []
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": []
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {},
+          "bWarnedHundredSteps": null,
+          "bArchiveTrackingMigrated": null,
+          "iProofLevel": 0,
+          "dictWorkflowLevelHighWater": []
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-033-state-lookalike-unknown-kept",
+      "jsonWorkflow": {
+        "iStateSchemaVersion": 99,
+        "sLastUpdated": "input-owned",
+        "dictStepState": {
+          "unknown": 1
+        }
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "iStateSchemaVersion": 99,
+          "sLastUpdated": "input-owned",
+          "dictStepState": {
+            "unknown": 1
+          },
+          "listSteps": []
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {},
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-034-all-six-top-bookkeeping-presence",
+      "jsonWorkflow": {
+        "dictSyncStatus": null,
+        "listPendingPromotions": [],
+        "sZenodoDepositionId": 0,
+        "sZenodoLatestDoi": "",
+        "sZenodoConceptDoi": false,
+        "sZenodoLatestUrl": {},
+        "sZenodoDoi": "declared",
+        "sOverleafProjectId": "declared2",
+        "dictZenodoMetadata": {
+          "title": "kept"
+        }
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [],
+          "sZenodoDoi": "declared",
+          "sOverleafProjectId": "declared2",
+          "dictZenodoMetadata": {
+            "title": "kept"
+          }
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {},
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {
+          "dictSyncStatus": null,
+          "listPendingPromotions": [],
+          "sZenodoDepositionId": 0,
+          "sZenodoLatestDoi": "",
+          "sZenodoConceptDoi": false,
+          "sZenodoLatestUrl": {}
+        }
+      }
+    },
+    {
+      "sName": "primary-035-all-remote-produced-declared-remain",
+      "jsonWorkflow": {
+        "dictRemotes": {
+          "github": {
+            "sCommittedSha": "sha",
+            "sUrl": "g"
+          },
+          "overleaf": {
+            "sLastPushCommit": "commit",
+            "sProjectId": "o"
+          },
+          "zenodo": {
+            "sRecordId": "r",
+            "sDoi": "doi",
+            "sService": "sandbox",
+            "dictSuperseded": {
+              "r": 1
+            },
+            "dictReceipt": {
+              "x": 2
+            },
+            "listRecords": [
+              {
+                "sRecordId": "declared"
+              }
+            ]
+          },
+          "other": {
+            "sRecordId": "other"
+          }
+        }
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [],
+          "dictRemotes": {
+            "github": {
+              "sUrl": "g"
+            },
+            "overleaf": {
+              "sProjectId": "o"
+            },
+            "zenodo": {
+              "listRecords": [
+                {
+                  "sRecordId": "declared"
+                }
+              ]
+            },
+            "other": {
+              "sRecordId": "other"
+            }
+          }
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {},
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {
+          "dictRemoteBookkeeping": {
+            "github": {
+              "sCommittedSha": "sha"
+            },
+            "overleaf": {
+              "sLastPushCommit": "commit"
+            },
+            "zenodo": {
+              "sRecordId": "r",
+              "sDoi": "doi",
+              "sService": "sandbox",
+              "dictSuperseded": {
+                "r": 1
+              },
+              "dictReceipt": {
+                "x": 2
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "sName": "primary-036-only-produced-remote-dropped",
+      "jsonWorkflow": {
+        "dictRemotes": {
+          "github": {
+            "sCommittedSha": null
+          },
+          "overleaf": {
+            "sLastPushCommit": false
+          },
+          "zenodo": {
+            "dictReceipt": []
+          }
+        }
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": []
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {},
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {
+          "dictRemoteBookkeeping": {
+            "github": {
+              "sCommittedSha": null
+            },
+            "overleaf": {
+              "sLastPushCommit": false
+            },
+            "zenodo": {
+              "dictReceipt": []
+            }
+          }
+        }
+      }
+    },
+    {
+      "sName": "primary-037-all-known-empty-remotes-dropped",
+      "jsonWorkflow": {
+        "dictRemotes": {
+          "github": {},
+          "overleaf": {},
+          "zenodo": {}
+        }
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": []
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {},
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-038-empty-remotes-dropped",
+      "jsonWorkflow": {
+        "dictRemotes": {}
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": []
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {},
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-039-null-remotes-kept",
+      "jsonWorkflow": {
+        "dictRemotes": null
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [],
+          "dictRemotes": null
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {},
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-040-false-remotes-kept",
+      "jsonWorkflow": {
+        "dictRemotes": false
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [],
+          "dictRemotes": false
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {},
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-041-array-remotes-kept",
+      "jsonWorkflow": {
+        "dictRemotes": []
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [],
+          "dictRemotes": []
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {},
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-042-string-remotes-kept",
+      "jsonWorkflow": {
+        "dictRemotes": "opaque"
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [],
+          "dictRemotes": "opaque"
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {},
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-043-known-nondicts-unknown-empty-kept",
+      "jsonWorkflow": {
+        "dictRemotes": {
+          "github": null,
+          "overleaf": [],
+          "zenodo": false,
+          "unknown": {}
+        }
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [],
+          "dictRemotes": {
+            "github": null,
+            "overleaf": [],
+            "zenodo": false,
+            "unknown": {}
+          }
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {},
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-044-unknown-empty-survives-known-empty",
+      "jsonWorkflow": {
+        "dictRemotes": {
+          "github": {},
+          "unknown": {}
+        }
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [],
+          "dictRemotes": {
+            "unknown": {}
+          }
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {},
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-045-case-sensitive-service-names",
+      "jsonWorkflow": {
+        "dictRemotes": {
+          "GitHub": {
+            "sCommittedSha": "x"
+          },
+          "github": {
+            "sCommittedSha": "y"
+          }
+        }
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [],
+          "dictRemotes": {
+            "GitHub": {
+              "sCommittedSha": "x"
+            }
+          }
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {},
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {
+          "dictRemoteBookkeeping": {
+            "github": {
+              "sCommittedSha": "y"
+            }
+          }
+        }
+      }
+    },
+    {
+      "sName": "primary-046-remote-lookalike-at-step-kept",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "dictRemotes": {
+              "github": {
+                "sCommittedSha": "x"
+              }
+            },
+            "dictSyncStatus": {
+              "a": 1
+            },
+            "iProofLevel": 3
+          }
+        ]
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "dictRemotes": {
+                "github": {
+                  "sCommittedSha": "x"
+                }
+              },
+              "dictSyncStatus": {
+                "a": 1
+              },
+              "iProofLevel": 3
+            }
+          ]
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {},
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-047-strip-before-state-bookkeeping",
+      "jsonWorkflow": {
+        "sProjectRepoPath": "gone",
+        "iProofLevel": 2,
+        "dictSyncStatus": {
+          "a": 1
+        },
+        "listSteps": [
+          {
+            "sStepId": "stable",
+            "saSourceCodeDeps": [
+              "gone"
+            ],
+            "dictVerification": null
+          }
+        ],
+        "dictRemotes": {
+          "zenodo": {
+            "listRecords": [],
+            "sRecordId": "p"
+          }
+        }
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sStepId": "stable"
+            }
+          ],
+          "dictRemotes": {
+            "zenodo": {
+              "listRecords": []
+            }
+          }
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {
+            "stable": {
+              "dictVerification": null
+            }
+          },
+          "bWarnedHundredSteps": false,
+          "iProofLevel": 2
+        },
+        "dictBookkeeping": {
+          "dictSyncStatus": {
+            "a": 1
+          },
+          "dictRemoteBookkeeping": {
+            "zenodo": {
+              "sRecordId": "p"
+            }
+          }
+        }
+      }
+    },
+    {
+      "sName": "primary-048-presence-dictVerification-null",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "id",
+            "dictVerification": null
+          }
+        ]
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sStepId": "id"
+            }
+          ]
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {
+            "id": {
+              "dictVerification": null
+            }
+          },
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-049-presence-dictVerification-false",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "id",
+            "dictVerification": false
+          }
+        ]
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sStepId": "id"
+            }
+          ]
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {
+            "id": {
+              "dictVerification": false
+            }
+          },
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-050-presence-dictVerification-zero",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "id",
+            "dictVerification": 0
+          }
+        ]
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sStepId": "id"
+            }
+          ]
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {
+            "id": {
+              "dictVerification": 0
+            }
+          },
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-051-presence-dictVerification-emptystring",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "id",
+            "dictVerification": ""
+          }
+        ]
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sStepId": "id"
+            }
+          ]
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {
+            "id": {
+              "dictVerification": ""
+            }
+          },
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-052-presence-dictVerification-emptyarray",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "id",
+            "dictVerification": []
+          }
+        ]
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sStepId": "id"
+            }
+          ]
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {
+            "id": {
+              "dictVerification": []
+            }
+          },
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-053-presence-dictVerification-emptyobject",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "id",
+            "dictVerification": {}
+          }
+        ]
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sStepId": "id"
+            }
+          ]
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {
+            "id": {
+              "dictVerification": {}
+            }
+          },
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-054-presence-dictRunStats-null",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "id",
+            "dictRunStats": null
+          }
+        ]
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sStepId": "id"
+            }
+          ]
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {
+            "id": {
+              "dictRunStats": null
+            }
+          },
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-055-presence-dictRunStats-false",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "id",
+            "dictRunStats": false
+          }
+        ]
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sStepId": "id"
+            }
+          ]
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {
+            "id": {
+              "dictRunStats": false
+            }
+          },
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-056-presence-dictRunStats-zero",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "id",
+            "dictRunStats": 0
+          }
+        ]
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sStepId": "id"
+            }
+          ]
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {
+            "id": {
+              "dictRunStats": 0
+            }
+          },
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-057-presence-dictRunStats-emptystring",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "id",
+            "dictRunStats": ""
+          }
+        ]
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sStepId": "id"
+            }
+          ]
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {
+            "id": {
+              "dictRunStats": ""
+            }
+          },
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-058-presence-dictRunStats-emptyarray",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "id",
+            "dictRunStats": []
+          }
+        ]
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sStepId": "id"
+            }
+          ]
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {
+            "id": {
+              "dictRunStats": []
+            }
+          },
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-059-presence-dictRunStats-emptyobject",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "id",
+            "dictRunStats": {}
+          }
+        ]
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sStepId": "id"
+            }
+          ]
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {
+            "id": {
+              "dictRunStats": {}
+            }
+          },
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-060-presence-dictLevelHighWater-null",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "id",
+            "dictLevelHighWater": null
+          }
+        ]
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sStepId": "id"
+            }
+          ]
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {
+            "id": {
+              "dictLevelHighWater": null
+            }
+          },
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-061-presence-dictLevelHighWater-false",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "id",
+            "dictLevelHighWater": false
+          }
+        ]
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sStepId": "id"
+            }
+          ]
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {
+            "id": {
+              "dictLevelHighWater": false
+            }
+          },
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-062-presence-dictLevelHighWater-zero",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "id",
+            "dictLevelHighWater": 0
+          }
+        ]
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sStepId": "id"
+            }
+          ]
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {
+            "id": {
+              "dictLevelHighWater": 0
+            }
+          },
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-063-presence-dictLevelHighWater-emptystring",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "id",
+            "dictLevelHighWater": ""
+          }
+        ]
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sStepId": "id"
+            }
+          ]
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {
+            "id": {
+              "dictLevelHighWater": ""
+            }
+          },
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-064-presence-dictLevelHighWater-emptyarray",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "id",
+            "dictLevelHighWater": []
+          }
+        ]
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sStepId": "id"
+            }
+          ]
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {
+            "id": {
+              "dictLevelHighWater": []
+            }
+          },
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-065-presence-dictLevelHighWater-emptyobject",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "id",
+            "dictLevelHighWater": {}
+          }
+        ]
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sStepId": "id"
+            }
+          ]
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {
+            "id": {
+              "dictLevelHighWater": {}
+            }
+          },
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-066-presence-dictDefinitionProducers-null",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "id",
+            "dictDefinitionProducers": null
+          }
+        ]
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sStepId": "id"
+            }
+          ]
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {
+            "id": {
+              "dictDefinitionProducers": null
+            }
+          },
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-067-presence-dictDefinitionProducers-false",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "id",
+            "dictDefinitionProducers": false
+          }
+        ]
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sStepId": "id"
+            }
+          ]
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {
+            "id": {
+              "dictDefinitionProducers": false
+            }
+          },
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-068-presence-dictDefinitionProducers-zero",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "id",
+            "dictDefinitionProducers": 0
+          }
+        ]
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sStepId": "id"
+            }
+          ]
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {
+            "id": {
+              "dictDefinitionProducers": 0
+            }
+          },
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-069-presence-dictDefinitionProducers-emptystring",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "id",
+            "dictDefinitionProducers": ""
+          }
+        ]
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sStepId": "id"
+            }
+          ]
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {
+            "id": {
+              "dictDefinitionProducers": ""
+            }
+          },
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-070-presence-dictDefinitionProducers-emptyarray",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "id",
+            "dictDefinitionProducers": []
+          }
+        ]
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sStepId": "id"
+            }
+          ]
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {
+            "id": {
+              "dictDefinitionProducers": []
+            }
+          },
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-071-presence-dictDefinitionProducers-emptyobject",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "id",
+            "dictDefinitionProducers": {}
+          }
+        ]
+      },
+      "sTimestamp": "caller-owned timestamp, unchanged",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sStepId": "id"
+            }
+          ]
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller-owned timestamp, unchanged",
+          "dictStepState": {
+            "id": {
+              "dictDefinitionProducers": {}
+            }
+          },
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-072-missing-steps-becomes-empty",
+      "jsonWorkflow": {},
+      "sTimestamp": "2040-06-07T08:09:10Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": []
+        },
+        "dictState": {
+          "bWarnedHundredSteps": false,
+          "dictStepState": {},
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2040-06-07T08:09:10Z"
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-073-empty-steps-and-unknown-top-preserved",
+      "jsonWorkflow": {
+        "listSteps": [],
+        "sName": "Workflow"
+      },
+      "sTimestamp": "2040-06-07T08:09:10Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [],
+          "sName": "Workflow"
+        },
+        "dictState": {
+          "bWarnedHundredSteps": false,
+          "dictStepState": {},
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2040-06-07T08:09:10Z"
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-074-computed-top-and-repository-hints-removed",
+      "jsonWorkflow": {
+        "_dictHostGithubBinding": {},
+        "_sLoadedFromPath": "/opaque/input",
+        "_sSourceFingerprint": "stamp",
+        "dictStateLoadNotice": null,
+        "listUnresolvedRemoteDataMarkers": [],
+        "sName": "Declared",
+        "sProjectRepoPath": "/opaque/repo"
+      },
+      "sTimestamp": "2040-06-07T08:09:10Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [],
+          "sName": "Declared"
+        },
+        "dictState": {
+          "bWarnedHundredSteps": false,
+          "dictStepState": {},
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2040-06-07T08:09:10Z"
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-075-four-transient-step-keys-label-and-stale-removed",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "custom": 0,
+            "dictDependencyScan": {},
+            "dictStaleResultFields": {
+              "x": 1
+            },
+            "sDirectory": "OtherDirectory",
+            "sLabel": "A02",
+            "sName": "Different Name",
+            "sStepId": "alpha-id",
+            "saSourceCodeDeps": null,
+            "saStepScripts": [],
+            "saTestStandards": false
+          }
+        ]
+      },
+      "sTimestamp": "2040-06-07T08:09:10Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "custom": 0,
+              "sDirectory": "OtherDirectory",
+              "sName": "Different Name",
+              "sStepId": "alpha-id"
+            }
+          ]
+        },
+        "dictState": {
+          "bWarnedHundredSteps": false,
+          "dictStepState": {},
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2040-06-07T08:09:10Z"
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-076-all-step-state-fields-extracted-by-presence",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "dictDefinitionProducers": [],
+            "dictLevelHighWater": {},
+            "dictRunStats": false,
+            "dictVerification": null,
+            "sDirectory": "Elsewhere",
+            "sName": "Different",
+            "sStepId": "alpha-id"
+          }
+        ]
+      },
+      "sTimestamp": "2040-06-07T08:09:10Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sDirectory": "Elsewhere",
+              "sName": "Different",
+              "sStepId": "alpha-id"
+            }
+          ]
+        },
+        "dictState": {
+          "bWarnedHundredSteps": false,
+          "dictStepState": {
+            "alpha-id": {
+              "dictDefinitionProducers": [],
+              "dictLevelHighWater": {},
+              "dictRunStats": false,
+              "dictVerification": null
+            }
+          },
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2040-06-07T08:09:10Z"
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-077-empty-verification-object-is-still-state",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {},
+            "sStepId": "a"
+          }
+        ]
+      },
+      "sTimestamp": "2040-06-07T08:09:10Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sStepId": "a"
+            }
+          ]
+        },
+        "dictState": {
+          "bWarnedHundredSteps": false,
+          "dictStepState": {
+            "a": {
+              "dictVerification": {}
+            }
+          },
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2040-06-07T08:09:10Z"
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-078-zero-state-value-is-still-state",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "dictRunStats": 0,
+            "sStepId": "a"
+          }
+        ]
+      },
+      "sTimestamp": "2040-06-07T08:09:10Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sStepId": "a"
+            }
+          ]
+        },
+        "dictState": {
+          "bWarnedHundredSteps": false,
+          "dictStepState": {
+            "a": {
+              "dictRunStats": 0
+            }
+          },
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2040-06-07T08:09:10Z"
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-079-missing-id-falls-back-to-exact-directory",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "dictRunStats": {
+              "exit": 2
+            },
+            "sDirectory": "/raw/Directory/",
+            "sName": "NotTheKey"
+          }
+        ]
+      },
+      "sTimestamp": "2040-06-07T08:09:10Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sDirectory": "/raw/Directory/",
+              "sName": "NotTheKey"
+            }
+          ]
+        },
+        "dictState": {
+          "bWarnedHundredSteps": false,
+          "dictStepState": {
+            "/raw/Directory/": {
+              "dictRunStats": {
+                "exit": 2
+              }
+            }
+          },
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2040-06-07T08:09:10Z"
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-080-empty-id-falls-back",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": "raw",
+            "sDirectory": "Dir",
+            "sStepId": ""
+          }
+        ]
+      },
+      "sTimestamp": "2040-06-07T08:09:10Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sDirectory": "Dir",
+              "sStepId": ""
+            }
+          ]
+        },
+        "dictState": {
+          "bWarnedHundredSteps": false,
+          "dictStepState": {
+            "Dir": {
+              "dictVerification": "raw"
+            }
+          },
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2040-06-07T08:09:10Z"
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-081-null-id-falls-back",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": null,
+            "sDirectory": "Dir",
+            "sStepId": null
+          }
+        ]
+      },
+      "sTimestamp": "2040-06-07T08:09:10Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sDirectory": "Dir",
+              "sStepId": null
+            }
+          ]
+        },
+        "dictState": {
+          "bWarnedHundredSteps": false,
+          "dictStepState": {
+            "Dir": {
+              "dictVerification": null
+            }
+          },
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2040-06-07T08:09:10Z"
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-082-truthy-id-is-not-trimmed-or-slugged",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "dictRunStats": [],
+            "sDirectory": "Dir",
+            "sName": "Name",
+            "sStepId": " "
+          }
+        ]
+      },
+      "sTimestamp": "2040-06-07T08:09:10Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sDirectory": "Dir",
+              "sName": "Name",
+              "sStepId": " "
+            }
+          ]
+        },
+        "dictState": {
+          "bWarnedHundredSteps": false,
+          "dictStepState": {
+            " ": {
+              "dictRunStats": []
+            }
+          },
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2040-06-07T08:09:10Z"
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-083-empty-identity-discards-extracted-fields",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "sUser": "passed"
+            },
+            "sDirectory": "",
+            "sStepId": ""
+          }
+        ]
+      },
+      "sTimestamp": "2040-06-07T08:09:10Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sDirectory": "",
+              "sStepId": ""
+            }
+          ]
+        },
+        "dictState": {
+          "bWarnedHundredSteps": false,
+          "dictStepState": {},
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2040-06-07T08:09:10Z"
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-084-absent-identity-discards-extracted-fields",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "dictRunStats": {
+              "x": 1
+            },
+            "sName": "NoIdentity"
+          }
+        ]
+      },
+      "sTimestamp": "2040-06-07T08:09:10Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sName": "NoIdentity"
+            }
+          ]
+        },
+        "dictState": {
+          "bWarnedHundredSteps": false,
+          "dictStepState": {},
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2040-06-07T08:09:10Z"
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-085-null-fallback-discards-extracted-fields",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "dictLevelHighWater": {
+              "1": "then"
+            },
+            "sDirectory": null,
+            "sStepId": null
+          }
+        ]
+      },
+      "sTimestamp": "2040-06-07T08:09:10Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sDirectory": null,
+              "sStepId": null
+            }
+          ]
+        },
+        "dictState": {
+          "bWarnedHundredSteps": false,
+          "dictStepState": {},
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2040-06-07T08:09:10Z"
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-086-duplicate-id-last-extracted-entry-replaces-whole",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "a": 1
+            },
+            "sDirectory": "First",
+            "sStepId": "dup"
+          },
+          {
+            "dictRunStats": {
+              "b": 2
+            },
+            "sDirectory": "Second",
+            "sStepId": "dup"
+          }
+        ]
+      },
+      "sTimestamp": "2040-06-07T08:09:10Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sDirectory": "First",
+              "sStepId": "dup"
+            },
+            {
+              "sDirectory": "Second",
+              "sStepId": "dup"
+            }
+          ]
+        },
+        "dictState": {
+          "bWarnedHundredSteps": false,
+          "dictStepState": {
+            "dup": {
+              "dictRunStats": {
+                "b": 2
+              }
+            }
+          },
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2040-06-07T08:09:10Z"
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-087-duplicate-with-no-later-extraction-keeps-earlier",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "a": 1
+            },
+            "sStepId": "dup"
+          },
+          {
+            "sName": "Later",
+            "sStepId": "dup"
+          }
+        ]
+      },
+      "sTimestamp": "2040-06-07T08:09:10Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sStepId": "dup"
+            },
+            {
+              "sName": "Later",
+              "sStepId": "dup"
+            }
+          ]
+        },
+        "dictState": {
+          "bWarnedHundredSteps": false,
+          "dictStepState": {
+            "dup": {
+              "dictVerification": {
+                "a": 1
+              }
+            }
+          },
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2040-06-07T08:09:10Z"
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-088-duplicate-null-value-still-overwrites-whole",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "dictRunStats": 4,
+            "dictVerification": {
+              "a": 1
+            },
+            "sStepId": "dup"
+          },
+          {
+            "dictVerification": null,
+            "sStepId": "dup"
+          }
+        ]
+      },
+      "sTimestamp": "2040-06-07T08:09:10Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sStepId": "dup"
+            },
+            {
+              "sStepId": "dup"
+            }
+          ]
+        },
+        "dictState": {
+          "bWarnedHundredSteps": false,
+          "dictStepState": {
+            "dup": {
+              "dictVerification": null
+            }
+          },
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2040-06-07T08:09:10Z"
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-089-duplicate-fallback-directory-last-wins",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "dictRunStats": 1,
+            "sDirectory": "Same"
+          },
+          {
+            "dictRunStats": 2,
+            "sDirectory": "Same"
+          }
+        ]
+      },
+      "sTimestamp": "2040-06-07T08:09:10Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sDirectory": "Same"
+            },
+            {
+              "sDirectory": "Same"
+            }
+          ]
+        },
+        "dictState": {
+          "bWarnedHundredSteps": false,
+          "dictStepState": {
+            "Same": {
+              "dictRunStats": 2
+            }
+          },
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2040-06-07T08:09:10Z"
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-090-same-name-distinct-id-state-stays-distinct",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "dictVerification": {
+              "v": 1
+            },
+            "sDirectory": "DirOne",
+            "sName": "Same",
+            "sStepId": "id-one"
+          },
+          {
+            "dictVerification": {
+              "v": 2
+            },
+            "sDirectory": "DirTwo",
+            "sName": "Same",
+            "sStepId": "id-two"
+          }
+        ]
+      },
+      "sTimestamp": "2040-06-07T08:09:10Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sDirectory": "DirOne",
+              "sName": "Same",
+              "sStepId": "id-one"
+            },
+            {
+              "sDirectory": "DirTwo",
+              "sName": "Same",
+              "sStepId": "id-two"
+            }
+          ]
+        },
+        "dictState": {
+          "bWarnedHundredSteps": false,
+          "dictStepState": {
+            "id-one": {
+              "dictVerification": {
+                "v": 1
+              }
+            },
+            "id-two": {
+              "dictVerification": {
+                "v": 2
+              }
+            }
+          },
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2040-06-07T08:09:10Z"
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-091-all-top-state-fields-move-even-falsey",
+      "jsonWorkflow": {
+        "bArchiveTrackingMigrated": false,
+        "bWarnedHundredSteps": 0,
+        "dictWorkflowLevelHighWater": {},
+        "iProofLevel": null
+      },
+      "sTimestamp": "2040-06-07T08:09:10Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": []
+        },
+        "dictState": {
+          "bArchiveTrackingMigrated": false,
+          "bWarnedHundredSteps": 0,
+          "dictStepState": {},
+          "dictWorkflowLevelHighWater": {},
+          "iProofLevel": null,
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2040-06-07T08:09:10Z"
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-092-warned-null-overrides-empty-state-default",
+      "jsonWorkflow": {
+        "bWarnedHundredSteps": null
+      },
+      "sTimestamp": "2040-06-07T08:09:10Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": []
+        },
+        "dictState": {
+          "bWarnedHundredSteps": null,
+          "dictStepState": {},
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2040-06-07T08:09:10Z"
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-093-state-lookalike-top-keys-remain-declarative",
+      "jsonWorkflow": {
+        "dictStepState": {
+          "foreign": 1
+        },
+        "iStateSchemaVersion": 99,
+        "sLastUpdated": "definition-owned"
+      },
+      "sTimestamp": "2040-06-07T08:09:10Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "dictStepState": {
+            "foreign": 1
+          },
+          "iStateSchemaVersion": 99,
+          "listSteps": [],
+          "sLastUpdated": "definition-owned"
+        },
+        "dictState": {
+          "bWarnedHundredSteps": false,
+          "dictStepState": {},
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2040-06-07T08:09:10Z"
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-094-all-six-top-bookkeeping-keys-move-even-falsey",
+      "jsonWorkflow": {
+        "dictSyncStatus": {},
+        "listPendingPromotions": [],
+        "sZenodoConceptDoi": false,
+        "sZenodoDepositionId": null,
+        "sZenodoLatestDoi": "",
+        "sZenodoLatestUrl": 0
+      },
+      "sTimestamp": "2040-06-07T08:09:10Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": []
+        },
+        "dictState": {
+          "bWarnedHundredSteps": false,
+          "dictStepState": {},
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2040-06-07T08:09:10Z"
+        },
+        "dictBookkeeping": {
+          "dictSyncStatus": {},
+          "listPendingPromotions": [],
+          "sZenodoConceptDoi": false,
+          "sZenodoDepositionId": null,
+          "sZenodoLatestDoi": "",
+          "sZenodoLatestUrl": 0
+        }
+      }
+    },
+    {
+      "sName": "primary-095-legacy-researcher-declarations-retained",
+      "jsonWorkflow": {
+        "dictZenodoMetadata": {
+          "title": "Declared"
+        },
+        "sOverleafProjectId": "declared-project",
+        "sZenodoDoi": "declared-doi"
+      },
+      "sTimestamp": "2040-06-07T08:09:10Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "dictZenodoMetadata": {
+            "title": "Declared"
+          },
+          "listSteps": [],
+          "sOverleafProjectId": "declared-project",
+          "sZenodoDoi": "declared-doi"
+        },
+        "dictState": {
+          "bWarnedHundredSteps": false,
+          "dictStepState": {},
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2040-06-07T08:09:10Z"
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-096-github-produced-value-separated-from-declaration",
+      "jsonWorkflow": {
+        "dictRemotes": {
+          "github": {
+            "sCommittedSha": null,
+            "sUrl": "opaque-origin"
+          }
+        }
+      },
+      "sTimestamp": "2040-06-07T08:09:10Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "dictRemotes": {
+            "github": {
+              "sUrl": "opaque-origin"
+            }
+          },
+          "listSteps": []
+        },
+        "dictState": {
+          "bWarnedHundredSteps": false,
+          "dictStepState": {},
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2040-06-07T08:09:10Z"
+        },
+        "dictBookkeeping": {
+          "dictRemoteBookkeeping": {
+            "github": {
+              "sCommittedSha": null
+            }
+          }
+        }
+      }
+    },
+    {
+      "sName": "primary-097-produced-only-service-and-remotes-removed",
+      "jsonWorkflow": {
+        "dictRemotes": {
+          "github": {
+            "sCommittedSha": "sha"
+          }
+        }
+      },
+      "sTimestamp": "2040-06-07T08:09:10Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": []
+        },
+        "dictState": {
+          "bWarnedHundredSteps": false,
+          "dictStepState": {},
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2040-06-07T08:09:10Z"
+        },
+        "dictBookkeeping": {
+          "dictRemoteBookkeeping": {
+            "github": {
+              "sCommittedSha": "sha"
+            }
+          }
+        }
+      }
+    },
+    {
+      "sName": "primary-098-already-empty-known-service-removed",
+      "jsonWorkflow": {
+        "dictRemotes": {
+          "github": {}
+        }
+      },
+      "sTimestamp": "2040-06-07T08:09:10Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": []
+        },
+        "dictState": {
+          "bWarnedHundredSteps": false,
+          "dictStepState": {},
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2040-06-07T08:09:10Z"
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-099-all-service-produced-fields-presence-preserved",
+      "jsonWorkflow": {
+        "dictRemotes": {
+          "github": {
+            "sCommittedSha": ""
+          },
+          "overleaf": {
+            "sLastPushCommit": false
+          },
+          "zenodo": {
+            "dictReceipt": [],
+            "dictSuperseded": {},
+            "listRecords": [
+              {
+                "sRecordId": "declared-record"
+              }
+            ],
+            "sDoi": null,
+            "sRecordId": 0,
+            "sService": ""
+          }
+        }
+      },
+      "sTimestamp": "2040-06-07T08:09:10Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "dictRemotes": {
+            "zenodo": {
+              "listRecords": [
+                {
+                  "sRecordId": "declared-record"
+                }
+              ]
+            }
+          },
+          "listSteps": []
+        },
+        "dictState": {
+          "bWarnedHundredSteps": false,
+          "dictStepState": {},
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2040-06-07T08:09:10Z"
+        },
+        "dictBookkeeping": {
+          "dictRemoteBookkeeping": {
+            "github": {
+              "sCommittedSha": ""
+            },
+            "overleaf": {
+              "sLastPushCommit": false
+            },
+            "zenodo": {
+              "dictReceipt": [],
+              "dictSuperseded": {},
+              "sDoi": null,
+              "sRecordId": 0,
+              "sService": ""
+            }
+          }
+        }
+      }
+    },
+    {
+      "sName": "primary-100-unknown-service-doesnot-extract-known-looking-fields",
+      "jsonWorkflow": {
+        "dictRemotes": {
+          "other": {
+            "sCommittedSha": "declared",
+            "sRecordId": 8
+          }
+        }
+      },
+      "sTimestamp": "2040-06-07T08:09:10Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "dictRemotes": {
+            "other": {
+              "sCommittedSha": "declared",
+              "sRecordId": 8
+            }
+          },
+          "listSteps": []
+        },
+        "dictState": {
+          "bWarnedHundredSteps": false,
+          "dictStepState": {},
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2040-06-07T08:09:10Z"
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-101-nondict-known-service-values-retained",
+      "jsonWorkflow": {
+        "dictRemotes": {
+          "github": null,
+          "overleaf": false,
+          "zenodo": []
+        }
+      },
+      "sTimestamp": "2040-06-07T08:09:10Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "dictRemotes": {
+            "github": null,
+            "overleaf": false,
+            "zenodo": []
+          },
+          "listSteps": []
+        },
+        "dictState": {
+          "bWarnedHundredSteps": false,
+          "dictStepState": {},
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2040-06-07T08:09:10Z"
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-102-empty-remotes-object-removed",
+      "jsonWorkflow": {
+        "dictRemotes": {}
+      },
+      "sTimestamp": "2040-06-07T08:09:10Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": []
+        },
+        "dictState": {
+          "bWarnedHundredSteps": false,
+          "dictStepState": {},
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2040-06-07T08:09:10Z"
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-103-null-remotes-value-retained",
+      "jsonWorkflow": {
+        "dictRemotes": null
+      },
+      "sTimestamp": "2040-06-07T08:09:10Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "dictRemotes": null,
+          "listSteps": []
+        },
+        "dictState": {
+          "bWarnedHundredSteps": false,
+          "dictStepState": {},
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2040-06-07T08:09:10Z"
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-104-array-remotes-value-retained",
+      "jsonWorkflow": {
+        "dictRemotes": []
+      },
+      "sTimestamp": "2040-06-07T08:09:10Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "dictRemotes": [],
+          "listSteps": []
+        },
+        "dictState": {
+          "bWarnedHundredSteps": false,
+          "dictStepState": {},
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2040-06-07T08:09:10Z"
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-105-unknown-empty-service-keeps-remotes-nonempty",
+      "jsonWorkflow": {
+        "dictRemotes": {
+          "github": {},
+          "other": {}
+        }
+      },
+      "sTimestamp": "2040-06-07T08:09:10Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "dictRemotes": {
+            "other": {}
+          },
+          "listSteps": []
+        },
+        "dictState": {
+          "bWarnedHundredSteps": false,
+          "dictStepState": {},
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2040-06-07T08:09:10Z"
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-106-top-remote-bookkeeping-lookalike-is-not-extraction-key",
+      "jsonWorkflow": {
+        "dictRemoteBookkeeping": {
+          "declaration": 1
+        },
+        "dictRemotes": {
+          "github": {
+            "sCommittedSha": 0
+          }
+        }
+      },
+      "sTimestamp": "2040-06-07T08:09:10Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "dictRemoteBookkeeping": {
+            "declaration": 1
+          },
+          "listSteps": []
+        },
+        "dictState": {
+          "bWarnedHundredSteps": false,
+          "dictStepState": {},
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2040-06-07T08:09:10Z"
+        },
+        "dictBookkeeping": {
+          "dictRemoteBookkeeping": {
+            "github": {
+              "sCommittedSha": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "sName": "primary-107-transient-removal-is-not-recursive",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "custom": {
+              "dictRunStats": 7
+            },
+            "dictVerification": {
+              "dictStateLoadNotice": 1,
+              "saStepScripts": [
+                "nested"
+              ]
+            },
+            "sStepId": "a"
+          }
+        ]
+      },
+      "sTimestamp": "2040-06-07T08:09:10Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "custom": {
+                "dictRunStats": 7
+              },
+              "sStepId": "a"
+            }
+          ]
+        },
+        "dictState": {
+          "bWarnedHundredSteps": false,
+          "dictStepState": {
+            "a": {
+              "dictVerification": {
+                "dictStateLoadNotice": 1,
+                "saStepScripts": [
+                  "nested"
+                ]
+              }
+            }
+          },
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2040-06-07T08:09:10Z"
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-108-only-exact-transient-keys-removed",
+      "jsonWorkflow": {
+        "dictStateLoadNoticeExtra": false,
+        "listSteps": [
+          {
+            "dictDependencyScanExtra": null,
+            "sLabelExtra": "keep",
+            "sStepId": "a",
+            "saStepScriptsExtra": []
+          }
+        ]
+      },
+      "sTimestamp": "2040-06-07T08:09:10Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "dictStateLoadNoticeExtra": false,
+          "listSteps": [
+            {
+              "dictDependencyScanExtra": null,
+              "sLabelExtra": "keep",
+              "sStepId": "a",
+              "saStepScriptsExtra": []
+            }
+          ]
+        },
+        "dictState": {
+          "bWarnedHundredSteps": false,
+          "dictStepState": {},
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2040-06-07T08:09:10Z"
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-109-provided-empty-timestamp-is-opaque-value-not-clock",
+      "jsonWorkflow": {
+        "sLastUpdated": "definition-value"
+      },
+      "sTimestamp": "",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [],
+          "sLastUpdated": "definition-value"
+        },
+        "dictState": {
+          "bWarnedHundredSteps": false,
+          "dictStepState": {},
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": ""
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-110-unknown-json-values-preserved-without-coercion",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "payload": [
+              null,
+              false,
+              0,
+              "",
+              {},
+              [],
+              "\u03bc\u0000"
+            ],
+            "sStepId": "a"
+          }
+        ],
+        "unknown": {
+          "dictSyncStatus": "nested-declaration"
+        }
+      },
+      "sTimestamp": "2040-06-07T08:09:10Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "payload": [
+                null,
+                false,
+                0,
+                "",
+                {},
+                [],
+                "\u03bc\u0000"
+              ],
+              "sStepId": "a"
+            }
+          ],
+          "unknown": {
+            "dictSyncStatus": "nested-declaration"
+          }
+        },
+        "dictState": {
+          "bWarnedHundredSteps": false,
+          "dictStepState": {},
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2040-06-07T08:09:10Z"
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-111-truthy-id-leaves-unused-directory-value-opaque",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "dictRunStats": 3,
+            "sDirectory": {
+              "unconsumed": true
+            },
+            "sStepId": "a"
+          }
+        ]
+      },
+      "sTimestamp": "2040-06-07T08:09:10Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sDirectory": {
+                "unconsumed": true
+              },
+              "sStepId": "a"
+            }
+          ]
+        },
+        "dictState": {
+          "bWarnedHundredSteps": false,
+          "dictStepState": {
+            "a": {
+              "dictRunStats": 3
+            }
+          },
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2040-06-07T08:09:10Z"
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "primary-112-three-way-composition-keeps-independent-identities",
+      "jsonWorkflow": {
+        "dictRemotes": {
+          "zenodo": {
+            "listRecords": [],
+            "sRecordId": "produced"
+          }
+        },
+        "dictSyncStatus": {
+          "data/a": {
+            "sStatus": "failed"
+          }
+        },
+        "iProofLevel": 0,
+        "listSteps": [
+          {
+            "dictDependencyScan": {
+              "transient": 1
+            },
+            "dictRunStats": {
+              "iExitCode": 7
+            },
+            "sDirectory": "UnrelatedDir",
+            "sLabel": "A01",
+            "sName": "Different Name",
+            "sStepId": "run-id"
+          }
+        ],
+        "sProjectRepoPath": "/discard"
+      },
+      "sTimestamp": "2040-06-07T08:09:10Z",
+      "dictExpected": {
+        "dictDeclarative": {
+          "dictRemotes": {
+            "zenodo": {
+              "listRecords": []
+            }
+          },
+          "listSteps": [
+            {
+              "sDirectory": "UnrelatedDir",
+              "sName": "Different Name",
+              "sStepId": "run-id"
+            }
+          ]
+        },
+        "dictState": {
+          "bWarnedHundredSteps": false,
+          "dictStepState": {
+            "run-id": {
+              "dictRunStats": {
+                "iExitCode": 7
+              }
+            }
+          },
+          "iProofLevel": 0,
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "2040-06-07T08:09:10Z"
+        },
+        "dictBookkeeping": {
+          "dictRemoteBookkeeping": {
+            "zenodo": {
+              "sRecordId": "produced"
+            }
+          },
+          "dictSyncStatus": {
+            "data/a": {
+              "sStatus": "failed"
+            }
+          }
+        }
+      }
+    },
+    {
+      "sName": "author-boundary-truthy-opaque-identity-never-consumed",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": [
+              1
+            ],
+            "sDirectory": {
+              "x": false
+            }
+          }
+        ]
+      },
+      "sTimestamp": "caller\u0000timestamp",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sStepId": [
+                1
+              ],
+              "sDirectory": {
+                "x": false
+              }
+            }
+          ]
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller\u0000timestamp",
+          "dictStepState": {},
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "author-boundary-falsey-container-id-falls-back-to-directory",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": [],
+            "sDirectory": "dir-not-name",
+            "dictVerification": null
+          }
+        ]
+      },
+      "sTimestamp": "caller\u0000timestamp",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sStepId": [],
+              "sDirectory": "dir-not-name"
+            }
+          ]
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller\u0000timestamp",
+          "dictStepState": {
+            "dir-not-name": {
+              "dictVerification": null
+            }
+          },
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "author-boundary-falsey-both-key-values-strip-without-install",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": 0.0,
+            "sDirectory": false,
+            "dictRunStats": []
+          }
+        ]
+      },
+      "sTimestamp": "caller\u0000timestamp",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sStepId": 0.0,
+              "sDirectory": false
+            }
+          ]
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller\u0000timestamp",
+          "dictStepState": {},
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    },
+    {
+      "sName": "author-boundary-truthy-string-id-never-consumes-directory-object",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "id-not-name",
+            "sName": "Display",
+            "sDirectory": {
+              "unused": true
+            },
+            "dictLevelHighWater": false
+          }
+        ]
+      },
+      "sTimestamp": "caller\u0000timestamp",
+      "dictExpected": {
+        "dictDeclarative": {
+          "listSteps": [
+            {
+              "sStepId": "id-not-name",
+              "sName": "Display",
+              "sDirectory": {
+                "unused": true
+              }
+            }
+          ]
+        },
+        "dictState": {
+          "iStateSchemaVersion": 3,
+          "sLastUpdated": "caller\u0000timestamp",
+          "dictStepState": {
+            "id-not-name": {
+              "dictLevelHighWater": false
+            }
+          },
+          "bWarnedHundredSteps": false
+        },
+        "dictBookkeeping": {}
+      }
+    }
+  ],
+  "listShapeRefusals": [
+    {
+      "sName": "workflow-null",
+      "jsonWorkflow": null,
+      "sExpectedError": "workflow must be an object"
+    },
+    {
+      "sName": "workflow-array",
+      "jsonWorkflow": [],
+      "sExpectedError": "workflow must be an object"
+    },
+    {
+      "sName": "workflow-boolean",
+      "jsonWorkflow": true,
+      "sExpectedError": "workflow must be an object"
+    },
+    {
+      "sName": "steps-null",
+      "jsonWorkflow": {
+        "listSteps": null
+      },
+      "sExpectedError": "listSteps must be an array"
+    },
+    {
+      "sName": "steps-object",
+      "jsonWorkflow": {
+        "listSteps": {}
+      },
+      "sExpectedError": "listSteps must be an array"
+    },
+    {
+      "sName": "steps-boolean",
+      "jsonWorkflow": {
+        "listSteps": false
+      },
+      "sExpectedError": "listSteps must be an array"
+    },
+    {
+      "sName": "step-null",
+      "jsonWorkflow": {
+        "listSteps": [
+          null
+        ]
+      },
+      "sExpectedError": "listSteps entries must be objects"
+    },
+    {
+      "sName": "step-array",
+      "jsonWorkflow": {
+        "listSteps": [
+          []
+        ]
+      },
+      "sExpectedError": "listSteps entries must be objects"
+    },
+    {
+      "sName": "step-number",
+      "jsonWorkflow": {
+        "listSteps": [
+          1
+        ]
+      },
+      "sExpectedError": "listSteps entries must be objects"
+    },
+    {
+      "sName": "consumed-key-number",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": 1,
+            "sDirectory": "fallback",
+            "dictVerification": null
+          }
+        ]
+      },
+      "sExpectedError": "selected step state key must be a string"
+    },
+    {
+      "sName": "consumed-key-boolean",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": true,
+            "sDirectory": "fallback",
+            "dictVerification": null
+          }
+        ]
+      },
+      "sExpectedError": "selected step state key must be a string"
+    },
+    {
+      "sName": "consumed-key-object",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": {
+              "x": 0
+            },
+            "sDirectory": "fallback",
+            "dictVerification": null
+          }
+        ]
+      },
+      "sExpectedError": "selected step state key must be a string"
+    },
+    {
+      "sName": "consumed-key-array",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": [
+              0
+            ],
+            "sDirectory": "fallback",
+            "dictVerification": null
+          }
+        ]
+      },
+      "sExpectedError": "selected step state key must be a string"
+    },
+    {
+      "sName": "consumed-key-float",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": 0.5,
+            "sDirectory": "fallback",
+            "dictVerification": null
+          }
+        ]
+      },
+      "sExpectedError": "selected step state key must be a string"
+    },
+    {
+      "sName": "all-step-shapes-before-key-consumption",
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": true,
+            "dictVerification": null
+          },
+          null
+        ]
+      },
+      "sExpectedError": "listSteps entries must be objects"
+    }
+  ]
+}

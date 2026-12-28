@@ -24,7 +24,7 @@ import sys
 
 import click
 
-from vaibify.config.containerLock import fdictReadLockHolder
+from vaibify.config.containerLock import ContainerCoordinationError, fdictReadLockHolder
 from vaibify.docker.containerLifecycleRepair import RepairRefusedError
 
 from .configLoader import fconfigResolveProject
@@ -95,7 +95,11 @@ def _fsReprobeResolution(config, connectionDocker, sContainerName):
 
 def _fiRunRepair(config, sContainerName, sOperation):
     """Run one repair on whichever lane owns the container."""
-    dictHolder = fdictReadLockHolder(sContainerName)
+    try:
+        dictHolder = fdictReadLockHolder(sContainerName)
+    except ContainerCoordinationError as error:
+        click.echo(f"Refused: {error}", err=True)
+        return 1
     if dictHolder and dictHolder.get("iPort"):
         if sOperation == "recreate":
             # Refused HERE as well as at the hub, and not as belt and

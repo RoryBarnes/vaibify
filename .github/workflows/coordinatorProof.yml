@@ -1,0 +1,208 @@
+name: coordinator-proof
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/coordinatorProof.yml'
+      - 'tools/**'
+      - 'tests/**'
+      - 'verification/campaignCoordinator/**'
+      - 'rust/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - '.cargo/**'
+      - 'vendor/**'
+      - 'pyproject.toml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  coordinator:
+    name: coordinator exact source, finite model and standing negatives
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-package: jre
+          java-version: '21.0.13+100000002.0.LTS'
+          architecture: x64
+          check-latest: false
+      - name: Generate static ledgers in an isolated exact source copy
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/vaibify-journal-proof/evidence/generated-inventories"
+          sInventorySource="$RUNNER_TEMP/vaibify-journal-inventory-source"
+          sInventoryEvidence="$RUNNER_TEMP/vaibify-journal-proof/evidence/generated-inventories"
+          mkdir "$sInventorySource"
+          git rev-parse HEAD > "$sInventoryEvidence/checkout-commit.txt"
+          git archive --format=tar HEAD | tar -xf - -C "$sInventorySource"
+          printf 'Separate source-copy outputs; not proof that committed ledgers match.\n' \
+            > "$sInventoryEvidence/scope.txt"
+          iFailed=0
+          set +e
+          for sGenerator in Style HostCapability Mutation; do
+            case "$sGenerator" in
+              Style) sOutput=styleInventory.json ;;
+              HostCapability) sOutput=hostCapabilityInventory.json ;;
+              Mutation) sOutput=mutationInventory.json ;;
+            esac
+            (
+              cd "$sInventorySource"
+              python -I -S -B "tools/generate${sGenerator}Inventory.py" --write
+            ) > "$sInventoryEvidence/${sGenerator}.stdout.bin" \
+              2> "$sInventoryEvidence/${sGenerator}.stderr.bin"
+            iExit=$?
+            printf '%s\n' "$iExit" > "$sInventoryEvidence/${sGenerator}.exit.txt"
+            if [ "$iExit" -ne 0 ]; then iFailed=1; fi
+            if [ -f "$sInventorySource/tests/$sOutput" ]; then
+              if ! cp "$sInventorySource/tests/$sOutput" "$sInventoryEvidence/$sOutput"; then iFailed=1; fi
+            else
+              iFailed=1
+            fi
+          done
+          exit "$iFailed"
+      - name: Install selected runtime toolchain and development dependencies
+        run: |
+          mkdir -p "$RUNNER_TEMP/vaibify-journal-proof/evidence"
+          set +e
+          rustup toolchain install 1.92.0 --profile minimal \
+            > "$RUNNER_TEMP/vaibify-journal-proof/evidence/runtime-tool-install.stdout.bin" \
+            2> "$RUNNER_TEMP/vaibify-journal-proof/evidence/runtime-tool-install.stderr.bin"
+          iExit=$?
+          printf '%s\n' "$iExit" > "$RUNNER_TEMP/vaibify-journal-proof/evidence/runtime-tool-install.exit.txt"
+          if [ "$iExit" -ne 0 ]; then exit "$iExit"; fi
+          set -e
+          rustup which --toolchain 1.92.0 rustc \
+            > "$RUNNER_TEMP/vaibify-journal-proof/evidence/runtime-rustc-path.txt"
+          rustup which --toolchain 1.92.0 cargo \
+            > "$RUNNER_TEMP/vaibify-journal-proof/evidence/runtime-cargo-path.txt"
+          rustc +1.92.0 --version --verbose \
+            > "$RUNNER_TEMP/vaibify-journal-proof/evidence/runtime-rustc-version.txt" 2>&1
+          cargo +1.92.0 --version --verbose \
+            > "$RUNNER_TEMP/vaibify-journal-proof/evidence/runtime-cargo-version.txt" 2>&1
+          sha256sum "$(cat "$RUNNER_TEMP/vaibify-journal-proof/evidence/runtime-rustc-path.txt")" \
+            "$(cat "$RUNNER_TEMP/vaibify-journal-proof/evidence/runtime-cargo-path.txt")" \
+            > "$RUNNER_TEMP/vaibify-journal-proof/evidence/runtime-tool-sha256.txt"
+          python -m pip install -e ".[dev]"
+      - name: Rust workspace unit tests with the frozen dependency closure
+        if: always()
+        timeout-minutes: 20
+        run: |
+          mkdir -p "$RUNNER_TEMP/vaibify-journal-proof/evidence"
+          set +e
+          cargo +1.92.0 test --workspace --locked --offline \
+            > "$RUNNER_TEMP/vaibify-journal-proof/evidence/workspace-tests.stdout.bin" \
+            2> "$RUNNER_TEMP/vaibify-journal-proof/evidence/workspace-tests.stderr.bin"
+          iExit=$?
+          printf '%s\n' "$iExit" > "$RUNNER_TEMP/vaibify-journal-proof/evidence/workspace-tests.exit.txt"
+          exit "$iExit"
+      - name: Intended JournalV1 compiler ownership refusal
+        if: always()
+        run: python tools/checkJournalCompilerNegative.py
+      - name: Acquire the pinned TLC artifact
+        run: |
+          mkdir -p "$RUNNER_TEMP/vaibify-coordinator-proof/tool"
+          curl --fail --location --retry 2 --max-time 180 \
+            --output "$RUNNER_TEMP/vaibify-coordinator-proof/tool/tla2tools.jar" \
+            https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
+          printf '936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88  %s\n' \
+            "$RUNNER_TEMP/vaibify-coordinator-proof/tool/tla2tools.jar" | sha256sum --check --strict
+          git rev-parse HEAD > "$RUNNER_TEMP/vaibify-coordinator-proof/checkout-commit.txt"
+      - name: Finite safety baseline and four named counterexamples
+        timeout-minutes: 15
+        run: python tools/checkCoordinatorModel.py
+      - name: Exact coordinator and affected journal tests
+        if: always()
+        timeout-minutes: 20
+        run: python -m pytest tests/testCampaignCoordinator.py tests/testCoverageCoreServerLifespan.py tests/testCoverageCoreStartReservation.py tests/testHostControlChannel.py tests/testJournalRustBridge.py tests/testRustStyleInvariants.py tests/testJournalTransitionProofDriver.py -q --junitxml="$RUNNER_TEMP/vaibify-coordinator-proof/coordinator-tests.xml"
+      - name: Reconfirm coordinator standing mutations
+        if: always()
+        timeout-minutes: 45
+        run: python tools/reconfirmFalsification.py --only CampaignCoordinator --summary-json "$RUNNER_TEMP/vaibify-coordinator-proof/coordinator-kills.json"
+      - name: Reconfirm selected journal native and diagnostic mutations
+        if: always()
+        timeout-minutes: 45
+        run: |
+          sEvidence="$RUNNER_TEMP/vaibify-journal-proof/evidence/native-journal-negatives"
+          mkdir -p "$sEvidence"
+          git rev-parse HEAD > "$sEvidence/checkout-commit.txt"
+          printf 'Targeted clean baselines and mutations; not the whole-registry standing matrix or completeness proof.\n' \
+            > "$sEvidence/scope.txt"
+          set +e
+          python tools/reconfirmFalsification.py \
+            --only testJournalRustBridge.py \
+            --only testOldTupleLockHeldMutationIsRefusedAfterTransfer \
+            --only testACheckpointWhoseUploadFailsLeavesTheRepositoryReceiptAlone \
+            --only test_passes_from_runs_at_one_data_state_accumulate_but_not_across_data \
+            --only testAHungReadIsATimeoutNeverASize \
+            --summary-json "$sEvidence/summary.json" \
+            > "$sEvidence/stdout.bin" 2> "$sEvidence/stderr.bin"
+          iExit=$?
+          printf '%s\n' "$iExit" > "$sEvidence/exit.txt"
+          exit "$iExit"
+      - name: Standing registry completeness
+        if: always()
+        timeout-minutes: 5
+        run: python tools/reconfirmFalsification.py --completeness-only
+      - name: Record journal cancellation proof as DEFERRED_UNESTABLISHED
+        if: always()
+        run: |
+          set -euo pipefail
+          sEvidence="$RUNNER_TEMP/vaibify-journal-proof/evidence"
+          mkdir -p "$sEvidence"
+          cat > "$sEvidence/journalCancellationProofDeferral.json" <<'JSON'
+          {
+            "sFormalStatus": "DEFERRED_UNESTABLISHED",
+            "sExecutionStatus": "NOT_RUN_DEFERRED",
+            "sScope": "Bounded journal cancellation transition and preservation",
+            "bProofPassed": false,
+            "bNamedFormalGuardActuallyKilled": false,
+            "sReopenTrigger": "A related cancellation or journal preservation issue, or a relevant contract or representation change"
+          }
+          JSON
+          printf '%s\n' \
+            '### Journal cancellation formal proof' \
+            '' \
+            '**DEFERRED_UNESTABLISHED**' \
+            '' \
+            'The bounded cancellation baseline and named formal guard counterexample have not been established. Passing other checks does not establish this proof.' \
+            '' \
+            'Revisit this gap for a related cancellation or journal preservation issue, or a relevant contract or representation change.' \
+            '' \
+            'Receipt: journalCancellationProofDeferral.json (retained with the validation artifacts).' \
+            >> "$GITHUB_STEP_SUMMARY"
+      - name: Retain model, test and formal deferral evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coordinator-proof-${{ github.event.pull_request.head.sha || github.sha }}
+          path: |
+            ${{ runner.temp }}/vaibify-coordinator-proof/results/*.json
+            ${{ runner.temp }}/vaibify-coordinator-proof/results/*/result.json
+            ${{ runner.temp }}/vaibify-coordinator-proof/results/*/Coordinator.tla
+            ${{ runner.temp }}/vaibify-coordinator-proof/results/*/Coordinator.cfg
+            ${{ runner.temp }}/vaibify-coordinator-proof/results/*/stdout.bin
+            ${{ runner.temp }}/vaibify-coordinator-proof/results/*/stderr.bin
+            ${{ runner.temp }}/vaibify-coordinator-proof/coordinator-tests.xml
+            ${{ runner.temp }}/vaibify-coordinator-proof/coordinator-kills.json
+            ${{ runner.temp }}/vaibify-coordinator-proof/checkout-commit.txt
+            ${{ runner.temp }}/vaibify-journal-proof/evidence/**
+          include-hidden-files: true
+          if-no-files-found: error

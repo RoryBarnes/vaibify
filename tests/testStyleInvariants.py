@@ -170,6 +170,7 @@ DICT_TIER_TWO_REGISTRY_COPY = {
     "executor": {"ThreadPoolExecutor", "ProcessPoolExecutor"},
     "admission": {"MutationAdmission"},
     "module": {"ModuleType"},
+    "selector": {"BaseSelector"},
     # Approved 2026-08-21. An abstract-syntax-tree node, as yielded by
     # ast.walk and carried by ast.Import/ast.ImportFrom. It was already
     # the codebase's live convention -- determinismGate.py's node,
@@ -268,7 +269,7 @@ I_LEGACY_ANNOTATION_MISMATCH_BUDGET = 0
 # gone, and the seven syncRoutes helpers that took the dispatcher module
 # as an unprefixed parameter went with it.
 # 316 + 310 -> 309 (2026-10-29): the two lines of work above, merged.
-I_LEGACY_VARIABLE_BUDGET = 309
+I_LEGACY_VARIABLE_BUDGET = 307
 
 DICT_BUDGETS = {
     "legacy-name": I_LEGACY_NAME_BUDGET,
@@ -1594,3 +1595,18 @@ def testScannerParsesLongestPrefix():
     assert tool.fsParseFunctionPrefix("flistBuildThings") == "list"
     assert tool.fsParseFunctionPrefix("fsSlugFromStepName") == "s"
     assert tool.fsParseFunctionPrefix("fReadValue") is None
+
+
+@pytest.mark.parametrize("sSource,sDebtClass,sBinding,bCaught", [
+    ("selectorExchange: BaseSelector = fselectorCreate()\n", "legacy-annotation-mismatch", "selectorExchange", False),
+    ("selectorExchange: int = 1\n", "legacy-annotation-mismatch", "selectorExchange", True),
+    ("def fselectorCreate() -> BaseSelector:\n    return fselectorOther()\n", "legacy-return-annotation", "fselectorCreate", False),
+    ("def fselectorCreate() -> int:\n    return fiOther()\n", "legacy-return-annotation", "fselectorCreate", True),
+    ("libraryBackend: CDLL = fdictCreate()\n", "legacy-variable", "libraryBackend", True),
+    ("bufferResult: Array = fdictCreate()\n", "legacy-annotation-mismatch", "bufferResult", True),
+    ("bufferResult: BytesIO = fdictCreate()\n", "legacy-annotation-mismatch", "bufferResult", False),
+])
+def testTheSelectorFamilyIsRegisteredWithoutTheDeferredBridgeFamilies(
+    sSource, sDebtClass, sBinding, bCaught,
+):
+    assert _fbSyntheticCaught(sSource, sDebtClass, sBinding) is bCaught

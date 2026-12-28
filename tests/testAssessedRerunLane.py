@@ -18,6 +18,7 @@ import importlib.util
 import io
 import json
 import os
+import re
 
 import pytest
 
@@ -556,7 +557,10 @@ def testAnOrdinaryRunCarriesNoEvidenceExportAndNoInvocationIdentity():
             "/work/StepOne", dictVariables, fnCallback,
             sInvocationScope="A01.quantitative"))
     assert "PYTEST_ADDOPTS" not in listCommands[0]
-    assert listCommands[0] == pipelineRunner._fsWrapWithTime("pytest tests")
-    assert listCommands[1] == (
+    listPlain = [
+        re.sub(r"(__VAIBIFY_CPU__)[0-9a-f]{32} ", r"\1 ", sCommand)
+        for sCommand in listCommands]
+    assert listPlain[0] == pipelineRunner._fsWrapWithTime("pytest tests")
+    assert listPlain[1] == (
         "export PYTEST_ADDOPTS='--junitxml=/evidence/A01.quantitative.1.xml'"
         " && " + pipelineRunner._fsWrapWithTime("pytest tests"))

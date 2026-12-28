@@ -1,0 +1,1887 @@
+{
+  "iFormatVersion": 1,
+  "sScope": "Original Python json.loads byte-encoding/value literals; explicit caller integer policy, no IO or capability authority.",
+  "listCases": [
+    {
+      "sName": "utf-8-no-bom",
+      "sInputHex": "7b22734361706162696c697479223a226b6e6f776e222c2269676e6f726564223a22c3a9f09d849e227d",
+      "sDetectedEncoding": "utf-8",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "Object",
+        "listEntries": [
+          {
+            "iaKeyCodepoints": [
+              115,
+              67,
+              97,
+              112,
+              97,
+              98,
+              105,
+              108,
+              105,
+              116,
+              121
+            ],
+            "jsonValue": {
+              "sKind": "String",
+              "iaCodepoints": [
+                107,
+                110,
+                111,
+                119,
+                110
+              ]
+            }
+          },
+          {
+            "iaKeyCodepoints": [
+              105,
+              103,
+              110,
+              111,
+              114,
+              101,
+              100
+            ],
+            "jsonValue": {
+              "sKind": "String",
+              "iaCodepoints": [
+                233,
+                119070
+              ]
+            }
+          }
+        ]
+      },
+      "sSourceShape": "CANDIDATE_STRING_OR_UNKNOWN_401_WITHOUT_REAL_ISSUER"
+    },
+    {
+      "sName": "utf-8-bom",
+      "sInputHex": "efbbbf7b22734361706162696c697479223a226b6e6f776e222c2269676e6f726564223a22c3a9f09d849e227d",
+      "sDetectedEncoding": "utf-8-sig",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "Object",
+        "listEntries": [
+          {
+            "iaKeyCodepoints": [
+              115,
+              67,
+              97,
+              112,
+              97,
+              98,
+              105,
+              108,
+              105,
+              116,
+              121
+            ],
+            "jsonValue": {
+              "sKind": "String",
+              "iaCodepoints": [
+                107,
+                110,
+                111,
+                119,
+                110
+              ]
+            }
+          },
+          {
+            "iaKeyCodepoints": [
+              105,
+              103,
+              110,
+              111,
+              114,
+              101,
+              100
+            ],
+            "jsonValue": {
+              "sKind": "String",
+              "iaCodepoints": [
+                233,
+                119070
+              ]
+            }
+          }
+        ]
+      },
+      "sSourceShape": "CANDIDATE_STRING_OR_UNKNOWN_401_WITHOUT_REAL_ISSUER"
+    },
+    {
+      "sName": "utf-16-le-no-bom",
+      "sInputHex": "7b00220073004300610070006100620069006c0069007400790022003a0022006b006e006f0077006e0022002c002200690067006e006f0072006500640022003a002200e90034d81edd22007d00",
+      "sDetectedEncoding": "utf-16-le",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "Object",
+        "listEntries": [
+          {
+            "iaKeyCodepoints": [
+              115,
+              67,
+              97,
+              112,
+              97,
+              98,
+              105,
+              108,
+              105,
+              116,
+              121
+            ],
+            "jsonValue": {
+              "sKind": "String",
+              "iaCodepoints": [
+                107,
+                110,
+                111,
+                119,
+                110
+              ]
+            }
+          },
+          {
+            "iaKeyCodepoints": [
+              105,
+              103,
+              110,
+              111,
+              114,
+              101,
+              100
+            ],
+            "jsonValue": {
+              "sKind": "String",
+              "iaCodepoints": [
+                233,
+                119070
+              ]
+            }
+          }
+        ]
+      },
+      "sSourceShape": "CANDIDATE_STRING_OR_UNKNOWN_401_WITHOUT_REAL_ISSUER"
+    },
+    {
+      "sName": "utf-16-le-bom",
+      "sInputHex": "fffe7b00220073004300610070006100620069006c0069007400790022003a0022006b006e006f0077006e0022002c002200690067006e006f0072006500640022003a002200e90034d81edd22007d00",
+      "sDetectedEncoding": "utf-16",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "Object",
+        "listEntries": [
+          {
+            "iaKeyCodepoints": [
+              115,
+              67,
+              97,
+              112,
+              97,
+              98,
+              105,
+              108,
+              105,
+              116,
+              121
+            ],
+            "jsonValue": {
+              "sKind": "String",
+              "iaCodepoints": [
+                107,
+                110,
+                111,
+                119,
+                110
+              ]
+            }
+          },
+          {
+            "iaKeyCodepoints": [
+              105,
+              103,
+              110,
+              111,
+              114,
+              101,
+              100
+            ],
+            "jsonValue": {
+              "sKind": "String",
+              "iaCodepoints": [
+                233,
+                119070
+              ]
+            }
+          }
+        ]
+      },
+      "sSourceShape": "CANDIDATE_STRING_OR_UNKNOWN_401_WITHOUT_REAL_ISSUER"
+    },
+    {
+      "sName": "utf-16-be-no-bom",
+      "sInputHex": "007b00220073004300610070006100620069006c0069007400790022003a0022006b006e006f0077006e0022002c002200690067006e006f0072006500640022003a002200e9d834dd1e0022007d",
+      "sDetectedEncoding": "utf-16-be",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "Object",
+        "listEntries": [
+          {
+            "iaKeyCodepoints": [
+              115,
+              67,
+              97,
+              112,
+              97,
+              98,
+              105,
+              108,
+              105,
+              116,
+              121
+            ],
+            "jsonValue": {
+              "sKind": "String",
+              "iaCodepoints": [
+                107,
+                110,
+                111,
+                119,
+                110
+              ]
+            }
+          },
+          {
+            "iaKeyCodepoints": [
+              105,
+              103,
+              110,
+              111,
+              114,
+              101,
+              100
+            ],
+            "jsonValue": {
+              "sKind": "String",
+              "iaCodepoints": [
+                233,
+                119070
+              ]
+            }
+          }
+        ]
+      },
+      "sSourceShape": "CANDIDATE_STRING_OR_UNKNOWN_401_WITHOUT_REAL_ISSUER"
+    },
+    {
+      "sName": "utf-16-be-bom",
+      "sInputHex": "feff007b00220073004300610070006100620069006c0069007400790022003a0022006b006e006f0077006e0022002c002200690067006e006f0072006500640022003a002200e9d834dd1e0022007d",
+      "sDetectedEncoding": "utf-16",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "Object",
+        "listEntries": [
+          {
+            "iaKeyCodepoints": [
+              115,
+              67,
+              97,
+              112,
+              97,
+              98,
+              105,
+              108,
+              105,
+              116,
+              121
+            ],
+            "jsonValue": {
+              "sKind": "String",
+              "iaCodepoints": [
+                107,
+                110,
+                111,
+                119,
+                110
+              ]
+            }
+          },
+          {
+            "iaKeyCodepoints": [
+              105,
+              103,
+              110,
+              111,
+              114,
+              101,
+              100
+            ],
+            "jsonValue": {
+              "sKind": "String",
+              "iaCodepoints": [
+                233,
+                119070
+              ]
+            }
+          }
+        ]
+      },
+      "sSourceShape": "CANDIDATE_STRING_OR_UNKNOWN_401_WITHOUT_REAL_ISSUER"
+    },
+    {
+      "sName": "utf-32-le-no-bom",
+      "sInputHex": "7b00000022000000730000004300000061000000700000006100000062000000690000006c000000690000007400000079000000220000003a000000220000006b0000006e0000006f000000770000006e000000220000002c0000002200000069000000670000006e0000006f000000720000006500000064000000220000003a00000022000000e90000001ed10100220000007d000000",
+      "sDetectedEncoding": "utf-32-le",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "Object",
+        "listEntries": [
+          {
+            "iaKeyCodepoints": [
+              115,
+              67,
+              97,
+              112,
+              97,
+              98,
+              105,
+              108,
+              105,
+              116,
+              121
+            ],
+            "jsonValue": {
+              "sKind": "String",
+              "iaCodepoints": [
+                107,
+                110,
+                111,
+                119,
+                110
+              ]
+            }
+          },
+          {
+            "iaKeyCodepoints": [
+              105,
+              103,
+              110,
+              111,
+              114,
+              101,
+              100
+            ],
+            "jsonValue": {
+              "sKind": "String",
+              "iaCodepoints": [
+                233,
+                119070
+              ]
+            }
+          }
+        ]
+      },
+      "sSourceShape": "CANDIDATE_STRING_OR_UNKNOWN_401_WITHOUT_REAL_ISSUER"
+    },
+    {
+      "sName": "utf-32-le-bom",
+      "sInputHex": "fffe00007b00000022000000730000004300000061000000700000006100000062000000690000006c000000690000007400000079000000220000003a000000220000006b0000006e0000006f000000770000006e000000220000002c0000002200000069000000670000006e0000006f000000720000006500000064000000220000003a00000022000000e90000001ed10100220000007d000000",
+      "sDetectedEncoding": "utf-32",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "Object",
+        "listEntries": [
+          {
+            "iaKeyCodepoints": [
+              115,
+              67,
+              97,
+              112,
+              97,
+              98,
+              105,
+              108,
+              105,
+              116,
+              121
+            ],
+            "jsonValue": {
+              "sKind": "String",
+              "iaCodepoints": [
+                107,
+                110,
+                111,
+                119,
+                110
+              ]
+            }
+          },
+          {
+            "iaKeyCodepoints": [
+              105,
+              103,
+              110,
+              111,
+              114,
+              101,
+              100
+            ],
+            "jsonValue": {
+              "sKind": "String",
+              "iaCodepoints": [
+                233,
+                119070
+              ]
+            }
+          }
+        ]
+      },
+      "sSourceShape": "CANDIDATE_STRING_OR_UNKNOWN_401_WITHOUT_REAL_ISSUER"
+    },
+    {
+      "sName": "utf-32-be-no-bom",
+      "sInputHex": "0000007b00000022000000730000004300000061000000700000006100000062000000690000006c000000690000007400000079000000220000003a000000220000006b0000006e0000006f000000770000006e000000220000002c0000002200000069000000670000006e0000006f000000720000006500000064000000220000003a00000022000000e90001d11e000000220000007d",
+      "sDetectedEncoding": "utf-32-be",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "Object",
+        "listEntries": [
+          {
+            "iaKeyCodepoints": [
+              115,
+              67,
+              97,
+              112,
+              97,
+              98,
+              105,
+              108,
+              105,
+              116,
+              121
+            ],
+            "jsonValue": {
+              "sKind": "String",
+              "iaCodepoints": [
+                107,
+                110,
+                111,
+                119,
+                110
+              ]
+            }
+          },
+          {
+            "iaKeyCodepoints": [
+              105,
+              103,
+              110,
+              111,
+              114,
+              101,
+              100
+            ],
+            "jsonValue": {
+              "sKind": "String",
+              "iaCodepoints": [
+                233,
+                119070
+              ]
+            }
+          }
+        ]
+      },
+      "sSourceShape": "CANDIDATE_STRING_OR_UNKNOWN_401_WITHOUT_REAL_ISSUER"
+    },
+    {
+      "sName": "utf-32-be-bom",
+      "sInputHex": "0000feff0000007b00000022000000730000004300000061000000700000006100000062000000690000006c000000690000007400000079000000220000003a000000220000006b0000006e0000006f000000770000006e000000220000002c0000002200000069000000670000006e0000006f000000720000006500000064000000220000003a00000022000000e90001d11e000000220000007d",
+      "sDetectedEncoding": "utf-32",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "Object",
+        "listEntries": [
+          {
+            "iaKeyCodepoints": [
+              115,
+              67,
+              97,
+              112,
+              97,
+              98,
+              105,
+              108,
+              105,
+              116,
+              121
+            ],
+            "jsonValue": {
+              "sKind": "String",
+              "iaCodepoints": [
+                107,
+                110,
+                111,
+                119,
+                110
+              ]
+            }
+          },
+          {
+            "iaKeyCodepoints": [
+              105,
+              103,
+              110,
+              111,
+              114,
+              101,
+              100
+            ],
+            "jsonValue": {
+              "sKind": "String",
+              "iaCodepoints": [
+                233,
+                119070
+              ]
+            }
+          }
+        ]
+      },
+      "sSourceShape": "CANDIDATE_STRING_OR_UNKNOWN_401_WITHOUT_REAL_ISSUER"
+    },
+    {
+      "sName": "raw-surrogate-utf-8-10",
+      "sInputHex": "22eda08022",
+      "sDetectedEncoding": "utf-8",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "String",
+        "iaCodepoints": [
+          55296
+        ]
+      },
+      "sSourceShape": "TRUTHY_NONOBJECT_500_JSON"
+    },
+    {
+      "sName": "raw-surrogate-utf-16-le-11",
+      "sInputHex": "220000d82200",
+      "sDetectedEncoding": "utf-16-le",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "String",
+        "iaCodepoints": [
+          55296
+        ]
+      },
+      "sSourceShape": "TRUTHY_NONOBJECT_500_JSON"
+    },
+    {
+      "sName": "raw-surrogate-utf-16-be-12",
+      "sInputHex": "0022d8000022",
+      "sDetectedEncoding": "utf-16-be",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "String",
+        "iaCodepoints": [
+          55296
+        ]
+      },
+      "sSourceShape": "TRUTHY_NONOBJECT_500_JSON"
+    },
+    {
+      "sName": "raw-surrogate-utf-32-le-13",
+      "sInputHex": "2200000000d8000022000000",
+      "sDetectedEncoding": "utf-32-le",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "String",
+        "iaCodepoints": [
+          55296
+        ]
+      },
+      "sSourceShape": "TRUTHY_NONOBJECT_500_JSON"
+    },
+    {
+      "sName": "raw-surrogate-utf-32-be-14",
+      "sInputHex": "000000220000d80000000022",
+      "sDetectedEncoding": "utf-32-be",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "String",
+        "iaCodepoints": [
+          55296
+        ]
+      },
+      "sSourceShape": "TRUTHY_NONOBJECT_500_JSON"
+    },
+    {
+      "sName": "raw-surrogate-utf-8-15",
+      "sInputHex": "22edbfbf22",
+      "sDetectedEncoding": "utf-8",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "String",
+        "iaCodepoints": [
+          57343
+        ]
+      },
+      "sSourceShape": "TRUTHY_NONOBJECT_500_JSON"
+    },
+    {
+      "sName": "raw-surrogate-utf-16-le-16",
+      "sInputHex": "2200ffdf2200",
+      "sDetectedEncoding": "utf-16-le",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "String",
+        "iaCodepoints": [
+          57343
+        ]
+      },
+      "sSourceShape": "TRUTHY_NONOBJECT_500_JSON"
+    },
+    {
+      "sName": "raw-surrogate-utf-16-be-17",
+      "sInputHex": "0022dfff0022",
+      "sDetectedEncoding": "utf-16-be",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "String",
+        "iaCodepoints": [
+          57343
+        ]
+      },
+      "sSourceShape": "TRUTHY_NONOBJECT_500_JSON"
+    },
+    {
+      "sName": "raw-surrogate-utf-32-le-18",
+      "sInputHex": "22000000ffdf000022000000",
+      "sDetectedEncoding": "utf-32-le",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "String",
+        "iaCodepoints": [
+          57343
+        ]
+      },
+      "sSourceShape": "TRUTHY_NONOBJECT_500_JSON"
+    },
+    {
+      "sName": "raw-surrogate-utf-32-be-19",
+      "sInputHex": "000000220000dfff00000022",
+      "sDetectedEncoding": "utf-32-be",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "String",
+        "iaCodepoints": [
+          57343
+        ]
+      },
+      "sSourceShape": "TRUTHY_NONOBJECT_500_JSON"
+    },
+    {
+      "sName": "raw-surrogate-utf-8-20",
+      "sInputHex": "22eda080edb08022",
+      "sDetectedEncoding": "utf-8",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "String",
+        "iaCodepoints": [
+          55296,
+          56320
+        ]
+      },
+      "sSourceShape": "TRUTHY_NONOBJECT_500_JSON"
+    },
+    {
+      "sName": "raw-surrogate-utf-16-le-21",
+      "sInputHex": "220000d800dc2200",
+      "sDetectedEncoding": "utf-16-le",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "String",
+        "iaCodepoints": [
+          65536
+        ]
+      },
+      "sSourceShape": "TRUTHY_NONOBJECT_500_JSON"
+    },
+    {
+      "sName": "raw-surrogate-utf-16-be-22",
+      "sInputHex": "0022d800dc000022",
+      "sDetectedEncoding": "utf-16-be",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "String",
+        "iaCodepoints": [
+          65536
+        ]
+      },
+      "sSourceShape": "TRUTHY_NONOBJECT_500_JSON"
+    },
+    {
+      "sName": "raw-surrogate-utf-32-le-23",
+      "sInputHex": "2200000000d8000000dc000022000000",
+      "sDetectedEncoding": "utf-32-le",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "String",
+        "iaCodepoints": [
+          55296,
+          56320
+        ]
+      },
+      "sSourceShape": "TRUTHY_NONOBJECT_500_JSON"
+    },
+    {
+      "sName": "raw-surrogate-utf-32-be-24",
+      "sInputHex": "000000220000d8000000dc0000000022",
+      "sDetectedEncoding": "utf-32-be",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "String",
+        "iaCodepoints": [
+          55296,
+          56320
+        ]
+      },
+      "sSourceShape": "TRUTHY_NONOBJECT_500_JSON"
+    },
+    {
+      "sName": "raw-surrogate-utf-8-25",
+      "sInputHex": "7b22eda080223a22edbfbf222c22734361706162696c697479223a226b6e6f776e227d",
+      "sDetectedEncoding": "utf-8",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "Object",
+        "listEntries": [
+          {
+            "iaKeyCodepoints": [
+              55296
+            ],
+            "jsonValue": {
+              "sKind": "String",
+              "iaCodepoints": [
+                57343
+              ]
+            }
+          },
+          {
+            "iaKeyCodepoints": [
+              115,
+              67,
+              97,
+              112,
+              97,
+              98,
+              105,
+              108,
+              105,
+              116,
+              121
+            ],
+            "jsonValue": {
+              "sKind": "String",
+              "iaCodepoints": [
+                107,
+                110,
+                111,
+                119,
+                110
+              ]
+            }
+          }
+        ]
+      },
+      "sSourceShape": "CANDIDATE_STRING_OR_UNKNOWN_401_WITHOUT_REAL_ISSUER"
+    },
+    {
+      "sName": "raw-surrogate-utf-16-le-26",
+      "sInputHex": "7b00220000d822003a002200ffdf22002c00220073004300610070006100620069006c0069007400790022003a0022006b006e006f0077006e0022007d00",
+      "sDetectedEncoding": "utf-16-le",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "Object",
+        "listEntries": [
+          {
+            "iaKeyCodepoints": [
+              55296
+            ],
+            "jsonValue": {
+              "sKind": "String",
+              "iaCodepoints": [
+                57343
+              ]
+            }
+          },
+          {
+            "iaKeyCodepoints": [
+              115,
+              67,
+              97,
+              112,
+              97,
+              98,
+              105,
+              108,
+              105,
+              116,
+              121
+            ],
+            "jsonValue": {
+              "sKind": "String",
+              "iaCodepoints": [
+                107,
+                110,
+                111,
+                119,
+                110
+              ]
+            }
+          }
+        ]
+      },
+      "sSourceShape": "CANDIDATE_STRING_OR_UNKNOWN_401_WITHOUT_REAL_ISSUER"
+    },
+    {
+      "sName": "raw-surrogate-utf-16-be-27",
+      "sInputHex": "007b0022d8000022003a0022dfff0022002c00220073004300610070006100620069006c0069007400790022003a0022006b006e006f0077006e0022007d",
+      "sDetectedEncoding": "utf-16-be",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "Object",
+        "listEntries": [
+          {
+            "iaKeyCodepoints": [
+              55296
+            ],
+            "jsonValue": {
+              "sKind": "String",
+              "iaCodepoints": [
+                57343
+              ]
+            }
+          },
+          {
+            "iaKeyCodepoints": [
+              115,
+              67,
+              97,
+              112,
+              97,
+              98,
+              105,
+              108,
+              105,
+              116,
+              121
+            ],
+            "jsonValue": {
+              "sKind": "String",
+              "iaCodepoints": [
+                107,
+                110,
+                111,
+                119,
+                110
+              ]
+            }
+          }
+        ]
+      },
+      "sSourceShape": "CANDIDATE_STRING_OR_UNKNOWN_401_WITHOUT_REAL_ISSUER"
+    },
+    {
+      "sName": "raw-surrogate-utf-32-le-28",
+      "sInputHex": "7b0000002200000000d80000220000003a00000022000000ffdf0000220000002c00000022000000730000004300000061000000700000006100000062000000690000006c000000690000007400000079000000220000003a000000220000006b0000006e0000006f000000770000006e000000220000007d000000",
+      "sDetectedEncoding": "utf-32-le",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "Object",
+        "listEntries": [
+          {
+            "iaKeyCodepoints": [
+              55296
+            ],
+            "jsonValue": {
+              "sKind": "String",
+              "iaCodepoints": [
+                57343
+              ]
+            }
+          },
+          {
+            "iaKeyCodepoints": [
+              115,
+              67,
+              97,
+              112,
+              97,
+              98,
+              105,
+              108,
+              105,
+              116,
+              121
+            ],
+            "jsonValue": {
+              "sKind": "String",
+              "iaCodepoints": [
+                107,
+                110,
+                111,
+                119,
+                110
+              ]
+            }
+          }
+        ]
+      },
+      "sSourceShape": "CANDIDATE_STRING_OR_UNKNOWN_401_WITHOUT_REAL_ISSUER"
+    },
+    {
+      "sName": "raw-surrogate-utf-32-be-29",
+      "sInputHex": "0000007b000000220000d800000000220000003a000000220000dfff000000220000002c00000022000000730000004300000061000000700000006100000062000000690000006c000000690000007400000079000000220000003a000000220000006b0000006e0000006f000000770000006e000000220000007d",
+      "sDetectedEncoding": "utf-32-be",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "Object",
+        "listEntries": [
+          {
+            "iaKeyCodepoints": [
+              55296
+            ],
+            "jsonValue": {
+              "sKind": "String",
+              "iaCodepoints": [
+                57343
+              ]
+            }
+          },
+          {
+            "iaKeyCodepoints": [
+              115,
+              67,
+              97,
+              112,
+              97,
+              98,
+              105,
+              108,
+              105,
+              116,
+              121
+            ],
+            "jsonValue": {
+              "sKind": "String",
+              "iaCodepoints": [
+                107,
+                110,
+                111,
+                119,
+                110
+              ]
+            }
+          }
+        ]
+      },
+      "sSourceShape": "CANDIDATE_STRING_OR_UNKNOWN_401_WITHOUT_REAL_ISSUER"
+    },
+    {
+      "sName": "raw-surrogate-utf-8-30",
+      "sInputHex": "7b22734361706162696c697479223a226b6e6f776e222c2269676e6f726564223a22eda080227d",
+      "sDetectedEncoding": "utf-8",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "Object",
+        "listEntries": [
+          {
+            "iaKeyCodepoints": [
+              115,
+              67,
+              97,
+              112,
+              97,
+              98,
+              105,
+              108,
+              105,
+              116,
+              121
+            ],
+            "jsonValue": {
+              "sKind": "String",
+              "iaCodepoints": [
+                107,
+                110,
+                111,
+                119,
+                110
+              ]
+            }
+          },
+          {
+            "iaKeyCodepoints": [
+              105,
+              103,
+              110,
+              111,
+              114,
+              101,
+              100
+            ],
+            "jsonValue": {
+              "sKind": "String",
+              "iaCodepoints": [
+                55296
+              ]
+            }
+          }
+        ]
+      },
+      "sSourceShape": "CANDIDATE_STRING_OR_UNKNOWN_401_WITHOUT_REAL_ISSUER"
+    },
+    {
+      "sName": "raw-surrogate-utf-16-le-31",
+      "sInputHex": "7b00220073004300610070006100620069006c0069007400790022003a0022006b006e006f0077006e0022002c002200690067006e006f0072006500640022003a00220000d822007d00",
+      "sDetectedEncoding": "utf-16-le",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "Object",
+        "listEntries": [
+          {
+            "iaKeyCodepoints": [
+              115,
+              67,
+              97,
+              112,
+              97,
+              98,
+              105,
+              108,
+              105,
+              116,
+              121
+            ],
+            "jsonValue": {
+              "sKind": "String",
+              "iaCodepoints": [
+                107,
+                110,
+                111,
+                119,
+                110
+              ]
+            }
+          },
+          {
+            "iaKeyCodepoints": [
+              105,
+              103,
+              110,
+              111,
+              114,
+              101,
+              100
+            ],
+            "jsonValue": {
+              "sKind": "String",
+              "iaCodepoints": [
+                55296
+              ]
+            }
+          }
+        ]
+      },
+      "sSourceShape": "CANDIDATE_STRING_OR_UNKNOWN_401_WITHOUT_REAL_ISSUER"
+    },
+    {
+      "sName": "raw-surrogate-utf-16-be-32",
+      "sInputHex": "007b00220073004300610070006100620069006c0069007400790022003a0022006b006e006f0077006e0022002c002200690067006e006f0072006500640022003a0022d8000022007d",
+      "sDetectedEncoding": "utf-16-be",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "Object",
+        "listEntries": [
+          {
+            "iaKeyCodepoints": [
+              115,
+              67,
+              97,
+              112,
+              97,
+              98,
+              105,
+              108,
+              105,
+              116,
+              121
+            ],
+            "jsonValue": {
+              "sKind": "String",
+              "iaCodepoints": [
+                107,
+                110,
+                111,
+                119,
+                110
+              ]
+            }
+          },
+          {
+            "iaKeyCodepoints": [
+              105,
+              103,
+              110,
+              111,
+              114,
+              101,
+              100
+            ],
+            "jsonValue": {
+              "sKind": "String",
+              "iaCodepoints": [
+                55296
+              ]
+            }
+          }
+        ]
+      },
+      "sSourceShape": "CANDIDATE_STRING_OR_UNKNOWN_401_WITHOUT_REAL_ISSUER"
+    },
+    {
+      "sName": "raw-surrogate-utf-32-le-33",
+      "sInputHex": "7b00000022000000730000004300000061000000700000006100000062000000690000006c000000690000007400000079000000220000003a000000220000006b0000006e0000006f000000770000006e000000220000002c0000002200000069000000670000006e0000006f000000720000006500000064000000220000003a0000002200000000d80000220000007d000000",
+      "sDetectedEncoding": "utf-32-le",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "Object",
+        "listEntries": [
+          {
+            "iaKeyCodepoints": [
+              115,
+              67,
+              97,
+              112,
+              97,
+              98,
+              105,
+              108,
+              105,
+              116,
+              121
+            ],
+            "jsonValue": {
+              "sKind": "String",
+              "iaCodepoints": [
+                107,
+                110,
+                111,
+                119,
+                110
+              ]
+            }
+          },
+          {
+            "iaKeyCodepoints": [
+              105,
+              103,
+              110,
+              111,
+              114,
+              101,
+              100
+            ],
+            "jsonValue": {
+              "sKind": "String",
+              "iaCodepoints": [
+                55296
+              ]
+            }
+          }
+        ]
+      },
+      "sSourceShape": "CANDIDATE_STRING_OR_UNKNOWN_401_WITHOUT_REAL_ISSUER"
+    },
+    {
+      "sName": "raw-surrogate-utf-32-be-34",
+      "sInputHex": "0000007b00000022000000730000004300000061000000700000006100000062000000690000006c000000690000007400000079000000220000003a000000220000006b0000006e0000006f000000770000006e000000220000002c0000002200000069000000670000006e0000006f000000720000006500000064000000220000003a000000220000d800000000220000007d",
+      "sDetectedEncoding": "utf-32-be",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "Object",
+        "listEntries": [
+          {
+            "iaKeyCodepoints": [
+              115,
+              67,
+              97,
+              112,
+              97,
+              98,
+              105,
+              108,
+              105,
+              116,
+              121
+            ],
+            "jsonValue": {
+              "sKind": "String",
+              "iaCodepoints": [
+                107,
+                110,
+                111,
+                119,
+                110
+              ]
+            }
+          },
+          {
+            "iaKeyCodepoints": [
+              105,
+              103,
+              110,
+              111,
+              114,
+              101,
+              100
+            ],
+            "jsonValue": {
+              "sKind": "String",
+              "iaCodepoints": [
+                55296
+              ]
+            }
+          }
+        ]
+      },
+      "sSourceShape": "CANDIDATE_STRING_OR_UNKNOWN_401_WITHOUT_REAL_ISSUER"
+    },
+    {
+      "sName": "escaped-pair",
+      "sInputHex": "225c75643830305c756463303022",
+      "sDetectedEncoding": "utf-8",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "String",
+        "iaCodepoints": [
+          65536
+        ]
+      },
+      "sSourceShape": "TRUTHY_NONOBJECT_500_JSON"
+    },
+    {
+      "sName": "mixed-raw-escaped",
+      "sInputHex": "22eda0805c756463303022",
+      "sDetectedEncoding": "utf-8",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "String",
+        "iaCodepoints": [
+          55296,
+          56320
+        ]
+      },
+      "sSourceShape": "TRUTHY_NONOBJECT_500_JSON"
+    },
+    {
+      "sName": "escaped-raw",
+      "sInputHex": "225c7564383030edb08022",
+      "sDetectedEncoding": "utf-8",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "String",
+        "iaCodepoints": [
+          55296,
+          56320
+        ]
+      },
+      "sSourceShape": "TRUTHY_NONOBJECT_500_JSON"
+    },
+    {
+      "sName": "escaped-backslash-before-raw",
+      "sInputHex": "225ceda08022",
+      "sDetectedEncoding": "utf-8",
+      "bAccepted": false,
+      "sErrorClass": "JSONDecodeError",
+      "sSourceShape": "MALFORMED_FALLBACK_401"
+    },
+    {
+      "sName": "raw-surrogate-outside",
+      "sInputHex": "eda080",
+      "sDetectedEncoding": "utf-8",
+      "bAccepted": false,
+      "sErrorClass": "JSONDecodeError",
+      "sSourceShape": "MALFORMED_FALLBACK_401"
+    },
+    {
+      "sName": "escaped-backslash-then-raw",
+      "sInputHex": "225c5ceda08022",
+      "sDetectedEncoding": "utf-8",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "String",
+        "iaCodepoints": [
+          92,
+          55296
+        ]
+      },
+      "sSourceShape": "TRUTHY_NONOBJECT_500_JSON"
+    },
+    {
+      "sName": "empty",
+      "sInputHex": "",
+      "sDetectedEncoding": "utf-8",
+      "bAccepted": false,
+      "sErrorClass": "JSONDecodeError",
+      "sSourceShape": "MALFORMED_FALLBACK_401"
+    },
+    {
+      "sName": "utf8-bom-only",
+      "sInputHex": "efbbbf",
+      "sDetectedEncoding": "utf-8-sig",
+      "bAccepted": false,
+      "sErrorClass": "JSONDecodeError",
+      "sSourceShape": "MALFORMED_FALLBACK_401"
+    },
+    {
+      "sName": "double-utf8-bom",
+      "sInputHex": "efbbbfefbbbf7b7d",
+      "sDetectedEncoding": "utf-8-sig",
+      "bAccepted": false,
+      "sErrorClass": "JSONDecodeError",
+      "sSourceShape": "MALFORMED_FALLBACK_401"
+    },
+    {
+      "sName": "utf16-bom-only",
+      "sInputHex": "fffe",
+      "sDetectedEncoding": "utf-16",
+      "bAccepted": false,
+      "sErrorClass": "JSONDecodeError",
+      "sSourceShape": "MALFORMED_FALLBACK_401"
+    },
+    {
+      "sName": "utf32-bom-only",
+      "sInputHex": "fffe0000",
+      "sDetectedEncoding": "utf-32",
+      "bAccepted": false,
+      "sErrorClass": "JSONDecodeError",
+      "sSourceShape": "MALFORMED_FALLBACK_401"
+    },
+    {
+      "sName": "utf16-single-unit-le",
+      "sInputHex": "3100",
+      "sDetectedEncoding": "utf-16-le",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "Integer",
+        "sDecimal": "1"
+      },
+      "sSourceShape": "TRUTHY_NONOBJECT_500_JSON"
+    },
+    {
+      "sName": "utf16-single-unit-be",
+      "sInputHex": "0031",
+      "sDetectedEncoding": "utf-16-be",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "Integer",
+        "sDecimal": "1"
+      },
+      "sSourceShape": "TRUTHY_NONOBJECT_500_JSON"
+    },
+    {
+      "sName": "three-byte-detect-default",
+      "sInputHex": "003100",
+      "sDetectedEncoding": "utf-8",
+      "bAccepted": false,
+      "sErrorClass": "JSONDecodeError",
+      "sSourceShape": "MALFORMED_FALLBACK_401"
+    },
+    {
+      "sName": "truncated-utf16",
+      "sInputHex": "fffe31",
+      "sDetectedEncoding": "utf-16",
+      "bAccepted": false,
+      "sErrorClass": "UnicodeDecodeError",
+      "sSourceShape": "MALFORMED_FALLBACK_401"
+    },
+    {
+      "sName": "truncated-utf32",
+      "sInputHex": "fffe0000310000",
+      "sDetectedEncoding": "utf-32",
+      "bAccepted": false,
+      "sErrorClass": "UnicodeDecodeError",
+      "sSourceShape": "MALFORMED_FALLBACK_401"
+    },
+    {
+      "sName": "out-of-range-utf32",
+      "sInputHex": "fffe000000001100",
+      "sDetectedEncoding": "utf-32",
+      "bAccepted": false,
+      "sErrorClass": "UnicodeDecodeError",
+      "sSourceShape": "MALFORMED_FALLBACK_401"
+    },
+    {
+      "sName": "overlong-utf8",
+      "sInputHex": "22c0af22",
+      "sDetectedEncoding": "utf-8",
+      "bAccepted": false,
+      "sErrorClass": "UnicodeDecodeError",
+      "sSourceShape": "MALFORMED_FALLBACK_401"
+    },
+    {
+      "sName": "trailing-invalid-utf8",
+      "sInputHex": "7b7dff",
+      "sDetectedEncoding": "utf-8",
+      "bAccepted": false,
+      "sErrorClass": "UnicodeDecodeError",
+      "sSourceShape": "MALFORMED_FALLBACK_401"
+    },
+    {
+      "sName": "trailing-data-utf16",
+      "sInputHex": "007b007d00200074007200750065",
+      "sDetectedEncoding": "utf-16-be",
+      "bAccepted": false,
+      "sErrorClass": "JSONDecodeError",
+      "sSourceShape": "MALFORMED_FALLBACK_401"
+    },
+    {
+      "sName": "shape-numeric-55",
+      "sInputHex": "6e0075006c006c00",
+      "sDetectedEncoding": "utf-16-le",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "Null"
+      },
+      "sSourceShape": "MISSING_OR_INVALID_CAPABILITY_401"
+    },
+    {
+      "sName": "shape-numeric-56",
+      "sInputHex": "660061006c0073006500",
+      "sDetectedEncoding": "utf-16-le",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "Boolean",
+        "bValue": false
+      },
+      "sSourceShape": "MISSING_OR_INVALID_CAPABILITY_401"
+    },
+    {
+      "sName": "shape-numeric-57",
+      "sInputHex": "3000",
+      "sDetectedEncoding": "utf-16-le",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "Integer",
+        "sDecimal": "0"
+      },
+      "sSourceShape": "MISSING_OR_INVALID_CAPABILITY_401"
+    },
+    {
+      "sName": "shape-numeric-58",
+      "sInputHex": "2d0030002e003000",
+      "sDetectedEncoding": "utf-16-le",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "Float",
+        "sBits": "8000000000000000"
+      },
+      "sSourceShape": "MISSING_OR_INVALID_CAPABILITY_401"
+    },
+    {
+      "sName": "shape-numeric-59",
+      "sInputHex": "22002200",
+      "sDetectedEncoding": "utf-16-le",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "String",
+        "iaCodepoints": []
+      },
+      "sSourceShape": "MISSING_OR_INVALID_CAPABILITY_401"
+    },
+    {
+      "sName": "shape-numeric-60",
+      "sInputHex": "5b005d00",
+      "sDetectedEncoding": "utf-16-le",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "Array",
+        "listValues": []
+      },
+      "sSourceShape": "MISSING_OR_INVALID_CAPABILITY_401"
+    },
+    {
+      "sName": "shape-numeric-61",
+      "sInputHex": "7b007d00",
+      "sDetectedEncoding": "utf-16-le",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "Object",
+        "listEntries": []
+      },
+      "sSourceShape": "MISSING_OR_INVALID_CAPABILITY_401"
+    },
+    {
+      "sName": "shape-numeric-62",
+      "sInputHex": "7400720075006500",
+      "sDetectedEncoding": "utf-16-le",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "Boolean",
+        "bValue": true
+      },
+      "sSourceShape": "TRUTHY_NONOBJECT_500_JSON"
+    },
+    {
+      "sName": "shape-numeric-63",
+      "sInputHex": "3100",
+      "sDetectedEncoding": "utf-16-le",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "Integer",
+        "sDecimal": "1"
+      },
+      "sSourceShape": "TRUTHY_NONOBJECT_500_JSON"
+    },
+    {
+      "sName": "shape-numeric-64",
+      "sInputHex": "220078002200",
+      "sDetectedEncoding": "utf-16-le",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "String",
+        "iaCodepoints": [
+          120
+        ]
+      },
+      "sSourceShape": "TRUTHY_NONOBJECT_500_JSON"
+    },
+    {
+      "sName": "shape-numeric-65",
+      "sInputHex": "5b0031005d00",
+      "sDetectedEncoding": "utf-16-le",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "Array",
+        "listValues": [
+          {
+            "sKind": "Integer",
+            "sDecimal": "1"
+          }
+        ]
+      },
+      "sSourceShape": "TRUTHY_NONOBJECT_500_JSON"
+    },
+    {
+      "sName": "shape-numeric-66",
+      "sInputHex": "7b00220073004300610070006100620069006c0069007400790022003a005b005d007d00",
+      "sDetectedEncoding": "utf-16-le",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "Object",
+        "listEntries": [
+          {
+            "iaKeyCodepoints": [
+              115,
+              67,
+              97,
+              112,
+              97,
+              98,
+              105,
+              108,
+              105,
+              116,
+              121
+            ],
+            "jsonValue": {
+              "sKind": "Array",
+              "listValues": []
+            }
+          }
+        ]
+      },
+      "sSourceShape": "UNHASHABLE_CAPABILITY_500_JSON"
+    },
+    {
+      "sName": "shape-numeric-67",
+      "sInputHex": "7b00220073004300610070006100620069006c0069007400790022003a007b007d007d00",
+      "sDetectedEncoding": "utf-16-le",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "Object",
+        "listEntries": [
+          {
+            "iaKeyCodepoints": [
+              115,
+              67,
+              97,
+              112,
+              97,
+              98,
+              105,
+              108,
+              105,
+              116,
+              121
+            ],
+            "jsonValue": {
+              "sKind": "Object",
+              "listEntries": []
+            }
+          }
+        ]
+      },
+      "sSourceShape": "UNHASHABLE_CAPABILITY_500_JSON"
+    },
+    {
+      "sName": "shape-numeric-68",
+      "sInputHex": "7b00220073004300610070006100620069006c0069007400790022003a002200610022002c00220073004300610070006100620069006c0069007400790022003a0022006b006e006f0077006e0022007d00",
+      "sDetectedEncoding": "utf-16-le",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "Object",
+        "listEntries": [
+          {
+            "iaKeyCodepoints": [
+              115,
+              67,
+              97,
+              112,
+              97,
+              98,
+              105,
+              108,
+              105,
+              116,
+              121
+            ],
+            "jsonValue": {
+              "sKind": "String",
+              "iaCodepoints": [
+                107,
+                110,
+                111,
+                119,
+                110
+              ]
+            }
+          }
+        ]
+      },
+      "sSourceShape": "CANDIDATE_STRING_OR_UNKNOWN_401_WITHOUT_REAL_ISSUER"
+    },
+    {
+      "sName": "shape-numeric-69",
+      "sInputHex": "7b00220073004300610070006100620069006c0069007400790022003a0022006b006e006f0077006e0022002c002200690067006e006f0072006500640022003a004e0061004e007d00",
+      "sDetectedEncoding": "utf-16-le",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "Object",
+        "listEntries": [
+          {
+            "iaKeyCodepoints": [
+              115,
+              67,
+              97,
+              112,
+              97,
+              98,
+              105,
+              108,
+              105,
+              116,
+              121
+            ],
+            "jsonValue": {
+              "sKind": "String",
+              "iaCodepoints": [
+                107,
+                110,
+                111,
+                119,
+                110
+              ]
+            }
+          },
+          {
+            "iaKeyCodepoints": [
+              105,
+              103,
+              110,
+              111,
+              114,
+              101,
+              100
+            ],
+            "jsonValue": {
+              "sKind": "Float",
+              "sBits": "7ff8000000000000"
+            }
+          }
+        ]
+      },
+      "sSourceShape": "CANDIDATE_STRING_OR_UNKNOWN_401_WITHOUT_REAL_ISSUER"
+    },
+    {
+      "sName": "shape-numeric-70",
+      "sInputHex": "7b00220073004300610070006100620069006c0069007400790022003a0022006b006e006f0077006e0022002c002200690067006e006f0072006500640022003a0049006e00660069006e006900740079007d00",
+      "sDetectedEncoding": "utf-16-le",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "Object",
+        "listEntries": [
+          {
+            "iaKeyCodepoints": [
+              115,
+              67,
+              97,
+              112,
+              97,
+              98,
+              105,
+              108,
+              105,
+              116,
+              121
+            ],
+            "jsonValue": {
+              "sKind": "String",
+              "iaCodepoints": [
+                107,
+                110,
+                111,
+                119,
+                110
+              ]
+            }
+          },
+          {
+            "iaKeyCodepoints": [
+              105,
+              103,
+              110,
+              111,
+              114,
+              101,
+              100
+            ],
+            "jsonValue": {
+              "sKind": "Float",
+              "sBits": "7ff0000000000000"
+            }
+          }
+        ]
+      },
+      "sSourceShape": "CANDIDATE_STRING_OR_UNKNOWN_401_WITHOUT_REAL_ISSUER"
+    },
+    {
+      "sName": "shape-numeric-71",
+      "sInputHex": "7b00220073004300610070006100620069006c0069007400790022003a0022006b006e006f0077006e0022002c002200690067006e006f0072006500640022003a002d0049006e00660069006e006900740079007d00",
+      "sDetectedEncoding": "utf-16-le",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "Object",
+        "listEntries": [
+          {
+            "iaKeyCodepoints": [
+              115,
+              67,
+              97,
+              112,
+              97,
+              98,
+              105,
+              108,
+              105,
+              116,
+              121
+            ],
+            "jsonValue": {
+              "sKind": "String",
+              "iaCodepoints": [
+                107,
+                110,
+                111,
+                119,
+                110
+              ]
+            }
+          },
+          {
+            "iaKeyCodepoints": [
+              105,
+              103,
+              110,
+              111,
+              114,
+              101,
+              100
+            ],
+            "jsonValue": {
+              "sKind": "Float",
+              "sBits": "fff0000000000000"
+            }
+          }
+        ]
+      },
+      "sSourceShape": "CANDIDATE_STRING_OR_UNKNOWN_401_WITHOUT_REAL_ISSUER"
+    },
+    {
+      "sName": "shape-numeric-72",
+      "sInputHex": "7b00220073004300610070006100620069006c0069007400790022003a0022006b006e006f0077006e0022002c002200690067006e006f0072006500640022003a003100320033003400350036003700380039003000310032003300340035003600370038003900300031003200330034003500360037003800390030007d00",
+      "sDetectedEncoding": "utf-16-le",
+      "bAccepted": true,
+      "jsonExpected": {
+        "sKind": "Object",
+        "listEntries": [
+          {
+            "iaKeyCodepoints": [
+              115,
+              67,
+              97,
+              112,
+              97,
+              98,
+              105,
+              108,
+              105,
+              116,
+              121
+            ],
+            "jsonValue": {
+              "sKind": "String",
+              "iaCodepoints": [
+                107,
+                110,
+                111,
+                119,
+                110
+              ]
+            }
+          },
+          {
+            "iaKeyCodepoints": [
+              105,
+              103,
+              110,
+              111,
+              114,
+              101,
+              100
+            ],
+            "jsonValue": {
+              "sKind": "Integer",
+              "sDecimal": "123456789012345678901234567890"
+            }
+          }
+        ]
+      },
+      "sSourceShape": "CANDIDATE_STRING_OR_UNKNOWN_401_WITHOUT_REAL_ISSUER"
+    }
+  ]
+}

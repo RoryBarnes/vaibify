@@ -721,7 +721,7 @@ def _flistSelectSweepableCampaigns(dictStore):
         dictCampaign = agentCouncilStore.fjsonGetCampaignRecord(
             dictStore, sCampaignId)
         if dictCampaign is not None and (
-                agentCouncilRegistry.fbCampaignBelongsToALivePeerHub(
+                agentCouncilRegistry.fbShouldDeferCampaignRecovery(
                     dictCampaign)):
             continue
         # The bare scope removes resources created by older versions.

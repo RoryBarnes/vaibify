@@ -5,7 +5,7 @@ from unittest.mock import MagicMock, patch
 
 from click.testing import CliRunner
 
-from tests.dockerRuntimeStub import fnPinDockerRuntime
+from tests.dockerRuntimeStub import ffnStubInteractiveStartProbe, fnPinDockerRuntime
 from vaibify.docker.dockerContext import (
     S_RUNTIME_COLIMA, S_RUNTIME_LINUX_ROOTFUL,
 )
@@ -345,6 +345,7 @@ def test_preflight_reports_all_missing_bind_mounts(tmp_path):
 # -----------------------------------------------------------------------
 
 
+@ffnStubInteractiveStartProbe
 def test_start_command_proceeds_when_all_preflight_passes():
     """All-ok pre-flight results invoke _fnStartContainer."""
     from vaibify.cli.commandStart import fnStartCommand
@@ -376,6 +377,7 @@ def test_start_command_proceeds_when_all_preflight_passes():
     mockStart.assert_called_once()
 
 
+@ffnStubInteractiveStartProbe
 def test_start_command_prints_warn_results_then_proceeds():
     """A warn-level result is printed and start continues."""
     from vaibify.cli.commandStart import fnStartCommand

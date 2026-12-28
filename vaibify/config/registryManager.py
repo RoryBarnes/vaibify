@@ -1,6 +1,10 @@
 """Global project registry at ~/.vaibify/registry.json."""
 
+import asyncio
+import contextlib
+import contextvars
 import fcntl
+import stat
 import json
 import os
 import shutil
@@ -10,6 +14,133 @@ import uuid
 _S_REGISTRY_DIRECTORY = os.path.expanduser("~/.vaibify")
 _S_REGISTRY_PATH = os.path.join(_S_REGISTRY_DIRECTORY, "registry.json")
 _S_LOCK_PATH = os.path.join(_S_REGISTRY_DIRECTORY, "registry.lock")
+_F_COORDINATOR_WAIT_SECONDS = 1.0
+_F_COORDINATOR_POLL_SECONDS = 0.01
+_CONTEXT_COORDINATOR_DEADLINE = contextvars.ContextVar("coordinatorDeadline", default=None)
+
+
+class RegistryCoordinationError(RuntimeError):
+    """Canonical metadata cannot be observed or changed under its coordinator."""
+
+    def __init__(self, sReason, bBusy=False):
+        self.bBusy = bBusy
+        super().__init__(sReason)
+
+
+@contextlib.contextmanager
+def fcontextLimitCoordinatorWait():
+    """Share one deadline across a request and its asyncio.to_thread calls."""
+    fDeadline = _CONTEXT_COORDINATOR_DEADLINE.get()
+    if fDeadline is not None:
+        yield fDeadline
+        return
+    fDeadline = time.monotonic() + _F_COORDINATOR_WAIT_SECONDS
+    token = _CONTEXT_COORDINATOR_DEADLINE.set(fDeadline)
+    try:
+        yield fDeadline
+    finally:
+        _CONTEXT_COORDINATOR_DEADLINE.reset(token)
+
+
+def _fbWaitToRetryCoordinator(fDeadline):
+    """Yield only a worker or CLI thread. The hub must first drop its async locks."""
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        fRemaining = fDeadline - time.monotonic()
+        if fRemaining > 0:
+            time.sleep(min(_F_COORDINATOR_POLL_SECONDS, fRemaining))
+            return time.monotonic() < fDeadline
+    return False
+
+
+def _fnAcquireRegistryCoordinator(fileHandle):
+    """Retry only a contended metadata flock, before any protected work."""
+    with fcontextLimitCoordinatorWait() as fDeadline:
+        while True:
+            try:
+                fcntl.flock(fileHandle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                return
+            except BlockingIOError as error:
+                if not _fbWaitToRetryCoordinator(fDeadline):
+                    raise RegistryCoordinationError(
+                        "Canonical lock metadata is busy; retry after the current "
+                        "registry or handover operation finishes.", bBusy=True,
+                    ) from error
+
+
+def fnWaitForRegistryCoordinator():
+    """Wait in a worker without carrying a lock into the hub's claim transaction."""
+    with fcontextHoldRegistryCoordinator():
+        pass
+
+
+@contextlib.contextmanager
+def fcontextHoldRegistryCoordinator():
+    """Take the metadata coordinator without truncating it or sleeping on a loop."""
+    sDirectory = os.path.dirname(_S_LOCK_PATH)
+    iDirectory = None
+    fileHandle = None
+    try:
+        os.makedirs(sDirectory, exist_ok=True)
+        iDirectory = os.open(sDirectory, os.O_RDONLY | os.O_DIRECTORY)
+        iDescriptor = os.open(
+            os.path.basename(_S_LOCK_PATH),
+            os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK,
+            0o600, dir_fd=iDirectory,
+        )
+        try:
+            fileHandle = os.fdopen(iDescriptor, "r+", encoding="utf-8")
+        except BaseException:
+            os.close(iDescriptor)
+            raise
+        _fnAssertCoordinatorCurrent(fileHandle, iDirectory, sDirectory)
+        _fnAcquireRegistryCoordinator(fileHandle)
+        iOwnerPid = os.getpid()
+        try:
+            _fnAssertCoordinatorCurrent(fileHandle, iDirectory, sDirectory)
+            yield
+            _fnAssertCoordinatorCurrent(fileHandle, iDirectory, sDirectory)
+        finally:
+            # A fork can keep the open file description alive after close.
+            if os.getpid() == iOwnerPid:
+                fcntl.flock(fileHandle, fcntl.LOCK_UN)
+    except OSError as error:
+        raise RegistryCoordinationError(
+            "Canonical lock metadata could not be verified; no ownership "
+            "or absence was established. Retry after resolving the filesystem error."
+        ) from error
+    finally:
+        try:
+            try:
+                if fileHandle is not None:
+                    fileHandle.close()
+            finally:
+                if iDirectory is not None:
+                    os.close(iDirectory)
+        except OSError as error:
+            raise RegistryCoordinationError(
+                "Canonical coordinator close failed; metadata ownership remains unknown."
+            ) from error
+
+
+def _fnAssertCoordinatorCurrent(fileHandle, iDirectory, sDirectory):
+    """Refuse a replaced directory, symlink or unlinked coordinator inode."""
+    tDirectory = os.fstat(iDirectory)
+    tCurrentDirectory = os.stat(sDirectory)
+    tHandle = os.fstat(fileHandle.fileno())
+    tNamed = os.stat(
+        os.path.basename(_S_LOCK_PATH), dir_fd=iDirectory,
+        follow_symlinks=False,
+    )
+    if (tDirectory.st_dev, tDirectory.st_ino) != (
+        tCurrentDirectory.st_dev, tCurrentDirectory.st_ino,
+    ) or not stat.S_ISREG(tHandle.st_mode) or tHandle.st_nlink != 1 or (
+        tHandle.st_dev, tHandle.st_ino,
+    ) != (tNamed.st_dev, tNamed.st_ino):
+        raise RegistryCoordinationError(
+            "Canonical lock coordinator identity changed; ownership remains unverified."
+        )
 
 
 class RegistryUnreadableError(RuntimeError):

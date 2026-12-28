@@ -40,74 +40,73 @@ def fixtureIsolateLockDir(tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def appHub():
+def clientHub():
+    """Keep one hub lifespan through bootstrap, ownership and connection."""
     with patch.object(
         pipelineServer, "_fconnectionCreateDocker",
         MockDockerConnection,
     ):
-        return pipelineServer.fappCreateHubApplication(iExpectedPort=0)
+        appHub = pipelineServer.fappCreateHubApplication(iExpectedPort=0)
+    with TestClient(appHub) as client:
+        yield client
 
 
-def _fsCredentialForLane(appHub, bRemoteSession):
+def _fsCredentialForLane(clientHub, bRemoteSession):
     """Bootstrap a credential on the given lane, as the hub would."""
-    dictStore = appHub.state.dictBrowserSessions
     sCapability = browserSession.fsMintBootstrapCapability(
-        dictStore, bRemoteSession,
+        clientHub.app.state.dictBrowserSessions, bRemoteSession,
     )
-    with TestClient(appHub) as clientPlain:
-        responseBootstrap = clientPlain.post(
-            "/api/bootstrap", json={"sCapability": sCapability},
-        )
+    responseBootstrap = clientHub.post(
+        "/api/bootstrap", json={"sCapability": sCapability},
+    )
     assert responseBootstrap.status_code == 200, responseBootstrap.text
     return responseBootstrap.json()["sCredential"]
 
 
-def _ffWindowReportedToTheBrowser(appHub, sCredential):
-    """Return the hold window the connect handshake actually sends."""
-    clientBrowser = TestClient(
-        appHub, headers={"X-Session-Token": sCredential},
-    )
-    responseClaim = clientBrowser.post(
-        f"/api/registry/{S_CONTAINER_NAME}/claim",
+def _fdictConnectBrowser(clientHub, sCredential):
+    """Claim by name and connect by id on the same running hub."""
+    dictHeaders = {"X-Session-Token": sCredential}
+    responseClaim = clientHub.post(
+        f"/api/registry/{S_CONTAINER_NAME}/claim", headers=dictHeaders,
     )
     assert responseClaim.status_code == 200, responseClaim.text
-    responseConnect = clientBrowser.post(
-        f"/api/connect/{S_CONTAINER_ID}",
-        headers={"X-Vaibify-Lease": responseClaim.json()["sLeaseId"]},
+    dictHeaders["X-Vaibify-Lease"] = responseClaim.json()["sLeaseId"]
+    responseConnect = clientHub.post(
+        f"/api/connect/{S_CONTAINER_ID}", headers=dictHeaders,
     )
     assert responseConnect.status_code == 200, responseConnect.text
-    return responseConnect.json()["fReconnectWindowSeconds"]
+    return responseConnect.json()
 
 
-def test_a_remote_session_is_told_the_remote_window(appHub):
+def test_a_remote_session_is_told_the_remote_window(clientHub):
     """The whole chain: minted remote, redeemed, reported at connect."""
-    sCredential = _fsCredentialForLane(appHub, bRemoteSession=True)
-    fWindow = _ffWindowReportedToTheBrowser(appHub, sCredential)
+    sCredential = _fsCredentialForLane(clientHub, bRemoteSession=True)
+    fWindow = _fdictConnectBrowser(clientHub, sCredential)["fReconnectWindowSeconds"]
     assert fWindow == sessionLifecycle.F_REMOTE_RECONNECT_WINDOW_SECONDS
     assert fWindow > sessionLifecycle.F_RECONNECT_WINDOW_SECONDS
 
 
-def test_a_local_session_is_still_told_the_local_window(appHub):
+def test_a_local_session_is_still_told_the_local_window(clientHub):
     """The symmetric half, and it is not a formality.
 
     Widening every session would satisfy the test above and multiply
     the local lane's credential lifetime by sixty.
     """
-    sCredential = _fsCredentialForLane(appHub, bRemoteSession=False)
-    fWindow = _ffWindowReportedToTheBrowser(appHub, sCredential)
+    sCredential = _fsCredentialForLane(clientHub, bRemoteSession=False)
+    fWindow = _fdictConnectBrowser(clientHub, sCredential)["fReconnectWindowSeconds"]
     assert fWindow == sessionLifecycle.F_RECONNECT_WINDOW_SECONDS
 
 
-def test_the_flag_does_not_leak_into_an_unrelated_session(appHub):
+def test_the_flag_does_not_leak_into_an_unrelated_session(clientHub):
     """One remote session must not make the next one remote too.
 
     The store is process-wide, so a flag written anywhere other than
     the individual record would leak across sessions -- invisibly,
     because both sessions still work.
     """
-    _fsCredentialForLane(appHub, bRemoteSession=True)
-    sCredentialLocal = _fsCredentialForLane(appHub, bRemoteSession=False)
-    assert _ffWindowReportedToTheBrowser(appHub, sCredentialLocal) == (
+    _fsCredentialForLane(clientHub, bRemoteSession=True)
+    sCredentialLocal = _fsCredentialForLane(clientHub, bRemoteSession=False)
+    assert _fdictConnectBrowser(clientHub, sCredentialLocal)["fReconnectWindowSeconds"] == (
         sessionLifecycle.F_RECONNECT_WINDOW_SECONDS
     )
 
@@ -129,20 +128,10 @@ def test_the_client_and_the_hub_agree_on_the_remote_window():
     )
 
 
-def test_the_connect_payload_names_the_execution_host(appHub):
+def test_the_connect_payload_names_the_execution_host(clientHub):
     """The dashboard cannot say where it is without being told."""
-    sCredential = _fsCredentialForLane(appHub, bRemoteSession=True)
-    clientBrowser = TestClient(
-        appHub, headers={"X-Session-Token": sCredential},
-    )
-    responseClaim = clientBrowser.post(
-        f"/api/registry/{S_CONTAINER_NAME}/claim",
-    )
-    responseConnect = clientBrowser.post(
-        f"/api/connect/{S_CONTAINER_ID}",
-        headers={"X-Vaibify-Lease": responseClaim.json()["sLeaseId"]},
-    )
-    dictPayload = responseConnect.json()
+    sCredential = _fsCredentialForLane(clientHub, bRemoteSession=True)
+    dictPayload = _fdictConnectBrowser(clientHub, sCredential)
     assert dictPayload["bRemoteSession"] is True
     assert dictPayload["sExecutionHostname"], (
         "a remote dashboard with no hostname can only say 'somewhere "
@@ -150,20 +139,10 @@ def test_the_connect_payload_names_the_execution_host(appHub):
     )
 
 
-def test_a_local_connect_is_not_labelled_remote(appHub):
+def test_a_local_connect_is_not_labelled_remote(clientHub):
     """The symmetric half: labelling everything remote is no answer."""
-    sCredential = _fsCredentialForLane(appHub, bRemoteSession=False)
-    clientBrowser = TestClient(
-        appHub, headers={"X-Session-Token": sCredential},
-    )
-    responseClaim = clientBrowser.post(
-        f"/api/registry/{S_CONTAINER_NAME}/claim",
-    )
-    responseConnect = clientBrowser.post(
-        f"/api/connect/{S_CONTAINER_ID}",
-        headers={"X-Vaibify-Lease": responseClaim.json()["sLeaseId"]},
-    )
-    assert responseConnect.json()["bRemoteSession"] is False
+    sCredential = _fsCredentialForLane(clientHub, bRemoteSession=False)
+    assert _fdictConnectBrowser(clientHub, sCredential)["bRemoteSession"] is False
 
 
 def test_the_remote_terminal_banner_names_the_machine():

@@ -27,6 +27,7 @@ from vaibify.reproducibility.levelGates import (
     fdictComputeWorkflowScopeLevelStates,
     flistLevel3Blockers,
 )
+from vaibify.reproducibility.repoFiles import HostRepoFiles
 
 
 def _fnWrite(sRepo, sRelative, baContent):
@@ -114,6 +115,58 @@ def testADriftedBinaryDeniesTheScalarLevelThreeAsItsRowDoes(
     ]
     assert "binary-drifted" in listCriteria, listCriteria
     assert fbAtLeastLevel3(dictWorkflow, sRepo, False) is False
+
+
+@pytest.mark.falsification
+@pytest.mark.parametrize("bReadRaises", [False, True])
+def testAProgramThatCannotBeReadIsUnknownAndDeniesLevelThree(
+    monkeypatch, sDriftedBinaryRepo, bReadRaises,
+):
+    """A recorded hash with nothing to compare it with proves nothing.
+
+    The program is gone, or reading it fails. The row says unknown,
+    never met, and the gate refuses.
+
+    Kills: levelGates._fdictCompareDeclaredBinaries reporting no path
+    as uncheckable.
+    """
+    sRepo, sBinary = sDriftedBinaryRepo
+    if bReadRaises:
+        def fdictRefuseToRead(_self, _listPaths):
+            raise OSError("unreadable")
+        monkeypatch.setattr(
+            HostRepoFiles, "fdictHashAbsolutePaths", fdictRefuseToRead)
+    else:
+        os.remove(sBinary)
+    dictWorkflow = _fdictWorkflowWithOneStep(sRepo, sBinary)
+    fnMakeEveryLevel3ConjunctPass(monkeypatch)
+    listBlockers = flistLevel3Blockers(dictWorkflow, sRepo, False)
+    assert [(d["sCriterion"], d["listOffendingFiles"])
+            for d in listBlockers] == [("binary-uncheckable", [sBinary])]
+    dictCell = fdictComputeStepLevelStates(
+        dictWorkflow, [], [], listBlockers)[0]["s3"]
+    assert {"sName": "binary-drifted", "bMet": None} in (
+        dictCell["listRequirements"])
+    assert dictCell["sState"] == "partial"
+    assert fbAtLeastLevel3(dictWorkflow, sRepo, False) is False
+
+
+@pytest.mark.falsification
+def testAnUnreadableProgramDoesNotHideOneThatChanged():
+    """One program unread and another changed: the row is not met.
+
+    Kills: levelGates._flistStepLevel3Requirements letting unknown
+    replace a known mismatch.
+    """
+    dictRows = dict(levelGates._flistStepLevel3Requirements(
+        {"saBinaryDependencies": ["first", "second"]},
+        {"binary-drifted", "binary-uncheckable"},
+        {"bHasRepo": True, "dictTemplateValues": {},
+         "listDeclaredBinaries": [
+             {"sBinaryPath": "/b/first"}, {"sBinaryPath": "/b/second"}]},
+    ))
+    assert dictRows == {
+        "binary-not-captured": True, "binary-drifted": False}
 
 
 @pytest.mark.falsification

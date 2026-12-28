@@ -192,3 +192,72 @@ def test_a_granted_claim_is_returned_unchanged_during_a_pass():
     tVerdict = (200, {"bClaimed": True, "sMessage": "granted"})
     assert sessionLifecycle._ftAnnotateBusyRefusalDuringReaperPass(
         appState, tVerdict) == tVerdict
+
+
+@pytest.mark.parametrize("sEntry", ["periodic", "startup"])
+def testCancellationWaitsForTheRealReaperThreadToFinish(tmp_path, sEntry):
+    pathOutput = tmp_path / "finished-work"
+    eventStarted = threading.Event()
+    eventRelease = threading.Event()
+    def fdictWriteAfterRelease(dictCtx):
+        eventStarted.set()
+        if not eventRelease.wait(10):
+            raise TimeoutError("test did not release the actual reaper worker")
+        pathOutput.write_bytes(b"physical work completed")
+        return _fdictRan(1)
+    async def fnRun():
+        app = _fappBare()
+        remnantReapers.fnRegisterReaper(app, "held-worker", fdictWriteAfterRelease)
+        taskPass = asyncio.create_task(
+            remnantReapers.fnRunReaperPass(app, {}) if sEntry == "periodic"
+            else remnantReapers.fnRunReaperOnce(app, "held-worker", fdictWriteAfterRelease, {})
+        )
+        try:
+            assert await asyncio.to_thread(eventStarted.wait, 5)
+            taskPass.cancel()
+            await asyncio.sleep(0)
+            taskPass.cancel()
+            await asyncio.sleep(0.01)
+            assert not taskPass.done()
+            assert not pathOutput.exists()
+            if sEntry == "periodic":
+                assert remnantReapers.fbReaperPassInFlight(app.state)
+        finally:
+            eventRelease.set()
+            with pytest.raises(asyncio.CancelledError):
+                await asyncio.wait_for(taskPass, 10)
+        assert pathOutput.read_bytes() == b"physical work completed"
+        if sEntry == "periodic":
+            assert not remnantReapers.fbReaperPassInFlight(app.state)
+    asyncio.run(fnRun())
+
+
+def testCancelledReaperStillFinishesItsRealFailureCleanup(tmp_path):
+    pathCleanup = tmp_path / "cleanup-finished"
+    eventStarted = threading.Event()
+    eventRelease = threading.Event()
+    def fdictFailAfterRelease(dictCtx):
+        eventStarted.set()
+        try:
+            if not eventRelease.wait(10):
+                raise TimeoutError("test did not release the actual worker")
+            raise RuntimeError("actual worker failure")
+        finally:
+            pathCleanup.write_bytes(b"real worker cleanup finished")
+    async def fnRun():
+        app = _fappBare()
+        remnantReapers.fnRegisterReaper(app, "fails-after-cancel", fdictFailAfterRelease)
+        taskPass = asyncio.create_task(remnantReapers.fnRunReaperPass(app, {}))
+        try:
+            assert await asyncio.to_thread(eventStarted.wait, 5)
+            taskPass.cancel()
+            await asyncio.sleep(0.01)
+            assert not taskPass.done()
+            assert remnantReapers.fbReaperPassInFlight(app.state)
+        finally:
+            eventRelease.set()
+            with pytest.raises(asyncio.CancelledError):
+                await asyncio.wait_for(taskPass, 10)
+        assert pathCleanup.read_bytes() == b"real worker cleanup finished"
+        assert not remnantReapers.fbReaperPassInFlight(app.state)
+    asyncio.run(fnRun())

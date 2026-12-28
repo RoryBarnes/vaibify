@@ -118,6 +118,15 @@ def flistCheckJournalQuarantine(sContainerName, connectionDocker=None):
         dictResolution = operationJournal.fdictResolveContainerJournal(
             sContainerName, connectionDocker, bPersistResolution=False,
         )
+    except operationJournal.OperationJournalBackendError as errorResolve:
+        return [PreflightResult(
+            sName="journal-quarantine", sLevel=S_LEVEL_FAIL,
+            sScope=S_SCOPE_PROJECT, sMessage=str(errorResolve),
+            sRemediation=(
+                "Repair the vaibify installation or retry when its journal "
+                "backend is available. Keep the existing journal intact."
+            ),
+        )]
     except Exception as errorResolve:
         return [PreflightResult(
             sName="journal-quarantine", sLevel=S_LEVEL_NOT_CHECKED,

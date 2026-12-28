@@ -10,6 +10,9 @@ probe. The journal, the flock question, the reconciliation proof and
 real ``git`` all run for real.
 """
 
+from vaibify.config import registryManager as moduleRegistryCoordinator
+from vaibify.config import operationJournal as moduleParentJournal
+
 import json
 import os
 import subprocess
@@ -18,7 +21,7 @@ import pytest
 from fastapi import FastAPI
 from starlette.testclient import TestClient
 
-from vaibify.config import registryManager
+from vaibify.config import containerLock, registryManager
 from vaibify.config.operationJournal import (
     fdictReadJournalOutcome,
     fnMarkOperationNeedsReconciliation,
@@ -499,10 +502,12 @@ def fsJournalTerminalRecord():
     return sOperationId
 
 
-def ftupleHeldHub(tmp_path, iMemberCount):
+def ftupleHeldHub(iMemberCount):
     """A hub whose owner record holds the project's flock handle."""
     app = fappBuildRegistry(FakeConnectionGroupProbe(iMemberCount))
-    fileHandleLock = open(str(tmp_path / "heldFlock.lock"), "w")
+    fileHandleLock = containerLock.ffileAcquireReconciliationLock(
+        S_CONTAINER_PROJECT, app.state.iHubPort,
+    )
     recordOwner = containerOwnership.OwnerRecord(
         sLeaseId="leaseHeld", fileHandleLock=fileHandleLock,
         sContainerId=S_CONTAINER_ID,
@@ -516,9 +521,9 @@ def fbJournalHasRecord(sOperationId):
     return sOperationId in (dictOutcome.get("dictOperations") or {})
 
 
-def testHeldReconcileProvesClearsPoisonAndTheRecord(tmp_path):
+def testHeldReconcileProvesClearsPoisonAndTheRecord():
     sOperationId = fsJournalTerminalRecord()
-    clientHub, recordOwner, fileHandleLock = ftupleHeldHub(tmp_path, 0)
+    clientHub, recordOwner, fileHandleLock = ftupleHeldHub(0)
     recordOwner.poison = object()
     try:
         responseHttp = clientHub.post(
@@ -526,16 +531,16 @@ def testHeldReconcileProvesClearsPoisonAndTheRecord(tmp_path):
             json={"listExpectedOperationIds": [sOperationId]},
         )
     finally:
-        fileHandleLock.close()
+        containerLock.fnReleaseContainerLock(fileHandleLock)
     assert responseHttp.status_code == 200, responseHttp.text
     assert responseHttp.json()["bReconciled"] is True
     assert recordOwner.poison is None
     assert not fbJournalHasRecord(sOperationId)
 
 
-def testHeldReconcileOverALiveProcessIsRefusedAndKeepsEverything(tmp_path):
+def testHeldReconcileOverALiveProcessIsRefusedAndKeepsEverything():
     sOperationId = fsJournalTerminalRecord()
-    clientHub, recordOwner, fileHandleLock = ftupleHeldHub(tmp_path, 1)
+    clientHub, recordOwner, fileHandleLock = ftupleHeldHub(1)
     objectPoison = object()
     recordOwner.poison = objectPoison
     try:
@@ -544,9 +549,10 @@ def testHeldReconcileOverALiveProcessIsRefusedAndKeepsEverything(tmp_path):
             json={"listExpectedOperationIds": [sOperationId]},
         )
     finally:
-        fileHandleLock.close()
+        containerLock.fnReleaseContainerLock(fileHandleLock)
     assert responseHttp.status_code == 409
     assert responseHttp.json()["detail"]
+    assert "1 process(es) outlived" in responseHttp.json()["detail"]
     assert recordOwner.poison is objectPoison
     assert fbJournalHasRecord(sOperationId)
 
@@ -761,6 +767,12 @@ S_LOCK_HOLDER_SCRIPT = """
 import sys
 from vaibify.config import containerLock
 containerLock._S_LOCK_DIRECTORY = sys.argv[1]
+from vaibify.config import registryManager
+registryManager._S_LOCK_PATH = sys.argv[3]
+registryManager._S_REGISTRY_DIRECTORY = sys.argv[5]
+registryManager._S_REGISTRY_PATH = sys.argv[6]
+from vaibify.config import operationJournal
+operationJournal._S_JOURNAL_DIRECTORY = sys.argv[4]
 fileHandle = containerLock.ffileAcquireContainerLock(sys.argv[2], 8123)
 sys.stdout.write("held\\n")
 sys.stdout.flush()
@@ -775,7 +787,8 @@ def testPromoteRefusesWhileAnotherProcessHoldsTheFlock(tupleHostClient):
     clientHub, _app, _sDirectory = tupleHostClient
     processHolder = subprocess.Popen(
         [sys.executable, "-c", S_LOCK_HOLDER_SCRIPT,
-         containerLock._S_LOCK_DIRECTORY, S_HOST_NAME],
+         containerLock._S_LOCK_DIRECTORY, S_HOST_NAME, moduleRegistryCoordinator._S_LOCK_PATH, moduleParentJournal._S_JOURNAL_DIRECTORY,
+         moduleRegistryCoordinator._S_REGISTRY_DIRECTORY, moduleRegistryCoordinator._S_REGISTRY_PATH],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
         cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
     )

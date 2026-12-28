@@ -173,3 +173,51 @@ def testAFlaggedEventReachesTheDurableRecordOnBothWritePaths():
     pipelineLogger._fnDispatchEventToWriter(writerFake, dictEvent)
     dictQueued = writerFake.fnEnqueueStepResult.call_args.args[0]
     assert dictQueued["bDownstreamOfDegradedProvenance"] is True
+
+
+def _fdictReloadAfter(sLane):
+    """Write a marked and a plain result on one lane, then read as a reload.
+
+    The real writers, the real reader and the poll's own payload; only
+    the container's file system is replaced.
+    """
+    from tests.testProjectScopedAgentActions import _FakeContainerFiles
+    from vaibify.gui.routes.pipelineRoutes import _fdictRunStateForWire
+    filesFake = _FakeContainerFiles()
+    dictState = pipelineState.fdictBuildInitialState("runAll", "/log", 2)
+    listEvents = [
+        {"sType": "stepPass", "iStepNumber": 1, "iExitCode": 0},
+        {"sType": "stepPass", "iStepNumber": 2, "iExitCode": 0,
+         "bDownstreamOfDegradedProvenance": True},
+    ]
+    if sLane == "inline":
+        for dictEvent in listEvents:
+            pipelineLogger._fnApplyStepResultEvent(
+                filesFake, "cid", dictState, dictEvent, threading.Lock())
+    else:
+        stateWriter = pipelineState.StateWriter(filesFake, "cid", dictState)
+        stateWriter.fnStart()
+        for dictEvent in listEvents:
+            pipelineLogger._fnDispatchEventToWriter(stateWriter, dictEvent)
+        stateWriter.fnStop()
+    return _fdictRunStateForWire(
+        pipelineState.fdictReadState(filesFake, "cid"))["dictStepResults"]
+
+
+DICT_RESULTS_AFTER_A_RELOAD = {
+    "1": {"sStatus": "passed", "iExitCode": 0},
+    "2": {"sStatus": "passed", "iExitCode": 0,
+          "bDownstreamOfDegradedProvenance": True},
+}
+
+
+@pytest.mark.falsification
+def testTheMarkSurvivesAReloadWhenWrittenInline():
+    """Kills: the inline writer keeping only the status and exit code"""
+    assert _fdictReloadAfter("inline") == DICT_RESULTS_AFTER_A_RELOAD
+
+
+@pytest.mark.falsification
+def testTheMarkSurvivesAReloadWhenWrittenByTheQueue():
+    """Kills: the queued writer keeping only the status and exit code"""
+    assert _fdictReloadAfter("queued") == DICT_RESULTS_AFTER_A_RELOAD

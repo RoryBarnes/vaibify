@@ -17,6 +17,7 @@ from click.testing import CliRunner
 from types import SimpleNamespace
 from unittest.mock import patch, MagicMock, AsyncMock
 
+from tests.dockerRuntimeStub import ffnStubInteractiveStartProbe
 from tests.sessionTokenTestHelper import fsBootstrapCredential
 
 
@@ -312,6 +313,7 @@ def test_init_with_template_no_config(
 # =======================================================================
 
 
+@ffnStubInteractiveStartProbe
 @patch("vaibify.cli.commandStart.flistRunStartPreflight",
        return_value=[])
 @patch("vaibify.cli.commandStart._fnStartContainer")
@@ -363,6 +365,7 @@ def test_fnStartContainer_no_command(mockStart):
     mockStart.assert_called_once()
 
 
+@ffnStubInteractiveStartProbe
 @patch("vaibify.cli.commandStart.flistRunStartPreflight",
        return_value=[])
 @patch("vaibify.cli.commandStart.fnLaunchGui")

@@ -8,6 +8,8 @@ helper. The watchdog's self-exit decision is resolved through
 """
 
 import asyncio
+
+from vaibify.config.journalRustBridge import fgenericAwaitJournalIo
 import logging
 import math
 import os
@@ -410,11 +412,15 @@ def _flistHeldContainerIds(app, dictCtx):
     ]
 
 
-def _fbAnyContainerRunning(dictCtx, listContainerIds):
+def _fbAnyContainerRunning(
+    dictCtx, listContainerIds, bCountUnreadable=True,
+):
     """Return True if any container id reports a running pipeline."""
     from .pipelineState import fbContainerHasLiveRun
     for sContainerId in listContainerIds:
-        if sContainerId and fbContainerHasLiveRun(dictCtx, sContainerId):
+        if sContainerId and fbContainerHasLiveRun(
+            dictCtx, sContainerId, bCountUnreadable=bCountUnreadable,
+        ):
             return True
     return False
 
@@ -456,13 +462,15 @@ def _fbAnyHeldHostProjectBusy(app):
     )
 
 
-def _fbAnyHeldContainerBusy(app, dictCtx):
+def _fbAnyHeldContainerBusy(app, dictCtx, bCountUnreadable=True):
     """Return True if any held or served resource has a pipeline mid-run.
 
     Covers the hub (containers it locks, host projects it holds) and
     the viewer (containers it serves). Fail-safe: any Docker error
     while listing or probing is treated as busy so the watchdog never
     retires a session whose container is only briefly unreachable.
+    ``bCountUnreadable`` is explained at
+    ``pipelineState.fbContainerHasLiveRun``.
     """
     try:
         if _fbAnyHeldHostProjectBusy(app):
@@ -470,7 +478,7 @@ def _fbAnyHeldContainerBusy(app, dictCtx):
         listIds = _flistBusyCandidateIds(app, dictCtx)
         if not listIds:
             return False
-        return _fbAnyContainerRunning(dictCtx, listIds)
+        return _fbAnyContainerRunning(dictCtx, listIds, bCountUnreadable)
     except Exception:
         return True
 
@@ -491,7 +499,11 @@ def _fbHubShouldSelfExit(app, dictCtx, fTimeout):
     fLast = getattr(
         app.state, "fLastActivityMonotonic", time.monotonic(),
     )
-    return (time.monotonic() - fLast) >= fTimeout
+    if (time.monotonic() - fLast) < fTimeout:
+        return False
+    # Asked last, so an idle hub pays for the second read only when it is
+    # about to exit: a Quit goes ahead over an unreadable run state.
+    return not _fbAnyHeldContainerBusy(app, dictCtx)
 
 
 def flistHubBusyReasons(app, dictCtx):
@@ -529,7 +541,7 @@ def flistHubBusyReasons(app, dictCtx):
         listReasons.append("a project is being containerized")
     if environmentRename.fbHubHoldsLiveRename():
         listReasons.append("an environment is being renamed")
-    if _fbAnyHeldContainerBusy(app, dictCtx):
+    if _fbAnyHeldContainerBusy(app, dictCtx, bCountUnreadable=False):
         listReasons.append("a pipeline is running in an open project")
     for dictLive in commitCarrier.flistDescribeEveryLiveMutation(app.state):
         listReasons.append(
@@ -690,6 +702,75 @@ def _fnReapIdleOwnershipsForApp(
     )
 
 
+
+def _fbIdleReapIsVetoed(app, dictCtx, sName, dictPipelineRunning):
+    from . import commitCarrier
+    return (
+        dictPipelineRunning.get(sName, True)
+        or commitCarrier.fbContainerHasLiveMutationWork(app.state, sName)
+        or _fbOwningBrowserStillAttends(
+            app, getattr(app.state, "dictContainerOwners", {}), sName,
+        )
+    )
+
+
+def _fnCommitPreparedIdleReap(app, dictCtx, sName, recordExpected, iGeneration, dictPipelineRunning):
+    from . import terminalContainment
+    dictOwners = getattr(app.state, "dictContainerOwners", {})
+    recordCurrent = dictOwners.get(sName)
+    if recordCurrent is not recordExpected or recordCurrent.iOwnerGeneration != iGeneration:
+        return
+    containerOwnership.flistReapIdleOwnerships(
+        dictOwners,
+        lambda sCandidate: (
+            sCandidate != sName
+            or _fbIdleReapIsVetoed(app, dictCtx, sName, dictPipelineRunning)
+            or terminalContainment.fbContainerHasLiveTerminalRecords(app.state, sName)
+        ),
+        dictSessionOwner=getattr(app.state, "dictSessionOwner", None),
+    )
+
+
+async def _fnReapIdleOwnershipsWithoutBlocking(app, dictCtx, dictPipelineRunning, dictOwnerSnapshot):
+    from vaibify.config import operationJournal
+    from . import terminalContainment
+    if not getattr(app.state, "bReapOwnerships", False):
+        return
+    for sName, (recordExpected, iGeneration) in dictOwnerSnapshot.items():
+        try:
+            dictOwners = getattr(app.state, "dictContainerOwners", {})
+            recordCurrent = dictOwners.get(sName)
+            if recordCurrent is not recordExpected or recordCurrent.iOwnerGeneration != iGeneration:
+                continue
+            if not containerOwnership.fbOwnerIsReapable(recordCurrent) or _fbIdleReapIsVetoed(app, dictCtx, sName, dictPipelineRunning):
+                continue
+            if terminalContainment.fbContainerHasLiveTerminalRecords(app.state, sName):
+                await fgenericAwaitJournalIo(
+                    terminalContainment.fdictDrainTerminalRecordsForContainer, app.state, sName,
+                )
+            recordCurrent = getattr(app.state, "dictContainerOwners", {}).get(sName)
+            if recordCurrent is not recordExpected or recordCurrent.iOwnerGeneration != iGeneration:
+                continue
+            if _fbIdleReapIsVetoed(app, dictCtx, sName, dictPipelineRunning):
+                continue
+            if recordCurrent.sState == containerOwnership.S_OWNER_STATE_ORPHANED_SESSION:
+                dictOutcomeRead, sSnapshotSha256 = await fgenericAwaitJournalIo(
+                    operationJournal.ftReadJournalSnapshot, sName,
+                )
+                if dictOutcomeRead["sReadState"] not in ("absent", "valid") or dictOutcomeRead["dictOperations"]:
+                    continue
+                with operationJournal.fcontextHoldJournalSnapshot(sName, sSnapshotSha256) as bCurrent:
+                    if bCurrent:
+                        _fnCommitPreparedIdleReap(app, dictCtx, sName, recordExpected, iGeneration, dictPipelineRunning)
+            else:
+                _fnCommitPreparedIdleReap(app, dictCtx, sName, recordExpected, iGeneration, dictPipelineRunning)
+        except operationJournal.OperationJournalBackendError:
+            logger.warning(
+                "Could not inspect the journal for owner %r; retaining ownership",
+                sName, exc_info=True,
+            )
+
+
 def _fnSweepSleepPreventionForApp(app, dictCtx):
     """Re-decide every work-lane keep-alive from evidence, after the reap.
 
@@ -745,7 +826,12 @@ def _fbOrphanedOwnerJournalUnsettled(dictContainerOwners, sName):
     ):
         return False
     from vaibify.config import operationJournal
-    dictOutcomeRead = operationJournal.fdictReadJournalOutcome(sName)
+    try:
+        dictOutcomeRead = operationJournal.fdictReadJournalOutcome(sName)
+    except operationJournal.OperationJournalBackendError:
+        logger.warning("Could not inspect the journal for owner %r; retaining ownership",
+                       sName, exc_info=True)
+        return True
     if dictOutcomeRead["sReadState"] not in ("absent", "valid"):
         return True
     return bool(dictOutcomeRead["dictOperations"])
@@ -761,6 +847,7 @@ def _fnDrainTerminalsOfReapableOwners(
     never touched. After the drain each of those records is settled or
     quarantined; anything still live vetoes the reap in the caller.
     """
+    from vaibify.config import operationJournal
     from . import terminalContainment
     for sName in list(dictContainerOwners.keys()):
         recordOwner = dictContainerOwners.get(sName)
@@ -774,9 +861,13 @@ def _fnDrainTerminalsOfReapableOwners(
             continue
         if fbReapIsVetoed(sName):
             continue
-        terminalContainment.fdictDrainTerminalRecordsForContainer(
-            app.state, sName,
-        )
+        try:
+            terminalContainment.fdictDrainTerminalRecordsForContainer(
+                app.state, sName,
+            )
+        except operationJournal.OperationJournalBackendError:
+            logger.warning("Could not drain terminals for owner %r; retaining ownership",
+                           sName, exc_info=True)
 
 
 def _ffCurrentIdleTimeout(app, fFallback):
@@ -803,11 +894,17 @@ async def _fnIdleShutdownWatchdogLoop(app, dictCtx, fInterval, fTimeout):
     while True:
         try:
             await asyncio.sleep(fInterval)
-            dictPipelineRunning = await asyncio.to_thread(
+            dictOwnerSnapshot = {
+                sName: (recordOwner, recordOwner.iOwnerGeneration)
+                for sName, recordOwner in getattr(app.state, "dictContainerOwners", {}).items()
+            }
+            dictPipelineRunning = await fgenericAwaitJournalIo(
                 _fdictSnapshotPipelineRunningByOwnedName, app, dictCtx,
             )
             _fnPruneSpawnedChildrenForApp(app)
-            _fnReapIdleOwnershipsForApp(app, dictCtx, dictPipelineRunning)
+            await _fnReapIdleOwnershipsWithoutBlocking(
+                app, dictCtx, dictPipelineRunning, dictOwnerSnapshot,
+            )
             await asyncio.to_thread(
                 _fnSweepSleepPreventionForApp, app, dictCtx,
             )

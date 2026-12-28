@@ -60,6 +60,7 @@ __all__ = [
     "fbRenewAdmissions",
     "fnReopenAdmissions",
     "fbAdmissionGateClosed",
+    "fbOwnsClosedAdmissions",
     "fbAdmissionGateClosedForNewWork",
     "fnAssertAdmissionGateOpen",
 ]
@@ -289,6 +290,14 @@ def fbAdmissionGateClosed():
     """Return True while a Quit holds the gate closed."""
     with _lockAdmissionGate:
         return _fbGateClosedLocked()
+
+
+def fbOwnsClosedAdmissions(sGateId):
+    """Return whether this id owns the hub's nonexpiring admission closure."""
+    with _lockAdmissionGate:
+        return bool(sGateId) and _dictAdmissionGate["sGateId"] == sGateId and (
+            _dictAdmissionGate["fExpiresMonotonic"] is None
+            and _fbGateClosedLocked())
 
 
 def _fbInsideGrantedWork():

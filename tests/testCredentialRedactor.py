@@ -187,6 +187,22 @@ def test_pathological_at_sign_input_is_linear_time():
     assert fElapsed < 1.0
 
 
+@pytest.mark.parametrize("sInput", [
+    "a" * 50_000,
+    "https://" + "a" * 50_000,
+    "secret" * 10_000,
+    "secret" + " " * 50_000,
+    "secret=\"" + "a" * 50_000,
+    "://" + "?" * 50_000,
+    "://" + "?key" * 10_000,
+    "sk-ant" * 10_000,
+])
+def test_no_pattern_starts_again_at_every_character(sInput):
+    """A long run that almost matches must still be read once."""
+    fElapsed = ffMeasureFastestRun(lambda: fsRedactCredentials(sInput))
+    assert fElapsed < 1.0
+
+
 # ── fsRedactUrlCredentials specifics ────────────────────────────
 
 

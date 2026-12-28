@@ -1,4 +1,4 @@
-"""Fail CI if any AGENTS.md references a path that no longer exists."""
+"""Check repository-owned agent documentation and its path references."""
 
 import re
 import subprocess
@@ -77,12 +77,12 @@ SET_EXCLUDED_TREE_PARTS = (".git", "worktrees")
 
 
 def fbPathIsInsideExcludedTree(pathCandidate):
-    """Return True when a path lies inside .git or an agent worktree."""
+    """Exclude nested checkouts and the repository-root vendor tree."""
     try:
         pathRelative = pathCandidate.resolve().relative_to(REPO_ROOT.resolve())
     except ValueError:
         return True
-    return any(
+    return pathRelative.parts[:1] == ("vendor",) or any(
         sPart in SET_EXCLUDED_TREE_PARTS for sPart in pathRelative.parts
     )
 

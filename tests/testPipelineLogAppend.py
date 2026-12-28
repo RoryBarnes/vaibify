@@ -115,6 +115,112 @@ def testChunksNeverSplitALineAndStayWithinTheirBudget():
         assert iBytes <= pipelineLogger.I_LOG_APPEND_CHUNK_BYTES
 
 
+def _ftBuildLogger():
+    """Return ``(fnLog, listLogLines)`` over the real logging callback."""
+    listLogLines = []
+
+    async def fnForward(dictEvent):
+        del dictEvent
+
+    fnLogging = pipelineLogger.ffBuildLoggingCallback(fnForward, listLogLines)
+
+    def fnLog(listLines):
+        asyncio.run(fnLogging({"sType": "outputBatch", "listLines": listLines}))
+    return fnLog, listLogLines
+
+
+@pytest.mark.falsification
+def testOutputAfterManyFlushesStillReachesTheLog(monkeypatch):
+    """Kills: never lowering the byte count when a flush takes lines."""
+    monkeypatch.setattr(pipelineLogger, "I_LOG_BYTE_BUDGET", 5000)
+    connection = FakeContainerLog()
+    fnLog, listLogLines = _ftBuildLogger()
+    listExpected = []
+    for iRound in range(8):
+        listRound = [f"{iRound}-{iLine} " + "x" * 90 for iLine in range(10)]
+        fnLog(listRound)
+        _fnFlush(connection, listLogLines)
+        listExpected.extend(listRound)
+    assert connection.sWritten.splitlines() == listExpected
+
+
+@pytest.mark.falsification
+def testAnEvictionDuringTheAppendDiscardsNoUnwrittenLine(monkeypatch):
+    """Kills: deleting by count from a buffer whose head has moved."""
+    monkeypatch.setattr(pipelineLogger, "I_MAX_LOG_LINES", 10)
+    fnLog, listLogLines = _ftBuildLogger()
+    listArriving = ["late"]
+
+    class LoggingContainer(FakeContainerLog):
+        def ftResultExecuteCommand(self, sContainerId, sCommand):
+            if listArriving:
+                fnLog([listArriving.pop()])
+            return super().ftResultExecuteCommand(sContainerId, sCommand)
+
+    connection = LoggingContainer()
+    listFirst = [f"line {iLine}" for iLine in range(10)]
+    fnLog(listFirst)
+    _fnFlush(connection, listLogLines)
+    _fnFlush(connection, listLogLines)
+    assert connection.sWritten.splitlines() == listFirst + ["late"]
+
+
+@pytest.mark.falsification
+def testDroppedLinesAreCountedWhereTheyAreMissing(monkeypatch):
+    """Kills: dropping output without a word in the log."""
+    monkeypatch.setattr(pipelineLogger, "I_MAX_LOG_LINES", 10)
+    connection = FakeContainerLog(listOutcomes=["oserror"])
+    fnLog, listLogLines = _ftBuildLogger()
+    listLines = [f"line {iLine}" for iLine in range(14)]
+    fnLog(listLines[:12])
+    _fnFlush(connection, listLogLines)
+    fnLog(listLines[12:])
+    assert len(listLogLines) == 10
+    _fnFlush(connection, listLogLines)
+    listWritten = connection.sWritten.splitlines()
+    assert listWritten[0].startswith("WARNING: 5 line(s) of output are missing")
+    assert listWritten[1:] == listLines[5:]
+    fnLog([f"more {iLine}" for iLine in range(11)])
+    assert listLogLines[0].startswith("WARNING: 2 line(s)")
+
+
+@pytest.mark.falsification
+def testLinesDroppedAroundAFailedFlushAreAllCounted(monkeypatch):
+    """A failed flush puts its lines back in front of an earlier notice.
+
+    Ten lines are taken, twelve arrive during the append (three of them
+    dropped), the append fails, and one more arrives: 23 lines, of which
+    the buffer keeps nine beside the notice.
+
+    Kills: counting an evicted notice as one dropped line
+    """
+    monkeypatch.setattr(pipelineLogger, "I_MAX_LOG_LINES", 10)
+    fnLog, listLogLines = _ftBuildLogger()
+    listLines = [f"line {iLine}" for iLine in range(23)]
+
+    class FailingContainer(FakeContainerLog):
+        def ftResultExecuteCommand(self, sContainerId, sCommand):
+            fnLog(listLines[10:22])
+            raise OSError("connection lost")
+
+    fnLog(listLines[:10])
+    _fnFlush(FailingContainer(), listLogLines)
+    fnLog(listLines[22:])
+    assert listLogLines[0].startswith("WARNING: 14 line(s)")
+    assert listLogLines[1:] == listLines[14:]
+
+
+@pytest.mark.falsification
+def testTheDropNoticeFitsTheByteBudgetToo(monkeypatch):
+    """Kills: adding the notice after the budget was met"""
+    monkeypatch.setattr(pipelineLogger, "I_LOG_BYTE_BUDGET", 1000)
+    fnLog, listLogLines = _ftBuildLogger()
+    fnLog(["x" * 99 for _ in range(30)])
+    assert listLogLines[0].startswith("WARNING: ")
+    assert pipelineLogger._fiBytesInLines(listLogLines) <= 1000
+    assert len(listLogLines) > 5
+
+
 def testAnEmptyBufferRunsNoCommand():
     connection = FakeContainerLog()
     _fnFlush(connection, [])

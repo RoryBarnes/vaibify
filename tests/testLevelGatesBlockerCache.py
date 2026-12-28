@@ -8,6 +8,10 @@ walk so the dashboard's per-poll cost stays bounded as the workflow
 grows.
 """
 
+import copy
+
+import pytest
+
 from vaibify.reproducibility import levelGates
 from vaibify.reproducibility.levelGates import (
     flistLevel1Blockers,
@@ -158,3 +162,70 @@ class TestLevelBlockerCacheLruBound:
             dictWorkflow["listSteps"][0]["sName"] = f"Variant{iVariant}"
             flistLevel1Blockers(dictWorkflow, {}, "/repo")
         assert len(levelGates._DICT_BLOCKER_CACHE) <= 8
+
+
+def _fdictWorkflowWithItsReproductionFiles(pathRepo):
+    """Return a workflow whose reproduction files on disk are current."""
+    from vaibify.reproducibility.reproduceScriptGenerator import (
+        ftRenderReproductionFiles,
+    )
+    dictWorkflow = {
+        "sWorkflowName": "project", "sPlotDirectory": "Plot",
+        "sResults": "first", "sProjectRepoPath": str(pathRepo),
+        "listSteps": [
+            {"sStepId": sStepId, "sName": sName, "sDirectory": sName,
+             "bRunEnabled": True, "saDataCommands": [sCommand],
+             "saOutputDataFiles": ["out.json"]}
+            for sStepId, sName, sCommand in (
+                ("aaaa", "makeFirst", "python make.py"),
+                ("bbbb", "makeSecond", "python make.py"),
+                ("cccc", "useOne", "python use.py {step:aaaa.out}"))],
+    }
+    dictWorkflow["listSteps"][2].update(
+        saPlotFiles=["{sResults}/figure.pdf"],
+        dictTests={"dictQuantitative": {
+            "sStandardsPath": "useOne/standards.json"}})
+    (pathRepo / "MANIFEST.sha256").write_text("")
+    for sPath, sText in ftRenderReproductionFiles(dictWorkflow):
+        (pathRepo / sPath).parent.mkdir(parents=True, exist_ok=True)
+        (pathRepo / sPath).write_text(sText)
+    return dictWorkflow
+
+
+def _fnSwapTheFirstTwoStepIds(dictWorkflow):
+    listSteps = dictWorkflow["listSteps"]
+    listSteps[0]["sStepId"], listSteps[1]["sStepId"] = "bbbb", "aaaa"
+
+
+@pytest.mark.falsification
+@pytest.mark.parametrize("fnChange", [
+    pytest.param(
+        lambda dictWorkflow: dictWorkflow["listSteps"][0].update(
+            bRunEnabled=False), id="run-checkbox"),
+    pytest.param(
+        lambda dictWorkflow: dictWorkflow.update(bArchiveTests=False),
+        id="archive-tests"),
+    pytest.param(
+        lambda dictWorkflow: dictWorkflow.update(sResults="second"),
+        id="custom-template-value"),
+    pytest.param(_fnSwapTheFirstTwoStepIds, id="step-identity"),
+])
+def test_a_changed_setting_never_leaves_the_old_blockers(tmp_path, fnChange):
+    """The list after a change equals the one a fresh hub would compute.
+
+    Each setting changes what ``reproduce.sh`` must say or which files
+    the manifest must hold, so the Level 3 answer has to move with it.
+
+    Kills: keying the cache on a chosen list of workflow fields
+    """
+    dictBefore = _fdictWorkflowWithItsReproductionFiles(tmp_path)
+    dictAfter = copy.deepcopy(dictBefore)
+    fnChange(dictAfter)
+    fnClearLevelBlockerCache()
+    listBefore = flistLevel3Blockers(dictBefore, str(tmp_path), False)
+    listCached = flistLevel3Blockers(dictAfter, str(tmp_path), False)
+    fnClearLevelBlockerCache()
+    listFresh = flistLevel3Blockers(dictAfter, str(tmp_path), False)
+    fnClearLevelBlockerCache()
+    assert listFresh != listBefore, "the change must matter to Level 3"
+    assert listCached == listFresh

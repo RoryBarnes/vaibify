@@ -61,7 +61,7 @@ def _fnRefuseEveryContainerCall(app):
         setattr(connectionLeg, sMethod, fnRefuse)
 
 
-def _fnSeedMeasurement(app, iKills=0):
+def _fnSeedMeasurement(app, iKills=0, sContainerId=S_CONTAINER_ID):
     dictParsed = cgroupMemory.fdictParseCgroupMemory("")
     dictParsed.update({
         "sLimitKind": cgroupMemory.S_LIMIT_FINITE,
@@ -70,7 +70,7 @@ def _fnSeedMeasurement(app, iKills=0):
         "iOomKillCount": iKills, "iOomCount": 0,
     })
     containerMemoryWatch.fnRecordMeasurement(
-        app.state.dictContainerMemory, S_CONTAINER_NAME, S_CONTAINER_ID,
+        app.state.dictContainerMemory, S_CONTAINER_NAME, sContainerId,
         dictParsed, {"Running": True}, datetime.now(timezone.utc))
 
 
@@ -108,6 +108,31 @@ def testAContainerJustOpenedReadsPendingNeitherOkNorUnknown(clientAndApp):
     assert dictCurrent["sChipText"] == "Checking Memory"
 
 
+@pytest.mark.falsification
+def testTheMemoryRouteWithholdsThePreviousContainersMeasurement(clientAndApp):
+    """Kills: returning a different container's current reading by name."""
+    client, app = clientAndApp
+    sPreviousId = "previous-container-id"
+    _fnSeedMeasurement(app, iKills=1, sContainerId=sPreviousId)
+    _fnClaim(client)
+    _fnRefuseEveryContainerCall(app)
+    sUrl = f"/api/monitor/{S_CONTAINER_ID}/memory"
+    responseMemory = client.get(sUrl)
+    assert responseMemory.status_code == 200
+    dictBody = responseMemory.json()
+    assert dictBody["dictCurrent"]["sLevel"] == "pending"
+    assert dictBody["dictCurrent"]["iWorkingSetBytes"] is None
+    assert dictBody["iKillCount"] == 1
+    assert dictBody["listIncidents"][0]["sContainerId"] == sPreviousId
+    dictRecord = app.state.dictContainerMemory[S_CONTAINER_NAME]
+    assert dictRecord["dictBaseline"]["sContainerId"] == sPreviousId
+    _fnSeedMeasurement(app)
+    dictBody = client.get(sUrl).json()
+    assert dictBody["dictCurrent"]["sContainerId"] == S_CONTAINER_ID
+    assert dictBody["dictCurrent"]["iWorkingSetBytes"] == 2 * I_GIGABYTE
+    assert dictBody["iKillCount"] == 1
+
+
 def testIncidentsArriveWithTheirSentences(clientAndApp):
     client, app = clientAndApp
     _fnClaim(client)
@@ -124,6 +149,34 @@ def testAnUnclaimedContainerIsRefused(clientAndApp):
     client, _app = clientAndApp
     responseMemory = client.get(f"/api/monitor/{S_CONTAINER_ID}/memory")
     assert responseMemory.status_code == 403
+
+
+@pytest.mark.falsification
+@pytest.mark.parametrize("sHow", ["released", "another-session"])
+def testAReadingIsWithheldWhenTheClaimEndedWhileItWasTaken(clientAndApp, sHow):
+    """Kills: answering the monitor on the authorization it began with."""
+    client, app = clientAndApp
+    _fnClaim(client)
+    dictOwners = app.state.dictContainerOwners
+    listReads = []
+
+    def fdictReadWhileTheClaimEnds(connectionDocker, sContainerId):
+        listReads.append(sContainerId)
+        if sHow == "released":
+            dictOwners.pop(S_CONTAINER_NAME)
+        else:
+            dictOwners[S_CONTAINER_NAME].sBrowserSessionId = "another"
+        return {"bAvailable": True, "sMemoryUsage": "2GiB",
+                "sMemoryLimit": "6GiB"}
+
+    with patch(
+        "vaibify.gui.routes.systemRoutes.fdictGetContainerStats",
+        fdictReadWhileTheClaimEnds,
+    ):
+        responseMonitor = client.get(f"/api/monitor/{S_CONTAINER_ID}")
+    assert listReads == [S_CONTAINER_ID]
+    assert responseMonitor.status_code == 403
+    assert "2GiB" not in responseMonitor.text
 
 
 def testTheResourceMonitorCarriesTheKillCount(clientAndApp):

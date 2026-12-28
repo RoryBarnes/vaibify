@@ -198,3 +198,53 @@ def test_the_ratchet_stamps_nothing_for_an_unchecked_step():
     stateManager.fbRatchetLevelHighWater(dictWorkflow, dictStates, {})
     assert "1" not in (
         dictWorkflow["listSteps"][0].get("dictLevelHighWater") or {})
+
+
+@pytest.mark.falsification
+def test_a_blocked_step_never_reads_attained_whatever_tests_it_records():
+    """A step with a sign-off and no test fields once read 3 of 3.
+
+    Nothing had a row to say its files could not be compared, so the
+    step was blocked and shown attained, and Level 1 was stamped.
+
+    Kills: leaving a step with no test fields without an unknown row.
+    """
+    from vaibify.gui import stateManager
+    dictUnknown = {0: [S_PATH_A]}
+    for dictTests in (
+        {}, {"sUnitTest": "passed"}, {"sUnitTest": "unnecessary"},
+        {"sIntegrity": "failed"}, {"sUnitTest": "untested"},
+    ):
+        dictWorkflow = _fdictWorkflowOneStep()
+        dictWorkflow["listSteps"][0]["dictVerification"] = {
+            "sUser": "passed", **dictTests}
+        listBlockers = levelGates.flistLevel1Blockers(
+            dictWorkflow, {}, S_REPO, None, dictUnknown)
+        assert len(listBlockers) == 1, dictTests
+        dictStates = levelGates.fdictComputeStepLevelStates(
+            dictWorkflow, listBlockers, [], [], None, dictUnknown)
+        assert dictStates[0]["s1"]["sState"] == "partial", dictTests
+        stateManager.fbRatchetLevelHighWater(dictWorkflow, dictStates, {})
+        assert "1" not in (
+            dictWorkflow["listSteps"][0].get("dictLevelHighWater") or {})
+
+
+@pytest.mark.falsification
+def test_the_extra_row_appears_only_when_nothing_else_can_say_it():
+    """A checked step and a step with a test row keep the rows they had.
+
+    Kills: adding the row whether or not the files were compared.
+    """
+    dictWorkflow = _fdictWorkflowOneStep()
+    dictStep = dictWorkflow["listSteps"][0]
+    listWithTests = levelGates._flistStepLevel1Requirements(
+        dictStep, set(), [S_PATH_A])
+    dictStep["dictVerification"] = {"sUser": "passed"}
+    listUnchecked = levelGates._flistStepLevel1Requirements(
+        dictStep, set(), [S_PATH_A])
+    listChecked = levelGates._flistStepLevel1Requirements(
+        dictStep, set(), None)
+    assert "test-freshness" not in dict(listWithTests)
+    assert dict(listUnchecked)["test-freshness"] is None
+    assert "test-freshness" not in dict(listChecked)
+    assert all(bMet is True for _sName, bMet in listChecked)

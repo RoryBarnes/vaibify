@@ -18,6 +18,7 @@ import time
 import pytest
 
 from vaibify.docker import daemonCapacity, disposableSpecification
+from vaibify.docker.completeOutputRead import ContainerOutputLostError
 from vaibify.docker.dockerConnection import (
     _I_CONTAINER_DEFAULT_GID,
     _I_CONTAINER_DEFAULT_UID,
@@ -396,24 +397,25 @@ def testPumpReportsTheDeadlineWithoutReading():
     assert len(socketScripted.listRecvResults) == 1
 
 
-def testPumpStopsOnASocketErrorKeepingWhatArrived():
-    """A transport error ends the read; neither bound is claimed breached."""
+def testPumpKeepsWhatArrivedWhenTheExitCodeIsTheAnswer():
+    """An archive reader may stop early; neither bound is claimed breached."""
     socketScripted = _ScriptedSocket(
         [fbaBuildFrame(b"partial"), ConnectionResetError("reset by peer")])
     dictPumped = disposableSpecification.fdictPumpBoundedExecStream(
-        socketScripted, 1024, time.monotonic() + 30.0)
+        socketScripted, 1024, time.monotonic() + 30.0,
+        bExitCodeIsTheAnswer=True)
     assert dictPumped == {"baCaptured": b"partial",
                           "bOutputCapExceeded": False,
                           "bDeadlineExceeded": False}
 
 
-def testPumpDropsAnIncompleteTrailingFrame():
-    """A header promising more bytes than arrived contributes nothing."""
+def testPumpRefusesAnIncompleteTrailingFrame():
+    """A header promising more bytes than arrived means output was lost."""
     baTruncated = fbaBuildFrame(b"complete") + fbaBuildFrame(b"truncated")[:12]
     socketScripted = _ScriptedSocket([baTruncated])
-    dictPumped = disposableSpecification.fdictPumpBoundedExecStream(
-        socketScripted, 1024, time.monotonic() + 30.0)
-    assert dictPumped["baCaptured"] == b"complete"
+    with pytest.raises(ContainerOutputLostError):
+        disposableSpecification.fdictPumpBoundedExecStream(
+            socketScripted, 1024, time.monotonic() + 30.0)
 
 
 # ----- the OOM verdict --------------------------------------------------

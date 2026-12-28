@@ -32,6 +32,8 @@ __all__ = [
     "testSkillPathReferencesResolve",
     "testThePathCheckerRefusesToPassOnAnEmptyScan",
     "testTheTreeExclusionIsRelativeToTheRepositoryRoot",
+    "testThePathCheckerSeparatesOwnedDocsFromRootVendorDocs",
+    "testBareAgentReferencesIgnoreRootVendorDocs",
     "testSkillSymbolReferencesResolve",
     "testSkillTestNameReferencesResolve",
 ]
@@ -409,3 +411,63 @@ def testTheOutcomeGraderCanRunAPythonGradeCommand():
         "a grade command spelling `python` could not run: "
         f"{tResult.stderr.strip()[:200]}"
     )
+
+
+def testThePathCheckerSeparatesOwnedDocsFromRootVendorDocs(
+    tmp_path, monkeypatch, capsys,
+):
+    """Root dependencies supply no docs; owned nested vendor paths still count."""
+    modulePathChecker = fmoduleLoadPathChecker()
+    pathRoot = tmp_path / "vendor" / "worktrees" / "checkout"
+    listOwnedNames = [
+        "AGENTS.md", "tools/vendor/AGENTS.md",
+        ".claude/skills/owned/SKILL.md",
+    ]
+    listExcludedNames = [
+        "vendor/dependency/AGENTS.md", ".git/AGENTS.md",
+        ".claude/worktrees/old/AGENTS.md",
+    ]
+    for sName in listOwnedNames + listExcludedNames:
+        pathDoc = pathRoot / sName
+        pathDoc.parent.mkdir(parents=True, exist_ok=True)
+        pathDoc.write_text("See [missing](missing/owned.py).\n", encoding="utf-8")
+    monkeypatch.setattr(modulePathChecker, "REPO_ROOT", pathRoot)
+    monkeypatch.setattr(modulePathChecker, "SKILL_ROOT", pathRoot / ".claude/skills")
+    assert {
+        str(pathDoc.relative_to(pathRoot))
+        for pathDoc in modulePathChecker.flistFindAgentsFiles(pathRoot)
+    } == set(listOwnedNames)
+    assert modulePathChecker.fnMain() == 1
+    sOutput = capsys.readouterr().out
+    assert "tools/vendor/AGENTS.md: missing/owned.py" in sOutput
+    assert "vendor/dependency/AGENTS.md" not in sOutput
+    for sName in listOwnedNames:
+        (pathRoot / sName).unlink()
+    assert modulePathChecker.flistFindAgentsFiles(pathRoot) == []
+    assert modulePathChecker.fnMain() == 1
+    assert "Found no AGENTS.md or SKILL.md" in capsys.readouterr().out
+
+
+def testBareAgentReferencesIgnoreRootVendorDocs(tmp_path, monkeypatch):
+    """Bare names ignore dependency docs; exact shipped paths still resolve."""
+    modulePathChecker = fmoduleLoadPathChecker()
+    pathRoot = tmp_path / "checkout"
+    pathDoc = pathRoot / "docs" / "SKILL.md"
+    pathDependencyDoc = pathRoot / "vendor" / "dependency" / "AGENTS.md"
+    for pathFile in (pathDoc, pathDependencyDoc):
+        pathFile.parent.mkdir(parents=True, exist_ok=True)
+        pathFile.write_text("Agent documentation.\n", encoding="utf-8")
+    monkeypatch.setattr(modulePathChecker, "REPO_ROOT", pathRoot)
+    assert modulePathChecker.fbBareFilenameResolves(pathDoc, "AGENTS.md") is False
+    for sReference in (
+        "../vendor/dependency/AGENTS.md",
+        "vendor/dependency/AGENTS.md",
+        "/vendor/dependency/AGENTS.md",
+    ):
+        assert modulePathChecker.fbReferenceResolves(pathDoc, sReference) is True
+    pathOwnedDoc = pathRoot / "tools" / "vendor" / "AGENTS.md"
+    pathOwnedDoc.parent.mkdir(parents=True)
+    pathOwnedDoc.write_text("Owned documentation.\n", encoding="utf-8")
+    assert modulePathChecker.fbBareFilenameResolves(pathDoc, "AGENTS.md") is True
+    for sReference in ("tools/vendor/AGENTS.md", "/tools/vendor/AGENTS.md"):
+        assert modulePathChecker.fbReferenceResolves(pathDoc, sReference) is True

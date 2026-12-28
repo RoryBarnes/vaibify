@@ -10,6 +10,7 @@ fails the assertion.
 import asyncio
 import subprocess
 import sys
+import threading
 import time
 from types import SimpleNamespace
 
@@ -81,6 +82,10 @@ def dictDocker(monkeypatch):
         containerManager, "fbContainerIsRunning",
         lambda sId: dictState["listCalls"].append(("isRunning", sId))
         or dictState["bRunningAfterStart"])
+    monkeypatch.setattr(
+        containerManager, "fjsonInspectContainer",
+        lambda sId: dictState.get("jsonInspect", {
+            "Id": sId, "State": {"Running": dictState["bRunningAfterStart"]}}))
     return dictState
 
 
@@ -153,6 +158,114 @@ def testEntrypointThatExitsImmediatelyIsAFailedStart(dictDocker):
         startReservation._fsExecuteReservedStart(
             S_NAME, freservationBuild(), SimpleNamespace(),
         )
+
+
+@pytest.mark.falsification
+@pytest.mark.parametrize("jsonInspect", [
+    {}, {"Id": S_CREATED_ID}, {"Id": S_CREATED_ID, "State": {}},
+    {"Id": "another-container", "State": {"Running": False}},
+])
+def testAReplyThatSaysNothingIsNotReportedAsAnExit(dictDocker, jsonInspect):
+    """Kills: telling the researcher the entrypoint exited, unobserved."""
+    dictDocker["bRunningAfterStart"] = False
+    dictDocker["jsonInspect"] = jsonInspect
+    with pytest.raises(RuntimeError) as errorRaised:
+        startReservation._fsExecuteReservedStart(
+            S_NAME, freservationBuild(), SimpleNamespace(),
+        )
+    assert "exited" not in str(errorRaised.value)
+    assert "Docker did not say whether it is running" in str(errorRaised.value)
+
+
+def _ftDriveTheCeiling(monkeypatch, sFinishes, errorLaunch=None):
+    """Run the start task with a loop that wakes after its ceiling.
+
+    Returns ``(settlement, bCancelRequested)``. The loop is blocked past
+    the ceiling, so the timer and any finished launch are both waiting
+    when it wakes: the case the two ways of waiting decide differently.
+    ``sFinishes`` is ``"on time"``, ``"late"`` or ``"never"``. The launch
+    raises ``errorLaunch`` when one is given.
+    """
+    eventEntered = threading.Event()
+    eventRelease = threading.Event()
+    eventReturned = threading.Event()
+    listSettled = []
+    reservation = freservationBuild(bJournaled=False)
+
+    def fsLaunch(*_args):
+        eventEntered.set()
+        eventRelease.wait(10)
+        eventReturned.set()
+        if errorLaunch is not None:
+            raise errorLaunch
+        return S_CREATED_ID
+
+    async def fnSettleFailure(appState, sName, recordReservation, errorStart):
+        listSettled.append(str(errorStart))
+
+    async def fnSettleSuccess(
+        appState, sName, recordReservation, sContainerId, configProject,
+    ):
+        listSettled.append(sContainerId)
+
+    async def fnDrive():
+        taskStart = asyncio.ensure_future(startReservation._fnRunStartTask(
+            SimpleNamespace(), S_NAME, reservation, SimpleNamespace()))
+        while not eventEntered.is_set():
+            await asyncio.sleep(0.01)
+        if sFinishes == "on time":
+            eventRelease.set()
+            assert eventReturned.wait(10)
+        time.sleep(1.2)
+        if sFinishes == "late":
+            eventRelease.set()
+            time.sleep(0.2)
+        await taskStart
+        eventRelease.set()
+
+    monkeypatch.setattr(startReservation, "F_START_HARD_TIMEOUT_SECONDS", 1.0)
+    monkeypatch.setattr(startReservation, "_fsExecuteReservedStart", fsLaunch)
+    monkeypatch.setattr(
+        startReservation, "_fnSettleStartFailure", fnSettleFailure)
+    monkeypatch.setattr(
+        startReservation, "_fnSettleStartSuccess", fnSettleSuccess)
+    asyncio.run(fnDrive())
+    return listSettled, reservation.recordStartTask.bCancelRequested
+
+
+@pytest.mark.falsification
+def testAStartFinishedByItsCeilingIsKeptWhenTheLoopWakesLate(monkeypatch):
+    """Kills: calling an expired timer a failed start without looking."""
+    assert _ftDriveTheCeiling(monkeypatch, "on time") == ([S_CREATED_ID], False)
+
+
+@pytest.mark.falsification
+@pytest.mark.parametrize("sFinishes", ["late", "never"])
+def testAStartNotFinishedByItsCeilingTimesOut(monkeypatch, sFinishes):
+    """Kills: keeping any start that finished before the loop woke."""
+    listSettled, bCancelRequested = _ftDriveTheCeiling(monkeypatch, sFinishes)
+    assert len(listSettled) == 1 and "hard ceiling" in listSettled[0]
+    assert bCancelRequested is True
+
+
+@pytest.mark.falsification
+def testALaunchThatFailedAfterItsCeilingTimedOut(monkeypatch):
+    """Kills: reporting a late failure without asking when it happened."""
+    listSettled, bCancelRequested = _ftDriveTheCeiling(
+        monkeypatch, "late", RuntimeError("image not found"))
+    assert len(listSettled) == 1 and "hard ceiling" in listSettled[0]
+    assert bCancelRequested is True
+
+
+@pytest.mark.falsification
+def testALaunchThatFailedByItsCeilingKeepsItsOwnError(monkeypatch):
+    """A loop that wakes late must not hide why the start failed.
+
+    Kills: settling a failed launch as a finished one
+    """
+    assert _ftDriveTheCeiling(
+        monkeypatch, "on time", RuntimeError("image not found"),
+    ) == (["image not found"], False)
 
 
 def testUnansweredPresenceProbeDoesNotFailTheStart(dictDocker):
@@ -262,7 +375,41 @@ def frecordOwnerBuild(sSession=S_SESSION, reservation=None):
     return recordOwner
 
 
-def testInconclusiveFailureQuarantinesJournalOwnerAndResult():
+def fbSettleFailedStart(
+    monkeypatch, appState, reservation, errorStart, dictSettlement,
+    dictTermination,
+):
+    """Drive real async settlement with declared physical cleanup answers."""
+    listCommitted = []
+    fbCommit = startReservation._fbCommitFailedStart
+
+    def fbObserveCommit(*args, **kwargs):
+        bFreed = fbCommit(*args, **kwargs)
+        listCommitted.append(bFreed)
+        return bFreed
+
+    def fdictSettleContainers(sReservationId, bProcessWasSignalled):
+        assert sReservationId == reservation.sReservationId
+        assert bProcessWasSignalled is reservation.recordStartTask.bProcessWasSignalled
+        return dictSettlement
+
+    monkeypatch.setattr(startReservation, "_fbCommitFailedStart", fbObserveCommit)
+    monkeypatch.setattr(
+        reservation.recordStartTask, "fdictTerminateLaunch",
+        lambda: dictTermination,
+    )
+    monkeypatch.setattr(
+        startReservation.containerManager, "fdictSettleReservationContainers",
+        fdictSettleContainers,
+    )
+    asyncio.run(startReservation._fnSettleStartFailure(
+        appState, S_NAME, reservation, errorStart,
+    ))
+    assert len(listCommitted) == 1
+    return listCommitted[0]
+
+
+def testInconclusiveFailureQuarantinesJournalOwnerAndResult(monkeypatch):
     """A launch not proven exited keeps the flock and poisons the record."""
     reservation = freservationBuild()
     reservation.recordStartTask.sCreatedContainerId = S_CREATED_ID
@@ -271,8 +418,8 @@ def testInconclusiveFailureQuarantinesJournalOwnerAndResult():
     startResultStore.fnOpenStartResult(
         appState, reservation.sReservationId, S_NAME, S_SESSION,
     )
-    bFreed = startReservation._fbCommitFailedStart(
-        appState, S_NAME, recordOwner, reservation, RuntimeError("boom"),
+    bFreed = fbSettleFailedStart(
+        monkeypatch, appState, reservation, RuntimeError("boom"),
         {"bConclusive": True, "sDetail": "gone"},
         {"bExited": False},
     )
@@ -290,15 +437,15 @@ def testInconclusiveFailureQuarantinesJournalOwnerAndResult():
     assert "vaibify reconcile" in recordResult.sSafeError
 
 
-def testQuarantineWithoutJournalOrOwnerStillClosesTheResult(caplog):
+def testQuarantineWithoutJournalOrOwnerStillClosesTheResult(monkeypatch, caplog):
     """No journal record and no owner: logged, and the result still fails."""
     reservation = freservationBuild(bJournaled=False)
     appState = fappStateBuild()
     startResultStore.fnOpenStartResult(
         appState, reservation.sReservationId, S_NAME, S_SESSION,
     )
-    bFreed = startReservation._fbCommitFailedStart(
-        appState, S_NAME, None, reservation,
+    bFreed = fbSettleFailedStart(
+        monkeypatch, appState, reservation,
         StartCancelledError("cancelled"),
         {"bConclusive": False, "sDetail": "daemon silent"},
         {"bExited": True},
@@ -312,13 +459,13 @@ def testQuarantineWithoutJournalOrOwnerStillClosesTheResult(caplog):
                for r in caplog.records)
 
 
-def testConclusiveFailureOfAnUnjournaledStartIsLoggedAndFreed(caplog):
+def testConclusiveFailureOfAnUnjournaledStartIsLoggedAndFreed(monkeypatch, caplog):
     """A settle that cannot find its record is reported, not masked."""
     reservation = freservationBuild(bJournaled=False)
     recordOwner = frecordOwnerBuild(reservation=reservation)
     appState = fappStateBuild(recordOwner)
-    bFreed = startReservation._fbCommitFailedStart(
-        appState, S_NAME, recordOwner, reservation, RuntimeError("x"),
+    bFreed = fbSettleFailedStart(
+        monkeypatch, appState, reservation, RuntimeError("x"),
         {"bConclusive": True, "sDetail": ""}, {"bExited": True},
     )
     assert bFreed is True
@@ -352,17 +499,14 @@ def testCancelSettlementWaitReportsTheTaskOutcomeHonestly(monkeypatch):
 
         taskFailed = asyncio.ensure_future(fnFails())
         await asyncio.sleep(0)
-        appState = SimpleNamespace(dictDurableTaskRecords={
-            S_NAME: SimpleNamespace(taskAsync=taskFailed),
-        })
         bFailedSettled = await startReservation._fbAwaitStartTaskSettlement(
-            appState, S_NAME,
+            taskFailed,
         )
         taskHanging = asyncio.ensure_future(fnHangs())
-        appState.dictDurableTaskRecords[S_NAME].taskAsync = taskHanging
         bHangingSettled = await startReservation._fbAwaitStartTaskSettlement(
-            appState, S_NAME,
+            taskHanging,
         )
+        assert not taskHanging.done()
         taskHanging.cancel()
         return bFailedSettled, bHangingSettled
 
@@ -392,6 +536,79 @@ def testPendingStartIsVisibleToTheCurrentOwnerOnly():
         appState, S_NAME, "browserSessionStranger",
     )
     assert iCode == 403
+
+
+@pytest.mark.falsification
+@pytest.mark.parametrize("bHubPressure", [False, True])
+def testCapacityPressurePreservesTheLiveStartAndItsFinalPoll(monkeypatch, bHubPressure):
+    """An older pending start must still publish its final outcome at capacity.
+
+    Kills: count live starts toward the settled result limits.
+    """
+    monkeypatch.setattr(startResultStore, "F_RESULT_TTL_SECONDS", 900.0)
+    reservation = freservationBuild()
+    recordOwner = frecordOwnerBuild(reservation=reservation)
+    appState = fappStateBuild(recordOwner)
+    sReservationId = reservation.sReservationId
+    startResultStore.fnOpenStartResult(appState, sReservationId, S_NAME, S_SESSION)
+    fNow = time.monotonic()
+    appState.dictStartResults[sReservationId].fCreatedMonotonic = fNow - 10
+    iCount = (
+        startResultStore.I_RESULT_CAP_TOTAL if bHubPressure
+        else startResultStore.I_RESULT_CAP_PER_SESSION
+    )
+    for iIndex in range(iCount):
+        sPeerId = f"settled-{iIndex}"
+        sPeerSession = f"peer-session-{iIndex}" if bHubPressure else S_SESSION
+        startResultStore.fnOpenStartResult(appState, sPeerId, f"peer-{iIndex}", sPeerSession)
+        startResultStore.fnCloseStartResult(appState, sPeerId, startResultStore.S_RESULT_SUCCEEDED)
+        recordPeer = appState.dictStartResults[sPeerId]
+        recordPeer.fCreatedMonotonic = fNow - 5 + iIndex / 100
+        recordPeer.fSettledMonotonic = fNow - 2 + iIndex / 100
+
+    iCode, dictBody = startReservation.ftPollStartStatus(appState, S_NAME, S_SESSION)
+    assert iCode == 200
+    assert dictBody["sState"] == startResultStore.S_RESULT_PENDING
+    assert dictBody["sReservationId"] == sReservationId
+    assert "sLeaseId" not in dictBody
+    assert len(appState.dictStartResults) == iCount + 1
+    assert recordOwner.reservation is reservation
+    assert startReservation.ftPollStartStatus(appState, S_NAME, S_OTHER_SESSION)[0] == 403
+
+    asyncio.run(startReservation._fnSettleStartSuccess(
+        appState, S_NAME, reservation, S_CREATED_ID,
+        SimpleNamespace(bNeverSleep=False),
+    ))
+    iCode, dictBody = startReservation.ftPollStartStatus(appState, S_NAME, S_SESSION)
+    assert iCode == 200
+    assert dictBody["sState"] == startResultStore.S_RESULT_SUCCEEDED
+    assert dictBody["sReservationId"] == sReservationId
+    assert dictBody["sLeaseId"] == recordOwner.sLeaseId
+    assert dictBody["sContainerId"] == S_CREATED_ID
+    assert len(appState.dictStartResults) == iCount
+    assert "settled-0" not in appState.dictStartResults
+    assert f"settled-{iCount - 1}" in appState.dictStartResults
+    assert recordOwner.reservation is None
+    assert fdictJournalOperations() == {}
+
+
+@pytest.mark.parametrize("bHubPressure", [False, True])
+def testSettledCapacityKeepsTheExistingCreationAndInsertionTies(monkeypatch, bHubPressure):
+    monkeypatch.setattr(startResultStore, "F_RESULT_TTL_SECONDS", 900.0)
+    monkeypatch.setattr(
+        startResultStore, "I_RESULT_CAP_TOTAL" if bHubPressure else "I_RESULT_CAP_PER_SESSION", 1,
+    )
+    appState = fappStateBuild()
+    fNow = time.monotonic()
+    for sReservationId, fCreated in [("older", fNow - 2), ("first", fNow - 1), ("second", fNow - 1)]:
+        sSession = sReservationId if bHubPressure else S_SESSION
+        startResultStore.fnOpenStartResult(appState, sReservationId, sReservationId, sSession)
+        appState.dictStartResults[sReservationId].fCreatedMonotonic = fCreated
+    for sReservationId in ["second", "first", "older"]:
+        startResultStore.fnCloseStartResult(appState, sReservationId, startResultStore.S_RESULT_SUCCEEDED)
+        appState.dictStartResults[sReservationId].fSettledMonotonic = fNow
+    startResultStore.frecordLatestResultForContainer(appState, "unrelated")
+    assert list(appState.dictStartResults) == (["second"] if bHubPressure else ["first"])
 
 
 def testSucceededStartAfterReleaseGivesNoLease():

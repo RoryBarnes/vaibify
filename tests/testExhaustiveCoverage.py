@@ -7,6 +7,8 @@ pipelineServer, pipelineRunner, syncDispatcher, and workflowManager.
 import json
 from unittest.mock import MagicMock
 
+import pytest
+
 from tests.markerStateSupport import fdictStatesFromCounts
 from vaibify.gui.fileStatusManager import fsMarkerNameFromStepDirectory
 from vaibify.gui.pipelineServer import (
@@ -47,7 +49,7 @@ from vaibify.gui.workflowManager import (
 class TestFsMarkerNameFromDirectory:
     def test_simple_path(self):
         assert fsMarkerNameFromStepDirectory(
-            "/workspace/step01") == "workspace_step01.json"
+            "/workspace/step01") == "workspace~1step01.json"
 
     def test_trailing_slash(self):
         assert fsMarkerNameFromStepDirectory(
@@ -56,7 +58,7 @@ class TestFsMarkerNameFromDirectory:
     def test_nested_path(self):
         sResult = fsMarkerNameFromStepDirectory(
             "/workspace/GJ1132/XUV")
-        assert sResult == "workspace_GJ1132_XUV.json"
+        assert sResult == "workspace~1GJ1132~1XUV.json"
 
     def test_no_leading_slash(self):
         assert fsMarkerNameFromStepDirectory(
@@ -358,42 +360,52 @@ class TestFsResolveLanguage:
         assert isinstance(sResult, str)
 
 
-def _fdictMockInteractiveContext():
-    """Build a mock interactive context without asyncio.Event."""
+def _fdictMockInteractiveContext(sAwaited):
+    """Build the context of a waiting run without asyncio.Event."""
     mockEvent = MagicMock()
-    return {"eventResume": mockEvent, "sResponse": ""}
+    mockEvent.is_set.return_value = False
+    return {"eventResume": mockEvent, "sResponse": "",
+            "dictPendingEvent": {"sType": sAwaited}, "iPauseSequence": 5}
 
 
 class TestFnHandleInteractiveComplete:
     def test_sets_complete_response(self):
-        dictInteractive = _fdictMockInteractiveContext()
+        dictInteractive = _fdictMockInteractiveContext("interactiveTerminalStart")
         _fnHandleInteractiveComplete(
-            dictInteractive, {"iExitCode": 0})
+            dictInteractive, {"iExitCode": 0, "iPauseSequence": 5})
         assert dictInteractive["sResponse"] == "complete:0"
 
     def test_nonzero_exit_code(self):
-        dictInteractive = _fdictMockInteractiveContext()
+        dictInteractive = _fdictMockInteractiveContext("interactiveTerminalStart")
         _fnHandleInteractiveComplete(
-            dictInteractive, {"iExitCode": 42})
+            dictInteractive, {"iExitCode": 42, "iPauseSequence": 5})
         assert dictInteractive["sResponse"] == "complete:42"
 
-    def test_default_exit_code(self):
-        dictInteractive = _fdictMockInteractiveContext()
-        _fnHandleInteractiveComplete(dictInteractive, {})
-        assert dictInteractive["sResponse"] == "complete:0"
+    @pytest.mark.falsification
+    def test_an_end_without_an_exit_code_is_not_a_success(self):
+        """Nobody knows how the command ended, so the run keeps waiting.
+
+        Kills: taking a missing exit code for 0
+        """
+        dictInteractive = _fdictMockInteractiveContext("interactiveTerminalStart")
+        for dictCode in ({}, {"iExitCode": None}, {"iExitCode": "bad"},
+                         {"iExitCode": True}, {"iExitCode": 0.5}):
+            _fnHandleInteractiveComplete(
+                dictInteractive, {"iPauseSequence": 5, **dictCode})
+            assert dictInteractive["sResponse"] == ""
 
 
 class TestFnHandleInteractiveResponse:
     def test_resume_action(self):
-        dictInteractive = _fdictMockInteractiveContext()
+        dictInteractive = _fdictMockInteractiveContext("interactivePause")
         _fnHandleInteractiveResponse(
-            dictInteractive, "interactiveResume", {})
+            dictInteractive, "interactiveResume", {"iPauseSequence": 5})
         assert dictInteractive["sResponse"] == "resume"
 
     def test_skip_action(self):
-        dictInteractive = _fdictMockInteractiveContext()
+        dictInteractive = _fdictMockInteractiveContext("interactivePause")
         _fnHandleInteractiveResponse(
-            dictInteractive, "interactiveSkip", {})
+            dictInteractive, "interactiveSkip", {"iPauseSequence": 5})
         assert dictInteractive["sResponse"] == "skip"
 
 

@@ -39,6 +39,7 @@ and this reminder recurs per session.
 __all__ = ["fnRegisterAll"]
 
 import asyncio
+import re
 
 from fastapi import WebSocket
 
@@ -224,9 +225,8 @@ async def _fnStartAndRunTerminal(
         await fnRejectTerminalStart(websocket, error)
         return
     try:
-        dictInteractive = (
-            _pipelineServer.fdictInteractiveContextForContainer(sContainerId)
-        )
+        dictInteractive, iPauseSequence = _ftWaitThisTerminalWasOpenedFor(
+            websocket, sContainerId)
         _fnRecordTerminalAttribution(
             dictCtx, sContainerId, S_TERMINAL_OPENED_DETAIL,
         )
@@ -250,11 +250,31 @@ async def _fnStartAndRunTerminal(
             dictInteractive=dictInteractive,
             fbFrameCredentialStillActive=fbFrameCredentialStillActive,
             sIntroductionBanner=sIntroductionBanner,
+            iPauseSequence=iPauseSequence,
         )
     finally:
         _fnRecordTerminalAttribution(
             dictCtx, sContainerId, S_TERMINAL_CLOSED_DETAIL,
         )
+
+
+def _ftWaitThisTerminalWasOpenedFor(websocket, sContainerId):
+    """Return ``(dictInteractive, iPauseSequence)`` the page named, or Nones.
+
+    The page names the run and the wait when an interactive step opens
+    this tab. Any other tab names nothing, and closing it answers no
+    wait: whichever step happens to be waiting did not ask for it.
+    """
+    sRunId = websocket.query_params.get("sRunId", "")
+    sSequence = websocket.query_params.get("iPauseSequence", "")
+    if not sRunId or not re.fullmatch(r"[0-9]{1,18}", sSequence):
+        return None, None
+    dictInteractive = _pipelineServer.fdictInteractiveContextForContainer(
+        sContainerId, sRunId,
+    )
+    if dictInteractive is None:
+        return None, None
+    return dictInteractive, int(sSequence)
 
 
 def _fsBannerForThisShell(dictCtx, websocket, bHostProject):

@@ -65,7 +65,7 @@ def dictHub(monkeypatch):
     The stop is in a ``finally``, so a hub that never becomes ready or
     refuses the sign-in is still killed and its home removed.
     """
-    sHome = tempfile.mkdtemp(prefix="vqh", dir="/tmp")
+    sHome = tempfile.mkdtemp(prefix="vqh")
     iPort = _fiFreePort()
     dictEnvironment = dict(
         os.environ, HOME=sHome, PYTHONPATH=str(PATH_REPOSITORY),

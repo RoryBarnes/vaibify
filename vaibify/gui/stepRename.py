@@ -32,7 +32,7 @@ import logging
 import posixpath
 
 from .fileStatusManager import (
-    fsMarkerNameFromStepDirectory,
+    S_CONSUMED_UPSTREAM_DIGESTS_KEY,
     fsWorkflowSlugFromPath,
 )
 from .pathContract import flistNormalizeModifiedFiles
@@ -41,6 +41,11 @@ from .pipelineUtils import (
     fsShellQuote,
     fsSlugFromStepName,
     fsValidateStepName,
+)
+from .testMarkerContract import (
+    fdictSelectMarkerOfStep,
+    fsFormerMarkerNameFromStepDirectory,
+    fsMarkerNameFromStepDirectory,
 )
 
 __all__ = [
@@ -97,8 +102,9 @@ _T_STEP_PATH_SCALAR_KEYS = ("sDeclarationFile",)
 # The poll then judged the vanished path missing, called it drift, and
 # re-flagged the step on every poll (researcher-reported, 2026-12-14).
 _T_MARKER_HASH_KEYS = ("dictOutputHashes", "dictInputHashes")
-_T_VERIFICATION_PATH_MAP_KEYS = (
-    "dictUserVerifiedHashes", "dictConsumedUpstreamDigests",
+_T_STEP_PATH_MAPS = (
+    ("dictVerification", "dictUserVerifiedHashes"),
+    ("dictRunStats", S_CONSUMED_UPSTREAM_DIGESTS_KEY),
 )
 
 S_MANIFEST_FILENAME = "MANIFEST.sha256"
@@ -188,25 +194,27 @@ def fnMoveMarkerDigests(dictMarker, sOldDirectory, sNewDirectory):
 def fnMoveVerificationPaths(dictWorkflow, sOldDirectory, sNewDirectory):
     """Re-key every step's path-keyed verification records after a move.
 
-    Every step, not only the renamed one: a downstream step records the
-    upstream bytes it consumed under the upstream file's path.
+    Every step, not only the renamed one: the last run of a downstream
+    step recorded the upstream bytes it consumed under the upstream
+    file's path.
     """
     for dictStep in dictWorkflow.get("listSteps") or []:
         if not isinstance(dictStep, dict):
             continue
         dictVerification = dictStep.get("dictVerification")
-        if not isinstance(dictVerification, dict):
-            continue
-        if dictVerification.get("listModifiedFiles"):
+        if isinstance(dictVerification, dict) and dictVerification.get(
+                "listModifiedFiles"):
             dictVerification["listModifiedFiles"] = flistNormalizeModifiedFiles(
                 [_fsRewriteDirectoryPrefix(sPath, sOldDirectory, sNewDirectory)
                  for sPath in dictVerification["listModifiedFiles"]],
                 dictWorkflow.get("sProjectRepoPath", ""),
             )
-        for sKey in _T_VERIFICATION_PATH_MAP_KEYS:
-            if isinstance(dictVerification.get(sKey), dict):
-                dictVerification[sKey] = _fdictRekeyUnderDirectory(
-                    dictVerification[sKey], sOldDirectory, sNewDirectory)
+        for sRecord, sKey in _T_STEP_PATH_MAPS:
+            dictRecord = dictStep.get(sRecord)
+            if isinstance(dictRecord, dict) and isinstance(
+                    dictRecord.get(sKey), dict):
+                dictRecord[sKey] = _fdictRekeyUnderDirectory(
+                    dictRecord[sKey], sOldDirectory, sNewDirectory)
 
 
 def _flistPlanFieldRewrites(dictStep, sOldDirectory, sNewDirectory):
@@ -471,38 +479,52 @@ def _fnUndoStepDirectoryMove(
 
 
 def _fbMoveMarkerFile(filesRepo, dictPlan, sWorkflowPath):
-    """Rename the marker and rewrite its recorded directory.
+    """Rename the step's own marker and rewrite its recorded directory.
 
     Returns True when a marker was moved. The marker keeps the step's
     verification record; losing it on rename would silently demote a
     verified step to untested.
     """
-    sOldRelative = fsMarkerRelativePath(
-        sWorkflowPath, dictPlan["sOldDirectory"])
-    if not sOldRelative or not filesRepo.fbIsFile(sOldRelative):
+    sSlug = fsWorkflowSlugFromPath(sWorkflowPath)
+    if not sSlug:
         return False
+    sMarkerDir = posixpath.join(".vaibify", "test_markers", sSlug)
+    dictOwnMarkers = {}
+    for sName in dict.fromkeys((
+        fsMarkerNameFromStepDirectory(dictPlan["sOldDirectory"]),
+        fsFormerMarkerNameFromStepDirectory(dictPlan["sOldDirectory"]),
+    )):
+        sOldRelative = posixpath.join(sMarkerDir, sName)
+        if not filesRepo.fbIsFile(sOldRelative):
+            continue
+        try:
+            dictMarker = json.loads(filesRepo.fsReadText(sOldRelative))
+        except (ValueError, OSError) as error:
+            # Loud, not silent: a marker that exists but cannot be read is
+            # a verification record about to be orphaned under a name
+            # nothing will look for again.
+            raise ValueError(
+                f"The step's verification marker '{sOldRelative}' could "
+                f"not be read ({error}) — refusing a rename that would "
+                "orphan the step's test record. Re-run the step's tests "
+                "or delete the marker, then rename.",
+            ) from error
+        if fdictSelectMarkerOfStep(
+            {sName: dictMarker}, dictPlan["sOldDirectory"],
+        ) is not None:
+            dictOwnMarkers[sOldRelative] = dictMarker
+    if not dictOwnMarkers:
+        return False
+    dictMarker = next(iter(dictOwnMarkers.values()))
+    dictMarker["sDirectory"] = dictPlan["sNewDirectory"]
+    fnMoveMarkerDigests(
+        dictMarker, dictPlan["sOldDirectory"], dictPlan["sNewDirectory"])
     sNewRelative = fsMarkerRelativePath(
         sWorkflowPath, dictPlan["sNewDirectory"])
-    try:
-        dictMarker = json.loads(filesRepo.fsReadText(sOldRelative))
-    except (ValueError, OSError) as error:
-        # Loud, not silent: a marker that exists but cannot be read is
-        # a verification record about to be orphaned under a name
-        # nothing will look for again.
-        raise ValueError(
-            f"The step's verification marker '{sOldRelative}' could "
-            f"not be read ({error}) — refusing a rename that would "
-            "orphan the step's test record. Re-run the step's tests "
-            "or delete the marker, then rename.",
-        ) from error
-    if isinstance(dictMarker, dict) \
-            and dictMarker.get("sDirectory"):
-        dictMarker["sDirectory"] = dictPlan["sNewDirectory"]
-    if isinstance(dictMarker, dict):
-        fnMoveMarkerDigests(
-            dictMarker, dictPlan["sOldDirectory"], dictPlan["sNewDirectory"])
     fnWriteMarker(filesRepo, sNewRelative, dictMarker)
-    filesRepo.fbRemoveFile(sOldRelative)
+    for sOldRelative in dictOwnMarkers:
+        if sOldRelative != sNewRelative:
+            filesRepo.fbRemoveFile(sOldRelative)
     return True
 
 
@@ -715,4 +737,3 @@ def fdictApplyStepRename(
             raise
     _fnApplyWorkflowRewrites(dictWorkflow, iStepIndex, dictPlan)
     return dictReport
-

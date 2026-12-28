@@ -123,6 +123,17 @@ def _fdictAuthority(listLanes, sRationale):
 # unauthorised, and a line here the scan no longer finds is a review
 # aimed at code that moved.
 DICT_NAMED_AUTHORITIES = {
+    "config/journalRustBridge.py|<module>|process-launch|subprocess|import|0":
+        _fdictAuthority(
+            ["host-cli", "http", "websocket", "background"],
+            "The exact reviewed journal transport selects its same-distribution "
+            "RECORD-authenticated native helper, passes only --journal-v1, and "
+            "exchanges bounded frames through three pipes without a shell. "
+            "It executes no project or workflow command and sits below journal "
+            "preparation, so it cannot use the mutation carrier recursively. "
+            "The live scan must still match the closed source contract below; "
+            "this entry grants no arbitrary subprocess or confinement claim.",
+        ),
     # -- the Docker setup wizard ----------------------------------------
     "install/runtimeSetupFacts.py|<module>|process-launch|"
     "subprocess|import|0":
@@ -352,6 +363,30 @@ DICT_NAMED_AUTHORITIES = {
             "the dashboard through the doctor route's host checks. A "
             "read of daemon facts, never a container operation.",
         ),
+    "docker/completeOutputRead.py|fdockerReadOutputCompletely|docker-client|"
+    "docker.transport.unixconn.UnixHTTPConnection|import-from|0":
+        _fdictAuthority(
+            ["host-cli", "http", "websocket", "background"],
+            "Names docker-py's local-socket connection class to set how it "
+            "reads reply headers. It opens no connection; the clients are "
+            "built by the gateways that own them.",
+        ),
+    "docker/completeOutputRead.py|fdockerReadOutputCompletely|docker-client|"
+    "docker|import|0":
+        _fdictAuthority(
+            ["host-cli", "http", "websocket", "background"],
+            "Replaces docker-py's frame reader with one that refuses a "
+            "stream ending inside a frame. Frame decoding only; it opens "
+            "nothing and starts nothing.",
+        ),
+    "docker/completeOutputRead.py|_fbaReadFromFrame|docker-client|"
+    "docker.utils.socket.read|import-from|0":
+        _fdictAuthority(
+            ["host-cli", "http", "websocket", "background"],
+            "Reads bytes from a socket the caller already opened, behind "
+            "the caller's own admission. It opens nothing and starts "
+            "nothing.",
+        ),
     "docker/dockerConnection.py|fdictReadContainerState|docker-client|"
     "docker.errors.NotFound|import-from|0":
         _fdictAuthority(
@@ -495,14 +530,6 @@ DICT_NAMED_AUTHORITIES = {
             "gateway, on a socket the gateway's own exec created behind "
             "the write admission.",
         ),
-    "docker/dockerConnection.py|_ftExchangeWithExecSocket|docker-client|"
-    "docker.utils.socket.frames_iter|import-from|0":
-        _fdictAuthority(
-            ["host-cli", "http", "websocket", "background"],
-            "Reads the frames of the confined file write's exec output. "
-            "It opens nothing and starts nothing; the socket it reads was "
-            "created inside the gateway behind the write admission.",
-        ),
     "docker/dockerConnection.py|_fiterRunProgramStdout|docker-client|"
     "docker.utils.socket.STDERR|import-from|0":
         _fdictAuthority(
@@ -512,15 +539,6 @@ DICT_NAMED_AUTHORITIES = {
             "exit diagnosis). Frame decoding only, inside the gateway, on "
             "a socket the gateway's own exec created for a fixed read "
             "program.",
-        ),
-    "docker/dockerConnection.py|_fiterRunProgramStdout|docker-client|"
-    "docker.utils.socket.frames_iter|import-from|0":
-        _fdictAuthority(
-            ["host-cli", "http", "websocket", "background"],
-            "Reads the frames of a confined read's exec output as they "
-            "arrive. It opens nothing and starts nothing; the socket it "
-            "reads was created inside the gateway for a fixed program that "
-            "only reads.",
         ),
     "docker/dockerContext.py|<module>|process-launch|subprocess|import|0":
         _fdictAuthority(
@@ -903,6 +921,15 @@ def testEveryHubReachableRawCapabilityIsNamedIndividually(moduleGenerator):
     absent key to permitted.
     """
     listReachable = flistHubReachableRawAcquisitions(moduleGenerator)
+    listJournalTransport = [
+        dictAcquisition for dictAcquisition in listReachable
+        if moduleGenerator.fsAcquisitionKey(dictAcquisition) ==
+        "config/journalRustBridge.py|<module>|process-launch|subprocess|import|0"
+    ]
+    assert len(listJournalTransport) == 1 and all(
+        dictAcquisition["sDisposition"] == "separate-authority"
+        for dictAcquisition in listJournalTransport
+    ), "the journal helper authority requires its exact reviewed source contract"
     listUnnamed = sorted(
         moduleGenerator.fsAcquisitionKey(dictAcquisition)
         for dictAcquisition in listReachable

@@ -1,0 +1,1425 @@
+{
+  "iSchemaVersion": 1,
+  "sScope": "Independent literal direct-edge relation; normalized candidate refusals and deterministic candidate order, not full Python input/set-order parity.",
+  "listCases": [
+    {
+      "sCase": "empty",
+      "bAccepted": true,
+      "jsonWorkflow": {
+        "listSteps": []
+      },
+      "jsonExpected": {
+        "iStepCount": 0,
+        "listEdges": [],
+        "listReverseOrder": [],
+        "sOrderPolicy": "ascending-adjacency-kahn-fifo-reversed"
+      }
+    },
+    {
+      "sCase": "single",
+      "bAccepted": true,
+      "jsonWorkflow": {
+        "listSteps": [
+          {}
+        ]
+      },
+      "jsonExpected": {
+        "iStepCount": 1,
+        "listEdges": [],
+        "listReverseOrder": [
+          0
+        ],
+        "sOrderPolicy": "ascending-adjacency-kahn-fifo-reversed"
+      }
+    },
+    {
+      "sCase": "three-disconnected",
+      "bAccepted": true,
+      "jsonWorkflow": {
+        "listSteps": [
+          {},
+          {},
+          {}
+        ]
+      },
+      "jsonExpected": {
+        "iStepCount": 3,
+        "listEdges": [],
+        "listReverseOrder": [
+          2,
+          1,
+          0
+        ],
+        "sOrderPolicy": "ascending-adjacency-kahn-fifo-reversed"
+      }
+    },
+    {
+      "sCase": "symbolic-unclosed-prefix",
+      "bAccepted": true,
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "source"
+          },
+          {
+            "saCommands": [
+              "{step:source."
+            ]
+          }
+        ]
+      },
+      "jsonExpected": {
+        "iStepCount": 2,
+        "listEdges": [
+          [
+            0,
+            1
+          ]
+        ],
+        "listReverseOrder": [
+          1,
+          0
+        ],
+        "sOrderPolicy": "ascending-adjacency-kahn-fifo-reversed"
+      }
+    },
+    {
+      "sCase": "positive-positional-unclosed-leading-zeros",
+      "bAccepted": true,
+      "jsonWorkflow": {
+        "listSteps": [
+          {},
+          {
+            "saCommands": [
+              "{Step0001."
+            ]
+          }
+        ]
+      },
+      "jsonExpected": {
+        "iStepCount": 2,
+        "listEdges": [
+          [
+            0,
+            1
+          ]
+        ],
+        "listReverseOrder": [
+          1,
+          0
+        ],
+        "sOrderPolicy": "ascending-adjacency-kahn-fifo-reversed"
+      }
+    },
+    {
+      "sCase": "symbolic-forward-edge",
+      "bAccepted": true,
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "saCommands": [
+              "{step:later.out}"
+            ]
+          },
+          {
+            "sStepId": "later"
+          }
+        ]
+      },
+      "jsonExpected": {
+        "iStepCount": 2,
+        "listEdges": [
+          [
+            1,
+            0
+          ]
+        ],
+        "listReverseOrder": [
+          0,
+          1
+        ],
+        "sOrderPolicy": "ascending-adjacency-kahn-fifo-reversed"
+      }
+    },
+    {
+      "sCase": "unknown-id-contributes-no-edge",
+      "bAccepted": true,
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "saCommands": [
+              "{step:missing.out}"
+            ]
+          },
+          {}
+        ]
+      },
+      "jsonExpected": {
+        "iStepCount": 2,
+        "listEdges": [],
+        "listReverseOrder": [
+          1,
+          0
+        ],
+        "sOrderPolicy": "ascending-adjacency-kahn-fifo-reversed"
+      }
+    },
+    {
+      "sCase": "plain-dependency-is-not-a-token",
+      "bAccepted": true,
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "source"
+          },
+          {
+            "saDependencies": [
+              "source"
+            ]
+          }
+        ]
+      },
+      "jsonExpected": {
+        "iStepCount": 2,
+        "listEdges": [],
+        "listReverseOrder": [
+          1,
+          0
+        ],
+        "sOrderPolicy": "ascending-adjacency-kahn-fifo-reversed"
+      }
+    },
+    {
+      "sCase": "duplicate-id-resolves-last",
+      "bAccepted": true,
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "same"
+          },
+          {
+            "sStepId": "same"
+          },
+          {
+            "saCommands": [
+              "{step:same.out}"
+            ]
+          }
+        ]
+      },
+      "jsonExpected": {
+        "iStepCount": 3,
+        "listEdges": [
+          [
+            1,
+            2
+          ]
+        ],
+        "listReverseOrder": [
+          2,
+          1,
+          0
+        ],
+        "sOrderPolicy": "ascending-adjacency-kahn-fifo-reversed"
+      }
+    },
+    {
+      "sCase": "symbolic-id-is-not-restricted-to-kebab",
+      "bAccepted": true,
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "A/:é"
+          },
+          {
+            "saCommands": [
+              "{step:A/:é.out}"
+            ]
+          }
+        ]
+      },
+      "jsonExpected": {
+        "iStepCount": 2,
+        "listEdges": [
+          [
+            0,
+            1
+          ]
+        ],
+        "listReverseOrder": [
+          1,
+          0
+        ],
+        "sOrderPolicy": "ascending-adjacency-kahn-fifo-reversed"
+      }
+    },
+    {
+      "sCase": "python-control-whitespace-ends-symbolic-id",
+      "bAccepted": true,
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "source"
+          },
+          {
+            "saCommands": [
+              "{step:source\u001c.out}"
+            ]
+          }
+        ]
+      },
+      "jsonExpected": {
+        "iStepCount": 2,
+        "listEdges": [],
+        "listReverseOrder": [
+          1,
+          0
+        ],
+        "sOrderPolicy": "ascending-adjacency-kahn-fifo-reversed"
+      }
+    },
+    {
+      "sCase": "valid-outer-symbolic-match-consumes-inner-prefix",
+      "bAccepted": true,
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "inner"
+          },
+          {
+            "saCommands": [
+              "{step:outer{step:inner.out}"
+            ]
+          }
+        ]
+      },
+      "jsonExpected": {
+        "iStepCount": 2,
+        "listEdges": [],
+        "listReverseOrder": [
+          1,
+          0
+        ],
+        "sOrderPolicy": "ascending-adjacency-kahn-fifo-reversed"
+      }
+    },
+    {
+      "sCase": "failed-outer-match-allows-inner-prefix",
+      "bAccepted": true,
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "inner"
+          },
+          {
+            "saCommands": [
+              "{step:bad {step:inner.out}"
+            ]
+          }
+        ]
+      },
+      "jsonExpected": {
+        "iStepCount": 2,
+        "listEdges": [
+          [
+            0,
+            1
+          ]
+        ],
+        "listReverseOrder": [
+          1,
+          0
+        ],
+        "sOrderPolicy": "ascending-adjacency-kahn-fifo-reversed"
+      }
+    },
+    {
+      "sCase": "repeated-reference-relation-deduplicates",
+      "bAccepted": true,
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "source"
+          },
+          {
+            "saCommands": [
+              "{step:source.out} {Step1.other} {step:source.out}"
+            ]
+          }
+        ]
+      },
+      "jsonExpected": {
+        "iStepCount": 2,
+        "listEdges": [
+          [
+            0,
+            1
+          ]
+        ],
+        "listReverseOrder": [
+          1,
+          0
+        ],
+        "sOrderPolicy": "ascending-adjacency-kahn-fifo-reversed"
+      }
+    },
+    {
+      "sCase": "self-edge-is-not-claimed-acyclic",
+      "bAccepted": true,
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "self",
+            "saCommands": [
+              "{step:self.out}"
+            ]
+          }
+        ]
+      },
+      "jsonExpected": {
+        "iStepCount": 1,
+        "listEdges": [
+          [
+            0,
+            0
+          ]
+        ],
+        "listReverseOrder": [
+          0
+        ],
+        "sOrderPolicy": "ascending-adjacency-kahn-fifo-reversed"
+      }
+    },
+    {
+      "sCase": "two-node-cycle-uses-explicit-candidate-order",
+      "bAccepted": true,
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "a",
+            "saCommands": [
+              "{step:b.x}"
+            ]
+          },
+          {
+            "sStepId": "b",
+            "saCommands": [
+              "{step:a.x}"
+            ]
+          }
+        ]
+      },
+      "jsonExpected": {
+        "iStepCount": 2,
+        "listEdges": [
+          [
+            0,
+            1
+          ],
+          [
+            1,
+            0
+          ]
+        ],
+        "listReverseOrder": [
+          1,
+          0
+        ],
+        "sOrderPolicy": "ascending-adjacency-kahn-fifo-reversed"
+      }
+    },
+    {
+      "sCase": "cycle-plus-independent-chain",
+      "bAccepted": true,
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "a",
+            "saCommands": [
+              "{step:b.x}"
+            ]
+          },
+          {
+            "sStepId": "b",
+            "saCommands": [
+              "{step:a.x}"
+            ]
+          },
+          {
+            "sStepId": "c"
+          },
+          {
+            "saCommands": [
+              "{step:c.x}"
+            ]
+          }
+        ]
+      },
+      "jsonExpected": {
+        "iStepCount": 4,
+        "listEdges": [
+          [
+            0,
+            1
+          ],
+          [
+            1,
+            0
+          ],
+          [
+            2,
+            3
+          ]
+        ],
+        "listReverseOrder": [
+          1,
+          0,
+          3,
+          2
+        ],
+        "sOrderPolicy": "ascending-adjacency-kahn-fifo-reversed"
+      }
+    },
+    {
+      "sCase": "diamond",
+      "bAccepted": true,
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "a"
+          },
+          {
+            "sStepId": "b",
+            "saCommands": [
+              "{step:a.x}"
+            ]
+          },
+          {
+            "sStepId": "c",
+            "saCommands": [
+              "{step:a.x}"
+            ]
+          },
+          {
+            "saCommands": [
+              "{step:b.x} {step:c.x}"
+            ]
+          }
+        ]
+      },
+      "jsonExpected": {
+        "iStepCount": 4,
+        "listEdges": [
+          [
+            0,
+            1
+          ],
+          [
+            0,
+            2
+          ],
+          [
+            1,
+            3
+          ],
+          [
+            2,
+            3
+          ]
+        ],
+        "listReverseOrder": [
+          3,
+          2,
+          1,
+          0
+        ],
+        "sOrderPolicy": "ascending-adjacency-kahn-fifo-reversed"
+      }
+    },
+    {
+      "sCase": "first-directory-is-producer-no-implicit-edge",
+      "bAccepted": true,
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "bucket",
+            "saOutputDataFiles": [
+              "x"
+            ]
+          },
+          {
+            "sDirectory": "bucket"
+          }
+        ]
+      },
+      "jsonExpected": {
+        "iStepCount": 2,
+        "listEdges": [],
+        "listReverseOrder": [
+          1,
+          0
+        ],
+        "sOrderPolicy": "ascending-adjacency-kahn-fifo-reversed"
+      }
+    },
+    {
+      "sCase": "duplicate-normalized-directory-resolves-first",
+      "bAccepted": true,
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "src",
+            "saOutputDataFiles": [
+              "../bucket/x"
+            ]
+          },
+          {
+            "sDirectory": "bucket/./"
+          },
+          {
+            "sDirectory": "bucket"
+          }
+        ]
+      },
+      "jsonExpected": {
+        "iStepCount": 3,
+        "listEdges": [
+          [
+            0,
+            1
+          ]
+        ],
+        "listReverseOrder": [
+          1,
+          2,
+          0
+        ],
+        "sOrderPolicy": "ascending-adjacency-kahn-fifo-reversed"
+      }
+    },
+    {
+      "sCase": "full-output-path-matches-directory",
+      "bAccepted": true,
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "src",
+            "saOutputDataFiles": [
+              "../dest"
+            ]
+          },
+          {
+            "sDirectory": "dest"
+          }
+        ]
+      },
+      "jsonExpected": {
+        "iStepCount": 2,
+        "listEdges": [
+          [
+            0,
+            1
+          ]
+        ],
+        "listReverseOrder": [
+          1,
+          0
+        ],
+        "sOrderPolicy": "ascending-adjacency-kahn-fifo-reversed"
+      }
+    },
+    {
+      "sCase": "absolute-output-overrides-producer-directory",
+      "bAccepted": true,
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "src",
+            "saOutputDataFiles": [
+              "/dest/x"
+            ]
+          },
+          {
+            "sDirectory": "/dest"
+          }
+        ]
+      },
+      "jsonExpected": {
+        "iStepCount": 2,
+        "listEdges": [
+          [
+            0,
+            1
+          ]
+        ],
+        "listReverseOrder": [
+          1,
+          0
+        ],
+        "sOrderPolicy": "ascending-adjacency-kahn-fifo-reversed"
+      }
+    },
+    {
+      "sCase": "dot-components-and-repeated-separators",
+      "bAccepted": true,
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "src/.",
+            "saPlotFiles": [
+              "../dest//./sub/../x"
+            ]
+          },
+          {
+            "sDirectory": "dest/./"
+          }
+        ]
+      },
+      "jsonExpected": {
+        "iStepCount": 2,
+        "listEdges": [
+          [
+            0,
+            1
+          ]
+        ],
+        "listReverseOrder": [
+          1,
+          0
+        ],
+        "sOrderPolicy": "ascending-adjacency-kahn-fifo-reversed"
+      }
+    },
+    {
+      "sCase": "relative-leading-dotdot-is-retained",
+      "bAccepted": true,
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "src",
+            "saOutputDataFiles": [
+              "../../shared/x"
+            ]
+          },
+          {
+            "sDirectory": "../shared"
+          }
+        ]
+      },
+      "jsonExpected": {
+        "iStepCount": 2,
+        "listEdges": [
+          [
+            0,
+            1
+          ]
+        ],
+        "listReverseOrder": [
+          1,
+          0
+        ],
+        "sOrderPolicy": "ascending-adjacency-kahn-fifo-reversed"
+      }
+    },
+    {
+      "sCase": "absolute-dotdot-does-not-escape-root",
+      "bAccepted": true,
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "/src",
+            "saOutputDataFiles": [
+              "../../dest/x"
+            ]
+          },
+          {
+            "sDirectory": "/dest"
+          }
+        ]
+      },
+      "jsonExpected": {
+        "iStepCount": 2,
+        "listEdges": [
+          [
+            0,
+            1
+          ]
+        ],
+        "listReverseOrder": [
+          1,
+          0
+        ],
+        "sOrderPolicy": "ascending-adjacency-kahn-fifo-reversed"
+      }
+    },
+    {
+      "sCase": "all-matching-ancestor-directories",
+      "bAccepted": true,
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "src",
+            "saOutputDataFiles": [
+              "../a/b/x"
+            ]
+          },
+          {
+            "sDirectory": "a"
+          },
+          {
+            "sDirectory": "a/b"
+          }
+        ]
+      },
+      "jsonExpected": {
+        "iStepCount": 3,
+        "listEdges": [
+          [
+            0,
+            1
+          ],
+          [
+            0,
+            2
+          ]
+        ],
+        "listReverseOrder": [
+          2,
+          1,
+          0
+        ],
+        "sOrderPolicy": "ascending-adjacency-kahn-fifo-reversed"
+      }
+    },
+    {
+      "sCase": "implicit-edge-never-goes-backwards",
+      "bAccepted": true,
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "dest"
+          },
+          {
+            "sDirectory": "src",
+            "saOutputDataFiles": [
+              "../dest/x"
+            ]
+          }
+        ]
+      },
+      "jsonExpected": {
+        "iStepCount": 2,
+        "listEdges": [],
+        "listReverseOrder": [
+          1,
+          0
+        ],
+        "sOrderPolicy": "ascending-adjacency-kahn-fifo-reversed"
+      }
+    },
+    {
+      "sCase": "empty-producer-directory-does-not-infer-paths",
+      "bAccepted": true,
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "",
+            "saOutputDataFiles": [
+              "/dest/x"
+            ]
+          },
+          {
+            "sDirectory": "/dest"
+          }
+        ]
+      },
+      "jsonExpected": {
+        "iStepCount": 2,
+        "listEdges": [],
+        "listReverseOrder": [
+          1,
+          0
+        ],
+        "sOrderPolicy": "ascending-adjacency-kahn-fifo-reversed"
+      }
+    },
+    {
+      "sCase": "template-output-still-contributes-explicit-token",
+      "bAccepted": true,
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "source"
+          },
+          {
+            "sDirectory": "dest",
+            "saOutputDataFiles": [
+              "{step:source.out}"
+            ]
+          },
+          {
+            "sDirectory": "dest/{step:source.out}"
+          }
+        ]
+      },
+      "jsonExpected": {
+        "iStepCount": 3,
+        "listEdges": [
+          [
+            0,
+            1
+          ]
+        ],
+        "listReverseOrder": [
+          1,
+          2,
+          0
+        ],
+        "sOrderPolicy": "ascending-adjacency-kahn-fifo-reversed"
+      }
+    },
+    {
+      "sCase": "template-output-without-step-token-no-implicit-edge",
+      "bAccepted": true,
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "src",
+            "saOutputDataFiles": [
+              "../dest/{x}"
+            ]
+          },
+          {
+            "sDirectory": "dest"
+          }
+        ]
+      },
+      "jsonExpected": {
+        "iStepCount": 2,
+        "listEdges": [],
+        "listReverseOrder": [
+          1,
+          0
+        ],
+        "sOrderPolicy": "ascending-adjacency-kahn-fifo-reversed"
+      }
+    },
+    {
+      "sCase": "ordinary-ancestors-exclude-root",
+      "bAccepted": true,
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "/src",
+            "saOutputDataFiles": [
+              "/tmp/x"
+            ]
+          },
+          {
+            "sDirectory": "/"
+          }
+        ]
+      },
+      "jsonExpected": {
+        "iStepCount": 2,
+        "listEdges": [],
+        "listReverseOrder": [
+          1,
+          0
+        ],
+        "sOrderPolicy": "ascending-adjacency-kahn-fifo-reversed"
+      }
+    },
+    {
+      "sCase": "exact-root-output-can-match-root",
+      "bAccepted": true,
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "/src",
+            "saOutputDataFiles": [
+              "/"
+            ]
+          },
+          {
+            "sDirectory": "/"
+          }
+        ]
+      },
+      "jsonExpected": {
+        "iStepCount": 2,
+        "listEdges": [
+          [
+            0,
+            1
+          ]
+        ],
+        "listReverseOrder": [
+          1,
+          0
+        ],
+        "sOrderPolicy": "ascending-adjacency-kahn-fifo-reversed"
+      }
+    },
+    {
+      "sCase": "three-leading-slashes-normalize-ordinarily",
+      "bAccepted": true,
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "src",
+            "saOutputDataFiles": [
+              "///dest/x"
+            ]
+          },
+          {
+            "sDirectory": "/dest"
+          }
+        ]
+      },
+      "jsonExpected": {
+        "iStepCount": 2,
+        "listEdges": [
+          [
+            0,
+            1
+          ]
+        ],
+        "listReverseOrder": [
+          1,
+          0
+        ],
+        "sOrderPolicy": "ascending-adjacency-kahn-fifo-reversed"
+      }
+    },
+    {
+      "sCase": "reference-field-saDataCommands",
+      "bAccepted": true,
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "source"
+          },
+          {
+            "saDataCommands": [
+              "{step:source.out}"
+            ]
+          }
+        ]
+      },
+      "jsonExpected": {
+        "iStepCount": 2,
+        "listEdges": [
+          [
+            0,
+            1
+          ]
+        ],
+        "listReverseOrder": [
+          1,
+          0
+        ],
+        "sOrderPolicy": "ascending-adjacency-kahn-fifo-reversed"
+      }
+    },
+    {
+      "sCase": "reference-field-saPlotCommands",
+      "bAccepted": true,
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "source"
+          },
+          {
+            "saPlotCommands": [
+              "{step:source.out}"
+            ]
+          }
+        ]
+      },
+      "jsonExpected": {
+        "iStepCount": 2,
+        "listEdges": [
+          [
+            0,
+            1
+          ]
+        ],
+        "listReverseOrder": [
+          1,
+          0
+        ],
+        "sOrderPolicy": "ascending-adjacency-kahn-fifo-reversed"
+      }
+    },
+    {
+      "sCase": "reference-field-saTestCommands",
+      "bAccepted": true,
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "source"
+          },
+          {
+            "saTestCommands": [
+              "{step:source.out}"
+            ]
+          }
+        ]
+      },
+      "jsonExpected": {
+        "iStepCount": 2,
+        "listEdges": [
+          [
+            0,
+            1
+          ]
+        ],
+        "listReverseOrder": [
+          1,
+          0
+        ],
+        "sOrderPolicy": "ascending-adjacency-kahn-fifo-reversed"
+      }
+    },
+    {
+      "sCase": "reference-field-saOutputDataFiles",
+      "bAccepted": true,
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "source"
+          },
+          {
+            "saOutputDataFiles": [
+              "{step:source.out}"
+            ]
+          }
+        ]
+      },
+      "jsonExpected": {
+        "iStepCount": 2,
+        "listEdges": [
+          [
+            0,
+            1
+          ]
+        ],
+        "listReverseOrder": [
+          1,
+          0
+        ],
+        "sOrderPolicy": "ascending-adjacency-kahn-fifo-reversed"
+      }
+    },
+    {
+      "sCase": "reference-field-saPlotFiles",
+      "bAccepted": true,
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "source"
+          },
+          {
+            "saPlotFiles": [
+              "{step:source.out}"
+            ]
+          }
+        ]
+      },
+      "jsonExpected": {
+        "iStepCount": 2,
+        "listEdges": [
+          [
+            0,
+            1
+          ]
+        ],
+        "listReverseOrder": [
+          1,
+          0
+        ],
+        "sOrderPolicy": "ascending-adjacency-kahn-fifo-reversed"
+      }
+    },
+    {
+      "sCase": "reference-field-saDependencies",
+      "bAccepted": true,
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "source"
+          },
+          {
+            "saDependencies": [
+              "{step:source.out}"
+            ]
+          }
+        ]
+      },
+      "jsonExpected": {
+        "iStepCount": 2,
+        "listEdges": [
+          [
+            0,
+            1
+          ]
+        ],
+        "listReverseOrder": [
+          1,
+          0
+        ],
+        "sOrderPolicy": "ascending-adjacency-kahn-fifo-reversed"
+      }
+    },
+    {
+      "sCase": "reference-field-saSetupCommands",
+      "bAccepted": true,
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "source"
+          },
+          {
+            "saSetupCommands": [
+              "{step:source.out}"
+            ]
+          }
+        ]
+      },
+      "jsonExpected": {
+        "iStepCount": 2,
+        "listEdges": [
+          [
+            0,
+            1
+          ]
+        ],
+        "listReverseOrder": [
+          1,
+          0
+        ],
+        "sOrderPolicy": "ascending-adjacency-kahn-fifo-reversed"
+      }
+    },
+    {
+      "sCase": "reference-field-saCommands",
+      "bAccepted": true,
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": "source"
+          },
+          {
+            "saCommands": [
+              "{step:source.out}"
+            ]
+          }
+        ]
+      },
+      "jsonExpected": {
+        "iStepCount": 2,
+        "listEdges": [
+          [
+            0,
+            1
+          ]
+        ],
+        "listReverseOrder": [
+          1,
+          0
+        ],
+        "sOrderPolicy": "ascending-adjacency-kahn-fifo-reversed"
+      }
+    },
+    {
+      "sCase": "workflow-array",
+      "bAccepted": false,
+      "jsonWorkflow": [],
+      "sExpectedError": "workflow must be a JSON object"
+    },
+    {
+      "sCase": "missing-steps",
+      "bAccepted": false,
+      "jsonWorkflow": {},
+      "sExpectedError": "listSteps must be an array of step objects"
+    },
+    {
+      "sCase": "null-steps",
+      "bAccepted": false,
+      "jsonWorkflow": {
+        "listSteps": null
+      },
+      "sExpectedError": "listSteps must be an array of step objects"
+    },
+    {
+      "sCase": "nonobject-step",
+      "bAccepted": false,
+      "jsonWorkflow": {
+        "listSteps": [
+          4
+        ]
+      },
+      "sExpectedError": "each step must be a JSON object"
+    },
+    {
+      "sCase": "null-id",
+      "bAccepted": false,
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sStepId": null
+          }
+        ]
+      },
+      "sExpectedError": "sStepId must be a string"
+    },
+    {
+      "sCase": "numeric-directory",
+      "bAccepted": false,
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": 2
+          }
+        ]
+      },
+      "sExpectedError": "sDirectory must be a string"
+    },
+    {
+      "sCase": "string-command-field",
+      "bAccepted": false,
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "saCommands": "x"
+          }
+        ]
+      },
+      "sExpectedError": "saCommands must be an array of strings"
+    },
+    {
+      "sCase": "nonstring-command",
+      "bAccepted": false,
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "saCommands": [
+              3
+            ]
+          }
+        ]
+      },
+      "sExpectedError": "saCommands must be an array of strings"
+    },
+    {
+      "sCase": "null-output-field",
+      "bAccepted": false,
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "saPlotFiles": null
+          }
+        ]
+      },
+      "sExpectedError": "saPlotFiles must be an array of strings"
+    },
+    {
+      "sCase": "zero-positional",
+      "bAccepted": false,
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "saCommands": [
+              "{Step0.x}"
+            ]
+          }
+        ]
+      },
+      "sExpectedError": "positional reference must name an existing positive step"
+    },
+    {
+      "sCase": "out-of-range-positional",
+      "bAccepted": false,
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "saCommands": [
+              "{Step2.x}"
+            ]
+          }
+        ]
+      },
+      "sExpectedError": "positional reference must name an existing positive step"
+    },
+    {
+      "sCase": "unicode-decimal-positional",
+      "bAccepted": false,
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "saCommands": [
+              "{Step١.x}"
+            ]
+          }
+        ]
+      },
+      "sExpectedError": "positional references require positive ASCII indices"
+    },
+    {
+      "sCase": "nonreference-capitalized-prefix",
+      "bAccepted": false,
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "saCommands": [
+              "{StepExample.x}"
+            ]
+          }
+        ]
+      },
+      "sExpectedError": "positional references require positive ASCII indices"
+    },
+    {
+      "sCase": "overflow-positional",
+      "bAccepted": false,
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "saCommands": [
+              "{Step999999999999999999999999999999999999999.x}"
+            ]
+          }
+        ]
+      },
+      "sExpectedError": "positional reference is outside the candidate integer range"
+    },
+    {
+      "sCase": "double-root-directory",
+      "bAccepted": false,
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "//dest"
+          }
+        ]
+      },
+      "sExpectedError": "double-leading-slash paths are outside the normalized contract"
+    },
+    {
+      "sCase": "double-root-output",
+      "bAccepted": false,
+      "jsonWorkflow": {
+        "listSteps": [
+          {
+            "sDirectory": "src",
+            "saOutputDataFiles": [
+              "//dest/x"
+            ]
+          }
+        ]
+      },
+      "sExpectedError": "double-leading-slash paths are outside the normalized contract"
+    }
+  ]
+}

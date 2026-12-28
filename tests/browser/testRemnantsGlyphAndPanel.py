@@ -127,3 +127,64 @@ def testRemoveSelectedPostsTheChosenIdsAndShowsTheOutcome(pageDashboard, serverH
     assert listBodies == [{"listItemIds": ["s1"]}]
     assert pageDashboard.listPageErrors == []
     assert pageDashboard.listConsoleErrors == []
+
+
+
+def testAnAdviceAnswerDuringThePressKeepsTheRemnantsClick(pageDashboard, serverHub):
+    """Complete the real hub-advice render while a native press is held.
+
+    The later mouse-up must still read the remnants and open its panel.
+    """
+    _fnSeedScan(serverHub, [_fdictSessionItem(serverHub)])
+    dictHeld = {}
+    bReleased = False
+    bMouseHeld = False
+
+    def fnHoldAdvice(routeIntercepted):
+        dictHeld["route"] = routeIntercepted
+        dictHeld["response"] = routeIntercepted.fetch()
+        pageDashboard.evaluate("() => { window.bHasHeldAdviceResponse = true; }")
+
+    pageDashboard.add_init_script("window.bHasHeldAdviceResponse = false;")
+    pageDashboard.route("**/api/runtime/setup*", fnHoldAdvice)
+    try:
+        pageDashboard.goto(serverHub.fsBootstrapUrl(), wait_until="load")
+        pageDashboard.wait_for_selector("#btnRemnants", state="visible", timeout=15000)
+        pageDashboard.wait_for_function(
+            "() => window.bHasHeldAdviceResponse === true", timeout=15000)
+        assert dictHeld["response"].status == 200
+        pageDashboard.evaluate("""() => {
+            window.iObservedAdviceRenders = 0;
+            var fnSetAttentionItems = VaibifyRemnants.fnSetAttentionItems;
+            VaibifyRemnants.fnSetAttentionItems = function (listItems) {
+                fnSetAttentionItems.call(this, listItems);
+                window.iObservedAdviceRenders += 1;
+            };
+        }""")
+        dictBox = pageDashboard.locator("#btnRemnants").bounding_box()
+        assert dictBox is not None
+        pageDashboard.mouse.move(dictBox["x"] + dictBox["width"] / 2,
+                                 dictBox["y"] + dictBox["height"] / 2)
+        pageDashboard.mouse.down()
+        bMouseHeld = True
+        dictHeld["route"].fulfill(response=dictHeld["response"])
+        bReleased = True
+        pageDashboard.wait_for_function("() => window.iObservedAdviceRenders === 1", timeout=10000)
+        with pageDashboard.expect_response("**/api/system/remnants", timeout=10000) as responseRemnants:
+            pageDashboard.mouse.up()
+            bMouseHeld = False
+        assert responseRemnants.value.status == 200
+        elModal = pageDashboard.wait_for_selector("#modalInfo", timeout=10000)
+        sText = elModal.inner_text()
+        assert S_EVIDENCE in sText
+        assert S_REMEDY in sText
+        assert "Possibly orphaned" in sText
+        assert "ephemeralSecretFiles: ran, removed 3" in sText
+        assert pageDashboard.listPageErrors == []
+        assert pageDashboard.listConsoleErrors == []
+    finally:
+        if not bReleased and "response" in dictHeld:
+            dictHeld["route"].fulfill(response=dictHeld["response"])
+        if bMouseHeld:
+            pageDashboard.mouse.up()
+        pageDashboard.unroute("**/api/runtime/setup*", fnHoldAdvice)

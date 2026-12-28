@@ -55,6 +55,7 @@ from vaibify.docker.dockerConnection import (
     _fnEnsureDockerHost,
 )
 from vaibify.docker import disposableSpecification
+from vaibify.docker.completeOutputRead import fdockerReadOutputCompletely
 
 logger = logging.getLogger("vaibify")
 
@@ -121,7 +122,8 @@ def fdockerCreateDisposableClient(iTimeoutSeconds=None):
     _fnEnsureDockerHost()
     if iTimeoutSeconds is None:
         iTimeoutSeconds = I_DAEMON_TIMEOUT_SECONDS
-    return _fmoduleGetDocker().from_env(timeout=iTimeoutSeconds)
+    return fdockerReadOutputCompletely(
+        _fmoduleGetDocker().from_env(timeout=iTimeoutSeconds))
 
 
 def fdictCreateDisposableGateway(dockerDisposable, sResourceName=""):
@@ -599,7 +601,7 @@ def _fnStreamArchiveThroughExec(dictGateway, dictHandle, baRepacked,
         socketRaw.shutdown(socket.SHUT_WR)
         dictPumped = disposableSpecification.fdictPumpBoundedExecStream(
             socketRaw, disposableSpecification.I_DEFAULT_OUTPUT_CAP_BYTES,
-            fDeadlineMonotonic)
+            fDeadlineMonotonic, bExitCodeIsTheAnswer=True)
     finally:
         socketRaw.close()
     if dictPumped["bDeadlineExceeded"]:

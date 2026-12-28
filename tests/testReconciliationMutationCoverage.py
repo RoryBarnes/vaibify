@@ -16,6 +16,8 @@ force-abandon lifecycle landed with slice 5 in
 surface is unit-tested in ``testPoisonRecord.py``.
 """
 
+from vaibify.config import registryManager as moduleRegistryCoordinator
+
 import datetime
 import json
 import multiprocessing
@@ -89,12 +91,14 @@ def _fsJournalDeadHelperRecord():
 
 
 def _fnCrashMidExecOperationInChildProcess(
-    sLockDirectory, sJournalDirectory, sProjectName,
+    sLockDirectory, sJournalDirectory, sProjectName, sCoordinatorPath,
 ):
     """Child: claim the flock, journal an IN_FLIGHT exec, SIGKILL self."""
     import vaibify.config.containerLock as childLockModule
     import vaibify.config.operationJournal as childJournalModule
     childLockModule._S_LOCK_DIRECTORY = sLockDirectory
+    from vaibify.config import registryManager as moduleRegistryCoordinator
+    moduleRegistryCoordinator._S_LOCK_PATH = sCoordinatorPath
     childJournalModule._S_JOURNAL_DIRECTORY = sJournalDirectory
     childLockModule.ffileAcquireContainerLock(sProjectName, 8123)
     sOperationId = childJournalModule.fsPrepareOperation(
@@ -114,8 +118,7 @@ def _fnCrashChildMidOperation():
         args=(
             containerLock._S_LOCK_DIRECTORY,
             operationJournal._S_JOURNAL_DIRECTORY,
-            S_PROJECT,
-        ),
+            S_PROJECT, moduleRegistryCoordinator._S_LOCK_PATH),
     )
     processChild.start()
     processChild.join(timeout=30)

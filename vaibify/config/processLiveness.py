@@ -155,11 +155,8 @@ def fdatetimeReadProcessStartClock(iPid):
     if not fbIsUsablePid(iPid):
         return None
     sElapsed = _fsReadElapsedTimeFromProcessStatus(iPid)
-    dElapsedSeconds = fdParseElapsedSeconds(sElapsed)
-    if dElapsedSeconds is None:
-        return None
     datetimeNow = datetime.datetime.now(datetime.timezone.utc)
-    return datetimeNow - datetime.timedelta(seconds=dElapsedSeconds)
+    return _fdatetimeStartFromElapsed(datetimeNow, sElapsed)
 
 
 def fdParseElapsedSeconds(sElapsed):
@@ -169,10 +166,13 @@ def fdParseElapsedSeconds(sElapsed):
     )
     if matchElapsed is None:
         return None
-    iDays, iHours, iMinutes, iSeconds = (
-        int(sPart or 0) for sPart in matchElapsed.groups()
-    )
-    return float(((iDays * 24 + iHours) * 60 + iMinutes) * 60 + iSeconds)
+    try:
+        iDays, iHours, iMinutes, iSeconds = (
+            int(sPart or 0) for sPart in matchElapsed.groups()
+        )
+        return float(((iDays * 24 + iHours) * 60 + iMinutes) * 60 + iSeconds)
+    except (ValueError, OverflowError):
+        return None
 
 
 def _fsReadElapsedTimeFromProcessStatus(iPid):
@@ -221,7 +221,8 @@ def ftEnumerateSessionMembers(iSessionLeader):
     every Linux drain quarantine over a corpse (found by CI — macOS
     happened not to surface it).
 
-    ``(False, [])`` means the enumeration itself failed — no proof,
+    ``(False, [])`` means the enumeration itself failed, or listed no
+    process at all, which is never true of a running host — no proof,
     which callers must treat as "cannot settle", never as empty.
     """
     if not fbIsUsablePid(iSessionLeader):
@@ -237,6 +238,7 @@ def ftEnumerateSessionMembers(iSessionLeader):
         return (False, [])
     if processResult.returncode != 0:
         return (False, [])
+    bListedAnyProcess = False
     listMemberPids = []
     for sLine in processResult.stdout.splitlines():
         tParts = sLine.split()
@@ -246,6 +248,9 @@ def ftEnumerateSessionMembers(iSessionLeader):
             iPid, iProcessGroup = int(tParts[0]), int(tParts[1])
         except ValueError:
             continue
+        if not fbIsUsablePid(iPid):
+            continue
+        bListedAnyProcess = True
         if tParts[2].startswith("Z"):
             continue
         try:
@@ -254,7 +259,7 @@ def ftEnumerateSessionMembers(iSessionLeader):
             continue
         if iSessionId == iSessionLeader or iProcessGroup == iSessionLeader:
             listMemberPids.append(iPid)
-    return (True, listMemberPids)
+    return (bListedAnyProcess, listMemberPids)
 
 
 def flistEnumerateProcessesNamed(sCommandName):
@@ -267,7 +272,8 @@ def flistEnumerateProcessesNamed(sCommandName):
     costs the same one spawn as a host carrying none. ``datetimeStart``
     is ``None`` when the elapsed field is unreadable. The command is
     the LAST column, so the one variable-width field is the tail of
-    each line. ``None`` means the enumeration itself failed, which a
+    each line. ``None`` means the enumeration itself failed, or listed no
+    process at all, which is never true of a running host. That is what a
     caller must report as unknown and never as "none running".
     """
     try:
@@ -285,8 +291,12 @@ def flistEnumerateProcessesNamed(sCommandName):
 
 
 def _flistParseProcessesNamed(sOutput, sCommandName, iOwnUid):
-    """Parse the five-column ``ps`` listing into this user's named rows."""
+    """Parse the five-column ``ps`` listing into this user's named rows.
+
+    ``None`` when no line describes a process, whoever owns it.
+    """
     listRows = []
+    bListedAnyProcess = False
     datetimeNow = datetime.datetime.now(datetime.timezone.utc)
     for sLine in sOutput.splitlines():
         tParts = sLine.split(None, 4)
@@ -296,6 +306,9 @@ def _flistParseProcessesNamed(sOutput, sCommandName, iOwnUid):
             iPid, iParentPid, iUid = int(tParts[0]), int(tParts[1]), int(tParts[2])
         except ValueError:
             continue
+        if not fbIsUsablePid(iPid):
+            continue
+        bListedAnyProcess = True
         sCommand = tParts[4].strip()
         if iUid != iOwnUid or not sCommand:
             continue
@@ -305,6 +318,8 @@ def _flistParseProcessesNamed(sOutput, sCommandName, iOwnUid):
             "iPid": iPid, "iParentPid": iParentPid, "sCommand": sCommand,
             "datetimeStart": _fdatetimeStartFromElapsed(datetimeNow, tParts[3]),
         })
+    if not bListedAnyProcess:
+        return None
     return listRows
 
 
@@ -313,7 +328,11 @@ def _fdatetimeStartFromElapsed(datetimeNow, sElapsed):
     dElapsedSeconds = fdParseElapsedSeconds(sElapsed)
     if dElapsedSeconds is None:
         return None
-    return datetimeNow - datetime.timedelta(seconds=dElapsedSeconds)
+    # Even a newborn process can have a ps elapsed field older than year one.
+    try:
+        return datetimeNow - datetime.timedelta(seconds=dElapsedSeconds)
+    except OverflowError:
+        return None
 
 
 def fdictEnumerateStartClocks():
@@ -322,7 +341,8 @@ def fdictEnumerateStartClocks():
     The batch form of :func:`fdatetimeReadProcessStartClock` for a
     caller that must judge many recorded pids at once (the keep-alive
     spawn ledger's prune): one ``ps`` instead of one per pid. ``None``
-    means the listing itself failed.
+    means the listing itself failed, or named no process, which is never
+    true of a running host.
     """
     try:
         processResult = subprocess.run(
@@ -339,8 +359,10 @@ def fdictEnumerateStartClocks():
         tParts = sLine.split()
         if len(tParts) != 2 or not tParts[0].isdigit():
             continue
-        dictClocks[int(tParts[0])] = _fdatetimeStartFromElapsed(datetimeNow, tParts[1])
-    return dictClocks
+        iPid = int(tParts[0])
+        if fbIsUsablePid(iPid):
+            dictClocks[iPid] = _fdatetimeStartFromElapsed(datetimeNow, tParts[1])
+    return dictClocks or None
 
 
 def fsReadProcessCommandName(iPid):

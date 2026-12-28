@@ -362,16 +362,29 @@ class _FakeCouncilDaemon:
             return (sMessage.encode("utf-8"), self.iExtractExitCode)
         return self.fnHandleTurn(dictExec)
 
+    def _fbaReceiveToEnd(self, socketDaemon):
+        """Read all input, asking again whenever a wait runs out.
+
+        On macOS a blocking read has been seen to sleep through the end
+        of the stream, mostly under load, so one read without a timeout
+        can wait forever.
+        """
+        baReceived = b""
+        socketDaemon.settimeout(agentCouncilRunner.F_STREAM_POLL_SECONDS)
+        while True:
+            try:
+                baChunk = socketDaemon.recv(65536)
+            except socket.timeout:
+                continue
+            if not baChunk:
+                socketDaemon.settimeout(None)
+                return baReceived
+            baReceived += baChunk
+
     def _fnServeExec(self, dictExec, socketDaemon):
         try:
             if dictExec["bStdin"]:
-                baReceived = b""
-                while True:
-                    baChunk = socketDaemon.recv(65536)
-                    if not baChunk:
-                        break
-                    baReceived += baChunk
-                dictExec["baStdin"] = baReceived
+                dictExec["baStdin"] = self._fbaReceiveToEnd(socketDaemon)
             baOutput, iExitCode = self._ftAnswerExec(dictExec)
             dictExec["iExitCode"] = iExitCode
             if baOutput is None:
@@ -1209,6 +1222,27 @@ async def flistDriveOneTurn(connectionRunner, dictTurnRequest):
 
 def fbaSnapshotAlpha():
     return fbaBuildSnapshotTar({"src/stepAlpha.py": b"value = 1\n"})
+
+
+def testTheFakeDaemonAsksAgainWhenAWaitForInputRunsOut(daemonFake):
+    """A read that sleeps through the end must not hold the turn."""
+    listReads = [socket.timeout(), b"first ", socket.timeout(), b"second", b""]
+    listTimeouts = []
+
+    def fbaReceive(iByteCount):
+        assert listTimeouts and listTimeouts[-1] is not None
+        jsonNext = listReads.pop(0)
+        if isinstance(jsonNext, Exception):
+            raise jsonNext
+        return jsonNext
+
+    socketStandIn = types.SimpleNamespace(
+        settimeout=listTimeouts.append, recv=fbaReceive,
+        sendall=lambda baFrame: None, close=lambda: None)
+    dictExec = {"listCommand": ["true"], "bStdin": True, "baStdin": b""}
+    daemonFake._fnServeExec(dictExec, socketStandIn)
+    assert dictExec["baStdin"] == b"first second"
+    assert listTimeouts[-1] is None
 
 
 def testClaudeTurnRunsThroughTheGatewayAndSettlesTerminal(

@@ -33,17 +33,33 @@ def test_right_clicking_the_highlight_after_a_refusal_copies_it(
     """
     dictBox = fdictSelectThePrintedToken(pageDashboard, serverHub)
     pageDashboard.locator(".toast.error").first.wait_for(timeout=5000)
-    sRefused = pageDashboard.evaluate("() => window.listClipboardWrites[0]")
-    pageDashboard.evaluate("() => { window.bRefuseClipboardWrites = false; }")
+    # Sample after the existing 200 ms debounce, including the final drag.
+    dictRefusedSnapshot = pageDashboard.evaluate("""() => new Promise((fnResolve) => {
+        window.setTimeout(() => fnResolve({
+            sSelection: window.listClipboardWrites[
+                window.listClipboardWrites.length - 1],
+            iWriteCount: window.listClipboardWrites.length,
+        }), 200);
+    })""")
+    sRefused = dictRefusedSnapshot["sSelection"]
+    assert S_COPY_TOKEN in sRefused, "the final refused copy lost the token"
+    pageDashboard.evaluate("""() => {
+        window.bRefuseClipboardWrites = false;
+        window.bRightClickDelivered = false;
+        document.querySelector('.xterm').addEventListener('contextmenu',
+            () => { window.bRightClickDelivered = true; }, {once: true});
+    }""")
     pageDashboard.mouse.click(
         dictBox["x"] + dictBox["width"] * 0.5,
         dictBox["y"] + dictBox["height"] * 0.5,
         button="right",
     )
     pageDashboard.wait_for_function(
-        "() => window.listClipboardWrites.length > 1", timeout=5000)
+        "() => window.bRightClickDelivered", timeout=5000,
+    )
     listWrites = pageDashboard.evaluate("() => window.listClipboardWrites")
-    assert listWrites[-1] == sRefused and S_COPY_TOKEN in listWrites[-1], (
+    assert (len(listWrites) > dictRefusedSnapshot["iWriteCount"]
+            and listWrites[-1] == sRefused and S_COPY_TOKEN in listWrites[-1]), (
         "the right-click did not write the highlighted text the refused "
         f"copy had: {listWrites!r}"
     )

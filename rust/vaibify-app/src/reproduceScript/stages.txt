@@ -1,0 +1,15 @@
+if sVaibifyDropped=$(env -u OPENBLAS_CORETYPE -u NPY_DISABLE_CPU_FEATURES -u OPENBLAS_NUM_THREADS -u OMP_NUM_THREADS -u GLIBC_TUNABLES python3 -I "$sVaibifyAssessor" \
+        capabilities --scratch "$sVaibifyScratch"); then
+    :
+else
+    echo "Could not run: the processor's capabilities could not be read" >&2
+    exit 4
+fi
+while IFS= read -r sVaibifyKey; do
+    case "$sVaibifyKey" in
+        '') ;;
+        OPENBLAS_CORETYPE|NPY_DISABLE_CPU_FEATURES|OPENBLAS_NUM_THREADS|OMP_NUM_THREADS|GLIBC_TUNABLES) unset "$sVaibifyKey" ;;
+        *) echo "Could not run: the capability reading named $sVaibifyKey" >&2; exit 4 ;;
+    esac
+done <<< "$sVaibifyDropped"
+python3 "$sVaibifyAssessor" probe --scratch "$sVaibifyScratch" || echo "vaibify: the library probe did not run" >&2

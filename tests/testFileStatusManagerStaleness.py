@@ -14,7 +14,6 @@ import pytest
 from vaibify.gui.fileStatusManager import (
     _fbAnyMtimeNewerThan,
     _fdictDetectChangedFiles,
-    _fiMtimeStalenessSignal,
     _flistNewerPaths,
     _fnInvalidateDownstreamStep,
     _fnInvalidateStepFiles,
@@ -78,6 +77,80 @@ def test_fnInvalidateDownstreamStep_demotes_passed_states(sPassedState):
     assert dictV["sUnitTest"] == "untested"
     assert dictV["sQuantitative"] == "untested"
     assert dictV["bUpstreamModified"] is True
+
+
+# ---------------------------------------------------------------
+# A pass beside a failed or untested category must still demote.
+# ---------------------------------------------------------------
+
+
+def _fdictMixedVerification(sOverall):
+    """Return one passed, one failed and one unnecessary category."""
+    return {
+        "sUnitTest": sOverall, "sIntegrity": "passed",
+        "sQualitative": "failed", "sQuantitative": "unnecessary",
+    }
+
+
+def _fnAssertOnlyThePassWasReset(dictVerification, sOverall):
+    """The failure and the category with no commands are left as they were."""
+    assert dictVerification["sIntegrity"] == "untested"
+    assert dictVerification["sQualitative"] == "failed"
+    assert dictVerification["sQuantitative"] == "unnecessary"
+    assert dictVerification["sUnitTest"] == sOverall
+
+
+@pytest.mark.parametrize("sOverall", ["failed", "untested"])
+def test_a_data_change_resets_a_pass_beside_a_failure(sOverall):
+    """New output bytes reset a pass even when the overall result is not green.
+
+    Kills: skipping the reset unless the overall result has passed.
+    """
+    dictStep = {
+        "saOutputDataFiles": ["data.out"],
+        "dictVerification": _fdictMixedVerification(sOverall),
+    }
+    _fnInvalidateStepFiles(dictStep, ["/repo/data.out"], {}, "/repo")
+    _fnAssertOnlyThePassWasReset(dictStep["dictVerification"], sOverall)
+
+
+@pytest.mark.parametrize("sOverall", ["failed", "untested"])
+def test_an_input_change_resets_a_pass_beside_a_failure(sOverall):
+    """New input bytes reset a pass even when the overall result is not green.
+
+    Kills: skipping the reset unless the overall result has passed.
+    """
+    dictStep = {
+        "saInputDataFiles": ["input.csv"],
+        "dictVerification": _fdictMixedVerification(sOverall),
+    }
+    _fnInvalidateStepFiles(dictStep, ["/repo/input.csv"], {}, "/repo")
+    _fnAssertOnlyThePassWasReset(dictStep["dictVerification"], sOverall)
+
+
+@pytest.mark.parametrize("sOverall", ["failed", "untested"])
+def test_an_upstream_change_resets_a_pass_beside_a_failure(sOverall):
+    """An upstream change resets a pass even when the overall is not green.
+
+    Kills: skipping the reset unless the overall result has passed.
+    """
+    dictStep = {"dictVerification": _fdictMixedVerification(sOverall)}
+    _fnInvalidateDownstreamStep(dictStep)
+    _fnAssertOnlyThePassWasReset(dictStep["dictVerification"], sOverall)
+
+
+def test_a_data_change_does_not_erase_a_failure():
+    """A failed test stays failed until it is run again.
+
+    Kills: resetting every category that has commands, passed or not.
+    """
+    dictStep = {
+        "saOutputDataFiles": ["data.out"],
+        "dictVerification": {"sUnitTest": "failed", "sIntegrity": "failed"},
+    }
+    _fnInvalidateStepFiles(dictStep, ["/repo/data.out"], {}, "/repo")
+    assert dictStep["dictVerification"]["sUnitTest"] == "failed"
+    assert dictStep["dictVerification"]["sIntegrity"] == "failed"
 
 
 # ---------------------------------------------------------------
@@ -184,44 +257,32 @@ def test_fdictDetectChangedFiles_detects_change_when_not_running():
 
 
 # ---------------------------------------------------------------
-# fbReconcileUpstreamFlags clear-branch must fire when iSignal == 0.
+# fbReconcileUpstreamFlags with no record of what the step consumed:
+# the step last ran outside vaibify, so only the times can speak.
 # ---------------------------------------------------------------
 
 
-def _dictWorkflowWithUpstreamEdge(dictDownVerification):
-    """Step 1 references {Step01.x}, so step 1's upstream is step 0."""
-    return {
-        "listSteps": [
-            {
-                "sDirectory": "/ws/step0",
-                "saOutputDataFiles": ["a.out"],
-                "dictVerification": {},
-            },
-            {
-                "sDirectory": "/ws/step1",
-                "saDataCommands": ["python run.py {Step01.x}"],
-                "saOutputDataFiles": ["b.out"],
-                "dictVerification": dictDownVerification,
-            },
-        ],
-    }
+def _ftVerificationAfterReconcile(iUpMtime, iOutputMtime, dictBefore):
+    """Return ``(changed, step 1's block)`` for one unrecorded upstream file."""
+    dictWorkflow = {"listSteps": [
+        {"sDirectory": "/ws/step0", "dictVerification": {}},
+        {"sDirectory": "/ws/step1", "dictVerification": dict(dictBefore)},
+    ]}
+    bChanged = fbReconcileUpstreamFlags(dictWorkflow, {1: {
+        "listOutputMtimes": [iOutputMtime],
+        "dictUpstreamFiles": {"step0/a.out": {
+            "iMtime": iUpMtime, "sSha256": "1" * 64}}}})
+    return bChanged, dictWorkflow["listSteps"][1]["dictVerification"]
 
 
 def test_fbReconcileUpstreamFlags_clears_flag_when_downstream_fresh():
-    """A fresh downstream clears its bUpstreamModified flag (iSignal == 0).
+    """A strictly newer output clears the flag (iSignal == 0).
 
-    Kills: Line 847: fbReconcileUpstreamFlags clear-branch
+    Kills: fbReconcileUpstreamFlags clear-branch
     'iSignal == 0' -> 'iSignal == 2'
     """
-    dictWorkflow = _dictWorkflowWithUpstreamEdge(
-        {"bUpstreamModified": True},
-    )
-    # Downstream (step 1) mtime >= upstream (step 0) mtime -> fresh.
-    dictMaxMtimeByStep = {"0": "100", "1": "100"}
-    bChanged = fbReconcileUpstreamFlags(dictWorkflow, dictMaxMtimeByStep)
-    assert bChanged is True
-    dictV = dictWorkflow["listSteps"][1]["dictVerification"]
-    assert dictV.get("bUpstreamModified") is None
+    assert _ftVerificationAfterReconcile(
+        100, 101, {"bUpstreamModified": True}) == (True, {})
 
 
 def test_fbReconcileUpstreamFlags_sets_flag_when_downstream_stale():
@@ -231,42 +292,18 @@ def test_fbReconcileUpstreamFlags_sets_flag_when_downstream_stale():
     upstream mtime exceeds the downstream mtime, hiding a real
     upstream-changed condition.
     """
-    dictWorkflow = _dictWorkflowWithUpstreamEdge({})
-    # Upstream (step 0) newer than downstream (step 1) -> stale.
-    dictMaxMtimeByStep = {"0": "200", "1": "100"}
-    bChanged = fbReconcileUpstreamFlags(dictWorkflow, dictMaxMtimeByStep)
-    assert bChanged is True
-    dictV = dictWorkflow["listSteps"][1]["dictVerification"]
-    assert dictV.get("bUpstreamModified") is True
+    assert _ftVerificationAfterReconcile(200, 100, {}) == (
+        True, {"bUpstreamModified": True})
 
 
-# ---------------------------------------------------------------
-# _fiMtimeStalenessSignal: equal same-second mtimes are NOT stale.
-# ---------------------------------------------------------------
+def test_equal_mtimes_with_no_record_do_not_prove_the_step_current():
+    """Whole-second times cannot order two writes in the same second.
 
-
-def test_fiMtimeStalenessSignal_equal_mtimes_is_fresh():
-    """Equal same-second upstream/downstream mtimes are fresh, not stale.
-
-    Kills: Line 878: _fiMtimeStalenessSignal upstream comparison
-    '>' -> '>='
+    Kills: accepting an output that is only as new as the upstream file,
+    where the rule asks for strictly newer.
     """
-    iSignal = _fiMtimeStalenessSignal(
-        1, {1: {0}}, {"0": "100", "1": "100"},
-    )
-    assert iSignal == 0
-
-
-def test_fiMtimeStalenessSignal_older_downstream_is_stale():
-    """A strictly newer upstream marks the downstream stale (signal 1).
-
-    Kills: a mutation that fails to flag staleness when the upstream
-    mtime strictly exceeds the downstream mtime.
-    """
-    iSignal = _fiMtimeStalenessSignal(
-        1, {1: {0}}, {"0": "200", "1": "100"},
-    )
-    assert iSignal == 1
+    assert _ftVerificationAfterReconcile(100, 100, {}) == (
+        True, {"bUpstreamModified": True})
 
 
 # ---------------------------------------------------------------

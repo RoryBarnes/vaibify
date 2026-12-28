@@ -1,0 +1,72 @@
+name: native-dependency-source
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/nativeDependencySource.yml'
+      - 'tools/prepareNativeDependencySource.py'
+      - 'tools/nativeDependencySourceRequest.json'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  source:
+    name: Native dependency source DATA, no candidate build
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          fetch-depth: 1
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.13'
+      - name: Prepare the existing pinned Cargo toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir "$RUNNER_TEMP/vaibify-native-source-toolchain"
+          set +e
+          rustup toolchain install 1.92.0 --profile minimal \
+            > "$RUNNER_TEMP/vaibify-native-source-toolchain/install.stdout.bin" \
+            2> "$RUNNER_TEMP/vaibify-native-source-toolchain/install.stderr.bin"
+          iExit=$?
+          printf '%s\n' "$iExit" > "$RUNNER_TEMP/vaibify-native-source-toolchain/install.exit.txt"
+          exit "$iExit"
+      - name: Produce source closure from the explicit metadata request
+        shell: bash
+        run: |
+          set -euo pipefail
+          sCargoPath="$(rustup which --toolchain 1.92.0 cargo)"
+          sRustcPath="$(rustup which --toolchain 1.92.0 rustc)"
+          sSourceCommit="$(git rev-parse HEAD)"
+          python -I -S -B tools/prepareNativeDependencySource.py \
+            --request tools/nativeDependencySourceRequest.json \
+            --cargo "$sCargoPath" --rustc "$sRustcPath" \
+            --checkout-commit "$sSourceCommit" \
+            --output "$RUNNER_TEMP/vaibify-native-dependency-source-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+      - name: Retain all partial command evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: native-dependency-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/vaibify-native-source-toolchain/**
+            ${{ runner.temp }}/vaibify-native-dependency-source-${{ github.run_id }}-${{ github.run_attempt }}/evidence/**
+          include-hidden-files: true
+          if-no-files-found: error
+      - name: Retain the bounded successfully inventoried source tree
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: native-dependency-source-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/vaibify-native-dependency-source-${{ github.run_id }}-${{ github.run_attempt }}/metadata-workspace/**
+          include-hidden-files: true
+          if-no-files-found: error

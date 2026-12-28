@@ -451,7 +451,7 @@ def test_collect_marker_paths_namespace_separates_workflows():
 
 
 def test_marker_name_sanitizes_paths():
-    assert fsMarkerNameFromStepDirectory("/a/b/c") == "a_b_c.json"
+    assert fsMarkerNameFromStepDirectory("/a/b/c") == "a~1b~1c.json"
     assert fsMarkerNameFromStepDirectory(
         "step01/") == "step01.json"
 

@@ -1,0 +1,25 @@
+{
+  "bWarnedHundredSteps": false,
+  "iNumberOfCores": 1,
+  "listSteps": [
+    {
+      "bInteractive": false,
+      "bNoInputData": true,
+      "bPlotOnly": false,
+      "bRunEnabled": true,
+      "dictVerification": {},
+      "sDirectory": "InitialOutput",
+      "sName": "Initial output",
+      "sStepId": "10101010-1010-4010-8010-101010101010",
+      "saDataCommands": [],
+      "saInputDataFiles": [],
+      "saOutputDataFiles": [],
+      "saPlotCommands": [],
+      "saPlotFiles": [],
+      "saTestCommands": []
+    }
+  ],
+  "sFigureType": "png",
+  "sPlotDirectory": "plots",
+  "sWorkflowName": "Owned latency fixture"
+}

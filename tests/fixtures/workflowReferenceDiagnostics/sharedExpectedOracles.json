@@ -1,0 +1,2868 @@
+{
+  "listAccepted": [
+    {
+      "sName": "empty-workflow",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": []
+        },
+        "listCaptures": []
+      },
+      "dictExpected": {
+        "listTextReports": [],
+        "listWarnings": []
+      }
+    },
+    {
+      "sName": "step-with-no-reference-fields",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            {}
+          ]
+        },
+        "listCaptures": []
+      },
+      "dictExpected": {
+        "listTextReports": [],
+        "listWarnings": []
+      }
+    },
+    {
+      "sName": "known-prior-symbolic",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            {
+              "sStepId": "a",
+              "saOutputDataFiles": [
+                "x.csv"
+              ]
+            },
+            {
+              "sStepId": "b",
+              "saDataCommands": [
+                "{step:a.x}"
+              ]
+            }
+          ]
+        },
+        "listCaptures": [
+          {
+            "sText": "{step:a.x}",
+            "listPositional": [],
+            "listSymbolic": [
+              [
+                "a",
+                "x"
+              ]
+            ]
+          }
+        ]
+      },
+      "dictExpected": {
+        "listTextReports": [
+          {
+            "iStepIndex": 1,
+            "sText": "{step:a.x}",
+            "listSymbolicWarnings": [],
+            "listResidualStepTokens": [
+              "{step:a.x}"
+            ],
+            "listResidualWorkflowTokens": [
+              "{step:a.x}"
+            ],
+            "listPositionalWarningGroups": []
+          }
+        ],
+        "listWarnings": []
+      }
+    },
+    {
+      "sName": "unknown-symbolic-id",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            {
+              "saDataCommands": [
+                "{step:ghost.x}"
+              ]
+            }
+          ]
+        },
+        "listCaptures": [
+          {
+            "sText": "{step:ghost.x}",
+            "listPositional": [],
+            "listSymbolic": [
+              [
+                "ghost",
+                "x"
+              ]
+            ]
+          }
+        ]
+      },
+      "dictExpected": {
+        "listTextReports": [
+          {
+            "iStepIndex": 0,
+            "sText": "{step:ghost.x}",
+            "listSymbolicWarnings": [
+              "Step01: reference {step:ghost.x} names no step id"
+            ],
+            "listResidualStepTokens": [
+              "{step:ghost.x}"
+            ],
+            "listResidualWorkflowTokens": [
+              "{step:ghost.x}"
+            ],
+            "listPositionalWarningGroups": []
+          }
+        ],
+        "listWarnings": [
+          "Step01: reference {step:ghost.x} names no step id"
+        ]
+      }
+    },
+    {
+      "sName": "missing-output-before-self-diagnostic",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            {
+              "sStepId": "a",
+              "saDataCommands": [
+                "{step:a.x}"
+              ]
+            }
+          ]
+        },
+        "listCaptures": [
+          {
+            "sText": "{step:a.x}",
+            "listPositional": [],
+            "listSymbolic": [
+              [
+                "a",
+                "x"
+              ]
+            ]
+          }
+        ]
+      },
+      "dictExpected": {
+        "listTextReports": [
+          {
+            "iStepIndex": 0,
+            "sText": "{step:a.x}",
+            "listSymbolicWarnings": [
+              "Step01: reference {step:a.x} has no matching output file in that step"
+            ],
+            "listResidualStepTokens": [
+              "{step:a.x}"
+            ],
+            "listResidualWorkflowTokens": [
+              "{step:a.x}"
+            ],
+            "listPositionalWarningGroups": []
+          }
+        ],
+        "listWarnings": [
+          "Step01: reference {step:a.x} has no matching output file in that step"
+        ]
+      }
+    },
+    {
+      "sName": "symbolic-self",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            {
+              "sStepId": "a",
+              "saOutputDataFiles": [
+                "x.csv"
+              ],
+              "saDataCommands": [
+                "{step:a.x}"
+              ]
+            }
+          ]
+        },
+        "listCaptures": [
+          {
+            "sText": "{step:a.x}",
+            "listPositional": [],
+            "listSymbolic": [
+              [
+                "a",
+                "x"
+              ]
+            ]
+          }
+        ]
+      },
+      "dictExpected": {
+        "listTextReports": [
+          {
+            "iStepIndex": 0,
+            "sText": "{step:a.x}",
+            "listSymbolicWarnings": [
+              "Step01: reference {step:a.x} points to a later step (circular dependency)"
+            ],
+            "listResidualStepTokens": [
+              "{step:a.x}"
+            ],
+            "listResidualWorkflowTokens": [
+              "{step:a.x}"
+            ],
+            "listPositionalWarningGroups": []
+          }
+        ],
+        "listWarnings": [
+          "Step01: reference {step:a.x} points to a later step (circular dependency)"
+        ]
+      }
+    },
+    {
+      "sName": "symbolic-later",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            {
+              "sStepId": "a",
+              "saDataCommands": [
+                "{step:b.x}"
+              ]
+            },
+            {
+              "sStepId": "b",
+              "saOutputDataFiles": [
+                "x.csv"
+              ]
+            }
+          ]
+        },
+        "listCaptures": [
+          {
+            "sText": "{step:b.x}",
+            "listPositional": [],
+            "listSymbolic": [
+              [
+                "b",
+                "x"
+              ]
+            ]
+          }
+        ]
+      },
+      "dictExpected": {
+        "listTextReports": [
+          {
+            "iStepIndex": 0,
+            "sText": "{step:b.x}",
+            "listSymbolicWarnings": [
+              "Step01: reference {step:b.x} points to a later step (circular dependency)"
+            ],
+            "listResidualStepTokens": [
+              "{step:b.x}"
+            ],
+            "listResidualWorkflowTokens": [
+              "{step:b.x}"
+            ],
+            "listPositionalWarningGroups": []
+          }
+        ],
+        "listWarnings": [
+          "Step01: reference {step:b.x} points to a later step (circular dependency)"
+        ]
+      }
+    },
+    {
+      "sName": "later-id-missing-output",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            {
+              "sStepId": "a",
+              "saDataCommands": [
+                "{step:b.x}"
+              ]
+            },
+            {
+              "sStepId": "b"
+            }
+          ]
+        },
+        "listCaptures": [
+          {
+            "sText": "{step:b.x}",
+            "listPositional": [],
+            "listSymbolic": [
+              [
+                "b",
+                "x"
+              ]
+            ]
+          }
+        ]
+      },
+      "dictExpected": {
+        "listTextReports": [
+          {
+            "iStepIndex": 0,
+            "sText": "{step:b.x}",
+            "listSymbolicWarnings": [
+              "Step01: reference {step:b.x} has no matching output file in that step"
+            ],
+            "listResidualStepTokens": [
+              "{step:b.x}"
+            ],
+            "listResidualWorkflowTokens": [
+              "{step:b.x}"
+            ],
+            "listPositionalWarningGroups": []
+          }
+        ],
+        "listWarnings": [
+          "Step01: reference {step:b.x} has no matching output file in that step"
+        ]
+      }
+    },
+    {
+      "sName": "duplicate-id-last-index-old-output-retained",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            {
+              "sStepId": "a",
+              "saOutputDataFiles": [
+                "x.csv"
+              ]
+            },
+            {
+              "sStepId": "reader",
+              "saDataCommands": [
+                "{step:a.x}"
+              ]
+            },
+            {
+              "sStepId": "a"
+            }
+          ]
+        },
+        "listCaptures": [
+          {
+            "sText": "{step:a.x}",
+            "listPositional": [],
+            "listSymbolic": [
+              [
+                "a",
+                "x"
+              ]
+            ]
+          }
+        ]
+      },
+      "dictExpected": {
+        "listTextReports": [
+          {
+            "iStepIndex": 1,
+            "sText": "{step:a.x}",
+            "listSymbolicWarnings": [
+              "Step02: reference {step:a.x} points to a later step (circular dependency)"
+            ],
+            "listResidualStepTokens": [
+              "{step:a.x}"
+            ],
+            "listResidualWorkflowTokens": [
+              "{step:a.x}"
+            ],
+            "listPositionalWarningGroups": []
+          }
+        ],
+        "listWarnings": [
+          "Step02: reference {step:a.x} points to a later step (circular dependency)"
+        ]
+      }
+    },
+    {
+      "sName": "positional-prior",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            {
+              "sStepId": "a",
+              "saOutputDataFiles": [
+                "x.csv"
+              ]
+            },
+            {
+              "sStepId": "b",
+              "saDataCommands": [
+                "{Step01.x}"
+              ]
+            }
+          ]
+        },
+        "listCaptures": [
+          {
+            "sText": "{Step01.x}",
+            "listPositional": [
+              [
+                "01",
+                "1",
+                "x"
+              ]
+            ],
+            "listSymbolic": []
+          }
+        ]
+      },
+      "dictExpected": {
+        "listTextReports": [
+          {
+            "iStepIndex": 1,
+            "sText": "{Step01.x}",
+            "listSymbolicWarnings": [],
+            "listResidualStepTokens": [
+              "{Step01.x}"
+            ],
+            "listResidualWorkflowTokens": [
+              "{Step01.x}"
+            ],
+            "listPositionalWarningGroups": [
+              {
+                "saCapture": [
+                  "01",
+                  "1",
+                  "x"
+                ],
+                "saWarnings": [
+                  "Step02: reference {Step01.x} uses the deprecated positional form \u2014 migrate to the symbolic {step:<id>.x} form"
+                ]
+              }
+            ]
+          }
+        ],
+        "listWarnings": [
+          "Step02: reference {Step01.x} uses the deprecated positional form \u2014 migrate to the symbolic {step:<id>.x} form"
+        ]
+      }
+    },
+    {
+      "sName": "positional-missing-output",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            {
+              "sStepId": "a"
+            },
+            {
+              "sStepId": "b",
+              "saDataCommands": [
+                "{Step01.x}"
+              ]
+            }
+          ]
+        },
+        "listCaptures": [
+          {
+            "sText": "{Step01.x}",
+            "listPositional": [
+              [
+                "01",
+                "1",
+                "x"
+              ]
+            ],
+            "listSymbolic": []
+          }
+        ]
+      },
+      "dictExpected": {
+        "listTextReports": [
+          {
+            "iStepIndex": 1,
+            "sText": "{Step01.x}",
+            "listSymbolicWarnings": [],
+            "listResidualStepTokens": [
+              "{Step01.x}"
+            ],
+            "listResidualWorkflowTokens": [
+              "{Step01.x}"
+            ],
+            "listPositionalWarningGroups": [
+              {
+                "saCapture": [
+                  "01",
+                  "1",
+                  "x"
+                ],
+                "saWarnings": [
+                  "Step02: reference {Step01.x} uses the deprecated positional form \u2014 migrate to the symbolic {step:<id>.x} form",
+                  "Step02: reference {Step01.x} has no matching output file in Step01"
+                ]
+              }
+            ]
+          }
+        ],
+        "listWarnings": [
+          "Step02: reference {Step01.x} uses the deprecated positional form \u2014 migrate to the symbolic {step:<id>.x} form",
+          "Step02: reference {Step01.x} has no matching output file in Step01"
+        ]
+      }
+    },
+    {
+      "sName": "positional-beyond-priority",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            {
+              "saDataCommands": [
+                "{Step05.x}"
+              ]
+            }
+          ]
+        },
+        "listCaptures": [
+          {
+            "sText": "{Step05.x}",
+            "listPositional": [
+              [
+                "05",
+                "5",
+                "x"
+              ]
+            ],
+            "listSymbolic": []
+          }
+        ]
+      },
+      "dictExpected": {
+        "listTextReports": [
+          {
+            "iStepIndex": 0,
+            "sText": "{Step05.x}",
+            "listSymbolicWarnings": [],
+            "listResidualStepTokens": [
+              "{Step05.x}"
+            ],
+            "listResidualWorkflowTokens": [
+              "{Step05.x}"
+            ],
+            "listPositionalWarningGroups": [
+              {
+                "saCapture": [
+                  "05",
+                  "5",
+                  "x"
+                ],
+                "saWarnings": [
+                  "Step01: reference {Step05.x} uses the deprecated positional form \u2014 migrate to the symbolic {step:<id>.x} form",
+                  "Step01: reference {Step05.x} points beyond the last step"
+                ]
+              }
+            ]
+          }
+        ],
+        "listWarnings": [
+          "Step01: reference {Step05.x} uses the deprecated positional form \u2014 migrate to the symbolic {step:<id>.x} form",
+          "Step01: reference {Step05.x} points beyond the last step"
+        ]
+      }
+    },
+    {
+      "sName": "positional-self",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            {
+              "sStepId": "a",
+              "saOutputDataFiles": [
+                "x.csv"
+              ],
+              "saDataCommands": [
+                "{Step01.x}"
+              ]
+            }
+          ]
+        },
+        "listCaptures": [
+          {
+            "sText": "{Step01.x}",
+            "listPositional": [
+              [
+                "01",
+                "1",
+                "x"
+              ]
+            ],
+            "listSymbolic": []
+          }
+        ]
+      },
+      "dictExpected": {
+        "listTextReports": [
+          {
+            "iStepIndex": 0,
+            "sText": "{Step01.x}",
+            "listSymbolicWarnings": [],
+            "listResidualStepTokens": [
+              "{Step01.x}"
+            ],
+            "listResidualWorkflowTokens": [
+              "{Step01.x}"
+            ],
+            "listPositionalWarningGroups": [
+              {
+                "saCapture": [
+                  "01",
+                  "1",
+                  "x"
+                ],
+                "saWarnings": [
+                  "Step01: reference {Step01.x} uses the deprecated positional form \u2014 migrate to the symbolic {step:<id>.x} form",
+                  "Step01: reference {Step01.x} points to a later step (circular dependency)"
+                ]
+              }
+            ]
+          }
+        ],
+        "listWarnings": [
+          "Step01: reference {Step01.x} uses the deprecated positional form \u2014 migrate to the symbolic {step:<id>.x} form",
+          "Step01: reference {Step01.x} points to a later step (circular dependency)"
+        ]
+      }
+    },
+    {
+      "sName": "positional-zero-not-beyond",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            {
+              "saDataCommands": [
+                "{Step00.x}"
+              ]
+            }
+          ]
+        },
+        "listCaptures": [
+          {
+            "sText": "{Step00.x}",
+            "listPositional": [
+              [
+                "00",
+                "0",
+                "x"
+              ]
+            ],
+            "listSymbolic": []
+          }
+        ]
+      },
+      "dictExpected": {
+        "listTextReports": [
+          {
+            "iStepIndex": 0,
+            "sText": "{Step00.x}",
+            "listSymbolicWarnings": [],
+            "listResidualStepTokens": [
+              "{Step00.x}"
+            ],
+            "listResidualWorkflowTokens": [
+              "{Step00.x}"
+            ],
+            "listPositionalWarningGroups": [
+              {
+                "saCapture": [
+                  "00",
+                  "0",
+                  "x"
+                ],
+                "saWarnings": [
+                  "Step01: reference {Step00.x} uses the deprecated positional form \u2014 migrate to the symbolic {step:<id>.x} form",
+                  "Step01: reference {Step00.x} has no matching output file in Step00"
+                ]
+              }
+            ]
+          }
+        ],
+        "listWarnings": [
+          "Step01: reference {Step00.x} uses the deprecated positional form \u2014 migrate to the symbolic {step:<id>.x} form",
+          "Step01: reference {Step00.x} has no matching output file in Step00"
+        ]
+      }
+    },
+    {
+      "sName": "leading-zero-identities-dedup-raw-pair-only",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            {
+              "sStepId": "a",
+              "saOutputDataFiles": [
+                "x.csv"
+              ]
+            },
+            {
+              "saDataCommands": [
+                "{Step01.x}{Step001.x}{Step01.x}"
+              ]
+            }
+          ]
+        },
+        "listCaptures": [
+          {
+            "sText": "{Step01.x}{Step001.x}{Step01.x}",
+            "listPositional": [
+              [
+                "01",
+                "1",
+                "x"
+              ],
+              [
+                "001",
+                "1",
+                "x"
+              ],
+              [
+                "01",
+                "1",
+                "x"
+              ]
+            ],
+            "listSymbolic": []
+          }
+        ]
+      },
+      "dictExpected": {
+        "listTextReports": [
+          {
+            "iStepIndex": 1,
+            "sText": "{Step01.x}{Step001.x}{Step01.x}",
+            "listSymbolicWarnings": [],
+            "listResidualStepTokens": [
+              "{Step01.x}",
+              "{Step001.x}",
+              "{Step01.x}"
+            ],
+            "listResidualWorkflowTokens": [
+              "{Step01.x}",
+              "{Step001.x}",
+              "{Step01.x}"
+            ],
+            "listPositionalWarningGroups": [
+              {
+                "saCapture": [
+                  "001",
+                  "1",
+                  "x"
+                ],
+                "saWarnings": [
+                  "Step02: reference {Step01.x} uses the deprecated positional form \u2014 migrate to the symbolic {step:<id>.x} form"
+                ]
+              },
+              {
+                "saCapture": [
+                  "01",
+                  "1",
+                  "x"
+                ],
+                "saWarnings": [
+                  "Step02: reference {Step01.x} uses the deprecated positional form \u2014 migrate to the symbolic {step:<id>.x} form"
+                ]
+              }
+            ]
+          }
+        ],
+        "listWarnings": [
+          "Step02: reference {Step01.x} uses the deprecated positional form \u2014 migrate to the symbolic {step:<id>.x} form",
+          "Step02: reference {Step01.x} uses the deprecated positional form \u2014 migrate to the symbolic {step:<id>.x} form"
+        ]
+      }
+    },
+    {
+      "sName": "unicode-Nd-captures-canonical-number-input",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            {
+              "sStepId": "a",
+              "saOutputDataFiles": [
+                "x.csv"
+              ]
+            },
+            {
+              "saDataCommands": [
+                "{Step\u0661.x}{Step1.x}"
+              ]
+            }
+          ]
+        },
+        "listCaptures": [
+          {
+            "sText": "{Step\u0661.x}{Step1.x}",
+            "listPositional": [
+              [
+                "\u0661",
+                "1",
+                "x"
+              ],
+              [
+                "1",
+                "1",
+                "x"
+              ]
+            ],
+            "listSymbolic": []
+          }
+        ]
+      },
+      "dictExpected": {
+        "listTextReports": [
+          {
+            "iStepIndex": 1,
+            "sText": "{Step\u0661.x}{Step1.x}",
+            "listSymbolicWarnings": [],
+            "listResidualStepTokens": [
+              "{Step\u0661.x}",
+              "{Step1.x}"
+            ],
+            "listResidualWorkflowTokens": [
+              "{Step\u0661.x}",
+              "{Step1.x}"
+            ],
+            "listPositionalWarningGroups": [
+              {
+                "saCapture": [
+                  "1",
+                  "1",
+                  "x"
+                ],
+                "saWarnings": [
+                  "Step02: reference {Step01.x} uses the deprecated positional form \u2014 migrate to the symbolic {step:<id>.x} form"
+                ]
+              },
+              {
+                "saCapture": [
+                  "\u0661",
+                  "1",
+                  "x"
+                ],
+                "saWarnings": [
+                  "Step02: reference {Step01.x} uses the deprecated positional form \u2014 migrate to the symbolic {step:<id>.x} form"
+                ]
+              }
+            ]
+          }
+        ],
+        "listWarnings": [
+          "Step02: reference {Step01.x} uses the deprecated positional form \u2014 migrate to the symbolic {step:<id>.x} form",
+          "Step02: reference {Step01.x} uses the deprecated positional form \u2014 migrate to the symbolic {step:<id>.x} form"
+        ]
+      }
+    },
+    {
+      "sName": "unbounded-canonical-decimal-text",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            {
+              "saDataCommands": [
+                "{Step1234567890123456789012345678901234567890.x}"
+              ]
+            }
+          ]
+        },
+        "listCaptures": [
+          {
+            "sText": "{Step1234567890123456789012345678901234567890.x}",
+            "listPositional": [
+              [
+                "1234567890123456789012345678901234567890",
+                "1234567890123456789012345678901234567890",
+                "x"
+              ]
+            ],
+            "listSymbolic": []
+          }
+        ]
+      },
+      "dictExpected": {
+        "listTextReports": [
+          {
+            "iStepIndex": 0,
+            "sText": "{Step1234567890123456789012345678901234567890.x}",
+            "listSymbolicWarnings": [],
+            "listResidualStepTokens": [
+              "{Step1234567890123456789012345678901234567890.x}"
+            ],
+            "listResidualWorkflowTokens": [
+              "{Step1234567890123456789012345678901234567890.x}"
+            ],
+            "listPositionalWarningGroups": [
+              {
+                "saCapture": [
+                  "1234567890123456789012345678901234567890",
+                  "1234567890123456789012345678901234567890",
+                  "x"
+                ],
+                "saWarnings": [
+                  "Step01: reference {Step1234567890123456789012345678901234567890.x} uses the deprecated positional form \u2014 migrate to the symbolic {step:<id>.x} form",
+                  "Step01: reference {Step1234567890123456789012345678901234567890.x} points beyond the last step"
+                ]
+              }
+            ]
+          }
+        ],
+        "listWarnings": [
+          "Step01: reference {Step1234567890123456789012345678901234567890.x} uses the deprecated positional form \u2014 migrate to the symbolic {step:<id>.x} form",
+          "Step01: reference {Step1234567890123456789012345678901234567890.x} points beyond the last step"
+        ]
+      }
+    },
+    {
+      "sName": "symbolic-duplicate-order-held",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            {
+              "saDataCommands": [
+                "{step:z.x}{step:b.y}{step:z.x}"
+              ]
+            }
+          ]
+        },
+        "listCaptures": [
+          {
+            "sText": "{step:z.x}{step:b.y}{step:z.x}",
+            "listPositional": [],
+            "listSymbolic": [
+              [
+                "z",
+                "x"
+              ],
+              [
+                "b",
+                "y"
+              ],
+              [
+                "z",
+                "x"
+              ]
+            ]
+          }
+        ]
+      },
+      "dictExpected": {
+        "listTextReports": [
+          {
+            "iStepIndex": 0,
+            "sText": "{step:z.x}{step:b.y}{step:z.x}",
+            "listSymbolicWarnings": [
+              "Step01: reference {step:z.x} names no step id",
+              "Step01: reference {step:b.y} names no step id",
+              "Step01: reference {step:z.x} names no step id"
+            ],
+            "listResidualStepTokens": [
+              "{step:z.x}",
+              "{step:b.y}",
+              "{step:z.x}"
+            ],
+            "listResidualWorkflowTokens": [
+              "{step:z.x}",
+              "{step:b.y}",
+              "{step:z.x}"
+            ],
+            "listPositionalWarningGroups": []
+          }
+        ],
+        "listWarnings": [
+          "Step01: reference {step:z.x} names no step id",
+          "Step01: reference {step:b.y} names no step id",
+          "Step01: reference {step:z.x} names no step id"
+        ]
+      }
+    },
+    {
+      "sName": "mixed-residuals-positional-first-not-text-order",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            {
+              "sStepId": "a",
+              "saOutputDataFiles": [
+                "x.csv"
+              ]
+            },
+            {
+              "saDataCommands": [
+                "{step:a.x} {Step01.x} {step:ghost.y}"
+              ]
+            }
+          ]
+        },
+        "listCaptures": [
+          {
+            "sText": "{step:a.x} {Step01.x} {step:ghost.y}",
+            "listPositional": [
+              [
+                "01",
+                "1",
+                "x"
+              ]
+            ],
+            "listSymbolic": [
+              [
+                "a",
+                "x"
+              ],
+              [
+                "ghost",
+                "y"
+              ]
+            ]
+          }
+        ]
+      },
+      "dictExpected": {
+        "listTextReports": [
+          {
+            "iStepIndex": 1,
+            "sText": "{step:a.x} {Step01.x} {step:ghost.y}",
+            "listSymbolicWarnings": [
+              "Step02: reference {step:ghost.y} names no step id"
+            ],
+            "listResidualStepTokens": [
+              "{Step01.x}",
+              "{step:a.x}",
+              "{step:ghost.y}"
+            ],
+            "listResidualWorkflowTokens": [
+              "{Step01.x}",
+              "{step:a.x}",
+              "{step:ghost.y}"
+            ],
+            "listPositionalWarningGroups": [
+              {
+                "saCapture": [
+                  "01",
+                  "1",
+                  "x"
+                ],
+                "saWarnings": [
+                  "Step02: reference {Step01.x} uses the deprecated positional form \u2014 migrate to the symbolic {step:<id>.x} form"
+                ]
+              }
+            ]
+          }
+        ],
+        "listWarnings": [
+          "Step02: reference {Step01.x} uses the deprecated positional form \u2014 migrate to the symbolic {step:<id>.x} form",
+          "Step02: reference {step:ghost.y} names no step id"
+        ]
+      }
+    },
+    {
+      "sName": "collision-qualified-stem-and-missing-plain",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            {
+              "sStepId": "a",
+              "saOutputDataFiles": [
+                "one/x.csv",
+                "two/x.csv"
+              ]
+            },
+            {
+              "saDataCommands": [
+                "{step:a.one_x}{step:a.x}"
+              ]
+            }
+          ]
+        },
+        "listCaptures": [
+          {
+            "sText": "{step:a.one_x}{step:a.x}",
+            "listPositional": [],
+            "listSymbolic": [
+              [
+                "a",
+                "one_x"
+              ],
+              [
+                "a",
+                "x"
+              ]
+            ]
+          }
+        ]
+      },
+      "dictExpected": {
+        "listTextReports": [
+          {
+            "iStepIndex": 1,
+            "sText": "{step:a.one_x}{step:a.x}",
+            "listSymbolicWarnings": [
+              "Step02: reference {step:a.x} has no matching output file in that step"
+            ],
+            "listResidualStepTokens": [
+              "{step:a.one_x}",
+              "{step:a.x}"
+            ],
+            "listResidualWorkflowTokens": [
+              "{step:a.one_x}",
+              "{step:a.x}"
+            ],
+            "listPositionalWarningGroups": []
+          }
+        ],
+        "listWarnings": [
+          "Step02: reference {step:a.x} has no matching output file in that step"
+        ]
+      }
+    },
+    {
+      "sName": "plot-output-is-producer",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            {
+              "sStepId": "a",
+              "saOutputDataFiles": [],
+              "saPlotFiles": [
+                "chart.png"
+              ]
+            },
+            {
+              "saDataCommands": [
+                "{step:a.chart}"
+              ]
+            }
+          ]
+        },
+        "listCaptures": [
+          {
+            "sText": "{step:a.chart}",
+            "listPositional": [],
+            "listSymbolic": [
+              [
+                "a",
+                "chart"
+              ]
+            ]
+          }
+        ]
+      },
+      "dictExpected": {
+        "listTextReports": [
+          {
+            "iStepIndex": 1,
+            "sText": "{step:a.chart}",
+            "listSymbolicWarnings": [],
+            "listResidualStepTokens": [
+              "{step:a.chart}"
+            ],
+            "listResidualWorkflowTokens": [
+              "{step:a.chart}"
+            ],
+            "listPositionalWarningGroups": []
+          }
+        ],
+        "listWarnings": []
+      }
+    },
+    {
+      "sName": "unicode-variable-matching-output",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            {
+              "sStepId": "a",
+              "saOutputDataFiles": [
+                "\u03b1.csv"
+              ]
+            },
+            {
+              "saDataCommands": [
+                "{step:a.\u03b1}"
+              ]
+            }
+          ]
+        },
+        "listCaptures": [
+          {
+            "sText": "{step:a.\u03b1}",
+            "listPositional": [],
+            "listSymbolic": [
+              [
+                "a",
+                "\u03b1"
+              ]
+            ]
+          }
+        ]
+      },
+      "dictExpected": {
+        "listTextReports": [
+          {
+            "iStepIndex": 1,
+            "sText": "{step:a.\u03b1}",
+            "listSymbolicWarnings": [],
+            "listResidualStepTokens": [
+              "{step:a.\u03b1}"
+            ],
+            "listResidualWorkflowTokens": [
+              "{step:a.\u03b1}"
+            ],
+            "listPositionalWarningGroups": []
+          }
+        ],
+        "listWarnings": []
+      }
+    },
+    {
+      "sName": "newline-and-opening-brace-variable",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            {
+              "saDataCommands": [
+                "{step:a.x\n{y}"
+              ]
+            }
+          ]
+        },
+        "listCaptures": [
+          {
+            "sText": "{step:a.x\n{y}",
+            "listPositional": [],
+            "listSymbolic": [
+              [
+                "a",
+                "x\n{y"
+              ]
+            ]
+          }
+        ]
+      },
+      "dictExpected": {
+        "listTextReports": [
+          {
+            "iStepIndex": 0,
+            "sText": "{step:a.x\n{y}",
+            "listSymbolicWarnings": [
+              "Step01: reference {step:a.x\n{y} names no step id"
+            ],
+            "listResidualStepTokens": [
+              "{step:a.x\n{y}"
+            ],
+            "listResidualWorkflowTokens": [
+              "{step:a.x\n{y}"
+            ],
+            "listPositionalWarningGroups": []
+          }
+        ],
+        "listWarnings": [
+          "Step01: reference {step:a.x\n{y} names no step id"
+        ]
+      }
+    },
+    {
+      "sName": "six-fields-in-original-collection-order",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            {
+              "saDataCommands": [
+                "data"
+              ],
+              "saTestCommands": [
+                "test"
+              ],
+              "saPlotCommands": [
+                "plot"
+              ],
+              "saSetupCommands": [
+                "setup"
+              ],
+              "saCommands": [
+                "commands"
+              ],
+              "saDependencies": [
+                "dependencies"
+              ],
+              "saOutputDataFiles": [
+                "IGNORED {step:ghost.x}"
+              ],
+              "saPlotFiles": [
+                "IGNORED {Step01.x}"
+              ]
+            }
+          ]
+        },
+        "listCaptures": [
+          {
+            "sText": "data",
+            "listPositional": [],
+            "listSymbolic": []
+          },
+          {
+            "sText": "test",
+            "listPositional": [],
+            "listSymbolic": []
+          },
+          {
+            "sText": "plot",
+            "listPositional": [],
+            "listSymbolic": []
+          },
+          {
+            "sText": "setup",
+            "listPositional": [],
+            "listSymbolic": []
+          },
+          {
+            "sText": "commands",
+            "listPositional": [],
+            "listSymbolic": []
+          },
+          {
+            "sText": "dependencies",
+            "listPositional": [],
+            "listSymbolic": []
+          }
+        ]
+      },
+      "dictExpected": {
+        "listTextReports": [
+          {
+            "iStepIndex": 0,
+            "sText": "data",
+            "listSymbolicWarnings": [],
+            "listResidualStepTokens": [],
+            "listResidualWorkflowTokens": [],
+            "listPositionalWarningGroups": []
+          },
+          {
+            "iStepIndex": 0,
+            "sText": "test",
+            "listSymbolicWarnings": [],
+            "listResidualStepTokens": [],
+            "listResidualWorkflowTokens": [],
+            "listPositionalWarningGroups": []
+          },
+          {
+            "iStepIndex": 0,
+            "sText": "plot",
+            "listSymbolicWarnings": [],
+            "listResidualStepTokens": [],
+            "listResidualWorkflowTokens": [],
+            "listPositionalWarningGroups": []
+          },
+          {
+            "iStepIndex": 0,
+            "sText": "setup",
+            "listSymbolicWarnings": [],
+            "listResidualStepTokens": [],
+            "listResidualWorkflowTokens": [],
+            "listPositionalWarningGroups": []
+          },
+          {
+            "iStepIndex": 0,
+            "sText": "commands",
+            "listSymbolicWarnings": [],
+            "listResidualStepTokens": [],
+            "listResidualWorkflowTokens": [],
+            "listPositionalWarningGroups": []
+          },
+          {
+            "iStepIndex": 0,
+            "sText": "dependencies",
+            "listSymbolicWarnings": [],
+            "listResidualStepTokens": [],
+            "listResidualWorkflowTokens": [],
+            "listPositionalWarningGroups": []
+          }
+        ],
+        "listWarnings": []
+      }
+    },
+    {
+      "sName": "duplicates-across-fields-not-removed",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            {
+              "saDataCommands": [
+                "{step:z.x}"
+              ],
+              "saDependencies": [
+                "{step:z.x}"
+              ]
+            }
+          ]
+        },
+        "listCaptures": [
+          {
+            "sText": "{step:z.x}",
+            "listPositional": [],
+            "listSymbolic": [
+              [
+                "z",
+                "x"
+              ]
+            ]
+          },
+          {
+            "sText": "{step:z.x}",
+            "listPositional": [],
+            "listSymbolic": [
+              [
+                "z",
+                "x"
+              ]
+            ]
+          }
+        ]
+      },
+      "dictExpected": {
+        "listTextReports": [
+          {
+            "iStepIndex": 0,
+            "sText": "{step:z.x}",
+            "listSymbolicWarnings": [
+              "Step01: reference {step:z.x} names no step id"
+            ],
+            "listResidualStepTokens": [
+              "{step:z.x}"
+            ],
+            "listResidualWorkflowTokens": [
+              "{step:z.x}"
+            ],
+            "listPositionalWarningGroups": []
+          },
+          {
+            "iStepIndex": 0,
+            "sText": "{step:z.x}",
+            "listSymbolicWarnings": [
+              "Step01: reference {step:z.x} names no step id"
+            ],
+            "listResidualStepTokens": [
+              "{step:z.x}"
+            ],
+            "listResidualWorkflowTokens": [
+              "{step:z.x}"
+            ],
+            "listPositionalWarningGroups": []
+          }
+        ],
+        "listWarnings": [
+          "Step01: reference {step:z.x} names no step id",
+          "Step01: reference {step:z.x} names no step id"
+        ]
+      }
+    },
+    {
+      "sName": "global-residue-fixed-order-once-each",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            {
+              "saDataCommands": [
+                "{sFigureType}{sRepoRoot}{sPlotDirectory}{sRepoRoot}{iNumberOfCores}"
+              ]
+            }
+          ]
+        },
+        "listCaptures": [
+          {
+            "sText": "{sFigureType}{sRepoRoot}{sPlotDirectory}{sRepoRoot}{iNumberOfCores}",
+            "listPositional": [],
+            "listSymbolic": []
+          }
+        ]
+      },
+      "dictExpected": {
+        "listTextReports": [
+          {
+            "iStepIndex": 0,
+            "sText": "{sFigureType}{sRepoRoot}{sPlotDirectory}{sRepoRoot}{iNumberOfCores}",
+            "listSymbolicWarnings": [],
+            "listResidualStepTokens": [],
+            "listResidualWorkflowTokens": [
+              "{sPlotDirectory}",
+              "{sRepoRoot}",
+              "{iNumberOfCores}",
+              "{sFigureType}"
+            ],
+            "listPositionalWarningGroups": []
+          }
+        ],
+        "listWarnings": []
+      }
+    },
+    {
+      "sName": "shell-and-unknown-braces-not-residue",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            {
+              "saDataCommands": [
+                "awk '{print $1}' {} {other} {step:UP.x} {Step1.} {step:a.}"
+              ]
+            }
+          ]
+        },
+        "listCaptures": [
+          {
+            "sText": "awk '{print $1}' {} {other} {step:UP.x} {Step1.} {step:a.}",
+            "listPositional": [],
+            "listSymbolic": []
+          }
+        ]
+      },
+      "dictExpected": {
+        "listTextReports": [
+          {
+            "iStepIndex": 0,
+            "sText": "awk '{print $1}' {} {other} {step:UP.x} {Step1.} {step:a.}",
+            "listSymbolicWarnings": [],
+            "listResidualStepTokens": [],
+            "listResidualWorkflowTokens": [],
+            "listPositionalWarningGroups": []
+          }
+        ],
+        "listWarnings": []
+      }
+    },
+    {
+      "sName": "NUL-is-text-data",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            {
+              "saDataCommands": [
+                "\u0000{step:a.x}\u0000"
+              ]
+            }
+          ]
+        },
+        "listCaptures": [
+          {
+            "sText": "\u0000{step:a.x}\u0000",
+            "listPositional": [],
+            "listSymbolic": [
+              [
+                "a",
+                "x"
+              ]
+            ]
+          }
+        ]
+      },
+      "dictExpected": {
+        "listTextReports": [
+          {
+            "iStepIndex": 0,
+            "sText": "\u0000{step:a.x}\u0000",
+            "listSymbolicWarnings": [
+              "Step01: reference {step:a.x} names no step id"
+            ],
+            "listResidualStepTokens": [
+              "{step:a.x}"
+            ],
+            "listResidualWorkflowTokens": [
+              "{step:a.x}"
+            ],
+            "listPositionalWarningGroups": []
+          }
+        ],
+        "listWarnings": [
+          "Step01: reference {step:a.x} names no step id"
+        ]
+      }
+    },
+    {
+      "sName": "self-missing-preserves-deprecation-before-priority-suffix",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            {
+              "saDataCommands": [
+                "{Step01.x}"
+              ]
+            }
+          ]
+        },
+        "listCaptures": [
+          {
+            "sText": "{Step01.x}",
+            "listPositional": [
+              [
+                "01",
+                "1",
+                "x"
+              ]
+            ],
+            "listSymbolic": []
+          }
+        ]
+      },
+      "dictExpected": {
+        "listTextReports": [
+          {
+            "iStepIndex": 0,
+            "sText": "{Step01.x}",
+            "listPositionalWarningGroups": [
+              {
+                "saCapture": [
+                  "01",
+                  "1",
+                  "x"
+                ],
+                "saWarnings": [
+                  "Step01: reference {Step01.x} uses the deprecated positional form \u2014 migrate to the symbolic {step:<id>.x} form",
+                  "Step01: reference {Step01.x} has no matching output file in Step01"
+                ]
+              }
+            ],
+            "listSymbolicWarnings": [],
+            "listResidualStepTokens": [
+              "{Step01.x}"
+            ],
+            "listResidualWorkflowTokens": [
+              "{Step01.x}"
+            ]
+          }
+        ],
+        "listWarnings": [
+          "Step01: reference {Step01.x} uses the deprecated positional form \u2014 migrate to the symbolic {step:<id>.x} form",
+          "Step01: reference {Step01.x} has no matching output file in Step01"
+        ]
+      }
+    },
+    {
+      "sName": "normalize-groups-by-raw-pair-not-warning-string-or-numeric-value",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            {
+              "sStepId": "a"
+            },
+            {
+              "sStepId": "b",
+              "saOutputDataFiles": [
+                "x.csv"
+              ],
+              "saDataCommands": [
+                "{Step2.x}{Step10.x}"
+              ]
+            }
+          ]
+        },
+        "listCaptures": [
+          {
+            "sText": "{Step2.x}{Step10.x}",
+            "listPositional": [
+              [
+                "2",
+                "2",
+                "x"
+              ],
+              [
+                "10",
+                "10",
+                "x"
+              ]
+            ],
+            "listSymbolic": []
+          }
+        ]
+      },
+      "dictExpected": {
+        "listTextReports": [
+          {
+            "iStepIndex": 1,
+            "sText": "{Step2.x}{Step10.x}",
+            "listPositionalWarningGroups": [
+              {
+                "saCapture": [
+                  "10",
+                  "10",
+                  "x"
+                ],
+                "saWarnings": [
+                  "Step02: reference {Step10.x} uses the deprecated positional form \u2014 migrate to the symbolic {step:<id>.x} form",
+                  "Step02: reference {Step10.x} points beyond the last step"
+                ]
+              },
+              {
+                "saCapture": [
+                  "2",
+                  "2",
+                  "x"
+                ],
+                "saWarnings": [
+                  "Step02: reference {Step02.x} uses the deprecated positional form \u2014 migrate to the symbolic {step:<id>.x} form",
+                  "Step02: reference {Step02.x} points to a later step (circular dependency)"
+                ]
+              }
+            ],
+            "listSymbolicWarnings": [],
+            "listResidualStepTokens": [
+              "{Step2.x}",
+              "{Step10.x}"
+            ],
+            "listResidualWorkflowTokens": [
+              "{Step2.x}",
+              "{Step10.x}"
+            ]
+          }
+        ],
+        "listWarnings": [
+          "Step02: reference {Step10.x} uses the deprecated positional form \u2014 migrate to the symbolic {step:<id>.x} form",
+          "Step02: reference {Step10.x} points beyond the last step",
+          "Step02: reference {Step02.x} uses the deprecated positional form \u2014 migrate to the symbolic {step:<id>.x} form",
+          "Step02: reference {Step02.x} points to a later step (circular dependency)"
+        ]
+      }
+    },
+    {
+      "sName": "same-raw-number-variable-group-order",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            {
+              "saOutputDataFiles": [
+                "a.csv",
+                "z.csv"
+              ]
+            },
+            {
+              "saDataCommands": [
+                "{Step01.z}{Step01.a}"
+              ]
+            }
+          ]
+        },
+        "listCaptures": [
+          {
+            "sText": "{Step01.z}{Step01.a}",
+            "listPositional": [
+              [
+                "01",
+                "1",
+                "z"
+              ],
+              [
+                "01",
+                "1",
+                "a"
+              ]
+            ],
+            "listSymbolic": []
+          }
+        ]
+      },
+      "dictExpected": {
+        "listTextReports": [
+          {
+            "iStepIndex": 1,
+            "sText": "{Step01.z}{Step01.a}",
+            "listPositionalWarningGroups": [
+              {
+                "saCapture": [
+                  "01",
+                  "1",
+                  "a"
+                ],
+                "saWarnings": [
+                  "Step02: reference {Step01.a} uses the deprecated positional form \u2014 migrate to the symbolic {step:<id>.a} form"
+                ]
+              },
+              {
+                "saCapture": [
+                  "01",
+                  "1",
+                  "z"
+                ],
+                "saWarnings": [
+                  "Step02: reference {Step01.z} uses the deprecated positional form \u2014 migrate to the symbolic {step:<id>.z} form"
+                ]
+              }
+            ],
+            "listSymbolicWarnings": [],
+            "listResidualStepTokens": [
+              "{Step01.z}",
+              "{Step01.a}"
+            ],
+            "listResidualWorkflowTokens": [
+              "{Step01.z}",
+              "{Step01.a}"
+            ]
+          }
+        ],
+        "listWarnings": [
+          "Step02: reference {Step01.a} uses the deprecated positional form \u2014 migrate to the symbolic {step:<id>.a} form",
+          "Step02: reference {Step01.z} uses the deprecated positional form \u2014 migrate to the symbolic {step:<id>.z} form"
+        ]
+      }
+    },
+    {
+      "sName": "six-field-warning-traversal-retained",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            {
+              "sStepId": "a",
+              "saOutputDataFiles": [
+                "x.csv"
+              ]
+            },
+            {
+              "saDataCommands": [
+                "{Step01.x}"
+              ],
+              "saTestCommands": [
+                "{step:ghost.y}"
+              ],
+              "saPlotCommands": [
+                "{Step05.z}"
+              ],
+              "saSetupCommands": [
+                "{step:a.x}"
+              ],
+              "saCommands": [
+                "{Step00.q}"
+              ],
+              "saDependencies": [
+                "{step:no.r}"
+              ]
+            }
+          ]
+        },
+        "listCaptures": [
+          {
+            "sText": "{Step01.x}",
+            "listPositional": [
+              [
+                "01",
+                "1",
+                "x"
+              ]
+            ],
+            "listSymbolic": []
+          },
+          {
+            "sText": "{step:ghost.y}",
+            "listPositional": [],
+            "listSymbolic": [
+              [
+                "ghost",
+                "y"
+              ]
+            ]
+          },
+          {
+            "sText": "{Step05.z}",
+            "listPositional": [
+              [
+                "05",
+                "5",
+                "z"
+              ]
+            ],
+            "listSymbolic": []
+          },
+          {
+            "sText": "{step:a.x}",
+            "listPositional": [],
+            "listSymbolic": [
+              [
+                "a",
+                "x"
+              ]
+            ]
+          },
+          {
+            "sText": "{Step00.q}",
+            "listPositional": [
+              [
+                "00",
+                "0",
+                "q"
+              ]
+            ],
+            "listSymbolic": []
+          },
+          {
+            "sText": "{step:no.r}",
+            "listPositional": [],
+            "listSymbolic": [
+              [
+                "no",
+                "r"
+              ]
+            ]
+          }
+        ]
+      },
+      "dictExpected": {
+        "listTextReports": [
+          {
+            "iStepIndex": 1,
+            "sText": "{Step01.x}",
+            "listPositionalWarningGroups": [
+              {
+                "saCapture": [
+                  "01",
+                  "1",
+                  "x"
+                ],
+                "saWarnings": [
+                  "Step02: reference {Step01.x} uses the deprecated positional form \u2014 migrate to the symbolic {step:<id>.x} form"
+                ]
+              }
+            ],
+            "listSymbolicWarnings": [],
+            "listResidualStepTokens": [
+              "{Step01.x}"
+            ],
+            "listResidualWorkflowTokens": [
+              "{Step01.x}"
+            ]
+          },
+          {
+            "iStepIndex": 1,
+            "sText": "{step:ghost.y}",
+            "listPositionalWarningGroups": [],
+            "listSymbolicWarnings": [
+              "Step02: reference {step:ghost.y} names no step id"
+            ],
+            "listResidualStepTokens": [
+              "{step:ghost.y}"
+            ],
+            "listResidualWorkflowTokens": [
+              "{step:ghost.y}"
+            ]
+          },
+          {
+            "iStepIndex": 1,
+            "sText": "{Step05.z}",
+            "listPositionalWarningGroups": [
+              {
+                "saCapture": [
+                  "05",
+                  "5",
+                  "z"
+                ],
+                "saWarnings": [
+                  "Step02: reference {Step05.z} uses the deprecated positional form \u2014 migrate to the symbolic {step:<id>.z} form",
+                  "Step02: reference {Step05.z} points beyond the last step"
+                ]
+              }
+            ],
+            "listSymbolicWarnings": [],
+            "listResidualStepTokens": [
+              "{Step05.z}"
+            ],
+            "listResidualWorkflowTokens": [
+              "{Step05.z}"
+            ]
+          },
+          {
+            "iStepIndex": 1,
+            "sText": "{step:a.x}",
+            "listPositionalWarningGroups": [],
+            "listSymbolicWarnings": [],
+            "listResidualStepTokens": [
+              "{step:a.x}"
+            ],
+            "listResidualWorkflowTokens": [
+              "{step:a.x}"
+            ]
+          },
+          {
+            "iStepIndex": 1,
+            "sText": "{Step00.q}",
+            "listPositionalWarningGroups": [
+              {
+                "saCapture": [
+                  "00",
+                  "0",
+                  "q"
+                ],
+                "saWarnings": [
+                  "Step02: reference {Step00.q} uses the deprecated positional form \u2014 migrate to the symbolic {step:<id>.q} form",
+                  "Step02: reference {Step00.q} has no matching output file in Step00"
+                ]
+              }
+            ],
+            "listSymbolicWarnings": [],
+            "listResidualStepTokens": [
+              "{Step00.q}"
+            ],
+            "listResidualWorkflowTokens": [
+              "{Step00.q}"
+            ]
+          },
+          {
+            "iStepIndex": 1,
+            "sText": "{step:no.r}",
+            "listPositionalWarningGroups": [],
+            "listSymbolicWarnings": [
+              "Step02: reference {step:no.r} names no step id"
+            ],
+            "listResidualStepTokens": [
+              "{step:no.r}"
+            ],
+            "listResidualWorkflowTokens": [
+              "{step:no.r}"
+            ]
+          }
+        ],
+        "listWarnings": [
+          "Step02: reference {Step01.x} uses the deprecated positional form \u2014 migrate to the symbolic {step:<id>.x} form",
+          "Step02: reference {step:ghost.y} names no step id",
+          "Step02: reference {Step05.z} uses the deprecated positional form \u2014 migrate to the symbolic {step:<id>.z} form",
+          "Step02: reference {Step05.z} points beyond the last step",
+          "Step02: reference {Step00.q} uses the deprecated positional form \u2014 migrate to the symbolic {step:<id>.q} form",
+          "Step02: reference {Step00.q} has no matching output file in Step00",
+          "Step02: reference {step:no.r} names no step id"
+        ]
+      }
+    },
+    {
+      "sName": "two-step-warning-traversal-retained",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            {
+              "saDataCommands": [
+                "{step:first.x}"
+              ]
+            },
+            {
+              "saDataCommands": [
+                "{step:second.y}"
+              ]
+            }
+          ]
+        },
+        "listCaptures": [
+          {
+            "sText": "{step:first.x}",
+            "listPositional": [],
+            "listSymbolic": [
+              [
+                "first",
+                "x"
+              ]
+            ]
+          },
+          {
+            "sText": "{step:second.y}",
+            "listPositional": [],
+            "listSymbolic": [
+              [
+                "second",
+                "y"
+              ]
+            ]
+          }
+        ]
+      },
+      "dictExpected": {
+        "listTextReports": [
+          {
+            "iStepIndex": 0,
+            "sText": "{step:first.x}",
+            "listPositionalWarningGroups": [],
+            "listSymbolicWarnings": [
+              "Step01: reference {step:first.x} names no step id"
+            ],
+            "listResidualStepTokens": [
+              "{step:first.x}"
+            ],
+            "listResidualWorkflowTokens": [
+              "{step:first.x}"
+            ]
+          },
+          {
+            "iStepIndex": 1,
+            "sText": "{step:second.y}",
+            "listPositionalWarningGroups": [],
+            "listSymbolicWarnings": [
+              "Step02: reference {step:second.y} names no step id"
+            ],
+            "listResidualStepTokens": [
+              "{step:second.y}"
+            ],
+            "listResidualWorkflowTokens": [
+              "{step:second.y}"
+            ]
+          }
+        ],
+        "listWarnings": [
+          "Step01: reference {step:first.x} names no step id",
+          "Step02: reference {step:second.y} names no step id"
+        ]
+      }
+    }
+  ],
+  "listTypedRefusals": [
+    {
+      "sName": "null-request",
+      "dictRequest": null,
+      "bExpectedRefusal": true
+    },
+    {
+      "sName": "unknown-request-key",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            {
+              "sStepId": "a",
+              "saOutputDataFiles": [
+                "x.csv"
+              ]
+            },
+            {
+              "sStepId": "b",
+              "saDataCommands": [
+                "{Step01.x}"
+              ]
+            }
+          ]
+        },
+        "listCaptures": [
+          {
+            "sText": "{Step01.x}",
+            "listPositional": [
+              [
+                "01",
+                "1",
+                "x"
+              ]
+            ],
+            "listSymbolic": []
+          }
+        ],
+        "extra": true
+      },
+      "bExpectedRefusal": true
+    },
+    {
+      "sName": "missing-workflow",
+      "dictRequest": {
+        "listCaptures": []
+      },
+      "bExpectedRefusal": true
+    },
+    {
+      "sName": "missing-captures",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": []
+        }
+      },
+      "bExpectedRefusal": true
+    },
+    {
+      "sName": "workflow-not-object",
+      "dictRequest": {
+        "dictWorkflow": [],
+        "listCaptures": []
+      },
+      "bExpectedRefusal": true
+    },
+    {
+      "sName": "missing-steps",
+      "dictRequest": {
+        "dictWorkflow": {},
+        "listCaptures": []
+      },
+      "bExpectedRefusal": true
+    },
+    {
+      "sName": "steps-null",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": null
+        },
+        "listCaptures": []
+      },
+      "bExpectedRefusal": true
+    },
+    {
+      "sName": "step-not-object",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            null
+          ]
+        },
+        "listCaptures": []
+      },
+      "bExpectedRefusal": true
+    },
+    {
+      "sName": "field-null",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            {
+              "saCommands": null
+            }
+          ]
+        },
+        "listCaptures": []
+      },
+      "bExpectedRefusal": true
+    },
+    {
+      "sName": "field-nonstring",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            {
+              "saCommands": [
+                1
+              ]
+            }
+          ]
+        },
+        "listCaptures": []
+      },
+      "bExpectedRefusal": true
+    },
+    {
+      "sName": "id-boolean",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            {
+              "sStepId": true
+            }
+          ]
+        },
+        "listCaptures": []
+      },
+      "bExpectedRefusal": true
+    },
+    {
+      "sName": "output-null",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            {
+              "saOutputDataFiles": null
+            }
+          ]
+        },
+        "listCaptures": []
+      },
+      "bExpectedRefusal": true
+    },
+    {
+      "sName": "capture-not-array",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            {
+              "sStepId": "a",
+              "saOutputDataFiles": [
+                "x.csv"
+              ]
+            },
+            {
+              "sStepId": "b",
+              "saDataCommands": [
+                "{Step01.x}"
+              ]
+            }
+          ]
+        },
+        "listCaptures": {}
+      },
+      "bExpectedRefusal": true
+    },
+    {
+      "sName": "capture-count-missing",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            {
+              "sStepId": "a",
+              "saOutputDataFiles": [
+                "x.csv"
+              ]
+            },
+            {
+              "sStepId": "b",
+              "saDataCommands": [
+                "{Step01.x}"
+              ]
+            }
+          ]
+        },
+        "listCaptures": []
+      },
+      "bExpectedRefusal": true
+    },
+    {
+      "sName": "capture-count-extra",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            {
+              "sStepId": "a",
+              "saOutputDataFiles": [
+                "x.csv"
+              ]
+            },
+            {
+              "sStepId": "b",
+              "saDataCommands": [
+                "{Step01.x}"
+              ]
+            }
+          ]
+        },
+        "listCaptures": [
+          {
+            "sText": "{Step01.x}",
+            "listPositional": [
+              [
+                "01",
+                "1",
+                "x"
+              ]
+            ],
+            "listSymbolic": []
+          },
+          {
+            "sText": "{Step01.x}",
+            "listPositional": [
+              [
+                "01",
+                "1",
+                "x"
+              ]
+            ],
+            "listSymbolic": []
+          }
+        ]
+      },
+      "bExpectedRefusal": true
+    },
+    {
+      "sName": "capture-text-mismatch",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            {
+              "sStepId": "a",
+              "saOutputDataFiles": [
+                "x.csv"
+              ]
+            },
+            {
+              "sStepId": "b",
+              "saDataCommands": [
+                "{Step01.x}"
+              ]
+            }
+          ]
+        },
+        "listCaptures": [
+          {
+            "sText": "different",
+            "listPositional": [
+              [
+                "01",
+                "1",
+                "x"
+              ]
+            ],
+            "listSymbolic": []
+          }
+        ]
+      },
+      "bExpectedRefusal": true
+    },
+    {
+      "sName": "capture-extra-key",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            {
+              "sStepId": "a",
+              "saOutputDataFiles": [
+                "x.csv"
+              ]
+            },
+            {
+              "sStepId": "b",
+              "saDataCommands": [
+                "{Step01.x}"
+              ]
+            }
+          ]
+        },
+        "listCaptures": [
+          {
+            "sText": "{Step01.x}",
+            "listPositional": [
+              [
+                "01",
+                "1",
+                "x"
+              ]
+            ],
+            "listSymbolic": [],
+            "extra": 0
+          }
+        ]
+      },
+      "bExpectedRefusal": true
+    },
+    {
+      "sName": "positional-not-array",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            {
+              "sStepId": "a",
+              "saOutputDataFiles": [
+                "x.csv"
+              ]
+            },
+            {
+              "sStepId": "b",
+              "saDataCommands": [
+                "{Step01.x}"
+              ]
+            }
+          ]
+        },
+        "listCaptures": [
+          {
+            "sText": "{Step01.x}",
+            "listPositional": null,
+            "listSymbolic": []
+          }
+        ]
+      },
+      "bExpectedRefusal": true
+    },
+    {
+      "sName": "positional-row-width",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            {
+              "sStepId": "a",
+              "saOutputDataFiles": [
+                "x.csv"
+              ]
+            },
+            {
+              "sStepId": "b",
+              "saDataCommands": [
+                "{Step01.x}"
+              ]
+            }
+          ]
+        },
+        "listCaptures": [
+          {
+            "sText": "{Step01.x}",
+            "listPositional": [
+              [
+                "01",
+                "1"
+              ]
+            ],
+            "listSymbolic": []
+          }
+        ]
+      },
+      "bExpectedRefusal": true
+    },
+    {
+      "sName": "empty-raw-number",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            {
+              "sStepId": "a",
+              "saOutputDataFiles": [
+                "x.csv"
+              ]
+            },
+            {
+              "sStepId": "b",
+              "saDataCommands": [
+                "{Step01.x}"
+              ]
+            }
+          ]
+        },
+        "listCaptures": [
+          {
+            "sText": "{Step01.x}",
+            "listPositional": [
+              [
+                "",
+                "1",
+                "x"
+              ]
+            ],
+            "listSymbolic": []
+          }
+        ]
+      },
+      "bExpectedRefusal": true
+    },
+    {
+      "sName": "canonical-leading-zero",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            {
+              "sStepId": "a",
+              "saOutputDataFiles": [
+                "x.csv"
+              ]
+            },
+            {
+              "sStepId": "b",
+              "saDataCommands": [
+                "{Step01.x}"
+              ]
+            }
+          ]
+        },
+        "listCaptures": [
+          {
+            "sText": "{Step01.x}",
+            "listPositional": [
+              [
+                "01",
+                "01",
+                "x"
+              ]
+            ],
+            "listSymbolic": []
+          }
+        ]
+      },
+      "bExpectedRefusal": true
+    },
+    {
+      "sName": "canonical-negative",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            {
+              "sStepId": "a",
+              "saOutputDataFiles": [
+                "x.csv"
+              ]
+            },
+            {
+              "sStepId": "b",
+              "saDataCommands": [
+                "{Step01.x}"
+              ]
+            }
+          ]
+        },
+        "listCaptures": [
+          {
+            "sText": "{Step01.x}",
+            "listPositional": [
+              [
+                "01",
+                "-1",
+                "x"
+              ]
+            ],
+            "listSymbolic": []
+          }
+        ]
+      },
+      "bExpectedRefusal": true
+    },
+    {
+      "sName": "canonical-nonascii-digit",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            {
+              "sStepId": "a",
+              "saOutputDataFiles": [
+                "x.csv"
+              ]
+            },
+            {
+              "sStepId": "b",
+              "saDataCommands": [
+                "{Step01.x}"
+              ]
+            }
+          ]
+        },
+        "listCaptures": [
+          {
+            "sText": "{Step01.x}",
+            "listPositional": [
+              [
+                "01",
+                "\u0661",
+                "x"
+              ]
+            ],
+            "listSymbolic": []
+          }
+        ]
+      },
+      "bExpectedRefusal": true
+    },
+    {
+      "sName": "positional-empty-variable",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            {
+              "sStepId": "a",
+              "saOutputDataFiles": [
+                "x.csv"
+              ]
+            },
+            {
+              "sStepId": "b",
+              "saDataCommands": [
+                "{Step01.x}"
+              ]
+            }
+          ]
+        },
+        "listCaptures": [
+          {
+            "sText": "{Step01.x}",
+            "listPositional": [
+              [
+                "01",
+                "1",
+                ""
+              ]
+            ],
+            "listSymbolic": []
+          }
+        ]
+      },
+      "bExpectedRefusal": true
+    },
+    {
+      "sName": "positional-closing-brace",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            {
+              "sStepId": "a",
+              "saOutputDataFiles": [
+                "x.csv"
+              ]
+            },
+            {
+              "sStepId": "b",
+              "saDataCommands": [
+                "{Step01.x}"
+              ]
+            }
+          ]
+        },
+        "listCaptures": [
+          {
+            "sText": "{Step01.x}",
+            "listPositional": [
+              [
+                "01",
+                "1",
+                "x}"
+              ]
+            ],
+            "listSymbolic": []
+          }
+        ]
+      },
+      "bExpectedRefusal": true
+    },
+    {
+      "sName": "symbolic-upper-id",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            {
+              "sStepId": "a",
+              "saOutputDataFiles": [
+                "x.csv"
+              ]
+            },
+            {
+              "sStepId": "b",
+              "saDataCommands": [
+                "{Step01.x}"
+              ]
+            }
+          ]
+        },
+        "listCaptures": [
+          {
+            "sText": "{Step01.x}",
+            "listPositional": [
+              [
+                "01",
+                "1",
+                "x"
+              ]
+            ],
+            "listSymbolic": [
+              [
+                "A",
+                "x"
+              ]
+            ]
+          }
+        ]
+      },
+      "bExpectedRefusal": true
+    },
+    {
+      "sName": "symbolic-empty-id",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            {
+              "sStepId": "a",
+              "saOutputDataFiles": [
+                "x.csv"
+              ]
+            },
+            {
+              "sStepId": "b",
+              "saDataCommands": [
+                "{Step01.x}"
+              ]
+            }
+          ]
+        },
+        "listCaptures": [
+          {
+            "sText": "{Step01.x}",
+            "listPositional": [
+              [
+                "01",
+                "1",
+                "x"
+              ]
+            ],
+            "listSymbolic": [
+              [
+                "",
+                "x"
+              ]
+            ]
+          }
+        ]
+      },
+      "bExpectedRefusal": true
+    },
+    {
+      "sName": "symbolic-empty-variable",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            {
+              "sStepId": "a",
+              "saOutputDataFiles": [
+                "x.csv"
+              ]
+            },
+            {
+              "sStepId": "b",
+              "saDataCommands": [
+                "{Step01.x}"
+              ]
+            }
+          ]
+        },
+        "listCaptures": [
+          {
+            "sText": "{Step01.x}",
+            "listPositional": [
+              [
+                "01",
+                "1",
+                "x"
+              ]
+            ],
+            "listSymbolic": [
+              [
+                "a",
+                ""
+              ]
+            ]
+          }
+        ]
+      },
+      "bExpectedRefusal": true
+    },
+    {
+      "sName": "symbolic-row-width",
+      "dictRequest": {
+        "dictWorkflow": {
+          "listSteps": [
+            {
+              "sStepId": "a",
+              "saOutputDataFiles": [
+                "x.csv"
+              ]
+            },
+            {
+              "sStepId": "b",
+              "saDataCommands": [
+                "{Step01.x}"
+              ]
+            }
+          ]
+        },
+        "listCaptures": [
+          {
+            "sText": "{Step01.x}",
+            "listPositional": [
+              [
+                "01",
+                "1",
+                "x"
+              ]
+            ],
+            "listSymbolic": [
+              [
+                "a",
+                "x",
+                "extra"
+              ]
+            ]
+          }
+        ]
+      },
+      "bExpectedRefusal": true
+    }
+  ]
+}

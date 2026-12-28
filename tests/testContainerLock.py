@@ -185,14 +185,21 @@ def test_fnAcquireContainerLock_rejects_invalid_name(tmp_lock_dir):
 
 def test_fnAcquireContainerLock_rejects_symlink(tmp_lock_dir):
     """An attacker-placed symlink at the lock path must be refused."""
-    from vaibify.config.containerLock import ffileAcquireContainerLock
+    from vaibify.config.containerLock import (
+        ContainerCoordinationError, ffileAcquireContainerLock,
+    )
+    from vaibify.config.registryManager import RegistryCoordinationError
     sTarget = str(tmp_lock_dir / "target.txt")
     with open(sTarget, "w") as fileHandleTarget:
         fileHandleTarget.write("sensitive")
     sLockPath = str(tmp_lock_dir / "demo.lock")
     os.symlink(sTarget, sLockPath)
-    with pytest.raises(OSError):
+    with pytest.raises(ContainerCoordinationError) as errorCaught:
         ffileAcquireContainerLock("demo", 8050)
+    assert not errorCaught.value.bBusy
+    assert isinstance(errorCaught.value.__cause__, RegistryCoordinationError)
+    assert isinstance(errorCaught.value.__cause__.__cause__, OSError)
+    assert os.path.islink(sLockPath)
     with open(sTarget) as fileHandleRead:
         assert fileHandleRead.read() == "sensitive"
 

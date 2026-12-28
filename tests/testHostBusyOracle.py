@@ -209,7 +209,7 @@ class TestClaimTakeOverVeto:
         asked for a journal it never writes and read as idle."""
         monkeypatch.setattr(
             "vaibify.gui.pipelineState.fbContainerHasLiveRun",
-            lambda dictCtx, sContainerId: (
+            lambda dictCtx, sContainerId, bCountUnreadable=True: (
                 sContainerId == S_DOCKER_CONTAINER_ID
             ),
         )
@@ -239,7 +239,7 @@ class TestReaperVeto:
     def test_container_run_still_vetoes_through_docker(self, monkeypatch):
         monkeypatch.setattr(
             "vaibify.gui.pipelineState.fbContainerHasLiveRun",
-            lambda dictCtx, sContainerId: (
+            lambda dictCtx, sContainerId, bCountUnreadable=True: (
                 sContainerId == S_DOCKER_CONTAINER_ID
             ),
         )
@@ -288,7 +288,7 @@ class TestIdleWatchdogVeto:
     def test_container_run_still_vetoes_self_exit(self, monkeypatch):
         monkeypatch.setattr(
             "vaibify.gui.pipelineState.fbContainerHasLiveRun",
-            lambda dictCtx, sContainerId: (
+            lambda dictCtx, sContainerId, bCountUnreadable=True: (
                 sContainerId == S_DOCKER_CONTAINER_ID
             ),
         )
@@ -307,7 +307,7 @@ class TestIdleWatchdogVeto:
     def test_idle_container_hub_may_exit(self, monkeypatch):
         monkeypatch.setattr(
             "vaibify.gui.pipelineState.fbContainerHasLiveRun",
-            lambda dictCtx, sContainerId: False,
+            lambda dictCtx, sContainerId, bCountUnreadable=True: False,
         )
         appState = _appStateEmpty()
         appState.iHubPort = 8642

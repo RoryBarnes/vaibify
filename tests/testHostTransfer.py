@@ -982,7 +982,7 @@ async def testCancelledRequesterKeepsTransferBlockedUntilWorkerDies():
 
 @pytest.mark.asyncio
 @pytest.mark.falsification
-async def testOldTupleLockHeldMutationIsRefusedAfterTransfer():
+async def testOldTupleLockHeldMutationIsRefusedAfterTransfer(monkeypatch):
     """Case 4 (3b half): the mode-(b) revalidation refuses a stale tuple.
 
     A lock-held mutation submitted with the pre-transfer lane tuple is
@@ -1002,6 +1002,14 @@ async def testOldTupleLockHeldMutationIsRefusedAfterTransfer():
     sOutcome, _ = await _tTransfer(stateApp, sCapability)
     assert sOutcome == sessionLifecycle.S_TRANSFER_TRANSFERRED
     listEffectRuns = []
+    listPreparedOperations = []
+    fsPrepareOriginalOperation = operationJournal.fsPrepareOperation
+
+    def fsPrepareAndRecordOperation(sContainerName, sOperationKind, sTarget):
+        listPreparedOperations.append((sContainerName, sOperationKind, sTarget))
+        return fsPrepareOriginalOperation(sContainerName, sOperationKind, sTarget)
+
+    monkeypatch.setattr(operationJournal, "fsPrepareOperation", fsPrepareAndRecordOperation)
 
     def fnWorker(supervisor):
         listEffectRuns.append(True)
@@ -1014,6 +1022,10 @@ async def testOldTupleLockHeldMutationIsRefusedAfterTransfer():
         )
     assert listEffectRuns == [], (
         "a stale-tuple mode-(b) worker must never run"
+    )
+    assert listPreparedOperations == [], (
+        "a stale tuple must be refused before preparing any journal record, "
+        "even if a later revalidation would settle it"
     )
     assert _dictJournalOperations() == {}, (
         "the refusal must precede the journal write"
@@ -1274,3 +1286,34 @@ async def testABusyContainerRefusesTheTransferAtOnceAndNamesTheOperation():
     assert stateApp.dictContainerOwners[
         S_PROJECT_NAME
     ].iOwnerGeneration == 2
+
+
+@pytest.mark.falsification
+@pytest.mark.asyncio
+async def testATransferWithNoRoomForItsSessionChangesNothing(monkeypatch):
+    """A full hub keeps the session that already works.
+
+    The new session is refused at the cap. The transfer used to commit
+    without one: it revoked the old credential and then failed while
+    writing its log line, so nobody held the container.
+
+    Kills: committing the transfer without a new session
+    """
+    stateApp = _fstateBuildAppState()
+    sOldSessionId, sOldCredential, sOldLease = _tSeedOwnedContainer(stateApp)
+    dictStore = stateApp.dictBrowserSessions
+    sCapability = _fsMintTransferCapability(stateApp)
+    monkeypatch.setattr(browserSession, "I_ACTIVE_SESSION_CAP", 1)
+    sOutcome, dictPayload = await _tTransfer(stateApp, sCapability)
+    assert sOutcome == sessionLifecycle.S_TRANSFER_REFUSED
+    assert "Nothing was transferred" in dictPayload["sMessage"]
+    assert browserSession.fbValidateCredential(dictStore, sOldCredential)
+    recordOwner = stateApp.dictContainerOwners[S_PROJECT_NAME]
+    assert recordOwner.sLeaseId == sOldLease
+    assert recordOwner.sBrowserSessionId == sOldSessionId
+    assert recordOwner.iOwnerGeneration == 1
+    assert stateApp.dictSessionOwner == {sOldSessionId: S_PROJECT_NAME}
+    monkeypatch.setattr(browserSession, "I_ACTIVE_SESSION_CAP", 2)
+    sOutcome, dictPayload = await _tTransfer(stateApp, sCapability)
+    assert sOutcome == sessionLifecycle.S_TRANSFER_TRANSFERRED, dictPayload
+    assert not browserSession.fbValidateCredential(dictStore, sOldCredential)

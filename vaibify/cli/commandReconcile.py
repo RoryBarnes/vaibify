@@ -25,7 +25,7 @@ import click
 from vaibify.config import reconciliation
 from vaibify.config.containerLock import (
     fbIsValidProjectName,
-    fdictReadLockHolder,
+    ContainerCoordinationError, fdictReadLockHolder,
 )
 
 
@@ -468,7 +468,11 @@ def fiRunReconcileCommand(
         "sForceAbandonOperationId": sForceAbandonOperationId,
         "sAbandonHostJournalSha256": sAbandonHostJournalSha256,
     }
-    dictHolder = fdictReadLockHolder(sContainerName)
+    try:
+        dictHolder = fdictReadLockHolder(sContainerName)
+    except ContainerCoordinationError as error:
+        click.echo(f"Refused: {error}", err=True)
+        return 2
     if dictHolder:
         if bTerminateRecorded:
             click.echo(

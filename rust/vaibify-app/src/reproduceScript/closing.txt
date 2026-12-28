@@ -1,0 +1,9 @@
+fnVaibifyAssess
+VAIBIFY_REPRODUCE_EOF
+iVaibifyExit=$?
+case "$iVaibifyExit" in
+    0|1|3|4|5) exit "$iVaibifyExit" ;;
+    *)
+        echo "Could not run: docker exited $iVaibifyExit" >&2
+        exit 4 ;;
+esac

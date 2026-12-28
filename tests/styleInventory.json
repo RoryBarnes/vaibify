@@ -57,8 +57,6 @@
     {"sDebtClass": "legacy-variable", "sIdentity": "vaibify/config/operationJournal.py::_fsComputeHostFileSha256.byteChunk", "sReason": ""},
     {"sDebtClass": "legacy-variable", "sIdentity": "vaibify/config/operationJournal.py::_fsComputeHostFileSha256.hashDigest", "sReason": ""},
     {"sDebtClass": "legacy-variable", "sIdentity": "vaibify/config/operationJournal.py::_fsValidateRecordFieldTypes.valueField", "sReason": ""},
-    {"sDebtClass": "legacy-variable", "sIdentity": "vaibify/config/operationJournal.py::fdictReadJournalOutcome.byteContent", "sReason": ""},
-    {"sDebtClass": "legacy-variable", "sIdentity": "vaibify/config/operationJournal.py::fnAmendInFlightHolderIdentity.valueIdentity", "sReason": ""},
     {"sDebtClass": "legacy-variable", "sIdentity": "vaibify/config/projectConfig.py::ProjectConfig.reproducibility", "sReason": ""},
     {"sDebtClass": "legacy-variable", "sIdentity": "vaibify/config/projectConfig.py::_fbValidateFeatures.value", "sReason": ""},
     {"sDebtClass": "legacy-variable", "sIdentity": "vaibify/config/projectConfig.py::_fbValidateListFields.value", "sReason": ""},
@@ -332,7 +330,7 @@
     "legacy-literal-return": 0,
     "legacy-name": 0,
     "legacy-return-annotation": 0,
-    "legacy-variable": 309,
+    "legacy-variable": 307,
     "legacy-yield": 0
   }
 }

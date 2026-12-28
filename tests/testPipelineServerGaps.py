@@ -445,7 +445,7 @@ class TestPipelineMessageLoop:
     async def test_interactive_resume_skips_dispatch(self):
         mockWebsocket = AsyncMock()
         listMessages = [
-            json.dumps({"sAction": "interactiveResume"}),
+            json.dumps({"sAction": "interactiveResume", "iPauseSequence": 1}),
         ]
         iCallCount = 0
 
@@ -467,7 +467,7 @@ class TestPipelineMessageLoop:
                     mockWebsocket, MagicMock(), "ctr1",
                     {}, {}, "/workspace",
                 )
-            mockSet.assert_called_once_with(dictWaiting, "resume")
+            mockSet.assert_called_once_with(dictWaiting, "resume", 1)
 
     @pytest.mark.asyncio
     async def test_interactive_complete_handled(self):
@@ -475,7 +475,7 @@ class TestPipelineMessageLoop:
         listMessages = [
             json.dumps({
                 "sAction": "interactiveComplete",
-                "iExitCode": 42,
+                "iExitCode": 42, "iPauseSequence": 1,
             }),
         ]
         iCallCount = 0
@@ -498,13 +498,13 @@ class TestPipelineMessageLoop:
                     mockWebsocket, MagicMock(), "ctr1",
                     {}, {}, "/workspace",
                 )
-            mockSet.assert_called_once_with(dictWaiting, "complete:42")
+            mockSet.assert_called_once_with(dictWaiting, "complete:42", 1)
 
     @pytest.mark.asyncio
     async def test_interactive_skip_handled(self):
         mockWebsocket = AsyncMock()
         listMessages = [
-            json.dumps({"sAction": "interactiveSkip"}),
+            json.dumps({"sAction": "interactiveSkip", "iPauseSequence": 1}),
         ]
         iCallCount = 0
 
@@ -526,7 +526,7 @@ class TestPipelineMessageLoop:
                     mockWebsocket, MagicMock(), "ctr1",
                     {}, {}, "/workspace",
                 )
-            mockSet.assert_called_once_with(dictWaiting, "skip")
+            mockSet.assert_called_once_with(dictWaiting, "skip", 1)
 
 
 # ---------------------------------------------------------------
@@ -576,9 +576,12 @@ class TestTerminalReadLoop:
         mockSession.fbaReadOutput.side_effect = RuntimeError("boom")
         mockWebsocket = AsyncMock()
         dictInteractive = fdictCreateInteractiveContext()
+        dictInteractive["dictPendingEvent"] = {
+            "sType": "interactiveTerminalStart"}
 
         await fnTerminalReadLoop(
             mockSession, mockWebsocket, dictInteractive,
+            iPauseSequence=dictInteractive["iPauseSequence"],
         )
 
         assert dictInteractive["eventResume"].is_set()
@@ -595,13 +598,45 @@ class TestTerminalReadLoop:
         mockSession._bRunning = False
         mockWebsocket = AsyncMock()
         dictInteractive = fdictCreateInteractiveContext()
+        dictInteractive["dictPendingEvent"] = {
+            "sType": "interactiveTerminalStart"}
 
         await fnTerminalReadLoop(
             mockSession, mockWebsocket, dictInteractive,
+            iPauseSequence=dictInteractive["iPauseSequence"],
         )
 
         assert dictInteractive["eventResume"].is_set()
         assert dictInteractive["sResponse"].startswith("complete:")
+
+    @pytest.mark.falsification
+    @pytest.mark.asyncio
+    async def test_an_earlier_steps_terminal_cannot_end_a_later_command(self):
+        """Typing exit in step one's old tab says nothing about step two.
+
+        Kills: naming the wait that is current when the terminal closes
+        """
+        from vaibify.gui.interactiveSteps import (
+            _fnMarkAwaiting, fdictCreateInteractiveContext,
+        )
+        dictInteractive = fdictCreateInteractiveContext()
+        dictOpenedFor = {"sType": "interactiveTerminalStart"}
+        _fnMarkAwaiting(dictInteractive, dictOpenedFor)
+        mockSession = MagicMock()
+        mockSession._bRunning = True
+
+        def fnCloseDuringTheNextStep():
+            _fnMarkAwaiting(
+                dictInteractive, {"sType": "interactiveTerminalStart"})
+            mockSession._bRunning = False
+            return b""
+
+        mockSession.fbaReadOutput = fnCloseDuringTheNextStep
+        await fnTerminalReadLoop(
+            mockSession, AsyncMock(), dictInteractive,
+            iPauseSequence=dictOpenedFor["iPauseSequence"])
+
+        assert not dictInteractive["eventResume"].is_set()
 
     @pytest.mark.asyncio
     async def test_dictInteractive_none_is_safe(self):
@@ -626,9 +661,12 @@ class TestTerminalReadLoop:
         mockSession.fbaReadOutput = fnFakeRead
         mockWebsocket = AsyncMock()
         dictInteractive = fdictCreateInteractiveContext()
+        dictInteractive["dictPendingEvent"] = {
+            "sType": "interactiveTerminalStart"}
 
         await fnTerminalReadLoop(
             mockSession, mockWebsocket, dictInteractive,
+            iPauseSequence=dictInteractive["iPauseSequence"],
         )
         # Session flipped to not-running mid-loop => sentinel posted.
         # This is intentional: the runner needs to know the terminal
@@ -833,7 +871,7 @@ class TestHandlePipelineWs:
     @pytest.mark.asyncio
     async def test_with_workflow_runs_loop(self):
         from fastapi import WebSocketDisconnect
-        mockWebsocket = AsyncMock()
+        mockWebsocket = AsyncMock(query_params={})
         dictCtx = {
             "workflows": {"ctr1": {"listSteps": []}},
             "paths": {"ctr1": "/workspace/.vaibify/w.yml"},
@@ -844,9 +882,11 @@ class TestHandlePipelineWs:
             "vaibify.gui.pipelineServer.fnPipelineMessageLoop",
             new_callable=AsyncMock,
             side_effect=WebSocketDisconnect(),
-        ):
+        ) as mockLoop:
             await fnHandlePipelineWs(mockWebsocket, dictCtx, "ctr1")
         mockWebsocket.accept.assert_called_once()
+        mockWebsocket.accept.assert_awaited_once()
+        mockLoop.assert_awaited_once()
 
 
 # ---------------------------------------------------------------

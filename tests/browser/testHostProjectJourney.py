@@ -527,33 +527,33 @@ def testStoppingTasksDoesNotUnRunAFinishedStep(
     produces one is driven against real processes in
     ``tests/testHostCancel.py``.
 
-    The finished step's light is BACKED BY (stubbed) SERVER STATE, not
-    injected: this page keeps reconciling itself against the server —
-    that is the ground-truth contract — so a fixture-injected light
-    with no server backing is erased by whichever reconciliation lands
-    first, and this test failed three different ways on slow runners
-    before the modelling was fixed. With the state poll answering "a
-    completed run in which step 1 passed", every reconciliation
-    RE-DERIVES the pale-blue dot instead of erasing it. Only the
-    second step's "running" light is injected, faithfully: an
-    in-flight light is set by live events and backed by nothing
-    durable, which is exactly what a stop interrupts.
+    The finished light comes from exactly one completed SERVER STATE
+    reply. Later replies have no log, so a late recovery cannot heal
+    the mutated clear. The second step's running light is injected,
+    faithfully: it is set by live events and has no durable result.
     """
-    pageDashboard.route(
-        "**/api/pipeline/*/state",
-        lambda routeIntercepted: routeIntercepted.fulfill(
-            status=200,
-            content_type="application/json",
-            body=json.dumps({
-                "bRunning": False,
+    bCompletedStateSent = False
+
+    def fnReplyWithOneCompletedState(routeIntercepted):
+        nonlocal bCompletedStateSent
+        dictStateReply = {"bRunning": False}
+        if not bCompletedStateSent:
+            bCompletedStateSent = True
+            dictStateReply.update({
                 "iExitCode": 0,
                 "sLogPath": "/journey/.vaibify/logs/stop-demo.log",
                 "iStepCount": 2,
                 "dictStepResults": {
                     "1": {"sStatus": "passed", "iExitCode": 0},
                 },
-            }),
-        ),
+            })
+        routeIntercepted.fulfill(
+            status=200, content_type="application/json",
+            body=json.dumps(dictStateReply),
+        )
+
+    pageDashboard.route(
+        "**/api/pipeline/*/state", fnReplyWithOneCompletedState,
     )
     fnOpenTheSeededHostWorkflow(pageDashboard, serverHub)
     pageDashboard.route(
@@ -579,20 +579,8 @@ def testStoppingTasksDoesNotUnRunAFinishedStep(
     )
     assert "pass" in _fsStepStatusClass(pageDashboard)
 
-    # The passed light is set and confirmed. Re-route /state so a
-    # reconciliation landing AFTER the stop cannot RE-DERIVE it: with no
-    # sLogPath the recovery skips fnApplyCompletedState, so the light's
-    # survival depends ONLY on the kill handler -- the behaviour under
-    # test. Without this, a poll landing in the assert window healed the
-    # mutated clear and the falsification SURVIVED on the 3.14 runner.
-    pageDashboard.unroute("**/api/pipeline/*/state")
-    pageDashboard.route(
-        "**/api/pipeline/*/state",
-        lambda routeIntercepted: routeIntercepted.fulfill(
-            status=200,
-            content_type="application/json",
-            body=json.dumps({"bRunning": False}),
-        ),
+    pageDashboard.wait_for_selector(
+        '.step-item[data-index="1"] .step-status.running', timeout=5000,
     )
 
     pageDashboard.evaluate("() => VaibifyPipelineRunner.fnKillPipeline()")
@@ -600,14 +588,23 @@ def testStoppingTasksDoesNotUnRunAFinishedStep(
     pageDashboard.click("#btnConfirmOk")
     pageDashboard.wait_for_selector("text=Killed 1 process", timeout=5000)
 
-    assert "pass" in _fsStepStatusClass(pageDashboard), (
-        "stopping tasks erased a completed step's result; the "
-        "dashboard now reports the step as never run"
+    dictLightSnapshot = pageDashboard.evaluate("""() => new Promise((fnResolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+            const elementFinished = document.querySelector(
+                '.step-item[data-index="0"] .step-status');
+            fnResolve({
+                bPassed: !!elementFinished &&
+                    elementFinished.classList.contains('pass'),
+                bRunning: Array.from(document.querySelectorAll('.step-status'))
+                    .some((elementLight) =>
+                        elementLight.classList.contains('running')),
+            });
+        }));
+    })""")
+    assert dictLightSnapshot == {"bPassed": True, "bRunning": False}, (
+        "stopping tasks must preserve the completed result and clear "
+        f"the running light in the same rendered state: {dictLightSnapshot}"
     )
-    assert pageDashboard.evaluate(
-        "() => Array.from(document.querySelectorAll('.step-status'))"
-        ".some(el => el.classList.contains('running'))",
-    ) is False, "the stop left a running light on"
     assert pageDashboard.listPageErrors == []
 
 

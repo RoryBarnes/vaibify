@@ -205,12 +205,16 @@ def fbApplyUnfinishedRenames(
     """
     bChanged = False
     for iIndex, sOldDirectory, sNewDirectory in listRenames:
+        sReadPath = dictMarkersByStep[iIndex].get("sMarkerPath", "")
         dictMarker = _fdictFinishMarkerOnDisk(
-            filesRepo, dictWorkflow, dictHashEntries, sWorkflowPath,
+            filesRepo, dictWorkflow, dictHashEntries,
+            _fsMarkerPathThePollRead(sWorkflowPath, sNewDirectory, sReadPath),
             (iIndex, sOldDirectory, sNewDirectory),
         )
         if dictMarker is None:
             continue
+        if sReadPath:
+            dictMarker["sMarkerPath"] = sReadPath
         dictMarkersByStep[iIndex] = dictMarker
         fnMoveVerificationPaths(dictWorkflow, sOldDirectory, sNewDirectory)
         logger.info(
@@ -221,12 +225,24 @@ def fbApplyUnfinishedRenames(
     return bChanged
 
 
+def _fsMarkerPathThePollRead(sWorkflowPath, sDirectory, sReadPath):
+    """Return, repo-relative, the marker file the poll took for this step.
+
+    A marker an older version wrote keeps its former filename until the
+    step's tests run again, so the current filename can name no file.
+    """
+    sCurrentPath = fsMarkerRelativePath(sWorkflowPath, sDirectory)
+    return posixpath.join(
+        posixpath.dirname(sCurrentPath),
+        posixpath.basename(sReadPath or sCurrentPath),
+    )
+
+
 def _fdictFinishMarkerOnDisk(
-    filesRepo, dictWorkflow, dictHashEntries, sWorkflowPath, tRename,
+    filesRepo, dictWorkflow, dictHashEntries, sMarkerPath, tRename,
 ):
     """Move one marker's digests on disk; return it, or None if it changed."""
     iIndex, sOldDirectory, sNewDirectory = tRename
-    sMarkerPath = fsMarkerRelativePath(sWorkflowPath, sNewDirectory)
     try:
         dictMarker = json.loads(filesRepo.fsReadText(sMarkerPath))
     except (OSError, ValueError) as error:
