@@ -506,12 +506,13 @@ pub fn flistResolveCheckedPaths(jsonWorkflow: &Value, jsonVariables: &Value) -> 
 
 /// Locate the file where a step's test runs are recorded, or nothing without
 /// a repository, a workflow file or a step directory. Each workflow has its own
-/// folder, because two workflows can share a step directory.
+/// folder, because two workflows can share a step directory. A slash in the
+/// step directory is written `~1` and a tilde `~0`, so no two steps share a file.
 pub fn foptionalsLocateTestMarker(sProjectRepoPath: &str, sWorkflowPath: &str, sStepDirectory: &str) -> Option<String> {
     let sWorkflowFile = sWorkflowPath.rsplit('/').next().unwrap_or_default();
     let sSlug = sWorkflowFile.strip_suffix(".json").unwrap_or(sWorkflowFile);
     if sProjectRepoPath.is_empty() || sSlug.is_empty() || sStepDirectory.is_empty() { return None; }
-    let sMarkerName = sStepDirectory.trim_matches('/').replace('/', "_");
+    let sMarkerName = sStepDirectory.trim_matches('/').replace('~', "~0").replace('/', "~1");
     Some(fsJoinPosixPath(sProjectRepoPath, &format!(".vaibify/test_markers/{sSlug}/{sMarkerName}.json")))
 }
 
@@ -522,6 +523,12 @@ fn fsReadRepositoryPath(sPath: &str) -> String {
     let sNormal = fsNormalizePosixPathText(sPath);
     if sNormal == "/workspace" { return String::new(); }
     sNormal.strip_prefix("/workspace/").unwrap_or_else(|| sNormal.trim_start_matches('/')).to_string()
+}
+
+/// Python cleans an absolute path inside the repository when it loads or saves a
+/// workflow. There is no Rust loader yet, so the path is cleaned where it is read.
+fn fsStripRepositoryRoot<'a>(sPath: &'a str, sRepoRoot: &str) -> &'a str {
+    sPath.strip_prefix(sRepoRoot.trim_end_matches('/')).and_then(|sRest| sRest.strip_prefix('/')).unwrap_or(sPath)
 }
 
 fn fsReadTestFilePath(jsonTest: &Value) -> Result<String, String> {
@@ -564,10 +571,11 @@ pub fn flistResolveTestSourcePaths(jsonStep: &Value, jsonVariables: &Value) -> R
             None | Some(Value::Null) => String::new(),
             Some(jsonCategory) => fsReadTestFilePath(jsonCategory)?,
         };
-        let sVerbatim = fsReadRepositoryPath(&sRecorded);
+        let sRecorded = if sRepoRoot.is_empty() { sRecorded.as_str() } else { fsStripRepositoryRoot(&sRecorded, sRepoRoot) };
+        let sVerbatim = fsReadRepositoryPath(sRecorded);
         let sPath = if sRecorded.is_empty() || sRecorded.contains('{') { fsCreateDefaultTestPath(&sDirectory, sCategory) }
             else if sVerbatim == sDirectory || sVerbatim.starts_with(&format!("{sDirectory}/")) { sVerbatim }
-            else { fsReadRepositoryPath(&fsJoinPosixPath(&sDirectory, &sRecorded)) };
+            else { fsReadRepositoryPath(&fsJoinPosixPath(&sDirectory, sRecorded)) };
         listSources.push((sCategory.to_string(), fsJoinPosixPath(sRepoRoot, &sPath)));
     }
     let listNone = Vec::new();

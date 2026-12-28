@@ -237,7 +237,22 @@ var VaibifyMonitor = (function () {
         }
     }
 
+    /* The server fills an unavailable reading's fields with zeros. A
+       zero on screen, or in the sparkline, would read as an idle
+       container, so neither is drawn. */
+    function fnShowCpuMemoryUnavailable() {
+        ["monitorCpuText", "monitorMemoryText"].forEach(function (sId) {
+            var elText = document.getElementById(sId);
+            if (elText) elText.textContent = "unavailable";
+        });
+    }
+
     function fnUpdateCpuMemoryDisplay(dictData) {
+        fnUpdateMemoryKillText(dictData.sMemoryKillText || "");
+        if (dictData.bAvailable === false) {
+            fnShowCpuMemoryUnavailable();
+            return;
+        }
         var fCpuPercent = dictData.fCpuPercent || 0;
         var fMemoryPercent = dictData.fMemoryPercent || 0;
         var sMemoryUsage = dictData.sMemoryUsage || "";
@@ -255,7 +270,6 @@ var VaibifyMonitor = (function () {
                 elMemoryText.textContent += " / " + dictData.sMemoryLimit;
             }
         }
-        fnUpdateMemoryKillText(dictData.sMemoryKillText || "");
         fnDrawSparkline(
             "canvasCpuSparkline", listCpuHistory, "#13aed5", 100);
         fnDrawSparkline(

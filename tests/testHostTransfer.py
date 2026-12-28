@@ -1286,3 +1286,34 @@ async def testABusyContainerRefusesTheTransferAtOnceAndNamesTheOperation():
     assert stateApp.dictContainerOwners[
         S_PROJECT_NAME
     ].iOwnerGeneration == 2
+
+
+@pytest.mark.falsification
+@pytest.mark.asyncio
+async def testATransferWithNoRoomForItsSessionChangesNothing(monkeypatch):
+    """A full hub keeps the session that already works.
+
+    The new session is refused at the cap. The transfer used to commit
+    without one: it revoked the old credential and then failed while
+    writing its log line, so nobody held the container.
+
+    Kills: committing the transfer without a new session
+    """
+    stateApp = _fstateBuildAppState()
+    sOldSessionId, sOldCredential, sOldLease = _tSeedOwnedContainer(stateApp)
+    dictStore = stateApp.dictBrowserSessions
+    sCapability = _fsMintTransferCapability(stateApp)
+    monkeypatch.setattr(browserSession, "I_ACTIVE_SESSION_CAP", 1)
+    sOutcome, dictPayload = await _tTransfer(stateApp, sCapability)
+    assert sOutcome == sessionLifecycle.S_TRANSFER_REFUSED
+    assert "Nothing was transferred" in dictPayload["sMessage"]
+    assert browserSession.fbValidateCredential(dictStore, sOldCredential)
+    recordOwner = stateApp.dictContainerOwners[S_PROJECT_NAME]
+    assert recordOwner.sLeaseId == sOldLease
+    assert recordOwner.sBrowserSessionId == sOldSessionId
+    assert recordOwner.iOwnerGeneration == 1
+    assert stateApp.dictSessionOwner == {sOldSessionId: S_PROJECT_NAME}
+    monkeypatch.setattr(browserSession, "I_ACTIVE_SESSION_CAP", 2)
+    sOutcome, dictPayload = await _tTransfer(stateApp, sCapability)
+    assert sOutcome == sessionLifecycle.S_TRANSFER_TRANSFERRED, dictPayload
+    assert not browserSession.fbValidateCredential(dictStore, sOldCredential)

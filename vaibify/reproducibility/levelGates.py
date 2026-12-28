@@ -294,60 +294,15 @@ def _flistBlockerCacheLookup(tCacheKey):
 
 
 def _fsWorkflowBlockerFingerprint(dictWorkflow):
-    """Return a SHA256 over workflow fields that influence blocker lists."""
-    listEntries = []
-    for dictStep in (dictWorkflow or {}).get("listSteps", []) or []:
-        if not isinstance(dictStep, dict):
-            listEntries.append(None)
-            continue
-        listEntries.append(_fdictBlockerRelevantStep(dictStep))
-    dictTopLevel = _fdictWorkflowTopLevelFingerprint(dictWorkflow)
+    """Return a SHA256 over the whole workflow.
+
+    Never a chosen list of fields: a setting such a list leaves out
+    keeps the old blockers on screen after the researcher changes it.
+    """
     sCanonical = json.dumps(
-        {"listSteps": listEntries, "dictTop": dictTopLevel},
-        sort_keys=True, default=str,
+        dictWorkflow or {}, sort_keys=True, default=str,
     )
     return hashlib.sha256(sCanonical.encode("utf-8")).hexdigest()
-
-
-def _fdictBlockerRelevantStep(dictStep):
-    """Capture the per-step fields that determine blocker output."""
-    from vaibify.gui.pipelineUtils import fbStepHasUnseededRandomnessWarning
-    dictRelevant = {sKey: dictStep.get(sKey) for sKey in (
-        "sName", "sDirectory", "sLabel", "sStepKind",
-        "saOutputDataFiles", "saPlotFiles",
-        "saInputDataFiles", "bNoInputData",
-        "saDataCommands", "saPlotCommands", "saTestCommands",
-        "saSetupCommands", "saCommands", "saDependencies",
-        "saBinaryDependencies", "sDeclarationFile",
-        "dictVerification", "dictTests", "sLastUserUpdate",
-        "bInteractive",
-    )}
-    dictRelevant["bUnseededRandomnessWarning"] = (
-        fbStepHasUnseededRandomnessWarning(dictStep))
-    return dictRelevant
-
-
-def _fdictWorkflowTopLevelFingerprint(dictWorkflow):
-    """Capture top-level workflow keys that influence blocker output.
-
-    ``dictRemotes`` matters here: the arXiv criteria are keyed on the
-    recorded connection, so adding or removing a remote must bust the
-    cached L2 blocker list on the next poll.
-    """
-    return {sKey: (dictWorkflow or {}).get(sKey) for sKey in (
-        "sPlotDirectory", "sProjectRepoPath", "sFigureType",
-        "listDeclaredBinaries", "bNoStandaloneBinaries",
-        "dictDeterminism", "dictRemotes", "dictAttestation",
-        # The AI-provenance declarations feed the workflow-scope
-        # ai-models-undeclared / personal-layer-unanswered blockers;
-        # without this key a model declared after the first poll
-        # left its blocker cached until an unrelated edit.
-        "dictAiProvenance",
-        # The host-held push binding decides which remote a GitHub
-        # record is evidence about, so a push to another remote must
-        # bust the cached L2 and L3 lists.
-        scheduledReverify.S_HOST_GITHUB_BINDING_KEY,
-    )}
 
 
 def _fsModTimesFingerprint(dictNewModTimes):
@@ -5389,6 +5344,8 @@ def _flistStepTestAxisRequirements(dictV, bFreshnessUnchecked):
     files is neither met nor unmet: ``bMet`` is None, which counts in
     the total and never as satisfied, exactly as an unverifiable remote
     does at L2. A red axis stays False however the freshness check went.
+    A step with no axis at all has no row to carry that verdict, so it
+    gets one of its own: a blocked step must never read attained.
     """
     listRequirements = []
     for sAxisKey in _T_TEST_VERIF_KEYS:
@@ -5397,6 +5354,8 @@ def _flistStepTestAxisRequirements(dictV, bFreshnessUnchecked):
         bGreen = dictV[sAxisKey] in _T_GREEN_VERIF_VALUES
         listRequirements.append(
             (sAxisKey, None if bGreen and bFreshnessUnchecked else bGreen))
+    if bFreshnessUnchecked and not listRequirements:
+        listRequirements.append(("test-freshness", None))
     return listRequirements
 
 

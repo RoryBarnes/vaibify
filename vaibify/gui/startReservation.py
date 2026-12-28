@@ -543,15 +543,31 @@ async def _fnRunStartTask(appState, sName, reservation, configProject):
     multi-gigabyte image pull is indistinguishable from a wedge — and a
     tighter timer would kill healthy pulls. Explicit cancellation, not a
     timer, is the remedy for a stuck start.
+
+    The start's own finishing time is what the ceiling judges, for a
+    failed start as for a finished one. When the loop woke late,
+    ``wait_for`` kept or discarded a finished start according to the
+    Python version.
     """
+    fDeadline = time.monotonic() + F_START_HARD_TIMEOUT_SECONDS
+    listFinishTimes = []
+    taskLaunch = asyncio.ensure_future(asyncio.to_thread(
+        _fsExecuteTimedStart, sName, reservation, configProject,
+        listFinishTimes,
+    ))
     try:
-        sContainerId = await asyncio.wait_for(
-            asyncio.ensure_future(asyncio.to_thread(
-                _fsExecuteReservedStart, sName, reservation, configProject,
-            )),
-            F_START_HARD_TIMEOUT_SECONDS,
-        )
-    except asyncio.TimeoutError:
+        await asyncio.wait({taskLaunch}, timeout=F_START_HARD_TIMEOUT_SECONDS)
+        bExceeded = not taskLaunch.done() or max(
+            listFinishTimes, default=0.0) > fDeadline
+        sContainerId = "" if bExceeded else taskLaunch.result()
+    except BaseException as errorStart:  # noqa: BLE001 — settled below
+        taskLaunch.cancel()
+        await _fnSettleStartFailure(appState, sName, reservation, errorStart)
+        return
+    if bExceeded:
+        if not taskLaunch.cancel():
+            # Already over: read a late failure, or asyncio reports it as lost.
+            taskLaunch.exception()
         reservation.recordStartTask.bCancelRequested = True
         await _fnSettleStartFailure(appState, sName, reservation, RuntimeError(
             "The start exceeded the "
@@ -559,12 +575,17 @@ async def _fnRunStartTask(appState, sName, reservation, configProject):
             "was terminated."
         ))
         return
-    except BaseException as errorStart:  # noqa: BLE001 — settled below
-        await _fnSettleStartFailure(appState, sName, reservation, errorStart)
-        return
     await _fnSettleStartSuccess(
         appState, sName, reservation, sContainerId, configProject,
     )
+
+
+def _fsExecuteTimedStart(sName, reservation, configProject, listFinishTimes):
+    """Run the start and record when it ended, however it ended."""
+    try:
+        return _fsExecuteReservedStart(sName, reservation, configProject)
+    finally:
+        listFinishTimes.append(time.monotonic())
 
 
 def _fsExecuteReservedStart(sName, reservation, configProject):
@@ -630,10 +651,29 @@ def _fnConfirmIncarnationIsRunning(sName, sContainerId):
         return
     if containerManager.fbContainerIsRunning(sContainerId):
         return
+    if not _fbDockerSaysItStopped(sContainerId):
+        raise RuntimeError(
+            f"Container '{sName}' was created and started, but Docker did "
+            "not say whether it is running, so the start is not counted as "
+            "done. Check that Docker is responding, then start it again."
+        )
     raise RuntimeError(
         f"Container '{sName}' was created and started, but it is not "
         "running -- its entrypoint exited immediately. "
         + _fsRestrictedLaunchHint(sName)
+    )
+
+
+def _fbDockerSaysItStopped(sContainerId):
+    """Return whether Docker says this exact container is not running.
+
+    The running check above answers no for a failed or empty reply too,
+    which is not evidence that the entrypoint exited.
+    """
+    jsonInspect = containerManager.fjsonInspectContainer(sContainerId) or {}
+    return (
+        jsonInspect.get("Id") == sContainerId
+        and (jsonInspect.get("State") or {}).get("Running") is False
     )
 
 

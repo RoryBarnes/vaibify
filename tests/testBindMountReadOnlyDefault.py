@@ -254,6 +254,22 @@ def testEachMismatchedModeIsNamedWithBothSides():
     assert all("vaibify restart" in sLine for sLine in listLines)
 
 
+@pytest.mark.falsification
+@pytest.mark.parametrize("dictMode", [{}, {"RW": None}, {"RW": "true"}])
+def testAModeDockerDidNotReportIsUnknownNotReadOnly(dictMode):
+    """Kills: reading a missing mode as read-only"""
+    from types import SimpleNamespace
+    jsonInspect = {"Mounts": [
+        {"Type": "bind", "Destination": "/mnt/ro", "RW": False},
+        dict({"Type": "bind", "Destination": "/mnt/rw"}, **dictMode),
+    ]}
+    assert flistDescribeBindMountDrift(LIST_DECLARED, jsonInspect) == []
+    listResults = flistCheckBindMountModes(
+        SimpleNamespace(listBindMounts=LIST_DECLARED), jsonInspect)
+    assert [r.sLevel for r in listResults] == [S_LEVEL_NOT_CHECKED]
+    assert "/mnt/rw" in listResults[0].sMessage
+
+
 def testADeclaredMountTheContainerLacksIsAFinding():
     listLines = flistDescribeBindMountDrift(
         LIST_DECLARED, _fjsonInspect(False, True, bIncludeRw=False),

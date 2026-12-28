@@ -28,15 +28,17 @@ label-based and survive any rename untouched.
 import logging
 import posixpath
 
-from .fileStatusManager import (
-    fsMarkerNameFromStepDirectory,
-    fsWorkflowSlugFromPath,
-)
+from .fileStatusManager import fsWorkflowSlugFromPath
 from .pipelineUtils import (
     fnRequireUniqueStepSlug,
     fsShellQuote,
     fsSlugFromStepName,
     fsValidateStepName,
+)
+from .testMarkerContract import (
+    fdictSelectMarkerOfStep,
+    fsFormerMarkerNameFromStepDirectory,
+    fsMarkerNameFromStepDirectory,
 )
 
 __all__ = [
@@ -365,7 +367,7 @@ def _fnUndoStepDirectoryMove(
 
 
 def _fbMoveMarkerFile(filesRepo, dictPlan, sWorkflowPath):
-    """Rename the marker and rewrite its recorded directory.
+    """Rename the step's own marker and rewrite its recorded directory.
 
     Returns True when a marker was moved. The marker keeps the step's
     verification record; losing it on rename would silently demote a
@@ -377,35 +379,44 @@ def _fbMoveMarkerFile(filesRepo, dictPlan, sWorkflowPath):
     if not sSlug:
         return False
     sMarkerDir = posixpath.join(".vaibify", "test_markers", sSlug)
-    sOldRelative = posixpath.join(
-        sMarkerDir,
+    dictOwnMarkers = {}
+    for sName in dict.fromkeys((
         fsMarkerNameFromStepDirectory(dictPlan["sOldDirectory"]),
-    )
-    if not filesRepo.fbIsFile(sOldRelative):
+        fsFormerMarkerNameFromStepDirectory(dictPlan["sOldDirectory"]),
+    )):
+        sOldRelative = posixpath.join(sMarkerDir, sName)
+        if not filesRepo.fbIsFile(sOldRelative):
+            continue
+        try:
+            dictMarker = json.loads(filesRepo.fsReadText(sOldRelative))
+        except (ValueError, OSError) as error:
+            # Loud, not silent: a marker that exists but cannot be read is
+            # a verification record about to be orphaned under a name
+            # nothing will look for again.
+            raise ValueError(
+                f"The step's verification marker '{sOldRelative}' could "
+                f"not be read ({error}) — refusing a rename that would "
+                "orphan the step's test record. Re-run the step's tests "
+                "or delete the marker, then rename.",
+            ) from error
+        if fdictSelectMarkerOfStep(
+            {sName: dictMarker}, dictPlan["sOldDirectory"],
+        ) is not None:
+            dictOwnMarkers[sOldRelative] = dictMarker
+    if not dictOwnMarkers:
         return False
+    dictMarker = next(iter(dictOwnMarkers.values()))
+    dictMarker["sDirectory"] = dictPlan["sNewDirectory"]
     sNewRelative = posixpath.join(
         sMarkerDir,
         fsMarkerNameFromStepDirectory(dictPlan["sNewDirectory"]),
     )
-    try:
-        dictMarker = json.loads(filesRepo.fsReadText(sOldRelative))
-    except (ValueError, OSError) as error:
-        # Loud, not silent: a marker that exists but cannot be read is
-        # a verification record about to be orphaned under a name
-        # nothing will look for again.
-        raise ValueError(
-            f"The step's verification marker '{sOldRelative}' could "
-            f"not be read ({error}) — refusing a rename that would "
-            "orphan the step's test record. Re-run the step's tests "
-            "or delete the marker, then rename.",
-        ) from error
-    if isinstance(dictMarker, dict) \
-            and dictMarker.get("sDirectory"):
-        dictMarker["sDirectory"] = dictPlan["sNewDirectory"]
     filesRepo.fnWriteTextAtomic(
         sNewRelative, json.dumps(dictMarker, indent=2) + "\n",
     )
-    filesRepo.fbRemoveFile(sOldRelative)
+    for sOldRelative in dictOwnMarkers:
+        if sOldRelative != sNewRelative:
+            filesRepo.fbRemoveFile(sOldRelative)
     return True
 
 

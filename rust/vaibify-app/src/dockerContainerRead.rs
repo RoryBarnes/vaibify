@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 use std::ffi::OsString;
+use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 use bollard::Docker;
@@ -11,6 +12,7 @@ use bollard::query_parameters::{InspectImageOptions, ListContainersOptionsBuilde
 use tokio::time::Instant;
 use vaibify_domain::resourceIdentity::ResourceName;
 use vaibify_runtime::ownershipRegistry::{OwnershipRegistryError, OwnershipSnapshot, RuntimeOwnershipRegistry, StartReservation};
+use crate::journalJsonNumber::JournalIntegerDigitPolicy;
 use crate::ownedChild::{OwnedChildRefusal, ReservedStartTask};
 
 const I_CONTAINER_LIST_PROBE_TIMEOUT_SECONDS: u64 = 10;
@@ -255,6 +257,18 @@ pub(crate) async fn foptionalsResolveRunningContainerId(
     if !crate::resourceAcquisition::fbIsValidResourceName(sName) {
         return Err(DockerContainerReadError::InvalidName);
     }
+    let recordDocker = frecordPrepareContainerReader(recordDocker).await?;
+    foptionalsFindRunningContainerId(&recordDocker, sName).await
+}
+
+async fn frecordPrepareContainerReader(recordDocker: Docker) -> Result<Docker, DockerContainerReadError> {
+    crate::dockerDaemon::frecordPrepareDockerReadClient(recordDocker).await
+        .map_err(|_| DockerContainerReadError::VersionNegotiation)
+}
+
+async fn foptionalsFindRunningContainerId(
+    recordDocker: &Docker, sName: &str,
+) -> Result<Option<String>, DockerContainerReadError> {
     let listRunning = flistReadRunningContainerIdentities(recordDocker).await?;
     Ok(listRunning.into_iter().find_map(|(sContainerId, optionalsDaemonName)| {
         optionalsDaemonName.as_deref().is_some_and(|sDaemonName| sDaemonName.trim_start_matches('/') == sName)
@@ -270,7 +284,7 @@ pub(crate) async fn fsetSweepPipelineHistory<F>(
 ) -> Result<BTreeSet<String>, DockerContainerReadError>
 where F: FnOnce() -> BTreeSet<String>,
 {
-    let listRunning = flistReadRunningContainerIdentities(recordDocker).await?;
+    let listRunning = flistReadRunningContainerIdentities(&frecordPrepareContainerReader(recordDocker).await?).await?;
     let setRunning = listRunning.into_iter().map(|(sContainerId, _)| sContainerId).collect();
     let mut lockCurrent = lockRegistry.lock().await;
     let setHosts = genericReadRegisteredHosts();
@@ -279,10 +293,8 @@ where F: FnOnce() -> BTreeSet<String>,
 
 /// Complete every container inspection before reading the images, as the Python SDK does.
 async fn flistReadRunningContainerIdentities(
-    recordDocker: Docker,
+    recordDocker: &Docker,
 ) -> Result<Vec<(String, Option<String>)>, DockerContainerReadError> {
-    let recordDocker = crate::dockerDaemon::frecordPrepareDockerReadClient(recordDocker).await
-        .map_err(|_| DockerContainerReadError::VersionNegotiation)?;
     let dictFilters = HashMap::from([("status", vec!["running"])]);
     let recordOptions = ListContainersOptionsBuilder::new().all(false).filters(&dictFilters).build();
     let listContainers = recordDocker.list_containers(Some(recordOptions)).await
@@ -301,7 +313,7 @@ async fn flistReadRunningContainerIdentities(
     let mut listRunning = Vec::with_capacity(listInspections.len());
     for (sContainerId, optionalsDaemonName, optionalsImageId) in listInspections {
         let sImageId = optionalsImageId.as_deref().ok_or(DockerContainerReadError::Inspection)?;
-        fnRequireContainerImageReads(&recordDocker, sImageId).await?;
+        fnRequireContainerImageReads(recordDocker, sImageId).await?;
         listRunning.push((sContainerId, optionalsDaemonName));
     }
     Ok(listRunning)
@@ -328,6 +340,84 @@ async fn fnRequireContainerImageReads(recordDocker: &Docker, sImageDigest: &str)
 
 fn fbHasImageTag(saTags: &[String]) -> bool {
     saTags.iter().any(|sTag| sTag.as_str() != "<none>:<none>")
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) enum DockerStartRefusal {
+    AlreadyRunning(ResourceName),
+    MissingImage(ResourceName),
+}
+
+/// The selected gateway supplies the prepared client and a complete image reply
+/// from that same daemon. No refusal only advances to the trust and reach checks.
+pub(crate) async fn foptionalrecordProbeStartRefusal<E, F, T>(
+    sName: &ResourceName, optionalrecordPrepared: Option<&Docker>,
+    futureProject: impl Future<Output = Result<Option<serde_json::Value>, E>>,
+    genericInspectImage: F, recordPolicy: JournalIntegerDigitPolicy,
+) -> Result<Option<DockerStartRefusal>, E>
+where E: From<DockerContainerReadError>, F: FnOnce(String) -> T, T: Future<Output = Option<(u16, String)>>,
+{
+    let sProject = sName.fsBorrowName();
+    if !crate::resourceAcquisition::fbIsValidResourceName(sProject) {
+        return Err(DockerContainerReadError::InvalidName.into());
+    }
+    if let Some(recordDocker) = optionalrecordPrepared {
+        if let Ok(Some(_)) = foptionalsFindRunningContainerId(recordDocker, sProject).await {
+            return Ok(Some(DockerStartRefusal::AlreadyRunning(sName.clone())));
+        }
+    }
+    let optionaljsonProject = futureProject.await?;
+    if optionalrecordPrepared.is_none() { return Ok(None); }
+    let optionalsSource = optionaljsonProject.as_ref().and_then(|jsonProject| jsonProject.get("dictImageSource"))
+        .and_then(|jsonSource| jsonSource.get("sSource")).and_then(serde_json::Value::as_str);
+    if optionalsSource == Some("archive") { return Ok(None); }
+    if let Some((404, sBody)) = genericInspectImage(format!("{sProject}:latest")).await {
+        if fbReportsMissingImage(&sBody, recordPolicy) {
+            return Ok(Some(DockerStartRefusal::MissingImage(sName.clone())));
+        }
+    }
+    Ok(None)
+}
+
+/// Nesting beyond serde_json's limit is refused before the reply is read, so it
+/// never offers Build. Python offers it or not according to its version.
+const I_IMAGE_REPLY_DEPTH_LIMIT: usize = 127;
+
+fn fbNestsBeyondTheReplyLimit(sBody: &str) -> bool {
+    let (mut iDepth, mut bInString, mut bEscaped) = (0_usize, false, false);
+    for iByte in sBody.bytes() {
+        match iByte {
+            _ if bEscaped => bEscaped = false,
+            b'\\' if bInString => bEscaped = true,
+            b'"' => bInString = !bInString,
+            b'[' | b'{' if !bInString => iDepth += 1,
+            b']' | b'}' if !bInString => iDepth = iDepth.saturating_sub(1),
+            _ => {},
+        }
+        if iDepth > I_IMAGE_REPLY_DEPTH_LIMIT { return true; }
+    }
+    false
+}
+
+/// docker-py 7.2 uses the string message for JSON and the text for non-JSON.
+/// Bollard's normalized error loses the distinction between an array and a message.
+fn fbReportsMissingImage(sBody: &str, recordPolicy: JournalIntegerDigitPolicy) -> bool {
+    use vaibify_domain::operationJournal::{DecodedJournalValue, PythonString};
+    if fbNestsBeyondTheReplyLimit(sBody) { return false; }
+    let sExplanation = match crate::journalJsonValue::fjsonDecodePythonJsonValue(
+        &PythonString::fsCreateFromUnicode(sBody), recordPolicy,
+    ) {
+        Ok(DecodedJournalValue::Object(ref dictBody)) => match dictBody.foptionaljsonFind("message") {
+            Some(DecodedJournalValue::String(sMessage)) => sMessage.flistBorrowCodepoints().iter()
+                .map(|&iCodepoint| char::from_u32(iCodepoint).unwrap_or(char::REPLACEMENT_CHARACTER)).collect::<String>(),
+            _ => return false,
+        },
+        Ok(_) => return false,
+        Err(_) => sBody.to_owned(),
+    }.to_lowercase();
+    ["no such image", "repository does not exist", "not found: does not exist or no pull access",
+     "was found but does not match the specified platform"]
+        .iter().any(|sPhrase| sExplanation.contains(sPhrase))
 }
 
 /// Probe the same anchored Docker filter as Python. The filter can match more
@@ -784,7 +874,8 @@ pub(crate) mod tests {
     pub(crate) async fn ftStartContainerProtocolFixture(
         listReplies: Vec<Option<(u64, String)>>,
     ) -> (Docker, tokio::task::JoinHandle<Vec<String>>) {
-        ftStartContainerProtocolWithOptions(listReplies, false, None, None).await
+        let (recordDocker, _, taskProtocol) = ftStartContainerProtocolWithOptions(listReplies, false, None, None).await;
+        (recordDocker, taskProtocol)
     }
 
     pub(crate) async fn ftStartGatedContainerProtocolFixture(
@@ -792,7 +883,7 @@ pub(crate) mod tests {
     ) -> (Docker, oneshot::Receiver<String>, oneshot::Sender<()>, tokio::task::JoinHandle<Vec<String>>) {
         let (recordEntered, recordWaitEntered) = oneshot::channel();
         let (recordRelease, recordWaitRelease) = oneshot::channel();
-        let (recordDocker, taskProtocol) =
+        let (recordDocker, _, taskProtocol) =
             ftStartContainerProtocolWithOptions(listReplies, false, Some((recordEntered, recordWaitRelease)), None).await;
         (recordDocker, recordWaitEntered, recordRelease, taskProtocol)
     }
@@ -801,8 +892,9 @@ pub(crate) mod tests {
         listReplies: Vec<Option<(u64, String)>>, bTruncateFinalBody: bool,
         mut optionaltFinalReplyGate: Option<(oneshot::Sender<String>, oneshot::Receiver<()>)>,
         mut optionalrecordClaimFinished: Option<oneshot::Receiver<()>>,
-    ) -> (Docker, tokio::task::JoinHandle<Vec<String>>) {
+    ) -> (Docker, u16, tokio::task::JoinHandle<Vec<String>>) {
         let (recordDocker, recordListener) = ftBindContainerProtocolFixture().await;
+        let iPort = recordListener.local_addr().unwrap().port();
         let taskProtocol = tokio::spawn(async move {
             let mut saRequests = Vec::new();
             let iReplyCount = listReplies.len();
@@ -856,7 +948,7 @@ pub(crate) mod tests {
             }
             saRequests
         });
-        (recordDocker, taskProtocol)
+        (recordDocker, iPort, taskProtocol)
     }
 
     pub(crate) const S_CLAIM_FIRST_ID: &str = "a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4a4";
@@ -868,7 +960,7 @@ pub(crate) mod tests {
         listReplies: Vec<Option<(u64, String)>>,
     ) -> (Result<Option<String>, DockerContainerReadError>, Vec<String>) {
         let (recordFinished, recordWaitFinished) = oneshot::channel();
-        let (recordDocker, taskProtocol) = ftStartContainerProtocolWithOptions(
+        let (recordDocker, _, taskProtocol) = ftStartContainerProtocolWithOptions(
             listReplies, false, None, Some(recordWaitFinished)).await;
         let resultClaim = tokio::time::timeout(Duration::from_secs(10),
             foptionalsResolveRunningContainerId(recordDocker, "fixture.claim")).await.unwrap();
@@ -983,6 +1075,118 @@ pub(crate) mod tests {
             fnRequireRunningClaimRequests(&flistFinishContainerProtocolFixture(taskProtocol).await, &[]);
         }
         assert_eq!(lockRegistry.lock().await.foptionaltBorrowLastPipelineRun(S_CREATED_CONTAINER_ID, "/old"), None);
+    }
+
+    #[tokio::test]
+    async fn fnRefuseRunningStartBeforeReadingTheProjectOrItsBuildTag() {
+        let sName = ResourceName::fsCreate("fixture.claim".into());
+        let (listReplies, saPaths) = ftPrepareRunningClaimFixture(Some("/fixtureXclaim"), "/fixture.claim", false);
+        let (recordFinished, recordWait) = oneshot::channel();
+        let (recordDocker, _, taskProtocol) = ftStartContainerProtocolWithOptions(listReplies, false, None, Some(recordWait)).await;
+        let recordPrepared = crate::dockerDaemon::frecordPrepareDockerReadClient(recordDocker).await.unwrap();
+        let recordRefusal = foptionalrecordProbeStartRefusal::<DockerContainerReadError, _, _>(
+            &sName, Some(&recordPrepared), async { panic!("unexpected project lookup") },
+            foptionaltRejectImageLookup, JournalIntegerDigitPolicy::frecordCreate(4300).unwrap(),
+        ).await.unwrap().unwrap();
+        let _ = recordFinished.send(());
+        fnRequireRunningClaimRequests(&flistFinishContainerProtocolFixture(taskProtocol).await, &saPaths);
+        assert_eq!(recordRefusal, DockerStartRefusal::AlreadyRunning(sName));
+        let sMessage = "Container 'fixture.claim' is already running, so there is nothing to start. \
+            Open it from the dashboard, or stop it first if you mean to start a fresh one.";
+        crate::nativeBootstrapHttp::fnRequireStartPostReply("", move ||
+            crate::nativeBootstrapHttp::frecordBuildDockerStartRefusal(&recordRefusal), "fixture.claim", 409,
+            serde_json::json!({"sName":"fixture.claim", "sMessage":sMessage, "detail":{"sMessage":sMessage}})).await;
+    }
+
+    async fn foptionaltRejectImageLookup(sTag: String) -> Option<(u16, String)> {
+        panic!("unexpected image lookup for {sTag}")
+    }
+
+    #[tokio::test]
+    async fn fnOfferBuildOnStartOnlyForAnExplicitlyMissingLocalImage() {
+        let sName = ResourceName::fsCreate("fixture.claim".into());
+        let sMessage = "The image for 'fixture.claim' has not been built yet, so there is nothing to start. \
+            Click its tile to build it, or choose Rebuild from its ⋮ menu.";
+        for (bListAnswered, optionaltImage, bTruncate, bMissing) in [
+            (false, None, false, false),
+            (true, Some((404, r#"{"message":"No such object"}"#)), false, false),
+            (true, Some((404, r#"{"message":"fixture.claim: No such image"}"#)), false, true),
+            (true, Some((404, r#"{"message":"not found: does not exist or no pull access"}"#)), false, true),
+            (true, Some((404, r#"{"message":"repository does not exist"}"#)), false, true),
+            (true, Some((404, r#"{"message":"was found but does not match the specified platform"}"#)), false, true),
+            (true, Some((500, r#"{"message":"No such image"}"#)), false, false),
+            (true, Some((200, r#"{"RepoTags":["fixture.claim:latest"]}"#)), false, false),
+            (false, Some((404, r#"{"message":"No such image: fixture.claim:latest"}"#)), false, true),
+            (true, Some((404, r#"{"error":"No such image"}"#)), false, false),
+            (true, Some((404, r#"{"message":"{\"error\":\"No such image\"}"}"#)), false, true),
+            (true, Some((404, r#"["No such image"]"#)), false, false),
+            (true, Some((404, r#"{"message":"No such image"}"#)), false, true),
+            (true, Some((404, r#"{"message":["No such image"]}"#)), false, false),
+            (true, Some((404, "NO SUCH IMAGE")), false, true),
+            (true, Some((404, r#"{"message":"No such image"}"#)), true, false),
+        ] {
+            let listReplies = vec![Some((200, r#"{"ApiVersion":"1.24"}"#.into())),
+                bListAnswered.then(|| (200, "[]".into())), optionaltImage.map(|(iCode, sBody)| (iCode, sBody.into()))];
+            let (recordDocker, iPort, taskProtocol) = ftStartContainerProtocolWithOptions(listReplies, bTruncate, None, None).await;
+            let recordPrepared = crate::dockerDaemon::frecordPrepareDockerReadClient(recordDocker).await.unwrap();
+            let optionalrecordRefusal = foptionalrecordProbeStartRefusal::<DockerContainerReadError, _, _>(
+                &sName, Some(&recordPrepared), async { Ok(Some(serde_json::json!({"sMode":"container"}))) },
+                |sTag| async move {
+                    let (iStatus, _, baBody) = crate::nativeBootstrapHttp::foptionaltSendToPath("GET", iPort,
+                        &format!("127.0.0.1:{iPort}"), &format!("/v1.24/images/{sTag}/json"), &[], &[]).await?;
+                    Some((iStatus, String::from_utf8(baBody).unwrap()))
+                }, JournalIntegerDigitPolicy::frecordCreate(4300).unwrap(),
+            ).await.unwrap();
+            fnRequireRunningClaimRequests(&flistFinishContainerProtocolFixture(taskProtocol).await,
+                &["/images/fixture.claim:latest/json".into()]);
+            assert_eq!(optionalrecordRefusal, bMissing.then(|| DockerStartRefusal::MissingImage(sName.clone())),
+                "{optionaltImage:?}");
+            if let Some(recordRefusal) = optionalrecordRefusal {
+                crate::nativeBootstrapHttp::fnRequireStartPostReply("", move ||
+                    crate::nativeBootstrapHttp::frecordBuildDockerStartRefusal(&recordRefusal), "fixture.claim", 409,
+                    serde_json::json!({"sName":"fixture.claim", "sMessage":sMessage, "sAction":"build",
+                        "detail":{"sMessage":sMessage, "sAction":"build"}})).await;
+            }
+        }
+    }
+
+    #[test]
+    fn fnNeverOfferBuildForAReplyNestedBeyondTheLimit() {
+        let recordPolicy = JournalIntegerDigitPolicy::frecordCreate(4300).unwrap();
+        let fsNest = |iArrays: usize| format!(
+            r#"{{"message":"No such image","detail":{}{}}}"#, "[".repeat(iArrays), "]".repeat(iArrays));
+        assert!(fbReportsMissingImage(&fsNest(126), recordPolicy));
+        for iArrays in [127, 975, 2000] { assert!(!fbReportsMissingImage(&fsNest(iArrays), recordPolicy), "{iArrays}"); }
+        assert!(serde_json::from_str::<serde_json::Value>(&fsNest(126)).is_ok());
+        assert!(serde_json::from_str::<serde_json::Value>(&fsNest(127)).is_err());
+        assert!(!fbReportsMissingImage(&format!("No such image {}", "[".repeat(200)), recordPolicy));
+        let sQuoted = format!(r#"{{"message":"No such image \"{}"}}"#, "[".repeat(500));
+        assert!(fbReportsMissingImage(&sQuoted, recordPolicy));
+    }
+
+    #[tokio::test]
+    async fn fnSkipStartBuildLookupForArchiveAndUnavailableDaemonAndPropagateRegistryErrors() {
+        let sName = ResourceName::fsCreate("fixture.claim".into());
+        let (recordFinished, recordWait) = oneshot::channel();
+        let (recordDocker, _, taskProtocol) = ftStartContainerProtocolWithOptions(
+            vec![Some((200, r#"{"ApiVersion":"1.24"}"#.into())), Some((200, "[]".into()))], false, None, Some(recordWait)).await;
+        let recordPrepared = crate::dockerDaemon::frecordPrepareDockerReadClient(recordDocker).await.unwrap();
+        let recordPolicy = JournalIntegerDigitPolicy::frecordCreate(4300).unwrap();
+        let resultArchive = foptionalrecordProbeStartRefusal::<DockerContainerReadError, _, _>(
+            &sName, Some(&recordPrepared), async { Ok(Some(serde_json::json!({"dictImageSource":{"sSource":"archive"}}))) },
+            foptionaltRejectImageLookup, recordPolicy,
+        ).await;
+        let _ = recordFinished.send(());
+        fnRequireRunningClaimRequests(&flistFinishContainerProtocolFixture(taskProtocol).await, &[]);
+        assert_eq!(resultArchive, Ok(None));
+        assert_eq!(foptionalrecordProbeStartRefusal::<DockerContainerReadError, _, _>(
+            &sName, None, async { Ok(None) }, foptionaltRejectImageLookup, recordPolicy).await, Ok(None));
+        assert_eq!(foptionalrecordProbeStartRefusal(&sName, None, async { Err(DockerContainerReadError::Configuration) },
+            foptionaltRejectImageLookup, recordPolicy).await, Err(DockerContainerReadError::Configuration));
+        assert_eq!(foptionalrecordProbeStartRefusal::<DockerContainerReadError, _, _>(
+            &ResourceName::fsCreate("bad/name".into()), None, async { panic!("unexpected registry lookup") },
+            foptionaltRejectImageLookup, recordPolicy).await,
+            Err(DockerContainerReadError::InvalidName));
     }
 
     #[tokio::test]
@@ -1143,7 +1347,7 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn fnLeaveNamePresenceUnansweredWhenTheResponseBodyIsIncomplete() {
-        let (recordDocker, taskProtocol) = ftStartContainerProtocolWithOptions(vec![
+        let (recordDocker, _, taskProtocol) = ftStartContainerProtocolWithOptions(vec![
             Some((200, r#"{"ApiVersion":"1.24"}"#.into())), Some((200, "[]".into())),
         ], true, None, None).await;
         assert_eq!(foptionalbProbeContainerPresence(recordDocker, "fixture.name").await, Ok(None));

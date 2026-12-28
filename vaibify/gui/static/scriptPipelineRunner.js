@@ -342,10 +342,10 @@ var VaibifyPipelineRunner = (function () {
             "' requires your input.\n\n" +
             "Run it in the terminal?",
             "Run", function () {
-                _fnSendPipelineMessage("interactiveResume");
+                _fnSendReplyToWait(dictEvent, "interactiveResume");
             },
             "Skip", function () {
-                _fnSendPipelineMessage("interactiveSkip");
+                _fnSendReplyToWait(dictEvent, "interactiveSkip");
             }
         );
     }
@@ -387,8 +387,15 @@ var VaibifyPipelineRunner = (function () {
         );
     }
 
-    function _fnSendPipelineMessage(sAction) {
-        VaibifyWebSocket.fnSendDirect({sAction: sAction});
+    /* A reply names the run and the wait it answers, so a dialog or a
+       monitor left over from an earlier step cannot answer a later one. */
+    function _fnSendReplyToWait(dictEvent, sAction, iExitCode) {
+        VaibifyWebSocket.fnSendDirect({
+            sAction: sAction,
+            sRunId: dictEvent.sRunId,
+            iPauseSequence: dictEvent.iPauseSequence,
+            iExitCode: iExitCode,
+        });
     }
 
     function fnRunInteractiveInTerminal(dictEvent) {
@@ -398,7 +405,7 @@ var VaibifyPipelineRunner = (function () {
             dictStep.saPlotCommands || []
         );
         if (listCommands.length === 0) {
-            _fnSendInteractiveComplete(0);
+            _fnSendReplyToWait(dictEvent, "interactiveComplete", 0);
             return;
         }
         var sUuid = _fsGenerateUuid();
@@ -406,11 +413,11 @@ var VaibifyPipelineRunner = (function () {
         var sFullCommand = _fsBuildInteractiveCommand(
             sDirectory, listCommands, sSentinel
         );
-        if (!VaibifyTerminal.fbSendCommandInFreshTab(sFullCommand)) {
-            _fnRefuseInteractiveWithoutTerminal();
+        if (!VaibifyTerminal.fbSendCommandInFreshTab(sFullCommand, dictEvent)) {
+            _fnRefuseInteractiveWithoutTerminal(dictEvent);
             return;
         }
-        _fnMonitorTerminalForSentinel(sSentinel);
+        _fnMonitorTerminalForSentinel(sSentinel, dictEvent);
     }
 
     /* An interactive step is one a human drives in a shell, so where
@@ -429,9 +436,9 @@ var VaibifyPipelineRunner = (function () {
         + "project runs on your machine. Make the step automated, or "
         + "run its commands in your own shell.";
 
-    function _fnRefuseInteractiveWithoutTerminal() {
+    function _fnRefuseInteractiveWithoutTerminal(dictEvent) {
         VaibifyApp.fnShowToast(S_INTERACTIVE_NEEDS_TERMINAL, "error");
-        _fnSendInteractiveComplete(1);
+        _fnSendReplyToWait(dictEvent, "interactiveComplete", 1);
     }
 
     function _fsBuildInteractiveCommand(
@@ -468,7 +475,7 @@ var VaibifyPipelineRunner = (function () {
        without them an interactive step would launch and then show
        "running" forever, which is the dashboard lie the refusal above
        exists to avoid. */
-    function _fnMonitorTerminalForSentinel(sSentinel) {
+    function _fnMonitorTerminalForSentinel(sSentinel, dictEvent) {
         if (_iActiveSentinelMonitor) {
             clearInterval(_iActiveSentinelMonitor);
         }
@@ -482,14 +489,15 @@ var VaibifyPipelineRunner = (function () {
                 VaibifyApp.fnShowToast(
                     "Interactive step timed out after 24 hours",
                     "error");
-                _fnSendInteractiveComplete(1);
+                _fnSendReplyToWait(dictEvent, "interactiveComplete", 1);
                 return;
             }
             var iExitCode = _fiReadSentinelExitCode(sSentinel);
             if (iExitCode === null) return;
             clearInterval(_iActiveSentinelMonitor);
             _iActiveSentinelMonitor = null;
-            _fnSendInteractiveComplete(iExitCode);
+            _fnSendReplyToWait(
+                dictEvent, "interactiveComplete", iExitCode);
         }, 1000);
     }
 
@@ -522,13 +530,6 @@ var VaibifyPipelineRunner = (function () {
             } catch (e) { /* skip unreadable pane */ }
         });
         return sText;
-    }
-
-    function _fnSendInteractiveComplete(iExitCode) {
-        VaibifyWebSocket.fnSendDirect({
-            sAction: "interactiveComplete",
-            iExitCode: iExitCode,
-        });
     }
 
     /* --- State --- */

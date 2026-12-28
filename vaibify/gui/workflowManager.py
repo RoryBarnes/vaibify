@@ -463,6 +463,9 @@ def fdictLoadWorkflowFromContainer(
     # Validation ran first, so a duplicate already present in the file
     # fails closed above rather than being quietly carried through.
     workflowMigrations.fnEnsureStepIds(dictWorkflow)
+    # On every load, not once per schema version: an agent can write a
+    # container-absolute test path into a file that is already current.
+    workflowMigrations.fnMigrateAbsoluteTestPaths(dictWorkflow, sRepoPath)
     _fnLoadAndMergeState(
         connectionDocker, sContainerId, dictWorkflow, sRepoPath,
         sWorkflowPath,
@@ -1700,6 +1703,8 @@ def ftPrepareWorkflowForSave(
     if sWorkflowPath is None:
         raise ValueError("sWorkflowPath is required for saving")
     workflowMigrations.fnEnsureStepIds(dictWorkflow)
+    sRepoPath = fsDeriveProjectRepoPathFromWorkflow(sWorkflowPath)
+    workflowMigrations.fnMigrateAbsoluteTestPaths(dictWorkflow, sRepoPath)
     # Fail closed BEFORE either file is written: sStepId is the merge
     # authority for run-produced state, and persisting a duplicate
     # would let one step's results silently claim another's. A step's
@@ -1721,7 +1726,6 @@ def ftPrepareWorkflowForSave(
     fnAttachStepLabels(dictWorkflow)
     fnMigrateLegacyRemotes(dictWorkflow)
     fbDeriveUnnecessaryVerification(dictWorkflow)
-    sRepoPath = fsDeriveProjectRepoPathFromWorkflow(sWorkflowPath)
     _fnDeriveProofLevel(
         dictWorkflow,
         _ffilesContainerRepo(connectionDocker, sContainerId, sRepoPath),

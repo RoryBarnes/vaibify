@@ -307,8 +307,12 @@ def fnWriteMarker(sRepoPath, sWorkflowPath, sDirectory, sContent):
         fileHandle.write(sContent)
 
 
+@pytest.mark.falsification
 def testBootstrapSkipsUnusableStepsAndMarkers(tRepoAndConnection):
-    """No directory, a malformed marker, and a missing marker yield no state."""
+    """No directory, a malformed marker, and a missing marker yield no state.
+
+    Kills: saving "untested" for a step whose marker could not be read
+    """
     sRepoPath, _, connectionHost = tRepoAndConnection
     sWorkflowPath = sRepoPath + "/.vaibify/projects/alpha.json"
     fnWriteMarker(sRepoPath, sWorkflowPath, "stepBroken", "{ not json")

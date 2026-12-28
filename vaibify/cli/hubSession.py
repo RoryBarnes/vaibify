@@ -695,6 +695,14 @@ def _fdictAcknowledgeBoundWorkflow(connection, dictPayload, bJson):
     )
 
 
+def _fdictReplyToWait(dictEvent, dictReply):
+    """Return the reply naming the run and the wait it answers."""
+    return {
+        **dictReply, "sRunId": dictEvent.get("sRunId", ""),
+        "iPauseSequence": dictEvent.get("iPauseSequence"),
+    }
+
+
 def _fbAnswerInteractivePause(connection, dictEvent, bNonInteractive):
     """Answer an interactive step's pause; False when nobody can.
 
@@ -713,9 +721,9 @@ def _fbAnswerInteractivePause(connection, dictEvent, bNonInteractive):
         "Step '%s' is interactive. Run it in the container terminal (r) "
         "or skip it (s)?" % sStepName,
         type=click.Choice(["r", "s"]), default="r")
-    connection.send(json.dumps({
+    connection.send(json.dumps(_fdictReplyToWait(dictEvent, {
         "sAction": "interactiveResume" if sChoice == "r"
-        else "interactiveSkip"}))
+        else "interactiveSkip"})))
     return True
 
 
@@ -729,8 +737,8 @@ def _fnReportInteractiveCompletion(connection, dictEvent):
             click.echo("  %s" % sCommand)
     iExitCode = click.prompt(
         "When it has finished, enter its exit code", type=int, default=0)
-    connection.send(json.dumps({
-        "sAction": "interactiveComplete", "iExitCode": iExitCode}))
+    connection.send(json.dumps(_fdictReplyToWait(dictEvent, {
+        "sAction": "interactiveComplete", "iExitCode": iExitCode})))
 
 
 def _fiStreamUntilTerminalEvent(

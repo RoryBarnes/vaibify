@@ -22,7 +22,7 @@ def test_directory_reference_source_remains_fixed():
     assert hashlib.sha256((pathPackage / "pipelineUtils.py").read_bytes()).hexdigest() == (
         "2b528be87ff7c6de7f3fa56c5c0cb8fdb2d32188c6e4507cbc490b71e62a0b1e")
     assert hashlib.sha256((pathPackage / "workflowManager.py").read_bytes()).hexdigest() == (
-        "0f0307d970af2a1d636e4bbbdfdf1b05e3aa578adf3e25bd055f75b0fa7afa22")
+        "590fbbc9d86d989f20d00c3c076d64673615486ffb0a43a9fb54b7e4e86e81aa")
 
 
 @pytest.mark.parametrize("dictCase", DICT_CASES["listCommonAccepted"],

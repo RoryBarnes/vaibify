@@ -165,4 +165,7 @@ def testThePollMapsAMarkerOfALoadedWorkflowOntoItsStep():
     )
     assert pipelineRoutes._fdictLoadMarkersForPoll(
         {"docker": mockDocker}, "containerId", dictLoaded,
-    ) == {0: dictMarker}
+    ) == {0: {
+        **dictMarker,
+        "sMarkerPath": S_REPO + "/.vaibify/test_markers/beta/stepDir.json",
+    }}

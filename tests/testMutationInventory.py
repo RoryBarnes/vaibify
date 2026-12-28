@@ -837,7 +837,9 @@ DICT_UNRESOLVED_BUDGET = {
     # proxy binds only its internal address and never the default bridge;
     # a daemon that cannot report the subnet refuses the launch. The
     # site carries its ruling in tests/testBlindSpotDispositions.py.
-    "untraceable-docker-sdk-root": 57,
+    # 57 -> 56 (2026-12-27): a streamed command reads its exit code
+    # through the helper that waits for one, not a second inspect.
+    "untraceable-docker-sdk-root": 56,
 }
 
 

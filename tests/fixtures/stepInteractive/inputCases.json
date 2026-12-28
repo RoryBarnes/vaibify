@@ -51,7 +51,7 @@
   },
   "dictPythonReferencePin": {
     "iBytes": 31111,
-    "sPath": "/Users/rory/.claude/plans/vaibifyRustMigrationCouncil/campaign/worktrees/w3Candidate001/vaibify/gui/pipelineUtils.py",
+    "sPath": "vaibify/gui/pipelineUtils.py",
     "sSha256": "2b528be87ff7c6de7f3fa56c5c0cb8fdb2d32188c6e4507cbc490b71e62a0b1e"
   },
   "iSchemaVersion": 1,

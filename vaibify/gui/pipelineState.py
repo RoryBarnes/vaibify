@@ -322,11 +322,19 @@ def fnRecordStepResult(
 ):
     """Add a step result and write to container."""
     sKey = str(dictResult["iStepNumber"])
-    dictState["dictStepResults"][sKey] = {
-        "sStatus": dictResult["sStatus"],
-        "iExitCode": dictResult["iExitCode"],
-    }
+    dictState["dictStepResults"][sKey] = _fdictBuildStoredResult(dictResult)
     fnWriteState(connectionDocker, sContainerId, dictState)
+
+
+def _fdictBuildStoredResult(dictResult):
+    """Return everything the result says; its step number is the key.
+
+    Naming the fields one by one lost the degraded-provenance mark, so a
+    reloaded page showed a plain pass.
+    """
+    dictStored = dict(dictResult)
+    dictStored.pop("iStepNumber")
+    return dictStored
 
 
 def fnAppendOutput(dictState, sLine):
@@ -432,20 +440,30 @@ def fdictReadState(connectionDocker, sContainerId, sProjectRepoPath=""):
     by naming Docker SDK types here, so a host-mode connection's plain
     ``OSError``\\ s classify identically.
     """
+    return _ftReadState(connectionDocker, sContainerId, sProjectRepoPath)[0]
+
+
+def _ftReadState(connectionDocker, sContainerId, sProjectRepoPath):
+    """Return ``(state or None, bUnreadable)``.
+
+    Only a file that is not there proves no run was recorded. Every other
+    failure leaves the question open, so it is reported apart from absence.
+    """
     tBenignErrors = (json.JSONDecodeError, OSError, TypeError, ValueError)
     try:
         baContent = connectionDocker.fbaFetchFile(
             sContainerId, fsStatePathFor(sContainerId, sProjectRepoPath),
         )
-        if not baContent.strip():
-            return None
-        return json.loads(baContent)
+        dictState = json.loads(baContent) if baContent.strip() else None
+    except FileNotFoundError:
+        return (None, False)
     except tBenignErrors:
-        return None
+        return (None, True)
     except Exception as error:
         if fbErrorMeansContainerUnreachable(error):
-            return None
+            return (None, True)
         raise
+    return (dictState, not isinstance(dictState, dict))
 
 
 def fnClearState(connectionDocker, sContainerId, sProjectRepoPath=""):
@@ -630,7 +648,7 @@ def fsResolveRunStateProjectRepoPath(dictCtx, sContainerId):
     return None
 
 
-def fbContainerHasLiveRun(dictCtx, sContainerId):
+def fbContainerHasLiveRun(dictCtx, sContainerId, bCountUnreadable=True):
     """Return True when ANY project in this container is mid-run.
 
     The busy vetoes (release, idle self-exit) ask about the CONTAINER,
@@ -643,6 +661,12 @@ def fbContainerHasLiveRun(dictCtx, sContainerId):
     A raw read, like the per-project check: a runner that died without
     a terminal write keeps its project busy until a reconciling reader
     records the death, which errs toward keeping the container.
+
+    A state file that exists but cannot be read may describe a live run,
+    so an automatic decision counts it as one. ``bCountUnreadable=False``
+    is for what the researcher asked for by hand (Quit, switching to a
+    rebuilt image): an unreadable file must never trap them. Stopping the
+    container clears it either way.
     """
     from .pipelineRunSlots import flistLiveRuns
     if flistLiveRuns(dictCtx.get("pipelineTasks"), sContainerId):
@@ -650,10 +674,18 @@ def fbContainerHasLiveRun(dictCtx, sContainerId):
     for sProjectRepoPath in _flistKnownProjectRepoPaths(
         dictCtx, sContainerId,
     ):
-        dictState = fdictReadState(
+        dictState, bUnreadable = _ftReadState(
             dictCtx["docker"], sContainerId, sProjectRepoPath,
         )
-        if dictState and dictState.get("bRunning"):
+        if bUnreadable:
+            if bCountUnreadable:
+                _loggerState.warning(
+                    "The run state of %s in container %s cannot be read, so "
+                    "it is treated as running. If nothing should be running, "
+                    "stop the container.", sProjectRepoPath, sContainerId,
+                )
+                return True
+        elif dictState and dictState.get("bRunning"):
             return True
     return False
 
@@ -869,10 +901,8 @@ class StateWriter:
         """
         with self.lockState:
             sKey = str(dictResult["iStepNumber"])
-            self.dictState.setdefault("dictStepResults", {})[sKey] = {
-                "sStatus": dictResult["sStatus"],
-                "iExitCode": dictResult["iExitCode"],
-            }
+            self.dictState.setdefault("dictStepResults", {})[sKey] = (
+                _fdictBuildStoredResult(dictResult))
         self._fnArmStepResultDebounce()
 
     def fnEnqueueOutputLine(self, sLine):

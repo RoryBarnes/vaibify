@@ -1052,6 +1052,14 @@ async def _ftTransferUnderDrain(
     sNewSessionId, sNewCredential = (
         browserSession.ftMintDetachedSessionRecord(dictStore)
     )
+    if sNewSessionId is None:
+        return (S_TRANSFER_REFUSED, {
+            "sMessage": "Nothing was transferred: this hub already has the "
+                        "most browser sessions it allows. The session that "
+                        f"holds container '{sName}' keeps working. Close "
+                        "dashboard tabs you no longer need, wait for their "
+                        "sessions to end, and run 'vaibify open' again.",
+        })
     async with _flockObtainSessionCardinality(dictLockStore):
         # Final check + commit: SYNCHRONOUS from here to the return —
         # no await may separate the generation check from the commit.

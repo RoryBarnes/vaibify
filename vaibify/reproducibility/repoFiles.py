@@ -164,24 +164,35 @@ class HostRepoFiles:
 
     def fbIsFile(self, sRelPath):
         """Return True iff the repo-relative path is an existing file."""
-        if not self.sRootPath:
+        if self._fbEscapesRoot(sRelPath):
             return False
         return os.path.isfile(self._fsAbsolute(sRelPath))
 
     def fbIsDir(self, sRelPath):
         """Return True iff the repo-relative path is an existing directory."""
-        if not self.sRootPath:
+        if self._fbEscapesRoot(sRelPath):
             return False
         return os.path.isdir(self._fsAbsolute(sRelPath))
 
+    def _fsRequireInsideRoot(self, sRelPath):
+        """Return the path to open; refuse one that leaves the project.
+
+        Links are followed first, so a link pointing out is refused too.
+        """
+        if self._fbEscapesRoot(sRelPath):
+            raise PermissionError(
+                f"refusing to read outside the project: {sRelPath!r}")
+        return self._fsAbsolute(sRelPath)
+
     def fsReadText(self, sRelPath):
-        """Return the file's text contents; raises OSError when unreadable."""
-        with open(self._fsAbsolute(sRelPath), "r", encoding="utf-8") as f:
+        """Return the file's text; OSError if unreadable or outside."""
+        sPath = self._fsRequireInsideRoot(sRelPath)
+        with open(sPath, "r", encoding="utf-8") as f:
             return f.read()
 
     def fbaReadBytes(self, sRelPath):
-        """Return the file's raw bytes; raises OSError when unreadable."""
-        with open(self._fsAbsolute(sRelPath), "rb") as fileHandle:
+        """Return the file's bytes; OSError if unreadable or outside."""
+        with open(self._fsRequireInsideRoot(sRelPath), "rb") as fileHandle:
             return fileHandle.read()
 
     def fnWriteTextAtomic(self, sRelPath, sContent):
@@ -230,9 +241,9 @@ class HostRepoFiles:
 
     def flistListJsonFilenames(self, sRelDir):
         """Return ``*.json`` filenames in the directory, sorted descending."""
-        sAbsolute = self._fsAbsolute(sRelDir)
-        if not os.path.isdir(sAbsolute):
+        if not self.fbIsDir(sRelDir):
             return []
+        sAbsolute = self._fsAbsolute(sRelDir)
         return sorted(
             (sName for sName in os.listdir(sAbsolute)
              if sName.endswith(".json")),
@@ -252,12 +263,12 @@ class HostRepoFiles:
         return dictContents
 
     def fdictStatMtimes(self, listRelPaths):
-        """Return ``{sRelPath: iMtime}``; missing files are omitted."""
+        """Return ``{sRelPath: iMtime}``; missing or outside is omitted."""
         dictResult = {}
         for sRelPath in listRelPaths:
             try:
                 dictResult[sRelPath] = int(
-                    os.stat(self._fsAbsolute(sRelPath)).st_mtime,
+                    os.stat(self._fsRequireInsideRoot(sRelPath)).st_mtime,
                 )
             except OSError:
                 continue
@@ -315,11 +326,15 @@ class HostRepoFiles:
         return None
 
     def _fbEscapesRoot(self, sRelPath):
-        """Return True iff the path's realpath leaves the repo root."""
+        """Return True iff the path's realpath leaves the repo root.
+
+        An absolute path is not in the repo by name, and with no root set
+        there is no inside: the empty path would mean the current folder.
+        """
+        if os.path.isabs(sRelPath) or not self.sRootPath:
+            return True
         sRepoReal = os.path.realpath(self.sRootPath)
-        sCandidateReal = os.path.realpath(
-            os.path.join(sRepoReal, sRelPath),
-        )
+        sCandidateReal = os.path.realpath(self._fsAbsolute(sRelPath))
         return sCandidateReal != sRepoReal and not sCandidateReal.startswith(
             sRepoReal + os.sep,
         )

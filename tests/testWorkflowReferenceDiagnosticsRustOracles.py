@@ -17,7 +17,7 @@ from vaibify.gui import workflowManager
 
 _PATH_CORPUS = Path(__file__).parent / "fixtures/workflowReferenceDiagnostics/sharedExpectedOracles.json"
 _DICT_CORPUS = json.loads(_PATH_CORPUS.read_text())
-_S_REFERENCE_SHA256 = "0f0307d970af2a1d636e4bbbdfdf1b05e3aa578adf3e25bd055f75b0fa7afa22"
+_S_REFERENCE_SHA256 = "590fbbc9d86d989f20d00c3c076d64673615486ffb0a43a9fb54b7e4e86e81aa"
 
 
 def _fdictCaptureOriginalReferenceInputs(sText):

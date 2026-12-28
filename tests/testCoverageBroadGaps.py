@@ -1430,7 +1430,9 @@ class TestPipelineRunnerHelpers:
         try:
             dictContext = fdictCreateInteractiveContext()
             assert not dictContext["eventResume"].is_set()
-            fnSetInteractiveResponse(dictContext, "resume")
+            dictContext["dictPendingEvent"] = {"sType": "interactivePause"}
+            fnSetInteractiveResponse(
+                dictContext, "resume", dictContext["iPauseSequence"])
             assert dictContext["sResponse"] == "resume"
             assert dictContext["eventResume"].is_set()
         finally:

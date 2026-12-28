@@ -3476,6 +3476,59 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn fnNotifyStartExpiryBeforeALateWorkerReturnsWithoutSettlingOrReleasingIt() {
+        let recordEngine = Arc::new(BrowserBootstrapEngine::frecordCreate());
+        let recordIssued = frecordRedeemClaimFixture(&recordEngine);
+        let recordFixture = JournalMutationFixture::frecordCreate();
+        let mut dictRegistry = RuntimeOwnershipRegistry::fdictCreateEmpty();
+        let identityLease = LeaseIdentity::fidentityCreateLease("ceiling-lease".into());
+        let (recordOwner, recordStart, recordTask) = ftAdoptSupervisedStartFixture(
+            &recordFixture, &mut dictRegistry, &recordEngine, &recordIssued, &identityLease);
+        let recordSnapshot = recordOwner.frecordBorrowOwnership().clone();
+        let recordWorkerStart = Arc::clone(&recordStart);
+        let (recordExpired, recordNotification) = oneshot::channel();
+        let (recordResume, recordWait) = oneshot::channel();
+        let (recordReturned, recordObserve) = oneshot::channel();
+        let (recordControl, recordReply) = recordEngine.ftSuperviseAdmittedStart(
+            &mut dictRegistry, recordOwner, &recordStart, recordTask, &identityLease,
+            move |recordOwner, mut recordTask| async move {
+                let recordResult = recordTask.frecordRunStartWithCeiling(
+                    &recordWorkerStart, Duration::from_millis(80), recordExpired, async |_| {
+                        recordWorkerStart.fnRecordStartProgress(StartProgress::Creating);
+                        recordWait.await.unwrap();
+                        ("late fixture result", tokio::time::Instant::now())
+                    }).await.unwrap();
+                assert!(matches!(recordResult, crate::ownedChild::StartLaunchOutcome::Expired {
+                    resultRequest: Ok(()), optionalgenericLateResult: Some("late fixture result"),
+                }));
+                assert!(recordReturned.send((recordOwner, recordTask)).is_ok());
+            }).unwrap_or_else(|(errorRegistration, _, _)| panic!("fixture registration refused: {errorRegistration:?}"));
+        drop(recordReply);
+        let mut recordDone = recordControl.foptionalrecordCloneCompletion().unwrap();
+        assert_eq!(tokio::time::timeout(Duration::from_secs(4), recordNotification).await.unwrap().unwrap(), Ok(()));
+        assert_eq!(recordStart.ftReadHeartbeat().0, StartProgress::Creating);
+        assert!(!*recordDone.borrow());
+        assert_eq!(dictRegistry.foptionaltReadStartResult(&recordStart), Some((StartResultState::Pending, false)));
+        assert_eq!(dictRegistry.fbHasLiveDurableTask(&recordSnapshot), Ok(true));
+        fnRequireCanonicalBusy(&recordFixture);
+        recordResume.send(()).unwrap();
+        let (mut recordOwner, recordTask) = tokio::time::timeout(Duration::from_secs(4), recordObserve).await.unwrap().unwrap();
+        tokio::time::timeout(Duration::from_secs(4), recordDone.changed()).await.unwrap().unwrap();
+        assert!(*recordDone.borrow());
+        assert_eq!(recordTask.ftReadCancelledDirectSettlement(&recordStart), Ok((true, false)));
+        assert_eq!(dictRegistry.foptionaltReadStartResult(&recordStart), Some((StartResultState::Pending, false)));
+        assert_eq!(dictRegistry.fbHasLiveDurableTask(&recordSnapshot), Ok(true));
+        fnRequireCanonicalBusy(&recordFixture);
+        let recordDaemon = frecordObserveStartFixture(&recordTask, &recordStart, Some(&[]), Some(&[]));
+        let recordFailure = StartFailure::Launch { sDisplayMessage: "fixture launch timed out", sExceptionName: "RuntimeError" };
+        let recordSettled = recordEngine.frecordSettleCanonicalFailedStart(&mut dictRegistry, &mut recordOwner,
+            &recordStart, &recordTask, &identityLease, recordDaemon, (recordFailure, DockerRuntime::Unknown)).unwrap();
+        assert_eq!(recordSettled.optionalresultOwnership, Some(Ok((true, true))));
+        assert_eq!(dictRegistry.foptionaltReadStartResult(&recordStart), Some((StartResultState::Failed, false)));
+        fnDisposeCanonicalStartFixture(recordFixture, recordOwner);
+    }
+
+    #[tokio::test]
     async fn fnReplyToStartRetriesUsingTheLiveReservationAndTheExactAcknowledgement() {
         use crate::nativeBootstrapHttp::{
             fnRequireStartPostReply, foptionalrecordBuildStartRetryResponse, foptionalrecordBuildSupervisedStartResponse,

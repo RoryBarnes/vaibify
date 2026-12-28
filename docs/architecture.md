@@ -448,8 +448,12 @@ Test markers — JSON files that record each step's test results,
 including the output hashes each run was obtained against — live
 inside the repository at
 `<sProjectRepoPath>/.vaibify/test_markers/<workflowSlug>/<step>.json`
-where the file name is derived from the step's (repo-relative)
-`sDirectory`. Marker *writes* (by vaibify's marker plugin, which each
+where the file name is the step's (repo-relative)
+`sDirectory` with a slash written `~1` and a tilde `~0`, so no two steps
+share a file. Older versions wrote an underscore for a slash, which let
+`x/y` and `x_y` share one; a file under such a name still counts, but
+only for the step whose `sDirectory` it records. Marker *writes* (by
+vaibify's marker plugin, which each
 step's `tests/conftest.py` loads) and *reads* (by `fileStatusManager`,
 `gitRoutes`, `syncDispatcher`) both resolve the directory through
 `dictWorkflow["sProjectRepoPath"]` — no module hardcodes

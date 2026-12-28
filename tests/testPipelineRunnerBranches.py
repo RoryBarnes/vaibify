@@ -1,6 +1,7 @@
 """Tests for uncovered branches in vaibify.gui.pipelineRunner."""
 
 import asyncio
+import re
 
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -42,6 +43,7 @@ def _fnConfigureStreamingMock(mockDocker, listResults):
             iExitCode, sOutput = listPending.pop(0)
         else:
             iExitCode, sOutput = 0, ""
+        sOutput = sOutput.replace("<marker>", _fsMarkerOf(sCommand))
         for sLine in sOutput.splitlines():
             fnEmitChunk("stdout", sLine)
         return ExecResult(
@@ -51,6 +53,12 @@ def _fnConfigureStreamingMock(mockDocker, listResults):
     mockDocker.ftRunInContainerStreamedWithChunks.side_effect = (
         fnStreamingSideEffect
     )
+
+
+def _fsMarkerOf(sCommand):
+    """Return the marker a wrapped command tells GNU time to print."""
+    matchMarker = re.search(r"/usr/bin/time -f '(\S+) %U %S'", sCommand)
+    return matchMarker.group(1) if matchMarker else ""
 
 
 def _fMockCallback():
@@ -67,8 +75,30 @@ def _fMockCallback():
 # ---------------------------------------------------------------
 
 
+@pytest.mark.falsification
+def testAProgramThatPrintsAMarkerKeepsItsTextAndTheRealTiming():
+    """Kills: giving every command the same marker."""
+    listCommands = []
+    listLines = []
+
+    async def fnCallback(dictEvent):
+        listLines.extend(dictEvent.get("listLines", []))
+
+    sOutput = "__VAIBIFY_CPU__ 90 9\n<marker> 1.5 0.5\n"
+    for _ in range(2):
+        mockDocker = _fMockDocker(0, sOutput)
+        iResult, fCpu = _fnRunAsync(_ftRunSingleCommand(
+            mockDocker, "cid", "cmd", "cmd", "/work", fnCallback,
+        ))
+        tCall = mockDocker.ftRunInContainerStreamedWithChunks.call_args
+        listCommands.append(tCall.args[1])
+        assert (iResult, fCpu) == (0, pytest.approx(2.0))
+    assert listLines == ["__VAIBIFY_CPU__ 90 9"] * 2
+    assert _fsMarkerOf(listCommands[0]) != _fsMarkerOf(listCommands[1])
+
+
 def test_ftRunSingleCommand_cpu_line_not_emitted_as_output():
-    sOutput = "before\n__VAIBIFY_CPU__ 1.5 0.5\nafter\n"
+    sOutput = "before\n<marker> 1.5 0.5\nafter\n"
     mockDocker = _fMockDocker(0, sOutput)
     fnCallback, listCaptured = _fMockCallback()
     iResult, fCpu = _fnRunAsync(_ftRunSingleCommand(

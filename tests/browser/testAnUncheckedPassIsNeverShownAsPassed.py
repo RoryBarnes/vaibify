@@ -319,3 +319,46 @@ def test_an_unknown_level_does_not_blame_a_remote_check(
     assert "could not be checked" in sTooltip, sTooltip
     assert "GitHub" not in sTooltip and "Zenodo" not in sTooltip, sTooltip
     assert "remote status" not in sTooltip, sTooltip
+
+
+def _fdictAlterThePollToAnUncheckedStepWithoutTests(dictBody):
+    """Rewrite step 0 to a signed-off step that records no tests."""
+    _fnAlterThePollToAnUncheckedPass(dictBody)
+    dictCell = dictBody["dictStepLevels"]["0"]["s1"]
+    dictCell["listRequirements"] = [
+        {"sName": "test-freshness", "bMet": None}
+    ] + dictCell["listRequirements"][len(LIST_TEST_AXES):]
+    dictCell["iTotal"] = len(dictCell["listRequirements"])
+    return dictBody
+
+
+@pytest.mark.falsification
+def test_a_step_without_tests_says_its_files_were_not_compared(
+    pageDashboard, serverHub,
+):
+    """The row never says that tests passed, nor blames a remote.
+
+    Kills: showing the row with the stale-remote wording.
+    """
+    _fnInterceptThePoll(
+        pageDashboard, _fdictAlterThePollToAnUncheckedStepWithoutTests)
+    fnOpenTheSeededHostWorkflow(pageDashboard, serverHub)
+    pageDashboard.wait_for_selector(
+        '.step-item[data-index="0"] '
+        '.step-regression-cell.freshness-unchecked-diagnose',
+        timeout=20000)
+    pageDashboard.click('.step-item[data-index="0"] .step-name')
+    pageDashboard.click(
+        '.step-detail[data-index="0"] .step-level-info[data-level="1"]')
+    pageDashboard.wait_for_selector(
+        "#modalInfo .step-level-requirement-row", timeout=10000)
+    elRow = pageDashboard.locator(
+        "#modalInfo .step-level-requirement-row",
+        has_text="Files match the last test run")
+    elMark = elRow.locator(".envelope-light-unknown")
+    assert elMark.count() == 1
+    assert "no test results" in elMark.get_attribute("title")
+    sMeaning = elRow.locator(
+        ".step-level-requirement-meaning").inner_text()
+    assert "could not be compared" in sMeaning, sMeaning
+    assert "remote verify" not in sMeaning, sMeaning

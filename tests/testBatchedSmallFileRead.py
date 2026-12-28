@@ -151,7 +151,7 @@ def test_markers_round_trip_through_the_real_program(tmp_path):
     pathMarkers = tmp_path / ".vaibify" / "test_markers" / "demo"
     pathMarkers.mkdir(parents=True)
     (pathMarkers / "stepA.json").write_text(json.dumps({"iExitStatus": 0}))
-    (pathMarkers / "nested_sub.json").write_text("{not json")
+    (pathMarkers / "nested~1sub.json").write_text("{not json")
     listSteps = [
         {"sDirectory": "stepA"}, {"sDirectory": "stepB"},
         {"sDirectory": "nested/sub"}, {"sName": "no directory"},
@@ -165,9 +165,13 @@ def test_markers_round_trip_through_the_real_program(tmp_path):
 
     assert [(dictStep["sDirectory"], dictMarker)
             for dictStep, dictMarker in listMarkers] == [
-        ("stepA", {"iExitStatus": 0}),
+        ("stepA", {
+            "iExitStatus": 0, "sMarkerPath": str(pathMarkers / "stepA.json")}),
         ("stepB", None),
-        ("nested/sub", None),
+        ("nested/sub", {
+            "bMarkerUnreadable": True,
+            "sMarkerPath": str(pathMarkers / "nested~1sub.json"),
+            "sReason": "its content is not a test marker"}),
     ]
     assert len(listCommands) == 1
 

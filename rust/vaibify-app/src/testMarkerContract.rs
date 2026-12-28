@@ -386,6 +386,8 @@ mod tests {
                 vec!["/workspace/r/s/a.py", "/workspace/r/s/b.py", "/workspace/r/s/tests/test_quantitative_s.py", "/workspace/r/u.py", "/abs/./v.py"]),
             (json!({"sDirectory":"a/S/", "dictTests":{"dictIntegrity":{"sFilePath":"/workspace/x.py"}, "dictQualitative":{"sFilePath":"/else/b.py"}}}),
                 vec!["/workspace/r/x.py", "/workspace/r/else/b.py", "/workspace/r/a/S/tests/test_quantitative_s.py"]),
+            (json!({"sDirectory":"s", "dictTests":{"dictIntegrity":{"sFilePath":"/workspace/r/s/tests/a.py"}, "dictQualitative":{"sFilePath":"/workspace/r2/b.py"}}}),
+                vec!["/workspace/r/s/tests/a.py", "/workspace/r/r2/b.py", "/workspace/r/s/tests/test_quantitative_s.py"]),
             (json!({"sDirectory":"", "dictTests":{"listUserTests":[{"sFilePath":"u.py"}]}}), vec![]), (json!({}), vec![]),
         ] {
             let listSources = flistResolveTestSourcePaths(&jsonStep, &jsonVariables).unwrap();

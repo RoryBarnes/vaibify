@@ -24,7 +24,7 @@ S_NAME = "locked-demo"
 I_HOLDER_PORT = 8050
 
 
-def _fnServeLockedContainer(page):
+def _fnServeLockedContainer(page, dictHolder):
     """Make the picker render one container held by another hub."""
     page.route(
         S_REGISTRY_GLOB,
@@ -36,9 +36,7 @@ def _fnServeLockedContainer(page):
                     "sName": S_NAME,
                     "sContainerId": "deadbeefcafe",
                     "sStatus": "running",
-                    "bLocked": True,
-                    "iLockedByPid": 4242,
-                    "iLockedByPort": I_HOLDER_PORT,
+                    **dictHolder,
                 }],
                 "listUnrecognized": [],
             }),
@@ -68,7 +66,9 @@ def testClickingALockedTileNamesTheHolderAndTheRemedy(
     ``.container-tile--locked .container-tile-main``, which swallows
     the click before ``fnHandleContainerClick`` can explain anything.
     """
-    _fnServeLockedContainer(pageDashboard)
+    _fnServeLockedContainer(pageDashboard, {
+        "bLocked": True, "iLockedByPid": 4242,
+        "iLockedByPort": I_HOLDER_PORT})
     pageDashboard.goto(serverHub.fsBootstrapUrl(), wait_until="load")
     _fnClickTheTileName(pageDashboard)
     elToast = pageDashboard.wait_for_selector(
@@ -77,4 +77,50 @@ def testClickingALockedTileNamesTheHolderAndTheRemedy(
     sText = elToast.inner_text()
     assert f"port {I_HOLDER_PORT}" in sText, sText
     assert "vaibify sessions" in sText, sText
+    assert pageDashboard.listPageErrors == []
+
+
+@pytest.mark.falsification
+def testATileHeldForAGoneSessionShowsTheServersRemedy(
+    pageDashboard, serverHub,
+):
+    """There is no other tab to close, so the toast must not name one.
+
+    Kills: showing the ordinary message over the server's sentence
+    """
+    sRemedy = f"Nobody is there. Run 'vaibify stop --project {S_NAME}'."
+    _fnServeLockedContainer(pageDashboard, {
+        "bOwnedByOtherSession": True, "sOwnerGoneMessage": sRemedy})
+    pageDashboard.goto(serverHub.fsBootstrapUrl(), wait_until="load")
+    _fnClickTheTileName(pageDashboard)
+    elToast = pageDashboard.wait_for_selector(
+        "#toastContainer .toast.warning", timeout=5000,
+    )
+    sText = elToast.inner_text()
+    assert sRemedy in sText, sText
+    assert "Close it in that tab" not in sText, sText
+    assert pageDashboard.listPageErrors == []
+
+
+@pytest.mark.falsification
+def testAHostTileHeldForAGoneSessionShowsTheServersRemedy(
+    pageDashboard, serverHub,
+):
+    """A host project's way out is another command, and there is no tab either.
+
+    Kills: adding the ordinary advice after a host project's sentence
+    """
+    sRemedy = (
+        "The browser session that used it is gone. If nothing should be "
+        f"running, run 'vaibify reconcile {S_NAME}' in a terminal.")
+    _fnServeLockedContainer(pageDashboard, {
+        "bOwnedByOtherSession": True, "sOwnerGoneMessage": sRemedy})
+    pageDashboard.goto(serverHub.fsBootstrapUrl(), wait_until="load")
+    _fnClickTheTileName(pageDashboard)
+    elToast = pageDashboard.wait_for_selector(
+        "#toastContainer .toast.warning", timeout=5000,
+    )
+    sText = elToast.inner_text()
+    assert sRemedy in sText, sText
+    assert "Close it in that tab" not in sText, sText
     assert pageDashboard.listPageErrors == []

@@ -118,6 +118,37 @@ def test_the_enumerator_answers_none_when_ps_cannot_run(monkeypatch):
     assert processLiveness.flistEnumerateProcessesNamed("caffeinate") is None
 
 
+@pytest.mark.falsification
+@pytest.mark.parametrize("sListing", ["", "\n\n", "PID PPID UID ELAPSED COMMAND\n",
+                                      "0 1 501 01:00 caffeinate\n"])
+def test_a_listing_with_no_process_is_not_none_running(monkeypatch, sListing):
+    """A host always has a process, so an empty answer is a failed one.
+
+    Kills: answering "none running" from a listing that names nothing
+    """
+    monkeypatch.setattr(
+        processLiveness.subprocess, "run",
+        lambda *tArgs, **dictKeywords: SimpleNamespace(returncode=0, stdout=sListing))
+    assert processLiveness.flistEnumerateProcessesNamed("caffeinate") is None
+    monkeypatch.setattr(
+        processLiveness.subprocess, "run",
+        lambda *tArgs, **dictKeywords: SimpleNamespace(returncode=0, stdout=S_PS_LISTING))
+    assert processLiveness.flistEnumerateProcessesNamed("absent") == []
+
+
+@pytest.mark.falsification
+@pytest.mark.parametrize("sListing", ["", "\n\n", "PID ELAPSED\n", "0 01:00\n"])
+def test_start_clocks_that_name_no_process_are_not_an_answer(monkeypatch, sListing):
+    """An empty answer would drop every recorded keep-alive as dead.
+
+    Kills: returning the empty clocks as a finished listing
+    """
+    monkeypatch.setattr(
+        processLiveness.subprocess, "run",
+        lambda *tArgs, **dictKeywords: SimpleNamespace(returncode=0, stdout=sListing))
+    assert processLiveness.fdictEnumerateStartClocks() is None
+
+
 def test_the_start_clocks_come_from_one_spawn(monkeypatch):
     listCalls = []
 

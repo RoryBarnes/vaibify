@@ -246,7 +246,8 @@ def test_an_interactive_run_keeps_the_last_record():
     dictStep = {"dictRunStats": {S_KEY: {S_UPSTREAM: "1" * 64}}}
     sSteps = "vaibify.gui.interactiveSteps."
     with patch(sSteps + "_fnEmitTerminalStart", new=AsyncMock()), patch(
-        sSteps + "_fiAwaitInteractiveComplete", new=AsyncMock(return_value=0),
+        sSteps + "_ftAwaitInteractiveComplete",
+        new=AsyncMock(return_value=(0, False)),
     ), patch(sSteps + "_fnClearAwaiting", new=MagicMock()):
         asyncio.run(_fiRunInteractiveAndRecord(
             MagicMock(), "cid", dictStep, 1, AsyncMock(), {}))

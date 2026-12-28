@@ -324,7 +324,8 @@ var VaibifyContainerManager = (function () {
             bQuarantined
                 ? " container-tile--quarantined"
                 : (bUnavailable ? " container-tile--locked" : ""));
-        var sLockedMessage = _fsUnavailableMessage(dictContainer);
+        var sLockedMessage = VaibifyUtilities.fnEscapeHtml(
+            _fsUnavailableMessage(dictContainer));
         var sLockedTitle = bUnavailable
             ? ' title="' + sLockedMessage + '"' : "";
         var sLockedAttr = bUnavailable
@@ -763,6 +764,9 @@ var VaibifyContainerManager = (function () {
     var _S_BUSY_MESSAGE = "An operation on it is still finishing.";
 
     function _fsUnavailableMessage(dictContainer) {
+        if (dictContainer.sOwnerGoneMessage) {
+            return dictContainer.sOwnerGoneMessage;
+        }
         if (dictContainer.bOwnedByOtherSession === true) {
             return "In use in another browser session.";
         }
@@ -778,6 +782,10 @@ var VaibifyContainerManager = (function () {
     function _fsUnavailableRemedy(sLockedMessage, bBusy) {
         /* The obstacle alone ("in use in another ...") left the
            researcher at the same tile with nothing to try. */
+        if (/vaibify (stop|reconcile) /.test(sLockedMessage)) {
+            /* The server's sentence already names the way out. */
+            return "";
+        }
         if (bBusy === true || sLockedMessage === _S_BUSY_MESSAGE) {
             return "Wait a few seconds for it to finish, then select " +
                 "it again.";

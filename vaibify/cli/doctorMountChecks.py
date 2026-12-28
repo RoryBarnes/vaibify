@@ -8,6 +8,7 @@ edit to the file.
 
 from vaibify.docker.bindMountDrift import (
     S_RECREATE_COMMAND, flistDescribeBindMountDrift,
+    flistDescribeUncheckedBindMounts,
 )
 
 from .preflightResult import (
@@ -30,7 +31,8 @@ def flistCheckBindMountModes(config, jsonInspect):
             sMessage="The container could not be inspected.",
         )]
     listLines = flistDescribeBindMountDrift(listMounts, jsonInspect)
-    if not listLines:
+    listUnchecked = flistDescribeUncheckedBindMounts(listMounts, jsonInspect)
+    if not listLines and not listUnchecked:
         return [PreflightResult(
             sName=S_BIND_MOUNT_CHECK_NAME, sLevel=S_LEVEL_OK,
             sScope=S_SCOPE_CONTAINER,
@@ -48,4 +50,10 @@ def flistCheckBindMountModes(config, jsonInspect):
             sCommand=S_RECREATE_COMMAND,
         )
         for sLine in listLines
+    ] + [
+        PreflightResult(
+            sName=S_BIND_MOUNT_CHECK_NAME, sLevel=S_LEVEL_NOT_CHECKED,
+            sScope=S_SCOPE_CONTAINER, sMessage=sLine,
+        )
+        for sLine in listUnchecked
     ]

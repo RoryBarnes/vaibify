@@ -10,6 +10,7 @@ fails the assertion.
 import asyncio
 import subprocess
 import sys
+import threading
 import time
 from types import SimpleNamespace
 
@@ -81,6 +82,10 @@ def dictDocker(monkeypatch):
         containerManager, "fbContainerIsRunning",
         lambda sId: dictState["listCalls"].append(("isRunning", sId))
         or dictState["bRunningAfterStart"])
+    monkeypatch.setattr(
+        containerManager, "fjsonInspectContainer",
+        lambda sId: dictState.get("jsonInspect", {
+            "Id": sId, "State": {"Running": dictState["bRunningAfterStart"]}}))
     return dictState
 
 
@@ -153,6 +158,114 @@ def testEntrypointThatExitsImmediatelyIsAFailedStart(dictDocker):
         startReservation._fsExecuteReservedStart(
             S_NAME, freservationBuild(), SimpleNamespace(),
         )
+
+
+@pytest.mark.falsification
+@pytest.mark.parametrize("jsonInspect", [
+    {}, {"Id": S_CREATED_ID}, {"Id": S_CREATED_ID, "State": {}},
+    {"Id": "another-container", "State": {"Running": False}},
+])
+def testAReplyThatSaysNothingIsNotReportedAsAnExit(dictDocker, jsonInspect):
+    """Kills: telling the researcher the entrypoint exited, unobserved."""
+    dictDocker["bRunningAfterStart"] = False
+    dictDocker["jsonInspect"] = jsonInspect
+    with pytest.raises(RuntimeError) as errorRaised:
+        startReservation._fsExecuteReservedStart(
+            S_NAME, freservationBuild(), SimpleNamespace(),
+        )
+    assert "exited" not in str(errorRaised.value)
+    assert "Docker did not say whether it is running" in str(errorRaised.value)
+
+
+def _ftDriveTheCeiling(monkeypatch, sFinishes, errorLaunch=None):
+    """Run the start task with a loop that wakes after its ceiling.
+
+    Returns ``(settlement, bCancelRequested)``. The loop is blocked past
+    the ceiling, so the timer and any finished launch are both waiting
+    when it wakes: the case the two ways of waiting decide differently.
+    ``sFinishes`` is ``"on time"``, ``"late"`` or ``"never"``. The launch
+    raises ``errorLaunch`` when one is given.
+    """
+    eventEntered = threading.Event()
+    eventRelease = threading.Event()
+    eventReturned = threading.Event()
+    listSettled = []
+    reservation = freservationBuild(bJournaled=False)
+
+    def fsLaunch(*_args):
+        eventEntered.set()
+        eventRelease.wait(10)
+        eventReturned.set()
+        if errorLaunch is not None:
+            raise errorLaunch
+        return S_CREATED_ID
+
+    async def fnSettleFailure(appState, sName, recordReservation, errorStart):
+        listSettled.append(str(errorStart))
+
+    async def fnSettleSuccess(
+        appState, sName, recordReservation, sContainerId, configProject,
+    ):
+        listSettled.append(sContainerId)
+
+    async def fnDrive():
+        taskStart = asyncio.ensure_future(startReservation._fnRunStartTask(
+            SimpleNamespace(), S_NAME, reservation, SimpleNamespace()))
+        while not eventEntered.is_set():
+            await asyncio.sleep(0.01)
+        if sFinishes == "on time":
+            eventRelease.set()
+            assert eventReturned.wait(10)
+        time.sleep(1.2)
+        if sFinishes == "late":
+            eventRelease.set()
+            time.sleep(0.2)
+        await taskStart
+        eventRelease.set()
+
+    monkeypatch.setattr(startReservation, "F_START_HARD_TIMEOUT_SECONDS", 1.0)
+    monkeypatch.setattr(startReservation, "_fsExecuteReservedStart", fsLaunch)
+    monkeypatch.setattr(
+        startReservation, "_fnSettleStartFailure", fnSettleFailure)
+    monkeypatch.setattr(
+        startReservation, "_fnSettleStartSuccess", fnSettleSuccess)
+    asyncio.run(fnDrive())
+    return listSettled, reservation.recordStartTask.bCancelRequested
+
+
+@pytest.mark.falsification
+def testAStartFinishedByItsCeilingIsKeptWhenTheLoopWakesLate(monkeypatch):
+    """Kills: calling an expired timer a failed start without looking."""
+    assert _ftDriveTheCeiling(monkeypatch, "on time") == ([S_CREATED_ID], False)
+
+
+@pytest.mark.falsification
+@pytest.mark.parametrize("sFinishes", ["late", "never"])
+def testAStartNotFinishedByItsCeilingTimesOut(monkeypatch, sFinishes):
+    """Kills: keeping any start that finished before the loop woke."""
+    listSettled, bCancelRequested = _ftDriveTheCeiling(monkeypatch, sFinishes)
+    assert len(listSettled) == 1 and "hard ceiling" in listSettled[0]
+    assert bCancelRequested is True
+
+
+@pytest.mark.falsification
+def testALaunchThatFailedAfterItsCeilingTimedOut(monkeypatch):
+    """Kills: reporting a late failure without asking when it happened."""
+    listSettled, bCancelRequested = _ftDriveTheCeiling(
+        monkeypatch, "late", RuntimeError("image not found"))
+    assert len(listSettled) == 1 and "hard ceiling" in listSettled[0]
+    assert bCancelRequested is True
+
+
+@pytest.mark.falsification
+def testALaunchThatFailedByItsCeilingKeepsItsOwnError(monkeypatch):
+    """A loop that wakes late must not hide why the start failed.
+
+    Kills: settling a failed launch as a finished one
+    """
+    assert _ftDriveTheCeiling(
+        monkeypatch, "on time", RuntimeError("image not found"),
+    ) == (["image not found"], False)
 
 
 def testUnansweredPresenceProbeDoesNotFailTheStart(dictDocker):

@@ -37,6 +37,8 @@ class _FakeDaemon:
         self.bRemoved = False
         self.bOomKilled = bOomKilled
         self.bInspectFails = bInspectFails
+        self.dictReplyChanges = {}
+        self.dictStateChanges = {}
         self.listCalls = []
 
     def fdictStatus(self, sName):
@@ -49,9 +51,12 @@ class _FakeDaemon:
             raise OSError("daemon did not answer")
         if self.bRemoved:
             return {}
-        return {"Id": S_OLD_ID, "State": {
+        dictState = {
+            "Status": "exited", "Running": False,
             "OOMKilled": self.bOomKilled, "ExitCode": 137,
-            "FinishedAt": S_FINISHED}}
+            "FinishedAt": S_FINISHED, **self.dictStateChanges}
+        return {"Id": S_OLD_ID, "Name": "/" + S_NAME, "State": dictState,
+                **self.dictReplyChanges}
 
     def fnRemove(self, sName):
         self.listCalls.append(("remove", sName))
@@ -94,6 +99,32 @@ def testAFailedInspectStillRemovesTheContainer(daemonFake):
     assert ("remove", S_NAME) in daemonFake.listCalls
     assert recordTask.dictExitedOomEvidence["bAnswered"] is False
     assert recordTask.dictExitedOomEvidence["bOomKilled"] is False
+
+
+@pytest.mark.falsification
+@pytest.mark.parametrize("dictReplyChanges, dictStateChanges", [
+    ({}, {"Running": True, "Status": "running"}),
+    ({}, {"Running": None}),
+    ({}, {"Status": "created"}),
+    ({"Id": ""}, {}),
+    ({"Id": S_OLD_ID[:12]}, {}),
+    ({"Name": "/another-project"}, {}),
+    ({"Name": None}, {}),
+])
+def testAKillIsNotBlamedOnAContainerTheReplyDoesNotIdentify(
+    daemonFake, capsys, dictReplyChanges, dictStateChanges,
+):
+    """Kills: reporting a kill from any reply that says OOMKilled."""
+    from vaibify.cli.commandStart import fnClearStoppedContainerBeforeLaunch
+    daemonFake.dictReplyChanges = dictReplyChanges
+    daemonFake.dictStateChanges = dictStateChanges
+    recordTask = _frecordTask()
+    startReservation._fnClearStoppedIncarnation(S_NAME, recordTask)
+    assert recordTask.dictExitedOomEvidence["bOomKilled"] is False
+    assert daemonFake.listCalls[-1] == ("remove", S_NAME)
+    daemonFake.bRemoved = False
+    fnClearStoppedContainerBeforeLaunch(_fConfig())
+    assert "killed" not in capsys.readouterr().out
 
 
 def testTheSettledStartRecordsTheIncidentUnderTheOldId():

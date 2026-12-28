@@ -331,3 +331,45 @@ def testStartClockHonorsTheFirstRepresentableUtcInstant():
     ) == datetimeFirst
     for sElapsed in ("719162-00:00:01", "1000000000-00:00:00", "9" * 5000 + ":00"):
         assert processLiveness._fdatetimeStartFromElapsed(datetimeEpoch, sElapsed) is None
+
+
+def _fnInstallProcessLister(tmp_path, monkeypatch, sListing):
+    """Put a ``ps`` that prints this listing first on the search path."""
+    pathListing = tmp_path / "listing.txt"
+    pathListing.write_text(sListing, encoding="utf-8")
+    pathLister = tmp_path / "ps"
+    pathLister.write_text(
+        f"#!/bin/sh\nexec /bin/cat '{pathListing}'\n", encoding="utf-8")
+    pathLister.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path))
+
+
+@pytest.mark.falsification
+@pytest.mark.parametrize("sListing", [
+    "", "\n\n", "PID PGID STAT\n", "12 x S\n", "0 42 Z\n", "-7 42 S\n"])
+def testAListingThatNamesNoProcessProvesNothing(
+    tmp_path, monkeypatch, sListing,
+):
+    """A host always has a process, so an empty answer is a failed one.
+
+    Reading it as "nobody is left" would let a terminal's record settle
+    while its programs still run.
+
+    Kills: treating every listing that exits 0 as conclusive
+    """
+    from vaibify.config.processLiveness import ftEnumerateSessionMembers
+    _fnInstallProcessLister(tmp_path, monkeypatch, sListing)
+    assert ftEnumerateSessionMembers(os.getpid()) == (False, [])
+
+
+@pytest.mark.parametrize("sState", ["S", "Z"])
+def testAListingWithOneReadableProcessIsAnAnswer(
+    tmp_path, monkeypatch, sState,
+):
+    """One readable row is enough, beside others that are not."""
+    from vaibify.config.processLiveness import ftEnumerateSessionMembers
+    iLeader = 2 ** 22 + 12345
+    _fnInstallProcessLister(
+        tmp_path, monkeypatch, f"garbage\n{os.getpid()} {iLeader} {sState}\n")
+    listExpected = [os.getpid()] if sState == "S" else []
+    assert ftEnumerateSessionMembers(iLeader) == (True, listExpected)

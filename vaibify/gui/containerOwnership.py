@@ -449,7 +449,33 @@ def ftClaim(
             dictContainerOwners, sName, iPort, sContainerId,
             sBrowserSessionId, dictSessionOwner, connectionDocker,
         )
-    return (409, _fdictClaimRefused(sName, recordOwner))
+    dictRefusal = _fdictClaimRefused(sName, recordOwner)
+    if fbOwnerIsReapable(recordOwner, fGraceSeconds):
+        dictRefusal["sMessage"] = fsDescribeGoneOwner(sName)
+    return (409, dictRefusal)
+
+
+def fsDescribeGoneOwner(sName):
+    """Say why a container whose session is gone is held, and the way out.
+
+    The way out is a terminal command: the dashboard refuses to stop a
+    container that another session still holds on record. A host project
+    has nothing to stop; its command clears a record of work that ended,
+    and says what to do about one it cannot clear.
+    """
+    from vaibify.config.registryManager import fbIsHostProject
+    sWhy = (
+        "The browser session that used it is gone, but a run there may "
+        "still be going. Try again when it finishes. If nothing should be "
+        "running, "
+    )
+    if fbIsHostProject(sName):
+        return sWhy + (
+            f"run 'vaibify reconcile {sName}' in a terminal, follow what it "
+            "says, and open it again.")
+    return sWhy + (
+        f"run 'vaibify stop --project {sName}' in a terminal and open it "
+        "again.")
 
 
 def _ftClaimUnowned(

@@ -82,6 +82,8 @@ __all__ = [
     "SET_CONTAINER_READ_ROUTES",
     "SET_ROUTES_AWAITING_CARRIER_MODE",
     "ContainerAwareRoute",
+    "ClaimEndedError",
+    "fnRefuseIfClaimEnded",
     "ffnRouteScope",
     "ffnContainerOwner",
     "ffnDeclareCarrierMode",
@@ -1023,6 +1025,27 @@ def fiAuthorizeContainerLifecycleHttp(request, appState, dictScope):
     ):
         return I_REJECT_FORBIDDEN
     return I_AUTHORIZED
+
+
+class ClaimEndedError(ControlPlaneRefusalError):
+    """The claim a request was admitted under ended while it was served."""
+
+
+def fnRefuseIfClaimEnded(request):
+    """Ask the container authority again, after a handler has waited.
+
+    Authorization is decided before the handler runs. A handler that
+    then waits on Docker can outlive the claim, and would hand one
+    session's reading to a browser that no longer holds the container.
+    :class:`ContainerAwareRoute` turns the refusal into the answer the
+    authority gives now.
+    """
+    recordRoute = request.scope["route"]
+    dictScope = fdictResolveRouteScope(
+        recordRoute.methods, recordRoute.path, recordRoute.endpoint)
+    if _fiAuthorizeForScope(request, request.app.state, dictScope):
+        raise ClaimEndedError(
+            "This project was released while its reading was being taken.")
 
 
 class ContainerAwareRoute(APIRoute):

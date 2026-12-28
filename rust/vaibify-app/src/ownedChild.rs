@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, MutexGuard, atomic::{AtomicBool, Ordering}};
 use std::time::{Duration, SystemTime};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::{Child, ChildStdin, ChildStdout, ChildStderr, Command};
-use tokio::sync::{Notify, watch};
+use tokio::sync::{Notify, oneshot, watch};
 use tokio::time::{Instant, sleep_until};
 use vaibify_domain::operationJournal::JournalRecord;
 use vaibify_domain::resourceIdentity::{BrowserSessionIdentity, ResourceName};
@@ -29,6 +29,7 @@ pub(crate) mod dockerStatistics;
 mod hostReap;
 pub(crate) mod journalProcess;
 pub(crate) mod processStartClock;
+pub(crate) mod terminalSessionProbe;
 pub(crate) use signalSystem::{fbProbeProcessGroupEmpty, fbProbeProcessPresence, fiReadCurrentProcessGroup};
 
 pub(crate) fn foptionalsReadCurrentClaimIso() -> Option<String> {
@@ -342,6 +343,13 @@ impl ReservedStartControl {
     }
 }
 
+/// An expired worker still owns its observations. Its late return cannot establish success.
+#[must_use]
+pub(crate) enum StartLaunchOutcome<T> {
+    Returned(T),
+    Expired { optionalgenericLateResult: Option<T>, resultRequest: Result<(), OwnedChildRefusal> },
+}
+
 /// Owns sequential direct children for a single already admitted start attempt.
 #[must_use = "Retain the start task through supervision and direct-child settlement"]
 pub(crate) struct ReservedStartTask {
@@ -352,7 +360,13 @@ pub(crate) struct ReservedStartTask {
     optionalidentityStartChild: Option<OwnedChildIdentity>,
     optionalsCreatedContainerId: Option<String>,
     optionalrecordLaunch: Option<OwnedChildLaunch>,
+    bLaunchClockStarted: bool,
     bEarlierProcessWasSignalled: bool,
+}
+
+/// A launch that finished at its ceiling finished in time, as in Python.
+fn fbFinishedInTime(recordFinished: Instant, recordDeadline: Instant) -> bool {
+    recordFinished <= recordDeadline
 }
 
 impl ReservedStartTask {
@@ -376,7 +390,7 @@ impl ReservedStartTask {
             lockLaunch: Mutex::default(), optionalrecordCompletion: None });
         Ok(Self { recordControl, optionaltCreateChild: None, optionalsCreatedContainerId: None,
             optionalidentityStartChild: None, optionalrecordLaunch: None,
-            optionalrecordMemory: None, optionalrecordPriorExit: None,
+            optionalrecordMemory: None, optionalrecordPriorExit: None, bLaunchClockStarted: false,
             bEarlierProcessWasSignalled: false })
     }
 
@@ -421,6 +435,45 @@ impl ReservedStartTask {
     pub(crate) fn fnRecordPriorExit(&self) {
         if let (Some(recordMemory), Some(recordEvidence)) = (&self.optionalrecordMemory, &self.optionalrecordPriorExit) {
             recordMemory.fnRecordExitedEvidence(&self.recordControl.sName, recordEvidence);
+        }
+    }
+
+    /// The detached supervisor times the whole launch once, before settlement.
+    /// The launch reports when it finished: at the ceiling is in time and later is
+    /// not, however late the runtime woke to judge it. Expiry requests cancellation
+    /// and keeps polling the same worker until it returns.
+    pub(crate) async fn frecordRunStartWithCeiling<T, F>(
+        &mut self, recordReservation: &Arc<StartReservation>, recordCeiling: Duration,
+        recordExpired: oneshot::Sender<Result<(), OwnedChildRefusal>>, genericLaunch: F,
+    ) -> Result<StartLaunchOutcome<T>, OwnedChildRefusal>
+    where F: AsyncFnOnce(&mut ReservedStartTask) -> (T, Instant),
+    {
+        self.fsBorrowUnlaunchedStartLabel(recordReservation)?;
+        if self.bLaunchClockStarted { return Err(OwnedChildRefusal::StartAlreadyLaunched); }
+        if self.recordControl.optionalrecordCompletion.is_none() { return Err(OwnedChildRefusal::StartControlUnavailable); }
+        let recordDeadline = Instant::now().checked_add(recordCeiling).ok_or(OwnedChildRefusal::InvalidTiming)?;
+        self.bLaunchClockStarted = true;
+        let recordControl = Arc::clone(&self.recordControl);
+        let genericExpire = || {
+            let resultRequest = recordControl.fnRequestCancel(recordReservation);
+            let _ = recordExpired.send(resultRequest);
+            resultRequest
+        };
+        if recordCeiling.is_zero() {
+            return Ok(StartLaunchOutcome::Expired { optionalgenericLateResult: None, resultRequest: genericExpire() });
+        }
+        let futureLaunch = genericLaunch(self);
+        tokio::pin!(futureLaunch);
+        match tokio::time::timeout_at(recordDeadline, &mut futureLaunch).await {
+            Ok((genericResult, recordFinished)) if fbFinishedInTime(recordFinished, recordDeadline) =>
+                Ok(StartLaunchOutcome::Returned(genericResult)),
+            Ok((genericLateResult, _)) => Ok(StartLaunchOutcome::Expired {
+                optionalgenericLateResult: Some(genericLateResult), resultRequest: genericExpire() }),
+            Err(_) => {
+                let resultRequest = genericExpire();
+                let (genericLateResult, _) = futureLaunch.await;
+                Ok(StartLaunchOutcome::Expired { optionalgenericLateResult: Some(genericLateResult), resultRequest })
+            }
         }
     }
 
@@ -1096,6 +1149,113 @@ mod tests {
         assert_eq!(dictRegistry.ftCheckPriorStartResult(&sName, &identitySession, Some(sLabel)),
             (StartRetryObservation::NoPriorFailure, true));
         assert_eq!(dictRegistry.foptionaltReadStartResult(&recordReservation), None);
+    }
+
+    #[tokio::test]
+    async fn fnApplyTheStartCeilingOnlyToTheSupervisedReservationAndOnlyOnce() {
+        let (mut recordTask, recordStart) = ftIssueFixtureStartTask();
+        let (_, recordOther) = ftIssueFixtureStartTask();
+        let recordLimit = Duration::from_secs(30);
+        assert!(matches!(recordTask.frecordRunStartWithCeiling(&recordStart, recordLimit, oneshot::channel().0, async |_| ((), Instant::now())).await,
+            Err(OwnedChildRefusal::StartControlUnavailable)));
+        let (_recordDone, recordTicket) = watch::channel(false);
+        let recordControl = recordTask.frecordBindSupervisor(recordTicket, Arc::default());
+        assert!(matches!(recordTask.frecordRunStartWithCeiling(&recordOther, Duration::ZERO, oneshot::channel().0, async |_| ((), Instant::now())).await,
+            Err(OwnedChildRefusal::WrongStartReservation)));
+        assert!(!recordControl.flockLaunch().unwrap().bCancelRequested);
+        let (recordExpired, recordWait) = oneshot::channel();
+        let recordOutcome = recordTask.frecordRunStartWithCeiling(&recordStart, recordLimit, recordExpired,
+            async |_| (907, Instant::now())).await.unwrap();
+        assert!(recordWait.await.is_err());
+        assert!(matches!(recordOutcome, StartLaunchOutcome::Returned(907)));
+        assert!(matches!(recordTask.frecordRunStartWithCeiling(&recordStart, Duration::ZERO, oneshot::channel().0, async |_| ((), Instant::now())).await,
+            Err(OwnedChildRefusal::StartAlreadyLaunched)));
+        assert!(!recordControl.flockLaunch().unwrap().bCancelRequested);
+    }
+
+    #[tokio::test]
+    async fn fnExpireAZeroStartCeilingBeforePollingTheLaunch() {
+        let (mut recordTask, recordStart) = ftIssueFixtureStartTask();
+        let (_recordDone, recordTicket) = watch::channel(false);
+        let recordControl = recordTask.frecordBindSupervisor(recordTicket, Arc::default());
+        let (recordExpired, recordWait) = oneshot::channel();
+        let recordOutcome = recordTask.frecordRunStartWithCeiling(&recordStart, Duration::ZERO, recordExpired,
+            async |_| -> ((), Instant) { panic!("unexpected launch under a zero ceiling") }).await.unwrap();
+        assert_eq!(recordWait.await.unwrap(), Ok(()));
+        assert!(matches!(recordOutcome, StartLaunchOutcome::Expired { optionalgenericLateResult: None, resultRequest: Ok(()) }));
+        assert!(recordControl.flockLaunch().unwrap().bCancelRequested);
+        assert_eq!(recordTask.ftReadCancelledDirectSettlement(&recordStart), Ok((true, false)));
+    }
+
+    #[tokio::test]
+    async fn fnKeepALaunchThatIsReadyWhenALateRuntimeJudgesItsCeiling() {
+        let (mut recordTask, recordStart) = ftIssueFixtureStartTask();
+        let (_recordDone, recordTicket) = watch::channel(false);
+        let recordControl = recordTask.frecordBindSupervisor(recordTicket, Arc::default());
+        let (recordReady, recordWait) = oneshot::channel();
+        let (recordExpired, recordNotification) = oneshot::channel();
+        let futureLaunch = recordTask.frecordRunStartWithCeiling(&recordStart, Duration::from_millis(50), recordExpired,
+            async |_| recordWait.await.unwrap());
+        let futureBlock = async {
+            recordReady.send((311, Instant::now())).unwrap();
+            std::thread::sleep(Duration::from_millis(120));
+        };
+        let (recordOutcome, ()) = tokio::join!(futureLaunch, futureBlock);
+        assert!(matches!(recordOutcome.unwrap(), StartLaunchOutcome::Returned(311)));
+        assert!(recordNotification.await.is_err());
+        assert!(!recordControl.flockLaunch().unwrap().bCancelRequested);
+    }
+
+    #[test]
+    fn fnCountAFinishAtExactlyTheCeilingAsInTime() {
+        let recordDeadline = Instant::now() + Duration::from_secs(1);
+        assert!(fbFinishedInTime(recordDeadline - Duration::from_nanos(1), recordDeadline));
+        assert!(fbFinishedInTime(recordDeadline, recordDeadline));
+        assert!(!fbFinishedInTime(recordDeadline + Duration::from_nanos(1), recordDeadline));
+    }
+
+    #[tokio::test]
+    async fn fnExpireALaunchThatFinishedAfterItsCeilingBeforeALateRuntimeLooked() {
+        let (mut recordTask, recordStart) = ftIssueFixtureStartTask();
+        let (_recordDone, recordTicket) = watch::channel(false);
+        let recordControl = recordTask.frecordBindSupervisor(recordTicket, Arc::default());
+        let (recordReady, recordWait) = oneshot::channel();
+        let (recordExpired, recordNotification) = oneshot::channel();
+        let futureLaunch = recordTask.frecordRunStartWithCeiling(&recordStart, Duration::from_millis(50), recordExpired,
+            async |_| recordWait.await.unwrap());
+        let futureBlock = async {
+            std::thread::sleep(Duration::from_millis(90));
+            recordReady.send((313, Instant::now())).unwrap();
+            std::thread::sleep(Duration::from_millis(30));
+        };
+        let (recordOutcome, ()) = tokio::join!(futureLaunch, futureBlock);
+        assert!(matches!(recordOutcome.unwrap(), StartLaunchOutcome::Expired {
+            optionalgenericLateResult: Some(313), resultRequest: Ok(()) }));
+        assert_eq!(recordNotification.await.unwrap(), Ok(()));
+        assert!(recordControl.flockLaunch().unwrap().bCancelRequested);
+    }
+
+    #[tokio::test]
+    async fn fnRetainTheRunningChildThroughTheStartCeilingAndExplicitCancel() {
+        for bExplicit in [false, true] {
+            let (mut recordTask, recordStart) = ftIssueFixtureStartTask();
+            let (_recordDone, recordTicket) = watch::channel(false);
+            let recordControl = recordTask.frecordBindSupervisor(recordTicket, Arc::default());
+            let recordLimit = if bExplicit { Duration::from_secs(30) } else { Duration::from_millis(80) };
+            let futureLaunch = recordTask.frecordRunStartWithCeiling(&recordStart, recordLimit, oneshot::channel().0, async |recordWorker| {
+                fnLaunchStartFixture(recordWorker, &recordStart, "exec /bin/sleep 10").unwrap();
+                if bExplicit { recordControl.fnRequestCancel(&recordStart).unwrap(); }
+                let recordReceipt = recordWorker.frecordSuperviseCurrent(&recordStart).await.unwrap();
+                assert!(recordReceipt.bCancelRequested && recordReceipt.fbIsDirectChildSettled());
+                assert!(recordReceipt.fbWasSignalled());
+                (809, Instant::now())
+            });
+            let recordOutcome = tokio::time::timeout(Duration::from_secs(6), futureLaunch).await.unwrap().unwrap();
+            assert!(matches!((bExplicit, recordOutcome),
+                (true, StartLaunchOutcome::Returned(809))
+                | (false, StartLaunchOutcome::Expired { optionalgenericLateResult: Some(809), resultRequest: Ok(()) })));
+            assert_eq!(recordTask.ftReadCancelledDirectSettlement(&recordStart), Ok((true, true)));
+        }
     }
 
     fn fnLaunchStartFixture(

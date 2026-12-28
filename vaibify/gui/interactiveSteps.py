@@ -7,7 +7,10 @@ __all__ = [
 
 import asyncio
 import itertools
+import logging
 
+
+logger = logging.getLogger("vaibify")
 
 _COUNTER_PAUSE_SEQUENCE = itertools.count(1)
 
@@ -36,13 +39,22 @@ def fdictCreateInteractiveContext(sRunId=""):
 
 
 def _fnMarkAwaiting(dictInteractive, dictEvent):
-    """Record the event the run is now waiting behind."""
+    """Record the event the run now waits behind, ready for its reply.
+
+    Called before anyone is told of the event: a reply can arrive while
+    the notice is still being sent, and clearing afterwards would lose it.
+    The event carries ``iPauseSequence``, the number of this wait, and a
+    reply repeats it: one left over from an earlier wait answers nothing.
+    """
     if dictInteractive is None:
         return
     if dictInteractive["sRunId"]:
         dictEvent["sRunId"] = dictInteractive["sRunId"]
-    dictInteractive["dictPendingEvent"] = dictEvent
+    dictInteractive["sResponse"] = ""
+    dictInteractive["eventResume"].clear()
     dictInteractive["iPauseSequence"] = next(_COUNTER_PAUSE_SEQUENCE)
+    dictEvent["iPauseSequence"] = dictInteractive["iPauseSequence"]
+    dictInteractive["dictPendingEvent"] = dictEvent
 
 
 def _fnClearAwaiting(dictInteractive):
@@ -51,8 +63,32 @@ def _fnClearAwaiting(dictInteractive):
         dictInteractive["dictPendingEvent"] = None
 
 
-def fnSetInteractiveResponse(dictContext, sResponse):
-    """Set the response and trigger the resume event."""
+def _fbReplyAnswersTheWait(dictContext, sResponse, iPauseSequence):
+    """Return True when the reply names this wait and is one it can take."""
+    if type(iPauseSequence) is not int or (
+            iPauseSequence != dictContext["iPauseSequence"]):
+        return False
+    sAwaited = (dictContext["dictPendingEvent"] or {}).get("sType")
+    if sAwaited == "interactivePause":
+        return sResponse in ("resume", "skip")
+    return sAwaited == "interactiveTerminalStart" and (
+        sResponse.startswith("complete:"))
+
+
+def fnSetInteractiveResponse(dictContext, sResponse, iPauseSequence):
+    """Hand the waiting run its reply: the first one that answers the wait.
+
+    ``iPauseSequence`` is the number of the wait being answered. A second
+    Resume must not stand in for the end of the terminal command, nor an
+    old dialog's Skip for a later step's: either would record a result
+    nobody saw.
+    """
+    if dictContext["eventResume"].is_set() or not _fbReplyAnswersTheWait(
+            dictContext, sResponse, iPauseSequence):
+        logger.info(
+            "Interactive reply %r ignored: the run is not waiting for it",
+            sResponse)
+        return
     dictContext["sResponse"] = sResponse
     dictContext["eventResume"].set()
 
@@ -183,10 +219,11 @@ async def _fiRunInteractiveAndRecord(
     await _fnEmitTerminalStart(
         fnStatusCallback, iStepNumber, dictStep, dictInteractive)
     try:
-        iExitCode = await _fiAwaitInteractiveComplete(dictInteractive)
+        iExitCode, bAbandoned = await _ftAwaitInteractiveComplete(
+            dictInteractive)
     finally:
         _fnClearAwaiting(dictInteractive)
-    if iExitCode == I_ABANDONED_EXIT_CODE:
+    if bAbandoned:
         await _fnEmitAbandonedEvent(fnStatusCallback, iStepNumber)
     dictPriorStats = dictStep.get("dictRunStats")
     _fnRecordRunStats(dictStep, fStartTime, 0.0, iExitCode=iExitCode)
@@ -202,8 +239,6 @@ async def _fiRunInteractiveAndRecord(
 
 async def _fsAwaitInteractiveDecision(dictInteractive):
     """Wait for the user to resume or skip; return response or abandoned sentinel."""
-    dictInteractive["eventResume"].clear()
-    dictInteractive["sResponse"] = ""
     bResumed = await _fbWaitWithTimeout(
         dictInteractive, F_INTERACTIVE_WAIT_HOURS,
     )
@@ -212,16 +247,15 @@ async def _fsAwaitInteractiveDecision(dictInteractive):
     return dictInteractive["sResponse"]
 
 
-async def _fiAwaitInteractiveComplete(dictInteractive):
-    """Wait for the frontend to signal interactive step done."""
-    dictInteractive["eventResume"].clear()
-    dictInteractive["sResponse"] = ""
-    bResumed = await _fbWaitWithTimeout(
+async def _ftAwaitInteractiveComplete(dictInteractive):
+    """Wait for the terminal command to end; return (iExitCode, bAbandoned).
+
+    A command may itself exit with the code an abandoned step records, so
+    the code alone cannot say which happened.
+    """
+    bCompleted = await _fbWaitWithTimeout(
         dictInteractive, F_INTERACTIVE_WAIT_HOURS,
     )
-    if not bResumed:
-        return I_ABANDONED_EXIT_CODE
-    sResponse = dictInteractive["sResponse"]
-    if sResponse.startswith("complete:"):
-        return int(sResponse.split(":")[1])
-    return 0
+    if not bCompleted:
+        return I_ABANDONED_EXIT_CODE, True
+    return int(dictInteractive["sResponse"].split(":")[1]), False

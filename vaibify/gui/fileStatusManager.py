@@ -86,6 +86,8 @@ __all__ = [
     "fdictCollectInputPathsByStep",
     "fdictHandleCollectScriptPathsByStep",
     "fdictHandleCollectMarkerPathsByStep",
+    "fdictFormerMarkerPathsByStep",
+    "fdictMarkerPathsInUse",
     "fsMarkerNameFromStepDirectory",
     "fsWorkflowSlugFromPath",
     "fbReconcileUpstreamFlags",
@@ -96,11 +98,6 @@ __all__ = [
     "flistStepRemoteFiles",
     "fbMaybeAutoArchive",
 ]
-
-def fsMarkerNameFromStepDirectory(sStepDirectory):
-    """Return the marker filename for a step directory."""
-    return sStepDirectory.strip("/").replace("/", "_") + ".json"
-
 
 def fsWorkflowSlugFromPath(sWorkflowPath):
     """Return the marker-namespace slug for a workflow JSON path.
@@ -149,12 +146,58 @@ def fdictHandleCollectMarkerPathsByStep(
         dictResult[iIndex] = posixpath.join(sMarkerDir, sMarkerName)
     return dictResult
 
+
+def fdictFormerMarkerPathsByStep(dictWorkflow, dictMarkerPathsByStep):
+    """Return ``{iStepIndex: sPath}``: where older versions kept each marker."""
+    return {
+        iIndex: posixpath.join(
+            posixpath.dirname(dictMarkerPathsByStep[iIndex]),
+            fsFormerMarkerNameFromStepDirectory(dictStep["sDirectory"]),
+        )
+        for iIndex, dictStep in enumerate(dictWorkflow.get("listSteps", []))
+        if iIndex in dictMarkerPathsByStep
+    }
+
+
+def fdictMarkerPathsInUse(
+    dictWorkflow, dictMarkerPathsByStep, dictMarkersByStep,
+):
+    """Return ``{iStepIndex: sPath}`` of the file each step's marker came from.
+
+    The reader records that file in ``sMarkerPath``; guessing it from the
+    files that exist could take the time of another step's marker. A step
+    with no marker of its own has no path. One whose marker could not be
+    read has one only if it is the file under its own current name, and that is
+    no other step's former name: the file cannot say whose it is. Its
+    tests read unknown either way.
+    """
+    dictFormer = fdictFormerMarkerPathsByStep(
+        dictWorkflow, dictMarkerPathsByStep)
+    dictInUse = {}
+    for iIndex, sCurrentPath in dictMarkerPathsByStep.items():
+        dictMarker = dictMarkersByStep.get(iIndex)
+        if dictMarker is None:
+            continue
+        if not dictMarker.get("bMarkerUnreadable"):
+            dictInUse[iIndex] = dictMarker.get("sMarkerPath", sCurrentPath)
+        elif dictMarker.get("sMarkerPath") == sCurrentPath and not any(
+            sFormerPath == sCurrentPath
+            for iOther, sFormerPath in dictFormer.items()
+            if iOther != iIndex
+        ):
+            dictInUse[iIndex] = sCurrentPath
+    return dictInUse
+
+
 from . import pipelineState
 from . import workflowManager
 from .commandUtilities import flistExtractScripts
 from .fileIntegrity import _fsNormalizePath
 from .pathContract import flistNormalizeModifiedFiles
 from .pipelineUtils import fbStepIsInteractive
+from .testMarkerContract import (
+    fsFormerMarkerNameFromStepDirectory, fsMarkerNameFromStepDirectory,
+)
 
 
 # In a step's dictRunStats: the SHA-256 of each upstream file its last
@@ -169,24 +212,27 @@ _T_PLOT_SCRIPT_KEYS = ("saPlotCommands",)
 def fdictHandleCollectScriptPathsByStep(dictWorkflow):
     """Return {iStepIndex: {"data": [paths...], "plot": [paths...]}}."""
     dictResult = {}
+    sRepoRoot = dictWorkflow.get("sProjectRepoPath", "")
     for iIndex, dictStep in enumerate(
         dictWorkflow.get("listSteps", [])
     ):
         sDir = dictStep.get("sDirectory", "")
         dictResult[iIndex] = {
-            "data": _flistScriptPaths(dictStep, sDir, _T_DATA_SCRIPT_KEYS),
-            "plot": _flistScriptPaths(dictStep, sDir, _T_PLOT_SCRIPT_KEYS),
+            "data": _flistScriptPaths(
+                dictStep, sDir, _T_DATA_SCRIPT_KEYS, sRepoRoot),
+            "plot": _flistScriptPaths(
+                dictStep, sDir, _T_PLOT_SCRIPT_KEYS, sRepoRoot),
         }
     return dictResult
 
 
-def _flistScriptPaths(dictStep, sDirectory, tKeys):
+def _flistScriptPaths(dictStep, sDirectory, tKeys, sRepoRoot):
     """Return normalized script paths for a subset of command categories."""
     listPaths = []
     setAdded = set()
     for sKey in tKeys:
         for sScript in flistExtractScripts(dictStep.get(sKey, [])):
-            sPath = _fsNormalizePath(sDirectory, sScript)
+            sPath = _fsNormalizePath(sDirectory, sScript, sRepoRoot)
             if sPath not in setAdded:
                 listPaths.append(sPath)
                 setAdded.add(sPath)

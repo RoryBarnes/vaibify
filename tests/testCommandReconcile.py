@@ -14,6 +14,8 @@ from vaibify.config import operationJournal as moduleParentJournal
 import asyncio
 import multiprocessing
 import os
+import re
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -26,8 +28,10 @@ from click.testing import CliRunner
 
 from vaibify.cli import commandReconcile
 from vaibify.cli.commandReconcile import fiRunReconcileCommand
+from vaibify.cli.main import main
 from vaibify.config import containerLock, operationJournal
 from vaibify.gui import containerOwnership, hostControlChannel
+from vaibify.gui.hostBusyOracle import fbHostProjectHasLiveRun
 
 S_PROJECT = "demo"
 I_HUB_PORT = 8123
@@ -402,3 +406,105 @@ def test_a_live_holder_with_no_control_socket_reports_it_honestly(
         processHolder.join(timeout=30)
     assert iExitCode == 1
     assert "still running" in capsys.readouterr().err
+
+
+def _fnRunCommandInChild(
+    sLockDirectory, sJournalDirectory, sCoordinatorPath,
+    sRegistryDirectory, sRegistryPath, sControlDirectory, listArguments,
+    queueResults,
+):
+    """Child: run one vaibify command as a researcher's terminal would."""
+    containerLock._S_LOCK_DIRECTORY = sLockDirectory
+    operationJournal._S_JOURNAL_DIRECTORY = sJournalDirectory
+    moduleRegistryCoordinator._S_LOCK_PATH = sCoordinatorPath
+    moduleRegistryCoordinator._S_REGISTRY_DIRECTORY = sRegistryDirectory
+    moduleRegistryCoordinator._S_REGISTRY_PATH = sRegistryPath
+    hostControlChannel._S_CONTROL_DIRECTORY = sControlDirectory
+    resultRun = CliRunner().invoke(main, listArguments)
+    queueResults.put((resultRun.exit_code, resultRun.output))
+
+
+def _ftRunCommandInAnotherProcess(sCommand, *saExtra):
+    """Run a printed ``vaibify ...`` command; return ``(iExit, sOutput)``."""
+    contextSpawn = multiprocessing.get_context("spawn")
+    queueResults = contextSpawn.Queue()
+    processCommand = contextSpawn.Process(target=_fnRunCommandInChild, args=(
+        containerLock._S_LOCK_DIRECTORY, operationJournal._S_JOURNAL_DIRECTORY,
+        moduleRegistryCoordinator._S_LOCK_PATH,
+        moduleRegistryCoordinator._S_REGISTRY_DIRECTORY,
+        moduleRegistryCoordinator._S_REGISTRY_PATH,
+        hostControlChannel._S_CONTROL_DIRECTORY,
+        shlex.split(sCommand)[1:] + list(saExtra), queueResults,
+    ))
+    processCommand.start()
+    try:
+        return queueResults.get(timeout=60)
+    finally:
+        processCommand.join(timeout=30)
+        if processCommand.is_alive():
+            processCommand.kill()
+            processCommand.join(timeout=10)
+
+
+@pytest.mark.falsification
+def test_the_command_a_locked_host_project_names_frees_it(
+    fixtureShortControlDirectory, tmp_path,
+):
+    """The refusal's own words are run, beside the hub that said them.
+
+    The hub holds the project's lock for a session that is gone, and
+    cannot read its journal, so it cannot rule out a live run.
+
+    Kills: naming the command without the project it needs
+    """
+    moduleRegistryCoordinator.fnSaveRegistry({"listProjects": [{
+        "sName": S_PROJECT, "sDirectory": str(tmp_path / "project"),
+        "sMode": "host",
+    }]})
+    app = _fappBuildFakeHubApplication()
+    dictOwners = app.state.dictContainerOwners
+    dictOwners[S_PROJECT] = containerOwnership.OwnerRecord(
+        sLeaseId="LEASE-A", sContainerId=S_PROJECT,
+        fileHandleLock=containerLock.ffileAcquireContainerLock(
+            S_PROJECT, I_HUB_PORT),
+    )
+    dictOwners[S_PROJECT].fLastSeenMonotonic = time.monotonic() - 100000
+    operationJournal.fnEnsureDirectory(operationJournal._S_JOURNAL_DIRECTORY)
+    with open(operationJournal.fsJournalPathFor(S_PROJECT), "w",
+              encoding="utf-8") as fileJournal:
+        fileJournal.write("not json at all")
+
+    def ftTakeOver():
+        return containerOwnership.ftClaim(
+            dictOwners, S_PROJECT, None, I_HUB_PORT,
+            fbPipelineRunning=lambda sName: fbHostProjectHasLiveRun(
+                app.state, sName))
+
+    async def fnFollowTheRefusal():
+        hostControlChannel.fnRegisterHostControlChannel(app, {})
+        for fnStartup in app.state.listLifespanStartup:
+            await fnStartup(app)
+        try:
+            iStatus, dictBody = ftTakeOver()
+            assert iStatus == 409
+            matchCommand = re.search(
+                r"'(vaibify [^']+)'", dictBody["sMessage"])
+            assert matchCommand, dictBody["sMessage"]
+            _iExit, sOutput = await asyncio.to_thread(
+                _ftRunCommandInAnotherProcess, matchCommand.group(1))
+            assert "held by a live vaibify hub" in sOutput
+            matchNext = re.search(
+                r"vaibify reconcile \S+ --abandon-host-journal \S+", sOutput)
+            assert matchNext, sOutput
+            iExit, sOutput = await asyncio.to_thread(
+                _ftRunCommandInAnotherProcess, matchNext.group(0), "--yes")
+            assert iExit == 0, sOutput
+            assert ftTakeOver()[0] == 200
+        finally:
+            for fnShutdown in app.state.listLifespanShutdown:
+                await fnShutdown(app)
+
+    try:
+        asyncio.run(fnFollowTheRefusal())
+    finally:
+        containerOwnership._fnForceReleaseOwnership(dictOwners, S_PROJECT)

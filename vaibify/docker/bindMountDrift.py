@@ -15,6 +15,7 @@ claimed, in either direction.
 __all__ = [
     "S_RECREATE_COMMAND",
     "flistDescribeBindMountDrift",
+    "flistDescribeUncheckedBindMounts",
 ]
 
 from vaibify.config.bindMountValidator import fbBindMountIsReadWrite
@@ -23,9 +24,15 @@ S_RECREATE_COMMAND = "vaibify restart"
 
 
 def _fdictActualBindModes(jsonInspect):
-    """Return ``{container path: bRW}`` for every bind mount the container has."""
+    """Return ``{container path: bRW or None}`` for every bind mount.
+
+    ``None`` is a mode Docker did not report. Reading it as read-only
+    accused a container of a mismatch nobody had observed.
+    """
     return {
-        dictMount.get("Destination"): bool(dictMount.get("RW"))
+        dictMount.get("Destination"): (
+            dictMount.get("RW")
+            if isinstance(dictMount.get("RW"), bool) else None)
         for dictMount in jsonInspect.get("Mounts") or []
         if dictMount.get("Type") == "bind"
     }
@@ -41,7 +48,8 @@ def flistDescribeBindMountDrift(listBindMounts, jsonInspect):
     A declared mount the container does not have, or has in the other
     mode, each get a sentence naming both sides and the one action that
     fixes it. A container that matches, or that could not be inspected,
-    yields nothing.
+    yields nothing. Neither does a mount whose mode Docker did not report:
+    see :func:`flistDescribeUncheckedBindMounts`.
     """
     if not jsonInspect:
         return []
@@ -56,7 +64,7 @@ def flistDescribeBindMountDrift(listBindMounts, jsonInspect):
                 f"container was created without it. Create the container "
                 f"again to add it. Run `{S_RECREATE_COMMAND}`."
             )
-        elif dictActual[sTarget] != bWanted:
+        elif dictActual[sTarget] not in (None, bWanted):
             listLines.append(
                 f"This project declares the bind mount at {sTarget} as "
                 f"{_fsModeWord(bWanted)}, but this container mounts it "
@@ -64,3 +72,15 @@ def flistDescribeBindMountDrift(listBindMounts, jsonInspect):
                 f"again to apply the declared mode. Run `{S_RECREATE_COMMAND}`."
             )
     return listLines
+
+
+def flistDescribeUncheckedBindMounts(listBindMounts, jsonInspect):
+    """Return one sentence per declared mount whose mode Docker left out."""
+    dictActual = _fdictActualBindModes(jsonInspect or {})
+    return [
+        f"Docker did not say whether this container mounts "
+        f"{dictMount.get('container', '')} read-only or read-write, so the "
+        f"mode vaibify.yml declares could not be checked."
+        for dictMount in listBindMounts or []
+        if dictActual.get(dictMount.get("container", ""), True) is None
+    ]

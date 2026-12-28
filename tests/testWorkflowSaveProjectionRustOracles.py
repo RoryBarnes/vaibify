@@ -15,8 +15,8 @@ PATH_ROOT = Path(__file__).resolve().parents[1]
 PATH_CASES = PATH_ROOT / "tests/fixtures/workflowSaveProjection/sharedExpectedOracles.json"
 LIST_CASES = json.loads(PATH_CASES.read_text(encoding="utf-8"))["listAccepted"]
 DICT_SOURCE_DIGESTS = {
-    "vaibify/gui/workflowManager.py": "0f0307d970af2a1d636e4bbbdfdf1b05e3aa578adf3e25bd055f75b0fa7afa22",
-    "vaibify/gui/stateManager.py": "cad6417b50f5c74e180621e79f65286237acae78f83cc235b1b0e08a906456f3",
+    "vaibify/gui/workflowManager.py": "590fbbc9d86d989f20d00c3c076d64673615486ffb0a43a9fb54b7e4e86e81aa",
+    "vaibify/gui/stateManager.py": "349376fa3738bef6f8b5c9614bce62d6b82177e0036db7d933e55e5cd6bd9292",
     "vaibify/reproducibility/syncBookkeeping.py": "8ab7bde967bf465df6d50e165f1fb8fdcb3332a9d651d68c6213e1c0a9d18437",
 }
 

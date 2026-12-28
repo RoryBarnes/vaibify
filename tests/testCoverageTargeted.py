@@ -99,7 +99,8 @@ def test_ffBuildLoggingCallback_evicts_when_full():
     dictEvent = {"sType": "output", "sLine": "overflow_line"}
     asyncio.run(fnCallback(dictEvent))
     assert len(listLogLines) == I_MAX_LOG_LINES
-    assert listLogLines[0] == "line_1"
+    assert listLogLines[0].startswith("WARNING: 2 line(s) of output")
+    assert listLogLines[1] == "line_2"
     assert listLogLines[-1] == "overflow_line"
 
 
@@ -136,7 +137,8 @@ def test_ffBuildLoggingCallback_multiple_evictions():
     assert listLogLines[-1] == "new_2"
     assert listLogLines[-2] == "new_1"
     assert listLogLines[-3] == "new_0"
-    assert listLogLines[0] == "line_3"
+    assert listLogLines[0].startswith("WARNING: 4 line(s) of output")
+    assert listLogLines[1] == "line_4"
 
 
 # -----------------------------------------------------------------------

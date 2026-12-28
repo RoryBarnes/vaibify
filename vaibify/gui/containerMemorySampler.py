@@ -19,6 +19,7 @@ kill that took the main process down with it.
 
 import asyncio
 import logging
+import re
 from datetime import datetime, timezone
 
 from vaibify.docker import cgroupMemory
@@ -43,26 +44,43 @@ def fdictReadExitedOomEvidence(sContainerName):
     the only record of a kill that took the container's main process
     down with it. A daemon that does not answer yields
     ``bAnswered=False``, which is logged; it never blocks the removal.
+    A kill is reported only from one reply that names this container and
+    says it has stopped: a replacement can start between the caller's
+    status check and this read, and Docker can report a kill of one
+    process inside a container that is still running.
     """
     from vaibify.docker import containerManager
     try:
         dictInspect = containerManager.fjsonInspectContainer(sContainerName)
     except Exception:  # noqa: BLE001 -- evidence is best-effort
         dictInspect = {}
-    if not dictInspect:
+    bIdentified = _fbDescribesStoppedContainer(dictInspect, sContainerName)
+    if not bIdentified:
         logger.warning(
-            "Docker did not describe the stopped container %s before its "
-            "removal, so whether it was killed for lack of memory is "
-            "unknown", sContainerName)
+            "Docker did not clearly describe the stopped container %s "
+            "before its removal, so whether it was killed for lack of "
+            "memory is unknown", sContainerName)
     dictState = dictInspect.get("State") or {}
     return {
         "bAnswered": bool(dictInspect),
         "sContainerId": str(dictInspect.get("Id", "") or ""),
-        "bOomKilled": bool(dictState.get("OOMKilled")),
+        "bOomKilled": bIdentified and bool(dictState.get("OOMKilled")),
         "iExitCode": dictState.get("ExitCode"),
         "sFinishedIso": containerMemoryWatch.fsNormalizeDockerTime(
             dictState.get("FinishedAt")),
     }
+
+
+def _fbDescribesStoppedContainer(dictInspect, sContainerName):
+    """Return whether one inspect reply names this container as exited."""
+    dictState = dictInspect.get("State") or {}
+    return (
+        str(dictInspect.get("Name") or "").lstrip("/") == sContainerName
+        and re.fullmatch(
+            r"[0-9a-f]{64}", str(dictInspect.get("Id") or "")) is not None
+        and dictState.get("Running") is False
+        and dictState.get("Status") == "exited"
+    )
 
 
 def _fnRecordUnknown(dictStore, sName, sContainerId, sState, sReason=""):
@@ -103,7 +121,7 @@ async def fnSampleContainerMemory(
 
 def _fnRecordStoppedContainer(dictStore, sName, sContainerId, dictState):
     """Record a stopped container, and any OOM kill Docker reports for it."""
-    if dictState.get("OOMKilled"):
+    if dictState.get("OOMKilled") and dictState.get("Running") is False:
         containerMemoryWatch.fnRecordExitedOomKill(dictStore, sName, {
             "sContainerId": sContainerId,
             "sFinishedIso": containerMemoryWatch.fsNormalizeDockerTime(

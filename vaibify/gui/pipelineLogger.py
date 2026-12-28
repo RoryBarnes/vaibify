@@ -55,9 +55,24 @@ def fsGenerateLogFilename(sWorkflowName):
 S_LOG_WARNING_PREFIX = "WARNING: "
 
 
+class _DropNotice(str):
+    """The line that stands where output was dropped, and how much was."""
+
+    def __new__(cls, iDropped):
+        sNotice = super().__new__(cls, (
+            f"{S_LOG_WARNING_PREFIX}{iDropped} line(s) of output are "
+            "missing here. The log could not be written in time to keep "
+            "them."))
+        sNotice.iDropped = iDropped
+        return sNotice
+
+
 def ffBuildLoggingCallback(fnOriginalCallback, listLogLines):
     """Return a callback that logs output lines and forwards events."""
-    dictByteAccum = {"iBytes": _fiBytesInLines(listLogLines)}
+    dictByteAccum = {
+        "iBytes": _fiBytesInLines(listLogLines),
+        "iLines": len(listLogLines),
+    }
 
     async def fnLoggingCallback(dictEvent):
         await fnOriginalCallback(dictEvent)
@@ -91,16 +106,41 @@ def _fsCapLineBytes(sLine, iMaxBytes):
 
 
 def _fnAppendLogLineWithBudget(listLogLines, sLine, dictByteAccum):
-    """Append ``sLine`` and evict the head until both caps are respected."""
-    iLineBytes = _fiLineByteSize(sLine)
+    """Append ``sLine`` and evict the head until both caps are respected.
+
+    A flush takes lines out of the buffer, so the byte count is taken
+    afresh whenever the buffer is not as the last append left it.
+    """
+    if len(listLogLines) != dictByteAccum["iLines"]:
+        dictByteAccum["iBytes"] = _fiBytesInLines(listLogLines)
     listLogLines.append(sLine)
-    dictByteAccum["iBytes"] += iLineBytes
-    while listLogLines and (
+    dictByteAccum["iBytes"] += _fiLineByteSize(sLine)
+    if (
         len(listLogLines) > I_MAX_LOG_LINES
         or dictByteAccum["iBytes"] > I_LOG_BYTE_BUDGET
     ):
+        _fnDropOldestLines(listLogLines, dictByteAccum)
+    dictByteAccum["iLines"] = len(listLogLines)
+
+
+def _fnDropOldestLines(listLogLines, dictByteAccum):
+    """Evict the head to fit both caps, leaving one line that says so.
+
+    A failed flush can put lines back in front of an earlier notice, so
+    an evicted notice counts for the lines it stood for, wherever it was.
+    """
+    sNotice = _DropNotice(0)
+    while listLogLines and (
+        len(listLogLines) >= I_MAX_LOG_LINES
+        or dictByteAccum["iBytes"] + _fiLineByteSize(sNotice)
+        > I_LOG_BYTE_BUDGET
+    ):
         sEvicted = listLogLines.pop(0)
         dictByteAccum["iBytes"] -= _fiLineByteSize(sEvicted)
+        sNotice = _DropNotice(
+            sNotice.iDropped + getattr(sEvicted, "iDropped", 1))
+    listLogLines.insert(0, sNotice)
+    dictByteAccum["iBytes"] += _fiLineByteSize(sNotice)
 
 
 def _fsExtractLogLine(dictEvent):
@@ -154,14 +194,21 @@ async def fnWriteLogToContainer(
     more than one argument holds between flushes. Only lines that were
     written leave the buffer: a failed append keeps them for the next
     flush, and a line buffered while this one ran is never discarded.
+    The lines are taken out before the append and the unwritten ones put
+    back in front, because an eviction during the append moves the head.
     """
     if not listLogLines:
         return
-    iWrittenLines = await asyncio.to_thread(
-        _fiAppendLogLines,
-        connectionDocker, sContainerId, sLogPath, list(listLogLines),
-    )
-    del listLogLines[:iWrittenLines]
+    listTaken = list(listLogLines)
+    del listLogLines[:]
+    iWrittenLines = 0
+    try:
+        iWrittenLines = await asyncio.to_thread(
+            _fiAppendLogLines,
+            connectionDocker, sContainerId, sLogPath, listTaken,
+        )
+    finally:
+        listLogLines[:0] = listTaken[iWrittenLines:]
 
 
 def _flistChunkLogLines(listLines):

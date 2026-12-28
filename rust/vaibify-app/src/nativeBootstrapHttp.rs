@@ -191,15 +191,36 @@ pub(crate) fn foptionalrecordBuildStartPollResponse(
     })
 }
 
-fn frecordBuildStartRefusalBody(sName: &str, sMessage: &str) -> Response {
+fn frecordBuildStartRefusalBody(sName: &str, sMessage: &str, optionalsAction: Option<&str>) -> Response {
+    #[derive(serde::Serialize)]
+    struct StartDetail<'a> {
+        sMessage: &'a str,
+        #[serde(rename = "sAction", skip_serializing_if = "Option::is_none")]
+        optionalsAction: Option<&'a str>,
+    }
     #[derive(serde::Serialize)]
     struct StartRefusal<'a> {
         sName: &'a str,
-        sMessage: &'a str,
+        #[serde(flatten)]
+        recordFields: &'a StartDetail<'a>,
         #[serde(rename = "detail")]
-        jsonDetail: serde_json::Value,
+        recordDetail: &'a StartDetail<'a>,
     }
-    Json(StartRefusal { sName, sMessage, jsonDetail: serde_json::json!({"sMessage": sMessage}) }).into_response()
+    let recordDetail = StartDetail { sMessage, optionalsAction };
+    Json(StartRefusal { sName, recordFields: &recordDetail, recordDetail: &recordDetail }).into_response()
+}
+
+pub(crate) fn frecordBuildDockerStartRefusal(recordRefusal: &crate::dockerContainerRead::DockerStartRefusal) -> Response {
+    use crate::dockerContainerRead::DockerStartRefusal::*;
+    let recordBody = match recordRefusal {
+        AlreadyRunning(sName) => frecordBuildStartRefusalBody(sName.fsBorrowName(), &format!(
+            "Container '{}' is already running, so there is nothing to start. Open it from the dashboard, \
+             or stop it first if you mean to start a fresh one.", sName.fsBorrowName()), None),
+        MissingImage(sName) => frecordBuildStartRefusalBody(sName.fsBorrowName(), &format!(
+            "The image for '{}' has not been built yet, so there is nothing to start. Click its tile to build it, \
+             or choose Rebuild from its ⋮ menu.", sName.fsBorrowName()), Some("build")),
+    };
+    (StatusCode::CONFLICT, recordBody).into_response()
 }
 
 fn frecordBuildStartAcceptance(sName: &ResourceName, sReservationId: &str, bAlreadyStarting: bool) -> Response {
@@ -243,7 +264,7 @@ pub(crate) fn foptionalrecordBuildStartRetryResponse(
         ), sProject = sProject),
         MissingSession | NoPriorFailure | AlreadyPending { optionalsReservationLabel: None } => return None,
     };
-    Some((StatusCode::CONFLICT, frecordBuildStartRefusalBody(sProject, &sMessage)).into_response())
+    Some((StatusCode::CONFLICT, frecordBuildStartRefusalBody(sProject, &sMessage, None)).into_response())
 }
 
 /// Only explicit Cancel refusals have a public reply. A stale internal handle does not establish absence.
@@ -265,7 +286,7 @@ pub(crate) fn foptionalrecordBuildStartCancelRefusal(
             "That start has already finished; a newer one is in progress and a stale cancel may not touch it.".to_owned()),
         _ => return None,
     };
-    Some((recordStatus, frecordBuildStartRefusalBody(sName, &sMessage)).into_response())
+    Some((recordStatus, frecordBuildStartRefusalBody(sName, &sMessage, None)).into_response())
 }
 
 /// Render the authorized reply from the original Start, even after its name is reused.
@@ -497,7 +518,7 @@ where
 }
 
 #[cfg(test)]
-pub(crate) use tests::{fnRequirePollHttpReply, fnRequireStartCancelReply, fnRequireStartPostReply};
+pub(crate) use tests::{fnRequirePollHttpReply, fnRequireStartCancelReply, fnRequireStartPostReply, foptionaltSendToPath};
 
 #[cfg(test)]
 mod tests {
@@ -538,6 +559,12 @@ mod tests {
     async fn ftSendToPath(
         sMethod: &str, iPort: u16, sHost: &str, sPath: &str, taExtraHeaders: &[(&str, &str)], baBody: &[u8],
     ) -> (u16, String, Vec<u8>) {
+        foptionaltSendToPath(sMethod, iPort, sHost, sPath, taExtraHeaders, baBody).await.expect("HTTP response")
+    }
+
+    pub(crate) async fn foptionaltSendToPath(
+        sMethod: &str, iPort: u16, sHost: &str, sPath: &str, taExtraHeaders: &[(&str, &str)], baBody: &[u8],
+    ) -> Option<(u16, String, Vec<u8>)> {
         let mut recordSocket = TcpStream::connect(("127.0.0.1", iPort)).await.unwrap();
         let mut sHeaders = format!("{sMethod} {sPath} HTTP/1.1\r\nHost: {sHost}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n", baBody.len());
         for (sName, sValue) in taExtraHeaders { sHeaders.push_str(&format!("{sName}: {sValue}\r\n")); }
@@ -548,10 +575,16 @@ mod tests {
         let mut recordBounded = recordSocket.take(65537);
         tokio::time::timeout(Duration::from_secs(30), recordBounded.read_to_end(&mut baResponse)).await.unwrap().unwrap();
         assert!(baResponse.len() <= 65536, "test HTTP response exceeded its finite capture bound");
+        if baResponse.is_empty() { return None; }
         let iHeaderEnd = baResponse.windows(4).position(|baPart| baPart == b"\r\n\r\n").expect("HTTP header terminator");
         let sResponseHeaders = std::str::from_utf8(&baResponse[..iHeaderEnd]).unwrap().to_owned();
         let iStatus = sResponseHeaders.split_whitespace().nth(1).unwrap().parse::<u16>().unwrap();
-        (iStatus, sResponseHeaders, baResponse[iHeaderEnd + 4..].to_vec())
+        for (sKey, sValue) in sResponseHeaders.lines().filter_map(|sLine| sLine.split_once(':')) {
+            if sKey.eq_ignore_ascii_case("content-length")
+                && sValue.trim().parse::<usize>().ok() != Some(baResponse.len() - iHeaderEnd - 4)
+            { return None; }
+        }
+        Some((iStatus, sResponseHeaders, baResponse[iHeaderEnd + 4..].to_vec()))
     }
 
     async fn fnStopHttp(recordStop: Sender<()>, taskServer: JoinHandle<Result<(), NativeBootstrapHttpError>>) {

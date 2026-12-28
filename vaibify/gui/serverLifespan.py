@@ -412,11 +412,15 @@ def _flistHeldContainerIds(app, dictCtx):
     ]
 
 
-def _fbAnyContainerRunning(dictCtx, listContainerIds):
+def _fbAnyContainerRunning(
+    dictCtx, listContainerIds, bCountUnreadable=True,
+):
     """Return True if any container id reports a running pipeline."""
     from .pipelineState import fbContainerHasLiveRun
     for sContainerId in listContainerIds:
-        if sContainerId and fbContainerHasLiveRun(dictCtx, sContainerId):
+        if sContainerId and fbContainerHasLiveRun(
+            dictCtx, sContainerId, bCountUnreadable=bCountUnreadable,
+        ):
             return True
     return False
 
@@ -458,13 +462,15 @@ def _fbAnyHeldHostProjectBusy(app):
     )
 
 
-def _fbAnyHeldContainerBusy(app, dictCtx):
+def _fbAnyHeldContainerBusy(app, dictCtx, bCountUnreadable=True):
     """Return True if any held or served resource has a pipeline mid-run.
 
     Covers the hub (containers it locks, host projects it holds) and
     the viewer (containers it serves). Fail-safe: any Docker error
     while listing or probing is treated as busy so the watchdog never
     retires a session whose container is only briefly unreachable.
+    ``bCountUnreadable`` is explained at
+    ``pipelineState.fbContainerHasLiveRun``.
     """
     try:
         if _fbAnyHeldHostProjectBusy(app):
@@ -472,7 +478,7 @@ def _fbAnyHeldContainerBusy(app, dictCtx):
         listIds = _flistBusyCandidateIds(app, dictCtx)
         if not listIds:
             return False
-        return _fbAnyContainerRunning(dictCtx, listIds)
+        return _fbAnyContainerRunning(dictCtx, listIds, bCountUnreadable)
     except Exception:
         return True
 
@@ -493,7 +499,11 @@ def _fbHubShouldSelfExit(app, dictCtx, fTimeout):
     fLast = getattr(
         app.state, "fLastActivityMonotonic", time.monotonic(),
     )
-    return (time.monotonic() - fLast) >= fTimeout
+    if (time.monotonic() - fLast) < fTimeout:
+        return False
+    # Asked last, so an idle hub pays for the second read only when it is
+    # about to exit: a Quit goes ahead over an unreadable run state.
+    return not _fbAnyHeldContainerBusy(app, dictCtx)
 
 
 def flistHubBusyReasons(app, dictCtx):
@@ -531,7 +541,7 @@ def flistHubBusyReasons(app, dictCtx):
         listReasons.append("a project is being containerized")
     if environmentRename.fbHubHoldsLiveRename():
         listReasons.append("an environment is being renamed")
-    if _fbAnyHeldContainerBusy(app, dictCtx):
+    if _fbAnyHeldContainerBusy(app, dictCtx, bCountUnreadable=False):
         listReasons.append("a pipeline is running in an open project")
     for dictLive in commitCarrier.flistDescribeEveryLiveMutation(app.state):
         listReasons.append(

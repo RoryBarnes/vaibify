@@ -20,7 +20,9 @@ from ..dockerStatus import (
 )
 from ..resourceMonitor import fdictGetContainerStats
 from ..routeContext import fnRejectAgentTokenLane
-from ..routeScope import S_CARRIER_TYPED_READ, ffnDeclareCarrierMode
+from ..routeScope import (
+    S_CARRIER_TYPED_READ, ffnDeclareCarrierMode, fnRefuseIfClaimEnded,
+)
 
 
 _S_READY_MARKER_PATH = "/workspace/.vaibify/.entrypoint_ready"
@@ -34,10 +36,11 @@ def _fnRegisterMonitor(app, dictCtx):
     """Register GET /api/monitor route."""
 
     @app.get("/api/monitor/{sContainerId}")
-    async def fdictGetMonitorStats(sContainerId: str):
+    async def fdictGetMonitorStats(sContainerId: str, request: Request):
         dictStats = await asyncio.to_thread(
             fdictGetContainerStats, dictCtx["docker"], sContainerId,
         )
+        fnRefuseIfClaimEnded(request)
         dictMemory = containerMemoryWatch.fdictDescribeMemoryForContainerId(
             app.state, sContainerId, datetime.now(timezone.utc))
         dictStats["sMemoryKillText"] = containerMemoryWatch.fsDescribeKillCount(

@@ -395,12 +395,18 @@ def _fnAnnotateOwnershipState(
     access principal. The owner's lease is never echoed; only the
     booleans leave the process.
     """
+    from vaibify.gui.containerOwnership import (
+        fbOwnerIsReapable, fsDescribeGoneOwner,
+    )
     for dictContainer in listContainers:
         recordOwner = dictContainerOwners.get(dictContainer.get("sName"))
         bHeldByCaller = recordOwner is not None and _fbCallerHoldsRecord(
             recordOwner, sCallerLease, sCallerSessionId)
         dictContainer["bOwnedByOtherSession"] = bool(
             recordOwner is not None and not bHeldByCaller)
+        if dictContainer["bOwnedByOtherSession"] and fbOwnerIsReapable(recordOwner):
+            dictContainer["sOwnerGoneMessage"] = fsDescribeGoneOwner(
+                dictContainer["sName"])
         dictContainer["bOwnedByThisSession"] = bool(bHeldByCaller)
         # Honest surfacing of a force-abandoned (poisoned) owner: the
         # journal annotation already renders the durable quarantine
@@ -734,8 +740,9 @@ async def _fbReadForceFlag(request):
 
     A release may legitimately arrive with no body at all, so a missing
     or malformed one must read as "not forced" rather than fail the
-    release. Failing CLOSED is the point: an unreadable body can never
-    become a force, and force overrides ONLY the agent-liveness refusal
+    release. Failing CLOSED is the point: only a literal JSON true is a
+    force, never an unreadable body or another value that Python would
+    count as true, and force overrides ONLY the agent-liveness refusal
     -- a live run, a live guarded mutation, and a poisoned record all
     still refuse.
     """
@@ -743,7 +750,7 @@ async def _fbReadForceFlag(request):
         dictBody = await request.json()
     except Exception:  # noqa: BLE001 — an absent body is simply not forced
         return False
-    return bool((dictBody or {}).get("bForce"))
+    return isinstance(dictBody, dict) and dictBody.get("bForce") is True
 
 
 def _fnRegisterAddProject(app, dictCtx):

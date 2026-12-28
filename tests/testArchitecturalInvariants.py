@@ -1595,7 +1595,7 @@ def testAgentActionCatalogShape():
 
 _T_PIPELINE_SEND_PATTERNS = (
     r'fnSendPipelineAction\(\{\s*sAction:\s*"(\w+)"',
-    r'_fnSendPipelineMessage\("(\w+)"\)',
+    r'_fnSendReplyToWait\(\s*dictEvent, "(\w+)"',
     r'fnSendDirect\(\{\s*sAction:\s*"(\w+)"',
 )
 
@@ -4414,7 +4414,9 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # Idle reap prepares journal/terminal evidence off-loop, then consumes
     # the same owner/generation/snapshot before its local lifecycle commit.
     # Typed journal failure stays scoped to one owner in the existing reaper.
-    "serverLifespan.py": 1016,
+    # 1016 -> 1026 (2026-12-27): the idle exit counts an unreadable run
+    # state as a live run; Quit does not.
+    "serverLifespan.py": 1026,
     # NEW at 823 (2026-10-09): the orphan terminator, which rebuilds a
     # dead hub's terminal records from the journal and ends them, and
     # the record-free group terminate-and-prove the CLI-shell lane
@@ -4514,7 +4516,9 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 1487 -> 1488 (2026-10-28): the exec lane import, and the
     # researcher-command declaration on the exec that runs the
     # researcher's own program (execLane holds the rule).
-    "conftestManager.py": 1488,
+    # 1488 -> 1501 (2026-12-27): a session finds its own step's marker, under
+    # its current or former name (testMarkerContract holds the rule).
+    "conftestManager.py": 1501,
     # NEW at 854 (2026-08-02): containerOwnership.py crossed the cap
     # when the ownership IDENTITY joined it — the recorded
     # (prior-owner, lease, generation, session) tuple an in-flight
@@ -4539,7 +4543,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 952 -> 956 (2026-10-01): type-only imports name the annotations.
     # 956 -> 958 (2026-10-09): a refusal body says whether the lock was
     # held or the journal was busy, so the claim path can word a retry.
-    "containerOwnership.py": 958,
+    # 958 -> 983 (2026-12-27): a refused take-over says how to recover.
+    "containerOwnership.py": 983,
     # NEW at 822 (2026-08-20, remediation R6): councilRoutes crossed the
     # default cap when the three exhausted-round exit routes and the
     # credential-gate refusal joined it. One cohesive responsibility —
@@ -4966,7 +4971,9 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # mounts are executable; the runner module composes the options.
     # 1029 -> 1057 (2026-10-29): the proxy launch reads the internal
     # network's subnet so the proxy binds only its internal address.
-    "agentCouncilDockerGateway.py": 1057,
+    # 1057 -> 1059 (2026-12-27): the client it makes reads all of a
+    # command's output; completeOutputRead holds the rule.
+    "agentCouncilDockerGateway.py": 1059,
     # NEW at 817 (2026-08-21): the launch-time credential PRESENCE
     # probe and the credential-specific read cap join the adapter that
     # already owns every other credential-lane rule. One cohesive
@@ -5461,7 +5468,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # (levelGates holds the authorities).
     # 4384 -> 4386 (2026-10-31): the poll carries the Zenodo row's PROOF receipt verdict (proof-receipt plan, A11).
     # 4386 -> 4388 (2026-11-30): the reproduce row carries the server's note when a reproduction file is an accepted earlier version (levelGates holds the reading).
-    "routes/pipelineRoutes.py": 4388,
+    # 4388 -> 4393 (2026-12-27): the poll times each step by its own marker file.
+    "routes/pipelineRoutes.py": 4393,
     # NEW at 820 (2026-10-28): systemRoutes.py crossed the cap with the
     # bind-mount mode drift finding beside the X11 and limit findings it
     # already renders; one more comparison of the running container
@@ -5827,7 +5835,11 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 2692 -> 2694 (2026-11-02): it names the project-record kind and logs a coded refusal's sentence (binding-and-rotation plan, A3, A5).
     # 2694 -> 2651 (2026-12-27): the poll reads what a step consumed and
     # no longer records it (upstreamConsumption holds the recording).
-    "fileStatusManager.py": 2651,
+    # 2651 -> 2685 (2026-12-27): which file a marker came from, so a step
+    # never borrows the time of another step.
+    # 2685 -> 2688 (2026-12-27): scripts are looked for from the project folder.
+    # 2688 -> 2697 (2026-12-27): an unreadable marker lends no step a shared time.
+    "fileStatusManager.py": 2697,
     # main +35 (2026-07-10): single serialization authority
     # (_ftSplitAndSerializeWorkflow + fsComputeWorkflowFingerprint)
     # and the loader's _sSourceFingerprint stamp for byte-exact,
@@ -5994,7 +6006,9 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # researcher's own program (execLane holds the rule).
     # 2994 + 2968 -> 2995 (2026-10-29): the two
     # lines of work above, merged.
-    "workflowManager.py": 2995,
+    # 2995 -> 2999 (2026-12-27): every load and every save cleans a test
+    # path that was written in full.
+    "workflowManager.py": 2999,
     # NEW at 802 (2026-08-13): stateManager.py crossed the default cap
     # adding the schema-v3 workflow namespace. state.json is
     # repo-scoped and a repo may hold several projects, but v2 kept one
@@ -6071,7 +6085,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # auto-managed .gitignore body (proof-receipt plan, approval A1).
     # 1318 -> 1332 (2026-12-27): a run that recorded no upstream digests
     # leaves the last recorded ones, and the upstream flag, standing.
-    "stateManager.py": 1332,
+    # 1332 -> 1342 (2026-12-27): markers are read under both names.
+    "stateManager.py": 1349,
     # +44 (2026-07-04): the one-live-pipeline-action dispatch guard
     # (_fbRefuseWhilePipelineTaskLive + the runRefused event) — run
     # exclusivity enforced at dispatch for every lane, cohesive with
@@ -6426,7 +6441,9 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # lines of work above, merged.
     # 3820 -> 3821 (2026-11-07): mounts the saved dashboard layout routes.
     # 3821 -> 3822 (2026-12-27): the re-export of the upstream file list a run hashes.
-    "pipelineServer.py": 3822,
+    # 3822 -> 3824 (2026-12-27): the re-exports of the marker path lookups.
+    # 3824 -> 3840 (2026-12-27): a reply, and a terminal, name the wait they answer.
+    "pipelineServer.py": 3840,
     # NEW at 975 (2026-07-31): the commit-guard carrier (design §8) is
     # one normative unit — three commit modes, the shielded supervisor
     # + registry, the out-of-band cancellation plane, the parent-gated
@@ -6715,7 +6732,9 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # commit, with post-await identity checks before mint or release.
     # Legacy host handover belongs to this same locked transition authority:
     # terminal drain, journal reconciliation, cancellation custody and owner release.
-    "sessionLifecycle.py": 2149,
+    # 2149 -> 2152 (2026-12-27): a transfer with no room for its new
+    # session is refused before anything of the old one is revoked.
+    "sessionLifecycle.py": 2152,
     # NEW at 963 (2026-08-20, review fixes): the controller crossed the
     # default cap when the enabled launch path became real — the
     # once-per-campaign runner-access provisioner (egress boundary +
@@ -6917,7 +6936,11 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # The existing start controller records FAILED/quarantine on journal
     # failure while preserving actual physical cleanup and created-ID facts.
     # Owned cancellation cleanup runs after the lock even when journal persistence fails.
-    "startReservation.py": 1244,
+    # 1244 -> 1260 (2026-12-27): an unconfirmed start is not reported as an entrypoint that exited.
+    # 1260 -> 1274 (2026-12-27): a start that finished by its ceiling is kept on every Python version.
+    # 1274 -> 1279 (2026-12-27): a launch that failed late timed out.
+    # 1279 -> 1281 (2026-12-27): and its failure is read, not reported as lost.
+    "startReservation.py": 1281,
     # +5 (2026-07-02): push-staged guards the commit on "anything
     # staged?" so an already-committed repo still pushes.
     # +13 (2026-07-10): the host ls-remote validation resets ambient
@@ -7120,7 +7143,10 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # in upstreamConsumption.
     # 1976 -> 1982 (2026-12-27): a run that records nothing keeps the
     # last record in memory too.
-    "pipelineRunner.py": 1982,
+    # 1982 -> 1995 (2026-12-27): a command whose output was cut short
+    # is reported as failed, beside its own exit code.
+    # 1995 -> 2001 (2026-12-27): each timed command gets its own marker.
+    "pipelineRunner.py": 2001,
     # NEW at 876 (2026-08-13, slice 1): pipelineState.py crossed the
     # default cap gaining the acknowledged-write path
     # (fbWriteStateAcknowledged) and the StateWriter's terminal flush
@@ -7153,7 +7179,10 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # container-readable state as a redacted, bounded summary.
     # 1097 -> 1102 (2026-10-27, review): the incident is redacted
     # before its whitespace collapses, and the real home path too.
-    "pipelineState.py": 1102,
+    # 1102 -> 1126 (2026-12-27): an unreadable run state is told apart
+    # from an absent one.
+    # 1126 -> 1132 (2026-12-27): both writers store a whole step result.
+    "pipelineState.py": 1132,
     # 1222 -> 1229 (2026-10-01): a TFRecord feature is read from the decoded example.
     # 1229 -> 1240 (2026-10-01): the module says where its loaders run.
     "dataLoaders.py": 1240,
@@ -8278,7 +8307,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 1288 -> 1296 (2026-12-09): switch-to-rebuilt-image's and rebuild-consequences' browser-hub scopes (rebuild-and-tools-tier plan, A1); merged with main, re-measured.
     # 1296 -> 1299 (2026-12-09): build-sources' browser-hub scope (rebuild-and-tools-tier plan, A1, A2).
     # 1299 -> 1301 (2026-12-09): update-tools' browser-hub scope (rebuild-and-tools-tier plan, A1).
-    "routeScope.py": 1301,
+    # 1301 -> 1324 (2026-12-27): asking the same authority again after a handler has waited on Docker.
+    "routeScope.py": 1324,
 }
 
 

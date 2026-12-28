@@ -49,7 +49,8 @@ def fdictAssessBuildBesideForHub(appState, dictProject):
 
     The hub knows one thing the command line does not: what an uncapped
     container was last measured using. A measurement older than the
-    memory watch's own staleness bound is no measurement.
+    memory watch's own staleness bound is no measurement, and one taken
+    from an earlier container of the same name is not this container's.
     """
     from vaibify.cli.commandBuild import (
         fdictAssessBuildBesideContainer, fdictDecideBuildBeside,
@@ -58,7 +59,7 @@ def fdictAssessBuildBesideForHub(appState, dictProject):
     try:
         sContainerName = dictProject["sContainerName"]
         return fdictAssessBuildBesideContainer(
-            sContainerName, _fiFreshWorkingSetBytes(appState, sContainerName))
+            sContainerName, _fdictFreshMemorySample(appState, sContainerName))
     except Exception as error:  # noqa: BLE001 -- undetermined, never a refusal
         fnReRaiseControlPlaneRefusal(error)
         logger.exception("Could not assess building beside the container")
@@ -72,8 +73,8 @@ _S_BESIDE_UNDETERMINED = (
     "build fails, you'll need to start the container again.")
 
 
-def _fiFreshWorkingSetBytes(appState, sContainerName):
-    """Return the container's freshly measured working set, or None."""
+def _fdictFreshMemorySample(appState, sContainerName):
+    """Return the name's latest fresh measurement, or None."""
     from vaibify.gui import containerMemoryWatch
     dictStore = getattr(appState, "dictContainerMemory", None) or {}
     dictCurrent = (dictStore.get(sContainerName) or {}).get("dictCurrent")
@@ -88,7 +89,7 @@ def _fiFreshWorkingSetBytes(appState, sContainerName):
         datetime.now(timezone.utc) - datetimeSampled).total_seconds()
     if fAgeSeconds > containerMemoryWatch.F_MEMORY_STALE_AFTER_SECONDS:
         return None
-    return dictCurrent.get("iWorkingSetBytes")
+    return dictCurrent
 
 
 def _fnRegisterSwitchToRebuiltImage(app, dictCtx):
@@ -145,7 +146,7 @@ def _fsDescribeLiveWork(app, dictCtx, sContainerName):
     if listWorkflows:
         return (f"A run of {', '.join(listWorkflows)} is in progress in "
                 f"'{sContainerName}'; switch when it finishes.")
-    if fbContainerHasLiveRun(dictCtx, sContainerId):
+    if fbContainerHasLiveRun(dictCtx, sContainerId, bCountUnreadable=False):
         return (f"A run is in progress in '{sContainerName}'; switch when "
                 "it finishes.")
     return ""

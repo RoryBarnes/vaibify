@@ -1570,17 +1570,17 @@ def fdictDecideBuildBeside(iDaemonBytes, iReserveBytes, sReserveKind):
     return dictDecision
 
 
-def fdictAssessBuildBesideContainer(sContainerName, iSampledUseBytes=None):
+def fdictAssessBuildBesideContainer(sContainerName, dictMemorySample=None):
     """Measure and decide whether a rebuild can run beside the container.
 
     The same answer serves the dashboard's Rebuild and ``vaibify doctor
-    --build``. ``iSampledUseBytes`` is the hub's latest measurement of
+    --build``. ``dictMemorySample`` is the hub's latest measurement of
     an uncapped container's memory, which the command line does not
     have. The decision carries the sentence and command to show.
     """
     from vaibify.docker.dockerContext import fdictClassifyDockerRuntime
     iReserveBytes, sReserveKind = _ftReadContainerMemoryReserve(
-        sContainerName, iSampledUseBytes)
+        sContainerName, dictMemorySample)
     if sReserveKind == S_RESERVE_NOT_RUNNING:
         dictDecision = fdictDecideBuildBeside(None, 0, sReserveKind)
         return dict(dictDecision, **_fdictDescribeBuildBeside(dictDecision, {}))
@@ -1591,7 +1591,7 @@ def fdictAssessBuildBesideContainer(sContainerName, iSampledUseBytes=None):
     return dictDecision
 
 
-def _ftReadContainerMemoryReserve(sContainerName, iSampledUseBytes):
+def _ftReadContainerMemoryReserve(sContainerName, dictMemorySample):
     """Return ``(iReserveBytes or None, sReserveKind)`` for the container."""
     from vaibify.config.resourceLimits import (
         S_KIND_FINITE, fdictParseRunningLimits,
@@ -1601,16 +1601,31 @@ def _ftReadContainerMemoryReserve(sContainerName, iSampledUseBytes):
     )
     if not fdictGetContainerStatus(sContainerName)["bRunning"]:
         return 0, S_RESERVE_NOT_RUNNING
-    dictHostConfig = (
-        fjsonInspectContainer(sContainerName) or {}).get("HostConfig")
+    jsonInspect = fjsonInspectContainer(sContainerName) or {}
+    dictHostConfig = jsonInspect.get("HostConfig")
     if not dictHostConfig:
         return None, S_RESERVE_UNKNOWN
     dictMemory = fdictParseRunningLimits(dictHostConfig)["dictMemory"]
     if dictMemory["sKind"] == S_KIND_FINITE:
         return dictMemory["iBytes"], S_RESERVE_CAP
+    iSampledUseBytes = _fiSampledUseOfContainer(
+        dictMemorySample, jsonInspect.get("Id"))
     if iSampledUseBytes is not None:
         return iSampledUseBytes, S_RESERVE_SAMPLED
     return None, S_RESERVE_UNKNOWN
+
+
+def _fiSampledUseOfContainer(dictMemorySample, sContainerId):
+    """Return the sample's working set only if it is this container's.
+
+    A container recreated under the same name keeps the name's record
+    until it is measured itself, so the name alone proves nothing.
+    """
+    if not sContainerId or not dictMemorySample:
+        return None
+    if dictMemorySample.get("sContainerId") != sContainerId:
+        return None
+    return dictMemorySample.get("iWorkingSetBytes")
 
 
 _DICT_RUNTIME_DISPLAY_NAME = {

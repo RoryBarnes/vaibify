@@ -60,7 +60,7 @@ I_REFRESH_CACHE_MAX_ENTRIES = 256
 # The constant is embedded in every generated file as a comment line
 # beginning with ``S_CONFTEST_VERSION_PREFIX`` so the reader can detect
 # stale copies without parsing the source.
-S_CONFTEST_VERSION = "10"
+S_CONFTEST_VERSION = "11"
 S_CONFTEST_VERSION_PREFIX = "# vaibify-conftest-version: "
 S_NO_TESTS_DIRECTORY = "no-tests-directory"
 _REGEX_CONFTEST_VERSION = re.compile(
@@ -1400,6 +1400,17 @@ def _fdictReadExistingMarker(sMarkerPath):
         return None
 
 
+def _fdictReadStepMarker(sMarkerDirectory, sStepDirectory):
+    """Return this step's own marker, under its current or former name."""
+    return fdictSelectMarkerOfStep({
+        sName: _fdictReadExistingMarker(os.path.join(sMarkerDirectory, sName))
+        for sName in (
+            fsMarkerNameFromStepDirectory(sStepDirectory),
+            fsFormerMarkerNameFromStepDirectory(sStepDirectory),
+        )
+    }, sStepDirectory)
+
+
 def _fnWriteMergedMarker(sMarkerPath, dictSession):
     """Merge the session into the marker under a lock, replacing it atomically.
 
@@ -1413,7 +1424,9 @@ def _fnWriteMergedMarker(sMarkerPath, dictSession):
         if fcntl is not None:
             fcntl.flock(fileLock.fileno(), fcntl.LOCK_EX)
         dictMerged = fdictMergeSessionIntoMarker(
-            _fdictReadExistingMarker(sMarkerPath), dictSession)
+            _fdictReadStepMarker(
+                os.path.dirname(sMarkerPath), dictSession["sDirectory"]),
+            dictSession)
         sTempPath = fsBuildUniqueTemporaryPath(sMarkerPath)
         with open(sTempPath, "w") as fileTemp:
             json.dump(dictMerged, fileTemp, indent=2)
@@ -1425,7 +1438,7 @@ def _fnWriteSessionMarker(session, exitstatus):
     dictSession = _fdictBuildSession(session, exitstatus)
     if dictSession is None:
         return
-    sFilename = dictSession["sDirectory"].replace("/", "_") + ".json"
+    sFilename = fsMarkerNameFromStepDirectory(dictSession["sDirectory"])
     sMarkerPath = str(_MARKER_BASE / _fsActiveWorkflowSlug() / sFilename)
     _fnWriteMergedMarker(sMarkerPath, dictSession)
 

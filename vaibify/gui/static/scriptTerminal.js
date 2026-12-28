@@ -1501,11 +1501,20 @@ const VaibifyTerminal = (function () {
             "?sToken=" + encodeURIComponent(sToken) +
             "&sLeaseId=" + encodeURIComponent(sLeaseId) +
             "&sTerminalId=" + encodeURIComponent(dictTab.sTerminalId || "");
+        if (dictTab.dictWait) {
+            sUrl += "&sRunId=" + encodeURIComponent(
+                dictTab.dictWait.sRunId || "") +
+                "&iPauseSequence=" + encodeURIComponent(
+                    dictTab.dictWait.iPauseSequence);
+        }
         var ws = new WebSocket(sUrl);
         dictTab.websocket = ws;
         ws.binaryType = "arraybuffer";
 
         ws.onopen = function () {
+            /* This shell runs the step's command. A later redial starts
+               a NEW shell that does not, and answers no wait. */
+            dictTab.dictWait = null;
             dictTab.iRedialAttempt = 0;
             dictTab.fRedialElapsedSeconds = 0;
             ws.send(JSON.stringify({
@@ -2410,7 +2419,9 @@ const VaibifyTerminal = (function () {
            arrive. It answers false wherever no terminal exists — a
            host project today — which is exactly the case the void
            signature used to hide. */
-        fbSendCommandInFreshTab: function (sCommand) {
+        /* dictWait names the run and the wait of the interactive step
+           this tab is opened for; other callers leave it out. */
+        fbSendCommandInFreshTab: function (sCommand, dictWait) {
             if (!fbTerminalIsAvailableHere()) return false;
             if (listPanes.length === 0) {
                 fnCreatePane();
@@ -2422,7 +2433,10 @@ const VaibifyTerminal = (function () {
                whether the command will reach a shell. */
             var dictPane = listPanes[0];
             var dictTab = dictPane.listTabs[dictPane.iActiveTabIndex];
-            if (dictTab) fnDialTabShell(dictTab);
+            if (dictTab) {
+                dictTab.dictWait = dictWait || null;
+                fnDialTabShell(dictTab);
+            }
             return _fbSendWhenReady(dictPane, sCommand);
         },
     };

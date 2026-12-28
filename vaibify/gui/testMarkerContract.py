@@ -45,8 +45,11 @@ __all__ = [
     "fdictCategoryStatesFromMarker",
     "fdictMergeSessionIntoMarker",
     "fdictNormalizeMarker",
+    "fdictSelectMarkerOfStep",
     "flistOutputsOutrunningRun",
     "fsCategoryOfFileName",
+    "fsFormerMarkerNameFromStepDirectory",
+    "fsMarkerNameFromStepDirectory",
     "ftLatestRun",
 ]
 
@@ -239,6 +242,46 @@ def fdictMergeSessionIntoMarker(dictExistingMarker, dictSession):
     return dictMarker
 
 
+def fsMarkerNameFromStepDirectory(sStepDirectory):
+    """Return a step's marker filename, different for every step directory.
+
+    A slash is written ``~1`` and a tilde ``~0``, as JSON Pointer writes
+    them, so ``x/y`` and ``x_y`` cannot share one marker.
+    """
+    sTrimmed = sStepDirectory.strip("/")
+    return sTrimmed.replace("~", "~0").replace("/", "~1") + ".json"
+
+
+def fsFormerMarkerNameFromStepDirectory(sStepDirectory):
+    """Return the filename older versions wrote, which two steps can share."""
+    return sStepDirectory.strip("/").replace("/", "_") + ".json"
+
+
+def fdictSelectMarkerOfStep(dictMarkersByName, sStepDirectory):
+    """Return the marker that records this step's tests, or None.
+
+    A marker naming another directory is never this step's. One that
+    names no directory counts only under a filename no other directory
+    ever produced: older versions wrote a slash as ``_``, and ``~`` now
+    begins an escape, so a name holding either could be another step's.
+    A marker nobody could open is returned as it is:
+    unreadable must not read as never tested.
+    """
+    sWanted = sStepDirectory.strip("/")
+    sName = fsMarkerNameFromStepDirectory(sStepDirectory)
+    for sCandidate in (sName, fsFormerMarkerNameFromStepDirectory(sWanted)):
+        dictMarker = dictMarkersByName.get(sCandidate)
+        if not isinstance(dictMarker, dict):
+            continue
+        if dictMarker.get("bMarkerUnreadable"):
+            return dictMarker
+        sRecorded = str(dictMarker.get("sDirectory") or "").strip("/")
+        if sRecorded == sWanted or (
+                not sRecorded and "_" not in sCandidate and "~" not in sCandidate):
+            return dictMarker
+    return None
+
+
 # The functions the container's conftest carries a verbatim copy of, in
 # the order it needs them defined (a helper before its caller).
 LIST_TRANSCRIBED_WRITER_FUNCTIONS = (
@@ -251,6 +294,9 @@ LIST_TRANSCRIBED_WRITER_FUNCTIONS = (
     _fnClearCollectedLegacyCategories,
     _fnPruneUnreferencedRuns,
     fdictMergeSessionIntoMarker,
+    fsMarkerNameFromStepDirectory,
+    fsFormerMarkerNameFromStepDirectory,
+    fdictSelectMarkerOfStep,
 )
 
 

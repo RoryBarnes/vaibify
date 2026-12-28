@@ -6807,8 +6807,7 @@ def testThePushedTokenReachesNoJournalRecordOrResponse(tclientSyncBound):
     from the request or from container output.
 
     Note what this does NOT assert: that the redactor is correct.
-    ``fsRedactUrlCredentials`` leaves a bare-user-info token
-    (``https://<token>@host/``) completely intact -- verified -- so the
+    ``fsRedactUrlCredentials`` hides only what stands inside a URL, so the
     union form ``fsRedactCredentials`` is the only safe one, and
     ``credentialRedactor``'s own tests own that distinction.
 

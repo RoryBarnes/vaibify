@@ -69,7 +69,8 @@ class PausedRunScenario:
         dictWaiting = pipelineServer.fdictInteractiveContextForContainer(
             S_CONTAINER_ID)
         if dictWaiting is not None:
-            interactiveSteps.fnSetInteractiveResponse(dictWaiting, "skip")
+            interactiveSteps.fnSetInteractiveResponse(
+                dictWaiting, "skip", dictWaiting["iPauseSequence"])
         await asyncio.wait_for(
             self.eventRunFinished.wait(), F_SCENARIO_WAIT_SECONDS)
         for _ in range(3):
@@ -94,11 +95,13 @@ def _fnRunScenario(fcoroutineBody):
 @pytest.mark.falsification
 def testAResumeOnAReconnectedSocketReachesThePausedRun():
     """Kills: a context per socket, which a second socket's frames miss."""
-    websocketSecond = _FakeRunSocket([{"sAction": "interactiveResume"}])
-
     async def fnBody(scenario):
         await scenario.fnStartThePausedRun()
-        await scenario.fnLoop(websocketSecond)
+        dictWaiting = pipelineServer.fdictInteractiveContextForContainer(
+            S_CONTAINER_ID)
+        await scenario.fnLoop(_FakeRunSocket([{
+            "sAction": "interactiveResume",
+            "iPauseSequence": dictWaiting["iPauseSequence"]}]))
         await asyncio.wait_for(
             scenario.eventRunFinished.wait(), F_SCENARIO_WAIT_SECONDS)
         for _ in range(3):
@@ -138,6 +141,7 @@ def testAReconnectedSocketIsToldWhatTheRunIsWaitingFor():
     assert dictReplayed["sStepName"] == S_PAUSED_STEP_NAME
     assert dictReplayed["bReplayed"] is True
     assert dictReplayed["sRunId"]
+    assert dictReplayed["iPauseSequence"]
 
 
 @pytest.mark.falsification

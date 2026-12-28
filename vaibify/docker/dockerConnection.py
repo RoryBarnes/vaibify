@@ -29,6 +29,12 @@ from vaibify.config.ephemeralStore import fbIsManagedSecretSource
 from vaibify.docker import confinedRead
 from vaibify.docker import confinedWrite
 from vaibify.docker.dockerErrorDiagnosis import fsExplainArchiveReadFailure
+from vaibify.docker.completeOutputRead import (
+    ContainerOutputLostError,
+    fdockerReadOutputCompletely,
+    fiterReadStreamToItsEnd,
+    fiterReadWholeFrames,
+)
 from vaibify.docker.execArgumentBudget import (
     I_EXEC_ARGUMENT_BUDGET_BYTES,
     flistBatchPathsForOneExec,
@@ -2124,6 +2130,7 @@ class DockerConnection:
         )
         self._bDaemonOnLocalSocket = _fbDockerHostIsLocalSocket()
         _fnTuneDockerSessionPool(self._clientDocker)
+        fdockerReadOutputCompletely(self._clientDocker)
         self._dictContainers = {}
 
     def fnEvictAbsentContainers(self, setRunningContainerIds):
@@ -2445,11 +2452,14 @@ class DockerConnection:
             container.id, **dictKwargs,
         )["Id"]
         mutationAdmission.fnPromoteJournaledExec(dictExecHandle, sExecId)
-        sStdout, sStderr = self._ftStreamExecLines(sExecId, fnEmitChunk)
-        dictInspect = self._clientDocker.api.exec_inspect(sExecId)
+        try:
+            sStdout, sStderr = self._ftStreamExecLines(sExecId, fnEmitChunk)
+        except ContainerOutputLostError:
+            self._fnRaiseOutputLost(sExecId, dictExecHandle)
+        iExitCode = self._fiAwaitExecExitCode(sExecId)
         mutationAdmission.fnSettleJournaledExec(dictExecHandle)
         return ExecResult(
-            iExitCode=int(dictInspect.get("ExitCode") or 0),
+            iExitCode=iExitCode,
             sStdout=sStdout, sStderr=sStderr,
         )
 
@@ -2485,7 +2495,7 @@ class DockerConnection:
         generator = self._clientDocker.api.exec_start(
             sExecId, stream=True, demux=True,
         )
-        for tDuplet in generator:
+        for tDuplet in fiterReadStreamToItsEnd(generator):
             for sStream, baChunk in zip(
                 ("stdout", "stderr"), tDuplet,
             ):
@@ -3579,7 +3589,7 @@ class DockerConnection:
         """
         import logging
         import socket
-        from docker.utils.socket import STDERR, frames_iter
+        from docker.utils.socket import STDERR
         sExecId = self.fsExecCreate(
             sContainerId, listCommand=listCommand, bTty=False,
         )
@@ -3587,7 +3597,7 @@ class DockerConnection:
         baStderr = bytearray()
         try:
             getattr(socketExec, "_sock", socketExec).shutdown(socket.SHUT_WR)
-            for iStream, baChunk in frames_iter(socketExec, tty=False):
+            for iStream, baChunk in fiterReadWholeFrames(socketExec):
                 if iStream != STDERR:
                     yield baChunk
                 elif len(baStderr) < _I_MAX_READ_STDERR_BYTES:
@@ -3604,6 +3614,15 @@ class DockerConnection:
                 "Archived %s without %d special or too-deep entries",
                 sPath, iSkipped,
             )
+
+    def _fnRaiseOutputLost(self, sExecId, dictExecHandle):
+        """Settle an exec whose output was cut short; raise with its exit code.
+
+        An exec that has not ended stays unsettled, for its probe to judge.
+        """
+        iExitCode = self._fiAwaitExecExitCode(sExecId)
+        mutationAdmission.fnSettleJournaledExec(dictExecHandle)
+        raise ContainerOutputLostError(iExitCode)
 
     def _fiAwaitExecExitCode(self, sExecId):
         """Return an exec's exit status once the daemon says it settled.
@@ -3843,6 +3862,8 @@ class DockerConnection:
             baStdout, baStderr = _ftExchangeWithExecSocket(
                 socketExec, baStdin, fileStdin=fileStdin,
             )
+        except ContainerOutputLostError:
+            self._fnRaiseOutputLost(sExecId, dictExecHandle)
         finally:
             socketExec.close()
         tExecResult = ExecResult(
@@ -4374,23 +4395,33 @@ def _ftExchangeWithExecSocket(socketExec, baStdin, fileStdin=None):
     connection with the host still sending, which on Linux is a reset
     that fails the host's next ``send`` and its next ``recv``. Reading
     afterwards lost the reason the program had written to its standard
-    error. A peer that closed early is not an error here: its exit
-    code, read by the caller, is the answer, so the reset is swallowed
-    on both sides.
+    error. When a payload was sent, a peer that closed early is not an
+    error here: its exit code, read by the caller, is the answer, so a
+    reset between two frames is swallowed on both sides. With nothing
+    sent there was no input to leave unread, so a reset lost output and
+    raises, as does any other read error. A stream that ends inside a
+    frame always raises.
     """
     import socket
     import threading
-    from docker.utils.socket import STDERR, frames_iter
+    from docker.utils.socket import STDERR
     socketRaw = getattr(socketExec, "_sock", socketExec)
     baStdout = bytearray()
     baStderr = bytearray()
+    listLost = []
+    bPayloadSent = bool(baStdin) or fileStdin is not None
 
     def _fnCollectOutput():
         try:
-            for iStream, baChunk in frames_iter(socketExec, tty=False):
+            for iStream, baChunk in fiterReadWholeFrames(socketExec):
                 (baStderr if iStream == STDERR else baStdout).extend(baChunk)
+        except ContainerOutputLostError as error:
+            listLost.append(error)
         except (BrokenPipeError, ConnectionResetError):
-            pass
+            if not bPayloadSent:
+                listLost.append(ContainerOutputLostError())
+        except OSError:
+            listLost.append(ContainerOutputLostError())
 
     threadReader = threading.Thread(target=_fnCollectOutput, daemon=True)
     threadReader.start()
@@ -4406,6 +4437,8 @@ def _ftExchangeWithExecSocket(socketExec, baStdin, fileStdin=None):
     except (BrokenPipeError, ConnectionResetError):
         pass
     threadReader.join()
+    if listLost:
+        raise listLost[0]
     return bytes(baStdout), bytes(baStderr)
 
 

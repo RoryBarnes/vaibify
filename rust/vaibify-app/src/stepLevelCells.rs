@@ -55,7 +55,8 @@ fn foptionalsNameInactivity(jsonStep: &Value, jsonVerification: &Value, bHasOutp
 /// List a step's Level 1 requirements and whether each is met; `None` means it
 /// could not be checked. An AI declaration step has none, because its sign-off
 /// belongs to Level 2. A passed test whose files could not be compared with its
-/// record counts as unchecked, never as met.
+/// record counts as unchecked, never as met; a step with no test results gets one
+/// unknown row in their place.
 fn flistJudgeLevelOne(jsonStep: &Value, jsonVerification: &Value, setReasons: &BTreeSet<&str>, bUnchecked: bool) -> Result<Vec<(&'static str, Option<bool>)>, String> {
     if jsonStep["sStepKind"] == "ai-declaration" { return Ok(Vec::new()); }
     let mut listRequirements = Vec::new();
@@ -65,6 +66,7 @@ fn flistJudgeLevelOne(jsonStep: &Value, jsonVerification: &Value, setReasons: &B
             listRequirements.push((sKind, if bPassed && bUnchecked { None } else { Some(bPassed) }));
         }
     }
+    if bUnchecked && listRequirements.is_empty() { listRequirements.push(("test-freshness", None)); }
     let bSignOffStale = jsonVerification["sUser"] == "stale" && !jsonVerification["sLastUserUpdate"].is_null();
     let bReadable = !jsonStep.get("dictVerification").is_some_and(Value::is_null);
     let bInOrder = bReadable && jsonVerification["bUpstreamModified"] != true && !fbListsAnything(jsonVerification, "listModifiedFiles")? && !bSignOffStale
@@ -257,8 +259,8 @@ mod tests {
             assert!(flistBuildStepCells(&jsonWorkflow, &[jsonBlocker.clone()], &[], &setNone, &setNone).is_err(), "{jsonBlocker}");
         }
         let jsonNoTests = json!({"listSteps":[{"bNoInputData":true, "dictVerification":{"sUser":"passed", "sLastUserUpdate":"t"}}]});
-        assert!(flistBuildStepCells(&jsonNoTests, &[], &[], &setNone, &BTreeSet::from([0])).is_ok());
-        assert!(flistBuildStepCells(&jsonNoTests, &[fjsonBlock(0, "test-freshness-unchecked")], &[], &setNone, &BTreeSet::from([0])).is_err());
+        assert_eq!(fsSummarize(&jsonNoTests["listSteps"][0], "s1", &[fjsonBlock(0, "test-freshness-unchecked")], &[], false, true), "partial 3/4 test-freshness=null");
+        assert!(flistBuildStepCells(&jsonNoTests, &[fjsonBlock(0, "test-freshness-unchecked")], &[], &setNone, &setNone).is_err());
         for jsonBlocker in [fjsonBlock(1, "figure-not-frozen"), fjsonBlock(0, "new-check")] {
             assert!(flistBuildStepCells(&jsonWorkflow, &[], &[jsonBlocker.clone()], &setNone, &setNone).is_err(), "{jsonBlocker}");
         }

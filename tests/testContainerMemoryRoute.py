@@ -151,6 +151,34 @@ def testAnUnclaimedContainerIsRefused(clientAndApp):
     assert responseMemory.status_code == 403
 
 
+@pytest.mark.falsification
+@pytest.mark.parametrize("sHow", ["released", "another-session"])
+def testAReadingIsWithheldWhenTheClaimEndedWhileItWasTaken(clientAndApp, sHow):
+    """Kills: answering the monitor on the authorization it began with."""
+    client, app = clientAndApp
+    _fnClaim(client)
+    dictOwners = app.state.dictContainerOwners
+    listReads = []
+
+    def fdictReadWhileTheClaimEnds(connectionDocker, sContainerId):
+        listReads.append(sContainerId)
+        if sHow == "released":
+            dictOwners.pop(S_CONTAINER_NAME)
+        else:
+            dictOwners[S_CONTAINER_NAME].sBrowserSessionId = "another"
+        return {"bAvailable": True, "sMemoryUsage": "2GiB",
+                "sMemoryLimit": "6GiB"}
+
+    with patch(
+        "vaibify.gui.routes.systemRoutes.fdictGetContainerStats",
+        fdictReadWhileTheClaimEnds,
+    ):
+        responseMonitor = client.get(f"/api/monitor/{S_CONTAINER_ID}")
+    assert listReads == [S_CONTAINER_ID]
+    assert responseMonitor.status_code == 403
+    assert "2GiB" not in responseMonitor.text
+
+
 def testTheResourceMonitorCarriesTheKillCount(clientAndApp):
     client, app = clientAndApp
     _fnClaim(client)

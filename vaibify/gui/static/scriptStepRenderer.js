@@ -271,6 +271,7 @@ var VaibifyStepRenderer = (function () {
     };
 
     var _DICT_REQUIREMENT_LABELS = {
+        "test-freshness": "Files match the last test run",
         "sUnitTest": "Unit tests pass",
         "sIntegrity": "Integrity tests pass",
         "sQualitative": "Qualitative tests pass",
@@ -359,6 +360,11 @@ var VaibifyStepRenderer = (function () {
         "This is not a failure, and nothing is marked stale. " +
         "Click to run a diagnosis.";
 
+    var _S_NO_TESTS_UNCHECKED_TITLE = "This step has no test results, " +
+        "and vaibify could not check whether its files still match " +
+        "their last recorded run. This is not a failure. " +
+        "Click to run a diagnosis.";
+
     var _DICT_TEST_AXIS_BY_APPROVER = {
         "unitTest": "sUnitTest",
         "integrity": "sIntegrity",
@@ -411,6 +417,13 @@ var VaibifyStepRenderer = (function () {
                 'freshness-unchecked-diagnose" role="button" ' +
                 'tabindex="0" title="' +
                 fnEscapeHtml(_S_FRESHNESS_UNCHECKED_TITLE) +
+                '"></span>';
+        }
+        if (sName === "test-freshness") {
+            return '<span class="envelope-light envelope-light-unknown ' +
+                'freshness-unchecked-diagnose" role="button" ' +
+                'tabindex="0" title="' +
+                fnEscapeHtml(_S_NO_TESTS_UNCHECKED_TITLE) +
                 '"></span>';
         }
         if (sName === "binary-drifted") {
@@ -595,6 +608,10 @@ var VaibifyStepRenderer = (function () {
         if (_fbIsTestAxisRequirement(sName)) {
             return "(hollow circle = the tests passed, but could not " +
                 "be checked against the files right now)";
+        }
+        if (sName === "test-freshness") {
+            return "(hollow circle = the files could not be compared " +
+                "with the last test run right now)";
         }
         if (sName === "binary-drifted") {
             return "(hollow circle = the program could not be read, " +
