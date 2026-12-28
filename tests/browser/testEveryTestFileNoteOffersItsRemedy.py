@@ -28,6 +28,7 @@ import json
 
 import pytest
 
+from tests.browser.hubTestAnswers import fdictAnswersTheHubGives
 from tests.browser.conftest import (
     S_HOST_STEP_NAME, fnOpenTheSeededHostWorkflow,
 )
@@ -115,10 +116,19 @@ def _fnOpenTheStepWithTheseTiers(pageDashboard, serverHub, dictStates,
     dictAllStates = {"integrity": _fdictState(), "qualitative": _fdictState(),
                      "quantitative": _fdictState()}
     dictAllStates.update(dictStates)
+    dictHeld = dictVerification or {
+        "sUnitTest": "passed", "sIntegrity": "passed",
+        "sQualitative": "passed", "sQuantitative": "passed",
+        "sUser": "passed"}
+    dictAnswers = fdictAnswersTheHubGives(
+        dictHeld, ["qualitative"] if dictHeld.get(
+            "sQualitative") == "unnecessary" else [],
+        "The outputs have no column names.")
 
     def fnHandle(routePoll):
         responsePoll = routePoll.fetch()
         dictBody = responsePoll.json()
+        dictBody.setdefault("dictTestAnswersByStep", {})["0"] = dictAnswers
         dictBody["dictTestMarkers"] = {"0": {
             "dictMarker": {"sRunId": "run-one", "fTimestamp": 1.0,
                            "bHubStarted": True, "iExitStatus": 0,
@@ -128,10 +138,7 @@ def _fnOpenTheStepWithTheseTiers(pageDashboard, serverHub, dictStates,
                           headers={"content-type": "application/json"})
     pageDashboard.route("**/file-status*", fnHandle)
     fnOpenTheSeededHostWorkflow(pageDashboard, serverHub)
-    pageDashboard.evaluate(_S_GIVE_THE_STEP_ITS_TESTS, dictVerification or {
-        "sUnitTest": "passed", "sIntegrity": "passed",
-        "sQualitative": "passed", "sQuantitative": "passed",
-        "sUser": "passed"})
+    pageDashboard.evaluate(_S_GIVE_THE_STEP_ITS_TESTS, dictHeld)
     pageDashboard.click(f'.step-item:has-text("{S_HOST_STEP_NAME}")')
     pageDashboard.wait_for_selector(S_UNIT_TESTS_ROW, timeout=15000)
     pageDashboard.click(S_UNIT_TESTS_ROW)

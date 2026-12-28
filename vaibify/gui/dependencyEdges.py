@@ -252,8 +252,9 @@ def fsFoldEdgeVerdicts(listEdges):
     """
     bAnyUnknown = False
     for dictEdge in listEdges:
-        if dictEdge.get("sUpstreamStatus") == S_STANDING_FAILED or (
-                dictEdge.get("sUpToDate") == fileStatusManager._S_EDGE_STALE):
+        bUpstreamFailed = dictEdge.get("sUpstreamStatus") == S_STANDING_FAILED
+        bStale = dictEdge.get("sUpToDate") == fileStatusManager._S_EDGE_STALE
+        if bUpstreamFailed or bStale:
             return S_VERDICT_FAILED
         bAnyUnknown = bAnyUnknown or (
             dictEdge.get("sUpstreamStatus") != S_STANDING_PASSED

@@ -256,6 +256,23 @@ def _fdictState(sState, bHasMarkerInfo=True):
     return {"sState": sState, "bHasMarkerInfo": bHasMarkerInfo}
 
 
+S_NO_DATA_OUTPUTS = "This step declares no output data files to check."
+
+
+def _fdictHubAnswers(sTestVerdict, sAnswer="tested", sNote=""):
+    """The hub's fold of the axes an event carries, as a page stores it.
+
+    Written out here, never taken from the function under test: the
+    Unit Tests verdict, and one entry per category saying how it is
+    answered. Every fixture step below answers its three categories
+    the same way.
+    """
+    return {"sTestVerdict": sTestVerdict, "dictCategories": {
+        sCategory: {"sAnswer": sAnswer, "sReason": "", "sReasonBy": "",
+                    "sNote": sNote}
+        for sCategory in ("integrity", "qualitative", "quantitative")}}
+
+
 def _fdictStepWithThreeCategories(**dictAxes):
     return {
         "sName": "Step A", "sDirectory": "StepA",
@@ -285,7 +302,8 @@ def testTheAggregateFoldsMarkerStatesWithTheOtherCategoriesExitCodes():
             "sUnitTest": "passed",
             "dictTestAxes": {
                 "sUnitTest": "passed", "sIntegrity": "passed",
-                "sQualitative": "passed", "sQuantitative": "passed"}}
+                "sQualitative": "passed", "sQuantitative": "passed"},
+            "dictTestAnswers": _fdictHubAnswers("passed")}
     assert testCategoryVerdict.fdictVerdictARunWouldGive(
         dictStep, dictStates, dict(dictExitCodes, integrity=1))[
             "sUnitTest"] == "failed"
@@ -302,7 +320,8 @@ def testAMarkerThatSpeaksForNothingLeavesTheHubsAxesAndNoStates():
     dictStep = _fdictStepWithThreeCategories()
     dictExpected = {"dictTestAxes": {
         "sUnitTest": "untested", "sIntegrity": "passed",
-        "sQualitative": "untested", "sQuantitative": "untested"}}
+        "sQualitative": "untested", "sQuantitative": "untested"},
+        "dictTestAnswers": _fdictHubAnswers("untested")}
     assert testCategoryVerdict.fdictVerdictARunWouldGive(
         dictStep, {}, {"integrity": 0}) == dictExpected
     assert testCategoryVerdict.fdictVerdictARunWouldGive(dictStep, {
@@ -311,15 +330,25 @@ def testAMarkerThatSpeaksForNothingLeavesTheHubsAxesAndNoStates():
 
 
 def testAStepWithNoCategoriesIsJudgedByItsExitStatus():
-    """With nothing to fold, the commands' exit status is the whole verdict."""
+    """With nothing to fold, the commands' exit status is the whole verdict.
+
+    The step's one test command sits outside the categories, and the
+    step declares no output data file, so it owes no category an
+    answer: the hub's verdict is the command's own result.
+    """
     dictStep = {"sName": "Step A", "sDirectory": "StepA", "dictTests": {},
+                "saTestCommands": ["run it"],
                 "dictVerification": {"sUnitTest": "untested"}}
     assert testCategoryVerdict.fdictVerdictARunWouldGive(
         dictStep, {}, {"legacy": 0}) == {
-            "dictTestAxes": {"sUnitTest": "passed"}}
+            "dictTestAxes": {"sUnitTest": "passed"},
+            "dictTestAnswers": _fdictHubAnswers(
+                "passed", "not-required", S_NO_DATA_OUTPUTS)}
     assert testCategoryVerdict.fdictVerdictARunWouldGive(
         dictStep, {}, {"legacy": 2}) == {
-            "dictTestAxes": {"sUnitTest": "failed"}}
+            "dictTestAxes": {"sUnitTest": "failed"},
+            "dictTestAnswers": _fdictHubAnswers(
+                "failed", "not-required", S_NO_DATA_OUTPUTS)}
 
 
 @pytest.mark.falsification
@@ -339,7 +368,9 @@ def testAnAxisTheHubLeftAtErrorIsNeverReplacedByAnExitStatus():
         "integrity": 0, "qualitative": 0, "quantitative": 0}) == {
             "dictTestAxes": {
                 "sUnitTest": "untested", "sIntegrity": "passed",
-                "sQualitative": "error", "sQuantitative": "passed"}}
+                "sQualitative": "error", "sQuantitative": "passed"},
+            # An errored category is a failed verdict, never a pass.
+            "dictTestAnswers": _fdictHubAnswers("failed")}
 
 
 def testACategoryShowingAnErrorKeepsItAndIsLeftOffTheEvent():

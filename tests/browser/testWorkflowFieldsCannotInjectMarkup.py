@@ -47,8 +47,8 @@ def testAHostileVerificationStateNeverBecomesAnAttribute(
             const dictBase = {
                 fdictGetVerification: () => ({sUser: sHostile,
                     sUnitTest: sHostile, sLastUserUpdate: ""}),
-                fsEffectiveTestState: () => sHostile,
-                fsComputeDepsState: () => sHostile,
+                fsStepTestVerdict: () => sHostile,
+                fsStepDependencyVerdict: () => sHostile,
                 flistDependencyEdgesOfStep: () => [{
                     iUpstreamStep: 1, sUpToDate: sHostile,
                     sUpstreamStatus: sHostile, sReason: sHostile}],
@@ -81,10 +81,83 @@ def testAHostileVerificationStateNeverBecomesAnAttribute(
             };
         }""",
         S_HOSTILE)
-    assert dictResult["iBadges"] >= 2
+    # The Unit Tests, Dependencies and sign-off badges all drew it.
+    assert dictResult["iBadges"] >= 3
     assert dictResult["iInjected"] == 0
     assert set(dictResult["listClasses"]) == {
         "verification-badge state-untested"}
+
+
+S_HOSTILE_REASON = (
+    '<img src="x" onerror="window.pwned=1"> the outputs have no names')
+
+
+@pytest.mark.falsification
+def testAHostileReasonIsDrawnAsText(pageDashboard, serverHub):
+    """A stated reason is the researcher's words, and it is published.
+
+    It is typed into the dashboard, saved in the Project file and sent
+    back on every poll, so it reaches the row as text whatever it
+    holds; so do the hub's note and a reason author the page does not
+    know.
+
+    Kills: writing a category's stated reason into its row unescaped.
+    """
+    _fnLoadTheDashboard(pageDashboard, serverHub)
+    dictResult = pageDashboard.evaluate(
+        """(sHostile) => {
+            const dictCategories = {
+                integrity: {sAnswer: "unanswered", sReason: "",
+                    sReasonBy: "", sNote: sHostile},
+                qualitative: {sAnswer: "not-applicable", sReason: sHostile,
+                    sReasonBy: "researcher", sNote: ""},
+                quantitative: {sAnswer: "not-applicable",
+                    sReason: sHostile, sReasonBy: sHostile, sNote: ""},
+            };
+            const dictBase = {
+                fdictGetVerification: () => ({sUser: "untested"}),
+                fdictGetTests: () => ({}),
+                fsStepTestVerdict: () => "unanswered",
+                fdictStepTestAnswers: () => ({
+                    sTestVerdict: "unanswered",
+                    dictCategories: dictCategories}),
+                fsGetCategoryState: () => "untested",
+                fsTestCategoryLabel: (sCategory) => sCategory,
+                fsetGetExpandedCategory: () => new Set(),
+                flistDependencyEdgesOfStep: () => [],
+                fsVerificationStateLabel: () => "No tests",
+                fsVerificationStateIcon: () => "-",
+                setGeneratingInFlight: new Set(),
+                setExpandedUnitTests: new Set([0]),
+                setExpandedDeps: new Set(),
+                dictMarkerMtimeByStep: {},
+                sUserName: "researcher",
+            };
+            const dictContext = new Proxy(dictBase, {
+                get: (t, k) => (k in t) ? t[k]
+                    : (typeof k === "string" && k.startsWith("set"))
+                        ? new Set() : () => "",
+            });
+            const step = {sName: "s", saDataCommands: ["x"],
+                saPlotCommands: [], bInteractive: false};
+            const elHost = document.createElement("div");
+            elHost.innerHTML = VaibifyStepRenderer.fsRenderVerificationBlock(
+                step, 0, dictContext);
+            return {
+                iImages: elHost.querySelectorAll("img,[onerror]").length,
+                listNotes: Array.from(elHost.querySelectorAll(
+                    ".test-not-applicable-note")).map(
+                        el => el.textContent),
+                bPwned: window.pwned === 1,
+            };
+        }""",
+        S_HOSTILE_REASON)
+    assert dictResult["iImages"] == 0
+    assert dictResult["bPwned"] is False
+    assert sorted(dictResult["listNotes"]) == sorted([
+        S_HOSTILE_REASON,
+        "Not applicable (your reason): " + S_HOSTILE_REASON,
+        "Not applicable: " + S_HOSTILE_REASON])
 
 
 @pytest.mark.falsification

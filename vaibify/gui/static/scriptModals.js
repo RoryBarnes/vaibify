@@ -251,6 +251,54 @@ var VaibifyModals = (function () {
         }
     }
 
+    function fnShowReasonModal(dictOptions, fnCallback) {
+        /* One paragraph of the researcher's own words, with a sentence
+           above the field saying what becomes of them. dictOptions:
+           sTitle, sExplanation, sValue (the reason on record, for a
+           change), iMaxLength, sConfirmLabel. Everything is set as
+           text, never markup. */
+        var elExisting = document.getElementById("modalReason");
+        if (elExisting) elExisting.remove();
+        var elModal = document.createElement("div");
+        elModal.id = "modalReason";
+        elModal.className = "modal-overlay";
+        elModal.style.display = "flex";
+        elModal.innerHTML =
+            '<div class="modal" role="dialog" aria-modal="true">' +
+            '<h2>' + fnEscapeHtml(dictOptions.sTitle) + '</h2>' +
+            '<p class="modal-explanation">' +
+            fnEscapeHtml(dictOptions.sExplanation) + '</p>' +
+            '<input type="text" class="input-modal-field" ' +
+            'id="inputReason" maxlength="' +
+            (dictOptions.iMaxLength || 500) + '" aria-label="' +
+            fnEscapeHtml(dictOptions.sTitle) + '">' +
+            '<div class="modal-actions">' +
+            '<button type="button" class="btn" id="btnReasonCancel">' +
+            'Cancel</button>' +
+            '<button type="button" class="btn btn-primary" ' +
+            'id="btnReasonConfirm">' +
+            fnEscapeHtml(dictOptions.sConfirmLabel || "Save") +
+            '</button></div></div>';
+        document.body.appendChild(elModal);
+        var elInput = elModal.querySelector("#inputReason");
+        elInput.value = dictOptions.sValue || "";
+        elInput.focus();
+        function fnConfirmReason() {
+            var sValue = elInput.value.trim();
+            if (!sValue) return;
+            elModal.remove();
+            fnCallback(sValue);
+        }
+        elInput.addEventListener("keydown", function (event) {
+            if (event.key === "Enter") fnConfirmReason();
+            if (event.key === "Escape") elModal.remove();
+        });
+        elModal.querySelector("#btnReasonCancel").addEventListener(
+            "click", function () { elModal.remove(); });
+        elModal.querySelector("#btnReasonConfirm").addEventListener(
+            "click", fnConfirmReason);
+    }
+
     function _felBuildChoiceButton(dictChoice, elModal) {
         var elButton = document.createElement("button");
         elButton.className = "btn " + (dictChoice.sStyleClass || "");
@@ -860,6 +908,7 @@ var VaibifyModals = (function () {
         fnConfirmOpenNetworkMode: fnConfirmOpenNetworkMode,
         fnShowTypedConfirmModal: fnShowTypedConfirmModal,
         fnShowInputModal: fnShowInputModal,
+        fnShowReasonModal: fnShowReasonModal,
         fnShowRuntimeLimitModal: fnShowRuntimeLimitModal,
         fnShowChoiceModal: fnShowChoiceModal,
         fnShowFileChoiceModal: fnShowFileChoiceModal,

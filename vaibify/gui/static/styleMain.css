@@ -3026,6 +3026,14 @@ pre.quarantine-remedy {
     color: var(--text-muted);
 }
 
+/* A test category with neither tests nor a stated reason. Muted, like
+   untested and never green: nothing was proven and nothing was said.
+   The step's Level 1 cell and its warning carry the consequence. */
+.verification-badge.state-unanswered {
+    background: rgba(128, 128, 160, 0.2);
+    color: var(--text-muted);
+}
+
 .verification-badge.state-outputs-changed {
     background: rgba(230, 180, 40, 0.2);
     color: var(--color-orange);
@@ -4630,6 +4638,13 @@ pre.quarantine-remedy {
 
 .sub-test-row:hover {
     background: rgba(128, 128, 160, 0.08);
+}
+
+/* The badge and, where the hub offers one, the category's menu. */
+.sub-test-row-end {
+    display: flex;
+    align-items: center;
+    gap: 2px;
 }
 
 .sub-test-expanded {
@@ -7511,7 +7526,8 @@ body.proof-level-3 .vaibify-checkmark[data-proof-level="3"] {
 .step-blocker-glyph-l1-dependency,
 .step-blocker-glyph-l1-dependency-unknown,
 .step-blocker-glyph-l1-upstream,
-.step-blocker-glyph-l1-upstream-unknown {
+.step-blocker-glyph-l1-upstream-unknown,
+.step-blocker-glyph-l1-unanswered {
     color: var(--color-orange);
 }
 

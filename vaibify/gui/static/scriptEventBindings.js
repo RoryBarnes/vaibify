@@ -42,6 +42,14 @@ var VaibifyEventBindings = (function () {
         VaibifySyncManager.fnOpenRowOverflowMenu(elMatch, elItem);
     }
 
+    function _fnHandleCategoryMenu(event, elMatch) {
+        event.preventDefault();
+        event.stopPropagation();
+        VaibifyTestManager.fnOpenCategoryMenu(
+            elMatch, parseInt(elMatch.dataset.step),
+            elMatch.dataset.category);
+    }
+
     function _fnHandleTestAdd(event, elMatch) {
         event.stopPropagation();
         VaibifyTestManager.fnAddTestItem(
@@ -622,6 +630,9 @@ var VaibifyEventBindings = (function () {
         ".step-empty-state": _fnHandleEmptyStepStateClick,
         ".btn-discovered": _fnHandleDiscoveredButton,
         ".remote-badge": _fnHandleRemoteBadge,
+        // Before the row menu: the category menu's button carries
+        // that class too, for its looks, and sits inside a test row.
+        ".category-menu-btn": _fnHandleCategoryMenu,
         ".row-overflow-btn": _fnHandleRowOverflow,
         ".test-add": _fnHandleTestAdd,
         ".section-add": _fnHandleSectionAdd,

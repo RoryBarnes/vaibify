@@ -31,6 +31,7 @@ import json
 import pytest
 
 from tests.browser.conftest import fnOpenTheSeededHostWorkflow
+from vaibify.gui import dependencyEdges
 
 
 pytestmark = pytest.mark.browser
@@ -98,12 +99,20 @@ def _fdictEdge(sUpToDate, sUpstreamStatus="passed", sReason=""):
 
 
 def _fnAlterThePoll(dictBody, dictHolder):
-    """Carry the holder's edges, and the times the page once failed on."""
+    """Carry the holder's edges, and the times the page once failed on.
+
+    The badge's verdict rides beside the edges, folded by the hub's own
+    function, as the real poll sends it; with no edges it is absent too.
+    """
     dictBody.update(DICT_TIMES_THE_PAGE_ONCE_FAILED_ON)
     dictBody.pop("dictDependencyEdgesByStep", None)
+    dictBody.pop("dictDependencyVerdictByStep", None)
     if dictHolder["listEdges"] is not None:
         dictBody["dictDependencyEdgesByStep"] = {
             str(I_STEP): dictHolder["listEdges"]}
+        dictBody["dictDependencyVerdictByStep"] = {
+            str(I_STEP): dependencyEdges.fsFoldEdgeVerdicts(
+                dictHolder["listEdges"])}
     return dictBody
 
 

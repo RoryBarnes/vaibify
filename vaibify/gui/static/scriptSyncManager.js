@@ -2259,6 +2259,30 @@ var VaibifySyncManager = (function () {
         _fnAttachAutoDismissListeners();
     }
 
+    function fnOpenActionMenu(elAnchor, listItems, fnOnSelect) {
+        /* A small menu of actions under a control that is not a file
+           row: the same menu element, items and dismissal the row
+           menu uses, so there is one menu on screen and one way it
+           closes. Each item is {sLabel, sAction}; the choice is handed
+           to fnOnSelect after the menu has closed. */
+        var elMenu = document.getElementById("rowOverflowMenu");
+        if (!elMenu) return;
+        fnDismissAllPicklists();
+        var elList = elMenu.querySelector(".picklist-items");
+        elList.innerHTML = "";
+        listItems.forEach(function (dictItem) {
+            elList.appendChild(_fnRenderPicklistItem(
+                dictItem,
+                function (dictSelected) {
+                    fnDismissAllPicklists();
+                    fnOnSelect(dictSelected);
+                },
+            ));
+        });
+        _fnPositionPicklist(elMenu, elAnchor);
+        _fnAttachAutoDismissListeners();
+    }
+
     function _fnHandleRowOverflowSelect(dictItem, dictRow) {
         fnDismissAllPicklists();
         if (dictItem.sAction === "viewFile") {
@@ -3373,6 +3397,7 @@ var VaibifySyncManager = (function () {
         fnResetState: fnResetState,
         fnOpenRemotePicklistForBadge: fnOpenRemotePicklistForBadge,
         fnOpenRowOverflowMenu: fnOpenRowOverflowMenu,
+        fnOpenActionMenu: fnOpenActionMenu,
         fnViewDetailRow: fnViewDetailRow,
         fnDismissAllPicklists: fnDismissAllPicklists,
         fnOpenGitIdentityModal: fnOpenGitIdentityModal,

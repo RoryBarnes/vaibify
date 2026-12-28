@@ -5625,7 +5625,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # the names of the files it kept, so the page can offer to delete
     # them. The rules live in unusedTestFiles; only the wiring is here.
     # 1432 -> 1422 (2026-12-27): lowered: the saved-fingerprints helper moved to routeContext; a generation keeps a researcher's reason unless it writes tests.
-    "routes/testRoutes.py": 1422,
+    # 1422 -> 1426 (2026-12-27): a run answer and the generation answer carry the hub's verdict on the step's tests beside the axes (testCategoryAnswers folds it), so the page folds nothing.
+    "routes/testRoutes.py": 1426,
     # +21 (2026-07-09): removing the arXiv connection also clears its
     # cached verify result (_fsClearArxivSyncCache) so the dashboard
     # cannot render a ghost divergence count — cohesive with the

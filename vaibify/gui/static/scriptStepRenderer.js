@@ -957,8 +957,10 @@ var VaibifyStepRenderer = (function () {
     }
 
     function fsRenderVerificationBlock(step, iIndex, dictContext) {
-        var bInteractive = fbStepIsInteractive(step);
-        var bPlotOnly = (step.saDataCommands || []).length === 0;
+        /* The Unit Tests row is drawn for the steps the hub gives a
+           verdict to, with that verdict; "" is a step that need not
+           answer and has no test, which gets no row. */
+        var sUnitState = dictContext.fsStepTestVerdict(iIndex);
         var dictVerify = dictContext.fdictGetVerification(step);
         var sHtml = '<div class="detail-label">Verification</div>';
         sHtml += '<div class="verification-block" data-step="' +
@@ -974,13 +976,11 @@ var VaibifyStepRenderer = (function () {
         }
         sHtml += fsRenderStaleArtifactRows(
             dictContext, iIndex);
-        if (!bInteractive && !bPlotOnly &&
-            dictContext.fsEffectiveTestState(step) === "failed") {
+        if (sUnitState === "failed") {
             sHtml += '<div class="output-modified-warning">' +
                 '\u26A0 Unit tests failing</div>';
         }
-        if (!bInteractive && !bPlotOnly) {
-            var sUnitState = dictContext.fsEffectiveTestState(step);
+        if (sUnitState) {
             sHtml += fsRenderVerificationRow(
                 "Unit Tests", sUnitState, "unitTest", iIndex,
                 dictContext
@@ -1007,7 +1007,7 @@ var VaibifyStepRenderer = (function () {
         var bHasDeps = dictContext.flistDependencyEdgesOfStep(
             iIndex).length > 0;
         if (bHasDeps) {
-            var sDepsState = dictContext.fsComputeDepsState(iIndex);
+            var sDepsState = dictContext.fsStepDependencyVerdict(iIndex);
             sHtml += fsRenderVerificationRow(
                 "Dependencies", sDepsState, "deps", iIndex,
                 dictContext
@@ -1076,8 +1076,10 @@ var VaibifyStepRenderer = (function () {
         var bAnyTests = false;
         for (var i = 0; i < listCategories.length; i++) {
             var sCategory = listCategories[i];
-            var sCatState = dictContext.fsGetCategoryState(
-                step, sCategory);
+            var dictAnswer = _fdictCategoryAnswer(
+                dictContext, iIndex, sCategory);
+            var sCatState = _fsCategoryDisplayState(
+                dictAnswer, dictContext.fsGetCategoryState(step, sCategory));
             var sLabel = dictContext.fsTestCategoryLabel(sCategory);
             var dictTests = dictContext.fdictGetTests(step);
             var sCatKey = "dict" +
@@ -1086,8 +1088,7 @@ var VaibifyStepRenderer = (function () {
             sHtml += fsRenderSubTestRow(
                 sLabel, sCatState, sCategory, iIndex, dictContext);
             sHtml += _fsRenderGeneratorNote(dictTests[sCatKey]);
-            sHtml += _fsRenderNotApplicableNote(
-                dictTests[sCatKey], sCatState);
+            sHtml += _fsRenderCategoryAnswerNote(dictAnswer);
             var setExp = dictContext.fsetGetExpandedCategory(
                 sCategory);
             if (setExp.has(iIndex)) {
@@ -1112,7 +1113,29 @@ var VaibifyStepRenderer = (function () {
     var SET_VERIFICATION_STATE_CLASSES = new Set([
         "untested", "passed", "failed", "error", "stale", "unnecessary",
         "passed-from-marker", "outputs-changed", "outputs-missing",
+        "unanswered",
     ]);
+
+    function _fdictCategoryAnswer(dictContext, iIndex, sCategory) {
+        /* The hub's answer for one test category of a step, or null
+           until one has been delivered. */
+        var dictAnswers = dictContext.fdictStepTestAnswers
+            ? dictContext.fdictStepTestAnswers(iIndex) : null;
+        return ((dictAnswers || {}).dictCategories || {})[sCategory] ||
+            null;
+    }
+
+    function _fsCategoryDisplayState(dictAnswer, sAxisState) {
+        /* A category's badge, from the hub's answer for it. A tested
+           category shows the hub's result; one with a stated reason,
+           or on a step that need not answer, is N/A; one with neither
+           tests nor a reason reads "No tests". With no answer
+           delivered yet the hub's stored word is shown as it stands. */
+        if (!dictAnswer) return sAxisState;
+        if (dictAnswer.sAnswer === "unanswered") return "unanswered";
+        if (dictAnswer.sAnswer === "tested") return sAxisState;
+        return "unnecessary";
+    }
 
     function fsVerificationStateClass(sState) {
         /* A state word from project data becomes a CSS class only if
@@ -1143,13 +1166,35 @@ var VaibifyStepRenderer = (function () {
             iIndex + '" data-approver="' + sCategory + '">' +
             '<span class="verification-label">' +
             sTriangle + fnEscapeHtml(sLabel) + '</span>' +
-            sBadge + '</div>' +
+            '<span class="sub-test-row-end">' + sBadge +
+            _fsBuildCategoryMenuButton(
+                dictContext, iIndex, sCategory, sLabel) +
+            '</span></div>' +
             _fsRenderUnrunFilesNote(sState, sCategory, iIndex, dictContext) +
             _fsRenderUndeclaredPassingNote(sCategory, iIndex, dictContext) +
             _fsRenderUnneededTierNote(sState, sCategory, iIndex, dictContext) +
             _fsRenderDeleteUnusedButtons(sCategory, iIndex, dictContext) +
             _fsRenderNeverRunNote(sState, sCategory, iIndex, dictContext) +
             _fsRenderFailedTierRemedy(sState, sCategory, iIndex);
+    }
+
+    function _fsBuildCategoryMenuButton(dictContext, iIndex, sCategory,
+        sLabel) {
+        /* The menu for a category the hub says has no tests: with no
+           answer it offers "Not applicable…", and with a stated
+           reason it offers to change or withdraw it. Always on the
+           row, never revealed on hover. A category with tests, or on a
+           step that need not answer, has no such menu. */
+        var dictAnswer = _fdictCategoryAnswer(dictContext, iIndex, sCategory);
+        var sAnswer = (dictAnswer || {}).sAnswer;
+        if (sAnswer !== "unanswered" && sAnswer !== "not-applicable") {
+            return "";
+        }
+        return '<button type="button" class="row-overflow-btn ' +
+            'category-menu-btn" aria-haspopup="menu" aria-label="' +
+            fnEscapeHtml("Actions for " + sLabel) +
+            '" title="More actions" data-step="' + iIndex +
+            '" data-category="' + sCategory + '">⋯</button>';
     }
 
     var _SET_RERECORDABLE_CATEGORIES = new Set(["quantitative", "qualitative"]);
@@ -1225,14 +1270,26 @@ var VaibifyStepRenderer = (function () {
             fnEscapeHtml(sNote) + '</div>' : "";
     }
 
-    function _fsRenderNotApplicableNote(dictCategory, sState) {
-        /* The generator's reason a tier has nothing to check, beside
-           the grey N/A it explains: without it, N/A could be read as a
-           tier nobody got round to. */
-        var sReason = (dictCategory || {}).sNotApplicableReason;
-        if (sState !== "unnecessary" || !sReason) return "";
+    var _DICT_REASON_AUTHOR_PHRASES = {
+        researcher: "Not applicable (your reason): ",
+        generator: "Not applicable (found by the test generator): ",
+    };
+
+    function _fsRenderCategoryAnswerNote(dictAnswer) {
+        /* What the hub says of a category with no tests: the stated
+           reason and whose it is, beside the grey N/A it explains, or
+           the hub's own sentence for a category with no answer or on a
+           step that need not give one. Without it, N/A could be read
+           as a tier nobody got round to. */
+        if (!dictAnswer) return "";
+        var sText = dictAnswer.sNote || "";
+        if (dictAnswer.sAnswer === "not-applicable") {
+            sText = (_DICT_REASON_AUTHOR_PHRASES[dictAnswer.sReasonBy] ||
+                "Not applicable: ") + (dictAnswer.sReason || "");
+        }
+        if (!sText) return "";
         return '<div class="sub-test-note test-not-applicable-note">' +
-            fnEscapeHtml(sReason) + '</div>';
+            fnEscapeHtml(sText) + '</div>';
     }
 
     function _fsRenderUnrunFilesNote(sState, sCategory, iIndex,

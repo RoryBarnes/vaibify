@@ -20,6 +20,7 @@ import json
 
 import pytest
 
+from tests.browser.hubTestAnswers import fdictStepTestAnswers
 from tests.browser.conftest import fnOpenTheSeededHostWorkflow
 
 
@@ -85,6 +86,8 @@ def _fnAnswerEveryPollWith(pageDashboard, dictScript):
         dictBody = responsePoll.json()
         if dictScript["dictMarkers"]:
             dictBody["dictTestMarkers"] = dictScript["dictMarkers"]
+            dictBody.setdefault("dictTestAnswersByStep", {})["0"] = (
+                fdictStepTestAnswers("untested"))
             dictScript["iPollsWithMarkers"] += 1
         routePoll.fulfill(
             response=responsePoll, body=json.dumps(dictBody),

@@ -28,6 +28,7 @@ from vaibify.reproducibility import stepPredicates
 from .. import testCategoryAnswers
 from ..actionCatalog import ffnAgentAction
 from ..pipelineServer import fdictRequireWorkflow
+from ..pipelineUtils import fdictStepWithLabel
 from ..routeContext import (
     fdictCommitWorkflowSave,
     fdictFingerprintsAsSaved,
@@ -112,11 +113,16 @@ def _fsUtcNow():
     return datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
 
 
-def _fdictAnswerSaved(dictWorkflow, dictStep):
-    """Return the step's answers as the hub now holds them, for the page."""
+def _fdictAnswerSaved(dictWorkflow, iStepIndex):
+    """Return the step as the hub saved it, with its answers, for the page.
+
+    The page adopts the step, the hub's verdict on its tests and the
+    fingerprints of what was written, and derives none of them.
+    """
     return {
+        "dictStep": fdictStepWithLabel(dictWorkflow, iStepIndex),
         "dictTestAnswers": testCategoryAnswers.fdictDescribeStepAnswers(
-            dictStep),
+            dictWorkflow["listSteps"][iStepIndex]),
         **fdictFingerprintsAsSaved(dictWorkflow),
     }
 
@@ -149,7 +155,7 @@ def _fnRegisterNotApplicable(app, dictCtx):
             dictCtx, sContainerId, dictWorkflow, requestHttp,
             "The test category's stated reason",
         )
-        return _fdictAnswerSaved(dictWorkflow, dictStep)
+        return _fdictAnswerSaved(dictWorkflow, iStepIndex)
 
     @ffnAgentAction("withdraw-test-category-not-applicable")
     @app.post(
@@ -177,7 +183,7 @@ def _fnRegisterNotApplicable(app, dictCtx):
             dictCtx, sContainerId, dictWorkflow, requestHttp,
             "Withdrawing the test category's stated reason",
         )
-        return _fdictAnswerSaved(dictWorkflow, dictStep)
+        return _fdictAnswerSaved(dictWorkflow, iStepIndex)
 
 
 def fnRegisterAll(app, dictCtx):

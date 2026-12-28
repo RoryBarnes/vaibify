@@ -366,6 +366,8 @@ def _fdictBuildGenerateResponse(dictResult, dictWorkflow, iStepIndex):
     from ..pipelineUtils import fdictStepWithLabel
     return {
         "dictStep": fdictStepWithLabel(dictWorkflow, iStepIndex),
+        "dictTestAnswers": testCategoryVerdict.fdictTestAnswersOfStep(
+            dictWorkflow["listSteps"][iStepIndex]),
         **fdictFingerprintsAsSaved(dictWorkflow),
         "bGenerated": True,
         "dictIntegrity": dictResult.get("dictIntegrity", {}),
@@ -1408,6 +1410,8 @@ def _fnRegisterTestRun(app, dictCtx):
             return dict(
                 _fdictStandardsErrorResult(sOutput),
                 dictTestAxes=testCategoryVerdict.fdictTestAxesOfStep(dictStep),
+                dictTestAnswers=testCategoryVerdict.fdictTestAnswersOfStep(
+                    dictStep),
                 **fdictFingerprintsAsSaved(dictWorkflow))
         return dict(_fdictBuildRunCategoryResponse(
             bPassed, tExecResult), **dictVerdict,

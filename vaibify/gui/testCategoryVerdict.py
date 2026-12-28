@@ -42,6 +42,11 @@ writes a passing aggregate after a saved test's run: where the marker
 gives no verdict for that test, the aggregate is what the category
 axes fold to, and the answer says that no marker verdict exists.
 
+Beside the axes every answer carries ``dictTestAnswers``: the step's
+Unit Tests verdict and how each category is answered
+(``testCategoryAnswers``), which is the hub's own fold of those axes.
+The page draws its Unit Tests badge from it and folds nothing.
+
 The files a category names ride on the step as the transient
 ``dictUnrunTestFiles`` annotation, written whenever the states are
 applied, which is where the Level 1 gate reads its hint from.
@@ -53,6 +58,7 @@ import posixpath
 from vaibify.reproducibility import stepPredicates
 
 from . import hubStartedTestRuns
+from . import testCategoryAnswers
 from . import testCommandCoverage
 from . import testMarkerContract
 
@@ -65,6 +71,7 @@ __all__ = [
     "fdictApplyVerdictOfSavedTest",
     "fdictCategoryStatesOfRuns",
     "fdictDeriveCategoryStates",
+    "fdictTestAnswersOfStep",
     "fdictTestAxesOfStep",
     "fdictVerdictARunWouldGive",
     "flistCategoriesARunSpeaksFor",
@@ -515,7 +522,8 @@ def _fdictSettleVerdictOnStep(
         _fnUpdateAggregateTestState(dictStep)
     return {"dictCategoryStates": dictSpoken,
             "sUnitTest": dictVerification.get("sUnitTest", "untested"),
-            "dictTestAxes": fdictTestAxesOfStep(dictStep)}
+            "dictTestAxes": fdictTestAxesOfStep(dictStep),
+            "dictTestAnswers": fdictTestAnswersOfStep(dictStep)}
 
 
 def fdictTestAxesOfStep(dictStep):
@@ -528,6 +536,17 @@ def fdictTestAxesOfStep(dictStep):
     dictVerification = (dictStep or {}).get("dictVerification") or {}
     return {sKey: dictVerification[sKey] for sKey in T_TEST_AXIS_KEYS
             if sKey in dictVerification}
+
+
+def fdictTestAnswersOfStep(dictStep):
+    """Return the step's Unit Tests verdict and category answers.
+
+    The hub's own fold of the axes it sends beside them
+    (``testCategoryAnswers``), for a page to store as given. A page
+    that had only the axes would fold them itself, and it once did:
+    by a rule that read the three categories alone.
+    """
+    return testCategoryAnswers.fdictDescribeStepAnswers(dictStep or {})
 
 
 def fdictApplyVerdictOfRun(
@@ -607,7 +626,8 @@ def fdictVerdictARunWouldGive(
         flistCategoriesARunSpeaksFor(dictStep))
     if dictVerdict["dictCategoryStates"]:
         return dictVerdict
-    return {"dictTestAxes": dictVerdict["dictTestAxes"]}
+    return {"dictTestAxes": dictVerdict["dictTestAxes"],
+            "dictTestAnswers": dictVerdict["dictTestAnswers"]}
 
 
 def _fnWithdrawAPassNoMarkerGave(dictStep, sUnitTestBefore):
@@ -652,7 +672,8 @@ def fdictApplyVerdictOfSavedTest(
     _fnWithdrawAPassNoMarkerGave(dictStep, sUnitTestBefore)
     dictVerdict = dict(
         dictVerdict, sUnitTest=dictStep["dictVerification"]["sUnitTest"],
-        dictTestAxes=fdictTestAxesOfStep(dictStep))
+        dictTestAxes=fdictTestAxesOfStep(dictStep),
+        dictTestAnswers=fdictTestAnswersOfStep(dictStep))
     if _fbRunMakesNoClaim(dictCategoryStates or {}, sCategory):
         return dictVerdict
     return dict(dictVerdict, sNoMarkerVerdict=S_NO_MARKER_VERDICT)

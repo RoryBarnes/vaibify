@@ -43446,10 +43446,10 @@ LIST_FALSIFICATIONS = [
             'tests/browser/testDependenciesBadgeDrawsTheHubsVerdict.py::'
             'test_an_upstream_step_below_level_one_fails_the_badge'
         ),
-        source='vaibify/gui/static/scriptApplication.js',
-        old=('            if (dictStates.sStepStatus === "failed" ||\n'
-             '                    dictStates.sUpToDate === "failed") {\n'),
-        new='            if (dictStates.sUpToDate === "failed") {\n',
+        # the fold is the hub's since 2026-12-27; the page draws it
+        source='vaibify/gui/dependencyEdges.py',
+        old=('        if bUpstreamFailed or bStale:\n'),
+        new=('        if bStale:\n'),
     ),
     Falsification(
         nodeid=(
@@ -43978,9 +43978,9 @@ LIST_FALSIFICATIONS = [
         source='vaibify/gui/testCategoryVerdict.py',
         old=(
             '            "sUnitTest": dictVerification.get("sUnitTest", "untested"),\n'
-            '            "dictTestAxes": fdictTestAxesOfStep(dictStep)}\n'
+            '            "dictTestAxes": fdictTestAxesOfStep(dictStep),\n'
         ),
-        new=('            "sUnitTest": dictVerification.get("sUnitTest", "untested")}\n'),
+        new=('            "sUnitTest": dictVerification.get("sUnitTest", "untested"),\n'),
     ),
     Falsification(
         nodeid=(
@@ -45079,6 +45079,62 @@ LIST_FALSIFICATIONS = [
         new=(
             '        if sCategory not in dictResult:\n'
             '            continue\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testThePageDrawsTheHubsTestAnswers.py::'
+            'test_the_theme_carries_the_hubs_level_whatever_the_page_holds'
+        ),
+        source='vaibify/gui/static/scriptApplication.js',
+        # the page lowers the hub's level by a check of its own
+        old=('        return dictWorkflow.iProofLevel || 0;\n'),
+        new=(
+            '        for (var i = 0; i < dictWorkflow.listSteps.length; i++) {\n'
+            '            var dictTests = dictWorkflow.listSteps[i].dictTests || {};\n'
+            '            if (!((dictTests.dictIntegrity || {}).saCommands ||\n'
+            '                    []).length) return 0;\n'
+            '        }\n'
+            '        return dictWorkflow.iProofLevel || 0;\n'
+        ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testThePageDrawsTheHubsTestAnswers.py::'
+            'test_the_unit_tests_badge_is_the_hubs_verdict'
+        ),
+        source='vaibify/gui/static/scriptApplication.js',
+        old=(
+            '        return _DICT_TEST_VERDICT_STATES[dictAnswers.sTestVerdict] ||\n'
+            '            "untested";\n'
+        ),
+        new=('        return "untested";\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testThePageDrawsTheHubsTestAnswers.py::'
+            'test_each_category_row_draws_the_hubs_answer'
+        ),
+        source='vaibify/gui/static/scriptStepRenderer.js',
+        old=(
+            '            sText = (_DICT_REASON_AUTHOR_PHRASES[dictAnswer.sReasonBy] ||\n'
+            '                "Not applicable: ") + (dictAnswer.sReason || "");\n'
+        ),
+        new=('            sText = dictAnswer.sReason || "";\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testWorkflowFieldsCannotInjectMarkup.py::'
+            'testAHostileReasonIsDrawnAsText'
+        ),
+        source='vaibify/gui/static/scriptStepRenderer.js',
+        old=(
+            '        return \'<div class="sub-test-note test-not-applicable-note">\' +\n'
+            '            fnEscapeHtml(sText) + \'</div>\';\n'
+        ),
+        new=(
+            '        return \'<div class="sub-test-note test-not-applicable-note">\' +\n'
+            '            sText + \'</div>\';\n'
         ),
     ),
 ]

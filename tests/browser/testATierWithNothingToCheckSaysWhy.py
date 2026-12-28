@@ -14,7 +14,11 @@ import json
 import pytest
 
 from tests.browser.conftest import fnOpenTheSeededHostWorkflow
-from tests.browser.testUndeclaredTestCategorySaysNotApplicable import (
+from tests.browser.hubTestAnswers import (
+    fdictCategoryAnswer,
+    fdictStepTestAnswers,
+)
+from tests.browser.testAnEmptyTestCategorySaysNoTests import (
     _fnExpandTheStepsTestCategories,
 )
 
@@ -25,32 +29,34 @@ S_REASON = "The outputs have no column names or JSON keys to check."
 S_GENERATE_ROUTE_GLOB = "**/api/steps/*/0/generate-test"
 
 
-def _fnRenderTheFirstStepWithATierNotApplicable(pageDashboard):
-    pageDashboard.evaluate(
-        """(sReason) => {
-            const dictStep = VaibifyApp.fdictGetWorkflow().listSteps[0];
-            dictStep.dictTests = dictStep.dictTests || {};
-            dictStep.dictTests.dictQualitative = {
-                saCommands: [], sFilePath: "",
-                sNotApplicableReason: sReason,
-            };
-            dictStep.dictVerification = Object.assign(
-                {}, dictStep.dictVerification || {},
-                {sQualitative: "unnecessary"});
-            VaibifyApp.fnRenderStepList();
-        }""",
-        S_REASON,
-    )
+def _fnAnswerEveryPollWithATierNotApplicable(pageDashboard):
+    """Carry the hub's answer for a tier the generator found nothing in.
+
+    The page draws the reason from the hub's answer, never from its own
+    copy of the step, so the poll is what has to say it.
+    """
+    def fnHandle(routePoll):
+        responsePoll = routePoll.fetch()
+        dictBody = responsePoll.json()
+        dictBody.setdefault("dictTestAnswersByStep", {})["0"] = (
+            fdictStepTestAnswers("untested", {
+                "qualitative": fdictCategoryAnswer(
+                    "not-applicable", S_REASON, "generator")}))
+        routePoll.fulfill(
+            response=responsePoll, body=json.dumps(dictBody),
+            headers={"content-type": "application/json"})
+    pageDashboard.route("**/file-status*", fnHandle)
 
 
 def testANotApplicableTierReadsGreyNotApplicableWithItsReason(
     pageDashboard, serverHub,
 ):
+    _fnAnswerEveryPollWithATierNotApplicable(pageDashboard)
     fnOpenTheSeededHostWorkflow(pageDashboard, serverHub)
     _fnExpandTheStepsTestCategories(pageDashboard)
-    _fnRenderTheFirstStepWithATierNotApplicable(pageDashboard)
     pageDashboard.wait_for_selector(
-        ".test-not-applicable-note", timeout=10000,
+        '.sub-test-row[data-approver="qualitative"] .state-unnecessary',
+        timeout=20000,
     )
     elBadge = pageDashboard.locator(
         '.sub-test-row[data-approver="qualitative"] .verification-badge',
@@ -59,9 +65,12 @@ def testANotApplicableTierReadsGreyNotApplicableWithItsReason(
     assert "N/A" in sBadge, sBadge
     assert "Passed" not in sBadge, sBadge
     assert "state-unnecessary" in elBadge.get_attribute("class")
-    assert pageDashboard.locator(
-        ".test-not-applicable-note").first.text_content() == S_REASON
+    assert (
+        "Not applicable (found by the test generator): " + S_REASON
+    ) in pageDashboard.locator(
+        ".test-not-applicable-note").all_text_contents()
     assert pageDashboard.listPageErrors == []
+    pageDashboard.unroute_all(behavior="ignoreErrors")
 
 
 def testGeneratingBeforeTheOutputsExistToastsTheMissingFiles(

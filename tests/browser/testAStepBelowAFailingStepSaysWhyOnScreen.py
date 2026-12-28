@@ -21,6 +21,7 @@ import json
 
 import pytest
 
+from vaibify.gui import dependencyEdges
 from tests.browser.conftest import fnOpenTheSeededHostWorkflow
 from tests.browser.testAVerificationIsFollowedOnTheProjectBlock import (
     fixtureDropClaimsBetweenTests,  # noqa: F401 -- autouse fixture
@@ -76,6 +77,9 @@ def _fnAlterThePoll(dictBody, sCriterion):
     dictBody["dictDependencyEdgesByStep"] = {str(I_STEP): [{
         "iUpstreamStep": 0, "sUpToDate": "current", "sReason": "",
         "sUpstreamStatus": "failed"}]}
+    dictBody["dictDependencyVerdictByStep"] = (
+        dependencyEdges.fdictFoldVerdictsByStep(
+            dictBody["dictDependencyEdgesByStep"]))
     dictBody["listBlockers"] = [
         dictEntry for dictEntry in dictBody.get("listBlockers", [])
         if dictEntry.get("iStepIndex") != I_STEP] + [_fdictBlocker(sCriterion)]

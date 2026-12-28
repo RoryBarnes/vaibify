@@ -1120,9 +1120,6 @@ def _fnApplyUpstreamLevelOne(dictWorkflow, dictBlockerByStep, dictVerdicts):
             dictWorkflow, sCriterion, listBelow)
 
 
-S_TEST_CATEGORY_UNANSWERED_CRITERION = "test-category-unanswered"
-
-
 def fsDescribeUnansweredCategories(listUnanswered):
     """Return the sentence naming a step's unanswered test categories.
 
@@ -1153,7 +1150,7 @@ def _fdictTestCategoryUnansweredBlocker(
         "iStepIndex": iStepIndex,
         "sStepLabel": _fsLabelForStep(dictWorkflow, iStepIndex),
         "sScope": "step",
-        "sCriterion": S_TEST_CATEGORY_UNANSWERED_CRITERION,
+        "sCriterion": "test-category-unanswered",
         "listUnansweredCategories": list(listUnanswered),
         "listOffendingFiles": [],
         "listOffendingUpstreamSteps": [],

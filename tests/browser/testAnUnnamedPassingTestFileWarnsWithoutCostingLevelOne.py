@@ -27,6 +27,7 @@ import json
 
 import pytest
 
+from tests.browser.hubTestAnswers import fdictAnswersTheHubGives
 from tests.browser.conftest import (
     S_HOST_STEP_NAME, fnOpenTheSeededHostWorkflow,
 )
@@ -100,6 +101,10 @@ def _fdictAlterThePoll(dictBody, sIntegrityNote):
         dictBlocker for dictBlocker in dictBody.get("listBlockers", [])
         if dictBlocker.get("iStepIndex") != 0]
     dictBody.get("dictStepLevelWarnings", {}).pop("0", None)
+    dictBody.setdefault("dictTestAnswersByStep", {})["0"] = (
+        fdictAnswersTheHubGives({
+            "sUnitTest": "passed", "sIntegrity": "passed",
+            "sQualitative": "passed", "sQuantitative": "passed"}))
     return dictBody
 
 

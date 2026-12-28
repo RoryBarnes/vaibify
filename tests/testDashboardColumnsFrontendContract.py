@@ -1135,26 +1135,40 @@ def test_poll_updates_workflow_level_integer_for_the_theme():
     )
 
 
-def test_client_level_gate_exempts_declaration_steps():
-    """``fbStepIsAtLeastLevel1`` must return True for ai-declaration
-    steps BEFORE reading verification/data signals. Declaration steps
-    are L1-not-applicable (the server emits no L1 blockers for them
-    and their sign-off is an L2 criterion), but they have no output
-    data and no "passed" user badge — so without the exemption the
-    client-side conjunction demoted the whole workflow to level 0 and
-    the theme never left the base color, even at server level 1."""
+def test_the_page_reads_a_steps_level_one_off_the_hubs_cell():
+    """``fbStepIsAtLeastLevel1`` reads the hub's Level 1 cell, nothing else.
+
+    The page once decided this for itself: the input declaration, the
+    sign-off, the dependency fold and a test fold that read only the
+    three categories. That rule disagreed with the gate and drew a step
+    below a Level 1 the hub had granted (2026-12-27). A declaration
+    step's cell reads not-applicable, which holds no step back, so the
+    exemption the page used to carry for it is the hub's reading too.
+    """
     sSource = _fsReadStaticFile("scriptApplication.js")
     sGate = _fsExtractFunctionBlock(sSource, "fbStepIsAtLeastLevel1")
-    iExemption = sGate.find('sStepKind === "ai-declaration"')
-    iFirstSignal = sGate.find("fdictGetVerification")
-    assert iExemption != -1, (
-        "fbStepIsAtLeastLevel1 must exempt ai-declaration steps or "
-        "they demote the client-side workflow level forever"
-    )
-    assert iFirstSignal == -1 or iExemption < iFirstSignal, (
-        "the declaration exemption must precede the data/verification "
-        "signals a declaration step can never satisfy"
-    )
+    assert "dictStepLevels" in sGate
+    assert '"attained"' in sGate and '"not-applicable"' in sGate
+    for sOwnJudgment in (
+            "fdictGetVerification", "saInputDataFiles", "bNoInputData",
+            "sStepKind", "saDataCommands", "listModifiedFiles"):
+        assert sOwnJudgment not in sGate, (
+            "fbStepIsAtLeastLevel1 reads " + sOwnJudgment + ": the page "
+            "must draw the hub's Level 1 cell, never judge the step")
+
+
+def test_the_theme_level_is_the_hubs_and_no_step_lowers_it():
+    """``fiClientProofLevel`` returns the hub's level and loops over nothing."""
+    sSource = _fsReadStaticFile("scriptApplication.js")
+    sLevel = _fsExtractFunctionBlock(sSource, "fiClientProofLevel")
+    assert "iProofLevel" in sLevel
+    assert "fbStepIsAtLeastLevel1" not in sLevel
+    assert "for (" not in sLevel
+    for sRemoved in ("function fsEffectiveTestState(",
+                     "function fbStepRequiresUnitTests(",
+                     "function fsComputeDepsState("):
+        assert sRemoved not in sSource, (
+            sRemoved + " is the page judging a verdict the hub sends")
 
 
 # -----------------------------------------------------------------------

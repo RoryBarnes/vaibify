@@ -188,12 +188,12 @@ var VaibifyTestManager = (function () {
         }
     }
 
-    function fnHandleGeneratedTest(iStep, dictResult) {
-        /* The hub has already recorded the generated tests and saved the
-           step, so the page adopts that step as saved. It used to rebuild
-           each category here and save it back, which dropped the hub's
-           verdict: an N/A tier's reason, and the error a tier the
-           generator could not derive must show. */
+    function _fnAdoptStepAsSaved(iStep, dictResult) {
+        /* A route that changed a step's tests saved the step and
+           answers with it as saved: its categories, the hub's words
+           for them, its verdict on the step's tests, and the
+           fingerprints of what it wrote. The page adopts all of it
+           and derives none. */
         var dictWorkflow = VaibifyApp.fdictGetWorkflow();
         var dictStep = dictWorkflow.listSteps[iStep];
         var dictSaved = dictResult.dictStep || {};
@@ -201,9 +201,20 @@ var VaibifyTestManager = (function () {
         dictStep.dictVerification = dictSaved.dictVerification ||
             dictStep.dictVerification;
         dictStep.saTestCommands = dictSaved.saTestCommands || [];
+        VaibifyApp.fnStoreStepTestAnswers(iStep, dictResult.dictTestAnswers);
         VaibifyApp.fnAdoptSavedWorkflowFingerprints(
             dictResult.sWorkflowFingerprint,
             dictResult.sExactSourceFingerprint);
+    }
+
+    function fnHandleGeneratedTest(iStep, dictResult) {
+        /* The hub has already recorded the generated tests and saved the
+           step, so the page adopts that step as saved. It used to rebuild
+           each category here and save it back, which dropped the hub's
+           verdict: an N/A tier's reason, and the error a tier the
+           generator could not derive must show. */
+        _fnAdoptStepAsSaved(iStep, dictResult);
+        var dictStep = VaibifyApp.fdictGetWorkflow().listSteps[iStep];
         var dictTally = _fdictTallyGeneratedCategories(dictResult);
         if (!setExpandedUnitTests.has(iStep)) {
             setExpandedUnitTests.add(iStep);
@@ -625,6 +636,10 @@ var VaibifyTestManager = (function () {
         var dictAxes = (dictResult || {}).dictTestAxes;
         if (!dictStep) return dictSpoken;
         dictStep.dictVerification = dictStep.dictVerification || {};
+        /* The hub's fold of the axes it sends: the Unit Tests verdict
+           and each category's answer, stored as given. */
+        VaibifyApp.fnStoreStepTestAnswers(
+            iStepIndex, (dictResult || {}).dictTestAnswers);
         if (dictAxes && typeof dictAxes === "object") {
             dictSpoken = _fdictStoreHubTestAxes(
                 dictStep.dictVerification, dictAxes);
@@ -1350,7 +1365,87 @@ var VaibifyTestManager = (function () {
         _setFalsificationFetchInFlight.clear();
     }
 
+    /* --- Answering a test category without tests ---
+       A category of a step that must be tested is answered by tests or
+       by a stated reason. Stating one is the researcher's own act: the
+       hub records it in the Project file with their name on it, and
+       refuses the same request from an agent. The page asks for the
+       words, sends them, and draws what the hub answers. */
+
+    var _S_REASON_EXPLANATION =
+        "State why this test category does not apply to this step. " +
+        "The reason is saved in the Project file and published with " +
+        "it, under your name.";
+
+    function _fdictCategoryAnswerOf(iStep, sCategory) {
+        var dictAnswers = VaibifyApp.fdictStepTestAnswers(iStep) || {};
+        return (dictAnswers.dictCategories || {})[sCategory] || {};
+    }
+
+    function _flistCategoryMenuItems(dictAnswer) {
+        if (dictAnswer.sAnswer === "not-applicable") {
+            return [
+                {sLabel: "Change reason\u2026", sAction: "declare"},
+                {sLabel: "Withdraw reason", sAction: "withdraw"},
+            ];
+        }
+        return [{sLabel: "Not applicable\u2026", sAction: "declare"}];
+    }
+
+    function fnOpenCategoryMenu(elAnchor, iStep, sCategory) {
+        var dictAnswer = _fdictCategoryAnswerOf(iStep, sCategory);
+        VaibifySyncManager.fnOpenActionMenu(
+            elAnchor, _flistCategoryMenuItems(dictAnswer),
+            function (dictItem) {
+                if (dictItem.sAction === "withdraw") {
+                    _fnSendCategoryAnswer(
+                        iStep, "/test-category-not-applicable/withdraw",
+                        {sCategory: sCategory}, "Reason withdrawn.");
+                    return;
+                }
+                _fnAskForReason(iStep, sCategory, dictAnswer);
+            });
+    }
+
+    function _fnAskForReason(iStep, sCategory, dictAnswer) {
+        VaibifyModals.fnShowReasonModal({
+            sTitle: VaibifyUtilities.fsTestCategoryLabel(sCategory) +
+                ": not applicable",
+            sExplanation: _S_REASON_EXPLANATION,
+            sValue: dictAnswer.sReasonBy === "researcher"
+                ? dictAnswer.sReason : "",
+            iMaxLength: 500,
+            sConfirmLabel: "Save reason",
+        }, function (sReason) {
+            _fnSendCategoryAnswer(
+                iStep, "/test-category-not-applicable",
+                {sCategory: sCategory, sReason: sReason},
+                "Reason recorded.");
+        });
+    }
+
+    async function _fnSendCategoryAnswer(iStep, sPathSuffix, dictBody, sDone) {
+        var sContainerId = VaibifyApp.fsGetContainerId();
+        try {
+            var dictResult = await VaibifyApi.fdictPost(
+                "/api/steps/" + sContainerId + "/" + iStep + sPathSuffix,
+                dictBody);
+            _fnAdoptStepAsSaved(iStep, dictResult || {});
+            VaibifyApp.fnRenderStepList();
+            VaibifyApp.fnShowToast(sDone, "info");
+            /* The step's Level 1 cell and its blocker are the hub's to
+               say, so one poll is asked for now rather than waited
+               for. */
+            await VaibifyPolling.fnPollFileStatusOnce(sContainerId);
+        } catch (error) {
+            VaibifyApp.fnShowToast(
+                VaibifyUtilities.fsSanitizeErrorForUser(error.message),
+                "error");
+        }
+    }
+
     return {
+        fnOpenCategoryMenu: fnOpenCategoryMenu,
         fnGenerateTests: fnGenerateTests,
         fnGenerateTestsForced: fnGenerateTestsForced,
         fnHandleGeneratedTest: fnHandleGeneratedTest,
