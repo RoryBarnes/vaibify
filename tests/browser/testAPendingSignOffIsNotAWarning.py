@@ -145,6 +145,8 @@ def testARunsResultLeavesTheSignOffToTheServer(
     assert pageDashboard.listPageErrors == []
 
 
+S_MODIFIED_OUTPUT = "MakeNumbers/numbers.json"
+
 _S_LIST_A_MODIFIED_OUTPUT = """(sUser) => {
     const dictStep = VaibifyApp.fdictGetWorkflow().listSteps[0];
     dictStep.dictVerification = Object.assign(
@@ -162,10 +164,11 @@ _S_WARNING_NAMES_THE_OUTPUT = """() => (document.querySelector(
 def _flistServerHoldsTheSignOff(pageDashboard, sUser):
     """Answer every poll with step 0's stored sign-off as sUser.
 
-    The page renders the server's sign-off on every poll
-    (``dictSignOffByStep``), so a sign-off set in the page alone lasts
-    only until the next poll; the server must hold the state the case
-    describes. Returns the list each answered poll is appended to.
+    The page renders the server's sign-off (``dictSignOffByStep``) and
+    modified-file list (``dictModifiedFilesByStep``) on every poll, so
+    either set in the page alone lasts only until the next poll; the
+    server must hold the state the case describes. Returns the list
+    each answered poll is appended to.
     """
     listPolls = []
 
@@ -174,6 +177,8 @@ def _flistServerHoldsTheSignOff(pageDashboard, sUser):
         dictBody = responsePoll.json()
         dictBody.setdefault("dictSignOffByStep", {})["0"] = {
             "sUser": sUser, "sLastUserUpdate": "2026-01-01 00:00:00 UTC"}
+        dictBody.setdefault("dictModifiedFilesByStep", {})["0"] = [
+            S_MODIFIED_OUTPUT]
         routePoll.fulfill(
             response=responsePoll, body=json.dumps(dictBody),
             headers={"content-type": "application/json"})

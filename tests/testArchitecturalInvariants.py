@@ -1918,13 +1918,19 @@ def testHostHashRouteIsNeverAgentInvokable():
 
 
 _SET_APPROVED_LIST_MODIFIED_WRITERS = frozenset({
-    # Only these two functions may assign directly to
+    # Only these functions may assign directly to
     # dictVerification['listModifiedFiles']. The first is the
     # invalidator (which normalizes via flistNormalizeModifiedFiles
     # before writing); the second is the one-shot loader migration
-    # that rewrites legacy abs paths in place.
+    # that rewrites legacy abs paths in place; the third is the
+    # step-rename cascade, which moves each entry to the renamed
+    # directory and normalizes the result the same way; the fourth
+    # drops entries the step's newest test run vouches for by content,
+    # and normalizes what it keeps.
     "_fnInvalidateStepFiles",
     "fbMigrateModifiedFilesToRepoRelative",
+    "fnMoveVerificationPaths",
+    "fbDropContentVouchedModifications",
 })
 
 
@@ -5469,7 +5475,9 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 4384 -> 4386 (2026-10-31): the poll carries the Zenodo row's PROOF receipt verdict (proof-receipt plan, A11).
     # 4386 -> 4388 (2026-11-30): the reproduce row carries the server's note when a reproduction file is an accepted earlier version (levelGates holds the reading).
     # 4388 -> 4393 (2026-12-27): the poll times each step by its own marker file.
-    "routes/pipelineRoutes.py": 4393,
+    # 4388 -> 4439 (2026-12-14): the poll finishes a rename that left a marker's digests behind, after the snapshot and before the verdicts (renameRepair holds the inference), drops modified-file entries the newest test run vouches for, ships each step's stored list (dictModifiedFilesByStep) beside the sign-off, and hashes the files each sign-off covers.
+    # 4393 and 4439 -> 4444 (2026-12-28): the two lines of work above, merged.
+    "routes/pipelineRoutes.py": 4444,
     # NEW at 820 (2026-10-28): systemRoutes.py crossed the cap with the
     # bind-mount mode drift finding beside the X11 and limit findings it
     # already renders; one more comparison of the running container
@@ -5839,7 +5847,9 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # never borrows the time of another step.
     # 2685 -> 2688 (2026-12-27): scripts are looked for from the project folder.
     # 2688 -> 2697 (2026-12-27): an unreadable marker lends no step a shared time.
-    "fileStatusManager.py": 2697,
+    # 2694 -> 2773 (2026-12-14): a modified-file entry leaves when the step's newest test run vouches for its bytes, and the timestamp check no longer clears entries without that evidence; a plot-less step's sign-off holds its data files, and only evidence of change (different bytes, a reported deletion, a change in what is covered) voids a sign-off.
+    # 2697 and 2773 -> 2776 (2026-12-28): the two lines of work above, merged.
+    "fileStatusManager.py": 2776,
     # main +35 (2026-07-10): single serialization authority
     # (_ftSplitAndSerializeWorkflow + fsComputeWorkflowFingerprint)
     # and the loader's _sSourceFingerprint stamp for byte-exact,
@@ -6443,7 +6453,9 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 3821 -> 3822 (2026-12-27): the re-export of the upstream file list a run hashes.
     # 3822 -> 3824 (2026-12-27): the re-exports of the marker path lookups.
     # 3824 -> 3840 (2026-12-27): a reply, and a terminal, name the wait they answer.
-    "pipelineServer.py": 3840,
+    # 3821 -> 3822 (2026-12-14): re-exports fbDropContentVouchedModifications, as it does every fileStatusManager public name.
+    # 3840 and 3822 -> 3841 (2026-12-28): the two lines of work above, merged.
+    "pipelineServer.py": 3841,
     # NEW at 975 (2026-07-31): the commit-guard carrier (design §8) is
     # one normative unit — three commit modes, the shielded supervisor
     # + registry, the out-of-band cancellation plane, the parent-gated
@@ -7899,7 +7911,8 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # after the worker returns, as fdictCommitWorkflowSave does.
     # 1044 -> 1076 (2026-10-27): the step save logs where its time
     # goes, phase by phase, so a slow sign-off is measured.
-    "routes/stepRoutes.py": 1076,
+    # 1076 -> 1077 (2026-12-14): a plot-less step's sign-off records its data files.
+    "routes/stepRoutes.py": 1077,
     # NEW at 962 (2026-08-05): replayRoutes.py crossed the cap when its
     # five remaining routes were migrated (phase 2, under the
     # 2026-08-05 ruling above). Three of the five are probe-then-write

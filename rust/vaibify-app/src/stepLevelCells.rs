@@ -7,8 +7,8 @@ use crate::levelCells::{fbNamesRemote, fjsonBuildLevelCell};
 use crate::stepLevelWarnings::flistReadBlockers;
 
 const LIST_TEST_KINDS: [&str; 4] = ["sUnitTest", "sIntegrity", "sQualitative", "sQuantitative"];
-const LIST_LEVEL_ONE_REASONS: [&str; 9] = [
-    "input-data-undeclared", "dependency-unreconciled", "upstream-modified", "script-stale", "axis-not-green",
+const LIST_LEVEL_ONE_REASONS: [&str; 10] = [
+    "input-data-undeclared", "dependency-unreconciled", "upstream-modified", "outputs-modified", "script-stale", "axis-not-green",
     "test-freshness-unchecked", "dependency-scan-not-current", "attestation-stale", "user-not-approved",
 ];
 const LIST_LEVEL_TWO_REASONS: [&str; 7] = [
@@ -70,7 +70,7 @@ fn flistJudgeLevelOne(jsonStep: &Value, jsonVerification: &Value, setReasons: &B
     let bSignOffStale = jsonVerification["sUser"] == "stale" && !jsonVerification["sLastUserUpdate"].is_null();
     let bReadable = !jsonStep.get("dictVerification").is_some_and(Value::is_null);
     let bInOrder = bReadable && jsonVerification["bUpstreamModified"] != true && !fbListsAnything(jsonVerification, "listModifiedFiles")? && !bSignOffStale
-        && !["upstream-modified", "script-stale", "attestation-stale"].iter().any(|sReason| setReasons.contains(sReason));
+        && !["upstream-modified", "outputs-modified", "script-stale", "attestation-stale"].iter().any(|sReason| setReasons.contains(sReason));
     listRequirements.push(("user-attestation", Some(jsonVerification["sUser"] == "passed")));
     listRequirements.push(("timing-clean", Some(bInOrder)));
     listRequirements.push(("input-data-declared", Some(fbListsAnything(jsonStep, "saInputDataFiles")? || jsonStep["bNoInputData"] == true)));
@@ -199,7 +199,7 @@ mod tests {
             jsonStep["dictVerification"][sField] = jsonValue;
             assert_eq!(fsSummarize(&jsonStep, "s1", &[], &[], false, false), "partial 4/5 timing-clean=false", "{sField}");
         }
-        for sReason in ["upstream-modified", "script-stale", "attestation-stale"] {
+        for sReason in ["upstream-modified", "outputs-modified", "script-stale", "attestation-stale"] {
             assert_eq!(fsSummarize(&jsonGood, "s1", &[fjsonBlock(0, sReason)], &[], false, false), "partial 4/5 timing-clean=false", "{sReason}");
         }
         let jsonNull = json!({"bNoInputData":true, "dictVerification":null, "dictRunStats":{"x":1}});

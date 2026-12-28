@@ -12,7 +12,7 @@ from fastapi import HTTPException, Request
 from .. import stepRename, workflowManager
 from ..actionCatalog import ffnAgentAction
 from ..fileStatusManager import (
-    S_USER_VERIFIED_HASHES_KEY, fbMaybeAutoArchive, ftCaptureStepPlotHashes,
+    S_USER_VERIFIED_HASHES_KEY, fbMaybeAutoArchive, ftCaptureSignOffHashes,
 )
 from vaibify.reproducibility.levelGates import fiComputeProofLevelUpToOne
 from vaibify.reproducibility.declarationFreshness import (
@@ -478,10 +478,11 @@ def _fnRecordUserVerifiedHashes(
     that is not a fresh sign-off carries the stored baseline forward:
     a baseline the request omits would otherwise vanish and read as a
     sign-off from before baselines existed. On a transition to
-    ``passed`` every declared plot is hashed NOW; if any one cannot be,
-    the sign-off is refused before anything is written, and a partial
-    record is never kept. A step with no declared plots records
-    ``{}``. The AI Declaration step records its own baseline.
+    ``passed`` every file the sign-off covers -- the declared plots, or
+    a plot-less step's declared data outputs -- is hashed NOW; if any
+    one cannot be, the sign-off is refused before anything is written,
+    and a partial record is never kept. A step that covers no files
+    records ``{}``. The AI Declaration step records its own baseline.
     """
     from vaibify.reproducibility.aiDeclarationStep import (
         fbStepIsAiDeclaration,
@@ -499,16 +500,16 @@ def _fnRecordUserVerifiedHashes(
     if fbStepIsAiDeclaration(dictStep) or dictUpdate.get("sUser") != (
             "passed") or dictStored.get("sUser") == "passed":
         return
-    dictHashes, listUnhashed = ftCaptureStepPlotHashes(
+    dictHashes, listUnhashed, _listMissing = ftCaptureSignOffHashes(
         dictWorkflow, dictStep, filesRepo)
     if listUnhashed:
         raise HTTPException(
             409, "The sign-off was not recorded: vaibify could not read "
             + ", ".join(listUnhashed[:5])
             + (" and others" if len(listUnhashed) > 5 else "")
-            + ", so it could not record the plots you are signing off. "
-            "Check that each declared plot exists and is readable, then "
-            "sign off again.")
+            + ", so it could not record the files you are signing off. "
+            "Check that each declared output exists and is readable, "
+            "then sign off again.")
     dictUpdate[S_USER_VERIFIED_HASHES_KEY] = dictHashes
 
 

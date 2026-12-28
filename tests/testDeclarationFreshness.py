@@ -34,6 +34,7 @@ from vaibify.reproducibility.declarationFreshness import (
     fdictBuildDeclarationBaseline,
     fdictEvaluateDeclarationFreshness,
 )
+from vaibify.reproducibility.repoFiles import ffilesEnsureRepoFiles
 
 S_PRODUCER_ID = "producer-7f3"
 S_PRODUCER_NAME = "Make Values"
@@ -182,14 +183,15 @@ def test_the_plot_reconciliation_never_restores_the_declaration(
     dictDeclaration = dictWorkflow["listSteps"][1]
     dictDeclaration["saPlotFiles"] = ["summary.png"]
     dictDeclaration["dictVerification"]["sUser"] = "passed"
-    fbReconcileUserVerificationByContentHash(dictWorkflow, sRepo, sRepo)
+    filesRepo = ffilesEnsureRepoFiles(sRepo)
+    fbReconcileUserVerificationByContentHash(dictWorkflow, filesRepo, sRepo)
     dictDeclaration["dictVerification"]["sUser"] = "stale"
     import hashlib
     with open(os.path.join(sRepo, "AIDeclaration/summary.png"), "rb") as f:
         sHash = hashlib.sha256(f.read()).hexdigest()
     dictDeclaration["dictVerification"]["dictUserVerifiedHashes"] = {
         "AIDeclaration/summary.png": sHash}
-    fbReconcileUserVerificationByContentHash(dictWorkflow, sRepo, sRepo)
+    fbReconcileUserVerificationByContentHash(dictWorkflow, filesRepo, sRepo)
     assert dictDeclaration["dictVerification"]["sUser"] == "stale"
 
 

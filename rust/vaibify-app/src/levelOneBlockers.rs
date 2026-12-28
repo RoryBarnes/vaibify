@@ -106,11 +106,23 @@ fn fjsonDescribeOldOutputs(iStep: usize, sLabel: &str, saOutputs: &[String], rec
     jsonBlocker
 }
 
+/// Say what makes a sign-off old, for the step and for each of its files. A sign-off covers a
+/// step's data files when the step has no plot. One given before vaibify recorded those files
+/// never covered them, so it would be false to say that they changed.
+fn ftDescribeOldSignOff(jsonStep: &Value, jsonVerification: &Value) -> (&'static str, &'static str) {
+    let fbNamesAFile = |sField: &str| jsonStep[sField].as_array().into_iter().flatten().any(|jsonFile| jsonFile != "");
+    let bRecorded = jsonVerification["dictUserVerifiedHashes"].as_object().is_some_and(|dictHashes| !dictHashes.is_empty());
+    if !fbNamesAFile("saPlotFiles") && fbNamesAFile("saOutputDataFiles") && !bRecorded {
+        let sPredates = "This sign-off was given before vaibify recorded a step's data files, so it holds none of them \u{2014} sign off again to record them";
+        return (sPredates, sPredates);
+    }
+    ("Outputs changed since you verified \u{2014} re-verify or re-run", "This output changed after you verified \u{2014} re-verify or re-run")
+}
+
 /// Find a step's main reason, the most basic one first: until its inputs are
 /// declared, nothing else said about the step means much. An AI declaration has
-/// no reason here, because its sign-off belongs to Level 2. Python also narrows
-/// the files of a changed output to `listModifiedFiles`, but a step that lists
-/// any has already been reported as `upstream-modified`, so that is left out.
+/// no reason here, because its sign-off belongs to Level 2. A change in an earlier
+/// step is named before a change of the step's own files, because it explains them.
 fn foptionaljsonFindReason(jsonWorkflow: &Value, listSteps: &[Value], iStep: usize, recordFacts: &LevelOneFacts) -> Result<Option<Value>, String> {
     let jsonStep = &listSteps[iStep];
     if !jsonStep.is_object() { return Err("must be an object".into()); }
@@ -129,8 +141,14 @@ fn foptionaljsonFindReason(jsonWorkflow: &Value, listSteps: &[Value], iStep: usi
     saOutputs.sort();
     let jsonVerification = fjsonReadObject(jsonStep, "dictVerification")?;
     let bUnreadable = jsonStep.get("dictVerification").is_some_and(Value::is_null);
-    if bUnreadable || jsonVerification["bUpstreamModified"] == true || fbListsAnything(jsonVerification, "listModifiedFiles")? {
-        return Ok(Some(fjsonDescribeOldOutputs(iStep, &sLabel, &saOutputs, recordFacts, fsLabel)));
+    if jsonVerification["bUpstreamModified"] == true { return Ok(Some(fjsonDescribeOldOutputs(iStep, &sLabel, &saOutputs, recordFacts, fsLabel))); }
+    if bUnreadable || fbListsAnything(jsonVerification, "listModifiedFiles")? {
+        let mut saChanged = jsonVerification["listModifiedFiles"].as_array().into_iter().flatten()
+            .map(|jsonFile| jsonFile.as_str().map(str::to_string).ok_or("listModifiedFiles must hold names of files")).collect::<Result<Vec<_>, _>>()?;
+        saChanged.sort();
+        let mut jsonBlocker = fjsonStart("outputs-modified", &saChanged, "These files changed after the step's results were recorded \u{2014} re-run the step, or run its tests, to record them");
+        jsonBlocker["dictOffendingFileMarks"] = fjsonMarkFiles(&saChanged, "stale");
+        return Ok(Some(jsonBlocker));
     }
     if recordFacts.setStaleScripts.contains(&iStep) {
         let mut jsonBlocker = fjsonStart("script-stale", &saOutputs, "Script edited after output \u{2014} re-run step to clear blocker");
@@ -152,8 +170,9 @@ fn foptionaljsonFindReason(jsonWorkflow: &Value, listSteps: &[Value], iStep: usi
     if jsonVerification["sUser"] != "stale" || jsonVerification["sLastUserUpdate"].is_null() {
         return Ok(Some(fjsonStart("user-not-approved", &[], "Step has never been verified \u{2014} click verify when satisfied")));
     }
-    let mut jsonBlocker = fjsonStart("attestation-stale", &saOutputs, "Outputs changed since you verified \u{2014} re-verify or re-run");
-    jsonBlocker["dictOffendingFileHints"] = fjsonMarkFiles(&saOutputs, "This output changed after you verified \u{2014} re-verify or re-run");
+    let (sRemedy, sFileHint) = ftDescribeOldSignOff(jsonStep, jsonVerification);
+    let mut jsonBlocker = fjsonStart("attestation-stale", &saOutputs, sRemedy);
+    jsonBlocker["dictOffendingFileHints"] = fjsonMarkFiles(&saOutputs, sFileHint);
     jsonBlocker["dictOffendingFileMarks"] = fjsonMarkFiles(&saOutputs, "stale");
     Ok(Some(jsonBlocker))
 }
@@ -162,8 +181,8 @@ fn foptionaljsonFindReason(jsonWorkflow: &Value, listSteps: &[Value], iStep: usi
 /// scan found a problem carries it beside whatever its main reason is. The caller
 /// first settles a project without a repository or steps, which has no reasons
 /// here and is not at Level 1 either. A step that is not an object, a list that is
-/// not a list and a test record that is not an object are errors. Python gives those
-/// steps a reason or reads past the field. Only a plain `true` says that a step needs
+/// not a list, a changed file without a name and a test record that is not an object are errors.
+/// Python gives such a step a reason, reads past the field or stops. Only a plain `true` says that a step needs
 /// no input data.
 pub(crate) fn flistBuildLevelOneBlockers(jsonWorkflow: &Value, recordFacts: &LevelOneFacts) -> Result<Vec<Value>, String> {
     let listSteps = jsonWorkflow["listSteps"].as_array().ok_or("listSteps must be a list")?;
@@ -212,7 +231,7 @@ mod tests {
     fn fnReportTheMostBasicReasonFirst() {
         let jsonHidden = json!({"sState":"unreconciled", "sReason":"", "listFindings":[{"sScriptPath":"fit/a.py", "sScannedPath":"../x", "sUpstreamStepId":"first", "sMatchedOutput":"x"}]});
         let jsonOld = json!({"sState":"not-current", "sReason":"a.py changed", "listFindings":[]});
-        let mut jsonStep = fjsonMakeStep(json!({"bUpstreamModified":true, "sUnitTest":"failed", "sUser":"stale", "sLastUserUpdate":"t"}));
+        let mut jsonStep = fjsonMakeStep(json!({"bUpstreamModified":true, "listModifiedFiles":["fit/o.csv"], "sUnitTest":"failed", "sUser":"stale", "sLastUserUpdate":"t"}));
         jsonStep["bNoInputData"] = json!(false);
         let fsReason = |jsonStep: &Value, bStale: bool, saUnchecked: &[&str], jsonScan: &Value| fjsonJudge(jsonStep, bStale, saUnchecked, Some(jsonScan.clone()))["sCriterion"].as_str().unwrap_or("none").to_string();
         assert_eq!(fsReason(&jsonStep, true, &["f"], &jsonHidden), "input-data-undeclared");
@@ -220,6 +239,8 @@ mod tests {
         assert_eq!(fsReason(&jsonStep, true, &["f"], &jsonHidden), "dependency-unreconciled");
         assert_eq!(fsReason(&jsonStep, true, &["f"], &jsonOld), "upstream-modified");
         jsonStep["dictVerification"]["bUpstreamModified"] = json!(false);
+        assert_eq!(fsReason(&jsonStep, true, &["f"], &jsonOld), "outputs-modified");
+        jsonStep["dictVerification"]["listModifiedFiles"] = json!([]);
         assert_eq!(fsReason(&jsonStep, true, &["f"], &jsonOld), "script-stale");
         assert_eq!(fsReason(&jsonStep, false, &["f"], &jsonOld), "axis-not-green");
         jsonStep["dictVerification"]["sUnitTest"] = json!("passed");
@@ -241,7 +262,8 @@ mod tests {
             (jsonApproved.clone(), false, vec!["b", "a"], None, "test-freshness-unchecked", "Could not check whether the files still match the last test run \u{2014} not a failure. Click to run a diagnosis", json!(["a", "b"]), false),
             (jsonApproved, false, vec![], Some(json!({"sState":"not-current", "sReason":"a.py changed", "listFindings":[]})), "dependency-scan-not-current", "Dependency scan not current: a.py changed. Rescan dependencies.", json!([]), false),
             (json!({}), false, vec![], None, "user-not-approved", "Step has never been verified \u{2014} click verify when satisfied", json!([]), false),
-            (json!({"sUser":"stale", "sLastUserUpdate":"t"}), false, vec![], None, "attestation-stale", "Outputs changed since you verified \u{2014} re-verify or re-run", json!(["fit/o.csv"]), true),
+            (json!({"listModifiedFiles":["fit/o.csv"]}), false, vec![], None, "outputs-modified", "These files changed after the step's results were recorded \u{2014} re-run the step, or run its tests, to record them", json!(["fit/o.csv"]), true),
+            (json!({"sUser":"stale", "sLastUserUpdate":"t", "dictUserVerifiedHashes":{"fit/o.csv":"1"}}), false, vec![], None, "attestation-stale", "Outputs changed since you verified \u{2014} re-verify or re-run", json!(["fit/o.csv"]), true),
         ] {
             let jsonBlocker = fjsonJudge(&fjsonMakeStep(jsonVerification), bStale, &saUnchecked, optionaljsonScan.clone());
             assert_eq!((&jsonBlocker["sCriterion"], &jsonBlocker["sRemediationHint"], &jsonBlocker["listOffendingFiles"]), (&json!(sReason), &json!(sRemedy), &jsonFiles));
@@ -250,6 +272,30 @@ mod tests {
         }
         let sDeclare = "Declare the step's raw input data files in its Input Data block, or check 'No input data needed' \u{2014} Level 1 requires an explicit declaration";
         assert_eq!(fjsonJudge(&json!({"sStepId":"s"}), false, &[], None)["sRemediationHint"], sDeclare);
+    }
+
+    #[test]
+    fn fnNameOnlyTheFilesThatChanged() {
+        let jsonBlocker = fjsonJudge(&fjsonMakeStep(json!({"listModifiedFiles":["fit/z.csv", "fit/b.csv"], "sUser":"passed"})), false, &[], None);
+        assert_eq!((&jsonBlocker["listOffendingFiles"], &jsonBlocker["dictOffendingFileMarks"]), (&json!(["fit/b.csv", "fit/z.csv"]), &json!({"fit/b.csv":"stale", "fit/z.csv":"stale"})));
+        assert_eq!((&jsonBlocker["listOffendingUpstreamSteps"], jsonBlocker.get("dictOffendingFileHints")), (&json!([]), None));
+        let jsonUnreadable = fjsonJudge(&fjsonMakeStep(Value::Null), false, &[], None);
+        assert_eq!((&jsonUnreadable["sCriterion"], &jsonUnreadable["listOffendingFiles"]), (&json!("outputs-modified"), &json!([])));
+    }
+
+    #[test]
+    fn fnSayThatAnOldSignOffNeverCoveredTheData() {
+        for (saPlots, saData, jsonHashes, bPredates) in [
+            (json!([]), json!(["o.csv"]), Value::Null, true), (json!([""]), json!(["o.csv"]), json!({}), true), (json!(["p.pdf"]), json!(["o.csv"]), Value::Null, false),
+            (json!([]), json!([""]), Value::Null, false), (json!([]), json!(["o.csv"]), json!({"fit/o.csv":"1"}), false),
+        ] {
+            let mut jsonStep = fjsonMakeStep(json!({"sUser":"stale", "sLastUserUpdate":"t", "dictUserVerifiedHashes":jsonHashes}));
+            (jsonStep["saPlotFiles"], jsonStep["saOutputDataFiles"]) = (saPlots, saData);
+            let jsonBlocker = fjsonJudge(&jsonStep, false, &[], None);
+            assert_eq!(jsonBlocker["sRemediationHint"].as_str().unwrap().starts_with("This sign-off was given before"), bPredates, "{jsonStep}");
+            let sPattern = if bPredates { "This sign-off was given before" } else { "This output changed" };
+            assert!(jsonBlocker["dictOffendingFileHints"].as_object().unwrap().values().all(|jsonHint| jsonHint.as_str().unwrap().starts_with(sPattern)), "{jsonStep}");
+        }
     }
 
     #[test]
@@ -264,7 +310,7 @@ mod tests {
 
     #[test]
     fn fnNameTheNewerEarlierStep() {
-        let jsonBlocker = fjsonJudge(&fjsonMakeStep(json!({"listModifiedFiles":["fit/o.csv"], "sUser":"passed"})), false, &[], None);
+        let jsonBlocker = fjsonJudge(&fjsonMakeStep(json!({"bUpstreamModified":true, "sUser":"passed"})), false, &[], None);
         assert_eq!(jsonBlocker, json!({"iLevel":1, "iStepIndex":1, "sStepLabel":"A02", "sScope":"step", "sCriterion":"upstream-modified", "listOffendingFiles":["fit/o.csv"],
             "listOffendingUpstreamSteps":[0], "sRemediationHint":"Re-run step to clear stale outputs", "dictOffendingFileMarks":{"fit/o.csv":"stale"},
             "dictOffendingFileHints":{"fit/o.csv":"Upstream step X1 modified after this output was produced \u{2014} re-run this step"}}));
@@ -306,6 +352,7 @@ mod tests {
         assert!(!fbRefuses(json!([{}]), Value::Null, 0));
         for (jsonSteps, jsonScan, iUpstream) in [
             (json!([null]), Value::Null, 0), (json!([]), Value::Null, 0), (json!([{}]), json!({"sState":"lost"}), 0), (json!([{}]), Value::Null, 1), (json!([{"saInputDataFiles":"a"}]), Value::Null, 0),
+            (json!([{"bNoInputData":true, "dictVerification":{"listModifiedFiles":[1]}}]), Value::Null, 0),
             (json!([{"bNoInputData":true}]), json!({"sState":"unreconciled"}), 0), (json!([{"bNoInputData":true, "dictVerification":"passed"}]), Value::Null, 0),
         ] {
             assert!(fbRefuses(jsonSteps.clone(), jsonScan.clone(), iUpstream), "{jsonSteps} {jsonScan} {iUpstream}");

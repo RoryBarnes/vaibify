@@ -151,7 +151,8 @@ def test_an_unsampled_plot_hash_is_never_recorded():
     Two missing hashes would otherwise compare equal and restore an
     attestation on the strength of two files nobody read. A sign-off
     with no recorded baseline whose plot cannot be hashed records
-    nothing, and goes stale: what it attested can no longer be shown.
+    nothing; an unanswered plot proves no change, so the sign-off is
+    left as it was until a poll can hash it (ruled 2026-12-14).
     """
     dictStep = _fdictStep("passed")
     filesRepo = _StubRepoFiles({})
@@ -160,6 +161,6 @@ def test_an_unsampled_plot_hash_is_never_recorded():
         _fdictWorkflow(dictStep), filesRepo, S_REPO_ROOT,
     )
 
-    assert bChanged is True
-    assert dictStep["dictVerification"]["sUser"] == "stale"
+    assert bChanged is False
+    assert dictStep["dictVerification"]["sUser"] == "passed"
     assert "dictUserVerifiedHashes" not in dictStep["dictVerification"]

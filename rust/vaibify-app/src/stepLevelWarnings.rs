@@ -21,7 +21,7 @@ fn fiFindLowestUnreachedLevel(jsonCells: &Value) -> usize {
 /// level is reached, because then its bytes already matched.
 fn fjsonBuildStepWarning(jsonStep: &Value, jsonCells: &Value, setCriteria: &BTreeSet<&str>, bNewerBinary: bool) -> Value {
     let iLowest = fiFindLowestUnreachedLevel(jsonCells);
-    let bOutOfOrder = iLowest == 1 && ["upstream-modified", "script-stale", "attestation-stale"].iter().any(|sCriterion| setCriteria.contains(sCriterion));
+    let bOutOfOrder = iLowest == 1 && ["upstream-modified", "outputs-modified", "script-stale", "attestation-stale"].iter().any(|sCriterion| setCriteria.contains(sCriterion));
     let bRegressed = iLowest <= 3 && jsonCells[format!("s{iLowest}").as_str()]["bRegression"] == true;
     let bFailedTests = iLowest == 1 && ["sUnitTest", "sIntegrity", "sQualitative", "sQuantitative"].iter()
         .any(|sTest| jsonStep["dictVerification"][*sTest] == "failed");
@@ -181,7 +181,7 @@ mod tests {
             flistBuildStepWarnings(&json!({"listSteps":[jsonStep]}), &[jsonCells.clone()], &listBlockers, &[bNewer]).unwrap().remove(0)["sWarningHint"].clone()
         };
         let jsonLost = fjsonCells(["none"; 3], 1);
-        for sCriterion in ["upstream-modified", "script-stale", "attestation-stale"] {
+        for sCriterion in ["upstream-modified", "outputs-modified", "script-stale", "attestation-stale"] {
             assert_eq!(fjsonWarn(&json!({}), &jsonLost, sCriterion, true), "Outputs are out of timestamp order — re-run the step to clear it");
         }
         for sTest in ["sUnitTest", "sIntegrity", "sQualitative", "sQuantitative"] {
