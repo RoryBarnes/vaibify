@@ -585,6 +585,21 @@ def testDuplicateProtocolKeysAreRejectedByTheActualJsonCallback():
             "sOperation": "classify", "sProtocol": "journal-v1"}
 
 
+@pytest.mark.falsification
+def testAFrameIsRefusedForItsNestingAndItsNumbersBeforeItIsParsed():
+    """Kills: a frame nested deeper than eight levels reaches the parser.
+
+    What stands inside a text counts for nothing. The check is called alone,
+    because the parser and the canonical form would refuse some of these too.
+    """
+    sText = "\\\"[[[[[[[[[" + "1" * 12 + "-1.5e3\\\\"
+    for sFrame in ("[" * 8 + "123456789" + "]" * 8, '{"a":"' + sText + '"}', "", "true", '12345"6"78901', '1"e"'):
+        journalRustBridge._fnRequireWireBounds(sFrame.encode())
+    for sFrame in ("[" * 9 + "]" * 9, "[", "]", "][", "1234567890", "-1", "1.5", "1e3", "1E3", '"a', '"a\\\"', '"a\\'):
+        with pytest.raises(journalRustBridge.OperationJournalBackendError):
+            journalRustBridge._fnRequireWireBounds(sFrame.encode())
+
+
 @pytest.fixture(name="dictEofExchange")
 def fiterCreateEofExchange(tmp_path, monkeypatch, pathJournalRoot, bReleaseAtEof):
     """Own real pipe/child controls; these are not native semantic fixtures."""

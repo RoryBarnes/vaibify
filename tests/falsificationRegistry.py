@@ -42835,6 +42835,12 @@ LIST_FALSIFICATIONS = [
         old='        if sKey in dictValue:\n',
         new='        if False:\n',
     ),
+    Falsification(
+        nodeid='tests/testJournalRustBridge.py::testAFrameIsRefusedForItsNestingAndItsNumbersBeforeItIsParsed',
+        source='vaibify/config/journalRustBridge.py',
+        old='    for _ in range(8):\n        baBrackets',
+        new='    for _ in range(800):\n        baBrackets',
+    ),
     # --- 2026-12-07: Prompt Record redaction reads the session env as
     # its owner, and fails closed when it cannot ---
     Falsification(

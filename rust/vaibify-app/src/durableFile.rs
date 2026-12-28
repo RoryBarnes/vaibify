@@ -37,12 +37,12 @@ fn ftCreateTemporary(pathFolder: &Path) -> io::Result<(File, TemporaryFile)> {
 /// Force a file's bytes to the disk itself. On a Mac `sync_all` also empties the drive's own
 /// cache; some file systems refuse that, and then the ordinary call has to do.
 #[cfg(target_os = "macos")]
-fn fnSyncFile(fileOpen: &File) -> io::Result<()> { fileOpen.sync_all().or_else(|_| operatingSystem::fnSyncPlainly(fileOpen)) }
+pub(crate) fn fnSyncFile(fileOpen: &File) -> io::Result<()> { fileOpen.sync_all().or_else(|_| operatingSystem::fnSyncPlainly(fileOpen)) }
 
 /// Force a file's bytes to the disk, once. Linux reports a failed write only to the first call
 /// and may answer a second one with success, although the bytes are lost.
 #[cfg(not(target_os = "macos"))]
-fn fnSyncFile(fileOpen: &File) -> io::Result<()> { operatingSystem::fnSyncPlainly(fileOpen) }
+pub(crate) fn fnSyncFile(fileOpen: &File) -> io::Result<()> { operatingSystem::fnSyncPlainly(fileOpen) }
 
 /// Force the names in a folder to the disk. A failure is returned as a sentence for the log and
 /// is no error: the file is complete, and only a power loss could still undo its last rename.

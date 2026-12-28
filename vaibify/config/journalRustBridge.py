@@ -36,6 +36,9 @@ _F_CALL_TIMEOUT_SECONDS = 60.0
 _F_SETTLEMENT_SECONDS = 5.0
 _S_EXECUTABLE = "vaibify-journal"
 _DICT_ARITIES = {"classify": 1, "amend": 3, "cancel": 2, "poison": 3, "settle": 2}
+_RE_WIRE_NUMBER = re.compile("[-+.]|[0-9][eE]|[0-9]{10}")
+_BA_CURLY_TO_SQUARE = bytes.maketrans(b"{}", b"[]")
+_BA_NO_BRACKETS = bytes(set(range(256)) - set(b"[]{}"))
 _DICT_PROFILE = {
     "iProtocolVersion": 1, "sExecutableKind": _S_EXECUTABLE,
     "sProfile": "lossless-journal-v1",
@@ -148,6 +151,11 @@ def _fnRequireUnsigned(iValue, iMaximum):
         raise OperationJournalBackendError(_S_PROTOCOL_ERROR)
 
 
+def _fnRequireUnsignedList(listValues, iMaximum):
+    if listValues and (set(map(type, listValues)) != {int} or min(listValues) < 0 or max(listValues) > iMaximum):
+        raise OperationJournalBackendError(_S_PROTOCOL_ERROR)
+
+
 def _fjsonDecodeScalar(listToken, dictBudget):
     sTag = listToken[0]
     if sTag == "n" and len(listToken) == 1:
@@ -159,9 +167,8 @@ def _fjsonDecodeScalar(listToken, dictBudget):
             return struct.unpack(">d", bytes.fromhex(listToken[1]))[0]
     if sTag == "s" and len(listToken) == 2 and type(listToken[1]) is list:
         _fnChargeBudget(dictBudget, "iCodepoints", len(listToken[1]), _I_MAXIMUM_CODEPOINTS)
-        for iCodepoint in listToken[1]:
-            _fnRequireUnsigned(iCodepoint, 1114111)
-        return "".join(chr(iCodepoint) for iCodepoint in listToken[1])
+        _fnRequireUnsignedList(listToken[1], 1114111)
+        return "".join(map(chr, listToken[1]))
     if sTag == "i" and len(listToken) == 3:
         bNegative, listLimbs = listToken[1:]
         if type(bNegative) is not bool or type(listLimbs) is not list or not listLimbs:
@@ -336,16 +343,12 @@ def fdictDescribeInstalledBackend():
 
 
 def _fbaEncodeFrame(dictFrame):
-    baFrame = bytearray()
-    iterChunks = json.JSONEncoder(
+    sFrame = json.JSONEncoder(
         sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False,
-    ).iterencode(dictFrame)
-    for sChunk in iterChunks:
-        if len(baFrame) + len(sChunk) + 1 > _I_MAXIMUM_FRAME_BYTES:
-            raise OperationJournalBackendInputError(_S_INPUT_ERROR)
-        baFrame.extend(sChunk.encode("ascii"))
-    baFrame.append(10)
-    return bytes(baFrame)
+    ).encode(dictFrame)
+    if len(sFrame) >= _I_MAXIMUM_FRAME_BYTES:
+        raise OperationJournalBackendInputError(_S_INPUT_ERROR)
+    return sFrame.encode("ascii") + b"\n"
 
 
 def _fnCheckWireScalars(dictFrame):
@@ -362,7 +365,10 @@ def _fnCheckWireScalars(dictFrame):
         elif type(jsonCurrent) is int:
             _fnRequireUnsigned(jsonCurrent, 999999999)
         elif type(jsonCurrent) is list:
-            listPending.append(iter(jsonCurrent))
+            if set(map(type, jsonCurrent)) == {int}:
+                _fnRequireUnsignedList(jsonCurrent, 999999999)
+            else:
+                listPending.append(iter(jsonCurrent))
         elif type(jsonCurrent) is dict:
             listPending.append(iter(jsonCurrent.values()))
             listPending.append(iter(jsonCurrent.keys()))
@@ -379,42 +385,29 @@ def _fdictRejectDuplicateKeys(listPairs):
     return dictValue
 
 
-def _fdictParseFrame(baFrame):
-    iDepth = 0
-    bString = False
-    bEscaped = False
-    iDigits = 0
-    for iByte in baFrame:
-        if bString:
-            if bEscaped:
-                bEscaped = False
-            elif iByte == 92:
-                bEscaped = True
-            elif iByte == 34:
-                bString = False
-            continue
-        if iByte == 34:
-            bString = True
-            iDigits = 0
-            continue
-        if 48 <= iByte <= 57:
-            iDigits += 1
-            if iDigits > 9:
-                raise OperationJournalBackendError(_S_PROTOCOL_ERROR)
-        else:
-            if iByte in (43, 45, 46) or (iDigits and iByte in (69, 101)):
-                raise OperationJournalBackendError(_S_PROTOCOL_ERROR)
-            iDigits = 0
-        if iByte in (91, 123):
-            iDepth += 1
-            if iDepth > 8:
-                raise OperationJournalBackendError(_S_PROTOCOL_ERROR)
-        elif iByte in (93, 125):
-            iDepth -= 1
-            if iDepth < 0:
-                raise OperationJournalBackendError(_S_PROTOCOL_ERROR)
-    if bString or iDepth:
+def _fnRequireWireBounds(baFrame):
+    """Refuse long numbers and deep nesting before the frame is parsed.
+
+    No step may visit single bytes in Python: a frame is checked at every
+    journal call, and coverage measurement slows such a loop many times.
+    A frame can have 16 MiB, so the steps build few objects. The texts are
+    cut out of a str, because joining many pieces of bytes costs far more.
+    Eight rounds, each of which removes the innermost pairs, leave nothing
+    only if every bracket closes and none is nested deeper than eight levels.
+    """
+    sPlain = baFrame.decode("latin-1").replace("\\\\", "").replace('\\"', "")
+    sBare = re.sub('"[^"]*"', '"', sPlain)
+    if sPlain.count('"') % 2 or _RE_WIRE_NUMBER.search(sBare):
         raise OperationJournalBackendError(_S_PROTOCOL_ERROR)
+    baBrackets = sBare.encode("latin-1").translate(_BA_CURLY_TO_SQUARE, _BA_NO_BRACKETS)
+    for _ in range(8):
+        baBrackets = baBrackets.replace(b"[]", b"")
+    if baBrackets:
+        raise OperationJournalBackendError(_S_PROTOCOL_ERROR)
+
+
+def _fdictParseFrame(baFrame):
+    _fnRequireWireBounds(baFrame)
     try:
         dictFrame = json.loads(baFrame.decode("ascii"), object_pairs_hook=_fdictRejectDuplicateKeys)
         if type(dictFrame) is not dict:

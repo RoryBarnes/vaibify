@@ -410,6 +410,19 @@ def test_the_tests_and_the_sign_off_follow_the_plot_bytes(hubHost):
         _fnCaseAFullRunWithNewBytesVoidsOnlyTheSignOff(dashboard)
         _fnCaseDrawingThePlotsAloneVoidsBoth(dashboard)
         _fnCaseASignOffOverAnUnreadablePlotIsRefused(dashboard)
+    _fdashboardOpen(client, sRepo, fnBody)
+
+
+def test_an_old_marker_and_the_step_below_follow_the_bytes(hubHost):
+    """Cases h, k, l and m, on a hub of their own.
+
+    All cases in one test ran past the time after which pytest prints
+    every stack.
+    """
+    client, sRepo = hubHost
+
+    def fnBody(dashboard):
+        _fnRunTheFirstRunAndSignOff(dashboard)
         _fnCaseAMarkerWithoutPlotDigestsFallsBackToTheClock(dashboard)
         _fnCaseNewUpstreamDataFlagsTheStepBelow(dashboard)
         _fnCaseRerunningTheStepBelowClearsTheFlag(dashboard)
