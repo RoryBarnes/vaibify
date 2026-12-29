@@ -18,7 +18,9 @@ This module is its wire form: every poll ships, for each step,
   has no reason to show. A category with no answer also carries the
   test command the hub offers to move into it (``sMovableCommand``,
   ``sMovableFile``), when one of the step's commands outside the
-  categories runs a file named for that category.
+  categories runs a file named for that category. A category that
+  only the test generator's reason answers carries ``sWarning``: the
+  reason counts and holds nothing back, but nobody has checked it.
 
 The page draws these and computes none of them. It once judged the
 step's tests by a rule of its own, which read only the three
@@ -33,6 +35,7 @@ from .pipelineUtils import fbStepIsInteractive
 
 __all__ = [
     "S_ANSWERS_WIRE_KEY",
+    "S_GENERATOR_REASON_WARNING",
     "S_NO_DATA_OUTPUTS_SENTENCE",
     "S_REASON_BY_GENERATOR",
     "S_REASON_BY_RESEARCHER",
@@ -80,6 +83,12 @@ S_INTERACTIVE_STEP_SENTENCE = (
     "This step's outputs are given by a person, and its sign-off is "
     "the check.")
 S_UNANSWERED_SENTENCE = "No tests and no stated reason."
+# A warning, not a verdict: the generator's reason answers the
+# category and holds nothing back, but nobody has checked it.
+S_GENERATOR_REASON_WARNING = (
+    "The reason this step has no {sCategory} tests is the test "
+    "generator's, and nobody has checked it. If it is right, state it "
+    "yourself from this category's menu. If it is wrong, add the tests.")
 
 _T_FAILED_VERIF_VALUES = ("failed", "error")
 
@@ -147,15 +156,30 @@ def _fdictDescribeCategory(dictStep, sTestsKey):
         sNote = S_UNANSWERED_SENTENCE
     elif sAnswer == stepPredicates.S_ANSWER_NOT_REQUIRED:
         sNote = _fsNotRequiredSentence(dictStep)
+    sReasonBy = _fsReasonAuthor(dictCategory) if sReason else ""
     dictAnswer = {
         "sAnswer": sAnswer,
         "sReason": sReason,
-        "sReasonBy": _fsReasonAuthor(dictCategory) if sReason else "",
+        "sReasonBy": sReasonBy,
         "sNote": sNote,
+        "sWarning": _fsGeneratorReasonWarning(sTestsKey, sReasonBy),
     }
     if sAnswer == stepPredicates.S_ANSWER_UNANSWERED:
         dictAnswer.update(_fdictMovableCommand(dictStep, sTestsKey))
     return dictAnswer
+
+
+def _fsGeneratorReasonWarning(sTestsKey, sReasonBy):
+    """Return the warning for a category only the generator's reason answers.
+
+    The researcher's own reason is a statement they made, so it carries
+    none; a category with tests, with no answer, or on a step that
+    need not answer has no stated reason to warn about.
+    """
+    if sReasonBy != S_REASON_BY_GENERATOR:
+        return ""
+    return S_GENERATOR_REASON_WARNING.format(
+        sCategory=sTestsKey[len("dict"):].lower())
 
 
 def _fsReasonAuthor(dictCategory):

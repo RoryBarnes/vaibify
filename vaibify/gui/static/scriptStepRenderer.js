@@ -1292,7 +1292,34 @@ var VaibifyStepRenderer = (function () {
         }
         if (!sText) return "";
         return '<div class="sub-test-note test-not-applicable-note">' +
-            fnEscapeHtml(sText) + '</div>';
+            _fsRenderCategoryWarningGlyph(dictAnswer) +
+            fnEscapeHtml(sText) +
+            _fsRenderCategoryWarningText(dictAnswer) + '</div>';
+    }
+
+    function _fsRenderCategoryWarningGlyph(dictAnswer) {
+        /* The hub's warning on a category's answer, such as a reason
+           only the test generator stated. The hub decides which
+           answers carry one; the page draws the glyph where it does. */
+        if (!dictAnswer.sWarning) return "";
+        return '<span class="test-category-warning-glyph">⚠</span> ';
+    }
+
+    function _fsRenderCategoryWarningText(dictAnswer) {
+        if (!dictAnswer.sWarning) return "";
+        return ' <span class="test-category-warning-text">' +
+            fnEscapeHtml(dictAnswer.sWarning) + '</span>';
+    }
+
+    function _flistCategoryWarnings(iIndex, dictContext) {
+        /* Every warning the hub put on this step's category answers,
+           in the hub's words and its category order. */
+        var dictAnswers = dictContext.fdictStepTestAnswers
+            ? dictContext.fdictStepTestAnswers(iIndex) : null;
+        var dictCategories = (dictAnswers || {}).dictCategories || {};
+        return Object.keys(dictCategories).map(function (sCategory) {
+            return (dictCategories[sCategory] || {}).sWarning || "";
+        }).filter(Boolean);
     }
 
     function _fsRenderUnrunFilesNote(sState, sCategory, iIndex,
@@ -1329,15 +1356,19 @@ var VaibifyStepRenderer = (function () {
     }
 
     function _fsUnitTestsWarningGlyph(iIndex, dictContext) {
-        /* The step banner's warning glyph, repeated on the Unit Tests
-           row it comes from, so the researcher can follow it down to
-           the tier's note without opening every row. Drawn only for
-           the hub's own warnings, in the hub's words; a tier note that
-           explains a badge (an N/A reason) is information, not a
-           warning, and earns no glyph. */
-        if (!dictContext.flistUndeclaredPassingTestFileNotes) return "";
-        var listNotes = dictContext.flistUndeclaredPassingTestFileNotes(
-            iIndex);
+        /* The warning glyph on the Unit Tests row, so the researcher
+           can follow it down to the tier's note without opening every
+           row. Drawn only for the hub's own warnings, in the hub's
+           words. Two kinds reach it. A test file no command names is
+           also on the step banner, because its results will go out of
+           date. A reason only the test generator stated is shown here
+           and on its category, never on the banner: nothing about the
+           step will change, and the researcher sees it on opening the
+           step. A reason the researcher stated explains a badge and
+           earns no glyph. */
+        var listNotes = (dictContext.flistUndeclaredPassingTestFileNotes
+            ? dictContext.flistUndeclaredPassingTestFileNotes(iIndex) : []
+        ).concat(_flistCategoryWarnings(iIndex, dictContext));
         if (!listNotes.length) return "";
         return ' <span class="unit-tests-warning-glyph" title="' +
             fnEscapeHtml(listNotes.join(" ")) + '">⚠</span>';

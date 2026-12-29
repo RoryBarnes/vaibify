@@ -333,6 +333,18 @@ a screen that contradicted the gate behind it:
   and
   `test_the_warning_column_is_orange_with_the_sentence_and_level_one_stands`
   guard it.
+- A reason only the test generator stated is flagged inside the step,
+  never on its banner (ruled 2026-12-28). The reason answers its
+  category and the step keeps Level 1, but nobody has checked it, and
+  one was false: the generator said a JSON list of records had no keys.
+  The hub puts `sWarning` on that category's answer; the page draws an
+  orange ⚠ on the Unit Tests row and on the category's note with the
+  hub's sentence, and adds nothing to the ⚠ column. The researcher
+  stating the reason themselves clears it. Do not move it to the
+  banner, and do not let the page decide which answers carry it.
+  `testAReasonOnlyTheGeneratorStatedIsWarnedAboutAndStillAnswers` and
+  `test_a_reason_only_the_generator_stated_is_flagged_on_the_unit_tests_row`
+  guard it.
 - The generator states "nothing of this kind" only when that was
   established. A JSON file holding keys in a layout it does not read
   reports `bHoldsUnreadNames`, and the qualitative tier is then an

@@ -2717,6 +2717,7 @@ pre.quarantine-remedy {
    same orange glyph as the step banner, on the Unit Tests row and on
    the tier's note, so the banner's glyph can be followed down. */
 .unit-tests-warning-glyph,
+.test-category-warning-glyph,
 .test-undeclared-passing-glyph {
     color: var(--color-orange);
     font-weight: bold;

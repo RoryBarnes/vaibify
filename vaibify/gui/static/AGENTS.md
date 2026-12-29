@@ -409,7 +409,11 @@ pattern wholesale.
   that gating client-side. The frontend composes that entry with the
   client-known staleness signals into the cell's multi-line tooltip;
   red ⚠ only when a genuine failure underlies it, orange ⚠ for
-  staleness/regression.
+  staleness/regression. One hub warning is deliberately absent from
+  it (ruled 2026-12-28): a test category answered only by the test
+  generator's reason carries `sWarning` on its answer, drawn as an
+  orange ⚠ on the Unit Tests row and on the category's note, so the
+  researcher meets it on opening the step and not on the banner.
 - The Project row (`fsRenderProjectBlock`, labeled "Project"
   precisely so it does not read as a summary of the steps) is an
   expandable step-like row. Its cells are NOT an aggregate or summary of the

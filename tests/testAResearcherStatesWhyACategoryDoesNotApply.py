@@ -127,7 +127,7 @@ def testTheResearchersReasonIsStoredWithItsAuthorAndTheHubsClock(tLanes):
     dictAnswer = responseHttp.json()["dictTestAnswers"]["dictCategories"]
     assert dictAnswer["qualitative"] == {
         "sAnswer": "not-applicable", "sReason": S_REASON,
-        "sReasonBy": "researcher", "sNote": ""}
+        "sReasonBy": "researcher", "sNote": "", "sWarning": ""}
     assert dictAnswer["quantitative"]["sAnswer"] == "unanswered"
     assert responseHttp.json()["sWorkflowFingerprint"]
 

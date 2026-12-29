@@ -98,6 +98,15 @@ by the generator before vaibify recorded who gave each reason reads as
 the generator's. The generator states no reason for a step that owes no
 answer.
 
+A reason only the generator stated counts as the category's answer and
+holds nothing back, but nobody has checked it, so it is flagged where
+you open the step: an orange ⚠ on the step's Unit Tests row, and on the
+category's own note with the sentence that says what to do. If the
+reason is right, state it yourself from the category's **⋯** menu
+(**Change reason…**), and the flag goes. If it is wrong, give the
+category tests. This flag is not shown in the step's ⚠ column, and it
+never lowers a level.
+
 A blank command is not a test and a blank reason is not a reason: a
 category holding either has no answer.
 

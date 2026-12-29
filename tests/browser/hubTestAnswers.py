@@ -28,10 +28,11 @@ __all__ = [
 T_CATEGORIES = ("integrity", "qualitative", "quantitative")
 
 
-def fdictCategoryAnswer(sAnswer="tested", sReason="", sReasonBy="", sNote=""):
+def fdictCategoryAnswer(sAnswer="tested", sReason="", sReasonBy="", sNote="",
+                        sWarning=""):
     """Return one category's answer in the wire's own shape."""
     return {"sAnswer": sAnswer, "sReason": sReason, "sReasonBy": sReasonBy,
-            "sNote": sNote}
+            "sNote": sNote, "sWarning": sWarning}
 
 
 def fdictStepTestAnswers(sTestVerdict, dictCategories=None):
@@ -41,14 +42,15 @@ def fdictStepTestAnswers(sTestVerdict, dictCategories=None):
     return {"sTestVerdict": sTestVerdict, "dictCategories": dictAll}
 
 
-def _fdictSimulatedTests(listReasonedCategories, sReason):
+def _fdictSimulatedTests(listReasonedCategories, sReason, sReasonBy):
     """Return ``dictTests`` with one command per category, or a reason."""
     dictTests = {}
     for sCategory in T_CATEGORIES:
         sKey = "dict" + sCategory.capitalize()
         if sCategory in listReasonedCategories:
             dictTests[sKey] = {"saCommands": [], "sFilePath": "",
-                               "sNotApplicableReason": sReason}
+                               "sNotApplicableReason": sReason,
+                               "sNotApplicableBy": sReasonBy}
         else:
             dictTests[sKey] = {"saCommands": [
                 "python3 -m pytest tests/test_" + sCategory + "_x.py"]}
@@ -57,16 +59,20 @@ def _fdictSimulatedTests(listReasonedCategories, sReason):
 
 def fdictAnswersTheHubGives(
     dictVerification, listReasonedCategories=(), sReason="",
+    sReasonBy="generator",
 ):
     """Return the hub's answers for a step with these tests and results.
 
     The step declares a data output and one test command in each
     category, but for the categories named, which state ``sReason``.
+    The hub warns about a reason only the generator stated, so a
+    journey about something else states it as the researcher's.
     """
     return testCategoryAnswers.fdictDescribeStepAnswers({
         "sName": "Simulated", "sDirectory": "Simulated",
         "saOutputDataFiles": ["numbers.json"],
         "saTestCommands": ["python3 -m pytest tests/"],
-        "dictTests": _fdictSimulatedTests(listReasonedCategories, sReason),
+        "dictTests": _fdictSimulatedTests(
+            listReasonedCategories, sReason, sReasonBy),
         "dictVerification": dict(dictVerification),
     })

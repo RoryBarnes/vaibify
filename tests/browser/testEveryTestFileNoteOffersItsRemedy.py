@@ -120,10 +120,12 @@ def _fnOpenTheStepWithTheseTiers(pageDashboard, serverHub, dictStates,
         "sUnitTest": "passed", "sIntegrity": "passed",
         "sQualitative": "passed", "sQuantitative": "passed",
         "sUser": "passed"}
+    # The reason is the researcher's own: the hub warns about one only
+    # the generator stated, and these journeys are about the file notes.
     dictAnswers = fdictAnswersTheHubGives(
         dictHeld, ["qualitative"] if dictHeld.get(
             "sQualitative") == "unnecessary" else [],
-        "The outputs have no column names.")
+        "The outputs have no column names.", "researcher")
 
     def fnHandle(routePoll):
         responsePoll = routePoll.fetch()

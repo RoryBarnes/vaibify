@@ -47,6 +47,13 @@ S_UNIT_BADGE = S_UNIT_ROW + " .verification-badge"
 S_REASON = "The outputs are free text with no column names to check."
 S_GENERATOR_REASON = "The outputs hold no numeric values to compare."
 S_ANSWER_ROUTE = "/test-category-not-applicable"
+S_GENERATOR_WARNING = (
+    "The reason this step has no quantitative tests is the test "
+    "generator's, and nobody has checked it. If it is right, state it "
+    "yourself from this category's menu. If it is wrong, add the tests.")
+S_UNIT_GLYPH = S_UNIT_ROW + " .unit-tests-warning-glyph"
+S_CATEGORY_NOTE = S_DETAIL + " .test-not-applicable-note"
+S_BANNER_WARNING = S_STEP_ITEM + " .step-regression-cell"
 
 
 @pytest.fixture(autouse=True)
@@ -262,6 +269,95 @@ def test_each_category_row_draws_the_hubs_answer(pageDashboard, serverHub):
         pageDashboard, S_DETAIL,
         "Not applicable (found by the test generator): "
         + S_GENERATOR_REASON)
+    assert pageDashboard.listPageErrors == []
+
+
+# ------------------------------------- a reason nobody has checked
+
+
+_S_COLOR_OF = (
+    "(sSelector) => getComputedStyle("
+    "document.querySelector(sSelector)).color")
+_S_WARNING_COLOR = """() => {
+    const elProbe = document.createElement("span");
+    elProbe.style.color = "var(--color-orange)";
+    document.body.appendChild(elProbe);
+    const sColor = getComputedStyle(elProbe).color;
+    elProbe.remove();
+    return sColor;
+}"""
+
+
+def _fdictHolderWithAGeneratorsReason():
+    """Quantitative is answered only by the generator's reason, and warned about."""
+    return {"dictTestAnswersByStep": {str(I_STEP): fdictStepTestAnswers(
+        "passed", {"quantitative": fdictCategoryAnswer(
+            "not-applicable", S_GENERATOR_REASON, "generator",
+            sWarning=S_GENERATOR_WARNING)})}}
+
+
+@pytest.mark.falsification
+def test_a_reason_only_the_generator_stated_is_flagged_on_the_unit_tests_row(
+    pageDashboard, serverHub,
+):
+    """Opening the step shows the glyph on Unit Tests, and the banner is not told.
+
+    The researcher's ruling (2026-12-28): the alert belongs where the
+    step is opened, not at the banner level.
+
+    Kills: the Unit Tests row drawing no glyph for a warning on a category's answer.
+    """
+    _fnOpenTheStep(
+        pageDashboard, serverHub, _fdictHolderWithAGeneratorsReason())
+    pageDashboard.wait_for_selector(
+        S_UNIT_GLYPH, state="visible", timeout=30000)
+    elGlyph = pageDashboard.locator(S_UNIT_GLYPH)
+    assert elGlyph.inner_text().strip() == "⚠"
+    assert elGlyph.get_attribute("title") == S_GENERATOR_WARNING
+    assert pageDashboard.evaluate(_S_COLOR_OF, S_UNIT_GLYPH) == (
+        pageDashboard.evaluate(_S_WARNING_COLOR))
+    assert pageDashboard.locator(_fsCategoryRow("quantitative")).count() == 0, (
+        "the glyph must show with the Unit Tests row still closed")
+    assert S_GENERATOR_WARNING not in (pageDashboard.locator(
+        S_BANNER_WARNING).first.get_attribute("title") or "")
+    assert pageDashboard.listPageErrors == []
+
+
+@pytest.mark.falsification
+def test_the_category_carries_the_warning_until_the_researcher_states_the_reason(
+    pageDashboard, serverHub,
+):
+    """The category's note has the glyph and the hub's sentence; a researcher's has neither.
+
+    Kills: the category's note drawing no glyph for the hub's warning.
+    """
+    dictHolder = _fdictHolderWithAGeneratorsReason()
+    _fnOpenTheStep(pageDashboard, serverHub, dictHolder)
+    _fnExpandTheUnitTests(pageDashboard)
+    _fnWaitForText(pageDashboard, S_CATEGORY_NOTE, S_GENERATOR_WARNING)
+    sNoteGlyph = S_CATEGORY_NOTE + " .test-category-warning-glyph"
+    assert pageDashboard.locator(sNoteGlyph).inner_text().strip() == "⚠"
+    assert pageDashboard.evaluate(_S_COLOR_OF, sNoteGlyph) == (
+        pageDashboard.evaluate(_S_WARNING_COLOR))
+    assert pageDashboard.locator(
+        S_CATEGORY_NOTE + " .test-category-warning-text"
+    ).inner_text() == S_GENERATOR_WARNING
+    assert ("Not applicable (found by the test generator): "
+            + S_GENERATOR_REASON) in pageDashboard.locator(
+                S_CATEGORY_NOTE).inner_text()
+    assert pageDashboard.locator(
+        _fsCategoryRow("quantitative") + " .verification-badge"
+    ).get_attribute("class") == "verification-badge state-unnecessary"
+    dictHolder["dictTestAnswersByStep"][str(I_STEP)]["dictCategories"][
+        "quantitative"] = fdictCategoryAnswer(
+            "not-applicable", S_REASON, "researcher")
+    _fnPollOnce(pageDashboard)
+    _fnWaitForText(
+        pageDashboard, S_CATEGORY_NOTE,
+        "Not applicable (your reason): " + S_REASON)
+    assert pageDashboard.locator(
+        S_DETAIL + " .test-category-warning-glyph").count() == 0
+    assert pageDashboard.locator(S_UNIT_GLYPH).count() == 0
     assert pageDashboard.listPageErrors == []
 
 

@@ -45130,12 +45130,12 @@ LIST_FALSIFICATIONS = [
         ),
         source='vaibify/gui/static/scriptStepRenderer.js',
         old=(
-            '        return \'<div class="sub-test-note test-not-applicable-note">\' +\n'
-            '            fnEscapeHtml(sText) + \'</div>\';\n'
+            '            fnEscapeHtml(sText) +\n'
+            '            _fsRenderCategoryWarningText(dictAnswer) + \'</div>\';\n'
         ),
         new=(
-            '        return \'<div class="sub-test-note test-not-applicable-note">\' +\n'
-            '            sText + \'</div>\';\n'
+            '            sText +\n'
+            '            _fsRenderCategoryWarningText(dictAnswer) + \'</div>\';\n'
         ),
     ),
     Falsification(
@@ -45505,5 +45505,41 @@ LIST_FALSIFICATIONS = [
         source='vaibify/gui/deterministicTestWriter.py',
         old=('        return _fsDescribeUnreadLayouts(listdictReports)\n'),
         new=('        return ""\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testEveryTestCategoryIsAnswered.py::'
+            'testAReasonOnlyTheGeneratorStatedIsWarnedAboutAndStillAnswers'
+        ),
+        source='vaibify/gui/testCategoryAnswers.py',
+        old=('        "sWarning": _fsGeneratorReasonWarning(sTestsKey, sReasonBy),\n'),
+        new=('        "sWarning": "",\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testEveryTestCategoryIsAnswered.py::'
+            'testOnlyAReasonTheGeneratorStatedIsWarnedAbout'
+        ),
+        source='vaibify/gui/testCategoryAnswers.py',
+        old=('    if sReasonBy != S_REASON_BY_GENERATOR:\n'),
+        new=('    if not sReasonBy:\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testThePageDrawsTheHubsTestAnswers.py::'
+            'test_a_reason_only_the_generator_stated_is_flagged_on_the_unit_tests_row'
+        ),
+        source='vaibify/gui/static/scriptStepRenderer.js',
+        old=('        ).concat(_flistCategoryWarnings(iIndex, dictContext));\n'),
+        new=('        );\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/browser/testThePageDrawsTheHubsTestAnswers.py::'
+            'test_the_category_carries_the_warning_until_the_researcher_states_the_reason'
+        ),
+        source='vaibify/gui/static/scriptStepRenderer.js',
+        old=('        return \'<span class="test-category-warning-glyph">⚠</span> \';\n'),
+        new=('        return "";\n'),
     ),
 ]

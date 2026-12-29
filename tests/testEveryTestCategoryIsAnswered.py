@@ -36,6 +36,10 @@ from vaibify.reproducibility import (
 
 S_REPO = "/repo"
 S_REASON = "The outputs hold no numeric values to compare."
+S_GENERATOR_REASON_WARNING = (
+    "The reason this step has no %s tests is the test generator's, and "
+    "nobody has checked it. If it is right, state it yourself from this "
+    "category's menu. If it is wrong, add the tests.")
 I_COMPUTING_STEP = 1
 
 
@@ -382,10 +386,12 @@ def testEachCategoryCarriesItsAnswerItsReasonAndWhoGaveIt():
         {"sUnitTest": "passed", "sIntegrity": "passed"})
     dictCategories = _fdictAnswersOf(dictStep)["dictCategories"]
     assert dictCategories["integrity"] == {
-        "sAnswer": "tested", "sReason": "", "sReasonBy": "", "sNote": ""}
+        "sAnswer": "tested", "sReason": "", "sReasonBy": "", "sNote": "",
+        "sWarning": ""}
     assert dictCategories["qualitative"] == {
         "sAnswer": "not-applicable", "sReason": S_REASON,
-        "sReasonBy": "generator", "sNote": ""}
+        "sReasonBy": "generator", "sNote": "",
+        "sWarning": S_GENERATOR_REASON_WARNING % "qualitative"}
     assert dictCategories["quantitative"]["sReasonBy"] == "researcher"
     dictUnanswered = _fdictAnswersOf(
         _fdictStepWithIntegrityOnly())["dictCategories"]["qualitative"]
@@ -395,6 +401,55 @@ def testEachCategoryCarriesItsAnswerItsReasonAndWhoGaveIt():
         _fdictInteractiveStep())["dictCategories"]["integrity"]
     assert dictGiven["sAnswer"] == "not-required"
     assert "given by a person" in dictGiven["sNote"]
+
+
+@pytest.mark.falsification
+def testAReasonOnlyTheGeneratorStatedIsWarnedAboutAndStillAnswers():
+    """The generator's reason answers its category, and the hub says nobody checked it.
+
+    The researcher's ruling (2026-12-28): a category answered only by
+    the test generator's reason is flagged where the step is opened,
+    and the step keeps Level 1. A reason recorded before authorship
+    was kept reads as the generator's, so it is flagged too.
+
+    Kills: the hub putting no warning on a reason only the generator stated.
+    """
+    dictStep = _fdictComputingStep(
+        {"dictIntegrity": _fdictCategoryWithTests("integrity"),
+         "dictQualitative": dict(
+             _fdictReasonedCategory(), sNotApplicableBy="generator"),
+         "dictQuantitative": _fdictReasonedCategory()},
+        {"sUnitTest": "passed", "sIntegrity": "passed"})
+    dictAnswers = _fdictAnswersOf(dictStep)
+    assert dictAnswers["sTestVerdict"] == "passed"
+    for sCategory in ("qualitative", "quantitative"):
+        dictCategory = dictAnswers["dictCategories"][sCategory]
+        assert dictCategory["sAnswer"] == "not-applicable"
+        assert dictCategory["sWarning"] == (
+            S_GENERATOR_REASON_WARNING % sCategory)
+    dictWorkflow = _fdictWorkflow(dictStep)
+    assert _flistBlockers(dictWorkflow) == []
+    assert levelGates.fbAtLeastLevel1(dictWorkflow, S_REPO) is True
+
+
+@pytest.mark.falsification
+def testOnlyAReasonTheGeneratorStatedIsWarnedAbout():
+    """The researcher's own reason is their statement, and nothing else has a reason.
+
+    Kills: warning about a reason the researcher stated themselves.
+    """
+    dictStep = _fdictComputingStep(
+        {"dictIntegrity": _fdictCategoryWithTests("integrity"),
+         "dictQualitative": dict(
+             _fdictReasonedCategory(), sNotApplicableBy="researcher"),
+         "dictQuantitative": _fdictEmptyCategory()},
+        {"sUnitTest": "passed", "sIntegrity": "passed"})
+    dictCategories = _fdictAnswersOf(dictStep)["dictCategories"]
+    assert dictCategories["qualitative"]["sReasonBy"] == "researcher"
+    assert [dictCategories[sCategory]["sWarning"] for sCategory in (
+        "integrity", "qualitative", "quantitative")] == ["", "", ""]
+    dictGiven = _fdictAnswersOf(_fdictInteractiveStep())["dictCategories"]
+    assert dictGiven["integrity"]["sWarning"] == ""
 
 
 def testEveryStepIsDescribedByItsIndex():
@@ -432,7 +487,7 @@ def testEveryPollShipsEachStepsTestAnswers():
     assert dictAnswers["2"]["sTestVerdict"] == "unanswered"
     assert dictAnswers["2"]["dictCategories"]["quantitative"] == {
         "sAnswer": "unanswered", "sReason": "", "sReasonBy": "",
-        "sNote": "No tests and no stated reason."}
+        "sNote": "No tests and no stated reason.", "sWarning": ""}
     assert dictAnswers["2"]["dictCategories"]["integrity"][
         "sAnswer"] == "tested"
 
