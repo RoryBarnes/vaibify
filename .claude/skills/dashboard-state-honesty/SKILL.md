@@ -333,6 +333,11 @@ a screen that contradicted the gate behind it:
   and
   `test_the_warning_column_is_orange_with_the_sentence_and_level_one_stands`
   guard it.
+- The generator states "nothing of this kind" only when that was
+  established. A JSON file holding keys in a layout it does not read
+  reports `bHoldsUnreadNames`, and the qualitative tier is then an
+  error with no reason, so the category stays unanswered.
+  `testKeysTheGeneratorCannotReadAreNeverCalledAbsent` guards it.
 - A run's answer is an assertion in both directions. Reading a file
   the run did not execute as "untested" is as false as reading it
   "passed" when its earlier results still stand, and it cost a step

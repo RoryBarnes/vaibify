@@ -26,7 +26,7 @@ reads its expectations from a JSON **test standards** file beside it.
 | Category | What it checks | Files |
 |---|---|---|
 | **Integrity** | Each declared output file exists and is not empty. NumPy, CSV, JSON, JSON Lines, HDF5, whitespace-delimited and key-value files are also loaded and checked for the expected shape and, where it held at generation time, for the absence of NaN and infinity. Catches a file an agent wrote in the wrong format or left truncated. | `test_integrity_<step>.py`, `integrity_standards_<step>.json` |
-| **Qualitative** | The names each output carries are unchanged: the column names of a CSV or whitespace-delimited table, the array names of a NumPy archive, the keys of a JSON Lines or key-value file whose values are not plain numbers, and the top-level keys of a JSON file. A JSON file whose content is itself a string of JSON (written as `json.dumps(json.dumps(...))`) is decoded once more, by the generator and by the quantitative and qualitative tests. | `test_qualitative_<step>.py`, `qualitative_standards_<step>.json` |
+| **Qualitative** | The names each output carries are unchanged: the column names of a CSV or whitespace-delimited table, the array names of a NumPy archive, the keys of a JSON Lines or key-value file whose values are not plain numbers, and the keys of a JSON file: its top-level keys when it is an object, and the keys every record carries when it is a list of records. A JSON file whose content is itself a string of JSON (written as `json.dumps(json.dumps(...))`) is decoded once more, by the generator and by the quantitative and qualitative tests. | `test_qualitative_<step>.py`, `qualitative_standards_<step>.json` |
 | **Quantitative** | Numerical outputs (single values, means, and for stochastic steps, standard deviations and percentiles) match the stored benchmarks within a relative and absolute tolerance. | `test_quantitative_<step>.py`, `quantitative_standards_<step>.json` |
 
 An output in any other format is checked only for being non-empty: a
@@ -296,7 +296,11 @@ and no reason is not N/A (see
 [Every category is answered](#every-category-is-answered)). It means
 *inapplicable*, never
 *unknown*: a tier is N/A only when every declared output was loaded and
-analyzed and none held anything of the tier's kind. If any output could
+analyzed and none held anything of the tier's kind. A JSON file that
+holds keys in a layout the generator does not read (a list of lists of
+records, say) is not N/A either: the qualitative tier is an **Error**
+naming the file, and the category stays without an answer until you
+write its test by hand or state a reason. If any output could
 not be read, the tier is an **Error** saying which, never N/A and never
 a placeholder test that passes. One case is narrower than that: the
 qualitative test reads names back only from the formats in the table
@@ -512,6 +516,8 @@ the last element.
 | JSON | `key:path.to.field` | Nested key traversal; a numeric segment indexes a list |
 | JSON | `key:listName,index:0` | First element of a JSON list |
 | JSON | `key:listName,index:mean` | Mean of a JSON list |
+| JSON whose top level is a list | `key:0.field` | A field of the first record |
+| JSON whose top level is a list of numbers | `index:0`, `index:mean` | First element, or the mean, of that list |
 | HDF5, CGNS | `dataset:/group/name,index:0` | First element of a dataset |
 | FITS | `hdu:1,column:flux,index:0` | First row of a column in HDU 1 |
 | FITS | `hdu:0,index:mean` | Mean of the image data in HDU 0 |

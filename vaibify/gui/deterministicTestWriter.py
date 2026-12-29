@@ -69,12 +69,26 @@ def _fsQualitativeNotApplicableReason(listdictReports, dictStandards):
         return S_NO_DATA_OUTPUTS_SENTENCE
     if not _fbEveryOutputWasAnalyzed(listdictReports):
         return ""
+    if _flistOutputsWithUnreadNames(listdictReports):
+        return ""
     sUnreadable = _fsDescribeUnreadableNames(listdictReports)
     if sUnreadable:
         return sUnreadable
     return (
         "The outputs have no column names or JSON keys to check."
     )
+
+
+def _flistOutputsWithUnreadNames(listdictReports):
+    """Return the outputs that hold keys in a layout the generator cannot read.
+
+    "No keys to check" would be false of such an output, so it is never
+    a reason: the generator says it could not derive the checks, and
+    the category stays without an answer.
+    """
+    return [
+        dictReport.get("sFileName", "") for dictReport in listdictReports
+        if dictReport.get("bHoldsUnreadNames")]
 
 
 def _fsDescribeUnreadableNames(listdictReports):
@@ -109,14 +123,15 @@ def _fsQuantitativeNotApplicableReason(listdictReports):
 def _fsQualitativeUnknownReason(listdictReports, dictStandards):
     """Return why qualitative checks could not be derived, or "".
 
-    No column names or keys were found, but an output could not be read
-    -- so whether it has any is unknown. That is an error to report,
+    No column names or keys were found, but an output could not be
+    read, or holds keys in a layout the generator does not read -- so
+    "none to check" is unknown or false. That is an error to report,
     never N/A, and never a placeholder test that passes.
     """
     if dictStandards["listStandards"] or not listdictReports:
         return ""
     if _fbEveryOutputWasAnalyzed(listdictReports):
-        return ""
+        return _fsDescribeUnreadLayouts(listdictReports)
     listUnread = [
         f"{dictReport.get('sFileName', '')}: "
         f"{dictReport.get('sError') or 'could not be loaded'}"
@@ -126,6 +141,19 @@ def _fsQualitativeUnknownReason(listdictReports, dictStandards):
     return (
         "Qualitative checks could not be derived because these outputs "
         "could not be read: " + "; ".join(listUnread) + "."
+    )
+
+
+def _fsDescribeUnreadLayouts(listdictReports):
+    """Return the error for outputs whose keys the generator cannot read, or ""."""
+    listUnread = _flistOutputsWithUnreadNames(listdictReports)
+    if not listUnread:
+        return ""
+    return (
+        "Qualitative checks could not be derived because the test "
+        "generator cannot read the layout of these outputs, which do "
+        "hold keys: " + ", ".join(listUnread) + ". Write a qualitative "
+        "test for this step by hand, or state why none applies."
     )
 
 

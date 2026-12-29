@@ -44809,8 +44809,8 @@ LIST_FALSIFICATIONS = [
             'testTheGeneratorReadsTheValuesAndKeysUnderTheSecondLayer'
         ),
         source='vaibify/gui/introspectionScript.py',
-        old=('        dictData = _fjsonDecodeSecondLayer(json.load(fileHandle))\n'),
-        new=('        dictData = json.load(fileHandle)\n'),
+        old=('        jsonData = _fjsonDecodeSecondLayer(json.load(fileHandle))\n'),
+        new=('        jsonData = json.load(fileHandle)\n'),
     ),
     Falsification(
         nodeid=(
@@ -44818,12 +44818,12 @@ LIST_FALSIFICATIONS = [
             'testTheGeneratedQualitativeTestPassesAndNoticesALostKey'
         ),
         source='vaibify/gui/templateManager.py',
-        old=('    if isinstance(dictData, str):\n'
+        old=('    if isinstance(jsonData, str):\n'
              '        try:\n'
-             '            dictData = json.loads(dictData)\n'),
+             '            jsonData = json.loads(jsonData)\n'),
         new=('    if False:\n'
              '        try:\n'
-             '            dictData = json.loads(dictData)\n'),
+             '            jsonData = json.loads(jsonData)\n'),
     ),
     Falsification(
         nodeid=(
@@ -45442,5 +45442,68 @@ LIST_FALSIFICATIONS = [
         new=(
             '                    if (false) {\n'
         ),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testAJsonListOfRecordsIsReadByTheGenerator.py::'
+            'testTheGeneratorReadsTheKeysAndNumbersOfEveryRecord'
+        ),
+        source='vaibify/gui/introspectionScript.py',
+        old=('    if isinstance(jsonData, (dict, list)):\n'),
+        new=('    if isinstance(jsonData, dict):\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testAJsonListOfRecordsIsReadByTheGenerator.py::'
+            'testTheGeneratedQuantitativeTestPassesAndNoticesOneChangedNumber'
+        ),
+        source='vaibify/gui/introspectionScript.py',
+        old=('            sSubPath = f"{{sKeyPath}}.{{iIdx}}" if sKeyPath else str(iIdx)\n'),
+        new=('            sSubPath = f"{{sKeyPath}}.{{iIdx}}"\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testAJsonListOfRecordsIsReadByTheGenerator.py::'
+            'testTheGeneratedQualitativeTestNoticesAKeyOneRecordLost'
+        ),
+        source='vaibify/gui/templateManager.py',
+        old=('        if all(sKey in dictRecord for dictRecord in listRecords)\n'),
+        new=('        if True\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testAJsonListOfRecordsIsReadByTheGenerator.py::'
+            'testAListOfNumbersIsReadWithNoKeyInItsPath'
+        ),
+        source='vaibify/gui/introspectionScript.py',
+        old=('    sAccessPrefix = f"key:{{sKeyPath}}," if sKeyPath else ""\n'),
+        new=('    sAccessPrefix = f"key:{{sKeyPath}},"\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testAJsonListOfRecordsIsReadByTheGenerator.py::'
+            'testKeysInALayoutTheGeneratorCannotReadAreReportedUnread'
+        ),
+        source='vaibify/gui/introspectionScript.py',
+        old=('        not dictReport["listJsonTopKeys"] and _fbJsonHoldsKeys(jsonData)\n'),
+        new=('        False\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testAJsonListOfRecordsIsReadByTheGenerator.py::'
+            'testKeysTheGeneratorCannotReadAreNeverCalledAbsent'
+        ),
+        source='vaibify/gui/deterministicTestWriter.py',
+        old=('    if _flistOutputsWithUnreadNames(listdictReports):\n'),
+        new=('    if False:\n'),
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testAJsonListOfRecordsIsReadByTheGenerator.py::'
+            'testUnreadKeysLeaveANamedErrorAndNothingWritten'
+        ),
+        source='vaibify/gui/deterministicTestWriter.py',
+        old=('        return _fsDescribeUnreadLayouts(listdictReports)\n'),
+        new=('        return ""\n'),
     ),
 ]

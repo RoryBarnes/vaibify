@@ -86,6 +86,7 @@ SET_PRIOR_TEMPLATE_HASHES = frozenset({
     "2f2bcca297cdbe84", "a0b0edd935351486", "cb40b69c8238fb37",
     "306871107a074847", "58c5e9fcc16b62ec",
     "15914651d5c3886f", "8b0221fffe19b9af",
+    "bfc1b56b32586ac9",
 })
 
 
@@ -572,22 +573,37 @@ def _flistLoadColumns(sFullPath, sFormat):
     return _flistLoadHeaderTokens(sFullPath)
 
 
-def _flistLoadJsonKeys(sFullPath):
-    """Load top-level keys from a JSON file.
+def _flistKeysOfEveryRecord(listValues):
+    """Return the keys every object in a JSON list carries."""
+    listRecords = [item for item in listValues if isinstance(item, dict)]
+    if not listRecords:
+        return []
+    return [
+        sKey for sKey in listRecords[0]
+        if all(sKey in dictRecord for dictRecord in listRecords)
+    ]
 
-    A file whose JSON is itself a string of JSON (written as
+
+def _flistLoadJsonKeys(sFullPath):
+    """Load the keys a JSON file carries.
+
+    An object's own keys; for a list of records, the keys every record
+    carries, so a key that one record loses is a key not found. A file
+    whose JSON is itself a string of JSON (written as
     json.dumps(json.dumps(...))) is decoded once more, as the
     quantitative tests' loader and the generator both do.
     """
     with open(sFullPath, encoding="utf-8") as fileHandle:
-        dictData = json.load(fileHandle)
-    if isinstance(dictData, str):
+        jsonData = json.load(fileHandle)
+    if isinstance(jsonData, str):
         try:
-            dictData = json.loads(dictData)
+            jsonData = json.loads(jsonData)
         except ValueError:
             return []
-    if isinstance(dictData, dict):
-        return list(dictData.keys())
+    if isinstance(jsonData, list):
+        return _flistKeysOfEveryRecord(jsonData)
+    if isinstance(jsonData, dict):
+        return list(jsonData.keys())
     return []
 
 

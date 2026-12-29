@@ -7204,7 +7204,11 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 1214 -> 1224 (2026-12-24): JSON that is itself a string of JSON
     # is decoded once more, as the quantitative loader does; without it
     # the generator found no values or keys in such files.
-    "introspectionScript.py": 1224,
+    # 1224 -> 1254 (2026-12-28): a JSON file whose top level is a list
+    # is read as the same list under a key was (record keys, every
+    # number), and keys in a layout still unread are reported, so the
+    # generator never states "no keys" of a file that has some.
+    "introspectionScript.py": 1254,
     # +30 (2026-08-24): per-category deterministic generation. A
     # researcher or agent asking for one tier must not have the other
     # two silently rewritten underneath them, so each write is gated
