@@ -25,6 +25,7 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
+from tests import confinedRemoveDouble
 from tests.testCarrierMigratedRoutes import (
     DockerDoubleThatCallsTheRealGates,
     S_INTROSPECT_COMMAND_MARKER,
@@ -126,12 +127,20 @@ class DockerDoubleForGeneration(DockerDoubleThatCallsTheRealGates):
         if (S_INTROSPECT_COMMAND_MARKER in sCommand
                 and sCommand.startswith("python3 ")):
             return (0, json.dumps([self.dictReport]))
-        if sCommand.startswith("rm -f -- "):
-            for sPath in list(self._dictFiles):
-                if f"'{sPath}'" in sCommand:
-                    del self._dictFiles[sPath]
-                    self.setExistingPaths.discard(sPath)
         return tExec
+
+    def _fnForgetPath(self, sPath):
+        del self._dictFiles[sPath]
+        self.setExistingPaths.discard(sPath)
+
+    def ftRunProgramWithStdin(self, sContainerId, listCommand, baStdin):
+        """Gate and record the exec, then answer the confined delete."""
+        tExecResult = super().ftRunProgramWithStdin(
+            sContainerId, listCommand, baStdin)
+        if not confinedRemoveDouble.fbIsTheConfinedRemoveProgram(listCommand):
+            return tExecResult
+        return confinedRemoveDouble.ftAnswerConfinedRemove(
+            self._dictFiles, baStdin, self._fnForgetPath)
 
 
 @pytest.fixture

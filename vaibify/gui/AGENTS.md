@@ -150,9 +150,18 @@ docstring; read it in full before modifying any transition.
 Summary of the fields and invariants:
 
 - `sUnitTest`, `sIntegrity`, `sQualitative`, `sQuantitative` — each is
-  `untested | passed | failed | unnecessary`; `unnecessary` marks a
-  category with no commands, counts as green, and survives
-  invalidation.
+  `untested | passed | failed | unnecessary`. `unnecessary` marks a
+  field with nothing to run and an answer for that: a category with no
+  commands that states a reason it does not apply or belongs to a step
+  that need not answer, and the aggregate of a step with no test
+  command at all. It survives invalidation. A category with no commands
+  and no reason on a step that must answer is `untested`, and the
+  Level 1 gate reads each category's answer from `dictTests`
+  (`stepPredicates.fsTestCategoryAnswer`), never from this word: the
+  `reproducibility-lane` skill has the rule. The poll ships each
+  step's answers and Unit Tests verdict (`dictTestAnswersByStep`,
+  `testCategoryAnswers.py`), and every test-run answer carries the
+  same for its step, so the page folds no test verdict.
 - `sUser` — `untested | passed | failed | stale`.
 - `sPlotStandards` — `passed | stale`.
 - `bUpstreamModified` flags a step whose upstream outputs have
@@ -173,7 +182,64 @@ Invariants:
   `sUnitTest` and every test category to `untested` (an `unnecessary`
   category stays). Only the upstream files a step names by `{step:…}`
   token count, and only when their bytes differ from the ones the step
-  recorded consuming (`dictConsumedUpstreamDigests`).
+  recorded consuming (`dictConsumedUpstreamDigests`). One function
+  judges each dependency edge, `_fsJudgeUpstreamEdge`. For a step with
+  a measured output the flag is "any edge is stale"; a step with none
+  is not judged, so its edges read `unknown` and its flag is left as it
+  stood, and there the two can differ. Every poll ships each edge's
+  verdict and sentence (`dictDependencyEdgesByStep`,
+  `dependencyEdges.py`), and the badge's own verdict folded from them
+  (`dictDependencyVerdictByStep`), for the Dependencies badge, which
+  computes none of it; the sentence for an unjudged edge says the step has no output
+  to compare and whether it is flagged all the same. An upstream step's
+  test files never enter the judgment.
+  `testAnEdgeIsStaleExactlyWhenTheFlagIsSet` binds the two for a step
+  that has run, and `testAStepWithNoOutputKeepsItsFlagAndItsEdgeSaysSo`
+  holds the other case.
+- A sign-off also records the bytes of the scripts the step's commands
+  name (`dictUserVerifiedScriptHashes`) as evidence, never as something
+  attested, and no poll writes that key. A script the record holds, or
+  one the poll hashed, is judged by content
+  (`scriptChangeEvidence.py`): the recorded bytes say nothing, whatever
+  the mtime; other bytes ask for a run only on evidence (an output of
+  the script's OWN kind is older than it, its last run saw it change
+  while running, or the step declares no output of that kind and no
+  run recorded it), and never when that script's last successful run
+  started from those bytes (`dictScriptHashes` in `dictRunStats`, kept
+  per script). Only a run writes that record: a client's step update
+  never sets or drops it (`fdictCarryRunScriptRecord`). Any other
+  script, and every script of a sign-off with no record, keeps the
+  timestamp rule unchanged. The manifest shortcut never clears a
+  content verdict (`testTheManifestNeverClearsAChangedScriptAtTheGate`).
+- A test category's state is the marker's fold over every
+  category-named file present in the step's `tests/` folder, not over
+  the declared commands. A file holding a category back that no
+  declared command names is listed in the state (`listUndeclaredFiles`,
+  or `listCoverageUnknownFiles` when a command cannot be read word for
+  word as plain pytest: a script, a shell expansion, an option or
+  variable that adds arguments; `testCommandCoverage.py`). A file
+  proven undeclared whose last results still pass holds nothing back:
+  it is listed apart (`listUndeclaredPassingFiles`) with the hub's
+  warning (`sUndeclaredPassingNote`), feeds no blocker and never
+  enters `dictUnrunTestFiles`, and is left out, list and sentence, for
+  a category the step does not count (`_fbCategoryDemandsAResult`). A
+  route that ran tests applies the
+  marker-derived states for the runs it made, and the exit status sets
+  a category only where the marker does not speak for it
+  (`testCategoryVerdict.py`). A category holding a file no command is
+  known to name, with results from an earlier run, is not the run's to
+  judge (`_fsetCategoriesTheRunCannotJudge`): its answer carries no
+  state for it, no exit status writes over it, and the step holds the
+  value it had before the run, or `failed` when one of the run's own
+  tests failed. Currency is the poll's judgment alone; do not hand a
+  route hash verdicts, and do not have it count or discount an earlier
+  run's results. The same two marker readings bracket the
+  hub's memory of which runs it started (`hubStartedTestRuns.py`),
+  which the poll ships as `bHubStarted` so the page never calls the
+  hub's own run external. A test-run route also answers with the
+  fingerprints of the workflow as it saved it: the run stores the
+  tests' output in the step, so the fingerprint a client read before
+  the run is stale afterwards.
 
 Any change to these transitions is an ask-first operation — consult
 the user before proceeding.

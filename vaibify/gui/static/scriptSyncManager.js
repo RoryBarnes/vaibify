@@ -1966,6 +1966,75 @@ var VaibifySyncManager = (function () {
         _fnDismissPicklist(
             document.getElementById("rowOverflowMenu"));
         _fnDetachAutoDismissListeners();
+        _dictActionMenuAnchor = null;
+    }
+
+    /* What an open action menu hangs from, or null when none is open:
+       sSelector finds the control again after a render replaces it,
+       and fbStillValid says whether the thing the menu acts on is
+       still the one it was opened for. */
+    var _dictActionMenuAnchor = null;
+
+    function fnDismissPicklistsBeforeRender() {
+        /* A re-render replaces the rows every menu hangs from, so the
+           row and remote menus close: their anchors are gone. An
+           action menu that named its anchor is left open and moved to
+           the anchor's replacement once the render is done
+           (fnReanchorActionMenuAfterRender). It used to close with the
+           rest, so a poll landing while the researcher read a menu
+           took the menu away from under the pointer. */
+        if (_dictActionMenuAnchor) return;
+        fnDismissAllPicklists();
+    }
+
+    function fnReanchorActionMenuAfterRender() {
+        /* The menu closes when what it acts on was replaced: a choice
+           would then land on something the researcher did not open it
+           for. Otherwise it stays. Its control may not be back yet (a
+           row filled when a fetch answers), so a missing control
+           leaves the menu where it is rather than closing it; and the
+           render's own scrolling is not the researcher moving away, so
+           the scroll listener is armed afresh, a frame late. */
+        var dictAnchor = _dictActionMenuAnchor;
+        if (!dictAnchor) return;
+        var elMenu = document.getElementById("rowOverflowMenu");
+        if (!elMenu || elMenu.hidden || !dictAnchor.fbStillValid()) {
+            fnDismissAllPicklists();
+            return;
+        }
+        _fnDetachAutoDismissListeners();
+        _fnAttachAutoDismissListeners();
+        var elAnchor = document.querySelector(dictAnchor.sSelector);
+        if (elAnchor) _fnPositionPicklist(elMenu, elAnchor);
+    }
+
+    function _flistEnabledMenuItems(elMenu) {
+        return Array.prototype.slice.call(
+            elMenu.querySelectorAll(".picklist-item:not([disabled])"));
+    }
+
+    function _fnHandleActionMenuKey(event) {
+        /* Arrow keys move between the choices, and Escape closes the
+           menu and returns to the control that opened it. */
+        var elMenu = document.getElementById("rowOverflowMenu");
+        if (!elMenu || elMenu.hidden) return;
+        var listItems = _flistEnabledMenuItems(elMenu);
+        var iFocused = listItems.indexOf(document.activeElement);
+        if (event.key === "Escape") {
+            var elAnchor = _dictActionMenuAnchor
+                ? document.querySelector(_dictActionMenuAnchor.sSelector)
+                : null;
+            fnDismissAllPicklists();
+            if (elAnchor) elAnchor.focus();
+        } else if (event.key === "ArrowDown" && listItems.length) {
+            listItems[(iFocused + 1) % listItems.length].focus();
+        } else if (event.key === "ArrowUp" && listItems.length) {
+            listItems[(iFocused + listItems.length - 1) %
+                listItems.length].focus();
+        } else {
+            return;
+        }
+        event.preventDefault();
     }
 
     var _fnAutoDismissHandler = null;
@@ -2020,8 +2089,19 @@ var VaibifySyncManager = (function () {
             (dictItem.bPrimary ? " primary" : "");
         elBtn.setAttribute("role", "menuitem");
         elBtn.textContent = dictItem.sLabel;
+        if (dictItem.bCurrent) {
+            /* The state the control already holds: marked, and not a
+               choice. Choosing it would send a save that changes
+               nothing. */
+            elBtn.classList.add("current", "disabled");
+            elBtn.setAttribute("aria-current", "true");
+            elBtn.setAttribute("aria-disabled", "true");
+            elBtn.disabled = true;
+            elBtn.textContent = "\u2713 " + dictItem.sLabel;
+        }
         elBtn.addEventListener("click", function (event) {
             event.stopPropagation();
+            if (dictItem.bCurrent) return;
             fnOnSelect(dictItem);
         });
         elLi.appendChild(elBtn);
@@ -2257,6 +2337,57 @@ var VaibifySyncManager = (function () {
         });
         _fnPositionPicklist(elMenu, elAnchor);
         _fnAttachAutoDismissListeners();
+    }
+
+    var S_MENU_TARGET_CHANGED = "The project changed while this menu " +
+        "was open, so nothing was sent. Open the menu again.";
+
+    function fnOpenActionMenu(
+        elAnchor, listItems, fnOnSelect, dictAnchor
+    ) {
+        /* A small menu of actions under a control that is not a file
+           row: the same menu element, items and dismissal the row
+           menu uses, so there is one menu on screen and one way it
+           closes. Each item is {sLabel, sAction}; the choice is handed
+           to fnOnSelect after the menu has closed. dictAnchor
+           ({sSelector, fbStillValid}) keeps the menu open through a
+           re-render: see fnReanchorActionMenuAfterRender. The first
+           choice takes the focus, so the menu works from the
+           keyboard. A choice is checked against fbStillValid as it is
+           made: renders are held while a pointer is down, so a reload
+           landing during the press replaced the step and left the
+           menu open over it, and the choice went to whatever step
+           then sat at that position. */
+        var elMenu = document.getElementById("rowOverflowMenu");
+        if (!elMenu) return;
+        fnDismissAllPicklists();
+        _dictActionMenuAnchor = dictAnchor || null;
+        if (!elMenu.dataset.actionKeysBound) {
+            elMenu.addEventListener("keydown", _fnHandleActionMenuKey);
+            elMenu.dataset.actionKeysBound = "1";
+        }
+        var elList = elMenu.querySelector(".picklist-items");
+        elList.innerHTML = "";
+        listItems.forEach(function (dictItem) {
+            elList.appendChild(_fnRenderPicklistItem(
+                dictItem,
+                function (dictSelected) {
+                    var bStillValid = !dictAnchor ||
+                        dictAnchor.fbStillValid();
+                    fnDismissAllPicklists();
+                    if (!bStillValid) {
+                        VaibifyApp.fnShowToast(
+                            S_MENU_TARGET_CHANGED, "warning");
+                        return;
+                    }
+                    fnOnSelect(dictSelected);
+                },
+            ));
+        });
+        _fnPositionPicklist(elMenu, elAnchor);
+        _fnAttachAutoDismissListeners();
+        var listEnabled = _flistEnabledMenuItems(elMenu);
+        if (listEnabled.length) listEnabled[0].focus();
     }
 
     function _fnHandleRowOverflowSelect(dictItem, dictRow) {
@@ -3373,6 +3504,9 @@ var VaibifySyncManager = (function () {
         fnResetState: fnResetState,
         fnOpenRemotePicklistForBadge: fnOpenRemotePicklistForBadge,
         fnOpenRowOverflowMenu: fnOpenRowOverflowMenu,
+        fnOpenActionMenu: fnOpenActionMenu,
+        fnDismissPicklistsBeforeRender: fnDismissPicklistsBeforeRender,
+        fnReanchorActionMenuAfterRender: fnReanchorActionMenuAfterRender,
         fnViewDetailRow: fnViewDetailRow,
         fnDismissAllPicklists: fnDismissAllPicklists,
         fnOpenGitIdentityModal: fnOpenGitIdentityModal,

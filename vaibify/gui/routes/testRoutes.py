@@ -22,6 +22,7 @@ from ..routeContext import (
     fdictRequireLaneTupleForCommit,
     ffilesForWorkflow,
     fdictCommitWorkflowSave,
+    fdictFingerprintsAsSaved,
     fgenericRunWorkerUnderTheDrain,
     fnRejectAgentTokenLane,
 )
@@ -44,6 +45,7 @@ from ..pipelineServer import (
     SaveAndRunTestRequest,
     TestGenerateCategoryRequest,
     TestGenerateRequest,
+    UnusedTestFilesRequest,
     WORKSPACE_ROOT,
     fdictRequireWorkflow,
     fdictConfinedWriteKeywords,
@@ -54,6 +56,10 @@ from ..pipelineServer import (
 from ..testGenerator import T_GENERATED_TEST_CATEGORIES
 from .. import researcherNotices
 from .. import standardsFiles
+from .. import supersededTests
+from .. import testCategoryAnswers
+from .. import testCategoryVerdict
+from .. import unusedTestFiles
 from ..pipelineUtils import MissingStepOutputsError, fsLabelFromStepIndex
 from ..serverMiddleware import fbRequestRidesAgentLane
 from ..testStatusManager import (
@@ -141,7 +147,7 @@ async def _fdictRunTestGeneration(
 
     def fdictGenerateOrRefuse():
         try:
-            return fdictGenerate(
+            dictGenerated = fdictGenerate(
                 dictCtx["docker"], sContainerId, iStepIndex,
                 dictWorkflow, dictVars,
                 request.bUseApi, sApiKey,
@@ -149,6 +155,10 @@ async def _fdictRunTestGeneration(
                 bDeterministic=request.bDeterministic,
                 bForceOverwrite=request.bForceOverwrite,
             )
+            supersededTests.fnPlanSupersededRemovals(
+                dictCtx["docker"], sContainerId, dictWorkflow,
+                iStepIndex, dictGenerated)
+            return dictGenerated
         except MissingStepOutputsError as error:
             # Decided before anything is written, so it is carried
             # back as a refusal rather than poisoning the record.
@@ -200,11 +210,17 @@ def _fnApplyGeneratedTests(
     dictTests = dictStep.setdefault("dictTests", {})
     dictVerification = dictStep.setdefault("dictVerification", {})
     for sCategory, sVerifKey in _LIST_TEST_CATEGORIES:
-        if sCategory in dictResult:
-            dictTests[sCategory] = dictResult[sCategory]
-            _fnSetAxisForGeneratedCategory(
-                dictVerification, sVerifKey, dictResult[sCategory],
-            )
+        # Only tests replace a reason the researcher stated.
+        if sCategory not in dictResult or (
+                testCategoryAnswers.fbResearcherReasonStands(
+                    dictTests.get(sCategory), dictResult[sCategory])):
+            continue
+        dictTests[sCategory] = (
+            testCategoryAnswers.fdictSelectGeneratedCategoryToStore(
+                dictStep, dictResult[sCategory]))
+        _fnSetAxisForGeneratedCategory(
+            dictVerification, sVerifKey, dictResult[sCategory],
+        )
     fnMigrateAbsoluteTestPaths(
         dictWorkflow, dictWorkflow.get("sProjectRepoPath", ""),
     )
@@ -295,41 +311,51 @@ async def _fnRefuseGenerationWithoutOutputs(
         )
 
 
-def _fnRemoveFilesOfInapplicableCategories(
-    dictCtx, sContainerId, dictResult, requestHttp,
+def _fnRemoveFilesTheGenerationRetired(
+    dictCtx, sContainerId, dictWorkflow, dictResult, requestHttp,
 ):
-    """Remove the unmodified files of categories that became N/A.
+    """Remove the unmodified files a generation no longer needs.
 
-    The generator proved each file unmodified before naming it; the
-    removal runs under the same mode-(a) helper admission as the
-    tests-directory removal. ``listFilesToRemove`` never reaches the
-    workflow document.
+    Files of a category that became N/A and the earlier pairs a
+    regenerated category supersedes (``supersededTests``) go by one
+    confined delete under one mode-(a) helper admission. Neither list
+    reaches the workflow document; the report says what was kept.
     """
     listPaths = []
     for sCategory, _sVerifKey in _LIST_TEST_CATEGORIES:
         dictCategory = dictResult.get(sCategory)
         if isinstance(dictCategory, dict):
             listPaths.extend(dictCategory.pop("listFilesToRemove", []))
-    if not listPaths:
-        return
+    listRemovals = supersededTests.flistBuildRemovals(
+        dictResult, listPaths, dictWorkflow.get("sProjectRepoPath", ""))
+    baRequest = supersededTests.fbaEncodeSendableRemovals(listRemovals)
+    tExecResult = None
+    if baRequest:
+        tExecResult = _ftRunConfinedRemoval(
+            dictCtx, sContainerId, requestHttp, baRequest,
+            "Removing tests that no longer apply", "remove-retired-tests")
+    supersededTests.fnRecordRemovalReport(dictResult, listRemovals, tExecResult)
+
+
+def _ftRunConfinedRemoval(
+    dictCtx, sContainerId, requestHttp, baRequest, sPurpose, sOperation,
+):
+    """Run the confined delete on its request under one mode-(a) admission."""
     from .. import commitCarrier
+    from vaibify.config.registryManager import fbIsHostProject
+    from vaibify.docker import confinedRemove
     dictLaneTuple = fdictRequireLaneTupleForCommit(
-        requestHttp, sContainerId, "Removing tests that no longer apply",
-    )
-    sCommand = "rm -f -- " + " ".join(
-        fsShellQuote(sPath) for sPath in listPaths
-    )
-    commitCarrier.fdictCommitSynchronousMutation(
+        requestHttp, sContainerId, sPurpose)
+    listArguments = confinedRemove.flistRemoveProgramArguments(
+        fbIsHostProject(sContainerId))
+    return commitCarrier.fdictCommitSynchronousMutation(
         requestHttp.app.state, dictLaneTuple["sContainerName"],
-        sContainerId, dictLaneTuple, "helper", "remove-inapplicable-tests",
-        lambda: dictCtx["docker"].ftResultExecuteCommand(
-            sContainerId, sCommand,
+        sContainerId, dictLaneTuple, "helper", sOperation,
+        lambda: dictCtx["docker"].ftRunProgramWithStdin(
+            sContainerId, listArguments, baRequest,
         ),
-        {
-            "iHolderPid": os.getpid(),
-            "iHolderProcessGroup": os.getpgrp(),
-        },
-    )
+        {"iHolderPid": os.getpid(), "iHolderProcessGroup": os.getpgrp()},
+    )["result"]
 
 
 def _fdictBuildGenerateResponse(dictResult, dictWorkflow, iStepIndex):
@@ -342,18 +368,20 @@ def _fdictBuildGenerateResponse(dictResult, dictWorkflow, iStepIndex):
     from ..pipelineUtils import fdictStepWithLabel
     return {
         "dictStep": fdictStepWithLabel(dictWorkflow, iStepIndex),
-        "sWorkflowFingerprint": (
-            workflowManager.fsComputeWorkflowFingerprint(dictWorkflow)
-        ),
-        "sExactSourceFingerprint": dictWorkflow.get(
-            "_sSourceFingerprint", "",
-        ),
+        "dictTestAnswers": testCategoryVerdict.fdictTestAnswersOfStep(
+            dictWorkflow["listSteps"][iStepIndex]),
+        **fdictFingerprintsAsSaved(dictWorkflow),
         "bGenerated": True,
         "dictIntegrity": dictResult.get("dictIntegrity", {}),
         "dictQualitative": dictResult.get(
             "dictQualitative", {}),
         "dictQuantitative": dictResult.get(
             "dictQuantitative", {}),
+        "sSupersededNotice": supersededTests.fsDescribeKeptFiles(
+            dictResult.get(supersededTests.S_SUPERSEDED_KEPT_KEY)),
+        "listSupersededKeptFiles": [
+            dictKept["sFile"] for dictKept in
+            dictResult.get(supersededTests.S_SUPERSEDED_KEPT_KEY) or []],
     }
 
 
@@ -796,8 +824,8 @@ def _fnRegisterDeterministicGenerate(app, dictCtx):
                     "listModifiedFiles", []
                 ),
             }
-        _fnRemoveFilesOfInapplicableCategories(
-            dictCtx, sContainerId, dictResult, requestHttp,
+        _fnRemoveFilesTheGenerationRetired(
+            dictCtx, sContainerId, dictWorkflow, dictResult, requestHttp,
         )
         _fnApplyGeneratedTests(
             dictCtx, sContainerId, dictWorkflow,
@@ -850,8 +878,8 @@ def _fnRegisterTestGenerate(app, dictCtx):
                     "listModifiedFiles", []
                 ),
             }
-        _fnRemoveFilesOfInapplicableCategories(
-            dictCtx, sContainerId, dictResult, requestHttp,
+        _fnRemoveFilesTheGenerationRetired(
+            dictCtx, sContainerId, dictWorkflow, dictResult, requestHttp,
         )
         _fnApplyGeneratedTests(
             dictCtx, sContainerId, dictWorkflow,
@@ -905,20 +933,16 @@ def _fnRegisterTestGenerate(app, dictCtx):
         _fdictCommitTestDirectoryRemoval(
             dictCtx, sContainerId, dictWorkflow, dictStep, requestHttp,
         )
-        dictStep["dictTests"] = {
-            "dictQualitative": {
-                "saCommands": [], "sFilePath": "",
-            },
-            "dictQuantitative": {
-                "saCommands": [],
-                "sFilePath": "",
-                "sStandardsPath": "",
-            },
-            "dictIntegrity": {
-                "saCommands": [], "sFilePath": "",
-            },
-            "listUserTests": [],
-        }
+        # The researcher's stated reasons are not generated tests.
+        dictStep["dictTests"] = testCategoryAnswers.fdictCarryResearcherReasons(
+            dictStep.get("dictTests"), {
+                "dictQualitative": {"saCommands": [], "sFilePath": ""},
+                "dictQuantitative": {
+                    "saCommands": [], "sFilePath": "", "sStandardsPath": "",
+                },
+                "dictIntegrity": {"saCommands": [], "sFilePath": ""},
+                "listUserTests": [],
+            })
         dictStep["saTestCommands"] = []
         dictVerification = dictStep.setdefault(
             "dictVerification", {})
@@ -932,6 +956,55 @@ def _fnRegisterTestGenerate(app, dictCtx):
             "Recording the deleted tests",
         )
         return {"bSuccess": True}
+
+    @ffnAgentAction("delete-unused-test-files")
+    @app.post(
+        "/api/steps/{sContainerId}/{iStepIndex}/delete-unused-test-files"
+    )
+    @ffnDeclareCarrierMode(S_CARRIER_MODE_A_SYNCHRONOUS)
+    async def fdictDeleteUnusedTestFiles(
+        sContainerId: str, iStepIndex: int,
+        request: UnusedTestFilesRequest, requestHttp: Request,
+    ):
+        dictCtx["require"](sContainerId)
+        dictWorkflow = fdictRequireWorkflow(
+            dictCtx["workflows"], sContainerId
+        )
+        return _fdictDeleteUnusedTestFiles(
+            dictCtx, sContainerId, dictWorkflow, iStepIndex,
+            request.listTestFileNames, requestHttp,
+        )
+
+
+def _fdictDeleteUnusedTestFiles(
+    dictCtx, sContainerId, dictWorkflow, iStepIndex, listNames, requestHttp,
+):
+    """Delete named test files no command runs, each with its unclaimed pair.
+
+    The hub re-checks every name against the step as it is now
+    (``unusedTestFiles``) and refuses the whole request if any one may
+    not go. The answer is the confined delete's own report.
+    """
+    listSteps = dictWorkflow.get("listSteps", [])
+    if not 0 <= iStepIndex < len(listSteps):
+        raise HTTPException(404, "No step at that position.")
+    dictPlan = unusedTestFiles.fdictPlanRemoval(
+        listSteps[iStepIndex], listNames,
+        dictWorkflow.get("sProjectRepoPath", ""))
+    if dictPlan["listRefused"]:
+        raise HTTPException(409, {
+            "sRefusal": unusedTestFiles.S_REFUSAL_NOT_UNUSED,
+            "sMessage": unusedTestFiles.fsDescribeRefusal(
+                dictPlan["listRefused"]),
+        })
+    from vaibify.docker import confinedRemove
+    tExecResult = _ftRunConfinedRemoval(
+        dictCtx, sContainerId, requestHttp,
+        confinedRemove.fbaEncodeRemoveRequest(dictPlan["listRemovals"]),
+        "Deleting test files no command runs", "remove-unused-tests")
+    return unusedTestFiles.fdictDescribeOutcome(
+        dictPlan["listRemovals"], tExecResult,
+        fsLabelFromStepIndex(dictWorkflow, iStepIndex))
 
 
 def _fsResolveTestFilePath(sFilePath, sProjectRepoPath, sProjectRoot):
@@ -1169,20 +1242,26 @@ def _fnRegisterTestSaveAndRun(app, dictCtx):
                 sFilePath, request.sContent,
                 sProjectRepoPath or sProjectRoot,
             )
-            return _ftRunSaveAndRunTest(
-                dictCtx["docker"], sContainerId, dictStep,
-                dictWorkflow, sFilePath,
-            )
+            return testCategoryVerdict.ftRunThenReadCategoryStates(
+                dictCtx["docker"], sContainerId, dictWorkflow, dictStep,
+                lambda: _ftRunSaveAndRunTest(
+                    dictCtx["docker"], sContainerId, dictStep,
+                    dictWorkflow, sFilePath))
 
-        iLevelBefore, tExecResult = await _ftProbeLevelThenRunUnderTheDrain(
+        iLevelBefore, tRun = await _ftProbeLevelThenRunUnderTheDrain(
             dictCtx, sContainerId, dictWorkflow, requestHttp,
             "save-and-run-test", ftWriteThenRunTheTest,
         )
+        tExecResult, dictCategoryStates = tRun
         bPassed = tExecResult.iExitCode == 0
+        sUnitTestBefore = dictStep.get("dictVerification", {}).get("sUnitTest")
         _fnRecordTestResult(dictStep, bPassed, dictWorkflow, iStepIndex)
         _fnRegisterTestCommand(
             dictStep, bPassed, sFilePath, sProjectRepoPath or sProjectRoot,
         )
+        dictVerdict = testCategoryVerdict.fdictApplyVerdictOfSavedTest(
+            dictWorkflow, iStepIndex, sFilePath, sUnitTestBefore,
+            dictCategoryStates)
         fdictCommitWorkflowSave(
             dictCtx, sContainerId, dictWorkflow, requestHttp,
             "Recording the test result",
@@ -1191,7 +1270,9 @@ def _fnRegisterTestSaveAndRun(app, dictCtx):
             dictCtx, sContainerId, dictWorkflow, iStepIndex,
             iLevelBefore, requestHttp,
         )
-        return _fdictBuildSaveRunResponse(bPassed, tExecResult)
+        return dict(
+            _fdictBuildSaveRunResponse(bPassed, tExecResult), **dictVerdict,
+            **fdictFingerprintsAsSaved(dictWorkflow))
 
 
 def _fnRegisterTestRun(app, dictCtx):
@@ -1217,21 +1298,21 @@ def _fnRegisterTestRun(app, dictCtx):
         if not listCmds:
             raise HTTPException(400, "No test commands")
 
-        def fdictRunEveryCategory():
-            return _fdictRunAllTestCategories(
-                dictCtx, sContainerId, dictStep,
-                sRepoRoot=dictWorkflow.get("sProjectRepoPath", ""),
-                sWorkflowSlug=fsWorkflowSlugFromPath(
-                    workflowManager.fsWorkflowLoadedFromPath(
-                        dictWorkflow)),
-            )
+        def ftRunEveryCategory():
+            return testCategoryVerdict.ftRunThenReadCategoryStates(
+                dictCtx["docker"], sContainerId, dictWorkflow, dictStep,
+                lambda: _fdictRunAllTestCategories(
+                    dictCtx, sContainerId, dictStep,
+                    sRepoRoot=dictWorkflow.get("sProjectRepoPath", ""),
+                    sWorkflowSlug=fsWorkflowSlugFromPath(
+                        workflowManager.fsWorkflowLoadedFromPath(
+                            dictWorkflow))))
 
-        (iLevelBefore, dictCategoryResults) = (
-            await _ftProbeLevelThenRunUnderTheDrain(
-                dictCtx, sContainerId, dictWorkflow, requestHttp,
-                "run-tests", fdictRunEveryCategory,
-            )
+        iLevelBefore, tRun = await _ftProbeLevelThenRunUnderTheDrain(
+            dictCtx, sContainerId, dictWorkflow, requestHttp,
+            "run-tests", ftRunEveryCategory,
         )
+        dictCategoryResults, dictCategoryStates = tRun
         if not dictCategoryResults:
             raise HTTPException(
                 500,
@@ -1245,6 +1326,9 @@ def _fnRegisterTestRun(app, dictCtx):
         )
         _fnRecordTestResult(
             dictStep, bAllPassed, dictWorkflow, iStepIndex)
+        dictVerdict = testCategoryVerdict.fdictApplyVerdictOfRun(
+            dictWorkflow, iStepIndex, dictCategoryStates,
+            testCategoryVerdict.flistCategoriesARunSpeaksFor(dictStep))
         fdictCommitWorkflowSave(
             dictCtx, sContainerId, dictWorkflow, requestHttp,
             "Recording the test results",
@@ -1253,8 +1337,9 @@ def _fnRegisterTestRun(app, dictCtx):
             dictCtx, sContainerId, dictWorkflow, iStepIndex,
             iLevelBefore, requestHttp,
         )
-        return _fdictBuildTestResponse(
-            bAllPassed, dictCategoryResults)
+        return dict(_fdictBuildTestResponse(
+            bAllPassed, dictCategoryResults), **dictVerdict,
+            **fdictFingerprintsAsSaved(dictWorkflow))
 
     @ffnAgentAction("run-test-category")
     @app.post(
@@ -1285,17 +1370,19 @@ def _fnRegisterTestRun(app, dictCtx):
                 _DICT_TEST_CATEGORY_KEYS[sCategory][0],
             )
             if sInvalid:
-                return None, False, sInvalid
-            return _ftRunCategoryCommands(
-                dictCtx["docker"], sContainerId, dictStep,
-                dictWorkflow, listCmds, sCategory,
-            )
+                return (None, False, sInvalid), {}
+            return testCategoryVerdict.ftRunThenReadCategoryStates(
+                dictCtx["docker"], sContainerId, dictWorkflow, dictStep,
+                lambda: _ftRunCategoryCommands(
+                    dictCtx["docker"], sContainerId, dictStep,
+                    dictWorkflow, listCmds, sCategory))
 
         iLevelBefore, tRun = await _ftProbeLevelThenRunUnderTheDrain(
             dictCtx, sContainerId, dictWorkflow, request,
             "run-test-category", ftRunTheCategory,
         )
-        tExecResult, bPassed, sOutput = tRun
+        (tExecResult, bPassed, sOutput), dictCategoryStates = tRun
+        dictVerdict = {}
         if tExecResult is None:
             dictStep.setdefault("dictVerification", {})[sVerifKey] = "error"
             dictCat["sLastOutput"] = sOutput
@@ -1304,6 +1391,8 @@ def _fnRegisterTestRun(app, dictCtx):
             _fnRecordCategoryOutcome(
                 dictStep, dictCat, sVerifKey, bPassed, sOutput,
             )
+            dictVerdict = testCategoryVerdict.fdictApplyVerdictOfRun(
+                dictWorkflow, iStepIndex, dictCategoryStates, [sCategory])
         workflowManager.fnStampFieldProducer(
             dictWorkflow, dictStep, "dictVerification",
         )
@@ -1316,8 +1405,15 @@ def _fnRegisterTestRun(app, dictCtx):
             iLevelBefore, request,
         )
         if tExecResult is None:
-            return _fdictStandardsErrorResult(sOutput)
-        return _fdictBuildRunCategoryResponse(bPassed, tExecResult)
+            return dict(
+                _fdictStandardsErrorResult(sOutput),
+                dictTestAxes=testCategoryVerdict.fdictTestAxesOfStep(dictStep),
+                dictTestAnswers=testCategoryVerdict.fdictTestAnswersOfStep(
+                    dictStep),
+                **fdictFingerprintsAsSaved(dictWorkflow))
+        return dict(_fdictBuildRunCategoryResponse(
+            bPassed, tExecResult), **dictVerdict,
+            **fdictFingerprintsAsSaved(dictWorkflow))
 
 
 def fnRegisterAll(app, dictCtx):

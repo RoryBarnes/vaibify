@@ -99,6 +99,28 @@ on its heading.
 - **Interrupted promotions**: shown only when a promotion to permanent
   Zenodo was interrupted.
 
+## Inside a step
+
+Click a step in the **Steps** list to expand it. Its Level 1 section
+holds the step's own material and ends with **Verification**:
+
+- **Unit Tests**: expands to three rows, **Integrity Tests**,
+  **Qualitative Tests** and **Quantitative Tests**. A category with
+  neither tests nor a stated reason reads **No tests**. Such a row, and
+  one that states a reason, has a **⋯** menu: **Not applicable…** asks
+  the researcher for the reason; once a reason is stated the menu
+  offers **Change reason…** and **Withdraw reason**. A reason only the
+  test generator stated shows an orange ⚠ on the **Unit Tests** row and
+  on the category's note until the researcher states it themselves
+  with **Change reason…**; it lowers no level. When the step
+  already runs a test outside the categories that is named for the
+  category, the same menu leads with an item that moves that test file
+  into the category.
+- The row labeled with the researcher's user name is their sign-off.
+  Its badge is a button; its menu holds **Sign off** (or
+  **Sign off again** when the sign-off has gone stale),
+  **Mark failed** and **Clear sign-off**. Only the researcher uses it.
+
 ## Common destinations
 
 - Answer the determinism question: Main → Project → **Determinism** →

@@ -762,3 +762,76 @@ correct approach.
   path must move with the path, a stored flag must leave when its
   evidence does, and a verdict must name the condition it found rather
   than the nearest one that already had a sentence.
+- **A control was built on a row its section never drew.** The scan
+  for undeclared dependencies shipped with a Rescan button and a
+  Dismiss button, both rendered on the requirement-row path. The
+  requirement is a Level 1 one, and the Level 1 section of a step is
+  its workbench, which draws no requirement rows. The blocker told the
+  researcher to rescan, the nearest visible button had a similar name
+  and did something else, and the right one existed in the source and
+  on no screen. No test read the screen, so nothing failed. A control
+  is shipped when a browser test clicks it where a researcher would
+  look for it, not when the function that builds it returns the right
+  markup.
+- **A remedy could not clear the state it was shown for.** Three were
+  found in one session. "Rescan dependencies" named a button that was
+  never drawn. "Test category never run — run tests" was shown for a
+  category that had been run and that running could not clear, because
+  an earlier test file left beside its regenerated successor was run
+  by no command. "Script edited after output — re-run" could not clear
+  when the re-run reproduced the same outputs, because the rule
+  compared the script with the sign-off's time, not with the outputs.
+  In each the sentence was true of the common case and written once.
+  When a state can be reached more than one way, the remedy has to be
+  derived from the evidence that produced the state, and a test should
+  apply the remedy and assert the state clears.
+- **The page kept a rule the gate never had.** The Dependencies badge
+  failed a dependency when the upstream step's test files were newer
+  than the downstream outputs. The server's rule for the same edge
+  compared the upstream file's bytes with the ones the step had
+  consumed, and never read test-file times. Regenerating one step's
+  tests, with its data untouched, turned every step below it red on
+  screen while the level gate reported nothing wrong, and the remedy
+  on offer was hours of re-running. The page's rule predated the
+  server's content rule and was never retired when that arrived. When
+  the server learns to answer a question better, look for the copy of
+  the old answer in the page; the fix is for the server to ship its
+  verdict per item and for the page to draw it.
+- **A reason given for a decision was plausible and false.** An agent
+  advised against recording a new field for existing records at the
+  first poll, on the ground that the write would change a published
+  file and so lower a published project's level. The maintainer agreed
+  on that ground. The field lives in the per-machine state file, which
+  is gitignored and never published, so the stated consequence could
+  not happen. The agent had read where the field was written and had
+  not read where that structure is persisted. A claim about what a
+  write will disturb is a claim about which file the bytes land in;
+  check it there before offering it as a reason, and when a reason
+  turns out false, say so and let the decision be made again on its
+  merits.
+- **A delete was guarded where it was easy to look, not where it
+  could go wrong.** The removal of a superseded test file checked that
+  neither the tests folder nor the file was a symbolic link, then ran
+  `rm` on the path. Nothing looked at the folders above, so a step
+  folder swapped for a link carried the delete into another folder,
+  and the content check made a moment earlier by the same path agreed
+  with it. Two more defects sat in the same few lines. "Not the file
+  just written" was decided by comparing names, which is false on a
+  file system that ignores case, where the regeneration deleted its
+  own replacement. And a file's bytes were read into a value where
+  "no file" and "an empty file" were both the empty string, so a test
+  beside an empty standards file was deleted as if it had none. Each
+  was a question about the file system answered from a string. Ask
+  the file system: hold the directory open and act against the
+  descriptor, compare device and inode, and keep "absent" a different
+  value from "empty". The tests that found these used real links, a
+  real hard link and a folder really swapped, which a dictionary of
+  paths cannot model.
+- **A result was read as a verdict.** The page set a test category from
+  the `bPassed` on a run's answer wherever the marker was silent. A
+  result has two values and the hub's verdict has more: a category
+  whose standards file the hub refused is `error`, and the page wrote
+  `failed` over it and saved that. The same shape let one saved test's
+  exit status stand as the whole step's unit-test verdict. When the
+  server holds a verdict, ship the verdict; a caller that must infer
+  it from a narrower fact will infer the nearest thing it can say.

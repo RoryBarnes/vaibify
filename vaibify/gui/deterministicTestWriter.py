@@ -24,6 +24,10 @@ call time, as ``llmTestGeneration`` does, so a patch of a
 import posixpath
 
 from . import testGenerator as moduleGenerator
+from .testCategoryAnswers import (
+    S_NO_DATA_OUTPUTS_SENTENCE,
+    S_REASON_BY_GENERATOR,
+)
 
 
 __all__ = [
@@ -49,7 +53,7 @@ def _fsIntegrityNotApplicableReason(listdictReports, dictStandards):
     if dictStandards["listStandards"]:
         return ""
     if not listdictReports:
-        return "This step declares no output data files to check."
+        return S_NO_DATA_OUTPUTS_SENTENCE
     raise RuntimeError(
         "Integrity standards came out empty although the step's outputs "
         "exist; an existing output always yields existence and size "
@@ -62,18 +66,53 @@ def _fsQualitativeNotApplicableReason(listdictReports, dictStandards):
     if dictStandards["listStandards"]:
         return ""
     if not listdictReports:
-        return "This step declares no output data files to check."
+        return S_NO_DATA_OUTPUTS_SENTENCE
     if not _fbEveryOutputWasAnalyzed(listdictReports):
         return ""
+    if _flistOutputsWithUnreadNames(listdictReports):
+        return ""
+    sUnreadable = _fsDescribeUnreadableNames(listdictReports)
+    if sUnreadable:
+        return sUnreadable
     return (
         "The outputs have no column names or JSON keys to check."
     )
 
 
+def _flistOutputsWithUnreadNames(listdictReports):
+    """Return the outputs that hold keys in a layout the generator cannot read.
+
+    "No keys to check" would be false of such an output, so it is never
+    a reason: the generator says it could not derive the checks, and
+    the category stays without an answer.
+    """
+    return [
+        dictReport.get("sFileName", "") for dictReport in listdictReports
+        if dictReport.get("bHoldsUnreadNames")]
+
+
+def _fsDescribeUnreadableNames(listdictReports):
+    """Return the sentence naming outputs whose names the test cannot read.
+
+    Such an output HAS names, in a format the generated test has no
+    reader for, so "no column names" would be false of it.
+    """
+    listUnreadable = [
+        f"{dictReport.get('sFileName', '')} ({dictReport.get('sFormat', '')})"
+        for dictReport in listdictReports
+        if dictReport.get("listColumnNames")
+        and not moduleGenerator._flistNamesTheTestReadsBack(dictReport)]
+    if not listUnreadable:
+        return ""
+    return (
+        "The generated qualitative test cannot read the names in these "
+        "outputs: " + ", ".join(listUnreadable) + ".")
+
+
 def _fsQuantitativeNotApplicableReason(listdictReports):
     """Return why quantitative checks are N/A, or "" when they apply."""
     if not listdictReports:
-        return "This step declares no output data files to check."
+        return S_NO_DATA_OUTPUTS_SENTENCE
     if not _fbEveryOutputWasAnalyzed(listdictReports):
         return ""
     if any(dictReport.get("listBenchmarks") for dictReport in listdictReports):
@@ -84,14 +123,15 @@ def _fsQuantitativeNotApplicableReason(listdictReports):
 def _fsQualitativeUnknownReason(listdictReports, dictStandards):
     """Return why qualitative checks could not be derived, or "".
 
-    No column names or keys were found, but an output could not be read
-    -- so whether it has any is unknown. That is an error to report,
+    No column names or keys were found, but an output could not be
+    read, or holds keys in a layout the generator does not read -- so
+    "none to check" is unknown or false. That is an error to report,
     never N/A, and never a placeholder test that passes.
     """
     if dictStandards["listStandards"] or not listdictReports:
         return ""
     if _fbEveryOutputWasAnalyzed(listdictReports):
-        return ""
+        return _fsDescribeUnreadLayouts(listdictReports)
     listUnread = [
         f"{dictReport.get('sFileName', '')}: "
         f"{dictReport.get('sError') or 'could not be loaded'}"
@@ -101,6 +141,19 @@ def _fsQualitativeUnknownReason(listdictReports, dictStandards):
     return (
         "Qualitative checks could not be derived because these outputs "
         "could not be read: " + "; ".join(listUnread) + "."
+    )
+
+
+def _fsDescribeUnreadLayouts(listdictReports):
+    """Return the error for outputs whose keys the generator cannot read, or ""."""
+    listUnread = _flistOutputsWithUnreadNames(listdictReports)
+    if not listUnread:
+        return ""
+    return (
+        "Qualitative checks could not be derived because the test "
+        "generator cannot read the layout of these outputs, which do "
+        "hold keys: " + ", ".join(listUnread) + ". Write a qualitative "
+        "test for this step by hand, or state why none applies."
     )
 
 
@@ -272,6 +325,7 @@ def _fdictCarryOutPlan(connectionDocker, sContainerId, dictPlan):
         return {
             "sFilePath": "", "sStandardsPath": "", "saCommands": [],
             "sNotApplicableReason": dictPlan["sNotApplicableReason"],
+            "sNotApplicableBy": S_REASON_BY_GENERATOR,
             "listFilesToRemove": _flistExistingFilesOfPlan(
                 connectionDocker, sContainerId, dictPlan,
             ),

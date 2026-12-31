@@ -276,9 +276,13 @@ def test_the_poll_wire_carries_states_and_a_run_summary_never_the_test_lists(
 
     A marker now holds a node id per test, which is the reason it can
     outgrow the batched read. The wire carries only what the page
-    applies: each category's derived state with its counts and the
-    names of any test file no run has recorded (file names, never node
-    ids), the newest run's identity, and whether that run still stands. The per-run
+    applies: each category's derived state with its counts, the names
+    of any test file no run has recorded and of any that no command is
+    known to run, with the hub's sentences about the latter, and of any
+    left over in a category the step does not count, with its sentence
+    (file names, never node ids), the newest run's identity with the hub's
+    word on whether
+    it started that run, and whether that run still stands. The per-run
     verdicts the file half computes ride a private key that is popped
     before the answer leaves.
 
@@ -291,14 +295,25 @@ def test_the_poll_wire_carries_states_and_a_run_summary_never_the_test_lists(
     dictEntry = json.loads(json.dumps(dictAnswer))["dictTestMarkers"]["0"]
     assert set(dictEntry) == {"dictMarker", "dictCategoryStates", "bStale"}
     assert set(dictEntry["dictMarker"]) == {
-        "sRunId", "fTimestamp", "sRunAtUtc", "iExitStatus"}
+        "sRunId", "fTimestamp", "sRunAtUtc", "iExitStatus", "bHubStarted"}
+    assert dictEntry["dictMarker"]["bHubStarted"] is False
     assert dictEntry["dictMarker"]["sRunId"]
     assert set(dictEntry["dictCategoryStates"]) == set(LIST_CATEGORIES)
     for dictState in dictEntry["dictCategoryStates"].values():
         assert set(dictState) == {
             "sState", "iTotalTests", "iCurrentTests", "iFailedTests",
             "bHasMarkerInfo", "bLegacy", "sNotCurrentBecause",
-            "listNeverRunFiles"}
+            "listNeverRunFiles", "listUndeclaredFiles",
+            "listCoverageUnknownFiles", "sUnrunFilesNote",
+            "listUndeclaredPassingFiles", "sUndeclaredPassingNote",
+            "listUnneededTierFiles", "sUnneededTierNote"}
         assert dictState["sState"] in ("failed", "passed", "untested")
         assert dictState["listNeverRunFiles"] == []
+        assert dictState["listUndeclaredFiles"] == []
+        assert dictState["listCoverageUnknownFiles"] == []
+        assert dictState["sUnrunFilesNote"] == ""
+        assert dictState["listUndeclaredPassingFiles"] == []
+        assert dictState["sUndeclaredPassingNote"] == ""
+        assert dictState["listUnneededTierFiles"] == []
+        assert dictState["sUnneededTierNote"] == ""
     assert "dictTestFiles" not in json.dumps(dictAnswer)

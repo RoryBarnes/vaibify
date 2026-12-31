@@ -9,7 +9,10 @@ import asyncio
 import posixpath
 from datetime import datetime, timezone
 
+from . import testCategoryVerdict
 from . import workflowManager
+from .determinismEnvironment import S_WORKFLOW_PATH_KEY
+from .rerunEvidence import S_RERUN_EVIDENCE_KEY
 from .pipelineUtils import (
     fsLabelFromStepIndex,
     _fnEmitBanner,
@@ -37,20 +40,91 @@ async def _fiRunTestCommands(
     await fnStatusCallback(
         {"sType": "output", "sLine": "--- Running unit tests ---"}
     )
-    dictCategoryResults = await _fdictRunTestsByCategory(
-        connectionDocker, sContainerId, dictStep,
-        sStepDirectory, dictVariables, fnStatusCallback,
-        sStepLabel=sStepLabel,
-    )
-    listAllLog = _flistCollectCategoryLogs(dictCategoryResults)
-    await _fnWriteTestLog(
-        connectionDocker, sContainerId, iStepNumber, listAllLog,
-        dictVariables.get("sRepoRoot", ""),
-    )
+    tMarkerReader = _ftMarkerReaderOfRun(
+        connectionDocker, sContainerId, dictStep, dictVariables)
+    setRunIdsBefore = await _fsetRunIdsBeforeTheTests(tMarkerReader)
+    try:
+        dictCategoryResults = await _fdictRunTestsByCategory(
+            connectionDocker, sContainerId, dictStep,
+            sStepDirectory, dictVariables, fnStatusCallback,
+            sStepLabel=sStepLabel,
+        )
+        listAllLog = _flistCollectCategoryLogs(dictCategoryResults)
+        await _fnWriteTestLog(
+            connectionDocker, sContainerId, iStepNumber, listAllLog,
+            dictVariables.get("sRepoRoot", ""),
+        )
+        dictVerdict = await _fdictVerdictOfTheTests(
+            tMarkerReader, setRunIdsBefore, dictCategoryResults)
+    except BaseException:
+        # The marker was never read again: close the hub's watch on it.
+        if tMarkerReader:
+            testCategoryVerdict.fnStopWatchingForRuns(*tMarkerReader[1:])
+        raise
     await _fnEmitPerCategoryResults(
-        fnStatusCallback, iStepNumber, dictCategoryResults,
-    )
+        fnStatusCallback, iStepNumber, dictCategoryResults, dictVerdict)
     return _fiAggregateTestExitCode(dictCategoryResults)
+
+
+def _ftMarkerReaderOfRun(connectionDocker, sContainerId, dictStep, dictVariables):
+    """Return what reading this step's test marker takes, or () for a rerun.
+
+    The marker is found from the project repository and the workflow's
+    own file, both of which the run's variables carry. The attestation
+    rerun reads none: its tests run in a shadow copy, and its events
+    describe that copy, never the project the dashboard shows.
+    """
+    if dictVariables.get(S_RERUN_EVIDENCE_KEY) is not None:
+        return ()
+    dictWorkflowOfRun = {
+        "sProjectRepoPath": dictVariables.get("sRepoRoot", ""),
+        workflowManager.S_LOADED_FROM_KEY: dictVariables.get(
+            S_WORKFLOW_PATH_KEY, ""),
+    }
+    return (connectionDocker, sContainerId, dictWorkflowOfRun, dictStep)
+
+
+async def _fsetRunIdsBeforeTheTests(tMarkerReader):
+    """Return the run ids the marker holds before the tests run.
+
+    Also opens the hub's watch on the marker, so a poll that reads it
+    while the tests run knows the new run is the hub's own.
+    """
+    if not tMarkerReader:
+        return set()
+    setRunIds = await asyncio.to_thread(
+        testCategoryVerdict.fsetRunIdsOnRecord, *tMarkerReader)
+    # Opened here, with no await before the tests start, so a cancelled
+    # read cannot leave a watch that nothing closes.
+    testCategoryVerdict.fnWatchForRunsOfStep(*tMarkerReader[1:], setRunIds)
+    return setRunIds
+
+
+async def _fdictVerdictOfTheTests(
+    tMarkerReader, setRunIdsBefore, dictCategoryResults,
+):
+    """Return the hub's verdict on the runs just made; {} for a rerun.
+
+    The exit status of a test command says nothing about a test file
+    the command did not run, so the event carries what the marker says
+    of the runs this step just made (``testCategoryVerdict``), and the
+    hub's value for each test axis (``dictTestAxes``) for the page to
+    store as given. Nothing here writes to the step: the page applies
+    the event and the poll owns the step's saved state. With no
+    marker, one that could not be read, or one that speaks for no
+    category, the axes are what the hub makes of the exit statuses,
+    and an axis it left at ``error`` stays there.
+    """
+    if not tMarkerReader:
+        return {}
+    dictCategoryStates = await asyncio.to_thread(
+        testCategoryVerdict.fdictCategoryStatesOfRuns,
+        *tMarkerReader, setRunIdsBefore)
+    return testCategoryVerdict.fdictVerdictARunWouldGive(
+        tMarkerReader[3], dictCategoryStates, {
+            _DICT_GROUP_INVOCATION_SECTIONS[sGroupKey]:
+                dictResult["iExitCode"]
+            for sGroupKey, dictResult in dictCategoryResults.items()})
 
 
 async def _fdictRunTestsByCategory(
@@ -107,9 +181,14 @@ async def _fdictRunOneCategoryCommands(
 
 
 async def _fnEmitPerCategoryResults(
-    fnStatusCallback, iStepNumber, dictCategoryResults,
+    fnStatusCallback, iStepNumber, dictCategoryResults, dictVerdict=None,
 ):
-    """Emit testResult events with per-category detail."""
+    """Emit testResult events with per-category detail.
+
+    ``dictVerdict`` adds the marker's category states and the aggregate
+    they fold to, for the categories the marker speaks for; the page
+    then takes the exit statuses below only for the rest.
+    """
     dictCatDetail = {}
     listAllOutput = []
     for sCatKey, dictResult in dictCategoryResults.items():
@@ -124,13 +203,15 @@ async def _fnEmitPerCategoryResults(
         d["sStatus"] == "passed" for d in dictCatDetail.values()
     )
     sAggResult = "passed" if bAllPassed else "failed"
-    await fnStatusCallback({
+    dictEvent = {
         "sType": "testResult",
         "iStepNumber": iStepNumber,
         "sResult": sAggResult,
         "sOutput": "\n".join(listAllOutput),
         "dictCategoryResults": dictCatDetail,
-    })
+    }
+    dictEvent.update(dictVerdict or {})
+    await fnStatusCallback(dictEvent)
 
 
 def _fiAggregateTestExitCode(dictCategoryResults):

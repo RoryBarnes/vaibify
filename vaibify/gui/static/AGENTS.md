@@ -173,7 +173,9 @@ pattern wholesale.
   (populated from each poll's `listBlockers`). Collapsed
   rows render NO inline blocker glyphs: every warning a step carries
   (the backend level warning, the dominant L1 blocker's remediation
-  hint, script/output/upstream staleness, unseeded randomness) is
+  hint, the hub's own script-stale sentence when another blocker
+  outranks it, the hub's warning about a passing test file no command
+  names, output/upstream staleness, unseeded randomness) is
   consolidated by `fdictRegressionWarning` →
   `_flistStepWarningReasons` into the single ⚠ column of the level
   strip, one plain-English tooltip line per reason, deduplicated
@@ -186,7 +188,106 @@ pattern wholesale.
   severity source and feed the legend catalog. Do not introduce an
   acknowledge affordance in any blocker context — the only path to
   clear a blocker is `run-step` (or `verify-step` for
-  `user-not-approved`).
+  `user-not-approved`). The two dependency-scan blockers are the
+  exception by design: an undeclared dependency clears when the
+  researcher declares it or presses **Dismiss** (a recorded,
+  researcher-only decision bound to the script's bytes), and a scan
+  that is not current clears when a scan answers. A third,
+  `test-category-unanswered`, clears when the category gets tests or
+  the researcher states a reason it does not apply from the category's
+  **⋯** menu (recorded in the Project file, published, and refused to
+  the agent lane).
+- **The page decides no level and no verdict.** The theme's level is
+  the hub's `iProofLevel` (`fiClientProofLevel`), a step holds Level 1
+  when the hub's Level 1 cell says so (`fbStepIsAtLeastLevel1`), the
+  Unit Tests badge and each category row draw the hub's answers
+  (`fdictStepTestAnswers`, from the poll's `dictTestAnswersByStep` and
+  from the `dictTestAnswers` every run answer carries), and the
+  Dependencies badge draws the hub's fold (`fsStepDependencyVerdict`).
+  The page once judged all four, by rules that differed from the
+  gate's. Do not put a fold back, even between polls: after the
+  researcher's own action ask for one poll
+  (`VaibifyPolling.fnPollFileStatusOnce`). A category with no tests and
+  no reason reads "No tests", muted and never green; N/A is for a
+  stated reason, drawn with its author.
+- **The sign-off and a category's actions are chosen from a menu**
+  (`VaibifySyncManager.fnOpenActionMenu`). The sign-off badge is a
+  `<button>` with the plain `.btn` border, never orange; its menu holds
+  Sign off (or Sign off again), Mark failed and Clear sign-off, with
+  the held state marked and disabled, and `fnSetUserVerification`
+  sends the state chosen. Opening a menu sends nothing. A render of
+  the step list does not close an open action menu: it is moved to the
+  rebuilt control, and closes only when the step object at that
+  position was replaced, since its choice is keyed by position. The
+  same check runs again as a choice is made and when the reason dialog
+  is saved, and a category answer carries the workflow fingerprint the
+  page held when its menu opened. After the page reorders or deletes a
+  step it drops the hub's position-keyed test answers and dependency
+  verdicts and asks for one poll (`_fnForgetAnswersKeyedByPosition`).
+- The **Undeclared dependencies** row is drawn in the Level 1
+  workbench (`_fsRenderUndeclaredDependenciesRow`), only while the
+  Level 1 cell's `listRequirements` carries `dependencies-reconciled`,
+  so the row and the cell fail on the same set. It was once built on
+  the requirement-row path, which Level 1 never takes, and appeared on
+  no screen. State, cause, reason and the running flag
+  (`bDependencyScanRunning`) all come from the poll; "Scanning" is
+  drawn only while that flag is true, and the cause
+  `outside-repository` gets its reason with no **Scan again**, because
+  no scan can read a script the project repository does not hold.
+- A step below one that does not hold Level 1 does not hold it either.
+  The hub fails its `upstream-at-level-one` requirement and gives it
+  the `upstream-below-level-one` blocker (or `upstream-level-one-unknown`),
+  whose sentence names the upstream step; a step whose own blocker won
+  carries the sentence as `sUpstreamLevelOneHint`, and the warning
+  column lists it too. The Dependencies row's upstream standing and
+  that requirement read one function (`levelGates.fsLevelOneStanding`),
+  so the row never reads failed beside an attained cell. At Level 1
+  the path from the glyph is the Dependencies row, which names the
+  upstream step; there is no requirement row to hang a hint on.
+- The **Dependencies** badge draws the hub's verdict on each edge
+  (`flistDependencyEdgesOfStep`, from the poll's
+  `dictDependencyEdgesByStep`): its **Step Status** and **Up to date**
+  rows, the hub's sentence for the edge, and the ⚠ line. The badge
+  above them is the hub's fold of the edges
+  (`dictDependencyVerdictByStep`). A stale edge's
+  sentence is drawn as a warning; an edge the hub could not judge draws
+  the dash with its sentence beneath as a plain note, which says the
+  step has no output to compare and whether it is flagged all the same.
+  The page judges no edge. Until a poll delivers the verdicts every row
+  is unknown, never passed or failed. Do not reintroduce a comparison
+  of timestamps here.
+- A stale sign-off's reason and a test tier's note about a file no
+  command runs are the server's sentences (`dictSignOffStaleReasons`,
+  `fsUnrunTestFilesNote`); the page composes neither. The hub's
+  warning about a test file no command names whose results still pass
+  (`fsUndeclaredPassingTestFilesNote`) is drawn the same way: a note
+  under the tier's row, whose badge does not change, and the same
+  sentence in the step's ⚠ column (`_flistStepWarningReasons`), orange.
+  The hub decides which tiers and files it is about; the page never
+  filters it by the tier's state. A test-run
+  answer and a pipeline `testResult` event carry the hub's value for
+  each test axis (`dictTestAxes`); the page stores those as given
+  (`fdictApplyRunVerdict`) and derives none. Only an event that carries
+  no axes falls back to the category states and the exit status, and an
+  exit status never replaces an axis the hub left at `error`. An answer
+  that carries no state for a category is the hub saying nothing about
+  it: that category's notes stay as the last poll sent them
+  (`_fnRecordCategoryFileNotes` runs only for a category the answer
+  speaks for). Do not clear a tier's notes when a run answers.
+- A test-run route saves the step before it answers, and its answer
+  carries the fingerprints of what it saved. The page adopts them
+  (`_fnAdoptWhatTheHubSaved`) and sends no save after the run: the run
+  itself moved the workflow, so a verdict re-sent with the fingerprint
+  the page read beforehand was refused as a stale edit every time. Do
+  not put a `fnSaveStepUpdate` back after `run-tests`,
+  `run-test-category` or `save-and-run-test`. A pipeline `testResult`
+  event is the exception: the runner writes nothing to the step, so
+  the page still saves what that event carries.
+- "External run detected" is the hub's claim, never the page's guess.
+  The poll's newest-run summary says whether the hub started the run
+  (`bHubStarted`), because a poll can read the hub's own run before
+  the hub's answer reaches the page. The page announces only a run the
+  hub did not start, once per run.
 
 ## L2 and L3 blocker surfacing
 
@@ -308,7 +409,11 @@ pattern wholesale.
   that gating client-side. The frontend composes that entry with the
   client-known staleness signals into the cell's multi-line tooltip;
   red ⚠ only when a genuine failure underlies it, orange ⚠ for
-  staleness/regression.
+  staleness/regression. One hub warning is deliberately absent from
+  it (ruled 2026-12-28): a test category answered only by the test
+  generator's reason carries `sWarning` on its answer, drawn as an
+  orange ⚠ on the Unit Tests row and on the category's note, so the
+  researcher meets it on opening the step and not on the banner.
 - The Project row (`fsRenderProjectBlock`, labeled "Project"
   precisely so it does not read as a summary of the steps) is an
   expandable step-like row. Its cells are NOT an aggregate or summary of the

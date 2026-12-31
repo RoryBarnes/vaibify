@@ -69,12 +69,21 @@ from .repoFiles import ffilesEnsureRepoFiles, fsRepoRootOf
 from .manifestPaths import fdictWorkflowTemplateValues
 from .reproduceScriptGenerator import S_REPRODUCE_SCRIPT_FILENAME
 from .stepPredicates import (
-    _T_GREEN_VERIF_VALUES,
+    S_ANSWER_NOT_REQUIRED,
+    S_ANSWER_TESTED,
+    S_ANSWER_UNANSWERED,
+    T_TEST_CATEGORIES,
     _T_TEST_VERIF_KEYS,
     fbSignOffCoversDataFiles,
+    fbStepHasTestCommands,
+    fbStepTestResultsGreen,
     fbStepTestsPassing,
     fbStepTimingClean,
     fbStepUserApproved,
+    fbTestCategoryAnswerMet,
+    fbUnitTestAggregateGreen,
+    flistUnansweredTestCategories,
+    fsTestCategoryAnswer,
 )
 
 __all__ = [
@@ -134,6 +143,15 @@ __all__ = [
     "fiLowestNonAttainedLevel",
     "fiStepProofLevel",
     "flistLevel1Blockers",
+    "fsLevelOneStanding",
+    "S_LEVEL_ONE_STANDING_FAILED",
+    "S_LEVEL_ONE_STANDING_PASSED",
+    "S_LEVEL_ONE_STANDING_UNKNOWN",
+    "S_UPSTREAM_BELOW_LEVEL_ONE_CRITERION",
+    "S_UPSTREAM_LEVEL_ONE_UNKNOWN_CRITERION",
+    "S_UPSTREAM_REQUIREMENT",
+    "fdictScriptStatusWithHints",
+    "fsDescribeStaleSignOff",
     "flistLevel2Blockers",
     "S_L3_HOST_MODE_CRITERION",
     "flistLevel3Blockers",
@@ -320,7 +338,7 @@ def _fdictBlockerRelevantStep(dictStep):
         "saDataCommands", "saPlotCommands", "saTestCommands",
         "saSetupCommands", "saCommands", "saDependencies",
         "dictVerification", "dictTests", "sLastUserUpdate",
-        "bInteractive",
+        "bInteractive", "dictUnrunTestFiles",
     )}
     dictRelevant["bUnseededRandomnessWarning"] = (
         fbStepHasUnseededRandomnessWarning(dictStep))
@@ -587,7 +605,20 @@ def flistLevel1Blockers(
     ``sCriterion`` is one of ``"input-data-undeclared"``,
     ``"user-not-approved"``, ``"upstream-modified"``,
     ``"outputs-modified"``, ``"script-stale"``, ``"axis-not-green"``,
-    ``"test-freshness-unchecked"``, or ``"attestation-stale"``.
+    ``"test-category-unanswered"``, ``"test-freshness-unchecked"``,
+    ``"attestation-stale"``,
+    ``"upstream-below-level-one"`` or ``"upstream-level-one-unknown"``.
+    ``test-category-unanswered`` fires for a step that must answer its
+    test categories (``stepPredicates.fbStepMustAnswerTestCategories``)
+    when one has neither tests nor a stated reason; the entry names
+    them in ``listUnansweredCategories``. It is not a failing test: no
+    test exists to fail.
+    The last two go to a step with no blocker of its own when a step it
+    depends on does not hold Level 1 (or cannot be checked): a step is
+    no more self-consistent than the outputs it uses. A step that has
+    its own blocker keeps it and carries ``sUpstreamLevelOneCriterion``,
+    ``listUpstreamBelowLevelOne`` and ``sUpstreamLevelOneHint`` instead,
+    so its cell still lists the requirement it fails.
     ``test-freshness-unchecked`` fires for a step whose test axes are
     green but whose recorded digests the poll could not compare with
     the files (``dictUnknownFreshnessByStep``, ``{iStepIndex: [paths]}``,
@@ -604,7 +635,8 @@ def flistLevel1Blockers(
     the step's own files did (``listModifiedFiles``), and names exactly
     those files. Priority order is ``input-data-undeclared`` >
     ``upstream-modified`` > ``outputs-modified`` > ``script-stale``
-    > ``axis-not-green`` > ``test-freshness-unchecked`` >
+    > ``axis-not-green`` > ``test-category-unanswered`` >
+    ``test-freshness-unchecked`` >
     ``attestation-stale`` > ``user-not-approved``.
     The list is sorted by ``iStepIndex`` so rendering order is
     deterministic. Returns ``[]`` for an L1-clean workflow or one with
@@ -676,7 +708,8 @@ def _flistComputeLevel1Blockers(
     A step whose scan-found dependencies are unreconciled or not current
     carries ``sDependencyState`` on whichever blocker dominates it, so
     the step's cell sees that state even when another criterion wins
-    the glyph.
+    the glyph. ``sDependencyCause`` rides beside it and says why a scan
+    is not current (``dependencyFindings``).
     """
     if not fbWorkflowHasProjectRepo(filesRepo):
         return []
@@ -687,7 +720,7 @@ def _flistComputeLevel1Blockers(
         dictDependencyStates = _fdictDependencyStatesByStep(
             dictWorkflow, filesRepo)
     dictUpstreamByStep = _fdictUpstreamStepsByConsumer(dictWorkflow)
-    listBlockers = []
+    dictBlockerByStep = {}
     for iStepIndex, dictStep in enumerate(listSteps):
         dictState = dictDependencyStates.get(iStepIndex) or {}
         dictBlocker = _fdictBuildStepBlocker(
@@ -703,8 +736,16 @@ def _flistComputeLevel1Blockers(
                     dictState.get("listFindings") or [])
                 dictBlocker["sDependencyReason"] = dictState.get(
                     "sReason", "")
-            listBlockers.append(dictBlocker)
-    return sorted(listBlockers, key=lambda dictEntry: dictEntry["iStepIndex"])
+                dictBlocker["sDependencyCause"] = dictState.get(
+                    "sCause", "")
+            dictBlockerByStep[iStepIndex] = dictBlocker
+    _fnApplyUpstreamLevelOne(dictWorkflow, dictBlockerByStep,
+                             _fdictUpstreamLevelOneByStep(
+                                 listSteps, list(dictBlockerByStep.values()),
+                                 dictUpstreamByStep,
+                                 dictUnknownFreshnessByStep))
+    return [dictBlockerByStep[iStepIndex]
+            for iStepIndex in sorted(dictBlockerByStep)]
 
 
 def _fdictBuildStepBlocker(
@@ -717,7 +758,7 @@ def _fdictBuildStepBlocker(
 
     Priority: ``input-data-undeclared`` > ``upstream-modified`` >
     ``outputs-modified`` > ``script-stale`` > ``axis-not-green`` >
-    ``test-freshness-unchecked``
+    ``test-category-unanswered`` > ``test-freshness-unchecked``
     > ``attestation-stale`` > ``user-not-approved``. The declaration
     criterion leads because it
     is a contract gap, not a freshness signal — until the researcher
@@ -752,11 +793,16 @@ def _fdictBuildStepBlocker(
     ):
         return _fdictScriptStaleBlocker(
             dictWorkflow, iStepIndex, dictStep,
+            (dictScriptStatus or {}).get(iStepIndex),
         )
-    if not fbStepTestsPassing(dictStep):
+    if not fbStepTestResultsGreen(dictStep):
         return _fdictAxisNotGreenBlocker(
             dictWorkflow, iStepIndex, dictStep, filesRepo,
         )
+    listUnanswered = flistUnansweredTestCategories(dictStep)
+    if listUnanswered:
+        return _fdictTestCategoryUnansweredBlocker(
+            dictWorkflow, iStepIndex, listUnanswered)
     listUnchecked = (dictUnknownFreshnessByStep or {}).get(iStepIndex)
     if listUnchecked:
         return _fdictFreshnessUncheckedBlocker(
@@ -767,6 +813,7 @@ def _fdictBuildStepBlocker(
             dictWorkflow, iStepIndex, dictDependencyState)
     return _fdictUserDispositionBlocker(
         dictWorkflow, iStepIndex, dictStep,
+        (dictScriptStatus or {}).get(iStepIndex),
     )
 
 
@@ -816,9 +863,8 @@ def _fdictDependencyUnreconciledBlocker(
             if dictFinding.get("sUpstreamStepId") in dictIndexById}),
         "listDependencyFindings": listFindings,
         "sRemediationHint":
-            "The dependency scan found an undeclared cross-step read: "
-            + sFound + ". Declare it with a {step:<id>.<stem>} token or "
-            "saDependencies, or dismiss the finding.",
+            "Undeclared dependency: " + sFound + ". Declare it with a "
+            "{step:<id>.<stem>} token or saDependencies, or dismiss it.",
     }
 
 
@@ -829,7 +875,8 @@ def _fdictDependencyNotCurrentBlocker(
 
     Not a failure: the scan's findings no longer describe the files, or
     the scan failed, so nothing is known about this step's hidden
-    reads until it is scanned again.
+    reads until it is scanned again. The remedy follows the cause, and
+    never says a scan is running: this gate cannot know.
     """
     return {
         "iLevel": 1,
@@ -842,7 +889,298 @@ def _fdictDependencyNotCurrentBlocker(
         "sRemediationHint":
             "Dependency scan not current: "
             + (dictDependencyState.get("sReason") or "unknown reason")
-            + ". Rescan dependencies.",
+            + ". " + _fsRescanRemedy(dictDependencyState.get("sCause")),
+    }
+
+
+S_RESCAN_COMMAND_REMEDY = "run `vaibify do rescan-dependencies`."
+
+
+def _fsRescanRemedy(sCause):
+    """Return what clears a scan that is not current, for its cause."""
+    from .dependencyFindings import (
+        S_CAUSE_CHANGED, S_CAUSE_OUTSIDE_REPOSITORY,
+    )
+    if sCause == S_CAUSE_CHANGED:
+        return ("The dashboard rescans a changed script by itself; to "
+                "scan now, " + S_RESCAN_COMMAND_REMEDY)
+    if sCause == S_CAUSE_OUTSIDE_REPOSITORY:
+        return ("Move the script into the project repository, or name "
+                "one inside it in the step's command.")
+    return ("Scan again from the step's Undeclared dependencies row, or "
+            + S_RESCAN_COMMAND_REMEDY)
+
+
+# A step uses its upstream steps' outputs, so it is no more
+# self-consistent than they are: a step below one that does not hold
+# Level 1 does not hold it either (researcher ruling, 2026-12-24, after
+# a step attained Level 1 under a Dependencies row reading failed).
+S_UPSTREAM_BELOW_LEVEL_ONE_CRITERION = "upstream-below-level-one"
+S_UPSTREAM_LEVEL_ONE_UNKNOWN_CRITERION = "upstream-level-one-unknown"
+S_UPSTREAM_REQUIREMENT = "upstream-at-level-one"
+S_LEVEL_ONE_STANDING_PASSED = "passed"
+S_LEVEL_ONE_STANDING_FAILED = "failed"
+S_LEVEL_ONE_STANDING_UNKNOWN = "unknown"
+
+
+def fsLevelOneStanding(sCellState):
+    """Return whether a step holds Level 1, as far as a step below it goes.
+
+    Read off the step's Level 1 cell state. ``passed`` for an attained
+    cell, and for a not-applicable one: a step Level 1 does not apply
+    to (the AI declaration) holds no step below it back. ``unknown``
+    for a cell that says nothing. Every other state is ``failed``. The
+    Dependencies row and the gate's upstream requirement both read
+    this, so the row and the cell beside it cannot disagree.
+    """
+    if sCellState in ("attained", "not-applicable"):
+        return S_LEVEL_ONE_STANDING_PASSED
+    if not sCellState or sCellState == "unknown":
+        return S_LEVEL_ONE_STANDING_UNKNOWN
+    return S_LEVEL_ONE_STANDING_FAILED
+
+
+def _fsStepLevelOneCellState(dictStep, setCriteria, listUncheckedFiles):
+    """Return the Level 1 cell state the step will render, from its criteria.
+
+    The same requirement list, counts and state rule the cell builder
+    uses. An inactive step reads ``not-started`` here where the cell
+    may read ``unassessed``; both are ``failed`` standings, and so is
+    a corrupt step entry, which the gate blocks as not approved.
+    """
+    if not isinstance(dictStep, dict):
+        return "not-started"
+    listRequirements = _flistStepLevel1Requirements(
+        dictStep, setCriteria, listUncheckedFiles)
+    iSatisfied, iTotal, bUnknown = _ftCountsFromRequirementList(
+        listRequirements)
+    sInactivityState = (
+        "not-started" if _fbStepHasNoActivity(dictStep) else None)
+    return _fsLevelCellState(iSatisfied, iTotal, sInactivityState, bUnknown)
+
+
+def _fsUpstreamCriterionFor(listStandings):
+    """Return the upstream criterion for the standings of the steps below."""
+    if S_LEVEL_ONE_STANDING_FAILED in listStandings:
+        return S_UPSTREAM_BELOW_LEVEL_ONE_CRITERION
+    if listStandings:
+        return S_UPSTREAM_LEVEL_ONE_UNKNOWN_CRITERION
+    return ""
+
+
+def _fnResolveLevelOneStanding(iStep, dictContext):
+    """Resolve one step's standing, its upstream steps' first.
+
+    A step met again while it is being resolved is a cycle in the
+    graph, which proves nothing: it reads unknown to the step that
+    reached it.
+    """
+    dictResult = dictContext["dictResult"]
+    if iStep in dictResult or iStep in dictContext["setVisiting"]:
+        return
+    dictContext["setVisiting"].add(iStep)
+    listSteps = dictContext["listSteps"]
+    listUpstream = sorted({
+        iUpstream for iUpstream in dictContext["dictUpstream"].get(iStep, [])
+        if iUpstream != iStep and 0 <= iUpstream < len(listSteps)})
+    for iUpstream in listUpstream:
+        _fnResolveLevelOneStanding(iUpstream, dictContext)
+    dictBelow = {
+        iUpstream: dictResult.get(iUpstream, {}).get(
+            "sStanding", S_LEVEL_ONE_STANDING_UNKNOWN)
+        for iUpstream in listUpstream}
+    dictBelow = {iUpstream: sStanding for iUpstream, sStanding
+                 in dictBelow.items()
+                 if sStanding != S_LEVEL_ONE_STANDING_PASSED}
+    sCriterion = _fsUpstreamCriterionFor(list(dictBelow.values()))
+    setCriteria = set(dictContext["dictCriteria"].get(iStep, set()))
+    if sCriterion:
+        setCriteria.add(sCriterion)
+    dictResult[iStep] = {
+        "sStanding": fsLevelOneStanding(_fsStepLevelOneCellState(
+            listSteps[iStep], setCriteria,
+            dictContext["dictUnchecked"].get(iStep))),
+        "sCriterion": sCriterion,
+        "listBelow": sorted(dictBelow),
+    }
+    dictContext["setVisiting"].discard(iStep)
+
+
+def _fdictUpstreamLevelOneByStep(
+    listSteps, listOwnBlockers, dictUpstreamByStep,
+    dictUnknownFreshnessByStep,
+):
+    """Return ``{iStep: {"sStanding", "sCriterion", "listBelow"}}``.
+
+    ``sStanding`` is the step's Level 1 standing counting the steps it
+    depends on; ``sCriterion`` names the upstream requirement it fails
+    (``""`` when every upstream step holds the level) and ``listBelow``
+    the upstream steps that do not. Resolved upstream first, so a
+    failure two steps up reaches the bottom of the chain.
+    """
+    dictContext = {
+        "listSteps": listSteps,
+        "dictCriteria": _fdictLevel1CriteriaByStep(listOwnBlockers),
+        "dictUpstream": dictUpstreamByStep or {},
+        "dictUnchecked": dictUnknownFreshnessByStep or {},
+        "dictResult": {},
+        "setVisiting": set(),
+    }
+    for iStep in range(len(listSteps)):
+        _fnResolveLevelOneStanding(iStep, dictContext)
+    return dictContext["dictResult"]
+
+
+def _fsUpstreamLevelOneHint(dictWorkflow, sCriterion, listBelow):
+    """Return the sentence naming the steps that hold this one back."""
+    sLabels = ", ".join(
+        _fsLabelForStep(dictWorkflow, iUpstream) for iUpstream in listBelow)
+    bOne = len(listBelow) == 1
+    sTheir = "its" if bOne else "their"
+    if sCriterion == S_UPSTREAM_LEVEL_ONE_UNKNOWN_CRITERION:
+        return (
+            "Whether " + sLabels + (" holds" if bOne else " hold")
+            + " Level 1 could not be checked, and this step uses "
+            + sTheir + " outputs: it cannot hold Level 1 until that is "
+            "known. Open " + sLabels + " to see what is unchecked.")
+    return (
+        sLabels + (" does" if bOne else " do") + " not hold Level 1, and "
+        "this step uses " + sTheir + " outputs: it cannot hold Level 1 "
+        "until " + ("that step does" if bOne else "they do") + ". Open "
+        + sLabels + " to see what holds " + ("it" if bOne else "them")
+        + " back.")
+
+
+def _fdictUpstreamBelowLevelOneBlocker(dictWorkflow, iStepIndex, listBelow):
+    """Build the ``upstream-below-level-one`` blocker for one step."""
+    sHint = _fsUpstreamLevelOneHint(
+        dictWorkflow, S_UPSTREAM_BELOW_LEVEL_ONE_CRITERION, listBelow)
+    return {
+        "iLevel": 1,
+        "iStepIndex": iStepIndex,
+        "sStepLabel": _fsLabelForStep(dictWorkflow, iStepIndex),
+        "sScope": "step",
+        "sCriterion": "upstream-below-level-one",
+        "listOffendingFiles": [],
+        "listOffendingUpstreamSteps": list(listBelow),
+        "sRemediationHint": sHint,
+    }
+
+
+def _fdictUpstreamLevelOneUnknownBlocker(
+    dictWorkflow, iStepIndex, listBelow,
+):
+    """Build the ``upstream-level-one-unknown`` blocker for one step.
+
+    Not a failure: an upstream step's own Level 1 could not be checked
+    (a test-freshness or dependency-scan answer is missing), so nothing
+    is known about this step's either.
+    """
+    sHint = _fsUpstreamLevelOneHint(
+        dictWorkflow, S_UPSTREAM_LEVEL_ONE_UNKNOWN_CRITERION, listBelow)
+    return {
+        "iLevel": 1,
+        "iStepIndex": iStepIndex,
+        "sStepLabel": _fsLabelForStep(dictWorkflow, iStepIndex),
+        "sScope": "step",
+        "sCriterion": "upstream-level-one-unknown",
+        "listOffendingFiles": [],
+        "listOffendingUpstreamSteps": list(listBelow),
+        "sRemediationHint": sHint,
+    }
+
+
+def _fnApplyUpstreamLevelOne(dictWorkflow, dictBlockerByStep, dictVerdicts):
+    """Give each step held back by an upstream step its blocker or note.
+
+    A step with no blocker of its own gets the upstream blocker. One
+    that has its own keeps it (one blocker per step, so the glyph has
+    one source), and carries the upstream criterion and sentence so its
+    Level 1 cell still lists the requirement it fails.
+    """
+    listSteps = dictWorkflow.get("listSteps", []) or []
+    for iStep, dictVerdict in dictVerdicts.items():
+        sCriterion = dictVerdict["sCriterion"]
+        dictStep = listSteps[iStep]
+        if not sCriterion or not isinstance(dictStep, dict) or \
+                fbStepIsAiDeclaration(dictStep):
+            continue
+        listBelow = dictVerdict["listBelow"]
+        dictBlocker = dictBlockerByStep.get(iStep)
+        if dictBlocker is None:
+            fnBuild = (
+                _fdictUpstreamBelowLevelOneBlocker
+                if sCriterion == S_UPSTREAM_BELOW_LEVEL_ONE_CRITERION
+                else _fdictUpstreamLevelOneUnknownBlocker)
+            dictBlocker = fnBuild(dictWorkflow, iStep, listBelow)
+            dictBlockerByStep[iStep] = dictBlocker
+        dictBlocker["sUpstreamLevelOneCriterion"] = sCriterion
+        dictBlocker["listUpstreamBelowLevelOne"] = list(listBelow)
+        dictBlocker["sUpstreamLevelOneHint"] = _fsUpstreamLevelOneHint(
+            dictWorkflow, sCriterion, listBelow)
+
+
+def fsDescribeUnansweredCategories(listUnanswered, dictMovableFiles=None):
+    """Return the sentence naming a step's unanswered test categories.
+
+    It names every way to answer one. A reason is the researcher's to
+    give, or the test generator's when it finds nothing to check; the
+    sentence says so because an agent cannot give one.
+    ``dictMovableFiles`` is ``{category: test file}`` for a category
+    one of the step's test commands outside the categories is named
+    for: moving that command answers the category with the test the
+    step already has.
+    """
+    bOne = len(listUnanswered) == 1
+    sSentence = (
+        "No tests and no stated reason for "
+        + ", ".join(listUnanswered) + ". Each test category needs tests "
+        "that pass or a reason it does not apply: generate tests for "
+        + ("it" if bOne else "them") + ", or state the reason from the "
+        "category's ⋯ menu (the researcher's to give).")
+    for sCategory in listUnanswered:
+        sFile = (dictMovableFiles or {}).get(sCategory)
+        if sFile:
+            sSentence += (
+                " " + sFile + " runs outside the test categories: move "
+                "it into " + sCategory + " from the same menu "
+                "(move-test-command-into-category).")
+    return sSentence
+
+
+def _fdictMovableFilesOfStep(dictStep, listUnanswered):
+    """Return ``{category: test file}`` the hub offers to move into each."""
+    from vaibify.gui import testCommandCoverage
+    dictFiles = {}
+    for sCategory in listUnanswered:
+        _sCommand, sFile = testCommandCoverage.ftMovableCommandOfCategory(
+            dictStep, sCategory)
+        if sFile:
+            dictFiles[sCategory] = sFile
+    return dictFiles
+
+
+def _fdictTestCategoryUnansweredBlocker(
+    dictWorkflow, iStepIndex, listUnanswered,
+):
+    """Build the ``test-category-unanswered`` blocker entry for one step.
+
+    Every test the step declares passes, and a category it must answer
+    has neither tests nor a stated reason. Nothing failed and nothing
+    is stale, so no file is marked: the answer is what is missing.
+    """
+    return {
+        "iLevel": 1,
+        "iStepIndex": iStepIndex,
+        "sStepLabel": _fsLabelForStep(dictWorkflow, iStepIndex),
+        "sScope": "step",
+        "sCriterion": "test-category-unanswered",
+        "listUnansweredCategories": list(listUnanswered),
+        "listOffendingFiles": [],
+        "listOffendingUpstreamSteps": [],
+        "sRemediationHint": fsDescribeUnansweredCategories(
+            listUnanswered, _fdictMovableFilesOfStep(
+                dictWorkflow["listSteps"][iStepIndex], listUnanswered)),
     }
 
 
@@ -870,13 +1208,17 @@ def _fdictFreshnessUncheckedBlocker(dictWorkflow, iStepIndex, listPaths):
     }
 
 
-def _fdictUserDispositionBlocker(dictWorkflow, iStepIndex, dictStep):
+def _fdictUserDispositionBlocker(
+    dictWorkflow, iStepIndex, dictStep, dictScriptEntry=None,
+):
     """Return the user-axis blocker for a step, or None when approved.
 
     Discriminates between ``attestation-stale`` (researcher attested,
     outputs changed since) and ``user-not-approved`` (never attested)
     by inspecting ``sUser`` and ``sLastUserUpdate``. Returns None when
     ``fbStepUserApproved`` is True so the L1 boolean gate is preserved.
+    ``dictScriptEntry`` is the step's script-status entry, which names
+    the scripts changed since the sign-off.
     """
     if fbStepUserApproved(dictStep):
         return None
@@ -887,7 +1229,7 @@ def _fdictUserDispositionBlocker(dictWorkflow, iStepIndex, dictStep):
     )
     if bStale:
         return _fdictAttestationStaleBlocker(
-            dictWorkflow, iStepIndex, dictStep,
+            dictWorkflow, iStepIndex, dictStep, dictScriptEntry,
         )
     return _fdictUserNotApprovedBlocker(dictWorkflow, iStepIndex)
 
@@ -1024,25 +1366,36 @@ _S_MARKER_DRIFT_HINT = (
 )
 
 
-_T_AXIS_CATEGORY_NAMES = (
-    ("sUnitTest", "unit"),
-    ("sIntegrity", "integrity"),
-    ("sQualitative", "qualitative"),
-    ("sQuantitative", "quantitative"),
-)
+def _fsNonGreenAxisValue(dictV, sAxisKey):
+    """Return what a non-green axis reads, for the hint and the sub-state.
+
+    A test that has commands and no recorded result, or the stale word
+    ``unnecessary`` beside them, has not been run: ``untested``.
+    """
+    sValue = dictV.get(sAxisKey)
+    if sValue is None or sValue == "unnecessary":
+        return "untested"
+    return sValue
 
 
 def _flistNonGreenAxes(dictStep):
-    """Return ``[(sCategoryName, sValue)]`` for every non-green test axis."""
+    """Return ``[(sCategoryName, sValue)]`` for every non-green test axis.
+
+    The aggregate, and each category that has an answer and is not met.
+    A category with no answer is not a test result and is not listed:
+    it belongs to ``test-category-unanswered``.
+    """
     dictV = dictStep.get("dictVerification", {}) or {}
     listResult = []
-    for sAxisKey, sCategoryName in _T_AXIS_CATEGORY_NAMES:
-        if sAxisKey not in dictV:
+    if not fbUnitTestAggregateGreen(dictStep):
+        listResult.append(("unit", _fsNonGreenAxisValue(dictV, "sUnitTest")))
+    for sCategoryName, sTestsKey, sAxisKey in T_TEST_CATEGORIES:
+        if fsTestCategoryAnswer(dictStep, sTestsKey) == S_ANSWER_UNANSWERED:
             continue
-        sValue = dictV[sAxisKey]
-        if sValue in _T_GREEN_VERIF_VALUES:
+        if fbTestCategoryAnswerMet(dictStep, sTestsKey, sAxisKey):
             continue
-        listResult.append((sCategoryName, sValue))
+        listResult.append(
+            (sCategoryName, _fsNonGreenAxisValue(dictV, sAxisKey)))
     return listResult
 
 
@@ -1074,27 +1427,54 @@ def _fsAxisNotGreenSubState(dictStep):
     return "untested"
 
 
+def _fsUnrunTestFilesHint(dictStep, listNonGreenAxes, sTargetValue):
+    """Return the sentences naming test files no command is known to run.
+
+    Read from the step's transient ``dictUnrunTestFiles`` annotation,
+    written with the category states by whoever last read the test
+    marker (the poll, or a test-run route). A file no declared command
+    runs holds its category back whatever the step's tests do, so "run
+    tests" alone is a remedy that cannot clear it; the definite
+    sentence is said only of a file proven undeclared
+    (``testCommandCoverage``).
+    """
+    from vaibify.gui import testCommandCoverage
+    dictUnrunFiles = (dictStep or {}).get(
+        testCommandCoverage.S_UNRUN_FILES_KEY) or {}
+    return " ".join(
+        sSentence for sSentence in (
+            testCommandCoverage.fsDescribeUnrunFiles(
+                sName, dictUnrunFiles.get(sName))
+            for sName, sValue in listNonGreenAxes if sValue == sTargetValue)
+        if sSentence)
+
+
 def _fsAxisNotGreenHint(dictStep):
     """Return the state-aware remediation hint for ``axis-not-green``.
 
     A lookup over :func:`_fsAxisNotGreenSubState` so the hint and the
     blocker's ``sSubState`` field can never disagree about the cause.
+    A category held back by a test file no command is known to run
+    names that file: running the tests cannot clear it.
     """
     sSubState = _fsAxisNotGreenSubState(dictStep)
     listNonGreenAxes = _flistNonGreenAxes(dictStep)
     if sSubState == "failed":
         sFailedNames = _fsJoinAxisNames(listNonGreenAxes, "failed")
-        return f"Re-run failing tests ({sFailedNames}), then verify"
+        return ". ".join(sPart for sPart in (
+            f"Re-run failing tests ({sFailedNames}), then verify",
+            _fsUnrunTestFilesHint(dictStep, listNonGreenAxes, "failed"),
+        ) if sPart)
     if sSubState == "outputs-missing":
         return "Declared output missing — re-run step, then verify"
     if sSubState == "outputs-changed":
         return _S_MARKER_DRIFT_HINT
     sUntestedNames = _fsJoinAxisNames(listNonGreenAxes, "untested")
     if sUntestedNames:
-        return (
-            f"Test category never run ({sUntestedNames}) — "
-            "run tests, then verify"
-        )
+        return _fsUnrunTestFilesHint(
+            dictStep, listNonGreenAxes, "untested") or (
+            f"Tests not current ({sUntestedNames}) — "
+            "run tests, then verify")
     return "Re-run failing tests, then verify"
 
 
@@ -1247,7 +1627,9 @@ def _fdictUserNotApprovedBlocker(dictWorkflow, iStepIndex):
     }
 
 
-def _fdictAttestationStaleBlocker(dictWorkflow, iStepIndex, dictStep):
+def _fdictAttestationStaleBlocker(
+    dictWorkflow, iStepIndex, dictStep, dictScriptEntry=None,
+):
     """Build the ``attestation-stale`` blocker entry for one step.
 
     Fires when the researcher previously attested (``sLastUserUpdate``
@@ -1262,7 +1644,7 @@ def _fdictAttestationStaleBlocker(dictWorkflow, iStepIndex, dictStep):
     listOffendingFiles = _flistStepOutputFiles(
         dictStep, fdictWorkflowTemplateValues(dictWorkflow),
     )
-    sHint, sFileHint = _ftAttestationStaleHints(dictStep)
+    sHint, sFileHint = _ftAttestationStaleHints(dictStep, dictScriptEntry)
     dictBlocker = {
         "iLevel": 1,
         "iStepIndex": iStepIndex,
@@ -1286,22 +1668,46 @@ S_SIGN_OFF_PREDATES_DATA_HINT = (
 )
 
 
-def _ftAttestationStaleHints(dictStep):
+def _ftAttestationStaleHints(dictStep, dictScriptEntry=None):
     """Return ``(sStepHint, sFileHint)`` for a step whose sign-off went stale.
 
     A plot-less step's sign-off holds its data files (ruled 2026-12-14).
     One given before then recorded an empty baseline, or none at all,
     and it is stale because it never covered those files, not because
-    they changed: a sentence saying they changed would be false.
+    they changed: a sentence saying they changed would be false. When
+    the sign-off recorded a script whose bytes have since changed, the
+    step's sentence names it: the researcher asked what changed.
     """
+    from vaibify.gui.scriptChangeEvidence import S_CHANGED_SINCE_SIGN_OFF_KEY
     dictVerification = dictStep.get("dictVerification") or {}
     if fbSignOffCoversDataFiles(dictStep) and not dictVerification.get(
             "dictUserVerifiedHashes"):
         return S_SIGN_OFF_PREDATES_DATA_HINT, S_SIGN_OFF_PREDATES_DATA_HINT
-    return (
-        "Outputs changed since you verified — re-verify or re-run",
-        "This output changed after you verified — re-verify or re-run",
-    )
+    sFileHint = (
+        "This output changed after you verified — re-verify or re-run")
+    listChanged = (dictScriptEntry or {}).get(S_CHANGED_SINCE_SIGN_OFF_KEY)
+    if listChanged:
+        return (
+            ", ".join(listChanged) + " changed since you signed off, and "
+            "the step's outputs now differ from what you signed — review "
+            "them and sign off again", sFileHint)
+    return ("Outputs changed since you verified — re-verify or re-run",
+            sFileHint)
+
+
+def fsDescribeStaleSignOff(dictStep, dictScriptEntry=None):
+    """Return why a step's sign-off is stale, or "" when it is not stale.
+
+    The sentence the ``attestation-stale`` blocker carries, for the
+    surfaces that show it beside the sign-off itself: the blocker is
+    hidden whenever another criterion ranks above it. The AI
+    Declaration answers "" here: its staleness is about other steps'
+    files and has its own verdict and sentence.
+    """
+    if fbStepIsAiDeclaration(dictStep) or not _fbAttestationStaleOnStep(
+            dictStep):
+        return ""
+    return _ftAttestationStaleHints(dictStep, dictScriptEntry)[0]
 
 
 def _fbStepScriptStale(
@@ -1313,15 +1719,22 @@ def _fbStepScriptStale(
     for this step and the outputs' content does not still match
     ``MANIFEST.sha256``. The manifest short-circuit prevents a fresh
     git clone — where every mtime is "now" — from tripping the
-    criterion before the workflow has been re-run. When the caller
-    does not supply ``dictScriptStatus`` (legacy paths) the criterion
-    is silently skipped so the historical truth-table is preserved.
+    criterion before the workflow has been re-run. It never applies to
+    a script whose BYTES differ from the ones the sign-off recorded and
+    that the step has not run since: outputs that still match the
+    manifest are exactly what an un-run change leaves behind. When the
+    caller does not supply ``dictScriptStatus`` (legacy paths) the
+    criterion is silently skipped so the historical truth-table is
+    preserved.
     """
+    from vaibify.gui.scriptChangeEvidence import S_AWAITING_RERUN_KEY
     if not dictScriptStatus:
         return False
     dictEntry = dictScriptStatus.get(iStepIndex)
     if not dictEntry or dictEntry.get("sStatus") != "modified":
         return False
+    if dictEntry.get(S_AWAITING_RERUN_KEY):
+        return True
     return not _fbStepHashesMatchManifest(
         dictStep, filesRepo,
     )
@@ -1340,7 +1753,133 @@ def _fbStepHashesMatchManifest(dictStep, filesRepo):
     )
 
 
-def _fdictScriptStaleBlocker(dictWorkflow, iStepIndex, dictStep):
+_S_SCRIPT_NEWER_HINT = "Script edited after output — re-run step to clear blocker"
+
+
+def _fsDescribeNewerFiles(listStaleRows):
+    """Return the sentence for timestamp rows, saying what is newer than what.
+
+    A row is a file newer than the step's last test run or than the
+    sign-off. When a script is among them the long-standing sentence
+    stands; when none is, calling the cause an edited script would be
+    false, so the files are named instead.
+    """
+    if not listStaleRows or any(
+            dictRow.get("sCategory", "").endswith("Script")
+            for dictRow in listStaleRows):
+        return _S_SCRIPT_NEWER_HINT
+    listClauses = []
+    for sValidator, sNewerThan in (
+            ("test", "this step's last test run"), ("user", "your sign-off")):
+        listNames = sorted({
+            posixpath.basename(dictRow.get("sPath", ""))
+            for dictRow in listStaleRows
+            if dictRow.get("sValidator") == sValidator})
+        if listNames:
+            listClauses.append(
+                "newer than " + sNewerThan + ": " + ", ".join(listNames))
+    sSentence = "; ".join(listClauses) + " — re-run the step"
+    return sSentence[0].upper() + sSentence[1:]
+
+
+def _flistScriptsWithEvidence(listAwaiting, sEvidence, setAmong=None):
+    """Return the awaiting scripts with one evidence, optionally filtered."""
+    return [
+        dictScript["sPath"] for dictScript in listAwaiting
+        if dictScript.get("sEvidence") == sEvidence and (
+            setAmong is None or dictScript["sPath"] in setAmong)]
+
+
+def _flistClausesForScriptsNeverRun(dictScriptEntry, listAwaiting):
+    """Return the clauses for scripts only a run's own record could vouch for.
+
+    A script the sign-off recorded has changed since; one it did not
+    record cannot be said to have changed, only not to be among them.
+    """
+    from vaibify.gui import scriptChangeEvidence
+    listNeverRun = _flistScriptsWithEvidence(
+        listAwaiting, scriptChangeEvidence.S_EVIDENCE_NO_RUN_RECORD)
+    setRecorded = set((dictScriptEntry or {}).get(
+        scriptChangeEvidence.S_CHANGED_SINCE_SIGN_OFF_KEY) or [])
+    listClauses = []
+    for listNames, sSaidOfOne, sSaidOfMany in (
+            ([sPath for sPath in listNeverRun if sPath in setRecorded],
+             " changed since you signed off", " changed since you signed off"),
+            ([sPath for sPath in listNeverRun if sPath not in setRecorded],
+             " is not among the scripts your sign-off recorded",
+             " are not among the scripts your sign-off recorded")):
+        if listNames:
+            bMany = len(listNames) > 1
+            listClauses.append(
+                ", ".join(listNames) + (sSaidOfMany if bMany else sSaidOfOne)
+                + ", and vaibify has no record of the step running "
+                + ("them" if bMany else "it"))
+    return listClauses
+
+
+def _fsScriptStaleHint(dictScriptEntry):
+    """Return the ``script-stale`` sentence, naming the script when known.
+
+    The content rule says which script changed and on what evidence;
+    the timestamp rule knows only that something is newer. THE one
+    wording of this criterion: the blocker carries it, and so does the
+    script status the page reads (``fdictScriptStatusWithHints``).
+    """
+    from vaibify.gui import scriptChangeEvidence
+    listAwaiting = (dictScriptEntry or {}).get(
+        scriptChangeEvidence.S_AWAITING_RERUN_KEY) or []
+    if not listAwaiting:
+        return _fsDescribeNewerFiles(
+            (dictScriptEntry or {}).get("listStaleArtifacts"))
+    listClauses = []
+    listAfterOutputs = _flistScriptsWithEvidence(
+        listAwaiting, scriptChangeEvidence.S_EVIDENCE_OUTPUT_OLDER)
+    listDuringRun = _flistScriptsWithEvidence(
+        listAwaiting, scriptChangeEvidence.S_EVIDENCE_CHANGED_DURING_RUN)
+    if listAfterOutputs:
+        listClauses.append(", ".join(listAfterOutputs) + " changed after "
+                           "this step's outputs were made")
+    if listDuringRun:
+        listClauses.append(
+            ", ".join(listDuringRun) + " changed while the step was "
+            "running, so its outputs came from the earlier version")
+    listNeverRun = _flistClausesForScriptsNeverRun(
+        dictScriptEntry, listAwaiting)
+    if listNeverRun:
+        return "; ".join(listClauses + listNeverRun) + (
+            " — run the step from vaibify, or sign off again to accept it")
+    return "; ".join(listClauses) + " — re-run the step"
+
+
+def fdictScriptStatusWithHints(dictWorkflow, dictScriptStatus, filesRepo):
+    """Return the script status, each ``script-stale`` step with its sentence.
+
+    ``sScriptStaleHint`` is the sentence that step's ``script-stale``
+    blocker carries, from the function that words the blocker, on every
+    step the criterion holds for -- whether or not another criterion
+    ranks above it. The page shows it when one does and composes none
+    of its own: a sentence written in the page said "you edited this
+    step's script" of a stale data file.
+    """
+    filesRepo = ffilesEnsureRepoFiles(filesRepo)
+    listSteps = (dictWorkflow or {}).get("listSteps", []) or []
+    dictResult = {}
+    for iStepIndex, dictEntry in (dictScriptStatus or {}).items():
+        bInRange = isinstance(iStepIndex, int) and (
+            0 <= iStepIndex < len(listSteps))
+        dictStep = listSteps[iStepIndex] if bInRange else None
+        if isinstance(dictStep, dict) and not fbStepIsAiDeclaration(
+                dictStep) and _fbStepScriptStale(
+                    iStepIndex, dictStep, dictScriptStatus, filesRepo):
+            dictEntry = dict(
+                dictEntry, sScriptStaleHint=_fsScriptStaleHint(dictEntry))
+        dictResult[iStepIndex] = dictEntry
+    return dictResult
+
+
+def _fdictScriptStaleBlocker(
+    dictWorkflow, iStepIndex, dictStep, dictScriptEntry=None,
+):
     """Build the ``script-stale`` blocker entry for one step.
 
     Fires when the step's script mtime is newer than its outputs,
@@ -1362,8 +1901,7 @@ def _fdictScriptStaleBlocker(dictWorkflow, iStepIndex, dictStep):
             dictStep, fdictWorkflowTemplateValues(dictWorkflow),
         ),
         "listOffendingUpstreamSteps": [],
-        "sRemediationHint":
-            "Script edited after output — re-run step to clear blocker",
+        "sRemediationHint": _fsScriptStaleHint(dictScriptEntry),
     }
     _fnAttachOffendingFileMarks(dictBlocker, "stale")
     return dictBlocker
@@ -5285,11 +5823,15 @@ def _fdictLevel1CriteriaByStep(listLevel1Blockers):
     """
     dictResult = _fdictCriteriaByStep(listLevel1Blockers)
     for dictEntry in listLevel1Blockers or []:
-        sPseudo = _DICT_DEPENDENCY_PSEUDO_CRITERIA.get(
-            dictEntry.get("sDependencyState"))
         iStepIndex = dictEntry.get("iStepIndex", -1)
-        if sPseudo and isinstance(iStepIndex, int) and iStepIndex >= 0:
-            dictResult.setdefault(iStepIndex, set()).add(sPseudo)
+        if not (isinstance(iStepIndex, int) and iStepIndex >= 0):
+            continue
+        for sPseudo in (
+                _DICT_DEPENDENCY_PSEUDO_CRITERIA.get(
+                    dictEntry.get("sDependencyState")),
+                dictEntry.get("sUpstreamLevelOneCriterion")):
+            if sPseudo:
+                dictResult.setdefault(iStepIndex, set()).add(sPseudo)
     return dictResult
 
 
@@ -5440,37 +5982,50 @@ def _fbStepHasNoActivity(dictStep):
 
 
 def _ftCountGreenAxes(dictStep):
-    """Return ``(iGreen, iPresent)`` over the step's present test axes."""
+    """Return ``(iGreen, iPresent)`` over the step's test requirements."""
+    listRequirements = _flistStepTestAxisRequirements(dictStep, False)
+    iGreen = sum(1 for _sAxisKey, bMet in listRequirements if bMet is True)
+    return (iGreen, len(listRequirements))
+
+
+def _flistStepTestAxisRequirements(dictStep, bFreshnessUnchecked):
+    """Return ``[(sAxisKey, bMet)]`` over the step's test requirements.
+
+    The aggregate, when the step records one or declares any test
+    command, and one entry per category. The aggregate of a step with
+    a command is listed whether or not its field exists: the blocker
+    list demanded a recorded pass of it while a cell that skipped the
+    missing field read attained. A category that has tests, a stated
+    reason or no answer
+    is listed whether or not the verification holds a field for it: a
+    missing field once left the category unasked. A category of a step
+    that need not answer is listed only when its field is present.
+
+    A recorded pass whose digests could not be compared with the files
+    is neither met nor unmet: ``bMet`` is None, which counts in the
+    total and never as satisfied, exactly as an unverifiable remote
+    does at L2. Anything else stays as it reads however the freshness
+    check went: a reason was never a test result.
+    """
     dictV = {}
     if isinstance(dictStep, dict):
         dictV = dictStep.get("dictVerification") or {}
     if not isinstance(dictV, dict):
-        dictV = {}
-    iGreen, iPresent = 0, 0
-    for sAxisKey in _T_TEST_VERIF_KEYS:
-        if sAxisKey not in dictV:
-            continue
-        iPresent += 1
-        if dictV[sAxisKey] in _T_GREEN_VERIF_VALUES:
-            iGreen += 1
-    return (iGreen, iPresent)
-
-
-def _flistStepTestAxisRequirements(dictV, bFreshnessUnchecked):
-    """Return ``[(sAxisKey, bMet)]`` over the step's PRESENT test axes.
-
-    A green axis whose recorded digests could not be compared with the
-    files is neither met nor unmet: ``bMet`` is None, which counts in
-    the total and never as satisfied, exactly as an unverifiable remote
-    does at L2. A red axis stays False however the freshness check went.
-    """
+        return []
     listRequirements = []
-    for sAxisKey in _T_TEST_VERIF_KEYS:
-        if sAxisKey not in dictV:
+    if "sUnitTest" in dictV or fbStepHasTestCommands(dictStep):
+        bGreen = fbUnitTestAggregateGreen(dictStep)
+        bUnchecked = bFreshnessUnchecked and bGreen and (
+            fbStepHasTestCommands(dictStep))
+        listRequirements.append(("sUnitTest", None if bUnchecked else bGreen))
+    for _sCategory, sTestsKey, sAxisKey in T_TEST_CATEGORIES:
+        sAnswer = fsTestCategoryAnswer(dictStep, sTestsKey)
+        if sAnswer == S_ANSWER_NOT_REQUIRED and sAxisKey not in dictV:
             continue
-        bGreen = dictV[sAxisKey] in _T_GREEN_VERIF_VALUES
-        listRequirements.append(
-            (sAxisKey, None if bGreen and bFreshnessUnchecked else bGreen))
+        bMet = fbTestCategoryAnswerMet(dictStep, sTestsKey, sAxisKey)
+        bUnchecked = bFreshnessUnchecked and bMet and (
+            sAnswer == S_ANSWER_TESTED)
+        listRequirements.append((sAxisKey, None if bUnchecked else bMet))
     return listRequirements
 
 
@@ -5479,7 +6034,9 @@ def _flistStepLevel1Requirements(
 ):
     """Return ``[(sName, bMet)]`` over the step's L1 requirements.
 
-    Requirements: one per PRESENT test axis, plus user attestation,
+    Requirements: the test aggregate and one per test category that
+    has tests, a stated reason or no answer
+    (``_flistStepTestAxisRequirements``), plus user attestation,
     plus timing cleanliness, plus an explicit input-data declaration
     (files listed in ``saInputDataFiles`` or the ``bNoInputData``
     flag). The declaration requirement is read directly from the
@@ -5498,13 +6055,8 @@ def _flistStepLevel1Requirements(
     """
     if fbStepIsAiDeclaration(dictStep):
         return []
-    dictV = {}
-    if isinstance(dictStep, dict):
-        dictV = dictStep.get("dictVerification") or {}
-    if not isinstance(dictV, dict):
-        dictV = {}
     listRequirements = _flistStepTestAxisRequirements(
-        dictV, bool(listUncheckedFreshnessFiles),
+        dictStep, bool(listUncheckedFreshnessFiles),
     )
     listRequirements.append(
         ("user-attestation", fbStepUserApproved(dictStep)))
@@ -5519,6 +6071,12 @@ def _flistStepLevel1Requirements(
     elif "dependency-scan-not-current" in setCriteria:
         # Unknown: counted in the total, never as satisfied.
         listRequirements.append(("dependencies-reconciled", None))
+    # Counted only while it fails, so a step whose upstream steps hold
+    # Level 1 keeps the totals it had.
+    if S_UPSTREAM_BELOW_LEVEL_ONE_CRITERION in setCriteria:
+        listRequirements.append((S_UPSTREAM_REQUIREMENT, False))
+    elif S_UPSTREAM_LEVEL_ONE_UNKNOWN_CRITERION in setCriteria:
+        listRequirements.append((S_UPSTREAM_REQUIREMENT, None))
     return listRequirements
 
 

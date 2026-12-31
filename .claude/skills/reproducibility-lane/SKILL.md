@@ -1141,6 +1141,96 @@ space, `iDaemonMemoryBytes` bounds the container — and
 `tests/testDaemonCapacity.py` drives them 16x apart so a test cannot
 pass while reading the wrong one.
 
+## Every test category is answered (Level 1, ruled 2026-12-27)
+
+Each of the three test categories of a step that must be tested is
+answered: by tests that pass, or by a stated reason it does not apply.
+No answer fails, exactly as for the determinism question and for the
+same reason: a value cannot express that someone considered the
+question. A step must answer when it is not interactive, is not the AI
+Declaration, and declares at least one output data file
+(`stepPredicates.fbStepMustAnswerTestCategories`).
+
+Before this the gate read only the stored verification word. An empty
+category was derived to `unnecessary`, which counted green, and a
+category whose field was missing from the verification was never asked
+about, so a step with data commands and no test at all held Level 1.
+The one check that required a test lived in the page. These are the
+things not to undo, each kill-confirmed in `tests/testEveryTestCategoryIsAnswered.py`,
+`tests/testAResearcherStatesWhyACategoryDoesNotApply.py` or
+`tests/testMovingATestCommandIntoItsCategory.py`:
+
+- **The gate reads the answer from `dictTests`, never the stored word.**
+  `stepPredicates.fsTestCategoryAnswer` answers tested, not-applicable,
+  unanswered or not-required. A tested category is met by a recorded
+  pass only: `unnecessary` beside commands is not a pass. `state.json`
+  can hold a stale `unnecessary` until the next derivation.
+- **A missing verification field never skips a category.** The Level 1
+  cell lists one requirement per category that has tests, a reason or
+  no answer, whether or not the field exists, so the cell and its
+  blocker (`test-category-unanswered`, ranked after `axis-not-green`
+  and before `test-freshness-unchecked`) fail on the same set.
+- **Through the hub, only the test generator and the researcher state
+  a reason.** The two routes that state or withdraw one are user-only
+  in the action catalog, and `fnUpdateStep` keeps the stored reasons
+  whatever a client sends (`testCategoryAnswers.fdictCarryStatedReasons`),
+  on both lanes: the agent lane may write `dictTests`, and it replaced
+  the dictionary wholesale. A reason with no author recorded, or any
+  author but the researcher, reads as the generator's. The limit,
+  recorded in `docs/knownDebt.md`: authorship lives in the Project
+  file, which an agent with a shell in the container can edit, and the
+  hub adopts that file on reload. Do not write a doc or a message that
+  claims more than the hub's own lanes.
+- **Only a test is a test, and only a reason is a reason.** A command
+  is a non-blank string and a reason a non-blank string
+  (`stepPredicates.flistExtractTestCommands`, `fsExtractStatedReason`);
+  every reader of a category goes through those two and
+  `fdictGetTestCategory`. `[""]` once read as tested with a stale pass
+  as its result, a single space as a reason, and a category that was a
+  string raised on every poll. `update-step` refuses (400) a category
+  that is not a declaration before the save: raised inside the save,
+  it left a journal record to reconcile and locked the researcher out
+  of every later save.
+- **The three answer routes compare the fingerprint the caller read**
+  (`sBaseFingerprint`, `routeContext.fnRequireFingerprintMatch`). They
+  name a step by position, and a step inserted after the page was
+  drawn moved the researcher's reason onto its neighbor.
+- **The cell lists the aggregate whenever the step has a test
+  command**, field or no field, so it fails with the `axis-not-green`
+  blocker instead of reading attained above it; and the Unit Tests
+  verdict reads no field of an unanswered category.
+- **The generator's reason is stored only on a step that must answer**
+  (`fdictSelectGeneratedCategoryToStore`), and deleting a step's
+  generated tests keeps the researcher's reasons
+  (`fdictCarryResearcherReasons`).
+- **Only tests replace a researcher's reason.** A generation that again
+  finds nothing to check, or cannot read the outputs, leaves it.
+- **No command is attributed to a category by its file's name at the
+  gate.** The name only decides what the hub OFFERS to move
+  (`testCommandCoverage.ftMovableCommandOfCategory`); the move is an
+  explicit act, and its route takes the command verbatim and accepts
+  no new command text, because test commands are stored and run later.
+  The offer is one of three exact spellings (`pytest`, `python -m
+  pytest`, `python3 -m pytest`) followed by one file in the step's
+  `tests` folder, matched whole: the menu shows a file name, and a
+  reader that accepted anything it could parse offered
+  `LD_PRELOAD=... pytest <file>` under that name. A category that
+  states a reason is offered nothing.
+- **No Project file is written on load or migration** to add an answer
+  or an author. A write offered to reach one rung lowers another.
+- **A test command outside the categories is a test.** The aggregate is
+  `unnecessary` only for a step with no test command at all; a
+  hand-added command that has not run is `untested`.
+
+Fixtures state their answers through `tests/stepTestFixtures.py`; fix a
+failing fixture by giving it tests or a reason, never by weakening the
+rule. A generator of steps for a property test must be able to reach
+Level 1 (`testTheGeneratorReachesBothSidesOfLevelOne`): when every
+category became a requirement, a generator that drew no answers left
+its property holding of nothing while its mutation survived. Open,
+recorded in `docs/knownDebt.md`: a reason is not tied to the outputs it
+was given for.
+
 ## Contracts added with the appendix-consistency work
 
 - **Unseeded randomness** is written by the lint into
@@ -1155,7 +1245,47 @@ pass while reading the wrong one.
   When any of these has moved, a step reorder included, or the scan
   failed, the step reads "dependency scan not current" — never a pass
   and never a red verdict drawn from old data. A failed scan clears the
-  step's findings. Findings and dismissals are keyed by step id.
+  step's findings. Findings and dismissals are keyed by step id. A
+  not-current state carries WHY (`sCause` in `dependencyFindings.py`):
+  `changed`, `unreadable`, `scan-failed` or `outside-repository`. Only
+  `changed` is evidence that a rescan would answer differently, so only
+  it, and a step the scan on file has never covered, makes the hub
+  rescan by itself (`stepDependencyScan.fdictRescanChangedSteps`); a
+  script whose hash could not be read is `unreadable` and is never
+  called changed, because nothing was compared. A command that names a
+  script outside the project repository is `outside-repository`: the
+  scan does not read it, and its remedy is the command, never a rescan.
+  A script is keyed by its path inside the project repository, the root
+  the gate hashes it from, and a reader that answers only for paths it
+  sampled in advance (the poll's snapshot) must sample
+  `flistScannedScriptPaths`, or an unsampled script reads `unreadable`
+  for good. An unscanned step still makes no claim at the gate; only
+  the hub's rescan closes that gap. The gate's hint follows
+  the cause and never says a scan is running, which the gate cannot
+  know. `testAnUnreadableScriptIsNeverCalledChanged`,
+  `testAChangedScriptsHintNeverClaimsAScanIsRunning` and the tests of
+  `tests/testDependencyScanKeysScriptsByRepoPath.py` are the
+  kill-confirmed guards.
+- **A script is evidence at Level 1 only once a sign-off recorded it.**
+  `_fbStepScriptStale` fires on a script whose bytes differ from the
+  sign-off's record and that the step has not run since
+  (`scriptChangeEvidence.py`), and the manifest shortcut must not clear
+  that verdict: outputs that still match the manifest are exactly what
+  an un-run change leaves behind. `fbStepHashesMatchManifest` also
+  refuses to suppress when the manifest pins one of the step's scripts
+  and its bytes differ; a script the manifest does not list changes
+  nothing. The sentences name the script (`_fsScriptStaleHint`,
+  `fsDescribeStaleSignOff`), and what the gate reads about scripts
+  rides its cache key with the script status. Evidence that a script
+  ran is an output of its OWN kind or that script's own entry in the
+  run's record, never an output of the other kind: a plots-only run
+  redraws the figure without running the data script. The run's record
+  is per script and written only by a run; `fnUpdateStep` keeps the
+  stored one whatever a client's update carries.
+  `testTheManifestNeverClearsAChangedScriptAtTheGate`,
+  `testAManifestThatPinsAChangedScriptSuppressesNothing`,
+  `testAPlotsOnlyRunNeverVouchesForADataScriptItDidNotRun` and
+  `test_a_client_cannot_plant_the_bytes_a_run_started_from` guard it.
 - **Context is not cause.** A recorded production/rerun context
   difference makes possible causes inspectable; it never explains a
   difference. Messages say "produced under different settings or

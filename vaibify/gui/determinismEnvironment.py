@@ -44,6 +44,7 @@ __all__ = [
     "S_EXECUTION_SETTINGS_KEY",
     "S_EXECUTION_PROBE_KEY",
     "S_EXECUTION_PROFILE_ERROR_KEY",
+    "S_WORKFLOW_PATH_KEY",
     "S_PROBE_NOT_RUN_IN_HOST_MODE",
     "S_MATPLOTLIB_CONFIG_ROOT",
     "S_MATPLOTLIB_DIRECTORY_PREFIX",
@@ -58,6 +59,9 @@ S_DETERMINISM_EPOCH_SOURCE_KEY = "__sDeterminismEpochSource"
 S_EXECUTION_SETTINGS_KEY = "__dictExecutionSettings"
 S_EXECUTION_PROBE_KEY = "__dictExecutionProbe"
 S_EXECUTION_PROFILE_ERROR_KEY = "__sExecutionProfileError"
+# The file the running workflow was loaded from: the namespace its tests
+# write their marker under, for a runner that must read that marker back.
+S_WORKFLOW_PATH_KEY = "__sWorkflowPath"
 S_PROBE_NOT_RUN_IN_HOST_MODE = "probe not run in host mode"
 _F_EXECUTION_STAGE_TIMEOUT_SECONDS = 120
 
@@ -588,6 +592,7 @@ async def _fnInjectDeterminismEnvPrefix(
         dictExecutionProfile,
     ) or {}
     sProjectRepoPath = dictWorkflow.get("sProjectRepoPath", "")
+    dictVariables[S_WORKFLOW_PATH_KEY] = fsWorkflowLoadedFromPath(dictWorkflow)
     sWorkflowSlug = fsWorkflowSlugFromPath(
         fsWorkflowLoadedFromPath(dictWorkflow),
     )

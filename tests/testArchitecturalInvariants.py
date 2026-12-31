@@ -2101,54 +2101,65 @@ def testStepPayloadsCarrySLabel():
     )
 
 
-def testDepsExpandedShowsStepStatusAndTimingAxes():
-    """Per-dep expansion must show Step Status + Timing axes.
+def testDepsExpandedShowsStepStatusAndUpToDateAxes():
+    """Per-dep expansion shows two axes, and the page judges neither.
 
-    Every dependency shown in the expanded Dependencies row must
-    render two sub-axes: Step Status (is the dep itself fully
-    passing) and Timing (was the dep's output produced before or
-    after *this step's own output*). Timing compares dep output
-    mtime to THIS step's output mtime — not the verification time —
-    so the researcher can tell whether my output was built from the
-    dep's current state or from an earlier version.
+    Every dependency in the expanded Dependencies row renders two
+    sub-axes: Step Status (does the upstream step hold Level 1) and
+    Up to date (did this step use the upstream files as they are now).
+    Both are the hub's verdicts, shipped on the poll as
+    ``dictDependencyEdgesByStep``: the page once computed "Timing"
+    itself from file times, the upstream step's test files included, a
+    rule the Level 1 gate never had, so the badge and the gate could
+    disagree.
 
-    ``ftComputeDepAxisStates`` in ``scriptApplication.js`` owns the
-    computation; ``fsRenderDepAxisRow`` in ``scriptStepRenderer.js``
+    ``ftComputeDepAxisStates`` in ``scriptApplication.js`` reads one
+    edge's verdict; ``fsRenderDepAxisRow`` in ``scriptStepRenderer.js``
     owns the rendering. The per-dep breakdown replaces the earlier
     floating ``"Dependencies failing"`` / ``"Upstream step outputs
-    changed"`` lines inside the verification block — those must not
+    changed"`` lines inside the verification block -- those must not
     reappear.
     """
     sAppSource = fsReadSource(STATIC_DIR / "scriptApplication.js")
     assert "function ftComputeDepAxisStates" in sAppSource, (
         "scriptApplication.js must define ftComputeDepAxisStates "
-        "with step-status + timing sub-axes for per-dep breakdown"
+        "with the step-status and up-to-date sub-axes of one edge"
     )
     assert "function fbAnyDepTimingStale" in sAppSource, (
         "scriptApplication.js must derive the staleness signal for "
-        "the ⚠ warning badge from per-dep Timing (fresh mtime "
-        "comparison), not from the sticky bUpstreamModified flag — "
-        "the flag lags user attestation and gives false warnings"
+        "the ⚠ warning badge from the per-dep verdicts, not from the "
+        "sticky bUpstreamModified flag on the page's copy of the step"
     )
-    assert "iMyOutputMtime" in sAppSource, (
-        "Timing comparison must reference the step's OWN output "
-        "mtime, not its verification time — so 'my output was "
-        "built before dep was regenerated' is caught"
+    assert "dictDependencyEdgesByStep" in sAppSource, (
+        "The dependency axes must be read from the hub's edge "
+        "verdicts on the poll"
     )
+    for sPageSideComparison in (
+        "_fsComputeDepLineageTiming", "dictTestSourceMtimeByStep",
+        "iMyOutputMtime",
+    ):
+        assert sPageSideComparison not in sAppSource, (
+            "The page must not compare file times to judge a "
+            "dependency; found " + sPageSideComparison
+        )
     sRendererSource = fsReadSource(
         STATIC_DIR / "scriptStepRenderer.js",
     )
     assert "fsRenderDepAxisRow" in sRendererSource, (
         "scriptStepRenderer.js must render a sub-row per axis "
-        "(Step Status and Timing) inside each dep-item"
+        "(Step Status and Up to date) inside each dep-item"
     )
     assert "Step Status" in sRendererSource, (
         "Deps expansion must label the step-passing sub-axis "
         "as 'Step Status'"
     )
-    assert "Timing" in sRendererSource, (
-        "Deps expansion must label the output-mtime sub-axis "
-        "as 'Timing'"
+    assert '"Up to date"' in sRendererSource, (
+        "Deps expansion must label the content sub-axis "
+        "as 'Up to date'"
+    )
+    assert "after my output" not in sRendererSource, (
+        "The renderer must not compose a sentence about a stale "
+        "dependency; the hub's sentence is the one shown"
     )
     assert "Dependencies failing" not in sRendererSource, (
         "The floating 'Dependencies failing' line must not reappear "
@@ -2157,7 +2168,7 @@ def testDepsExpandedShowsStepStatusAndTimingAxes():
     )
     assert "Upstream step outputs changed" not in sRendererSource, (
         "The floating 'Upstream step outputs changed' line must not "
-        "reappear in the verification block — see per-dep Timing axis"
+        "reappear in the verification block — see the per-dep axes"
     )
 
 
@@ -4460,7 +4471,9 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 978 -> 991 (2026-11-07): the post-push verify carries its failure
     # back, as the manual verify route does; raised in the worker, it
     # quarantined the container over a verify that wrote nothing.
-    "routeContext.py": 991,
+    # 991 -> 1009 (2026-12-27): the fingerprints a saving route hands the page moved here from testRoutes, because a second route module answers with them.
+    # 1009 -> 1035 (2026-12-27): the workflow-fingerprint check moved here from stepRoutes, because the test-answer routes need it too: they name a step by position.
+    "routeContext.py": 1035,
     # NEW at 808 (2026-09-03): conftestManager.py sat at exactly the
     # cap and crossed it when the generated conftest gained the walk
     # that locates the project repo from its own file. The stamped
@@ -5465,7 +5478,13 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 4384 -> 4386 (2026-10-31): the poll carries the Zenodo row's PROOF receipt verdict (proof-receipt plan, A11).
     # 4386 -> 4388 (2026-11-30): the reproduce row carries the server's note when a reproduction file is an accepted earlier version (levelGates holds the reading).
     # 4388 -> 4439 (2026-12-14): the poll finishes a rename that left a marker's digests behind, after the snapshot and before the verdicts (renameRepair holds the inference), drops modified-file entries the newest test run vouches for, ships each step's stored list (dictModifiedFilesByStep) beside the sign-off, and hashes the files each sign-off covers.
-    "routes/pipelineRoutes.py": 4439,
+    # 4439 -> 4443 (2026-12-18): the poll hands its Level 1 blockers to the dependency rescan and reports whether a scan is in flight (stepDependencyScan holds the launch, the flights and the spacing).
+    # 4443 -> 4451 (2026-12-18): the poll hashes the scripts recorded sign-offs need and ships the gate's sentence for a stale sign-off beside it.
+    # 4451 -> 4452 (2026-12-20): the poll hashes every script the dependency scans on record read, the list the gate asks for (dependencyFindings holds it).
+    # 4452 -> 4453 (2026-12-20): the script status goes on the wire with the gate's script-stale sentence (levelGates words it).
+    # 4453 -> 4456 (2026-12-21): the poll says of each step's newest test run whether this hub started it (hubStartedTestRuns holds the memory).
+    # 4456 -> 4463 (2026-12-27): the poll ships each step's test answers and Unit Tests verdict, and its Dependencies verdict, so the page judges neither (testCategoryAnswers and dependencyEdges hold the logic).
+    "routes/pipelineRoutes.py": 4463,
     # NEW at 820 (2026-10-28): systemRoutes.py crossed the cap with the
     # bind-mount mode drift finding beside the X11 and limit findings it
     # already renders; one more comparison of the running container
@@ -5591,7 +5610,25 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # One concern -- what the test routes may do -- so not split.
     # 1325 -> 1328 (2026-10-27): a saved test is registered against
     # the project repo, so a category's file is not run twice.
-    "routes/testRoutes.py": 1328,
+    # 1328 -> 1355 (2026-12-18): the three run handlers answer with the
+    # marker's verdict on their own runs rather than the exit status,
+    # and a generation plans and removes the pair it supersedes. Only
+    # the wiring is here: the rules live in testCategoryVerdict and
+    # supersededTests.
+    # 1355 -> 1370 (2026-12-21): every test-run answer carries the
+    # fingerprints of the workflow as the route saved it, from one
+    # helper the generate answer now shares, so the page's next edit
+    # is compared with what the hub holds and is not refused as stale.
+    # 1370 -> 1432 (2026-12-23): a route deletes, at the researcher's
+    # word, test files no command names, each with its unclaimed
+    # standards file; the confined delete it runs is now one helper the
+    # regeneration's retirement shares; and a generation answers with
+    # the names of the files it kept, so the page can offer to delete
+    # them. The rules live in unusedTestFiles; only the wiring is here.
+    # 1432 -> 1422 (2026-12-27): lowered: the saved-fingerprints helper moved to routeContext; a generation keeps a researcher's reason unless it writes tests.
+    # 1422 -> 1426 (2026-12-27): a run answer and the generation answer carry the hub's verdict on the step's tests beside the axes (testCategoryAnswers folds it), so the page folds nothing.
+    # 1426 -> 1424 (2026-12-27): lowered: deleting generated tests keeps the researcher's stated reasons through testCategoryAnswers.
+    "routes/testRoutes.py": 1424,
     # +21 (2026-07-09): removing the arXiv connection also clears its
     # cached verify result (_fsClearArxivSyncCache) so the dashboard
     # cannot render a ghost divergence count — cohesive with the
@@ -5830,7 +5867,12 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # Overleaf and Zenodo targets from the host-side binding record.
     # 2692 -> 2694 (2026-11-02): it names the project-record kind and logs a coded refusal's sentence (binding-and-rotation plan, A3, A5).
     # 2694 -> 2773 (2026-12-14): a modified-file entry leaves when the step's newest test run vouches for its bytes, and the timestamp check no longer clears entries without that evidence; a plot-less step's sign-off holds its data files, and only evidence of change (different bytes, a reported deletion, a change in what is covered) voids a sign-off.
-    "fileStatusManager.py": 2773,
+    # 2773 -> 2774 (2026-12-18): the dependency-scan flights join the container-keyed sweep list.
+    # 2774 -> 2790 (2026-12-18): a script the sign-off recorded is judged by its bytes: the status entry joins the content verdict, the timestamp rule skips those scripts, and the manifest shortcut never clears them (scriptChangeEvidence holds the rule).
+    # 2790 -> 2799 (2026-12-20): one function judges a single dependency edge and the upstream flag folds it; the edge evidence carries each file's own mtime for the stale sentence (dependencyEdges holds the sentence and the poll payload). The test-source time helper, read only by the page rule this retires, is gone.
+    # 2799 -> 2806 (2026-12-20): the timestamp rule skips a script only when the content rule judged that script, so one it cannot hash keeps the rule it always had.
+    # 2806 -> 2812 (2026-12-27): the module docstring says what "unnecessary" now means: nothing to run and an answer for it (a stated reason, or a step that need not answer). No logic changed.
+    "fileStatusManager.py": 2812,
     # main +35 (2026-07-10): single serialization authority
     # (_ftSplitAndSerializeWorkflow + fsComputeWorkflowFingerprint)
     # and the loader's _sSourceFingerprint stamp for byte-exact,
@@ -5997,7 +6039,11 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # researcher's own program (execLane holds the rule).
     # 2994 + 2968 -> 2995 (2026-10-29): the two
     # lines of work above, merged.
-    "workflowManager.py": 2995,
+    # 2995 -> 3000 (2026-12-20): the one function every client step update passes through keeps the stored run script record, so a client can neither plant nor clobber it.
+    # 3000 -> 3009 (2026-12-27): the stored word "unnecessary" follows the step's test answers and is withdrawn where a category has tests or no answer, and the aggregate counts a command outside the categories (stepPredicates holds the rule).
+    # 3009 -> 3014 (2026-12-27): the one function every client step update passes through keeps the stored reasons a test category states, so a client can neither plant nor erase one (testCategoryAnswers holds the rule).
+    # 3014 -> 3013 (2026-12-27): lowered: the two command aggregators read a category through stepPredicates, which tolerates one that is not a dictionary.
+    "workflowManager.py": 3013,
     # NEW at 802 (2026-08-13): stateManager.py crossed the default cap
     # adding the schema-v3 workflow namespace. state.json is
     # repo-scoped and a repo may hold several projects, but v2 kept one
@@ -6427,7 +6473,11 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # lines of work above, merged.
     # 3820 -> 3821 (2026-11-07): mounts the saved dashboard layout routes.
     # 3821 -> 3822 (2026-12-14): re-exports fbDropContentVouchedModifications, as it does every fileStatusManager public name.
-    "pipelineServer.py": 3822,
+    # 3822 -> 3820 (2026-12-18): a scan's own failure handling moved to stepDependencyScan with the rest of its lifecycle; the scan-flight map is registered here.
+    # 3820 -> 3825 (2026-12-23): the body model for deleting test files
+    # no command runs, beside the other test-route bodies.
+    # 3825 -> 3826 (2026-12-27): mounts testAnswerRoutes.
+    "pipelineServer.py": 3826,
     # NEW at 975 (2026-07-31): the commit-guard carrier (design §8) is
     # one normative unit — three commit modes, the shielded supervisor
     # + registry, the out-of-band cancellation plane, the parent-gated
@@ -7103,7 +7153,9 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # researcher's own program (execLane holds the rule).
     # 1958 -> 1960 (2026-10-28): the integrity-read lane import for the
     # remote-data hasher.
-    "pipelineRunner.py": 1960,
+    # 1960 -> 1966 (2026-12-18): a run hashes its scripts before the first command and settles the record after the last (scriptChangeEvidence holds both).
+    # 1966 -> 1969 (2026-12-20): a forced run of every step keeps each step's script record while it clears the rest of the statistics; the record's key names are re-exported with the rest of pipelineUtils.
+    "pipelineRunner.py": 1969,
     # NEW at 876 (2026-08-13, slice 1): pipelineState.py crossed the
     # default cap gaining the acknowledged-write path
     # (fbWriteStateAcknowledged) and the StateWriter's terminal flush
@@ -7148,7 +7200,15 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 1214 -> 1215 (2026-10-01): the container twin reads TFRecord features from the decoded example.
     # 1215 -> 1213 (2026-10-19): two calls joined while the
     # introspection failures became OutputAnalysisError.
-    "introspectionScript.py": 1213,
+    # 1213 -> 1214 (2026-12-21): a ruler line's empty key is no name.
+    # 1214 -> 1224 (2026-12-24): JSON that is itself a string of JSON
+    # is decoded once more, as the quantitative loader does; without it
+    # the generator found no values or keys in such files.
+    # 1224 -> 1254 (2026-12-28): a JSON file whose top level is a list
+    # is read as the same list under a key was (record keys, every
+    # number), and keys in a layout still unread are reported, so the
+    # generator never states "no keys" of a file that has some.
+    "introspectionScript.py": 1254,
     # +30 (2026-08-24): per-category deterministic generation. A
     # researcher or agent asking for one tier must not have the other
     # two silently rewritten underneath them, so each write is gated
@@ -7680,7 +7740,10 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 1651 -> 1654 (2026-12-08): the build-config patch route is excluded from the agent lane, with why (merged with main, re-measured).
     # 1654 -> 1656 (2026-12-09): switch-to-rebuilt-image is excluded from the agent lane (rebuild-and-tools-tier plan, A1); merged with main, re-measured.
     # 1656 -> 1658 (2026-12-09): update-tools is excluded from the agent lane (rebuild-and-tools-tier plan, A1).
-    "actionCatalog.py": 1658,
+    # 1658 -> 1668 (2026-12-23): delete-unused-test-files, the user-only delete of test files no command names, with why.
+    # 1668 -> 1686 (2026-12-27): declare- and withdraw-test-category-not-applicable, the user-only way to answer a test category with a stated reason, with why the agent lane may not.
+    # 1686 -> 1696 (2026-12-27): move-test-command-into-category, the agent-safe move of a test command the step already holds into the category its file is named for.
+    "actionCatalog.py": 1696,
     # +105 (2026-07-26): reconcile-remote-state — the one action that
     # repairs the dashboard after a push vaibify did not make (an
     # agent or a terminal 'git push'). It is fetch + verify-cache
@@ -7852,7 +7915,9 @@ DICT_GRANDFATHERED_MODULE_LINES = {
     # 1044 -> 1076 (2026-10-27): the step save logs where its time
     # goes, phase by phase, so a slow sign-off is measured.
     # 1076 -> 1077 (2026-12-14): a plot-less step's sign-off records its data files.
-    "routes/stepRoutes.py": 1077,
+    # 1077 -> 1081 (2026-12-18): a sign-off records its scripts' bytes and every other update carries the stored record forward.
+    # 1081 -> 1085 (2026-12-27): update-step refuses a dictTests category that is not a declaration (400) before the save; the fingerprint check moved to routeContext.
+    "routes/stepRoutes.py": 1085,
     # NEW at 962 (2026-08-05): replayRoutes.py crossed the cap when its
     # five remaining routes were migrated (phase 2, under the
     # 2026-08-05 ruling above). Three of the five are probe-then-write

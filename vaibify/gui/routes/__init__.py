@@ -46,6 +46,7 @@ __all__ = [
     "dashboardStateRoutes",
     "configPatchRoutes",
     "rebuildRoutes",
+    "testAnswerRoutes",
 ]
 
 from . import (
@@ -94,4 +95,5 @@ from . import (
     runtimeSetupRoutes,
     configPatchRoutes,
     rebuildRoutes,
+    testAnswerRoutes,
 )

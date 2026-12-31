@@ -30,6 +30,7 @@ from vaibify.reproducibility.levelGates import (
 )
 
 
+from tests.stepTestFixtures import fnDeclareTestsInEveryCategory
 from tests.syncStatusFixtures import fdictBuildCachedVerify
 
 # These fixtures declare five compared files because the blockers they
@@ -518,7 +519,13 @@ def testSchemaUnificationAppliedToL1():
         "sName": "A", "sDirectory": "A",
         "saOutputDataFiles": ["A/data.csv"], "saPlotFiles": [],
         "bNoInputData": True,
-        "dictVerification": {"sUser": "untested"},
+        "dictVerification": {
+            "sUser": "untested",
+            "sUnitTest": "passed",
+            "sIntegrity": "passed",
+            "sQualitative": "passed",
+            "sQuantitative": "passed",
+        },
     }
     dictStepAxisFail = {
         "sName": "B", "sDirectory": "B",
@@ -556,13 +563,15 @@ def testSchemaUnificationAppliedToL1():
             "sQuantitative": "passed",
         },
     }
+    listSteps = [
+        dictStepUpstreamModified, dictStepUserUntested,
+        dictStepAxisFail, dictStepAttestStale,
+        dictStepUndeclared,
+    ]
+    for dictStep in listSteps:
+        fnDeclareTestsInEveryCategory(dictStep)
     listBlockers = flistLevel1Blockers(
-        {"listSteps": [
-            dictStepUpstreamModified, dictStepUserUntested,
-            dictStepAxisFail, dictStepAttestStale,
-            dictStepUndeclared,
-        ]},
-        {}, "/repo",
+        {"listSteps": listSteps}, {}, "/repo",
     )
     assert len(listBlockers) == 5
     setCriteria = {dictEntry["sCriterion"] for dictEntry in listBlockers}

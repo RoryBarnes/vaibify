@@ -3755,21 +3755,35 @@ class DockerConnection:
             sContainerId, listCommand, fileStdin=fileSource,
         )
 
-    def ftRunProgramWithStdin(self, sContainerId, listCommand, baStdin):
+    def ftRunProgramWithStdin(
+        self, sContainerId, listCommand, baStdin,
+        sLane=S_EXEC_LANE_HUB_INTERNAL,
+    ):
         """Run a program as the container user with ``baStdin`` as its input.
 
         The way to hand a program a secret: the argument vector is exact
         (no shell composes it) and the bytes travel on the exec's stdin,
         so a credential appears in neither the exec's command line nor
-        ``docker inspect``. It is arbitrary command execution and is
-        gated as such: in an enforced lane it refuses without a live
-        carrier admission. Returns the :class:`ExecResult`.
+        ``docker inspect``. It is also the way to hand a program more
+        text than one command-line argument may hold (128 KiB on
+        Linux). It is arbitrary command execution and is gated as such:
+        in an enforced lane it refuses without a live carrier admission.
+        ``sLane`` is the exec lane (:mod:`vaibify.docker.execLane`); the
+        user is always the resolved container user. Returns the
+        :class:`ExecResult`.
         """
         mutationAdmission.fnAssertContainerCommandAdmitted(
             sContainerId, "ftRunProgramWithStdin",
         )
-        return self._ftRunProgramWithStdin(
-            sContainerId, listCommand, baStdin,
+        if sLane == S_EXEC_LANE_HUB_INTERNAL:
+            return self._ftRunProgramWithStdin(
+                sContainerId, listCommand, baStdin,
+            )
+        sExecId, dictExecHandle = self._ftCreateJournaledExec(
+            sContainerId, listCommand=listCommand, bTty=False, sLane=sLane,
+        )
+        return self._ftRunCreatedExecOnStdin(
+            sExecId, dictExecHandle, baStdin, None,
         )
 
     def _ftRunProgramWithStdin(

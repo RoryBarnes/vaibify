@@ -28,6 +28,7 @@ import json
 import os
 
 from tests.levelGateStubs import fnMakeEveryLevel3ConjunctPass
+from tests.stepTestFixtures import fnStateReasonInEveryCategory
 from vaibify.reproducibility import levelGates
 from vaibify.reproducibility.levelGates import (
     fdictComputeStepLevelStates,
@@ -78,9 +79,10 @@ def _fdictStep(**dictOverrides):
         "saDataCommands": ["python make.py"],
         "saOutputDataFiles": ["out.json"],
         "bNoInputData": True,
-        "dictVerification": {"sUser": "passed", "sUnitTest": "passed"},
+        "dictVerification": {"sUser": "passed"},
         "dictRunStats": {"fWallClock": 1.0},
     }
+    fnStateReasonInEveryCategory(dictStep)
     dictStep.update(dictOverrides)
     return dictStep
 

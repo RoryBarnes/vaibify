@@ -75,8 +75,9 @@ var VaibifyStepRenderer = (function () {
             '<span class="step-regression-cell ' +
             'level-column-header-cell" ' +
             'title="Warnings — a step that slipped back from a ' +
-            'level it had reached, or whose results are out of ' +
-            'date">&#9888;</span>' +
+            'level it had reached, whose results are out of date, ' +
+            'or whose passing tests a leftover test file will put ' +
+            'out of date">&#9888;</span>' +
             '<span class="step-level-cell level-column-header-cell"' +
             ' title="Level 1 Self-Consistent — tests pass, files ' +
             'match, and you have signed off. A dash means the step ' +
@@ -272,14 +273,17 @@ var VaibifyStepRenderer = (function () {
 
     var _DICT_REQUIREMENT_LABELS = {
         "sUnitTest": "Unit tests pass",
-        "sIntegrity": "Integrity tests pass",
-        "sQualitative": "Qualitative tests pass",
-        "sQuantitative": "Quantitative tests pass",
+        /* A category is answered by tests that pass or by a stated
+           reason, so its row does not say "pass" alone: a row met by
+           a reason would then claim a test that does not exist. */
+        "sIntegrity": "Integrity tests pass, or a reason is stated",
+        "sQualitative": "Qualitative tests pass, or a reason is stated",
+        "sQuantitative": "Quantitative tests pass, or a reason is stated",
         "user-attestation": "Your sign-off recorded",
         "timing-clean": "Nothing changed since verification",
         "input-data-declared": "Input data declared",
-        "dependencies-reconciled": "Cross-step reads declared or " +
-            "dismissed",
+        "dependencies-reconciled": "No undeclared dependencies",
+        "upstream-at-level-one": "Steps it uses hold Level 1",
         // "Outputs" until 2026-08-25, when the projection behind
         // these rows widened from the step's output arrays to every
         // path it declares — inputs, scripts, test standards,
@@ -391,6 +395,12 @@ var VaibifyStepRenderer = (function () {
             "? Passed, couldn't check freshness</span>";
     }
 
+    /* A dependency scan that no longer describes the step's scripts:
+       unknown, and not for the reason a stale remote verify is. */
+    var _S_DEPENDENCIES_REQUIREMENT = "dependencies-reconciled";
+    var _S_DEPENDENCIES_UNCHECKED_TITLE = "Not checked against the " +
+        "current scripts yet";
+
     function _fsBuildRequirementMark(bMet, sName) {
         if (bMet === true) {
             return VaibifyUtilities.fsBuildAttainedFavicon(
@@ -405,6 +415,12 @@ var VaibifyStepRenderer = (function () {
                 'freshness-unchecked-diagnose" role="button" ' +
                 'tabindex="0" title="' +
                 fnEscapeHtml(_S_FRESHNESS_UNCHECKED_TITLE) +
+                '"></span>';
+        }
+        if (sName === _S_DEPENDENCIES_REQUIREMENT) {
+            return '<span class="envelope-light envelope-light-unknown"' +
+                ' title="' +
+                fnEscapeHtml(_S_DEPENDENCIES_UNCHECKED_TITLE) +
                 '"></span>';
         }
         return '<span class="envelope-light envelope-light-unknown"' +
@@ -481,20 +497,40 @@ var VaibifyStepRenderer = (function () {
         return dictEntry.sRemediationHint || "";
     }
 
+    function _fsDependencyScanNotCurrentHtml(dictEntry, dictContext) {
+        /* A changed script is rescanned by the hub, and the row says
+           so only while the poll reports that scan in flight. The
+           sentence names the project, not the step: a scan in flight
+           covers the steps that had changed when it started. Every
+           other case names the server's reason, and offers the scan
+           unless the script lies outside the project repository,
+           where no scan can read it. */
+        if (dictEntry.sDependencyCause === "changed" &&
+                dictContext.bDependencyScanRunning === true) {
+            return '<div class="step-level-requirement-hint ' +
+                'dependency-scan-running">Scanning this project\'s ' +
+                'scripts for undeclared dependencies…</div>';
+        }
+        var sReasonHtml = fnEscapeHtml("Dependency scan not current: " +
+            (dictEntry.sDependencyReason || "unknown reason") + ".");
+        if (dictEntry.sDependencyCause === "outside-repository") {
+            return '<div class="step-level-requirement-hint">' +
+                sReasonHtml + '</div>';
+        }
+        return '<div class="step-level-requirement-hint">' +
+            sReasonHtml + ' <button class="btn btn-small ' +
+            'wf-rescan-dependencies">Scan again</button></div>';
+    }
+
     function _fsDependencyFindingsHtml(dictReq, iIndex, dictContext) {
-        /* The scan's own findings and reason, carried on the step's
-           Level 1 blocker whichever criterion dominates it. Each
-           unreconciled read is declared in the workflow or dismissed
-           by the researcher; a scan that is not current is rescanned. */
+        /* The scan's own findings, reason and cause, carried on the
+           step's Level 1 blocker whichever criterion dominates it.
+           Each unreconciled read is declared in the workflow or
+           dismissed by the researcher. */
         var dictEntry = (dictContext.dictBlockersByStep || {})[iIndex] ||
             {};
         if (dictReq.bMet === null) {
-            return '<div class="step-level-requirement-hint">' +
-                fnEscapeHtml("Dependency scan not current: " +
-                    (dictEntry.sDependencyReason || "unknown reason") +
-                    ".") + ' <button class="btn btn-small ' +
-                'wf-rescan-dependencies">Rescan dependencies</button>' +
-                '</div>';
+            return _fsDependencyScanNotCurrentHtml(dictEntry, dictContext);
         }
         return (dictEntry.listDependencyFindings || []).map(
             function (dictFinding) {
@@ -580,6 +616,10 @@ var VaibifyStepRenderer = (function () {
         if (_fbIsTestAxisRequirement(sName)) {
             return "(hollow circle = the tests passed, but could not " +
                 "be checked against the files right now)";
+        }
+        if (sName === _S_DEPENDENCIES_REQUIREMENT) {
+            return "(hollow circle = not checked against the current " +
+                "scripts yet)";
         }
         return "(hollow circle = not verifiable right now — " +
             "the last remote verify is stale)";
@@ -920,8 +960,10 @@ var VaibifyStepRenderer = (function () {
     }
 
     function fsRenderVerificationBlock(step, iIndex, dictContext) {
-        var bInteractive = fbStepIsInteractive(step);
-        var bPlotOnly = (step.saDataCommands || []).length === 0;
+        /* The Unit Tests row is drawn for the steps the hub gives a
+           verdict to, with that verdict; "" is a step that need not
+           answer and has no test, which gets no row. */
+        var sUnitState = dictContext.fsStepTestVerdict(iIndex);
         var dictVerify = dictContext.fdictGetVerification(step);
         var sHtml = '<div class="detail-label">Verification</div>';
         sHtml += '<div class="verification-block" data-step="' +
@@ -937,13 +979,11 @@ var VaibifyStepRenderer = (function () {
         }
         sHtml += fsRenderStaleArtifactRows(
             dictContext, iIndex);
-        if (!bInteractive && !bPlotOnly &&
-            dictContext.fsEffectiveTestState(step) === "failed") {
+        if (sUnitState === "failed") {
             sHtml += '<div class="output-modified-warning">' +
                 '\u26A0 Unit tests failing</div>';
         }
-        if (!bInteractive && !bPlotOnly) {
-            var sUnitState = dictContext.fsEffectiveTestState(step);
+        if (sUnitState) {
             sHtml += fsRenderVerificationRow(
                 "Unit Tests", sUnitState, "unitTest", iIndex,
                 dictContext
@@ -967,10 +1007,10 @@ var VaibifyStepRenderer = (function () {
                     step, iIndex, dictContext);
             }
         }
-        var bHasDeps = dictContext.flistGetStepDependencies(
+        var bHasDeps = dictContext.flistDependencyEdgesOfStep(
             iIndex).length > 0;
         if (bHasDeps) {
-            var sDepsState = dictContext.fsComputeDepsState(iIndex);
+            var sDepsState = dictContext.fsStepDependencyVerdict(iIndex);
             sHtml += fsRenderVerificationRow(
                 "Dependencies", sDepsState, "deps", iIndex,
                 dictContext
@@ -983,6 +1023,7 @@ var VaibifyStepRenderer = (function () {
                 sHtml += fsRenderDepsExpanded(iIndex, dictContext);
             }
         }
+        sHtml += _fsRenderUndeclaredDependenciesRow(iIndex, dictContext);
         sHtml += fsRenderVerificationRow(
             dictContext.sUserName, dictVerify.sUser, "user", iIndex,
             dictContext
@@ -991,8 +1032,44 @@ var VaibifyStepRenderer = (function () {
             fsRenderVerificationTimestamp(
                 "Last updated", dictVerify.sLastUserUpdate) +
             '</div>';
+        sHtml += _fsRenderSignOffStaleReason(
+            iIndex, dictVerify, dictContext);
         sHtml += '</div>';
         return sHtml;
+    }
+
+    function _fsRenderSignOffStaleReason(iIndex, dictVerify, dictContext) {
+        /* Why the researcher's sign-off went stale, in the server's
+           words, under the badge it explains. The step's blocker can
+           carry the same sentence, but another blocker hides it. */
+        var sReason = (dictContext.dictSignOffStaleReasons ||
+            {})[String(iIndex)];
+        if (dictVerify.sUser !== "stale" || !sReason) return "";
+        return '<div class="output-modified-warning ' +
+            'sign-off-stale-reason">\u26A0 ' + fnEscapeHtml(sReason) +
+            '</div>';
+    }
+
+    function _fsRenderUndeclaredDependenciesRow(iIndex, dictContext) {
+        /* What the dependency scan found in this step's scripts, where
+           the researcher works. Drawn only while the Level 1 cell
+           itself carries the requirement (the server lists it only
+           when it fails or is unknown), so the row and the cell fail
+           on the same set; a step with no declared dependency is the
+           usual case, so it does not hang off the Dependencies row. */
+        var dictCell = _fdictStepLevelCell(dictContext, iIndex, 1);
+        var dictReq = ((dictCell && dictCell.listRequirements) || [])
+            .filter(function (dictEach) {
+                return dictEach.sName === _S_DEPENDENCIES_REQUIREMENT;
+            })[0];
+        if (!dictReq || dictReq.bMet === true) return "";
+        return '<div class="undeclared-dependencies-row" data-step="' +
+            iIndex + '"><div class="step-level-requirement-row">' +
+            _fsBuildRequirementMark(dictReq.bMet, dictReq.sName) +
+            '<span class="step-level-requirement-label">' +
+            'Undeclared dependencies</span></div>' +
+            _fsDependencyFindingsHtml(dictReq, iIndex, dictContext) +
+            '</div>';
     }
 
     function fsRenderUnitTestsExpanded(step, iIndex, dictContext) {
@@ -1002,8 +1079,10 @@ var VaibifyStepRenderer = (function () {
         var bAnyTests = false;
         for (var i = 0; i < listCategories.length; i++) {
             var sCategory = listCategories[i];
-            var sCatState = dictContext.fsGetCategoryState(
-                step, sCategory);
+            var dictAnswer = _fdictCategoryAnswer(
+                dictContext, iIndex, sCategory);
+            var sCatState = _fsCategoryDisplayState(
+                dictAnswer, dictContext.fsGetCategoryState(step, sCategory));
             var sLabel = dictContext.fsTestCategoryLabel(sCategory);
             var dictTests = dictContext.fdictGetTests(step);
             var sCatKey = "dict" +
@@ -1012,8 +1091,7 @@ var VaibifyStepRenderer = (function () {
             sHtml += fsRenderSubTestRow(
                 sLabel, sCatState, sCategory, iIndex, dictContext);
             sHtml += _fsRenderGeneratorNote(dictTests[sCatKey]);
-            sHtml += _fsRenderNotApplicableNote(
-                dictTests[sCatKey], sCatState);
+            sHtml += _fsRenderCategoryAnswerNote(dictAnswer);
             var setExp = dictContext.fsetGetExpandedCategory(
                 sCategory);
             if (setExp.has(iIndex)) {
@@ -1038,7 +1116,29 @@ var VaibifyStepRenderer = (function () {
     var SET_VERIFICATION_STATE_CLASSES = new Set([
         "untested", "passed", "failed", "error", "stale", "unnecessary",
         "passed-from-marker", "outputs-changed", "outputs-missing",
+        "unanswered",
     ]);
+
+    function _fdictCategoryAnswer(dictContext, iIndex, sCategory) {
+        /* The hub's answer for one test category of a step, or null
+           until one has been delivered. */
+        var dictAnswers = dictContext.fdictStepTestAnswers
+            ? dictContext.fdictStepTestAnswers(iIndex) : null;
+        return ((dictAnswers || {}).dictCategories || {})[sCategory] ||
+            null;
+    }
+
+    function _fsCategoryDisplayState(dictAnswer, sAxisState) {
+        /* A category's badge, from the hub's answer for it. A tested
+           category shows the hub's result; one with a stated reason,
+           or on a step that need not answer, is N/A; one with neither
+           tests nor a reason reads "No tests". With no answer
+           delivered yet the hub's stored word is shown as it stands. */
+        if (!dictAnswer) return sAxisState;
+        if (dictAnswer.sAnswer === "unanswered") return "unanswered";
+        if (dictAnswer.sAnswer === "tested") return sAxisState;
+        return "unnecessary";
+    }
 
     function fsVerificationStateClass(sState) {
         /* A state word from project data becomes a CSS class only if
@@ -1069,8 +1169,89 @@ var VaibifyStepRenderer = (function () {
             iIndex + '" data-approver="' + sCategory + '">' +
             '<span class="verification-label">' +
             sTriangle + fnEscapeHtml(sLabel) + '</span>' +
-            sBadge + '</div>' +
-            _fsRenderNeverRunNote(sState, sCategory, iIndex, dictContext);
+            '<span class="sub-test-row-end">' + sBadge +
+            _fsBuildCategoryMenuButton(
+                dictContext, iIndex, sCategory, sLabel) +
+            '</span></div>' +
+            _fsRenderUnrunFilesNote(sState, sCategory, iIndex, dictContext) +
+            _fsRenderUndeclaredPassingNote(sCategory, iIndex, dictContext) +
+            _fsRenderUnneededTierNote(sState, sCategory, iIndex, dictContext) +
+            _fsRenderDeleteUnusedButtons(sCategory, iIndex, dictContext) +
+            _fsRenderNeverRunNote(sState, sCategory, iIndex, dictContext) +
+            _fsRenderFailedTierRemedy(sState, sCategory, iIndex);
+    }
+
+    function _fsBuildCategoryMenuButton(dictContext, iIndex, sCategory,
+        sLabel) {
+        /* The menu for a category the hub says has no tests: with no
+           answer it offers "Not applicable…", and with a stated
+           reason it offers to change or withdraw it. Always on the
+           row, never revealed on hover. A category with tests, or on a
+           step that need not answer, has no such menu. */
+        var dictAnswer = _fdictCategoryAnswer(dictContext, iIndex, sCategory);
+        var sAnswer = (dictAnswer || {}).sAnswer;
+        if (sAnswer !== "unanswered" && sAnswer !== "not-applicable") {
+            return "";
+        }
+        return '<button type="button" class="row-overflow-btn ' +
+            'category-menu-btn" aria-haspopup="menu" aria-label="' +
+            fnEscapeHtml("Actions for " + sLabel) +
+            '" title="More actions" data-step="' + iIndex +
+            '" data-category="' + sCategory + '">⋯</button>';
+    }
+
+    var _SET_RERECORDABLE_CATEGORIES = new Set(["quantitative", "qualitative"]);
+
+    function _fsRenderFailedTierRemedy(sState, sCategory, iIndex) {
+        /* A failed tier names where to look and what can be done: its
+           output, which names each failing check, and for a tier that
+           compares outputs with recorded values, re-recording them.
+           That is a judgment, so the button asks before it acts. */
+        if (sState !== "failed") return "";
+        var sHtml = '<div class="sub-test-note test-failed-tier-note">' +
+            'Some of these tests failed. Their output names each ' +
+            'failing check.</div><div class="sub-test-actions">' +
+            '<button type="button" class="btn btn-show-tier-output" ' +
+            'data-step="' +
+            iIndex + '" data-category="' + sCategory +
+            '">Show the output</button>';
+        if (_SET_RERECORDABLE_CATEGORIES.has(sCategory)) {
+            sHtml += '<button type="button" class="btn ' +
+                'btn-rerecord-tier" data-step="' + iIndex +
+                '" data-category="' + sCategory +
+                '">Re-record from current outputs…</button>';
+        }
+        return sHtml + '</div>';
+    }
+
+    function _fsRenderUnneededTierNote(sState, sCategory, iIndex,
+        dictContext) {
+        /* The hub's note about test files left in a tier the step does
+           not need. Information beside the grey N/A, never a warning:
+           orange text, no glyph. */
+        if (sState !== "unnecessary" || !dictContext.fsUnneededTierFilesNote) {
+            return "";
+        }
+        var sNote = dictContext.fsUnneededTierFilesNote(iIndex, sCategory);
+        if (!sNote) return "";
+        return '<div class="sub-test-note test-unneeded-tier-note">' +
+            fnEscapeHtml(sNote) + '</div>';
+    }
+
+    function _fsRenderDeleteUnusedButtons(sCategory, iIndex, dictContext) {
+        /* The remedy the notes above name, one click from them: a
+           Delete button for each file the hub proved no test command
+           names. The hub checks each name again before it deletes. */
+        if (!dictContext.flistDeletableTestFiles) return "";
+        var listFiles = dictContext.flistDeletableTestFiles(iIndex, sCategory);
+        if (!listFiles.length) return "";
+        return '<div class="sub-test-actions">' + listFiles.map(
+            function (sFile) {
+                return '<button type="button" class="btn ' +
+                    'btn-delete-unused-test" data-step="' + iIndex +
+                    '" data-file="' + fnEscapeHtml(sFile) + '">Delete ' +
+                    fnEscapeHtml(sFile) + '</button>';
+            }).join("") + '</div>';
     }
 
     var _DICT_MODEL_GENERATOR_NOTES = {
@@ -1092,14 +1273,105 @@ var VaibifyStepRenderer = (function () {
             fnEscapeHtml(sNote) + '</div>' : "";
     }
 
-    function _fsRenderNotApplicableNote(dictCategory, sState) {
-        /* The generator's reason a tier has nothing to check, beside
-           the grey N/A it explains: without it, N/A could be read as a
-           tier nobody got round to. */
-        var sReason = (dictCategory || {}).sNotApplicableReason;
-        if (sState !== "unnecessary" || !sReason) return "";
+    var _DICT_REASON_AUTHOR_PHRASES = {
+        researcher: "Not applicable (your reason): ",
+        generator: "Not applicable (found by the test generator): ",
+    };
+
+    function _fsRenderCategoryAnswerNote(dictAnswer) {
+        /* What the hub says of a category with no tests: the stated
+           reason and whose it is, beside the grey N/A it explains, or
+           the hub's own sentence for a category with no answer or on a
+           step that need not give one. Without it, N/A could be read
+           as a tier nobody got round to. */
+        if (!dictAnswer) return "";
+        var sText = dictAnswer.sNote || "";
+        if (dictAnswer.sAnswer === "not-applicable") {
+            sText = (_DICT_REASON_AUTHOR_PHRASES[dictAnswer.sReasonBy] ||
+                "Not applicable: ") + (dictAnswer.sReason || "");
+        }
+        if (!sText) return "";
         return '<div class="sub-test-note test-not-applicable-note">' +
-            fnEscapeHtml(sReason) + '</div>';
+            _fsRenderCategoryWarningGlyph(dictAnswer) +
+            fnEscapeHtml(sText) +
+            _fsRenderCategoryWarningText(dictAnswer) + '</div>';
+    }
+
+    function _fsRenderCategoryWarningGlyph(dictAnswer) {
+        /* The hub's warning on a category's answer, such as a reason
+           only the test generator stated. The hub decides which
+           answers carry one; the page draws the glyph where it does. */
+        if (!dictAnswer.sWarning) return "";
+        return '<span class="test-category-warning-glyph">⚠</span> ';
+    }
+
+    function _fsRenderCategoryWarningText(dictAnswer) {
+        if (!dictAnswer.sWarning) return "";
+        return ' <span class="test-category-warning-text">' +
+            fnEscapeHtml(dictAnswer.sWarning) + '</span>';
+    }
+
+    function _flistCategoryWarnings(iIndex, dictContext) {
+        /* Every warning the hub put on this step's category answers,
+           in the hub's words and its category order. */
+        var dictAnswers = dictContext.fdictStepTestAnswers
+            ? dictContext.fdictStepTestAnswers(iIndex) : null;
+        var dictCategories = (dictAnswers || {}).dictCategories || {};
+        return Object.keys(dictCategories).map(function (sCategory) {
+            return (dictCategories[sCategory] || {}).sWarning || "";
+        }).filter(Boolean);
+    }
+
+    function _fsRenderUnrunFilesNote(sState, sCategory, iIndex,
+        dictContext) {
+        /* The hub's own sentence about this tier's test files that no
+           test command is known to run. Such a file holds the tier
+           back whatever the step's tests do, so "run tests" cannot
+           clear it; the sentence says what can. Shown beside a failed
+           tier too: the failing file may be the one nothing runs. */
+        if (sState === "unnecessary" || !dictContext.fsUnrunTestFilesNote) {
+            return "";
+        }
+        var sNote = dictContext.fsUnrunTestFilesNote(iIndex, sCategory);
+        if (!sNote) return "";
+        return '<div class="sub-test-note test-unrun-files-note">' +
+            fnEscapeHtml(sNote) + '</div>';
+    }
+
+    function _fsRenderUndeclaredPassingNote(sCategory, iIndex, dictContext) {
+        /* The hub's warning about this tier's test files that no test
+           command names and whose last results still pass. Nothing is
+           held back, so the badge above is unchanged: the note says
+           what will happen when the step's outputs next change. The
+           hub decides which tiers it applies to; nothing is judged
+           here. */
+        if (!dictContext.fsUndeclaredPassingTestFilesNote) return "";
+        var sNote = dictContext.fsUndeclaredPassingTestFilesNote(
+            iIndex, sCategory);
+        if (!sNote) return "";
+        return '<div class="sub-test-note test-undeclared-passing-note">' +
+            '<span class="test-undeclared-passing-glyph">⚠</span> ' +
+            '<span class="test-undeclared-passing-text">' +
+            fnEscapeHtml(sNote) + '</span></div>';
+    }
+
+    function _fsUnitTestsWarningGlyph(iIndex, dictContext) {
+        /* The warning glyph on the Unit Tests row, so the researcher
+           can follow it down to the tier's note without opening every
+           row. Drawn only for the hub's own warnings, in the hub's
+           words. Two kinds reach it. A test file no command names is
+           also on the step banner, because its results will go out of
+           date. A reason only the test generator stated is shown here
+           and on its category, never on the banner: nothing about the
+           step will change, and the researcher sees it on opening the
+           step. A reason the researcher stated explains a badge and
+           earns no glyph. */
+        var listNotes = (dictContext.flistUndeclaredPassingTestFileNotes
+            ? dictContext.flistUndeclaredPassingTestFileNotes(iIndex) : []
+        ).concat(_flistCategoryWarnings(iIndex, dictContext));
+        if (!listNotes.length) return "";
+        return ' <span class="unit-tests-warning-glyph" title="' +
+            fnEscapeHtml(listNotes.join(" ")) + '">⚠</span>';
     }
 
     function _fsRenderNeverRunNote(sState, sCategory, iIndex, dictContext) {
@@ -1132,8 +1404,12 @@ var VaibifyStepRenderer = (function () {
             sCategory.slice(1);
         var dictCat = dictTests[sCatKey] || {};
         var sStandardsPath = dictCat.sStandardsPath || "";
+        /* No remote badges here: the standards file has its own row,
+           with its badges, under Test Standards. A second set drawn
+           here sat outside any file row, so it floated over whatever
+           row was nearest, looked the file up by a step-relative path
+           the badge map does not key, and did nothing when clicked. */
         var sHtml = '<div class="sub-test-expanded sub-test-column">';
-        sHtml += fsRenderTestStandardsBadges(sStandardsPath);
         if (sStandardsPath) {
             sHtml += '<div><span class="test-standards-link" ' +
                 'data-step="' + iIndex +
@@ -1273,14 +1549,6 @@ var VaibifyStepRenderer = (function () {
         return sHtml;
     }
 
-    function fsRenderTestStandardsBadges(sStandardsPath) {
-        if (!sStandardsPath) return "";
-        var sBadgeRow = _fsBuildTrackedFileBadgeRow(
-            sStandardsPath, "saTestStandards", "");
-        if (!sBadgeRow) return "";
-        return '<div class="sub-test-badges">' + sBadgeRow + '</div>';
-    }
-
     function fsRenderTestSourceMtimeLine(
         iIndex, sCategory, dictContext
     ) {
@@ -1296,11 +1564,12 @@ var VaibifyStepRenderer = (function () {
     }
 
     function fsRenderDepsExpanded(iIndex, dictContext) {
-        var listDeps = dictContext.flistGetStepDependencies(iIndex);
+        /* One item per dependency the HUB lists for the step, with
+           the hub's verdict on each; the page judges none. */
+        var listEdges = dictContext.flistDependencyEdgesOfStep(iIndex);
         var sHtml = '<div class="deps-expanded">';
-        for (var i = 0; i < listDeps.length; i++) {
-            var iDep = listDeps[i];
-            if (iDep === iIndex) continue;
+        for (var i = 0; i < listEdges.length; i++) {
+            var iDep = listEdges[i].iUpstreamStep;
             var depStep = dictContext.dictWorkflow.listSteps[iDep];
             if (!depStep) continue;
             sHtml += fsRenderDepItem(iIndex, iDep, depStep, dictContext);
@@ -1334,8 +1603,8 @@ var VaibifyStepRenderer = (function () {
             fsRenderDepAxisRow(
                 "Step Status", tStates.sStepStatus, "", dictContext) +
             fsRenderDepAxisRow(
-                "Timing", tStates.sTiming,
-                fsFormatTimingDetail(tStates), dictContext) +
+                "Up to date", tStates.sUpToDate, tStates.sReason,
+                dictContext) +
             '</div>';
     }
 
@@ -1352,39 +1621,33 @@ var VaibifyStepRenderer = (function () {
             '<span class="verification-badge state-' +
             sBadgeState + '">' + sIcon + sStateLabel +
             '</span></div>';
-        if (sDetail) {
+        if (sDetail && sState === "unknown") {
+            /* A row with no verdict explains its dash in the hub's
+               words; it is a note, not a warning. */
+            sHtml += '<div class="dep-axis-note">' +
+                fnEscapeHtml(sDetail) + '</div>';
+        } else if (sDetail) {
             sHtml += '<div class="dep-axis-warning">' +
                 '&#9888; ' + fnEscapeHtml(sDetail) + '</div>';
         }
         return sHtml;
     }
 
-    function fsFormatTimingDetail(tStates) {
-        if (tStates.sTiming !== "failed") return "";
-        if (tStates.iDepTestSrcMtime !== null
-                && tStates.iDepTestSrcMtime !== undefined) {
-            return "Unit tests edited " +
-                fsFormatUnixTimestamp(
-                    String(tStates.iDepTestSrcMtime)) +
-                " after my output";
-        }
-        if (!tStates.iDepMtime) return "";
-        return "Outputs regenerated " +
-            fsFormatUnixTimestamp(String(tStates.iDepMtime)) +
-            " after my output";
-    }
-
     function fsRenderVerificationRow(
         sLabel, sState, sApprover, iIndex, dictContext
     ) {
-        var sClickClass = sApprover === "user" ? " clickable" :
-            " expandable";
+        /* The researcher's own row is not a click target: its badge
+           is a button that opens the sign-off menu. The other rows
+           expand. */
+        var sClickClass = sApprover === "user" ? "" : " expandable";
         var sTriangle = "";
+        var sLabelGlyph = "";
         if (sApprover === "unitTest") {
             var bExpanded = dictContext.setExpandedUnitTests.has(
                 iIndex);
             sTriangle = '<span class="expand-triangle">' +
                 (bExpanded ? "\u25BE" : "\u25B8") + '</span> ';
+            sLabelGlyph = _fsUnitTestsWarningGlyph(iIndex, dictContext);
         }
         if (sApprover === "deps") {
             var bDepsExpanded = dictContext.setExpandedDeps.has(
@@ -1401,12 +1664,31 @@ var VaibifyStepRenderer = (function () {
         if (_fbStepAxisPassIsUnchecked(dictContext, iIndex, sApprover)) {
             sBadge = _fsBuildUncheckedBadge();
         }
+        if (sApprover === "user") {
+            sBadge = _fsBuildSignOffButton(sState, iIndex, dictContext);
+        }
         return '<div class="verification-row' + sClickClass +
             '" data-step="' + iIndex +
             '" data-approver="' + sApprover + '">' +
             '<span class="verification-label">' +
-            sTriangle + fnEscapeHtml(sLabel) + '</span>' +
+            sTriangle + fnEscapeHtml(sLabel) + sLabelGlyph + '</span>' +
             sBadge + '</div>';
+    }
+
+    function _fsBuildSignOffButton(sState, iIndex, dictContext) {
+        /* The researcher's sign-off, as a real button so it works from
+           the keyboard and reads as a control. It opens a menu and
+           changes nothing itself: a click used to step the sign-off
+           through passed, failed and error, so undoing a sign-off took
+           three saves and passed through two verdicts nobody meant.
+           Its border is the plain button border, never orange, which
+           on this page means "needs attention". */
+        var sStateClass = fsVerificationStateClass(sState);
+        return '<button type="button" class="verification-badge ' +
+            'sign-off-button state-' + sStateClass +
+            '" aria-haspopup="menu" data-step="' + iIndex + '">' +
+            dictContext.fsVerificationStateIcon(sState) + ' ' +
+            dictContext.fsVerificationStateLabel(sState) + '</button>';
     }
 
     function fsRenderGenerateButton(step, iIndex, dictContext) {

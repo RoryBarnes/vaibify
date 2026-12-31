@@ -136,16 +136,31 @@ dashboard never hears about.
 
 Committing (`commit-canonical`) and the manifest are L2 preparation,
 not L1 requirements: git-dirty-but-consistent files block L2, never
-L1. A test category with no commands counts green ("N/A") — never
-fabricate trivial tests to satisfy the dashboard.
+L1.
+
+**Every test category is answered.** Each of the three categories of a
+step that declares an output data file needs tests that pass or a
+stated reason it does not apply. A category with neither reads
+"No tests" and holds the step below Level 1 (`test-category-unanswered`;
+its sentence names the categories). Interactive steps and the AI
+Declaration owe no answer. You can answer a category two ways:
+generate its tests (`vaibify-do generate-tests-deterministic`, which
+writes tests or states its own reason when it finds nothing to check),
+or, when the step already runs a test outside the categories whose one
+file is named for the category, `vaibify-do
+move-test-command-into-category`. Stating a reason is the researcher's
+alone: `declare-test-category-not-applicable` is user-only, and a
+reason you put inside `dictTests` is dropped. Never write a trivial
+test to answer a category; if nothing can be tested, tell the
+researcher why and let them state the reason.
 
 All three tiers read a step's declared `saOutputDataFiles`, never its
 figures: integrity says the artifact loads, qualitative says its
 columns/keys/array names are still there, quantitative says the
 numbers match within tolerance. Accepting plots as standard is a
 separate figure-comparison mechanism and does NOT create or enable a
-qualitative test — a step whose only outputs are figures has none, and
-that is N/A, not a gap. The full statement of what each tier does and
+qualitative test — a step whose only outputs are figures owes no
+category an answer, and that is not a gap. The full statement of what each tier does and
 does not prove is in the repo-root agent guide.
 
 L1 also requires the researcher's per-step attestation (`sUser` is
@@ -155,9 +170,32 @@ L1 also requires the researcher's per-step attestation (`sUser` is
 has confirmed what the step reads. Two more things hold the level at 0
 and are easy to misread: an unresolved remote-data pull marker forces
 level 0 with no step blocker (the next successful run of that step
-clears it), and a dependency scan that found an unreconciled input
-(`rescan-dependencies` is agent-safe; dismissing a finding is
-USER-ONLY). **The AI Declaration step is the one exception, in
+clears it), and the scan for undeclared dependencies. That scan reads
+each step's scripts for reads of another step's declared output. A
+read the project file does not declare blocks the step until it is
+declared with a `{step:<id>.<stem>}` token or the researcher dismisses
+it (dismissing is USER-ONLY). A scan speaks only for the script bytes
+it read, so after you edit a script its step reads "dependency scan
+not current": unknown, never a pass. The dashboard rescans a changed
+script by itself while it is open; `vaibify-do rescan-dependencies`
+(agent-safe) scans every step now and answers, per step id, with
+`sVerdict` (`reconciled`, `unreconciled` or `not-current`),
+`iUnreconciledFindings` and `sReason`. Act on `unreconciled`; a finding
+the project file already declares is not work.
+
+Three Level 1 sentences now name their cause, so read them rather than
+guessing. A test category held at untested by a test file that none of
+the step's declared test commands names says so and names that file:
+running the tests cannot clear it, and the remedy is to delete the file
+if it is obsolete or add it to the step's test commands (ask the
+researcher before deleting a file you did not write). When a command is
+a script, uses a shell pattern such as `tests/test_*.py`, or is
+otherwise not a plain pytest line, the sentence says instead that
+vaibify cannot tell whether a command runs the file; run the tests
+first. A script that changed after the step's outputs
+were made, or while the step was running, is named with "re-run the
+step". And when a re-run changes the outputs, the researcher's sign-off
+goes stale and only they can renew it. **The AI Declaration step is the one exception, in
 both directions: it is L1-NOT-APPLICABLE.** It emits no L1 blocker and
 carries no L1 requirement, because the declaration is a publication
 artifact — its sign-off is the LEVEL 2 criterion
@@ -388,10 +426,11 @@ rather than what to do.
 
 Identifiers are for two situations only: the researcher asked for one,
 or you are writing code or a command they will run. "Step A02 has no
-qualitative tests defined, which counts as N/A — nothing is blocking
-you there" is a report. "`sQualitative` is `unnecessary` because
-`dictQualitative.saCommands` is empty" is the same fact addressed to
-the wrong reader.
+qualitative tests and no stated reason, so it is below Level 1 — I can
+generate them, or you can state why they do not apply" is a report.
+"`dictQualitative.saCommands` is empty and carries no
+`sNotApplicableReason`" is the same fact addressed to the wrong
+reader.
 
 One caveat to state rather than hide: `bScriptStalenessEvaluated` comes
 back `false`, because that one criterion needs a scan only the

@@ -21,9 +21,11 @@ from vaibify.reproducibility.levelGates import (
     flistLevel1Blockers,
 )
 
+from tests.stepTestFixtures import fnDeclareTestsInEveryCategory
+
 
 def _fdictStep(sName="A", **dictVerification):
-    return {
+    dictStep = {
         "sName": sName, "sDirectory": sName,
         "saOutputDataFiles": ["data.csv"], "saPlotFiles": ["plot.pdf"],
         "bNoInputData": True,
@@ -33,6 +35,8 @@ def _fdictStep(sName="A", **dictVerification):
             "sQuantitative": "passed",
         }, **dictVerification),
     }
+    fnDeclareTestsInEveryCategory(dictStep)
+    return dictStep
 
 
 def _fdictOnlyBlocker(listSteps):

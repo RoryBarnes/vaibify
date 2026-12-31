@@ -276,6 +276,7 @@ def fconfigLoadFromFile(sFilePath, sExpectedName=None):
         )
     dictMerged = _fdictMergeWithDefaults(fdictReconcileNetworkKeys(dictRaw))
     _fnValidateBindMountsForFile(dictMerged, sFilePath)
+    _fnRequireTextRepositoryRefs(dictMerged, sFilePath)
     if not fbValidateConfig(dictMerged):
         raise ValueError(
             f"Configuration validation failed for '{sFilePath}'."
@@ -642,9 +643,28 @@ def _fbIsSafeGitRef(sRef):
     """True when a branch/ref uses only the safe git-ref charset (or empty)."""
     if not sRef:
         return True
+    if not isinstance(sRef, str):
+        return False
     if len(sRef) > _I_MAX_REPO_FIELD_LENGTH or ".." in sRef:
         return False
     return bool(_S_SAFE_GIT_REF.match(sRef))
+
+
+def _fnRequireTextRepositoryRefs(dictConfig, sFilePath):
+    """Refuse a branch, tag or commit YAML read as something but text.
+
+    An unquoted tag ``1.10`` arrives as the number 1.1, so converting it
+    back would name another version.
+    """
+    listRepos = dictConfig.get("repositories")
+    for dictRepo in listRepos if isinstance(listRepos, list) else []:
+        jsonRef = dictRepo.get("branch") if isinstance(dictRepo, dict) else None
+        if jsonRef is not None and not isinstance(jsonRef, str):
+            raise ValueError(
+                f"Configuration validation failed for '{sFilePath}': the "
+                f"branch of repository '{dictRepo.get('name')}' was read as "
+                f"{jsonRef!r}, not as text; put it in quotes."
+            )
 
 
 def _fbIsSafeRepositoryDestination(sDestination):

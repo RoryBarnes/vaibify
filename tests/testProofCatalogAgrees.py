@@ -27,6 +27,7 @@ from tests.syncStatusFixtures import (
     fdictBuildCachedVerify,
     fdictRemoteIdentityVerifiedFor,
 )
+from tests.stepTestFixtures import fnDeclareTestsInEveryCategory
 from vaibify.reproducibility import levelGates, proofCatalog, proofReceipt
 from vaibify.reproducibility.aiDeclarationStep import (
     S_AI_DECLARATION_STEP_KIND,
@@ -174,6 +175,7 @@ def _fdictGreenStep(sDirectory, sStepKind=None, listOutputs=()):
             "sUser", "sUnitTest", "sIntegrity", "sQualitative",
             "sQuantitative")},
     }
+    fnDeclareTestsInEveryCategory(dictStep)
     if sStepKind:
         dictStep["sStepKind"] = sStepKind
     return dictStep

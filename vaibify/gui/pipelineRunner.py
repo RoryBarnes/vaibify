@@ -16,6 +16,7 @@ from vaibify.docker.execLane import (
 from vaibify.config.registryManager import fbIsHostProject
 from . import outputProvenance
 from . import pipelineState
+from . import scriptChangeEvidence
 from . import stateManager
 from . import workflowManager
 
@@ -81,6 +82,8 @@ from .pipelineUtils import (  # noqa: F401
     fsDescribeStepIdConflict,
     T_EXECUTED_COMMAND_KEYS,
     T_RUN_CLEARED_VERIFICATION_FLAGS,
+    T_RUN_SCRIPT_RECORD_KEYS,
+    fdictCarryRunScriptRecord,
     _fnRecordRunStats,
     _fdictBuildWorkflowVars,
     fnClearOutputModifiedFlags,
@@ -1308,6 +1311,8 @@ async def _fiExecuteAndRecord(
         connectionDocker, sContainerId, sStepDir,
         _fiDiscoveryMaxDepthForStep(dictStep),
     )
+    dictScriptsAtStart = await scriptChangeEvidence.fdictHashScriptsOfRun(
+        connectionDocker, sContainerId, dictStep, dictVariables, sRunMode)
     iExitCode, fCpuTime = await ftRunStepCommands(
         connectionDocker, sContainerId,
         dictStep, sWorkdir, dictVariables, fnStatusCallback,
@@ -1317,6 +1322,9 @@ async def _fiExecuteAndRecord(
     _fnRecordRunStats(
         dictStep, fStartTime, fCpuTime, iExitCode=iExitCode,
         bDeterminismApplied=dictVariables.get(S_DETERMINISM_APPLIED_KEY),
+        dictScriptRecord=await scriptChangeEvidence.fdictSettleRunScriptRecord(
+            connectionDocker, sContainerId, dictStep, dictVariables,
+            sRunMode, dictScriptsAtStart, iExitCode),
     )
     await fnStatusCallback({
         "sType": "stepStats", "iStepNumber": iStepNumber,
@@ -1879,7 +1887,8 @@ async def fiRunAllSteps(
     """
     if bForceRun:
         for dictStep in dictWorkflow.get("listSteps", []):
-            dictStep["dictRunStats"] = {}
+            dictStep["dictRunStats"] = fdictCarryRunScriptRecord(
+                dictStep.get("dictRunStats"), {})
     return await _fiRunWithLogging(
         connectionDocker, sContainerId, dictWorkflow,
         sWorkdir, fnStatusCallback,

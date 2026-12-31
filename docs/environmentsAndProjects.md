@@ -525,29 +525,88 @@ Level 1 holds the step's own material:
 | **Verification** | Unit tests, dependencies, and your own approval. |
 
 Every step needs your approval. The Verification section has a row
-labeled with your user name; click it to record that you have
-inspected the step's outputs (clicking again cycles through passed,
-failed, and error). No test substitutes for it, and an in-container
-agent cannot set it. Unit tests come in three kinds (integrity,
-qualitative, quantitative) and are built by **Generate Tests**; see the
+labeled with your user name, and the badge on it is a button. Click it
+(or press Enter on it) and choose from its menu: **Sign off** records
+that you have inspected the step's outputs, **Mark failed** records
+that they are wrong, and **Clear sign-off** withdraws either. Opening
+the menu changes nothing, and the choice the step already holds is
+marked. When a sign-off has gone stale the first item reads
+**Sign off again**. No test substitutes for your approval, and an
+in-container agent cannot set it. Unit tests come in three kinds
+(integrity, qualitative, quantitative) and are built by
+**Generate Tests**. A step that declares an output data file must
+answer each kind, with tests or with a reason you state; see the
 [Testing Model](testing.md).
 
 ### Dependencies
 
 When one step uses another's output, the later step depends on the
-earlier one. A step is fully verified only when everything it depends
-on is verified, and only when its inputs were written before it last
-ran. Vaibify learns dependencies two ways.
+earlier one. Vaibify keeps two questions apart: whether the
+dependencies you declared still hold, and whether a script reads
+another step's output that you never declared.
 
-**Detected automatically.** When you save a step's data analysis
-commands, or press **Update Dependencies** in the step's expanded
-Dependencies row, vaibify scans the scripts those commands run for
-file reads (in Python, R, C, Fortran, Rust, JavaScript, Perl, shell,
-Julia, MATLAB, and Go, and in JSON and YAML files). The **Dependency
-Detection** dialog lists what it found as detected, possible, and
-manual dependencies, and you confirm them. 
+#### Declared dependencies
 
-**Declared by the researcher.** Some dependencies are subtle and evade capture by the automatic detector. In those cases, you can declare dependencies: name the upstream file in the step's command as a `{step:<id>.<stem>}` token, or add the token to the step's `saDependencies` list when no command names the file (see [The step object](#the-step-object) below).
+A dependency is declared by naming the upstream file in the step's
+command as a `{step:<id>.<stem>}` token, or by adding the token to the
+step's `saDependencies` list when no command names the file (see
+[The step object](#the-step-object) below). Vaibify helps you find
+them: when you save a step's data analysis commands, or press
+**Update Dependencies** in the step's expanded Dependencies row, it
+scans the scripts those commands run for file reads (in Python, R, C,
+Fortran, Rust, JavaScript, Perl, shell, Julia, MATLAB, and Go, and in
+JSON and YAML files). The **Dependency Detection** dialog lists what it
+found as detected, possible, and manual dependencies, and you confirm
+them.
+
+The step's **Dependencies** badge reports on the declared
+dependencies. Expanding it lists each upstream step with two rows:
+
+| Row | Meaning |
+|---|---|
+| **Step Status** | Whether the upstream step itself holds Level 1. |
+| **Up to date** | Whether this step was made from the upstream files as they are now. |
+
+A dependency is out of date when an upstream file this step reads is
+newer than this step's outputs and vaibify cannot show that its
+contents are the ones this step used: they differ, this step has no
+record of having used them, or the file could not be read. The row
+then names the upstream step and the file, and the remedy is to re-run
+this step. Only changed upstream contents put a step out of date. An
+upstream file rewritten with the same contents changes nothing, and
+neither does editing or regenerating the upstream step's tests; if
+those tests then fail, the upstream step's Step Status row says so. A
+dash means vaibify has no verdict. When that is because this step has
+no output to compare, the row says so, and it also says when the step
+is still flagged for a re-run from an earlier upstream change; running
+the step clears it.
+
+#### Undeclared dependencies
+
+A script can also read another step's output through a path written
+into the script itself, which no token declares. Vaibify then has no
+way to tell this step when that output changes, so it scans every
+step's scripts for such reads when you open the Project, and scans a
+step you add while the Project is open. When it finds
+one, the step's Level 1 section shows an **Undeclared dependencies**
+row naming the script and the file it reads. Declare the dependency
+with a token, or press **Dismiss** if the read is not a dependency; a
+dismissal lasts until the script changes.
+
+A scan speaks only for the scripts it read. When a script changes, the
+dashboard scans it again without being asked, and the row reads
+"Scanning this project's scripts for undeclared dependencies…" while
+it does. If a scan fails, or a script cannot be read to compare with
+the scan, the row gives the reason and a **Scan again** button. A
+script outside the Project's repository is not scanned: the row names
+it and offers no button, and it clears once the script is moved into
+the repository or the step's command names one inside it. Two limits:
+
+- Automatic scans of a Project are spaced 30 seconds apart. A second
+  edit made right after one shows the reason and **Scan again** until
+  the next automatic scan; the button scans at once.
+- The scan reads only the scripts a step's commands name, not the
+  modules those scripts import.
 
 **Run > Verify Dependencies** checks that every token points to a real
 output of an earlier step, and **View > Dependency Graph** draws a
@@ -566,17 +625,54 @@ verified standing, and its ⚠ and level cells turn orange or red, when:
 
 - a declared **input data** file changed since the step last ran
   ("Input data modified since last run");
-- one of the step's **scripts** was edited after its outputs were made;
+- one of the step's **scripts** changed and the step has not been run
+  with it since;
 - its **outputs** changed after you approved them, or after its tests
   last passed;
-- an **earlier step** it depends on produced new outputs ("Upstream
-  changed; re-run to clear blocker");
+- an **earlier step** it depends on wrote outputs that are not the
+  ones this step used ("Upstream changed; re-run to clear blocker");
 - a declared output is **missing**, or a **test failed**.
 
 The step's expanded view names the stale files in plain words, such
 as "Tests older than data scripts" or "User verification older than
 plot files", so you know what to re-run or re-inspect. The same applies
 whether the change came from you, a script, or a coding agent.
+
+**Scripts and your sign-off.** When you sign a step off, vaibify
+records the contents of the scripts its commands name. From then on a
+script counts as changed only when its contents differ from that
+record; a timestamp that merely moved changes nothing. A changed script
+asks for a re-run when an output of its own kind is older than the
+script (a data file for a data script, a figure for a plot script), or
+when the script was edited while the step was running, in which case
+the outputs came from the earlier version. A figure redrawn by a run of
+the plots alone says nothing about a data script. Once the step has run
+with the changed script, its outputs decide. If they are identical to
+the ones you signed, nothing is stale. If they differ, your sign-off
+goes stale, and the line under your badge names the script that
+changed.
+
+When a step declares no output of a script's kind, no file can show
+that the script ran. A changed script then asks you to run the step
+from vaibify, which records the run, or to sign off again to accept the
+script as it is.
+
+Limits of that rule:
+
+- Only the scripts a command names are watched, not the modules those
+  scripts import.
+- A sign-off made before vaibify recorded scripts goes by the script's
+  timestamp until you sign the step again. So does a script outside the
+  Project's repository, or one vaibify cannot read, whenever you signed.
+- Vaibify knows which script contents a run used only for runs it
+  performs. It keeps that record for each script separately, so a later
+  run of the plots alone leaves the data script's record standing, and
+  a run that fails drops the record of the scripts it was to run. For a
+  run made in a terminal, and for an interactive step, it goes by file
+  times instead, so the outputs of the script's kind must be newer than
+  the script.
+- After a script was edited while its step was running, the step asks
+  for a re-run until it is run from vaibify or signed off again.
 
 ### Running steps
 
@@ -874,8 +970,13 @@ been checked is never shown as passing.
 The ⚠ glyph collects every warning a step carries; hover it for the
 reasons and remedies. **Red** means something is broken now (a test
 failed, a declared file is missing). **Orange** means pending work or
-staleness (something changed since it was verified). The pencil ✎ on a
-file means it changed since its last verified run.
+staleness (something changed since it was verified), a test category
+with neither tests nor a stated reason (it reads **No tests**; see
+[Every category is answered](testing.md#every-category-is-answered)),
+or a problem in waiting: a test file that none of the step's test
+commands names, whose passing results nothing will renew (see
+[Testing](testing.md)). That last warning costs the step no level. The
+pencil ✎ on a file means it changed since its last verified run.
 
 A file name in red is itself a diagnosis: upright red means the
 declared file is missing, red with a dotted underline means it changed
@@ -942,8 +1043,8 @@ The rest are optional:
 | `saInputDataFiles` | string array | `[]` | Raw files the step reads that no step produces. |
 | `bNoInputData` | boolean | `false` | Declares that the step needs no input data. |
 | `saDependencies` | string array | `[]` | Extra `{step:…}` tokens for dependencies not in a command. |
-| `saTestCommands` | string array | `[]` | Additional test commands, run after the plots. |
-| `dictTests` | object | — | The step's generated integrity, qualitative, and quantitative tests. |
+| `saTestCommands` | string array | `[]` | Every test command of the step. One that no category lists runs after the categories' and answers none of them. |
+| `dictTests` | object | — | The step's three test categories (`dictIntegrity`, `dictQualitative`, `dictQuantitative`). Each holds its commands (`saCommands`) and test file, or the reason it does not apply (`sNotApplicableReason`), who gave it (`sNotApplicableBy`: `generator` or `researcher`), and, for your own, when (`sNotApplicableRecordedUtc`). The reason fields are written only by the test generator and by your own action; a step update keeps them as stored. |
 | `listRemoteData` | array | `[]` | Provenance of files fetched from a remote source. |
 | `fWallClockBudgetSeconds` | number | `0` (use the Project default) | The step's runtime limit. |
 

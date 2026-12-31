@@ -2448,16 +2448,23 @@ pre.quarantine-remedy {
     color: var(--text-secondary);
 }
 
-/* Per-remote sync badges (G/O/Z/A) — Phase 4 workspace-as-git-repo */
+/* Per-remote sync badges (G/O/Z/A). A badge row sits in normal flow
+   wherever it is placed; only a file row moves it into the gutter its
+   padding-left reserves. The gutter placement used to be the default,
+   so a row placed anywhere else floated to whichever ancestor happened
+   to be positioned and drew ghost icons over unrelated rows. */
 .remote-badges {
-    position: absolute;
-    left: 0;
-    top: 50%;
-    transform: translateY(-50%);
     display: inline-flex;
     gap: 1px;
     -webkit-user-select: none;
     user-select: none;
+}
+
+.detail-item > .remote-badges {
+    position: absolute;
+    left: 0;
+    top: 50%;
+    transform: translateY(-50%);
 }
 
 .remote-badge {
@@ -2706,6 +2713,16 @@ pre.quarantine-remedy {
     font-weight: bold;
 }
 
+/* The hub's warning about a passing test file no command names: the
+   same orange glyph as the step banner, on the Unit Tests row and on
+   the tier's note, so the banner's glyph can be followed down. */
+.unit-tests-warning-glyph,
+.test-category-warning-glyph,
+.test-undeclared-passing-glyph {
+    color: var(--color-orange);
+    font-weight: bold;
+}
+
 .detail-item.output .detail-text.file-necessary-valid {
     color: var(--highlight-color);
     cursor: pointer;
@@ -2943,12 +2960,22 @@ pre.quarantine-remedy {
     transition: background var(--transition-speed);
 }
 
-.verification-row.clickable {
+/* The researcher's sign-off is a control, and looks like one: the
+   plain button border, which turns to the highlight colour under the
+   pointer or the keyboard focus. Never orange: on this page orange
+   means "needs attention", and a sign-off waiting to be given is not
+   a warning. */
+.verification-badge.sign-off-button {
+    border: 1px solid var(--border-color);
     cursor: pointer;
+    font-family: inherit;
+    line-height: inherit;
 }
 
-.verification-row.clickable:hover {
-    background: rgba(0, 0, 0, 0.2);
+.verification-badge.sign-off-button:hover,
+.verification-badge.sign-off-button:focus-visible {
+    border-color: var(--highlight-color);
+    outline: none;
 }
 
 .verification-label {
@@ -3007,6 +3034,14 @@ pre.quarantine-remedy {
    rows follow for "not applicable". */
 .verification-badge.state-unnecessary {
     background: rgba(128, 128, 160, 0.18);
+    color: var(--text-muted);
+}
+
+/* A test category with neither tests nor a stated reason. Muted, like
+   untested and never green: nothing was proven and nothing was said.
+   The step's Level 1 cell and its warning carry the consequence. */
+.verification-badge.state-unanswered {
+    background: rgba(128, 128, 160, 0.2);
     color: var(--text-muted);
 }
 
@@ -4616,6 +4651,13 @@ pre.quarantine-remedy {
     background: rgba(128, 128, 160, 0.08);
 }
 
+/* The badge and, where the hub offers one, the category's menu. */
+.sub-test-row-end {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+}
+
 .sub-test-expanded {
     padding: 2px 0 4px 16px;
     font-size: 11px;
@@ -4625,6 +4667,20 @@ pre.quarantine-remedy {
     padding: 0 0 2px 16px;
     color: var(--color-orange);
     font-size: 11px;
+}
+
+/* The remedy under a tier's notes: one Delete button per file the hub
+   proved no test command names. */
+.sub-test-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 0 0 4px 16px;
+}
+
+.sub-test-actions .btn {
+    font-size: 11px;
+    padding: 1px 8px;
 }
 
 .falsification-block {
@@ -4685,6 +4741,12 @@ pre.quarantine-remedy {
 
 .dep-axis-warning {
     color: var(--color-orange);
+    font-size: 0.75rem;
+    padding: 0 0 2px 16px;
+}
+
+.dep-axis-note {
+    color: var(--text-secondary);
     font-size: 0.75rem;
     padding: 0 0 2px 16px;
 }
@@ -4832,6 +4894,13 @@ pre.quarantine-remedy {
 .test-fail-glyph {
     font-size: 1.1em;
     margin-right: 4px;
+}
+
+/* The hub's sentence under a saved test's result when the run gave the
+   step no verdict. */
+.test-no-marker-verdict {
+    color: var(--text-secondary);
+    margin-top: 8px;
 }
 
 .btn-run-tests,
@@ -5772,13 +5841,6 @@ body.proof-level-3 .vaibify-checkmark[data-proof-level="3"] {
     display: flex;
     flex-direction: column;
     gap: 4px;
-}
-
-.sub-test-badges {
-    display: inline-flex;
-    gap: 4px;
-    margin-bottom: 4px;
-    flex-wrap: wrap;
 }
 
 /* --- Test log link --- */
@@ -7473,7 +7535,10 @@ body.proof-level-3 .vaibify-checkmark[data-proof-level="3"] {
    pending work, and a scan that is not current is unknown, never a
    pass: both orange, like the other recoverable marks. */
 .step-blocker-glyph-l1-dependency,
-.step-blocker-glyph-l1-dependency-unknown {
+.step-blocker-glyph-l1-dependency-unknown,
+.step-blocker-glyph-l1-upstream,
+.step-blocker-glyph-l1-upstream-unknown,
+.step-blocker-glyph-l1-unanswered {
     color: var(--color-orange);
 }
 

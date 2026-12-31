@@ -122,7 +122,7 @@ var VaibifyDependencyScanner = (function () {
         var listSteps = dictWorkflow.listSteps || [];
         if (iDepIndex < 0 || iDepIndex >= listSteps.length) return "";
         var sName = listSteps[iDepIndex].sName ||
-            "Step " + (iDepIndex + 1);
+            "Step " + VaibifyApp.fsComputeStepLabel(iDepIndex);
         return '<div class="dependency-suggestion">' +
             '<input type="checkbox" checked data-source="step" ' +
             'data-dep-step="' + iDepIndex +
@@ -260,7 +260,7 @@ var VaibifyDependencyScanner = (function () {
         for (var i = 0; i < listAdded.length; i++) {
             var iDep = listAdded[i];
             var sName = (listSteps[iDep] || {}).sName ||
-                "Step " + (iDep + 1);
+                "Step " + VaibifyApp.fsComputeStepLabel(iDep);
             fnAddManualStepRow(elList, iDep, sName);
         }
         elModal._listStepRemovals = listRemoved;

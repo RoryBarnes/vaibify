@@ -22,6 +22,7 @@ import json
 
 import pytest
 
+from tests.stepTestFixtures import fnStateReasonInEveryCategory
 from tests.browser.conftest import (
     fdictHostWorkflowDocument, fnOpenTheSeededHostWorkflow,
 )
@@ -53,6 +54,7 @@ def fdictLevelStatesFromTheGate():
         dictStep["saOutputDataFiles"] = dictStep["saOutputDataFiles"] or [
             dictStep["sDirectory"] + "/output.json"]
         dictStep["dictVerification"] = {"sUser": "passed", "sUnitTest": "passed"}
+        fnStateReasonInEveryCategory(dictStep)
     dictStates = fdictComputeStepLevelStates(dictWorkflow, [], [], [])
     return {str(iIndex): dictCells for iIndex, dictCells in dictStates.items()}
 

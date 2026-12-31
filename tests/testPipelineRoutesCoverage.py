@@ -10,6 +10,7 @@ from unittest.mock import MagicMock, patch, AsyncMock
 from tests.carrierStandDown import fnStandCarrierDown
 from vaibify.gui.routes import pipelineRoutes
 from tests.markerStateSupport import fdictEntryFromCounts
+from tests.stepTestFixtures import fnDeclareTestsInEveryCategory
 from vaibify.gui.routes.pipelineRoutes import (
     _S_LEVEL_RATCHET_FLAG_KEY,
     _fnSaveIfLevelHighWaterChanged,
@@ -521,7 +522,7 @@ class TestFdictFetchOutputStatus:
             )
             assert "dictMaxDataMtimeByStep" in dictResult
             assert "dictMarkerMtimeByStep" in dictResult
-            assert "dictTestSourceMtimeByStep" in dictResult
+            assert "dictDependencyEdgesByStep" in dictResult
             assert "dictTestCategoryMtimes" in dictResult
 
     @pytest.mark.asyncio
@@ -1145,7 +1146,7 @@ class TestFdictComputeFileStatus:
             "dictMaxPlotMtimeByStep": {},
             "dictMaxDataMtimeByStep": {"0": 10},
             "dictMarkerMtimeByStep": {},
-            "dictTestSourceMtimeByStep": {"0": "5"},
+            "dictDependencyEdgesByStep": {},
             "dictTestCategoryMtimes": {
                 "0": {"integrity": "5"},
             },
@@ -1175,7 +1176,7 @@ class TestFdictComputeFileStatus:
             "dictMaxPlotMtimeByStep",
             "dictMaxDataMtimeByStep",
             "dictMarkerMtimeByStep",
-            "dictTestSourceMtimeByStep",
+            "dictDependencyEdgesByStep",
             "dictTestCategoryMtimes",
             "dictInvalidatedSteps",
             "dictScriptStatus",
@@ -1629,16 +1630,22 @@ def _fdictActivePollStep():
     the data file's bytes. These tests count saves in the steady state
     and read no file, so both halves of the sign-off check are stubbed
     in the patch battery; the files they would hash exist nowhere here.
+    The step declares a data output, so each of its three test
+    categories declares a test and records its pass.
     """
-    return {
+    dictStep = {
         "sDirectory": "stepA", "sName": "A",
         "saOutputDataFiles": ["stepA/output.json"],
         "bNoInputData": True,
         "dictVerification": {
             "sUser": "passed", "sUnitTest": "passed",
+            "sIntegrity": "passed", "sQualitative": "passed",
+            "sQuantitative": "passed",
             "dictUserVerifiedHashes": {"stepA/stepA/output.json": "0" * 64},
         },
     }
+    fnDeclareTestsInEveryCategory(dictStep)
+    return dictStep
 
 
 def _fdictAttainedCell(iSatisfied, iTotal):
@@ -1649,8 +1656,10 @@ def _fdictAttainedCell(iSatisfied, iTotal):
     }
 
 
+# Level 1 counts seven requirements here: the test aggregate, the three
+# categories, the sign-off, timing and the input declaration.
 _DICT_ALL_ATTAINED_STEP_CELLS = {
-    "s1": _fdictAttainedCell(4, 4),
+    "s1": _fdictAttainedCell(7, 7),
     "s2": _fdictAttainedCell(2, 2),
     "s3": _fdictAttainedCell(1, 1),
 }
@@ -2114,7 +2123,7 @@ class TestPollLevelStatePayload:
         assert _fdictStripStepCellRequirements(
             dictResult["dictStepLevels"],
         )["0"]["s1"] == {
-            "sState": "partial", "iSatisfied": 3, "iTotal": 4,
+            "sState": "partial", "iSatisfied": 6, "iTotal": 7,
             "bRegression": True,
         }
         assert dictResult["dictStepLevelHighWater"]["0"] == (

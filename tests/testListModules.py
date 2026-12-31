@@ -71,6 +71,8 @@ def testExtractsDunderAll():
         "fsDescribeStepIdConflict",
         "T_EXECUTED_COMMAND_KEYS",
         "T_RUN_CLEARED_VERIFICATION_FLAGS",
+        "T_RUN_SCRIPT_RECORD_KEYS",
+        "fdictCarryRunScriptRecord",
     ]
     assert dictEntry["listSymbols"] == listExpected
 

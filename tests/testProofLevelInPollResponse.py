@@ -27,7 +27,6 @@ def _fdictCommonPatches(dictCommon=None):
         "_fdictComputeMaxPlotMtimeByStep",
         "_fdictComputeMaxDataMtimeByStep",
         "_fdictComputeMarkerMtimeByStep",
-        "_fdictComputeMaxTestSourceMtimeByStep",
         "_fdictComputeTestCategoryMtimes",
         "_fdictBuildScriptStatus",
     ]

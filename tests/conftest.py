@@ -855,6 +855,20 @@ def fnClearPushDedupeCache():
 
 
 @pytest.fixture(autouse=True)
+def fnForgetTheTestRunsAnEarlierHubStarted():
+    """Start each test with no memory of which test runs a hub started.
+
+    That memory is held per process (``hubStartedTestRuns``), keyed by
+    container, project and step. The tests share those names, so one
+    test's hub run would be another's hub run without this.
+    """
+    from vaibify.gui import hubStartedTestRuns
+    hubStartedTestRuns.fnForgetEveryRun()
+    yield
+    hubStartedTestRuns.fnForgetEveryRun()
+
+
+@pytest.fixture(autouse=True)
 def fnPinCouncilCapacityToTheDeclaredFloors(request, monkeypatch):
     """Make the council's machine-scaled bounds machine-INDEPENDENT.
 

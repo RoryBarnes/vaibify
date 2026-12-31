@@ -152,6 +152,20 @@ def _fnRemoveTestDirectory(
     )
 
 
+def _fbCategoryDemandsAResult(dictStep, sCategory, sVerifKey):
+    """Return True when the step's unit tests count this category.
+
+    A category with no commands, or one already ``"unnecessary"``,
+    demands no result: the fold leaves it out and the poll ignores the
+    marker for it, so nothing recorded about it can change the step.
+    """
+    dictCat = dictStep.get("dictTests", {}).get(sCategory, {})
+    if not dictCat.get("saCommands", []):
+        return False
+    return dictStep.get("dictVerification", {}).get(
+        sVerifKey, "untested") != "unnecessary"
+
+
 def _flistEligibleCategoryStates(dictStep):
     """Return per-category axis values that participate in the aggregate.
 
@@ -159,17 +173,10 @@ def _flistEligibleCategoryStates(dictStep):
     excluded so the fold reflects only categories demanding a result.
     """
     dictVerification = dictStep.get("dictVerification", {})
-    dictTests = dictStep.get("dictTests", {})
-    listStates = []
-    for sCategory, sVerifKey in _LIST_TEST_CATEGORIES:
-        dictCat = dictTests.get(sCategory, {})
-        if not dictCat.get("saCommands", []):
-            continue
-        sState = dictVerification.get(sVerifKey, "untested")
-        if sState == "unnecessary":
-            continue
-        listStates.append(sState)
-    return listStates
+    return [
+        dictVerification.get(sVerifKey, "untested")
+        for sCategory, sVerifKey in _LIST_TEST_CATEGORIES
+        if _fbCategoryDemandsAResult(dictStep, sCategory, sVerifKey)]
 
 
 def _fnUpdateAggregateTestState(dictStep):

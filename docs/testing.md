@@ -26,7 +26,7 @@ reads its expectations from a JSON **test standards** file beside it.
 | Category | What it checks | Files |
 |---|---|---|
 | **Integrity** | Each declared output file exists and is not empty. NumPy, CSV, JSON, JSON Lines, HDF5, whitespace-delimited and key-value files are also loaded and checked for the expected shape and, where it held at generation time, for the absence of NaN and infinity. Catches a file an agent wrote in the wrong format or left truncated. | `test_integrity_<step>.py`, `integrity_standards_<step>.json` |
-| **Qualitative** | The categorical structure of each output is unchanged: the column names of a table, the top-level keys of a JSON file. | `test_qualitative_<step>.py`, `qualitative_standards_<step>.json` |
+| **Qualitative** | The names each output carries are unchanged: the column names of a CSV or whitespace-delimited table, the array names of a NumPy archive, the keys of a JSON Lines or key-value file whose values are not plain numbers, and the keys of a JSON file: its top-level keys when it is an object, and the keys every record carries when it is a list of records. A JSON file whose content is itself a string of JSON (written as `json.dumps(json.dumps(...))`) is decoded once more, by the generator and by the quantitative and qualitative tests. | `test_qualitative_<step>.py`, `qualitative_standards_<step>.json` |
 | **Quantitative** | Numerical outputs (single values, means, and for stochastic steps, standard deviations and percentiles) match the stored benchmarks within a relative and absolute tolerance. | `test_quantitative_<step>.py`, `quantitative_standards_<step>.json` |
 
 An output in any other format is checked only for being non-empty: a
@@ -41,6 +41,75 @@ are part of the step's Level 1 surface; see
 [The PROOF Ladder](proofLadder.md) for how their state feeds the
 project's level.
 
+### Every category is answered
+
+Each of the three categories of a step that must be tested is
+answered: by tests that pass, or by a stated reason it does not apply.
+A category with neither holds the step below Level 1. A step must
+answer when it is not interactive, is not the AI Declaration, and
+declares at least one output data file, because the declared data
+outputs are what all three categories read. An interactive step's
+outputs are given by a person, and your sign-off is the check. A step
+that declares no output data file has nothing for a category to
+examine, and its Unit Tests row is not shown unless it has tests.
+
+A category with no tests and no reason reads **No tests**, in gray,
+with "No tests and no stated reason." beneath it, and the step's Unit
+Tests badge reads **No tests** too once every test the step does have
+passes. There are three ways to answer it:
+
+- **Generate** tests. For each category the generator writes tests or,
+  when it finds nothing of that kind in the step's outputs, states its
+  own reason (see N/A, below).
+- State a reason yourself. The category's **⋯** menu offers
+  **Not applicable…**, which asks for one paragraph of up to 500
+  characters. The reason is saved in the Project file and published
+  with it. The row then reads N/A with "Not applicable (your reason):"
+  and your words; the same menu offers **Change reason…** and
+  **Withdraw reason**. From a terminal on your computer these are
+  `vaibify do declare-test-category-not-applicable` and
+  `vaibify do withdraw-test-category-not-applicable`. Through vaibify,
+  only you can give a reason: an in-container agent is refused both
+  actions, and a step update it sends can neither add a reason nor
+  reword one. It can give the category tests, which replace your reason
+  and then have to pass. Tests take precedence, so a category that has
+  tests accepts no reason. This is a control on vaibify's own actions,
+  not on the files: the Project file lives in the container, where an
+  agent with a shell can edit it directly, and vaibify keeps no record
+  outside it of who stated a reason.
+- Move a test the step already runs. A test command you added by hand
+  runs outside the three categories and answers none of them, whatever
+  its file is called. When a category has no answer and such a command
+  is exactly `pytest`, `python -m pytest` or `python3 -m pytest`
+  followed by one file in the step's `tests/` directory whose name
+  starts with the category's (`test_integrity…`, for example), the
+  **⋯** menu leads with **Move ‹file› into ‹category›**
+  (`vaibify do move-test-command-into-category`, which an agent may
+  also run). The command is moved as it stands and the file keeps its
+  name. A command that does anything more (an option, an environment
+  assignment, a second file) is not offered, because the menu shows
+  only the file's name.
+
+Generating tests replaces a reason you stated only by writing tests for
+that category. If the generator again finds nothing to check, or cannot
+read the outputs, your reason stands. Deleting a step's generated tests
+keeps a reason you stated and removes the generator's. A reason written
+by the generator before vaibify recorded who gave each reason reads as
+the generator's. The generator states no reason for a step that owes no
+answer.
+
+A reason only the generator stated counts as the category's answer and
+holds nothing back, but nobody has checked it, so it is flagged where
+you open the step: an orange ⚠ on the step's Unit Tests row, and on the
+category's own note with the sentence that says what to do. If the
+reason is right, state it yourself from the category's **⋯** menu
+(**Change reason…**), and the flag goes. If it is wrong, give the
+category tests. This flag is not shown in the step's ⚠ column, and it
+never lowers a level.
+
+A blank command is not a test and a blank reason is not a reason: a
+category holding either has no answer.
+
 A **Passed** badge is a claim about files. Every poll compares the
 content digests recorded by the last test run with the files as the
 container holds them, hashed inside the container. When that comparison
@@ -53,6 +122,115 @@ cannot be attained, and the ⚠ column explains why. It is not a failure.
 Click the badge to run a diagnosis. The condition is recomputed on every
 poll and is never saved, so it clears by itself as soon as a poll can
 answer.
+
+A category counts every test file in the step's `tests/` directory
+that is named for it (`test_integrity…`, `test_qualitative…`,
+`test_quantitative…`), whichever command runs it. A test file that
+none of the step's test commands runs therefore holds its category at
+untested once its last results go out of date, and running the tests
+cannot clear it. The category's row names such a file and says what
+will: delete it if it is obsolete, or add it to the step's test
+commands. Vaibify says "none of the step's test commands names it"
+only when it can read every test command as a plain pytest invocation
+and none of them names the file or a folder that holds it. A pytest
+command that names no path at all runs the whole step folder, so it
+counts for every file. A path such as `../StepOne/tests` is read from
+the step's own directory, so it counts when it leads back to the
+step's tests folder. When a command
+is anything vaibify cannot read word for word, the row says instead
+that vaibify cannot tell whether a command runs the file, and asks you
+to run the tests first. That covers a script, `make`, a shell pipeline,
+a pattern the shell expands (`tests/test_*.py`, braces, `$PWD`, `~`), a
+second line or a comment, an arguments file (`@file`), a `PYTEST_`
+variable set before the command, and a pytest option that selects or
+excludes tests, adds arguments or loads a plugin (`-k`, `-m`, `-o`,
+`-c`, `--rootdir`, `-p name`). Vaibify reads the commands only: a
+pytest configuration file can run a file that no command names, and
+the row does not see that.
+
+A test file that no command names is a problem before it holds
+anything back. While its last results still pass, its category passes
+and the step keeps its level, but those results will go out of date
+the next time the step's outputs change, and running the step's tests
+will not renew them. Vaibify tells you now: the category's row carries
+a note naming the file, and the step's ⚠ shows the same sentence in
+orange. The warning costs the step nothing. It is not a blocker, the
+category still reads **Passed**, and no Level 1 requirement is unmet.
+It is given only where vaibify can read every test command and none
+names the file, and never for a category that does not apply to the
+step, whose recorded results are not counted at all. The remedies are
+the same two: delete the file if it is obsolete, or add it to the
+step's test commands. Running the step's tests changes none of this: a
+run says nothing about a category that holds such a file, by the first
+limit below.
+
+Each file the row names this way has a **Delete** button beneath the
+note. It asks first, then deletes the file together with the standards
+file its name pairs with (`test_integrity.py` with
+`integrity_standards.json`), unless a category of the step declares
+that standards file. The hub checks the name again before it deletes:
+it refuses anything that is not a `test_<category>…py` file, any file a
+test command names, and any file whose coverage it cannot read, and a
+refusal deletes nothing. It never deletes a file that is the same file
+as one the step's tests use (a hard link, or another spelling on a
+case-insensitive disk), and it never follows a symbolic link. A file
+whose coverage vaibify cannot read gets no button, because a command
+might run it. A leftover test file in a category the step declares not
+applicable is named too, as plain information with no ⚠, so it can be
+deleted the same way. Deleting a committed file leaves its earlier copy
+in git.
+
+When the tests that ran pass but a category is still held back by such
+a file, the toast says so in the row's own words instead of a bare
+"passed". When tests fail, their output opens in a viewer, for one
+category as for the whole step, and the failed category's row offers
+**Show the output** and, for the quantitative and qualitative
+categories, **Re-record from current outputs…**. Re-recording replaces
+the values or names the tests were written against with the step's
+current outputs. It is a judgment that those outputs are right, so it
+asks first; if they are not right, fix the step and run it again
+instead.
+
+**Replace Tests** writes a fresh set from the step's current outputs
+over vaibify's own test files. An earlier test file that vaibify cannot
+prove is its own unedited output (it carries no vaibify stamp, or it
+was edited) is kept rather than deleted, and when the regeneration
+finishes vaibify lists those files and offers to delete them, with
+their standards files, before the fresh tests run.
+
+The badge after a test run comes from the results that run recorded,
+never from the command's exit status: a command that exits 0 says
+nothing about a test file it did not run. That holds whether you run a
+step's tests, one category, a test saved and run from the test editor,
+or the tests that follow a step run. Two limits:
+
+- A run vouches only for the test files it ran; only a poll compares
+  earlier results with the files. So a run says nothing about a
+  category holding a file that no command is known to name, when that
+  file's results come from an earlier run: the badge, the notes and
+  the step's level stay as the last poll left them. The one exception
+  is a failure among the tests the run did execute, which makes the
+  category **Failed** at once. If the step's outputs changed after the
+  last poll, the old badge stays until the next poll corrects it. A
+  file that a command does name, but that this run recorded no
+  complete result for (you ran one category and another group's
+  command names the file, or a command selects some of its tests),
+  makes its category read untested until the next poll. A run never
+  makes a category read passed without its own results for every test
+  file in it.
+- If the recorded results cannot be read right after a run, the exit
+  status is shown until the next poll reads them.
+
+Two things an exit status never decides. A category whose standards
+file is not valid JSON reads **Error**, which is the hub's verdict and
+is shown and saved as the hub gave it, never as a plain failure. And a
+test saved and run from the test editor can show "All tests pass!" for
+its own command while the step's unit-test badge does not change: when
+the test's file name puts it in no category (`test_integrity…`,
+`test_qualitative…`, `test_quantitative…`), or its run recorded no
+result, the editor says beneath the result that no recorded result
+counted toward the step, and the step's badge stays what its
+categories make it. A failing saved test still marks the step failed.
 
 ### Test standards
 
@@ -119,17 +297,54 @@ sampler:
 | `unintrospectable` | Output files exist but none could be loaded | None from vaibify; the introspector's errors are recorded and the tier is an **Error** naming them, unless the fallback below applies |
 
 A tier with nothing to check is **N/A**: no test file is written for it
-and it reads a gray N/A with the reason beside it (for example, a
-numeric array has no column names or JSON keys for the qualitative tier
-to pin). N/A never blocks Level 1. It means *inapplicable*, never
+and it reads a gray N/A with the reason beside it, marked as found by
+the test generator (for example, a numeric array has no column names
+or JSON keys for the qualitative tier to pin). N/A never blocks
+Level 1, because a stated reason is an answer; a tier with no tests
+and no reason is not N/A (see
+[Every category is answered](#every-category-is-answered)). It means
+*inapplicable*, never
 *unknown*: a tier is N/A only when every declared output was loaded and
-analyzed and none held anything of the tier's kind. If any output could
+analyzed and none held anything of the tier's kind. A JSON file that
+holds keys in a layout the generator does not read (a list of lists of
+records, say) is not N/A either: the qualitative tier is an **Error**
+naming the file, and the category stays without an answer until you
+write its test by hand or state a reason. If any output could
 not be read, the tier is an **Error** saying which, never N/A and never
-a placeholder test that passes. When regeneration makes a previously
-generated tier N/A, vaibify removes its own test and standards files if
+a placeholder test that passes. One case is narrower than that: the
+qualitative test reads names back only from the formats in the table
+above. An output whose names sit in another format (a FITS or Parquet
+table, a BED file's conventional columns) is asked for none, because a
+test that cannot find a name cannot pass; when those are a step's only
+names the tier is N/A and its reason lists the files. When regeneration
+makes a previously generated tier N/A, vaibify removes its own test and
+standards files if
 neither was edited; if either was, it asks first, as for any overwrite.
 Projects generated before this rule keep their old placeholder tests
 until you regenerate them.
+
+Regenerating a category also retires the pair of files it replaces,
+because a test file left behind is run by no command and would hold the
+category at untested. Two pairs count as replaced: the test and
+standards files the step declared for the category before (a step
+renamed since its tests were generated still has files carrying its old
+name), and the unsuffixed pair an older vaibify wrote
+(`test_<category>.py`, `<category>_standards.json`). A pair is removed
+only when each of its files is vaibify's own unedited output. A file
+you edited or wrote, one that cannot be read, a test or standards file
+that is empty, a standards file that is not valid standards JSON, or a
+test whose standards file cannot be identified is kept, and the
+generation says which file it kept and why; forcing an overwrite does
+not change that. Any other test file of the category is left alone,
+generated or not, since it may be a benchmark you added on purpose.
+
+The removal never leaves the step's `tests/` folder. It refuses a
+symbolic link at the file, at the folder, or at any folder above it
+inside the project repository, and it re-checks a file's contents in
+place immediately before deleting it; a file it could not remove is
+named with the reason. A file that is the regenerated test itself
+under another spelling (a name that differs only in case, on a file
+system that ignores case) is never deleted.
 
 The generator is a foundation, not a complete answer. Generating
 meaningful tests for arbitrary data structures is hard, so you, or an
@@ -310,6 +525,8 @@ the last element.
 | JSON | `key:path.to.field` | Nested key traversal; a numeric segment indexes a list |
 | JSON | `key:listName,index:0` | First element of a JSON list |
 | JSON | `key:listName,index:mean` | Mean of a JSON list |
+| JSON whose top level is a list | `key:0.field` | A field of the first record |
+| JSON whose top level is a list of numbers | `index:0`, `index:mean` | First element, or the mean, of that list |
 | HDF5, CGNS | `dataset:/group/name,index:0` | First element of a dataset |
 | FITS | `hdu:1,column:flux,index:0` | First row of a column in HDU 1 |
 | FITS | `hdu:0,index:mean` | Mean of the image data in HDU 0 |

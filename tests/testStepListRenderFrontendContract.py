@@ -641,13 +641,20 @@ def test_step_renderer_classifies_interactive_through_the_mirror():
     )
 
 
-def test_client_l1_predicate_requires_input_declaration():
-    """The client fbStepIsAtLeastLevel1 must gate on the input
-    declaration too, or the client L1 chip and file colours would
-    show an undeclared step as L1 while the server cell blocks it."""
+def test_the_file_colours_follow_the_hubs_level_one_cell():
+    """An undeclared step is not drawn at Level 1, by the hub's own cell.
+
+    The page's ``fbStepIsAtLeastLevel1`` once repeated the input
+    declaration rule so the file colours could not outrank the cell.
+    It now reads that cell, so the two cannot disagree and the page
+    carries no copy of the rule to keep in step.
+    """
     sSource = _fsReadStaticFile("scriptApplication.js")
     iFn = sSource.find("function fbStepIsAtLeastLevel1")
     assert iFn != -1
-    sBody = sSource[iFn:iFn + 1400]
-    assert "saInputDataFiles" in sBody
-    assert "bNoInputData" in sBody
+    sBody = sSource[iFn:sSource.find("\n    }\n", iFn)]
+    assert "dictStepLevels" in sBody
+    assert "saInputDataFiles" not in sBody
+    assert "bNoInputData" not in sBody
+    sFileOps = _fsReadStaticFile("scriptFileOperations.js")
+    assert "VaibifyApp.fbStepIsAtLeastLevel1(" in sFileOps

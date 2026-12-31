@@ -12,6 +12,7 @@ and the badge all read the same answer.
 import pytest
 
 from tests.markerPollHarness import MarkerPollProject
+from tests.stepTestFixtures import fnDeclareTestsInEveryCategory
 from vaibify.reproducibility import levelGates
 
 S_REPO = "/workspace/proj-levelgate"
@@ -24,14 +25,13 @@ def _fdictWorkflowOneStep(dictVerificationOverrides=None):
         "sQualitative": "passed", "sQuantitative": "passed",
         "sUser": "passed"}
     dictVerification.update(dictVerificationOverrides or {})
-    return {
-        "sProjectRepoPath": S_REPO,
-        "listSteps": [{
-            "sName": "Step A", "sLabel": "A01", "sDirectory": "StepA",
-            "bNoInputData": True, "saOutputDataFiles": ["out.dat"],
-            "saPlotFiles": [], "dictVerification": dictVerification,
-        }],
+    dictStep = {
+        "sName": "Step A", "sLabel": "A01", "sDirectory": "StepA",
+        "bNoInputData": True, "saOutputDataFiles": ["out.dat"],
+        "saPlotFiles": [], "dictVerification": dictVerification,
     }
+    fnDeclareTestsInEveryCategory(dictStep)
+    return {"sProjectRepoPath": S_REPO, "listSteps": [dictStep]}
 
 
 @pytest.mark.falsification

@@ -25,6 +25,8 @@ from vaibify.reproducibility.levelGates import (
     _fbComputeLevel1,
 )
 
+from tests.stepTestFixtures import fnDeclareTestsInEveryCategory
+
 
 def _fdictAllGreenStep(sName="A"):
     """Return a step dict that satisfies every L1 criterion.
@@ -32,8 +34,10 @@ def _fdictAllGreenStep(sName="A"):
     Outputs are declared STEP-relative, matching production: the
     collectors prefix ``sDirectory`` themselves, so declaring
     "A/data.csv" under sDirectory "A" resolved to "A/A/data.csv".
+    Each category whose verification reads passed declares its tests,
+    as a real step with a recorded pass does.
     """
-    return {
+    dictStep = {
         "sName": sName, "sDirectory": sName,
         "saOutputDataFiles": ["data.csv"],
         "saPlotFiles": ["plot.pdf"],
@@ -46,6 +50,8 @@ def _fdictAllGreenStep(sName="A"):
             "sQuantitative": "passed",
         },
     }
+    fnDeclareTestsInEveryCategory(dictStep)
+    return dictStep
 
 
 def _fdictWorkflowWithSteps(listSteps):
@@ -481,7 +487,7 @@ def _fdictManifestFriendlyStep():
     directory prefix at resolution time; this fixture matches the
     production convention where ``saOutputDataFiles`` entries are step-
     directory-relative names (e.g. ``data.csv``), not repo-relative."""
-    return {
+    dictStep = {
         "sName": "stepOne", "sDirectory": "stepOne",
         "saOutputDataFiles": ["data.csv"],
         "saPlotFiles": ["plot.pdf"],
@@ -494,6 +500,8 @@ def _fdictManifestFriendlyStep():
             "sQuantitative": "passed",
         },
     }
+    fnDeclareTestsInEveryCategory(dictStep)
+    return dictStep
 
 
 def testScriptStaleSuppressedWhenManifestHashMatches(tmp_path):
@@ -569,8 +577,10 @@ def testScriptStaleBlocksStepLevelGate():
 
 
 def testAxisNotGreenNeverRunHintNamesUntestedCategory():
-    """Quantitative never run (others passed) yields the never-run
-    language naming the category, not the failing-tests language."""
+    """Quantitative untested (others passed) yields the not-current
+    language naming the category, not the failing-tests language. The
+    sentence makes no claim that the category never ran: an untested
+    axis also follows results that went out of date."""
     dictStep = _fdictAllGreenStep()
     dictStep["dictVerification"]["sQuantitative"] = "untested"
     listBlockers = flistLevel1Blockers(
@@ -578,7 +588,7 @@ def testAxisNotGreenNeverRunHintNamesUntestedCategory():
     )
     assert listBlockers[0]["sCriterion"] == "axis-not-green"
     assert listBlockers[0]["sRemediationHint"] == (
-        "Test category never run (quantitative) — "
+        "Tests not current (quantitative) — "
         "run tests, then verify"
     )
 
@@ -786,7 +796,7 @@ def testAxisSubStateMatchesHintForEveryState():
             "its verification marker) — re-run tests, then verify"
         ),
         "untested": (
-            "Test category never run (integrity) — "
+            "Tests not current (integrity) — "
             "run tests, then verify"
         ),
     }

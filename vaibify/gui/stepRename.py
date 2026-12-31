@@ -99,6 +99,7 @@ _T_STEP_PATH_SCALAR_KEYS = ("sDeclarationFile",)
 _T_MARKER_HASH_KEYS = ("dictOutputHashes", "dictInputHashes")
 _T_VERIFICATION_PATH_MAP_KEYS = (
     "dictUserVerifiedHashes", "dictConsumedUpstreamDigests",
+    "dictUserVerifiedScriptHashes",
 )
 
 S_MANIFEST_FILENAME = "MANIFEST.sha256"
@@ -194,6 +195,7 @@ def fnMoveVerificationPaths(dictWorkflow, sOldDirectory, sNewDirectory):
     for dictStep in dictWorkflow.get("listSteps") or []:
         if not isinstance(dictStep, dict):
             continue
+        _fnMoveRunScriptRecord(dictStep, sOldDirectory, sNewDirectory)
         dictVerification = dictStep.get("dictVerification")
         if not isinstance(dictVerification, dict):
             continue
@@ -207,6 +209,25 @@ def fnMoveVerificationPaths(dictWorkflow, sOldDirectory, sNewDirectory):
             if isinstance(dictVerification.get(sKey), dict):
                 dictVerification[sKey] = _fdictRekeyUnderDirectory(
                     dictVerification[sKey], sOldDirectory, sNewDirectory)
+
+
+def _fnMoveRunScriptRecord(dictStep, sOldDirectory, sNewDirectory):
+    """Re-key the script bytes a step's last run recorded, after a move.
+
+    The run recorded each script under its repo-relative path; left
+    behind, the record would name files that are gone and the step
+    would read as never having run with the scripts it did run.
+    """
+    dictRunStats = dictStep.get("dictRunStats")
+    if not isinstance(dictRunStats, dict):
+        return
+    if isinstance(dictRunStats.get("dictScriptHashes"), dict):
+        dictRunStats["dictScriptHashes"] = _fdictRekeyUnderDirectory(
+            dictRunStats["dictScriptHashes"], sOldDirectory, sNewDirectory)
+    if isinstance(dictRunStats.get("listScriptsChangedDuringRun"), list):
+        dictRunStats["listScriptsChangedDuringRun"] = [
+            _fsRewriteDirectoryPrefix(sPath, sOldDirectory, sNewDirectory)
+            for sPath in dictRunStats["listScriptsChangedDuringRun"]]
 
 
 def _flistPlanFieldRewrites(dictStep, sOldDirectory, sNewDirectory):

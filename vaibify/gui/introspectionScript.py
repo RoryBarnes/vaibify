@@ -123,6 +123,7 @@ def _fdictIntrospectFile(sFileName, sDirectory):
         "listColumnNames": [], "bHasHeader": False,
         "listJsonTopKeys": [], "dictJsonScalars": {{}},
         "listBenchmarks": [],
+        "bHoldsUnreadNames": False,
     }}
     sRealFull = os.path.realpath(sFullPath)
     sRealDir = os.path.realpath(sDirectory)
@@ -378,14 +379,52 @@ def _fnAddStatsBenchmarks(
             dictReport, dictMeta,
         )
 
+def _fjsonDecodeSecondLayer(jsonValue):
+    # JSON that is itself a string of JSON (json.dumps(json.dumps(...)))
+    # is decoded once more, as the quantitative tests' loader does.
+    if not isinstance(jsonValue, str):
+        return jsonValue
+    try:
+        return json.loads(jsonValue)
+    except ValueError:
+        return jsonValue
+
+def _flistKeysOfEveryRecord(listValues):
+    # The names a JSON list of records has: the keys every object in
+    # it carries, in the first object's order. The qualitative
+    # template reads them back by the same rule.
+    listRecords = [item for item in listValues if isinstance(item, dict)]
+    if not listRecords:
+        return []
+    return [
+        sKey for sKey in listRecords[0]
+        if all(sKey in dictRecord for dictRecord in listRecords)
+    ]
+
+def _fbJsonHoldsKeys(jsonValue):
+    # True when the value is, or anywhere holds, an object with a key.
+    if isinstance(jsonValue, dict):
+        return bool(jsonValue)
+    if isinstance(jsonValue, list):
+        return any(_fbJsonHoldsKeys(item) for item in jsonValue)
+    return False
+
 def _fnBenchmarkJson(sFullPath, sFileName, dictReport):
     with open(sFullPath, encoding="utf-8", errors="replace") as fileHandle:
-        dictData = json.load(fileHandle)
-    if isinstance(dictData, dict):
-        dictReport["listJsonTopKeys"] = list(dictData.keys())
+        jsonData = _fjsonDecodeSecondLayer(json.load(fileHandle))
+    if isinstance(jsonData, dict):
+        dictReport["listJsonTopKeys"] = list(jsonData.keys())
+    elif isinstance(jsonData, list):
+        dictReport["listJsonTopKeys"] = _flistKeysOfEveryRecord(jsonData)
+    if isinstance(jsonData, (dict, list)):
         _fnWalkJsonValues(
-            dictData, sFileName, "", dictReport,
+            jsonData, sFileName, "", dictReport,
         )
+    # Keys in a layout nothing above reads. "No keys" would be false
+    # of such a file, so the generator states no reason for it.
+    dictReport["bHoldsUnreadNames"] = (
+        not dictReport["listJsonTopKeys"] and _fbJsonHoldsKeys(jsonData)
+    )
 
 def _fnWalkJsonValues(value, sFileName, sKeyPath, dictReport, iDepth=0):
     if iDepth > 10:
@@ -416,7 +455,7 @@ def _fnBenchmarkJsonArray(listValues, sFileName, sKeyPath, dictReport, iDepth=0)
         )
     for iIdx, item in enumerate(listValues):
         if isinstance(item, dict):
-            sSubPath = f"{{sKeyPath}}.{{iIdx}}"
+            sSubPath = f"{{sKeyPath}}.{{iIdx}}" if sKeyPath else str(iIdx)
             _fnWalkJsonValues(
                 item, sFileName, sSubPath, dictReport, iDepth + 1,
             )
@@ -425,9 +464,10 @@ def _fnAddJsonArrayBenchmarks(
     listNumeric, sFileName, sKeyPath, dictReport,
 ):
     sName = sKeyPath.replace(".", "_") if sKeyPath else "root"
+    sAccessPrefix = f"key:{{sKeyPath}}," if sKeyPath else ""
     daValues = np.array(listNumeric, dtype=float)
     _fnAddStatsBenchmarks(
-        daValues, sName, sFileName, f"key:{{sKeyPath}},", dictReport,
+        daValues, sName, sFileName, sAccessPrefix, dictReport,
     )
 
 def _fnBenchmarkCsv(sFullPath, sFileName, dictReport):
@@ -499,7 +539,8 @@ def _fnBenchmarkKeyvalue(sFullPath, sFileName, dictReport):
                     "fValue": fVal,
                 }})
             except ValueError:
-                dictReport["listColumnNames"].append(sKey)
+                if sKey and sKey not in dictReport["listColumnNames"]:
+                    dictReport["listColumnNames"].append(sKey)
 
 def _fbIsNumericToken(sToken):
     try:

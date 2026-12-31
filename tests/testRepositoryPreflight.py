@@ -70,7 +70,7 @@ def test_a_branch_the_remote_lacks_is_refused_and_the_default_is_named():
     ]), _fnProbeFake(DICT_REMOTES))
     assert preflightBranches.sLevel == S_LEVEL_FAIL
     assert preflightBranches.sName == S_PREFLIGHT_NAME
-    assert "'hextor' names branch 'main'" in preflightBranches.sMessage
+    assert "'hextor' names 'main'" in preflightBranches.sMessage
     assert "default branch is 'master'" in preflightBranches.sMessage
     assert "fillet" not in preflightBranches.sMessage
     assert "vaibify.yml" in preflightBranches.sRemediation
@@ -125,7 +125,7 @@ def test_ls_remote_output_is_read_for_the_default_and_the_branch():
     listCommand = dictSeen["listCommand"]
     assert listCommand[0] == "git"
     assert listCommand[listCommand.index("ls-remote") + 1] == "--symref"
-    assert listCommand[-1] == "refs/heads/main"
+    assert listCommand[-2:] == ["refs/heads/main", "refs/tags/main"]
     assert dictSeen["sPrompt"] == "0", "a private remote must fail, not prompt"
     assert fdictProbeRepositoryBranch(
         "https://host.example/group/fillet", "main", fnRun,
@@ -150,6 +150,96 @@ def test_a_failed_or_missing_git_is_no_answer():
 
     with pytest.raises(RemoteUnreachableError):
         fdictProbeRepositoryBranch("https://host.example/x", "main", fnSlow)
+
+
+# ----------------------------------------------------------------------
+# Tags and commits, asked of a real remote
+# ----------------------------------------------------------------------
+
+
+def _fnRunAllowingLocalRemote(listCommand, **kwargs):
+    """Run real git; only the refusal of on-disk remotes is lifted."""
+    return subprocess.run([
+        sPart.replace("protocol.file.allow=never", "protocol.file.allow=always")
+        for sPart in listCommand
+    ], **kwargs)
+
+
+@pytest.fixture
+def dictRemoteWithTag(tmp_path):
+    """A remote whose first commit is tagged and whose second is a tip's parent."""
+    sRemote = str(tmp_path / "remote")
+    listGit = ["git", "-C", sRemote, "-c", "user.name=t",
+               "-c", "user.email=t@example.org", "-c", "commit.gpgsign=false",
+               "-c", "tag.gpgsign=false"]
+    subprocess.run(["git", "init", "-q", sRemote], check=True)
+    listCommits = []
+    for sMessage in ("one", "two", "three"):
+        subprocess.run(
+            [*listGit, "commit", "-q", "--allow-empty", "-m", sMessage],
+            check=True)
+        listCommits.append(subprocess.run(
+            [*listGit, "rev-parse", "HEAD"], check=True,
+            capture_output=True, text=True).stdout.strip())
+    subprocess.run(
+        [*listGit, "tag", "-a", "v1.0", "-m", "v1.0", listCommits[0]],
+        check=True)
+    return {"sUrl": sRemote, "sMiddle": listCommits[1]}
+
+
+def _fbRemoteAnswers(dictRemote, sRef):
+    return fdictProbeRepositoryBranch(
+        dictRemote["sUrl"], sRef, _fnRunAllowingLocalRemote,
+    )["bBranchExists"]
+
+
+@pytest.mark.falsification
+def test_a_tag_the_remote_has_is_accepted(dictRemoteWithTag):
+    """Kills: asking only about branches, which refused every tag."""
+    assert _fbRemoteAnswers(dictRemoteWithTag, "v1.0") is True
+    assert _fbRemoteAnswers(dictRemoteWithTag, "v1") is False
+
+
+@pytest.mark.falsification
+def test_a_commit_behind_the_tip_is_accepted(dictRemoteWithTag):
+    """No line of ls-remote names this commit.
+
+    Kills: answering for a commit from the branch and tag list alone.
+    """
+    assert _fbRemoteAnswers(
+        dictRemoteWithTag, dictRemoteWithTag["sMiddle"]) is True
+
+
+@pytest.mark.falsification
+def test_a_commit_the_remote_lacks_is_refused(dictRemoteWithTag):
+    """Kills: accepting anything shaped like a commit."""
+    assert _fbRemoteAnswers(dictRemoteWithTag, "0" * 39 + "1") is False
+
+
+def test_an_abbreviated_commit_is_refused_and_the_remedy_says_why(
+    dictRemoteWithTag,
+):
+    preflightBranches = fpreflightRepositoryBranches(_fconfigWith([{
+        "name": "tool", "url": dictRemoteWithTag["sUrl"],
+        "branch": dictRemoteWithTag["sMiddle"][:8],
+    }]), lambda sUrl, sBranch: fdictProbeRepositoryBranch(
+        sUrl, sBranch, _fnRunAllowingLocalRemote))
+    assert preflightBranches.sLevel == S_LEVEL_FAIL
+    assert "all 40 characters" in preflightBranches.sRemediation
+
+
+def test_a_server_that_refuses_to_look_up_a_commit_has_not_answered():
+    def fnRun(listCommand, **kwargs):
+        bFetch = "fetch" in listCommand
+        return SimpleNamespace(
+            returncode=128 if bFetch else 0,
+            stdout=S_LS_REMOTE_MAIN if "ls-remote" in listCommand else "",
+            stderr="error: Server does not allow request for unadvertised "
+                   "object" if bFetch else "",
+        )
+
+    with pytest.raises(RemoteUnreachableError):
+        fdictProbeRepositoryBranch("https://host.example/x", "a" * 40, fnRun)
 
 
 def test_the_default_branch_reads_empty_when_the_remote_cannot_be_asked():

@@ -50,6 +50,7 @@ const VaibifyApp = (function () {
             dictStepStatus: {},
             dictStepTaint: {},
             dictScriptModified: {},
+            dictScriptStaleHints: {},
             dictStaleArtifacts: {},
             dictDiscoveredOutputs: {},
             dictUserVerifiedAt: {},
@@ -60,13 +61,17 @@ const VaibifyApp = (function () {
             dictMaxDataMtimeByStep: {},
             dictMaxInputMtimeByStep: {},
             dictMarkerMtimeByStep: {},
-            dictTestSourceMtimeByStep: {},
             dictTestCategoryMtimes: {},
             dictPlotStandardExists: {},
             dictBlockersByStep: {},
+            bDependencyScanRunning: false,
+            dictDependencyEdgesByStep: null,
+            dictDependencyVerdictByStep: null,
+            dictTestAnswersByStep: null,
             dictBlockersByStepLevel2: {},
             dictAiDeclarationFreshness: null,
             dictOutputContextNotes: {},
+            dictSignOffStaleReasons: {},
             dictBlockersByStepLevel3: {},
             dictStepLevels: {},
             dictStepLevelHighWater: {},
@@ -1312,7 +1317,6 @@ const VaibifyApp = (function () {
         _dictWorkflowState.dictMaxDataMtimeByStep = {};
         _dictWorkflowState.dictMaxInputMtimeByStep = {};
         _dictWorkflowState.dictMarkerMtimeByStep = {};
-        _dictWorkflowState.dictTestSourceMtimeByStep = {};
         _dictWorkflowState.dictTestCategoryMtimes = {};
         _dictWorkflowState.dictPlotStandardExists = {};
         _fnClearBlockerAndLevelState();
@@ -1320,10 +1324,15 @@ const VaibifyApp = (function () {
 
     function _fnClearBlockerAndLevelState() {
         _dictWorkflowState.dictBlockersByStep = {};
+        _dictWorkflowState.bDependencyScanRunning = false;
+        _dictWorkflowState.dictDependencyEdgesByStep = null;
+        _dictWorkflowState.dictDependencyVerdictByStep = null;
+        _dictWorkflowState.dictTestAnswersByStep = null;
         _dictWorkflowState.dictBlockersByStepLevel2 = {};
         _dictWorkflowState.dictBlockersByStepLevel3 = {};
         _dictWorkflowState.dictAiDeclarationFreshness = null;
         _dictWorkflowState.dictOutputContextNotes = {};
+        _dictWorkflowState.dictSignOffStaleReasons = {};
         _dictWorkflowState.dictStepLevels = {};
         _dictWorkflowState.dictStepLevelHighWater = {};
         _dictWorkflowState.dictStepLevelWarnings = {};
@@ -2532,15 +2541,31 @@ const VaibifyApp = (function () {
                 _dictWorkflowState.dictAiDeclarationFreshness || null,
             dictOutputContextNotes:
                 _dictWorkflowState.dictOutputContextNotes || {},
+            dictSignOffStaleReasons:
+                _dictWorkflowState.dictSignOffStaleReasons || {},
             setExpandedUnitTests: VaibifyTestManager.fsetGetExpandedUnitTests(),
             fdictGetFalsificationState:
                 VaibifyTestManager.fdictGetFalsificationState,
             flistNeverRunTestFiles:
                 VaibifyTestManager.flistNeverRunTestFiles,
+            fsUnrunTestFilesNote:
+                VaibifyTestManager.fsUnrunTestFilesNote,
+            fsUndeclaredPassingTestFilesNote:
+                VaibifyTestManager.fsUndeclaredPassingTestFilesNote,
+            flistUndeclaredPassingTestFileNotes:
+                VaibifyTestManager.flistUndeclaredPassingTestFileNotes,
+            flistGetTierNotesForStep:
+                VaibifyTestManager.flistGetTierNotesForStep,
+            fsUnneededTierFilesNote:
+                VaibifyTestManager.fsUnneededTierFilesNote,
+            flistDeletableTestFiles:
+                VaibifyTestManager.flistDeletableTestFiles,
             setStepsWithData: VaibifyTestManager.fsetGetStepsWithData(),
             setGeneratingInFlight: VaibifyTestManager.fsetGetGeneratingInFlight(),
             dictPlotStandardExists: _dictWorkflowState.dictPlotStandardExists,
             dictScriptModified: _dictWorkflowState.dictScriptModified,
+            dictScriptStaleHints:
+                _dictWorkflowState.dictScriptStaleHints || {},
             dictStaleArtifacts: _dictWorkflowState.dictStaleArtifacts,
             dictOutputMtimes: _dictWorkflowState.dictOutputMtimes,
             dictMaxDataMtimeByStep:
@@ -2563,19 +2588,22 @@ const VaibifyApp = (function () {
             fsGetFileCategory: fsGetFileCategory,
             fdictGetVerification: fdictGetVerification,
             fdictGetTests: fdictGetTests,
-            fsEffectiveTestState: fsEffectiveTestState,
-            fsComputeDepsState: fsComputeDepsState,
+            fdictStepTestAnswers: fdictStepTestAnswers,
+            fsStepTestVerdict: fsStepTestVerdict,
+            fsStepDependencyVerdict: fsStepDependencyVerdict,
             fsGetCategoryState: fsGetCategoryState,
             fsTestCategoryLabel: fsTestCategoryLabel,
             fsVerificationStateLabel: fsVerificationStateLabel,
             fsVerificationStateIcon: fsVerificationStateIcon,
             flistGetStepDependencies: flistGetStepDependencies,
-            fbStepFullyPassing: fbStepFullyPassing,
+            flistDependencyEdgesOfStep: flistDependencyEdgesOfStep,
             fbAnyUpstreamModified: fbAnyUpstreamModified,
             ftComputeDepAxisStates: ftComputeDepAxisStates,
             fsetGetExpandedCategory: fsetGetExpandedCategory,
             fdictBuildClientVariables: fdictBuildClientVariables,
             dictBlockersByStep: _dictWorkflowState.dictBlockersByStep,
+            bDependencyScanRunning:
+                _dictWorkflowState.bDependencyScanRunning,
             dictBlockersByStepLevel2:
                 _dictWorkflowState.dictBlockersByStepLevel2,
             dictBlockersByStepLevel3:
@@ -2724,6 +2752,7 @@ const VaibifyApp = (function () {
         var sIdx = String(iIndex);
         return JSON.stringify([
             dictContext.dictScriptModified[iIndex] || "",
+            (dictContext.dictScriptStaleHints || {})[iIndex] || "",
             dictContext.dictStaleArtifacts[iIndex] || null,
             dictContext.dictDiscoveredOutputs[iIndex] || null,
             dictContext.dictOutputMtimes[sIdx] || "",
@@ -2733,8 +2762,11 @@ const VaibifyApp = (function () {
             dictContext.dictMaxPlotMtimeByStep[sIdx] || "",
             dictContext.dictTestCategoryMtimes[sIdx] || null,
             (dictContext.dictOutputContextNotes || {})[sIdx] || null,
+            (dictContext.dictSignOffStaleReasons || {})[sIdx] || "",
             dictContext.fdictGetFalsificationState ?
                 dictContext.fdictGetFalsificationState(iIndex) : null,
+            dictContext.flistGetTierNotesForStep ?
+                dictContext.flistGetTierNotesForStep(iIndex) : null,
         ].concat(_flistBlockerAndLevelSlice(iIndex, dictContext)));
     }
 
@@ -2745,6 +2777,13 @@ const VaibifyApp = (function () {
         var sIdx = String(iIndex);
         return [
             (dictContext.dictBlockersByStep || {})[iIndex] || null,
+            dictContext.bDependencyScanRunning === true,
+            dictContext.flistDependencyEdgesOfStep
+                ? dictContext.flistDependencyEdgesOfStep(iIndex) : null,
+            dictContext.fsStepDependencyVerdict
+                ? dictContext.fsStepDependencyVerdict(iIndex) : null,
+            dictContext.fdictStepTestAnswers
+                ? dictContext.fdictStepTestAnswers(iIndex) : null,
             (dictContext.dictBlockersByStepLevel2 || {})[iIndex] ||
                 null,
             (dictContext.dictBlockersByStepLevel3 || {})[iIndex] ||
@@ -2796,15 +2835,17 @@ const VaibifyApp = (function () {
 
     function _fnRenderStepListImmediate() {
         if (typeof VaibifySyncManager !== "undefined"
-            && typeof VaibifySyncManager.fnDismissAllPicklists
+            && typeof VaibifySyncManager.fnDismissPicklistsBeforeRender
                 === "function") {
-            VaibifySyncManager.fnDismissAllPicklists();
+            VaibifySyncManager.fnDismissPicklistsBeforeRender();
         }
         var elList = document.getElementById("listSteps");
         if (!_dictWorkflowState.dictWorkflow || !_dictWorkflowState.dictWorkflow.listSteps) {
             elList.innerHTML = "";
             _fnInvalidateAllRenderCaches();
             _fnRenderToolbarReproductionBadge(null);
+            // No step is left for a menu to hang from.
+            VaibifySyncManager.fnDismissAllPicklists();
             return;
         }
         var listSteps = _dictWorkflowState.dictWorkflow.listSteps;
@@ -2827,6 +2868,11 @@ const VaibifyApp = (function () {
         VaibifyStepRenderer.fnFillAiDeclarationPreviews();
         VaibifyFileOps.fnScheduleFileExistenceCheck(
             _dictWorkflowState);
+        if (typeof VaibifySyncManager !== "undefined"
+            && typeof VaibifySyncManager.fnReanchorActionMenuAfterRender
+                === "function") {
+            VaibifySyncManager.fnReanchorActionMenuAfterRender();
+        }
     }
 
     function _fnRenderStepListFull(
@@ -3230,63 +3276,20 @@ const VaibifyApp = (function () {
             });
     }
 
-    function fbStepRequiresUnitTests(dictStep) {
-        if (fbStepIsInteractive(dictStep)) return false;
-        if ((dictStep.saDataCommands || []).length === 0) return false;
-        return true;
-    }
-
-    function _fbStepFreshnessUnchecked(iStep) {
-        /* The server's verdict, never a client predicate: at Level 1
-         * a requirement row reads unknown (bMet null) only when a
-         * green test axis could not be compared with the files. */
+    function fbStepIsAtLeastLevel1(dictStep, iStep) {
+        /* The hub's verdict, never a predicate of the page's: the
+         * step holds Level 1 when its Level 1 cell reads attained, or
+         * not-applicable for a step Level 1 does not apply to (the AI
+         * declaration). The page once decided this for itself, by a
+         * rule that read only the three test categories, and drew a
+         * step whose one test ran outside them below a Level 1 the hub
+         * had granted. Until a poll delivers the cell, nothing is
+         * known and the step does not read as holding the level. */
         var dictCell = ((_dictWorkflowState.dictStepLevels || {})[
             String(iStep)] || {}).s1;
         if (!dictCell) return false;
-        return (dictCell.listRequirements || []).some(
-            function (dictReq) { return dictReq.bMet === null; });
-    }
-
-    function fbStepIsAtLeastLevel1(dictStep, iStep) {
-        if (dictStep && dictStep.sStepKind === "ai-declaration") {
-            /* Declaration steps are L1-not-applicable by the
-             * 2026-07-02 ruling (their sign-off is an L2 criterion;
-             * the L1 cell renders a dash, and the server emits no L1
-             * blockers for them). Without this mirror of the server
-             * rule the step has no data and no "passed" badge, so it
-             * demoted the client-side level to 0 forever — every step
-             * showed its check while the theme never left level 0. */
-            return true;
-        }
-        /* Input contract must be declared — files listed or the
-         * explicit "no input data" flag — mirroring the server's L1
-         * rule. Without this the client chip and file colours showed
-         * an undeclared step as L1 while the server cell showed it
-         * blocked. */
-        var bInputDeclared =
-            (dictStep.saInputDataFiles || []).length > 0 ||
-            dictStep.bNoInputData === true;
-        if (!bInputDeclared) return false;
-        var dictVerify = fdictGetVerification(dictStep);
-        var listModified = dictVerify.listModifiedFiles || [];
-        if (listModified.length > 0) return false;
-        if (fbAnyUpstreamModified(iStep)) return false;
-        if (_dictWorkflowState.dictScriptModified[iStep] === "modified") {
-            return false;
-        }
-        if (_fbStepFreshnessUnchecked(iStep)) return false;
-        var bHasData =
-            VaibifyTestManager.fsetGetStepsWithData().has(iStep) ||
-            !!_dictWorkflowState.dictOutputMtimes[String(iStep)];
-        if (!bHasData) return false;
-        var sUser = dictVerify.sUser;
-        var sDeps = fsComputeDepsState(iStep);
-        var bDepsFullyOk = sDeps === "none" || sDeps === "passed";
-        if (sUser !== "passed" || !bDepsFullyOk) return false;
-        if (fbStepRequiresUnitTests(dictStep)) {
-            return fsEffectiveTestState(dictStep) === "passed";
-        }
-        return true;
+        return dictCell.sState === "attained" ||
+            dictCell.sState === "not-applicable";
     }
 
     function fbIsFileMissing(elText) {
@@ -3364,6 +3367,14 @@ const VaibifyApp = (function () {
                     dictBlocker.sRemediationHint || dictMeta.sLabel);
             }
         }
+        if (dictBlocker && dictBlocker.sUpstreamLevelOneHint &&
+                dictBlocker.sRemediationHint !==
+                    dictBlocker.sUpstreamLevelOneHint) {
+            // The hub's sentence naming the steps this one uses that
+            // do not hold Level 1, when the step's own blocker won the
+            // glyph: both hold it back, and the ⚠ says so.
+            listReasons.push(dictBlocker.sUpstreamLevelOneHint);
+        }
         var dictLevel2Blocker = (_dictWorkflowState
             .dictBlockersByStepLevel2 || {})[iStepIndex];
         if (dictLevel2Blocker &&
@@ -3373,13 +3384,23 @@ const VaibifyApp = (function () {
             // files changed; never composed here.
             listReasons.push(dictLevel2Blocker.sRemediationHint);
         }
+        VaibifyTestManager.flistUndeclaredPassingTestFileNotes(iStepIndex)
+            .forEach(function (sNote) {
+                // The hub's warning about a test file no command
+                // names whose results still pass. It holds nothing
+                // back, so no blocker voices it and it stays orange.
+                listReasons.push(sNote);
+            });
         var dictStep = ((_dictWorkflowState.dictWorkflow || {})
             .listSteps || [])[iStepIndex] || {};
         var dictVerify = dictStep.dictVerification || {};
-        if (_dictWorkflowState.dictScriptModified[iStepIndex] ===
-                "modified" && sBlockerCriterion !== "script-stale") {
-            listReasons.push("You edited this step's script after " +
-                "its outputs were made — re-run the step");
+        var sScriptStaleHint = (_dictWorkflowState.dictScriptStaleHints ||
+            {})[iStepIndex];
+        if (sScriptStaleHint && sBlockerCriterion !== "script-stale") {
+            // The hub's own sentence for a script-stale step whose
+            // blocker another criterion outranks; never composed
+            // here, because "modified" has causes that are no script.
+            listReasons.push(sScriptStaleHint);
         }
         var listModified = dictVerify.listModifiedFiles || [];
         if (listModified.length > 0 &&
@@ -3400,8 +3421,8 @@ const VaibifyApp = (function () {
         }
         if (fbAnyDepTimingStale(iStepIndex) &&
                 sBlockerCriterion !== "upstream-modified") {
-            listReasons.push("An earlier step's outputs changed — " +
-                "re-run to stay consistent");
+            flistStaleDependencyReasons(iStepIndex).forEach(
+                function (sReason) { listReasons.push(sReason); });
         }
         if (dictVerify.bUnseededRandomnessWarning === true) {
             listReasons.push("Unseeded randomness detected — add a " +
@@ -3476,6 +3497,16 @@ const VaibifyApp = (function () {
                 "the blocker",
             sClass: "step-blocker-glyph-axis",
         },
+        "test-category-unanswered": {
+            /* Orange: nothing failed. A test category the step must
+             * answer has neither tests nor a stated reason; the
+             * server's hint names the categories and both remedies. */
+            sIcon: "⚠",
+            sLabel: "A test category has no tests and no stated " +
+                "reason — generate tests, or state why it does not " +
+                "apply",
+            sClass: "step-blocker-glyph-l1-unanswered",
+        },
         "attestation-stale": {
             sIcon: "✎",
             sLabel: "Outputs changed since you verified — " +
@@ -3490,13 +3521,31 @@ const VaibifyApp = (function () {
         },
         "dependency-unreconciled": {
             sIcon: "⚠",
-            sLabel: "The dependency scan found a cross-step read the " +
-                "workflow does not declare — declare it or dismiss it",
+            sLabel: "Undeclared dependency: a script reads another " +
+                "step's output that the workflow does not declare — " +
+                "declare it or dismiss it",
             sClass: "step-blocker-glyph-l1-dependency",
+        },
+        "upstream-below-level-one": {
+            /* Orange: the step's own work may be sound; a step whose
+             * outputs it uses does not hold Level 1, and the server's
+             * hint names that step. Red stays with the failure
+             * itself, on the upstream step's own row. */
+            sIcon: "⚠",
+            sLabel: "A step this one uses does not hold Level 1 — " +
+                "bring that step to Level 1 first",
+            sClass: "step-blocker-glyph-l1-upstream",
+        },
+        "upstream-level-one-unknown": {
+            sIcon: "?",
+            sLabel: "Whether a step this one uses holds Level 1 could " +
+                "not be checked",
+            sClass: "step-blocker-glyph-l1-upstream-unknown",
         },
         "dependency-scan-not-current": {
             sIcon: "?",
-            sLabel: "Dependency scan not current — rescan " +
+            sLabel: "Dependency scan not current — the step's " +
+                "current scripts have not been checked for undeclared " +
                 "dependencies",
             sClass: "step-blocker-glyph-l1-dependency-unknown",
         },
@@ -5513,15 +5562,20 @@ const VaibifyApp = (function () {
         };
     }
 
+    function flistStaleDependencyReasons(iStep) {
+        /* The hub's sentence for each dependency this step is not up
+           to date against: which step wrote which file, and the
+           remedy. */
+        return flistDependencyEdgesOfStep(iStep).filter(
+            function (dictEdge) { return dictEdge.sUpToDate === "stale"; }
+        ).map(function (dictEdge) {
+            return dictEdge.sReason || "An earlier step's outputs " +
+                "changed — re-run to stay consistent";
+        });
+    }
+
     function fbAnyDepTimingStale(iStep) {
-        var listDeps = flistGetStepDependencies(iStep);
-        for (var i = 0; i < listDeps.length; i++) {
-            var iDep = listDeps[i];
-            if (iDep === iStep) continue;
-            var tStates = ftComputeDepAxisStates(iStep, iDep);
-            if (tStates.sTiming === "failed") return true;
-        }
-        return false;
+        return flistStaleDependencyReasons(iStep).length > 0;
     }
 
     function fdictGetVerification(step) {
@@ -5531,16 +5585,17 @@ const VaibifyApp = (function () {
     }
 
     function fdictGetTests(step) {
+        /* A step with no declared categories has three empty ones. Its
+           test commands outside them are not placed in a category
+           here: which category a command answers is the hub's to say,
+           and it says so only when the step declares it. */
         if (step.dictTests) return step.dictTests;
-        var listOldCommands = step.saTestCommands || [];
         return {
             dictQualitative: {saCommands: [], sFilePath: ""},
             dictQuantitative: {
                 saCommands: [], sFilePath: "", sStandardsPath: "",
             },
-            dictIntegrity: {
-                saCommands: listOldCommands.slice(), sFilePath: "",
-            },
+            dictIntegrity: {saCommands: [], sFilePath: ""},
             listUserTests: [],
         };
     }
@@ -5568,6 +5623,7 @@ const VaibifyApp = (function () {
             untested: "Untested", error: "Error",
             stale: "Stale",
             unnecessary: "N/A",
+            unanswered: "No tests",
             "passed-from-marker": "Passed",
             "outputs-changed": "Stale",
             "outputs-missing": "Missing",
@@ -5581,6 +5637,7 @@ const VaibifyApp = (function () {
             untested: "\u2014", error: "\u2717",
             stale: "\u26A0",
             unnecessary: "\u25CB",
+            unanswered: "\u2014",
             "passed-from-marker": "\u2713",
             "outputs-changed": "\u26A0",
             "outputs-missing": "\u2717",
@@ -5597,35 +5654,43 @@ const VaibifyApp = (function () {
         return dictSets[sCategory] || new Set();
     }
 
-    function fsEffectiveTestState(step) {
-        var dictVerify = fdictGetVerification(step);
-        var dictTests = fdictGetTests(step);
-        var listCategories = [
-            "qualitative", "quantitative", "integrity"];
-        var bAnyCommands = false;
-        var bAllPassed = true;
-        var bAnyFailed = false;
-        for (var i = 0; i < listCategories.length; i++) {
-            var sCategory = listCategories[i];
-            var sCatKey = "dict" +
-                sCategory.charAt(0).toUpperCase() +
-                sCategory.slice(1);
-            var dictCat = dictTests[sCatKey] || {};
-            if ((dictCat.saCommands || []).length === 0) continue;
-            bAnyCommands = true;
-            var sKey = "s" +
-                sCategory.charAt(0).toUpperCase() +
-                sCategory.slice(1);
-            var sState = dictVerify[sKey] || "untested";
-            if (sState === "failed" || sState === "error") {
-                bAnyFailed = true;
-            }
-            if (sState !== "passed") bAllPassed = false;
+    function fdictStepTestAnswers(iStep) {
+        /* The hub's answer for one step's tests, or null until a poll
+           or a run's answer has delivered one: its Unit Tests verdict
+           and how each category is answered. */
+        return (_dictWorkflowState.dictTestAnswersByStep || {})[
+            String(iStep)] || null;
+    }
+
+    var _DICT_TEST_VERDICT_STATES = {
+        failed: "failed", untested: "untested",
+        unanswered: "unanswered", passed: "passed",
+        "not-applicable": "unnecessary",
+    };
+
+    function fsStepTestVerdict(iStep) {
+        /* The display state of the step's Unit Tests badge, read off
+           the hub's verdict. "" for a step that need not answer and
+           has no test: it gets no Unit Tests row. Before any answer
+           has arrived the badge is the neutral dash, never a pass or
+           a failure. */
+        var dictAnswers = fdictStepTestAnswers(iStep);
+        if (!dictAnswers) return "untested";
+        if (dictAnswers.sTestVerdict === "not-required") return "";
+        return _DICT_TEST_VERDICT_STATES[dictAnswers.sTestVerdict] ||
+            "untested";
+    }
+
+    function fnStoreStepTestAnswers(iStep, dictAnswers) {
+        /* A route that ran or changed a step's tests answers with the
+           hub's verdict for that step; the page stores it as given so
+           the badge does not wait for the next poll. */
+        if (!dictAnswers || typeof dictAnswers !== "object") return;
+        if (!_dictWorkflowState.dictTestAnswersByStep) {
+            _dictWorkflowState.dictTestAnswersByStep = {};
         }
-        if (!bAnyCommands) return "untested";
-        if (bAnyFailed) return "failed";
-        if (bAllPassed) return "passed";
-        return "untested";
+        _dictWorkflowState.dictTestAnswersByStep[String(iStep)] =
+            dictAnswers;
     }
 
     function fbDirectoryOverlap(dictEarlierStep, sCurrentDirectory) {
@@ -5730,45 +5795,6 @@ const VaibifyApp = (function () {
         }
     }
 
-    function fbStepFullyPassing(iStep, dictVisited) {
-        if (!_dictWorkflowState.dictWorkflow || !_dictWorkflowState.dictWorkflow.listSteps[iStep]) {
-            return false;
-        }
-        if (dictVisited[iStep]) return dictVisited[iStep] === "pass";
-        dictVisited[iStep] = "checking";
-        var step = _dictWorkflowState.dictWorkflow.listSteps[iStep];
-        var dictVerify = fdictGetVerification(step);
-        var bInteractive = fbStepIsInteractive(step);
-        var bPlotOnly = (step.saDataCommands || []).length === 0;
-        if (bInteractive) {
-            if (dictVerify.sUser !== "passed") {
-                dictVisited[iStep] = "fail";
-                return false;
-            }
-        } else if (bPlotOnly) {
-            if (dictVerify.sUser !== "passed") {
-                dictVisited[iStep] = "fail";
-                return false;
-            }
-        } else {
-            var sTestState = fsEffectiveTestState(step);
-            if (sTestState !== "passed" ||
-                dictVerify.sUser !== "passed") {
-                dictVisited[iStep] = "fail";
-                return false;
-            }
-        }
-        var listDeps = flistGetStepDependencies(iStep);
-        for (var i = 0; i < listDeps.length; i++) {
-            if (!fbStepFullyPassing(listDeps[i], dictVisited)) {
-                dictVisited[iStep] = "fail";
-                return false;
-            }
-        }
-        dictVisited[iStep] = "pass";
-        return true;
-    }
-
     function fbAnyUpstreamModified(iStep) {
         var listDeps = flistGetStepDependencies(iStep);
         for (var i = 0; i < listDeps.length; i++) {
@@ -5780,77 +5806,60 @@ const VaibifyApp = (function () {
         return false;
     }
 
-    function fsComputeDepsState(iStep) {
-        var listDeps = flistGetStepDependencies(iStep);
-        if (listDeps.length === 0) return "none";
-        var bAnyFailed = false;
-        var bAnyUnknown = false;
-        for (var i = 0; i < listDeps.length; i++) {
-            var iDep = listDeps[i];
-            if (iDep === iStep) continue;
-            var tStates = ftComputeDepAxisStates(iStep, iDep);
-            if (tStates.sStepStatus === "failed" ||
-                    tStates.sTiming === "failed") {
-                bAnyFailed = true;
-            } else if (tStates.sTiming === "unknown") {
-                bAnyUnknown = true;
-            }
-        }
-        if (bAnyFailed) return "failed";
-        if (bAnyUnknown) return "untested";
-        return "passed";
+    function flistDependencyEdgesOfStep(iStep) {
+        /* The hub's verdict on each dependency of a step: the upstream
+           step, whether this step is up to date against it, and
+           whether that step itself holds Level 1. The page draws these
+           and decides none of them: it once failed a dependency
+           because the upstream step's TEST files were newer than this
+           step's outputs, a rule the Level 1 gate never had. Until a
+           poll delivers the verdicts, the steps the commands name are
+           listed with nothing known about any of them. */
+        var dictEdges = _dictWorkflowState.dictDependencyEdgesByStep;
+        if (dictEdges) return dictEdges[String(iStep)] || [];
+        return flistGetStepDependencies(iStep).filter(
+            function (iDep) { return iDep !== iStep; }
+        ).map(function (iDep) {
+            return {iUpstreamStep: iDep, sUpToDate: "unknown",
+                sUpstreamStatus: "unknown", sReason: ""};
+        });
     }
 
-    function ftComputeDepAxisStates(iStep, iDep) {
-        var dictVisited = {};
-        var bStepStatus = fbStepFullyPassing(iDep, dictVisited);
-        var dictMax = _dictWorkflowState.dictOutputMtimes || {};
-        var iDepMtime = parseInt(dictMax[String(iDep)] || "0", 10);
-        var iMyOutputMtime = parseInt(
-            dictMax[String(iStep)] || "0", 10);
-        var sTiming = _fsComputeDepLineageTiming(
-            iStep, iDep, iDepMtime, iMyOutputMtime,
-        );
-        var dictTestSrc =
-            _dictWorkflowState.dictTestSourceMtimeByStep || {};
-        var sTestSrc = dictTestSrc[String(iDep)];
-        var iDepTestSrcMtime = sTestSrc !== undefined
-            ? parseInt(sTestSrc, 10) : null;
+    function _fdictAxisStatesOfEdge(dictEdge) {
+        /* The badge words for the hub's: anything it did not say,
+           an unknown included, draws the dash. The sentence is the
+           hub's whatever the verdict: an edge it could not judge
+           carries one too, saying the step has no output to compare
+           and whether the step is flagged all the same. */
+        var sStatus = dictEdge.sUpstreamStatus;
         return {
-            sStepStatus: bStepStatus ? "passed" : "failed",
-            sTiming: sTiming,
-            iDepMtime: iDepMtime,
-            iMyOutputMtime: iMyOutputMtime,
-            iDepTestSrcMtime: iDepTestSrcMtime,
+            sStepStatus: sStatus === "passed" || sStatus === "failed"
+                ? sStatus : "unknown",
+            sUpToDate: dictEdge.sUpToDate === "current" ? "passed"
+                : dictEdge.sUpToDate === "stale" ? "failed" : "unknown",
+            sReason: dictEdge.sReason || "",
         };
     }
 
-    function _fsComputeDepLineageTiming(
-        iStep, iDep, iDepMtime, iMyOutputMtime,
-    ) {
-        /* The unit-test source mtime is the contract: when the
-           upstream's correctness criteria were last written. If the
-           contract was in force at the moment downstream was built
-           (and is still currently met, captured by sStepStatus
-           passing), the lineage is intact — even if the upstream
-           data was rerun and produced bit-identical bytes with a
-           fresher mtime. Falls back to upstream-output-mtime
-           comparison for steps without a test contract (interactive
-           and plot-only steps). Key-presence (not value > 0) marks
-           "contract exists" so a legitimate mtime=0 (e.g. files
-           placed by a sync that did not preserve mtimes) still
-           satisfies the gate. */
-        if (!iMyOutputMtime) return "unknown";
-        var dictTestSrc =
-            _dictWorkflowState.dictTestSourceMtimeByStep || {};
-        var sTestSrc = dictTestSrc[String(iDep)];
-        if (sTestSrc !== undefined) {
-            var iDepTestSrcMtime = parseInt(sTestSrc, 10);
-            return iDepTestSrcMtime <= iMyOutputMtime
-                ? "passed" : "failed";
+    function fsStepDependencyVerdict(iStep) {
+        /* The hub's fold of the step's dependency edges: failed,
+           untested or passed. "none" for a step with no upstream
+           step; while the edges are known and the verdict is not, the
+           badge is the neutral dash. The page folded the edges itself
+           once, a second judge of one badge. */
+        if (flistDependencyEdgesOfStep(iStep).length === 0) return "none";
+        return (_dictWorkflowState.dictDependencyVerdictByStep || {})[
+            String(iStep)] || "untested";
+    }
+
+    function ftComputeDepAxisStates(iStep, iDep) {
+        var listEdges = flistDependencyEdgesOfStep(iStep);
+        for (var i = 0; i < listEdges.length; i++) {
+            if (listEdges[i].iUpstreamStep === iDep) {
+                return _fdictAxisStatesOfEdge(listEdges[i]);
+            }
         }
-        if (!iDepMtime) return "unknown";
-        return iDepMtime <= iMyOutputMtime ? "passed" : "failed";
+        return {sStepStatus: "unknown", sUpToDate: "unknown", sReason: ""};
     }
 
     function fnSetVerificationUserName(sName) {
@@ -6051,7 +6060,7 @@ const VaibifyApp = (function () {
         };
         fnRenderStepList();
         fnShowToast(
-            "Step " + dictEvent.iStepNumber +
+            "Step " + fsComputeStepLabel(iStep) +
             ": " + iTotal +
             " new output(s) discovered", "success"
         );
@@ -6770,31 +6779,63 @@ const VaibifyApp = (function () {
         return await fnPutStepEdit(iStep, dictUpdate);
     }
 
-    async function fnCycleUserVerification(iStep) {
+    var _SET_SIGN_OFF_TARGETS = new Set(["passed", "failed", "untested"]);
+
+    function _flistSignOffMenuItems(sCurrent) {
+        /* The three things a researcher can say about a step, by
+           name. A stale sign-off is signed again: they have already
+           looked once, and signing again is the remedy the warning
+           names. The state the step holds is marked and is no choice. */
+        return [
+            {sLabel: sCurrent === "stale" ? "Sign off again" : "Sign off",
+                sAction: "passed", bCurrent: sCurrent === "passed"},
+            {sLabel: "Mark failed", sAction: "failed",
+                bCurrent: sCurrent === "failed"},
+            {sLabel: "Clear sign-off", sAction: "untested",
+                bCurrent: sCurrent === "untested"},
+        ];
+    }
+
+    function fbStepIsStillAt(dictStep, iStep) {
+        /* Whether the step a menu was opened for is still the step at
+           that position. A reload or a reorder puts another object
+           there, and a choice keyed by position would then act on a
+           step the researcher did not open the menu for. */
+        var dictWorkflow = _dictWorkflowState.dictWorkflow;
+        return Boolean(dictWorkflow && dictWorkflow.listSteps) &&
+            dictWorkflow.listSteps[iStep] === dictStep;
+    }
+
+    function fnOpenSignOffMenu(elAnchor, iStep) {
+        /* Opening the menu sends nothing; a choice does. */
+        var dictStep = _dictWorkflowState.dictWorkflow.listSteps[iStep];
+        var sCurrent = fdictGetVerification(dictStep).sUser || "untested";
+        VaibifySyncManager.fnOpenActionMenu(
+            elAnchor, _flistSignOffMenuItems(sCurrent),
+            function (dictItem) {
+                fnSetUserVerification(iStep, dictItem.sAction);
+            }, {
+                sSelector: '.sign-off-button[data-step="' + iStep + '"]',
+                fbStillValid: function () {
+                    return fbStepIsStillAt(dictStep, iStep);
+                },
+            });
+    }
+
+    async function fnSetUserVerification(iStep, sTarget) {
         // Success-only: build the NEXT verification as a fresh dict,
         // persist it, and commit to the step only if the save landed.
         // The old code mutated the step's verification in place before
         // the PUT, so a failed save (a network outage, where the
         // re-sync also fails) left a "passed" badge on screen that the
         // server never recorded — the sharpest ground-truth breach.
+        if (!_SET_SIGN_OFF_TARGETS.has(sTarget)) return;
         var dictStep = _dictWorkflowState.dictWorkflow.listSteps[iStep];
         var dictVerify = fdictGetVerification(dictStep);
-        var listStates = [
-            "untested", "passed", "failed", "error"
-        ];
-        var sCurrent = dictVerify.sUser || "untested";
-        // A stale sign-off is one click from a fresh one: the
-        // researcher has already looked once, and signing again is
-        // the remedy the warning names.
-        if (sCurrent === "stale") {
-            sCurrent = "untested";
-        }
-        var iNext = (listStates.indexOf(sCurrent) + 1) %
-            listStates.length;
         var dictNext = Object.assign({}, dictVerify);
-        dictNext.sUser = listStates[iNext];
+        dictNext.sUser = sTarget;
         dictNext.sLastUserUpdate = fsFormatUtcTimestamp();
-        if (listStates[iNext] === "passed") {
+        if (sTarget === "passed") {
             delete dictNext.listModifiedFiles;
             delete dictNext.bOutputModified;
         }
@@ -6811,27 +6852,19 @@ const VaibifyApp = (function () {
         _dictWorkflowState.dictUserVerifiedAt[iStep] = Date.now();
         fnRenderStepList();
         fnUpdateHighlightState();
+        /* What the sign-off does to the step's level is the hub's to
+           say, so one poll is asked for now rather than waited for. */
+        VaibifyPolling.fnPollFileStatusOnce(_dictSessionState.sContainerId);
     }
 
     function fiClientProofLevel() {
-        /* Authoritative source is the server-derived ``iProofLevel`` on
-           the workflow dict, refreshed on every file-status poll. The
-           per-step client gate (``fbStepIsAtLeastLevel1``) reads
-           live render state (modified-files, deps badges, in-flight
-           script changes) that the backend cannot see between polls,
-           so we conjoin it with the server's level: any client-visible
-           regression demotes the displayed level immediately, but the
-           client never invents a level above what the server granted. */
+        /* The hub's level, as the last poll or save delivered it. The
+           page computes none: it once lowered this by a per-step
+           check of its own, which disagreed with the gate and held a
+           project at level 0 that the hub had put at Level 1. */
         var dictWorkflow = _dictWorkflowState.dictWorkflow;
         if (!dictWorkflow || !dictWorkflow.listSteps) return 0;
-        var iServerLevel = dictWorkflow.iProofLevel || 0;
-        if (iServerLevel === 0) return 0;
-        var listSteps = dictWorkflow.listSteps;
-        if (listSteps.length === 0) return 0;
-        for (var i = 0; i < listSteps.length; i++) {
-            if (!fbStepIsAtLeastLevel1(listSteps[i], i)) return 0;
-        }
-        return iServerLevel;
+        return dictWorkflow.iProofLevel || 0;
     }
 
     function fnUpdateHighlightState() {
@@ -7126,12 +7159,25 @@ const VaibifyApp = (function () {
         }
     }
 
+    function _fnForgetAnswersKeyedByPosition() {
+        /* The hub's test answers and dependency verdicts are keyed by
+           a step's position. Once the page moves or removes a step,
+           each key names another step until the next poll, and a row
+           drew another step's verdict, reason and menu for that long.
+           They are dropped, which draws no verdict, and one poll is
+           asked for now. */
+        _dictWorkflowState.dictTestAnswersByStep = null;
+        _dictWorkflowState.dictDependencyVerdictByStep = null;
+        VaibifyPolling.fnPollFileStatusOnce(_dictSessionState.sContainerId);
+    }
+
     async function fnReorderStep(iFromIndex, iToIndex) {
         try {
             var result = await VaibifyApi.fdictPost(
                 "/api/steps/" + _dictSessionState.sContainerId + "/reorder",
                 {iFromIndex: iFromIndex, iToIndex: iToIndex});
             _dictWorkflowState.dictWorkflow.listSteps = result.listSteps;
+            _fnForgetAnswersKeyedByPosition();
             fnRenderStepList();
             fnShowToast(
                 "Step reordered (references renumbered)",
@@ -7485,10 +7531,6 @@ const VaibifyApp = (function () {
             _dictWorkflowState.dictMarkerMtimeByStep =
                 dictStatus.dictMarkerMtimeByStep;
         }
-        if (dictStatus.dictTestSourceMtimeByStep) {
-            _dictWorkflowState.dictTestSourceMtimeByStep =
-                dictStatus.dictTestSourceMtimeByStep;
-        }
         if (dictStatus.dictTestCategoryMtimes) {
             _dictWorkflowState.dictTestCategoryMtimes =
                 dictStatus.dictTestCategoryMtimes;
@@ -7558,6 +7600,23 @@ const VaibifyApp = (function () {
         var dictByStep = _fdictBlockersByStepIndex(
             dictStatus.listBlockers);
         _dictWorkflowState.dictBlockersByStep = dictByStep;
+        /* The hub's own flag, true only while a dependency scan of
+           this project is in flight; an absent key is "not running". */
+        _dictWorkflowState.bDependencyScanRunning =
+            dictStatus.bDependencyScanRunning === true;
+        /* The hub's verdict on every dependency edge, replaced
+           whole by each poll; a poll without one leaves nothing
+           known rather than the previous poll's answer. */
+        _dictWorkflowState.dictDependencyEdgesByStep =
+            dictStatus.dictDependencyEdgesByStep || null;
+        /* The hub's fold of those edges into each step's Dependencies
+           verdict, and its answer for each step's tests: the Unit
+           Tests verdict and how each category is answered. Replaced
+           whole, like the edges; the page folds neither. */
+        _dictWorkflowState.dictDependencyVerdictByStep =
+            dictStatus.dictDependencyVerdictByStep || null;
+        _dictWorkflowState.dictTestAnswersByStep =
+            dictStatus.dictTestAnswersByStep || null;
         _dictWorkflowState.iL1BlockerCount =
             (typeof dictStatus.iL1BlockerCount === "number")
                 ? dictStatus.iL1BlockerCount
@@ -7591,6 +7650,10 @@ const VaibifyApp = (function () {
                 ? _dictWorkflowState.dictWorkflow.iProofLevel
                 : null,
             _dictWorkflowState.dictBlockersByStep,
+            _dictWorkflowState.bDependencyScanRunning,
+            _dictWorkflowState.dictDependencyEdgesByStep,
+            _dictWorkflowState.dictDependencyVerdictByStep,
+            _dictWorkflowState.dictTestAnswersByStep,
             _dictWorkflowState.dictBlockersByStepLevel2,
             _dictWorkflowState.dictBlockersByStepLevel3,
             _dictWorkflowState.dictStepLevels,
@@ -7869,6 +7932,23 @@ const VaibifyApp = (function () {
                 : Object.keys(dictByStepL3).length;
     }
 
+    function _fbMirrorSignOffStaleReasons(dictSignOffByStep) {
+        /* The server's sentence for why each sign-off is stale, kept
+           beside the workflow and never inside a step's verification
+           block: that block is sent back whole on the next save, and
+           a sentence stored there would be saved with it. Returns
+           true when a sentence moved, so the cards re-render. */
+        var dictReasons = {};
+        Object.keys(dictSignOffByStep).forEach(function (sIndex) {
+            var sReason = (dictSignOffByStep[sIndex] || {}).sStaleReason;
+            if (sReason) dictReasons[sIndex] = sReason;
+        });
+        var bMoved = JSON.stringify(dictReasons) !== JSON.stringify(
+            _dictWorkflowState.dictSignOffStaleReasons || {});
+        _dictWorkflowState.dictSignOffStaleReasons = dictReasons;
+        return bMoved;
+    }
+
     function _fnApplyServerSignOffs(dictSignOffByStep) {
         /* The server decides whether a sign-off survives -- by the
            bytes of the step's plots, on every poll -- and ships its
@@ -7880,7 +7960,7 @@ const VaibifyApp = (function () {
         var listSteps = ((_dictWorkflowState.dictWorkflow || {})
             .listSteps) || [];
         if (!dictSignOffByStep) return;
-        var bChanged = false;
+        var bChanged = _fbMirrorSignOffStaleReasons(dictSignOffByStep);
         var iNow = Date.now();
         for (var i = 0; i < listSteps.length; i++) {
             var dictServer = dictSignOffByStep[String(i)];
@@ -7906,8 +7986,8 @@ const VaibifyApp = (function () {
                 !_dictWorkflowState.dictWorkflow.listSteps) return;
         var sNow = fsFormatUtcTimestamp();
         for (var i = 0; i < _dictWorkflowState.dictWorkflow.listSteps.length; i++) {
-            var listDeps = flistGetStepDependencies(i);
-            if (listDeps.length === 0) continue;
+            if (!_dictWorkflowState.dictDependencyEdgesByStep ||
+                flistDependencyEdgesOfStep(i).length === 0) continue;
             var dictStep = _dictWorkflowState.dictWorkflow.listSteps[i];
             var dictVerify = dictStep.dictVerification || {};
             dictVerify.sLastDepsCheck = sNow;
@@ -8157,6 +8237,7 @@ const VaibifyApp = (function () {
             var result = await VaibifyApi.fnDelete(
                 "/api/steps/" + _dictSessionState.sContainerId + "/" + iIndex);
             _dictWorkflowState.dictWorkflow.listSteps = result.listSteps;
+            _fnForgetAnswersKeyedByPosition();
             if (_dictUiState.iSelectedStepIndex === iIndex) _dictUiState.iSelectedStepIndex = -1;
             _dictUiState.setExpandedSteps.delete(iIndex);
             fnPruneStaleStatuses();
@@ -8448,7 +8529,9 @@ const VaibifyApp = (function () {
         fnDeleteDetailItem: fnDeleteDetailItem,
         fnAddDiscoveredOutput: fnAddDiscoveredOutput,
         fnAddNewItem: fnAddNewItem,
-        fnCycleUserVerification: fnCycleUserVerification,
+        fnOpenSignOffMenu: fnOpenSignOffMenu,
+        fbStepIsStillAt: fbStepIsStillAt,
+        fnSetUserVerification: fnSetUserVerification,
         fsetGetExpandedCategory: fsetGetExpandedCategory,
         fnToggleUnitTestExpand: fnToggleUnitTestExpand,
         fnToggleDepsExpand: fnToggleDepsExpand,
@@ -8504,6 +8587,8 @@ const VaibifyApp = (function () {
         fbIsFileMissing: fbIsFileMissing,
         fsGetFileCategory: fsGetFileCategory,
         fbStepIsAtLeastLevel1: fbStepIsAtLeastLevel1,
+        fdictStepTestAnswers: fdictStepTestAnswers,
+        fnStoreStepTestAnswers: fnStoreStepTestAnswers,
         fsetGetExpandedSteps: function () {
             return _dictUiState.setExpandedSteps;
         },

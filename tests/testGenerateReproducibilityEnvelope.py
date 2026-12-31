@@ -3,6 +3,7 @@
 import subprocess
 from unittest.mock import MagicMock, patch
 
+from tests.stepTestFixtures import fnDeclareTestsInEveryCategory
 from vaibify.gui import fileStatusManager
 from vaibify.reproducibility import dataArchiver
 
@@ -266,7 +267,7 @@ def test_fnArchiveOutputs_invokes_envelope_generator(
 
 def _fdictAllGreenStep(saOutputDataFiles):
     """Build a single fully-verified step declaring the given outputs."""
-    return {
+    dictStep = {
         "sName": "OnlyStep",
         "saPlotFiles": [],
         "saOutputDataFiles": list(saOutputDataFiles or []),
@@ -279,6 +280,8 @@ def _fdictAllGreenStep(saOutputDataFiles):
             "sQuantitative": "passed",
         },
     }
+    fnDeclareTestsInEveryCategory(dictStep)
+    return dictStep
 
 
 def test_all_green_refresh_writes_environment_json(tmp_path):

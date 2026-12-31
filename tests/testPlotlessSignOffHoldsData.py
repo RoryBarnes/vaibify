@@ -30,6 +30,8 @@ from vaibify.reproducibility.levelGates import (
     flistLevel1Blockers,
 )
 
+from tests.stepTestFixtures import fnStateReasonInEveryCategory
+
 S_REPO_ROOT = "/workspace/Project"
 S_KEY = "dictUserVerifiedHashes"
 S_DATA = "Step/records.json"
@@ -58,14 +60,13 @@ def _fdictWorkflow(sUser, dictRecorded=None, listData=("records.json",)):
         "sUser": sUser, "sLastUserUpdate": "2026-04-16 21:27:19 UTC"}
     if dictRecorded is not None:
         dictVerification[S_KEY] = dict(dictRecorded)
-    return {
-        "sProjectRepoPath": S_REPO_ROOT,
-        "listSteps": [{
-            "sName": "Step", "sDirectory": "Step",
-            "saOutputDataFiles": list(listData), "saPlotFiles": [],
-            "dictVerification": dictVerification,
-        }],
+    dictStep = {
+        "sName": "Step", "sDirectory": "Step",
+        "saOutputDataFiles": list(listData), "saPlotFiles": [],
+        "dictVerification": dictVerification,
     }
+    fnStateReasonInEveryCategory(dictStep)
+    return {"sProjectRepoPath": S_REPO_ROOT, "listSteps": [dictStep]}
 
 
 def _ftReconcile(dictWorkflow, dictOnDisk, setDeleted=frozenset()):

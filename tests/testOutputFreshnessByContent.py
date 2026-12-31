@@ -238,9 +238,12 @@ def test_every_poll_ships_each_steps_stored_sign_off():
         dictAnswer = asyncio.run(pipelineRoutes.fdictComputeFileStatus(
             {}, "cid", dictWorkflow, {}))
     assert dictAnswer["dictSignOffByStep"] == {
-        "0": {"sUser": "stale", "sLastUserUpdate": "2026-10-15 12:00:00 UTC"},
-        "1": {"sUser": "passed", "sLastUserUpdate": None},
-        "2": {"sUser": "untested", "sLastUserUpdate": None},
+        "0": {"sUser": "stale", "sLastUserUpdate": "2026-10-15 12:00:00 UTC",
+              "sStaleReason": (
+                  "Outputs changed since you verified — re-verify or re-run")},
+        "1": {"sUser": "passed", "sLastUserUpdate": None, "sStaleReason": ""},
+        "2": {"sUser": "untested", "sLastUserUpdate": None,
+              "sStaleReason": ""},
     }
 
 

@@ -45,6 +45,7 @@ __all__ = [
     "fdictCategoryStatesFromMarker",
     "fdictMergeSessionIntoMarker",
     "fdictNormalizeMarker",
+    "flistFilesRestingOnOtherRuns",
     "flistOutputsOutrunningRun",
     "fsCategoryOfFileName",
     "ftLatestRun",
@@ -296,10 +297,15 @@ def _fbRunIsCurrent(sRunId, dictContext):
     cannot vouch for it (``flistOutputsOutrunningRun``), or when an
     unattributed failure is newer than the run. An UNKNOWN verdict does
     not by itself make a run stale: the dashboard says so on its own
-    row.
+    row. A caller that can vouch only for certain runs names them
+    (``setRunsJudgedHere``): any other run is not current TO THAT
+    CALLER, whatever a poll with the files' hashes would say of it.
     """
     dictRun = dictContext["dictMarker"]["dictRuns"].get(sRunId)
     if not dictRun or not dictRun.get("sRunAtUtc"):
+        return False
+    setJudgedHere = dictContext.get("setRunsJudgedHere")
+    if setJudgedHere is not None and sRunId not in setJudgedHere:
         return False
     if dictContext["dictRunVerdicts"].get(sRunId) in T_NOT_CURRENT_VERDICTS:
         return False
@@ -426,6 +432,41 @@ def _fdictLegacyCategoryState(sCategory, dictContext):
     return dictResult
 
 
+def _fbFileRestsOnOtherRuns(dictFile, setRunsJudgedHere):
+    """True when a listed test's recorded outcome is from a run outside the set."""
+    if not dictFile or dictFile.get("dictCollectionError"):
+        return False
+    dictOutcomes = dictFile.get("dictOutcomes") or {}
+    return any(
+        dictOutcomes[sNodeId].get("sRunId", "") not in setRunsJudgedHere
+        for sNodeId in dictFile.get("listNodeIds") or []
+        if dictOutcomes.get(sNodeId))
+
+
+def flistFilesRestingOnOtherRuns(
+    dictMarker, listPresentFiles, setRunsJudgedHere,
+):
+    """Return the present files whose recorded results come from other runs.
+
+    For a caller that vouches only for the runs it names. Such a file
+    has a listed test whose recorded outcome is from some other run, so
+    what the file reads depends on whether that run is still current,
+    and that is a judgment made against the files' hashes, which this
+    caller does not hold. A file the marker has never recorded, one
+    with no test list or a recorded collection error, and one whose
+    every listed test the named runs answered are not listed: each
+    reads the same to this caller as to a poll.
+    """
+    dictNormalized = fdictNormalizeMarker(dictMarker)
+    if dictNormalized is None:
+        return []
+    setJudged = set(setRunsJudgedHere or ())
+    return [
+        sFile for sFile in listPresentFiles or []
+        if _fbFileRestsOnOtherRuns(
+            dictNormalized["dictTestFiles"].get(sFile), setJudged)]
+
+
 def _fdictStateOfCategory(sCategory, listFiles, dictContext):
     """Fold a category's files into its ``{sState, iTotalTests, ...}``."""
     listStates = [_fdictStateOfFile(sFile, dictContext) for sFile in listFiles]
@@ -438,6 +479,8 @@ def _fdictStateOfCategory(sCategory, listFiles, dictContext):
         "sState": "untested", "iTotalTests": 0, "iCurrentTests": 0,
         "iFailedTests": 0, "bHasMarkerInfo": False, "bLegacy": False,
         "sNotCurrentBecause": "", "listNeverRunFiles": [],
+        "listUndeclaredFiles": [], "listCoverageUnknownFiles": [],
+        "listUndeclaredPassingFiles": [],
     }
     if dictLegacy is not None:
         dictResult.update({
@@ -456,7 +499,42 @@ def _fdictStateOfCategory(sCategory, listFiles, dictContext):
         dictResult["listNeverRunFiles"] = [
             sFile for sFile, dictState in zip(listFiles, listStates)
             if not dictState["bKnown"]]
+        _fnNameFilesNoCommandIsKnownToRun(
+            dictResult, listFiles, listStates,
+            dictContext.get("dictCoverageByFile") or {})
     return dictResult
+
+
+def _fnNameFilesNoCommandIsKnownToRun(
+    dictResult, listFiles, listStates, dictCoverageByFile,
+):
+    """Name a category's files that no command is known to run.
+
+    A file whose own results are not passing holds its category back,
+    and is named in one of two lists: proven undeclared, or coverage
+    that could not be read. They are kept apart because only the first
+    earns a definite sentence (``testCommandCoverage``).
+
+    A file whose last results still pass holds nothing back today. When
+    it is PROVEN undeclared it is still a problem in waiting -- its
+    results go out of date when the step's outputs change and no
+    command renews them -- so it is listed apart, in
+    ``listUndeclaredPassingFiles``, and never in the other two. One
+    whose coverage could not be read is said nothing of while it passes.
+    """
+    from .testCommandCoverage import (
+        S_COVERAGE_NOT_DECLARED, S_COVERAGE_UNKNOWN,
+    )
+    for sFile, dictState in zip(listFiles, listStates):
+        sCoverage = dictCoverageByFile.get(sFile)
+        if dictState["sState"] == "passed":
+            if sCoverage == S_COVERAGE_NOT_DECLARED:
+                dictResult["listUndeclaredPassingFiles"].append(sFile)
+            continue
+        if sCoverage == S_COVERAGE_NOT_DECLARED:
+            dictResult["listUndeclaredFiles"].append(sFile)
+        elif sCoverage == S_COVERAGE_UNKNOWN:
+            dictResult["listCoverageUnknownFiles"].append(sFile)
 
 
 _T_REASON_SEVERITY = (
@@ -494,6 +572,7 @@ def _fdictFoldFileStates(dictResult, listStates):
 def fdictCategoryStatesFromMarker(
     dictMarker, listPresentFiles, dictFileMtimes, dictRunVerdicts,
     dictOutputMtimes, dictMatchedPathsByRun=None,
+    dictCoverageByFile=None, setRunsJudgedHere=None,
 ):
     """Return ``{category: {sState, iTotalTests, iCurrentTests, ...}}``.
 
@@ -518,6 +597,14 @@ def fdictCategoryStatesFromMarker(
     ``passed`` / ``failed`` / ``untested``; counts ride beside it, and
     ``listNeverRunFiles`` names the present files the marker has never
     recorded in a category it otherwise speaks for.
+    ``dictCoverageByFile`` (``testCommandCoverage``) adds
+    ``listUndeclaredFiles`` and ``listCoverageUnknownFiles``: present
+    files without passing results that no declared command names, and
+    those whose coverage could not be read; and
+    ``listUndeclaredPassingFiles``: files no declared command names
+    whose results still pass. ``setRunsJudgedHere`` is
+    for a caller with no hash verdicts of its own -- a route answering
+    for the run it just made -- and limits "current" to those runs.
     """
     dictNormalized = fdictNormalizeMarker(dictMarker)
     if dictNormalized is None:
@@ -527,6 +614,8 @@ def fdictCategoryStatesFromMarker(
         "dictRunVerdicts": dictRunVerdicts or {},
         "dictOutputMtimes": dictOutputMtimes or {},
         "dictMatchedPathsByRun": dictMatchedPathsByRun or {},
+        "dictCoverageByFile": dictCoverageByFile or {},
+        "setRunsJudgedHere": setRunsJudgedHere,
     }
     dictResult = {}
     for _sPrefix, sCategory in T_CATEGORY_FILE_PREFIXES:

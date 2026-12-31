@@ -13,6 +13,10 @@ var VaibifyTestManager = (function () {
     var _dictFalsificationByStep = {};
     /* Step index -> {category: [file names no run has recorded]}. */
     var _dictNeverRunFilesByStep = {};
+    /* Step index -> {category: {sNote, listFiles}}: the server's
+       sentence about test files no command is known to run, and the
+       files it names. */
+    var _dictUnrunFileNotesByStep = {};
     var _setFalsificationFetchInFlight = new Set();
 
     /* --- Test Generation --- */
@@ -25,11 +29,14 @@ var VaibifyTestManager = (function () {
             var bConfirmed = await new Promise(function (resolve) {
                 VaibifyApp.fnShowConfirmModal(
                     "Replace Tests",
-                    "Tests already exist for this step. " +
-                    "Replacing them will overwrite the " +
-                    "existing test files.",
+                    "Tests already exist for this step. Replacing " +
+                    "them writes a fresh set from the step's current " +
+                    "outputs, over vaibify's own test files. Any " +
+                    "earlier test file vaibify cannot prove is its " +
+                    "own unedited output is kept, and listed " +
+                    "afterwards for you to delete.",
                     function () { resolve(true); },
-                    function () { resolve(false); }
+                    {fnOnCancel: function () { resolve(false); }}
                 );
             });
             if (!bConfirmed) return;
@@ -95,6 +102,63 @@ var VaibifyTestManager = (function () {
         }
     }
 
+    var _DICT_RERECORD_WHAT = {
+        quantitative: "the values recorded when the tests were written",
+        qualitative: "the column names and keys recorded when the tests " +
+            "were written",
+    };
+
+    async function fnRerecordCategoryFromOutputs(iStep, sCategory) {
+        /* A failed tier's tests compare the step's outputs with what was
+           recorded when they were written. Re-recording is a judgment
+           that the current outputs are right, so the researcher makes
+           it, told what it replaces and what to do instead. */
+        if (setGeneratingInFlight.has(iStep) ||
+                !(await _fbConfirmRerecord(iStep, sCategory))) return;
+        setGeneratingInFlight.add(iStep);
+        VaibifyApp.fnRenderStepList();
+        try {
+            var dictResult = await VaibifyApi.fdictPost(
+                "/api/steps/" + VaibifyApp.fsGetContainerId() + "/" + iStep +
+                "/generate-test-deterministic", {sCategory: sCategory});
+            setGeneratingInFlight.delete(iStep);
+            if (dictResult.bNeedsOverwriteConfirm) {
+                VaibifyApp.fnRenderStepList();
+                VaibifyApp.fnShowErrorModal("Nothing was re-recorded: " +
+                    "these test files were edited by hand, and only " +
+                    "Replace Tests may overwrite them:\n\n" +
+                    (dictResult.listModifiedFiles || []).join("\n"));
+                return;
+            }
+            fnHandleGeneratedTest(iStep, dictResult);
+        } catch (error) {
+            setGeneratingInFlight.delete(iStep);
+            VaibifyApp.fnRenderStepList();
+            VaibifyApp.fnShowToast(
+                VaibifyUtilities.fsSanitizeErrorForUser(error.message),
+                "error");
+        }
+    }
+
+    function _fbConfirmRerecord(iStep, sCategory) {
+        var sLabel = VaibifyUtilities.fsTestCategoryLabel(sCategory);
+        return new Promise(function (resolve) {
+            VaibifyApp.fnShowConfirmModal(
+                "Re-record the " + sLabel.toLowerCase() + "?",
+                "The " + sLabel.toLowerCase() + " of step " +
+                VaibifyApp.fsComputeStepLabel(iStep) + " compare its " +
+                "outputs with " + _DICT_RERECORD_WHAT[sCategory] + ". " +
+                "Re-recording replaces those with the step's current " +
+                "outputs. Do it only if you have checked that the " +
+                "current outputs are right; if they are not, fix the " +
+                "step and run it again instead.",
+                function () { resolve(true); },
+                {sConfirmLabel: "Re-record",
+                    fnOnCancel: function () { resolve(false); }}
+            );
+        });
+    }
+
     function fbIsMissingOutputsRefusal(error) {
         /* The hub refuses before writing anything and names the files;
            its sentence is the toast. */
@@ -124,12 +188,12 @@ var VaibifyTestManager = (function () {
         }
     }
 
-    function fnHandleGeneratedTest(iStep, dictResult) {
-        /* The hub has already recorded the generated tests and saved the
-           step, so the page adopts that step as saved. It used to rebuild
-           each category here and save it back, which dropped the hub's
-           verdict: an N/A tier's reason, and the error a tier the
-           generator could not derive must show. */
+    function _fnAdoptStepAsSaved(iStep, dictResult) {
+        /* A route that changed a step's tests saved the step and
+           answers with it as saved: its categories, the hub's words
+           for them, its verdict on the step's tests, and the
+           fingerprints of what it wrote. The page adopts all of it
+           and derives none. */
         var dictWorkflow = VaibifyApp.fdictGetWorkflow();
         var dictStep = dictWorkflow.listSteps[iStep];
         var dictSaved = dictResult.dictStep || {};
@@ -137,9 +201,20 @@ var VaibifyTestManager = (function () {
         dictStep.dictVerification = dictSaved.dictVerification ||
             dictStep.dictVerification;
         dictStep.saTestCommands = dictSaved.saTestCommands || [];
+        VaibifyApp.fnStoreStepTestAnswers(iStep, dictResult.dictTestAnswers);
         VaibifyApp.fnAdoptSavedWorkflowFingerprints(
             dictResult.sWorkflowFingerprint,
             dictResult.sExactSourceFingerprint);
+    }
+
+    function fnHandleGeneratedTest(iStep, dictResult) {
+        /* The hub has already recorded the generated tests and saved the
+           step, so the page adopts that step as saved. It used to rebuild
+           each category here and save it back, which dropped the hub's
+           verdict: an N/A tier's reason, and the error a tier the
+           generator could not derive must show. */
+        _fnAdoptStepAsSaved(iStep, dictResult);
+        var dictStep = VaibifyApp.fdictGetWorkflow().listSteps[iStep];
         var dictTally = _fdictTallyGeneratedCategories(dictResult);
         if (!setExpandedUnitTests.has(iStep)) {
             setExpandedUnitTests.add(iStep);
@@ -164,9 +239,43 @@ var VaibifyTestManager = (function () {
                 ". Running\u2026" : "."),
             dictTally.listErrors.length === 0 ? "success" : "error");
         fnNotifyStochasticity(sStepLabel, dictResult);
-        if ((dictStep.saTestCommands || []).length > 0) {
+        _fnOfferKeptFilesThenRun(iStep, dictResult);
+    }
+
+    async function _fnOfferKeptFilesThenRun(iStep, dictResult) {
+        /* A regeneration keeps an earlier test file it cannot prove is
+           vaibify's unedited output, and no command runs it any more,
+           so it holds its tier at untested. The hub's sentence says
+           which and why; the researcher decides, before the fresh
+           tests run, whether they go. */
+        var listKeptTests = (dictResult.listSupersededKeptFiles || [])
+            .filter(function (sFile) { return /^test_.*\.py$/.test(sFile); });
+        if (listKeptTests.length > 0 &&
+                await _fbConfirmDeletingKeptFiles(iStep, dictResult)) {
+            await _fnPostUnusedTestDeletion(iStep, listKeptTests);
+        } else if (dictResult.sSupersededNotice) {
+            VaibifyApp.fnShowToast(VaibifyApp.fsComputeStepLabel(iStep) +
+                ": " + dictResult.sSupersededNotice, "warning");
+        }
+        var dictStep = VaibifyApp.fdictGetWorkflow().listSteps[iStep];
+        if (dictStep && (dictStep.saTestCommands || []).length > 0) {
             fnRunStepTests(iStep);
         }
+    }
+
+    function _fbConfirmDeletingKeptFiles(iStep, dictResult) {
+        return new Promise(function (resolve) {
+            VaibifyApp.fnShowConfirmModal(
+                "Delete the earlier test files too?",
+                VaibifyApp.fsComputeStepLabel(iStep) + ": " +
+                dictResult.sSupersededNotice + "\n\nNo test command " +
+                "runs them now, so they keep their tests at untested. " +
+                "Delete them, with the standards files they read?",
+                function () { resolve(true); },
+                {sConfirmLabel: "Delete them", sCancelLabel: "Keep them",
+                    fnOnCancel: function () { resolve(false); }}
+            );
+        });
     }
 
     function _fdictTallyGeneratedCategories(dictResult) {
@@ -446,33 +555,26 @@ var VaibifyTestManager = (function () {
         if (!step || !step.saTestCommands ||
             step.saTestCommands.length === 0) return;
         VaibifyApp.fnShowToast("Running tests for Step " +
-            (iStepIndex + 1) + "...", "success");
+            VaibifyApp.fsComputeStepLabel(iStepIndex) + "...", "success");
         try {
             var dictResult = await VaibifyApi.fdictPostRaw(
                 "/api/steps/" + sContainerId + "/" +
                 iStepIndex + "/run-tests"
             );
             step.dictVerification = step.dictVerification || {};
+            var dictSpoken = fdictApplyRunVerdict(iStepIndex, dictResult);
             fnApplyCategoryResults(
-                step, dictResult.dictCategoryResults);
-            step.dictVerification.sUnitTest =
-                dictResult.bPassed ? "passed" : "failed";
-            VaibifyApp.fnClearOutputModified(iStepIndex);
-            var dictStepUpdate = {
-                dictVerification: step.dictVerification,
-            };
-            if (step.dictTests) {
-                dictStepUpdate.dictTests = step.dictTests;
+                step, dictResult.dictCategoryResults, dictSpoken);
+            if (!dictSpoken.bAggregate) {
+                step.dictVerification.sUnitTest =
+                    dictResult.bPassed ? "passed" : "failed";
             }
-            VaibifyApp.fnSaveStepUpdate(iStepIndex, dictStepUpdate);
+            VaibifyApp.fnClearOutputModified(iStepIndex);
+            _fnAdoptWhatTheHubSaved(dictResult);
             VaibifyApp.fnRenderStepList();
             VaibifyApp.fnUpdateHighlightState();
             var sOutput = fsCollectTestOutput(dictResult);
-            VaibifyApp.fnShowToast(
-                dictResult.bPassed ?
-                    "Tests passed" : "Tests FAILED",
-                dictResult.bPassed ? "success" : "error"
-            );
+            _fnToastRunOutcome(iStepIndex, "Tests", dictResult.bPassed);
             VaibifyFigureViewer.fnDisplayTestOutput(
                 sOutput, dictResult.bPassed);
         } catch (error) {
@@ -482,7 +584,92 @@ var VaibifyTestManager = (function () {
         }
     }
 
-    function fnApplyCategoryResults(step, dictCategoryResults) {
+    function _fnAdoptWhatTheHubSaved(dictResult) {
+        /* A test-run route records the run and saves the step before
+           it answers, and its answer carries the fingerprints of what
+           it saved. The page adopts those and sends nothing back. It
+           used to re-send the verdict, and the hub refused that save
+           as a stale edit after every run: the run had stored the
+           tests' output in the step, so the page's fingerprint was
+           already old. */
+        VaibifyApp.fnAdoptSavedWorkflowFingerprints(
+            (dictResult || {}).sWorkflowFingerprint,
+            (dictResult || {}).sExactSourceFingerprint);
+    }
+
+    var LIST_TEST_AXIS_KEYS = [
+        "sUnitTest", "sIntegrity", "sQualitative", "sQuantitative"];
+
+    function _fdictStoreHubTestAxes(dictVerify, dictAxes) {
+        /* The hub's own value for each test axis, stored as given.
+           "error" (a refused standards file) and "unnecessary" are
+           the hub's words: no result on the same answer can say them,
+           so the page never infers an axis the hub has sent. Returns
+           what the hub thereby spoke for: every category, and the
+           aggregate when it sent one. */
+        for (var i = 0; i < LIST_TEST_AXIS_KEYS.length; i++) {
+            var sKey = LIST_TEST_AXIS_KEYS[i];
+            if (typeof dictAxes[sKey] === "string") {
+                dictVerify[sKey] = dictAxes[sKey];
+            }
+        }
+        return {
+            integrity: true, qualitative: true, quantitative: true,
+            bAggregate: typeof dictAxes.sUnitTest === "string",
+        };
+    }
+
+    function fdictApplyRunVerdict(iStepIndex, dictResult) {
+        /* A test run answers with the hub's verdict: its value for
+           each test axis (dictTestAxes), and the category states it
+           derived from the runs it just made. The page stores the axes
+           as given and composes none. Where an answer carries no axes,
+           the states are applied as a poll's are: a command that
+           exited 0 says nothing about a test file it did not run.
+           Returns {category: true} for the categories the hub spoke
+           for, and bAggregate when it gave the aggregate too. */
+        var dictSpoken = {};
+        var dictWorkflow = VaibifyApp.fdictGetWorkflow();
+        var dictStep = dictWorkflow && dictWorkflow.listSteps
+            ? dictWorkflow.listSteps[iStepIndex] : null;
+        var dictStates = (dictResult || {}).dictCategoryStates || {};
+        var dictAxes = (dictResult || {}).dictTestAxes;
+        if (!dictStep) return dictSpoken;
+        dictStep.dictVerification = dictStep.dictVerification || {};
+        /* The hub's fold of the axes it sends: the Unit Tests verdict
+           and each category's answer, stored as given. */
+        VaibifyApp.fnStoreStepTestAnswers(
+            iStepIndex, (dictResult || {}).dictTestAnswers);
+        if (dictAxes && typeof dictAxes === "object") {
+            dictSpoken = _fdictStoreHubTestAxes(
+                dictStep.dictVerification, dictAxes);
+        } else {
+            fbApplyCategoryStates(dictStep.dictVerification, dictStates);
+        }
+        for (var sCategory in dictStates) {
+            if (!(dictStates[sCategory] || {}).bHasMarkerInfo) continue;
+            dictSpoken[sCategory] = true;
+            _fnRecordCategoryFileNotes(
+                iStepIndex, sCategory, dictStates[sCategory]);
+        }
+        if (!dictSpoken.bAggregate &&
+                typeof dictResult.sUnitTest === "string") {
+            dictStep.dictVerification.sUnitTest = dictResult.sUnitTest;
+            dictSpoken.bAggregate = true;
+        }
+        return dictSpoken;
+    }
+
+    function _fbExitStatusMayPaint(dictVerify, sVerifyKey, dictSpoken, sName) {
+        /* An exit status sets a category only when the hub said
+           nothing of it, and never over the hub's "error". */
+        return !(dictSpoken || {})[sName] &&
+            dictVerify[sVerifyKey] !== "error";
+    }
+
+    function fnApplyCategoryResults(
+        step, dictCategoryResults, dictSpoken
+    ) {
         if (!dictCategoryResults) return;
         var dictTests = step.dictTests || {};
         var dictMap = {
@@ -493,8 +680,12 @@ var VaibifyTestManager = (function () {
         for (var sKey in dictMap) {
             var dictCat = dictCategoryResults[sKey];
             if (dictCat) {
-                step.dictVerification[dictMap[sKey]] =
-                    dictCat.bPassed ? "passed" : "failed";
+                if (_fbExitStatusMayPaint(
+                        step.dictVerification, dictMap[sKey], dictSpoken,
+                        sKey.slice(4).toLowerCase())) {
+                    step.dictVerification[dictMap[sKey]] =
+                        dictCat.bPassed ? "passed" : "failed";
+                }
                 if (dictTests[sKey]) {
                     dictTests[sKey].sLastOutput =
                         dictCat.sOutput || "";
@@ -528,28 +719,59 @@ var VaibifyTestManager = (function () {
         }
         var sKey = "s" + sCategory.charAt(0).toUpperCase() +
             sCategory.slice(1);
-        dictStep.dictVerification[sKey] =
-            dictResult.bPassed ? "passed" : "failed";
+        var dictSpoken = fdictApplyRunVerdict(iStepIndex, dictResult);
+        if (_fbExitStatusMayPaint(
+                dictStep.dictVerification, sKey, dictSpoken, sCategory)) {
+            dictStep.dictVerification[sKey] =
+                dictResult.bPassed ? "passed" : "failed";
+        }
         var sCatKey = "dict" + sCategory.charAt(0).toUpperCase() +
             sCategory.slice(1);
         var dictTests = dictStep.dictTests || {};
         if (dictTests[sCatKey] && dictResult.sOutput) {
             dictTests[sCatKey].sLastOutput = dictResult.sOutput;
         }
-        fnComputeAggregateTestState(iStepIndex);
-        VaibifyApp.fnClearOutputModified(iStepIndex);
-        var dictCatUpdate = {
-            dictVerification: dictStep.dictVerification,
-        };
-        if (dictStep.dictTests) {
-            dictCatUpdate.dictTests = dictStep.dictTests;
+        if (!dictSpoken.bAggregate) {
+            fnComputeAggregateTestState(iStepIndex);
         }
-        VaibifyApp.fnSaveStepUpdate(iStepIndex, dictCatUpdate);
+        VaibifyApp.fnClearOutputModified(iStepIndex);
+        _fnAdoptWhatTheHubSaved(dictResult);
         VaibifyApp.fnRenderStepList();
-        var sLabel = VaibifyUtilities.fsTestCategoryLabel(sCategory);
-        VaibifyApp.fnShowToast(sLabel + ": " +
-            (dictResult.bPassed ? "Passed" : "Failed"),
-            dictResult.bPassed ? "success" : "error");
+        _fnToastRunOutcome(iStepIndex,
+            VaibifyUtilities.fsTestCategoryLabel(sCategory),
+            dictResult.bPassed);
+        VaibifyFigureViewer.fnDisplayTestOutput(
+            dictResult.sOutput || "(no output)", dictResult.bPassed);
+    }
+
+    function _fnToastRunOutcome(iStepIndex, sWhat, bPassed) {
+        /* What the run did, and, when the tests that ran passed but a
+           tier is still held back by a file no command runs, the hub's
+           own sentence about that file: "passed" with nothing on the
+           screen changing told the researcher nothing. A failure says
+           where its output went. */
+        if (!bPassed) {
+            VaibifyApp.fnShowToast(sWhat + " failed. The test output " +
+                "is in the viewer.", "error");
+            return;
+        }
+        var listHeld = flistTierHoldingNotes(iStepIndex);
+        if (!listHeld.length) {
+            VaibifyApp.fnShowToast(sWhat + " passed", "success");
+            return;
+        }
+        VaibifyApp.fnShowToast("The tests that ran passed. " +
+            listHeld.join(" "), "warning");
+    }
+
+    function flistTierHoldingNotes(iStep) {
+        /* The hub's sentences about files that hold a tier back, tier by
+           tier: the ones a run's pass cannot clear. */
+        var dictNotes = _dictUnrunFileNotesByStep[String(iStep)] || {};
+        return ["integrity", "qualitative", "quantitative"].map(
+            function (sCategory) {
+                return (dictNotes[sCategory] || {}).sNote || "";
+            }).filter(function (sNote) { return Boolean(sNote); });
     }
 
     function fnComputeAggregateTestState(iStepIndex) {
@@ -586,9 +808,22 @@ var VaibifyTestManager = (function () {
         }
     }
 
+    function _fsCategoryExitStatus(dictCatEntry, sResult) {
+        /* What a pipeline run's exit statuses say of one category. */
+        if (dictCatEntry && typeof dictCatEntry === "object") {
+            return dictCatEntry.sStatus || sResult;
+        }
+        return typeof dictCatEntry === "string" ? dictCatEntry : sResult;
+    }
+
     function fnApplyTestResultToCategories(
-        dictStep, sResult, sOutput, dictCategoryResults
+        dictStep, sResult, sOutput, dictCategoryResults, dictSpoken
     ) {
+        /* The exit status sets a category only where the hub's event
+           did not speak for it (dictSpoken, from fdictApplyRunVerdict)
+           and never over the hub's "error": a command that exited 0
+           says nothing of a test file it did not run. Each category's
+           output is kept either way. */
         var dictVerify = dictStep.dictVerification;
         var dictTests = dictStep.dictTests || {};
         var listKeys = [
@@ -602,22 +837,16 @@ var VaibifyTestManager = (function () {
             var dictCat = dictTests[sCatKey] || {};
             if ((dictCat.saCommands || []).length === 0) continue;
             var dictCatEntry = (dictCategoryResults || {})[sCatKey];
-            if (dictCatEntry && typeof dictCatEntry === "object") {
-                dictVerify[sVerifyKey] = dictCatEntry.sStatus || sResult;
-                if (dictCatEntry.sOutput) {
-                    dictCat.sLastOutput = dictCatEntry.sOutput;
-                }
-            } else if (typeof dictCatEntry === "string") {
-                dictVerify[sVerifyKey] = dictCatEntry;
-                if (sOutput) {
-                    dictCat.sLastOutput = sOutput;
-                }
-            } else {
-                dictVerify[sVerifyKey] = sResult;
-                if (sOutput) {
-                    dictCat.sLastOutput = sOutput;
-                }
+            if (_fbExitStatusMayPaint(
+                    dictVerify, sVerifyKey, dictSpoken,
+                    sCatKey.slice(4).toLowerCase())) {
+                dictVerify[sVerifyKey] = _fsCategoryExitStatus(
+                    dictCatEntry, sResult);
             }
+            var sCatOutput = (dictCatEntry &&
+                typeof dictCatEntry === "object")
+                ? dictCatEntry.sOutput : sOutput;
+            if (sCatOutput) dictCat.sLastOutput = sCatOutput;
         }
     }
 
@@ -630,10 +859,17 @@ var VaibifyTestManager = (function () {
                 sUnitTest: "untested", sUser: "untested",
             };
         }
-        dictStep.dictVerification.sUnitTest = dictEvent.sResult;
+        /* A pipeline run's event carries the hub's verdict on the
+           runs it made, exactly as a test-run route's answer does. The
+           exit status sets the aggregate, and a category, only where
+           that verdict is silent. */
+        var dictSpoken = fdictApplyRunVerdict(iStep, dictEvent);
+        if (!dictSpoken.bAggregate) {
+            dictStep.dictVerification.sUnitTest = dictEvent.sResult;
+        }
         fnApplyTestResultToCategories(
             dictStep, dictEvent.sResult, dictEvent.sOutput || "",
-            dictEvent.dictCategoryResults || null);
+            dictEvent.dictCategoryResults || null, dictSpoken);
         VaibifyApp.fnClearOutputModified(iStep);
         var dictUpdate = {
             dictVerification: dictStep.dictVerification,
@@ -808,6 +1044,10 @@ var VaibifyTestManager = (function () {
         if (!dictRun.sRunId || dictTestMarkerRunIds[sIndex] === dictRun.sRunId)
             return;
         dictTestMarkerRunIds[sIndex] = dictRun.sRunId;
+        /* "External" is the hub's word, not the page's guess: the hub
+           says which runs it started (bHubStarted), and a poll can
+           read one of those before its own answer reaches the page. */
+        if (dictRun.bHubStarted) return;
         var sLabel = VaibifyApp.fsComputeStepLabel(iStep);
         var iExitStatus = dictRun.iExitStatus || 0;
         var sVerb = iExitStatus === 0 ? "passed" : "failed";
@@ -845,15 +1085,182 @@ var VaibifyTestManager = (function () {
             }
         }
         var sKey = String(iStep);
-        var bChanged = JSON.stringify(dictNames) !==
-            JSON.stringify(_dictNeverRunFilesByStep[sKey] || {});
+        var dictNotes = _fdictUnrunFileNotes(dictCategoryStates);
+        var bChanged = JSON.stringify([dictNames, dictNotes]) !==
+            JSON.stringify([_dictNeverRunFilesByStep[sKey] || {},
+                _dictUnrunFileNotesByStep[sKey] || {}]);
         _dictNeverRunFilesByStep[sKey] = dictNames;
+        _dictUnrunFileNotesByStep[sKey] = dictNotes;
         return bChanged;
     }
 
+    function _fdictUnrunFileNote(dictState) {
+        /* The hub's sentences about a category's test files that no
+           command is known to run: the one for files holding the tier
+           back, with the files it names, and the warning for files
+           whose last results still pass (sPassingNote). Null when the
+           hub sent neither. The page shows them and composes none. */
+        if (!dictState || !(dictState.sUnrunFilesNote ||
+                dictState.sUndeclaredPassingNote ||
+                dictState.sUnneededTierNote)) return null;
+        return {
+            sNote: dictState.sUnrunFilesNote || "",
+            listFiles: (dictState.listUndeclaredFiles || []).concat(
+                dictState.listCoverageUnknownFiles || []),
+            sPassingNote: dictState.sUndeclaredPassingNote || "",
+            sUnneededNote: dictState.sUnneededTierNote || "",
+            listDeletable: _flistDeletableFilesOfState(dictState),
+        };
+    }
+
+    function _flistDeletableFilesOfState(dictState) {
+        /* The files the hub PROVED no test command names, the only ones
+           offered for deletion. A file whose coverage vaibify could not
+           read may be the one a command runs, so it is never offered;
+           the hub checks every name again before deleting. */
+        var listFiles = (dictState.listUndeclaredFiles || []).concat(
+            dictState.listUndeclaredPassingFiles || [],
+            dictState.listUnneededTierFiles || []);
+        return listFiles.filter(function (sFile, iIndex) {
+            return listFiles.indexOf(sFile) === iIndex;
+        });
+    }
+
+    function _fdictUnrunFileNotes(dictCategoryStates) {
+        var dictNotes = {};
+        for (var sCategory in dictCategoryStates) {
+            var dictNote = _fdictUnrunFileNote(
+                dictCategoryStates[sCategory]);
+            if (dictNote) dictNotes[sCategory] = dictNote;
+        }
+        return dictNotes;
+    }
+
+    function _fnRecordCategoryFileNotes(iStep, sCategory, dictState) {
+        /* One category's names and note, from a test run's answer: the
+           other categories keep what the last poll said of them. */
+        var sKey = String(iStep);
+        var dictNames = _dictNeverRunFilesByStep[sKey] || {};
+        var dictNotes = _dictUnrunFileNotesByStep[sKey] || {};
+        var listNames = (dictState || {}).listNeverRunFiles || [];
+        var dictNote = _fdictUnrunFileNote(dictState);
+        if (listNames.length) dictNames[sCategory] = listNames.slice();
+        else delete dictNames[sCategory];
+        if (dictNote) dictNotes[sCategory] = dictNote;
+        else delete dictNotes[sCategory];
+        _dictNeverRunFilesByStep[sKey] = dictNames;
+        _dictUnrunFileNotesByStep[sKey] = dictNotes;
+    }
+
+    function fsUnrunTestFilesNote(iStep, sCategory) {
+        var dictNote = (_dictUnrunFileNotesByStep[String(iStep)] ||
+            {})[sCategory];
+        return dictNote ? dictNote.sNote : "";
+    }
+
+    function fsUndeclaredPassingTestFilesNote(iStep, sCategory) {
+        /* The hub's warning about this tier's test files that no
+           command names and whose last results still pass. The hub
+           decides which tiers and files it is about; "" when it sent
+           none. */
+        var dictNote = (_dictUnrunFileNotesByStep[String(iStep)] ||
+            {})[sCategory];
+        return dictNote ? dictNote.sPassingNote : "";
+    }
+
+    function fsUnneededTierFilesNote(iStep, sCategory) {
+        /* The hub's note about files left in a tier the step declares
+           not applicable: information, never a warning. */
+        var dictNote = (_dictUnrunFileNotesByStep[String(iStep)] ||
+            {})[sCategory];
+        return dictNote ? dictNote.sUnneededNote : "";
+    }
+
+    function flistDeletableTestFiles(iStep, sCategory) {
+        var dictNote = (_dictUnrunFileNotesByStep[String(iStep)] ||
+            {})[sCategory];
+        return dictNote ? (dictNote.listDeletable || []).slice() : [];
+    }
+
+    async function fnDeleteUnusedTestFiles(iStep, listFileNames) {
+        /* Asks first, naming each file, then lets the hub re-check and
+           delete them. The answer's sentence is the hub's report of
+           what went and what stayed, and a fresh poll redraws the tiers
+           from what is left in the folder. */
+        var bConfirmed = await _fbConfirmUnusedTestDeletion(
+            iStep, listFileNames);
+        if (!bConfirmed) return;
+        await _fnPostUnusedTestDeletion(iStep, listFileNames);
+    }
+
+    async function _fnPostUnusedTestDeletion(iStep, listFileNames) {
+        var sContainerId = VaibifyApp.fsGetContainerId();
+        try {
+            var dictResult = await VaibifyApi.fdictPost(
+                "/api/steps/" + sContainerId + "/" + iStep +
+                "/delete-unused-test-files",
+                {listTestFileNames: listFileNames});
+            VaibifyApp.fnShowToast(dictResult.sMessage,
+                (dictResult.listKept || []).length ? "warning" : "success");
+        } catch (error) {
+            VaibifyApp.fnShowToast(
+                VaibifyUtilities.fsSanitizeErrorForUser(error.message),
+                "error");
+        }
+        await VaibifyPolling.fnPollFileStatusOnce(sContainerId);
+    }
+
+    function _fbConfirmUnusedTestDeletion(iStep, listFileNames) {
+        var sLabel = VaibifyApp.fsComputeStepLabel(iStep);
+        var bOne = listFileNames.length === 1;
+        return new Promise(function (resolve) {
+            VaibifyApp.fnShowConfirmModal(
+                "Delete " + (bOne ? listFileNames[0] : "these test files") +
+                    "?",
+                (bOne ? "" : listFileNames.join("\n") + "\n\n") +
+                "No test command of step " + sLabel + " names " +
+                (bOne ? "this file" : "these files") + ". Deleting " +
+                (bOne ? "it" : "them") + " also deletes the standards " +
+                "file each one reads, unless the step's tests use it. " +
+                "If the project's repository has committed " +
+                (bOne ? "it" : "them") + ", git keeps the earlier copy.",
+                function () { resolve(true); },
+                {sConfirmLabel: "Delete",
+                    fnOnCancel: function () { resolve(false); }}
+            );
+        });
+    }
+
+    function flistGetTierNotesForStep(iStep) {
+        /* Everything one step's tier rows draw from this module's
+           record of the hub's file notes, for the step card's render
+           hash: a poll that changes only these must still redraw the
+           card, or a note about a file already deleted stays up. */
+        var sKey = String(iStep);
+        return [_dictNeverRunFilesByStep[sKey] || null,
+            _dictUnrunFileNotesByStep[sKey] || null];
+    }
+
+    function flistUndeclaredPassingTestFileNotes(iStep) {
+        /* Every such warning the hub sent for one step, tier by tier,
+           for the step's warning column. */
+        return ["integrity", "qualitative", "quantitative"].map(
+            function (sCategory) {
+                return fsUndeclaredPassingTestFilesNote(iStep, sCategory);
+            }).filter(function (sNote) { return Boolean(sNote); });
+    }
+
     function flistNeverRunTestFiles(iStep, sCategory) {
-        return ((_dictNeverRunFilesByStep[String(iStep)] || {})[sCategory])
-            || [];
+        /* The never-run files the hub's unrun-files sentence does not
+           already name: "run it" is no remedy for a file no command
+           runs, and that sentence says what is. */
+        var sKey = String(iStep);
+        var listNamed = ((_dictUnrunFileNotesByStep[sKey] ||
+            {})[sCategory] || {}).listFiles || [];
+        return (((_dictNeverRunFilesByStep[sKey] || {})[sCategory]) || [])
+            .filter(function (sName) {
+                return listNamed.indexOf(sName) === -1;
+            });
     }
 
     function fbApplyCategoryStates(dictVerify, dictCategoryStates) {
@@ -950,6 +1357,7 @@ var VaibifyTestManager = (function () {
         _bFirstTestFilePoll = true;
         _dictFalsificationByStep = {};
         _dictNeverRunFilesByStep = {};
+        _dictUnrunFileNotesByStep = {};
         setStepsWithData.clear();
         setExpandedUnitTests.clear();
         setGeneratingInFlight.clear();
@@ -957,7 +1365,145 @@ var VaibifyTestManager = (function () {
         _setFalsificationFetchInFlight.clear();
     }
 
+    /* --- Answering a test category without tests ---
+       A category of a step that must be tested is answered by tests or
+       by a stated reason. Stating one is the researcher's own act: the
+       hub records it in the Project file with their name on it, and
+       refuses the same request from an agent. The page asks for the
+       words, sends them, and draws what the hub answers. */
+
+    var _S_REASON_EXPLANATION =
+        "State why this test category does not apply to this step. " +
+        "The reason is saved in the Project file and published with " +
+        "it, under your name.";
+
+    function _fdictCategoryAnswerOf(iStep, sCategory) {
+        var dictAnswers = VaibifyApp.fdictStepTestAnswers(iStep) || {};
+        return (dictAnswers.dictCategories || {})[sCategory] || {};
+    }
+
+    function _flistCategoryMenuItems(dictAnswer, sCategory) {
+        if (dictAnswer.sAnswer === "not-applicable") {
+            return [
+                {sLabel: "Change reason\u2026", sAction: "declare"},
+                {sLabel: "Withdraw reason", sAction: "withdraw"},
+            ];
+        }
+        var listItems = [];
+        if (dictAnswer.sMovableCommand) {
+            /* The hub offers a test the step already runs, outside the
+               categories, whose file is named for this one. */
+            listItems.push({
+                sLabel: "Move " + dictAnswer.sMovableFile + " into " +
+                    VaibifyUtilities.fsTestCategoryLabel(sCategory),
+                sAction: "move", bPrimary: true});
+        }
+        listItems.push(
+            {sLabel: "Not applicable\u2026", sAction: "declare"});
+        return listItems;
+    }
+
+    function fnOpenCategoryMenu(elAnchor, iStep, sCategory) {
+        var dictAnswer = _fdictCategoryAnswerOf(iStep, sCategory);
+        var dictStep = VaibifyApp.fdictGetWorkflow().listSteps[iStep];
+        /* What the researcher answers is the step as this menu showed
+           it: its object, and the fingerprint of the workflow the page
+           held then, which the hub compares before it writes. */
+        var dictTarget = {
+            iStep: iStep, dictStep: dictStep,
+            sBaseFingerprint: VaibifyApp.fsGetWorkflowFingerprint(),
+        };
+        VaibifySyncManager.fnOpenActionMenu(
+            elAnchor, _flistCategoryMenuItems(dictAnswer, sCategory),
+            function (dictItem) {
+                if (dictItem.sAction === "move") {
+                    _fnSendCategoryAnswer(
+                        dictTarget, "/move-test-command",
+                        {sCategory: sCategory,
+                         sCommand: dictAnswer.sMovableCommand},
+                        "Test moved into " +
+                        VaibifyUtilities.fsTestCategoryLabel(sCategory) +
+                        ".");
+                    return;
+                }
+                if (dictItem.sAction === "withdraw") {
+                    _fnSendCategoryAnswer(
+                        dictTarget, "/test-category-not-applicable/withdraw",
+                        {sCategory: sCategory}, "Reason withdrawn.");
+                    return;
+                }
+                _fnAskForReason(dictTarget, sCategory, dictAnswer);
+            }, {
+                sSelector: '.category-menu-btn[data-step="' + iStep +
+                    '"][data-category="' + sCategory + '"]',
+                fbStillValid: function () {
+                    return VaibifyApp.fbStepIsStillAt(dictStep, iStep);
+                },
+            });
+    }
+
+    function _fnAskForReason(dictTarget, sCategory, dictAnswer) {
+        VaibifyModals.fnShowReasonModal({
+            sTitle: VaibifyUtilities.fsTestCategoryLabel(sCategory) +
+                ": not applicable",
+            sExplanation: _S_REASON_EXPLANATION,
+            sValue: dictAnswer.sReasonBy === "researcher"
+                ? dictAnswer.sReason : "",
+            iMaxLength: 500,
+            sConfirmLabel: "Save reason",
+        }, function (sReason) {
+            _fnSendCategoryAnswer(
+                dictTarget, "/test-category-not-applicable",
+                {sCategory: sCategory, sReason: sReason},
+                "Reason recorded.");
+        });
+    }
+
+    var _S_ANSWER_TARGET_CHANGED = "The project changed while this was " +
+        "open, so nothing was saved. Open the category's menu again.";
+
+    async function _fnSendCategoryAnswer(
+        dictTarget, sPathSuffix, dictBody, sDone
+    ) {
+        /* The reason dialog stays open for as long as the researcher
+           types, and the route names the step by position. Nothing is
+           sent once the step at that position is another object, and
+           the hub refuses (409) when the workflow moved in a way the
+           page has not seen yet. */
+        var sContainerId = VaibifyApp.fsGetContainerId();
+        var iStep = dictTarget.iStep;
+        if (!VaibifyApp.fbStepIsStillAt(dictTarget.dictStep, iStep)) {
+            VaibifyApp.fnShowToast(_S_ANSWER_TARGET_CHANGED, "warning");
+            return;
+        }
+        try {
+            var dictResult = await VaibifyApi.fdictPost(
+                "/api/steps/" + sContainerId + "/" + iStep + sPathSuffix,
+                Object.assign(
+                    {sBaseFingerprint: dictTarget.sBaseFingerprint},
+                    dictBody));
+            _fnAdoptStepAsSaved(iStep, dictResult || {});
+            VaibifyApp.fnRenderStepList();
+            VaibifyApp.fnShowToast(sDone, "info");
+            /* The step's Level 1 cell and its blocker are the hub's to
+               say, so one poll is asked for now rather than waited
+               for. */
+            await VaibifyPolling.fnPollFileStatusOnce(sContainerId);
+        } catch (error) {
+            if (error && error.iStatus === 409 &&
+                    /changed since you read it/.test(error.message || "")) {
+                VaibifyApp.fnShowToast(_S_ANSWER_TARGET_CHANGED, "warning");
+                VaibifyPolling.fnPollFileStatusOnce(sContainerId);
+                return;
+            }
+            VaibifyApp.fnShowToast(
+                VaibifyUtilities.fsSanitizeErrorForUser(error.message),
+                "error");
+        }
+    }
+
     return {
+        fnOpenCategoryMenu: fnOpenCategoryMenu,
         fnGenerateTests: fnGenerateTests,
         fnGenerateTestsForced: fnGenerateTestsForced,
         fnHandleGeneratedTest: fnHandleGeneratedTest,
@@ -985,6 +1531,16 @@ var VaibifyTestManager = (function () {
         fnApplyTestMarkers: fnApplyTestMarkers,
         fbApplyStepMarker: fbApplyStepMarker,
         flistNeverRunTestFiles: flistNeverRunTestFiles,
+        fsUnrunTestFilesNote: fsUnrunTestFilesNote,
+        fsUndeclaredPassingTestFilesNote: fsUndeclaredPassingTestFilesNote,
+        fsUnneededTierFilesNote: fsUnneededTierFilesNote,
+        flistDeletableTestFiles: flistDeletableTestFiles,
+        fnDeleteUnusedTestFiles: fnDeleteUnusedTestFiles,
+        fnRerecordCategoryFromOutputs: fnRerecordCategoryFromOutputs,
+        flistUndeclaredPassingTestFileNotes:
+            flistUndeclaredPassingTestFileNotes,
+        flistGetTierNotesForStep: flistGetTierNotesForStep,
+        fdictApplyRunVerdict: fdictApplyRunVerdict,
         fbApplyCategoryStates: fbApplyCategoryStates,
         fnNotifyTestFileChanges: fnNotifyTestFileChanges,
         flistFilterUnseenTestFiles: flistFilterUnseenTestFiles,

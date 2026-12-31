@@ -256,6 +256,11 @@ class TestGenerateCategoryRequest(BaseModel):
     sCategory: Optional[str] = None
 
 
+class UnusedTestFilesRequest(BaseModel):
+    """Body for deleting test files no command runs: their bare names."""
+    listTestFileNames: List[str] = []
+
+
 class FileUploadRequest(BaseModel):
     sFilename: str
     sDestination: str = "/workspace"
@@ -2535,24 +2540,17 @@ def fsProjectModeOfResource(sResourceId):
 
 
 async def _fnScanDependenciesBackground(
-    dictCtx, sContainerId, dictWorkflow,
+    dictCtx, sContainerId, dictWorkflow, iToken=None,
 ):
     """Scan every step's scripts for dependencies and file the result.
 
     A scan that dies records every step FAILED rather than keeping the
-    previous findings: old findings would let old data pass or fail a
-    step (``stepDependencyScan``).
+    previous findings (``stepDependencyScan``). ``iToken``: a flight the
+    caller already opened.
     """
     from . import stepDependencyScan
-    try:
-        dictScan = await stepDependencyScan.fdictScanWorkflowDependencies(
-            dictCtx, sContainerId, dictWorkflow,
-        )
-    except Exception as error:
-        logger.warning("Source-code dep scan failed: %s", error)
-        dictScan = stepDependencyScan.fdictFailEveryStep(dictWorkflow, error)
-    stepDependencyScan.fnStoreScanResults(
-        dictCtx, sContainerId, dictWorkflow, dictScan,
+    await stepDependencyScan.fnScanAndLogRefusal(
+        dictCtx, sContainerId, dictWorkflow, iToken=iToken,
     )
 
 
@@ -3142,12 +3140,16 @@ async def _fdictComputeConnectFileStatus(
 def _fnLaunchDependencyScan(
     dictCtx, sContainerId, dictWorkflow,
 ):
-    """Schedule background source-code dependency scan."""
+    """Schedule the scan; its flight opens HERE, before the task first
+    runs, so the poll that follows a connect starts no second scan."""
+    from . import stepDependencyScan
     try:
         loopRunning = asyncio.get_running_loop()
+        iToken = stepDependencyScan.fiOpenScanFlight(
+            dictCtx, sContainerId, dictWorkflow)
         fnKeepTaskReferenced(loopRunning.create_task(
             _fnScanDependenciesBackground(
-                dictCtx, sContainerId, dictWorkflow,
+                dictCtx, sContainerId, dictWorkflow, iToken,
             )
         ))
     except RuntimeError:
@@ -3644,6 +3646,7 @@ def fdictBuildContext(connectionDocker):
         "pipelineTasks": {},
         "dictLastRunByProject": {},
         "sourceCodeDeps": {},
+        "dictDependencyScanFlights": {},
         "lastSelfWriteFingerprints": {},
         "lastDiscoveredWorkflows": {},
         "dictProjectCreationRequests": {},
@@ -3680,6 +3683,7 @@ def _fnRegisterAllRoutes(app, dictCtx, sWorkspaceRoot):
     routes.settingsRoutes.fnRegisterAll(app, dictCtx)
     routes.stepRoutes.fnRegisterAll(app, dictCtx)
     routes.testRoutes.fnRegisterAll(app, dictCtx)
+    routes.testAnswerRoutes.fnRegisterAll(app, dictCtx)
     routes.plotRoutes.fnRegisterAll(app, dictCtx)
     routes.figureRoutes.fnRegisterAll(app, dictCtx)
     routes.systemRoutes.fnRegisterAll(app, dictCtx)

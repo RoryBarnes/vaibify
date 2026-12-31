@@ -221,6 +221,13 @@ fsRedactCredentials() {
 # ---------------------------------------------------------------------------
 fsCategorizeCloneError() {
     local sStderr="$1"
+    # Asked first: these messages quote the ref, and a commit hash can
+    # contain "401" or "403".
+    if echo "${sStderr}" | grep -qiE \
+        "remote branch .* not found|did not match any|reference is not a tree|unable to read tree|not our ref|couldn't find remote ref"; then
+        printf 'branch'
+        return
+    fi
     if echo "${sStderr}" | grep -qiE \
         "authentication failed|permission denied|403|401|could not read username"; then
         printf 'auth'
@@ -229,11 +236,6 @@ fsCategorizeCloneError() {
     if echo "${sStderr}" | grep -qiE \
         "could not resolve host|connection refused|connection timed out|network is unreachable|operation timed out"; then
         printf 'network'
-        return
-    fi
-    if echo "${sStderr}" | grep -qiE \
-        "remote branch .* not found|did not match any|reference is not a tree"; then
-        printf 'branch'
         return
     fi
     printf 'unknown'
@@ -262,9 +264,9 @@ fnHandleCloneFailure() {
             fnAppendStartupWarning "${sName}" "clone-network" \
                 "network unreachable" ;;
         branch)
-            echo "[vaib]   Clone failed for ${sName}: branch '${sBranch}' not found in remote."
+            echo "[vaib]   Clone failed for ${sName}: no branch, tag or commit '${sBranch}' in remote."
             fnAppendStartupWarning "${sName}" "clone-branch" \
-                "branch '${sBranch}' not found" ;;
+                "branch, tag or commit '${sBranch}' not found" ;;
         *)
             echo "[vaib]   Clone failed for ${sName} (may require authentication)."
             echo "${sStderr}" | head -3 | sed 's/^/[vaib]     /'
@@ -445,13 +447,11 @@ fnObserveFirstRepositoryHost() {
 }
 
 # ---------------------------------------------------------------------------
-# fnCloneRepo: Clone a repository that does not yet exist locally
-# Arguments: sName sUrl sBranch
-# ---------------------------------------------------------------------------
 # fbRefLooksLikeCommit: True when a declared ref is a raw commit hash
 # (7-40 hex characters) rather than a branch or tag name. Hash-pinned
 # refs are the reproducible-binary story: a rebuild must produce the
 # same source tree regardless of where the branch has since moved.
+# ---------------------------------------------------------------------------
 fbRefLooksLikeCommit() {
     case "$1" in
         *[!0-9a-f]*) return 1 ;;
@@ -459,6 +459,76 @@ fbRefLooksLikeCommit() {
     [ "${#1}" -ge 7 ] && [ "${#1}" -le 40 ]
 }
 
+# ---------------------------------------------------------------------------
+# fnFetchCommitIfAbsent: Ask the remote for a commit no branch or tag reaches
+# any more (a rewritten branch), which a plain clone or fetch leaves out.
+# Runs in the current repository. Arguments: sRef
+# ---------------------------------------------------------------------------
+fnFetchCommitIfAbsent() {
+    fbRefLooksLikeCommit "$1" || return 0
+    git rev-parse --verify --quiet "$1^{commit}" > /dev/null && return 0
+    git fetch --quiet origin "$1"
+}
+
+# ---------------------------------------------------------------------------
+# fsResolvePinnedCommit: The commit a declared tag or commit hash names in the
+# current repository. Prints nothing for a branch, which moves, or for a ref
+# this clone does not know. A branch wins over a tag of the same name, as it
+# does for git clone --branch. Arguments: sRef
+# ---------------------------------------------------------------------------
+fsResolvePinnedCommit() {
+    local sRef="$1"
+    if git show-ref --verify --quiet "refs/remotes/origin/${sRef}"; then
+        return 0
+    fi
+    if git show-ref --verify --quiet "refs/tags/${sRef}"; then
+        git rev-parse --verify --quiet "refs/tags/${sRef}^{commit}" || true
+    elif fbRefLooksLikeCommit "${sRef}"; then
+        git rev-parse --verify --quiet "${sRef}^{commit}" || true
+    fi
+}
+
+# ---------------------------------------------------------------------------
+# fnWarnRefNotApplied: Say that an existing clone is not at its declared ref
+# Arguments: sName sRef sReason
+# ---------------------------------------------------------------------------
+fnWarnRefNotApplied() {
+    local sFound
+    sFound="$(git rev-parse --short HEAD 2>/dev/null || true)"
+    echo "[vaib]   WARNING: $1 stays at ${sFound}, not '$2': $3."
+    fnAppendStartupWarning "$1" "repository-ref" \
+        "still at ${sFound}, not '$2': $3"
+}
+
+# ---------------------------------------------------------------------------
+# fnCheckOutPin: Put an existing clone at its declared tag or commit, unless
+# doing so could lose work: uncommitted changes, or a commit that no branch or
+# tag would still reach. Runs in the current repository.
+# Arguments: sName sRef sCommit
+# ---------------------------------------------------------------------------
+fnCheckOutPin() {
+    local sName="$1"
+    local sRef="$2"
+    local sCommit="$3"
+    if [ "$(git rev-parse HEAD)" = "${sCommit}" ]; then
+        echo "[vaib]   ${sName} is at '${sRef}'."
+    elif [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+        fnWarnRefNotApplied "${sName}" "${sRef}" "it has uncommitted changes"
+    elif [ -z "$(git for-each-ref --contains HEAD \
+            refs/heads refs/remotes refs/tags)" ]; then
+        fnWarnRefNotApplied "${sName}" "${sRef}" \
+            "its current commit is on no branch or tag"
+    elif git checkout --quiet --detach "${sCommit}"; then
+        echo "[vaib]   ${sName} moved to '${sRef}'."
+    else
+        fnWarnRefNotApplied "${sName}" "${sRef}" "git could not check it out"
+    fi
+}
+
+# ---------------------------------------------------------------------------
+# fnCloneRepo: Clone a repository that does not yet exist locally
+# Arguments: sName sUrl sBranch
+# ---------------------------------------------------------------------------
 fnCloneRepo() {
     local sName="$1"
     local sUrl="$2"
@@ -472,10 +542,17 @@ fnCloneRepo() {
         # git clone --branch accepts branches and tags but never raw
         # commit hashes; a pinned commit needs clone-then-checkout.
         if ! git clone --verbose "${sUrl}" "${sRepoPath}" \
-                2> "${sStderrFile}" \
-            || ! git -C "${sRepoPath}" checkout --quiet "${sRef}" \
-                2>> "${sStderrFile}"; then
+                2> "${sStderrFile}"; then
             fnHandleCloneFailure "${sName}" "${sRef}" "${sStderrFile}"
+            rm -f "${sStderrFile}"
+            return 0
+        fi
+        if ! ( cd "${sRepoPath}" && fnFetchCommitIfAbsent "${sRef}" \
+                && git checkout --quiet "${sRef}" ) 2> "${sStderrFile}"; then
+            fnHandleCloneFailure "${sName}" "${sRef}" "${sStderrFile}"
+            # The clone just made holds the default branch. Left in
+            # place, that would be installed as if it were the pin.
+            rm -rf "${sRepoPath}"
             rm -f "${sStderrFile}"
             return 0
         fi
@@ -492,8 +569,12 @@ fnCloneRepo() {
 }
 
 # ---------------------------------------------------------------------------
-# fnUpdateRepo: Pull latest changes for an existing repository
+# fnUpdateRepo: Bring an existing repository to its declared ref
 # Arguments: sName sBranch
+#
+# A branch is pulled when it is the one checked out. A tag or commit is
+# checked out, because the workspace volume outlives the image: without
+# that, a pin added to vaibify.yml never reached a clone already there.
 # ---------------------------------------------------------------------------
 fnUpdateRepo() {
     local sName="$1"
@@ -504,11 +585,22 @@ fnUpdateRepo() {
     cd "${sRepoPath}"
     git fetch origin --tags 2>/dev/null || \
         echo "[vaib]   Fetch skipped for ${sName} (may require authentication)."
+    fnFetchCommitIfAbsent "${sBranch}" 2>/dev/null || true
     local sCurrentBranch
+    local sPinnedCommit
     sCurrentBranch=$(git rev-parse --abbrev-ref HEAD)
-    if [ "${sCurrentBranch}" = "${sBranch}" ]; then
+    sPinnedCommit=$(fsResolvePinnedCommit "${sBranch}")
+    if [ -n "${sPinnedCommit}" ]; then
+        fnCheckOutPin "${sName}" "${sBranch}" "${sPinnedCommit}"
+    elif [ "${sCurrentBranch}" = "${sBranch}" ]; then
         git pull --ff-only origin "${sBranch}" 2>/dev/null || \
             echo "[vaib]   Pull skipped for ${sName} (local changes or diverged)."
+    elif ! git show-ref --verify --quiet "refs/remotes/origin/${sBranch}"; then
+        fnWarnRefNotApplied "${sName}" "${sBranch}" \
+            "no branch, tag or commit of that name was found"
+    elif [ "${sCurrentBranch}" = "HEAD" ]; then
+        fnWarnRefNotApplied "${sName}" "${sBranch}" \
+            "a tag or commit is checked out; run git checkout ${sBranch} in it"
     else
         echo "[vaib]   ${sName} on branch '${sCurrentBranch}', not '${sBranch}'. Skipping pull."
     fi
@@ -1185,15 +1277,17 @@ It fetches origin, re-runs the GitHub content verify that the Level 2 cells read
 - **Qualitative** — the STRUCTURE of the data: expected column names, expected top-level JSON keys, expected npz array names are present. Catches a renamed or dropped field, i.e. drift in the interface between steps. It is a PRESENCE check, so an added column or key still passes, and it says nothing about any value.
 - **Quantitative** — recorded numbers compared against standards with `np.allclose` inside the workflow's tolerance. The only tier that makes a claim about the numbers.
 
-**Figures are not an input to any of them.** Accepting plots as standard drives a separate figure-comparison mechanism; it neither creates nor enables a qualitative test, and telling a researcher otherwise sends them to do work that cannot produce the result you promised. A step whose only outputs are figures, or which declares no output data files, legitimately has no qualitative test: that is N/A and counts green, not a gap to fill. When asked whether a step should have qualitative tests, answer from its declared output data files — name the artifact and the columns or keys that would be pinned, or say plainly that there are none.
+**Figures are not an input to any of them.** Accepting plots as standard drives a separate figure-comparison mechanism; it neither creates nor enables a qualitative test, and telling a researcher otherwise sends them to do work that cannot produce the result you promised. A step whose only outputs are figures, or which declares no output data files, owes no test category an answer: there is nothing for a category to examine, and that is not a gap to fill. When asked whether a step should have qualitative tests, answer from its declared output data files — name the artifact and the columns or keys that would be pinned, or say plainly that there are none.
 
 **Prefer the generator over hand-writing a test.** `vaibify-do generate-tests-deterministic <step> sCategory=qualitative` (or `integrity` / `quantitative`, or omit `sCategory` for all three) INTROSPECTS the step's declared output data files and writes the test plus its standards from what is actually in them — the real columns, JSON keys, array names, shapes and values — and declares the category for you, so no separate `update-step` is needed. Reach for it first: assertions derived from the data beat assertions derived from your reading of the data, and this is the difference between pinning the keys that exist and the keys you believed existed. It never reaches an LLM, and it never overwrites a test file the researcher edited — it answers `bNeedsOverwriteConfirm` with the paths, which you bring back to them rather than forcing. (`generate-tests` is the separate user-only route: same introspection, but it can also fall back to an LLM, and AI-authored test content is the researcher's to review.)
 
-**Declaring and running a test category.** Hand-write a test only when the generator cannot express what you need. Integrity, qualitative and quantitative tests are yours to write AND to run — none of the three is user-only. The order is load-bearing, because a category that declares no commands cannot be run — `run-test-category` answers `No commands for category` until it is declared. (1) Declare it: `vaibify-do update-step <step> '{"dictTests": {...}}'`, where the categories live at `dictTests.dictIntegrity` / `.dictQualitative` / `.dictQuantitative`, each `{"sFilePath": ..., "saCommands": [...]}`. (2) Write the test file — `vaibify-do save-and-run-test <step> sFilePath=... sContent=...` writes and immediately executes one. (3) Run it and record the axis: `vaibify-do run-test-category <step> sCategory=qualitative`, or `vaibify-do run-all-tests` for every category of every step. Two traps worth knowing before you hit them: `dictTests` is REPLACED wholesale, never merged, so send every category you mean to keep in the same update (an update that would drop a category's commands is refused unless you pass `bConfirmDestructive=true`); and `save-and-run-test` records only the aggregate unit-test state, never a category's — step (1) is the only thing that moves `sQualitative` off `unnecessary`. A category with no commands is N/A and counts green; never fabricate trivial tests to color the dashboard.
+**Declaring and running a test category.** Hand-write a test only when the generator cannot express what you need. Integrity, qualitative and quantitative tests are yours to write AND to run — none of the three is user-only. The order is load-bearing, because a category that declares no commands cannot be run — `run-test-category` answers `No commands for category` until it is declared. (1) Declare it: `vaibify-do update-step <step> '{"dictTests": {...}}'`, where the categories live at `dictTests.dictIntegrity` / `.dictQualitative` / `.dictQuantitative`, each `{"sFilePath": ..., "saCommands": [...]}`. (2) Write the test file — `vaibify-do save-and-run-test <step> sFilePath=... sContent=...` writes and immediately executes one. (3) Run it and record the axis: `vaibify-do run-test-category <step> sCategory=qualitative`, or `vaibify-do run-all-tests` for every category of every step. Two traps worth knowing before you hit them: `dictTests` is REPLACED wholesale, never merged, so send every category you mean to keep in the same update (an update that would drop a category's commands is refused unless you pass `bConfirmDestructive=true`); and `save-and-run-test` records only the aggregate unit-test state, never a category's — step (1) is the only thing that gives a category its tests.
 
-**What Level 1 actually requires, and the one step it exempts.** A git project repository with at least one step, no unresolved remote-data pull marker (one holds the whole project at level 0 and adds nothing to `listLevel1Blockers`), and per ORDINARY step: a declared input contract (`saInputDataFiles` or `bNoInputData`); no cross-step read the dependency scan found and the workflow does not declare, and a scan that is current; timing clean (no `bUpstreamModified`, no `listModifiedFiles`); no script edited after its outputs landed; every present test axis green, with its freshness actually checked; and the researcher's own attestation (`sUser` is `passed`, not gone stale since the outputs changed). The last one is theirs to give — surface it, never attempt it. **The AI Declaration step is L1-NOT-APPLICABLE**: it emits no L1 blocker and carries no L1 requirement, because the declaration is a publication artifact whose sign-off is the LEVEL 2 criterion `ai-declaration-unattested`. An AI Declaration step reading `"sUser": "untested"` is therefore NOT what is holding a project below Level 1, and telling the researcher to approve it in order to reach L1 is wrong — a step kind carved out of a rule is invisible if you reason from the rule alone, so read the blockers instead of inferring them. `vaibify-do check-l2-readiness` reports `iProofLevel` AND `listLevel1Blockers` — ask it rather than reconstructing an answer from project.json or state.json, which is how agents before you told researchers things that were simply untrue. Its `bScriptStalenessEvaluated: false` means two criteria were not evaluated (a script edited after its outputs landed, and whether each test result's freshness could be checked — both need scans only the dashboard's poll runs), so an empty list means "nothing found here", never "nothing is wrong". The backend derivation is the ground truth, and when your own reading of the files disagrees with it, say so rather than acting on your reading.
+**Every test category is answered, and you cannot answer one with a reason.** Each of the three categories of a step that declares an output data file must have tests that pass or a stated reason it does not apply. A category with neither reads "No tests" on the dashboard and holds the step below Level 1 (the blocker `test-category-unanswered`, whose sentence names the categories). Interactive steps and the AI Declaration owe no answer. There are three ways to answer a category, and only two are yours: (a) generate its tests with `generate-tests-deterministic`, which writes tests or, when it finds nothing of that kind in the outputs, states its own reason; (b) when the step already runs a test outside the three categories that is exactly `pytest`, `python -m pytest` or `python3 -m pytest` followed by one file named for the category (`tests/test_integrity….py`), with no option or anything else, declare it with `vaibify-do move-test-command-into-category <step> sCategory=integrity sCommand='<that command, verbatim>'`; (c) the researcher states a reason themselves, from that category's menu on the step. `declare-test-category-not-applicable` and `withdraw-test-category-not-applicable` are user-only, and a reason you place inside `dictTests` through `update-step` is dropped: the stored reasons are kept whatever you send. **Never write a trivial test to answer a category.** A test that asserts nothing turns an honest "No tests" into a false "Passed". If you believe nothing can be tested, tell the researcher why, in their words, and let them state the reason.
 
-**Report in the researcher's words, not the schema's.** They are a scientist using a dashboard, not a reader of vaibify's source; they did not name these fields and have no reason to know them. Every L1 blocker carries `sRemediationHint`, the exact sentence the dashboard shows them ("Step has never been verified — click verify when satisfied") — relay that sentence rather than translating it back into `sUser`, `dictQualitative` or `axis-not-green`. Speak in step labels (`A01`, `I01`), the names on the badges, and the button to click — and before you name any button, row, section or menu, take its label and its path from the **dashboard-map** skill: quote only labels it lists, give the whole path, never present an action name as a button, and walk a stuck researcher through one step at a time. Save identifiers for when the researcher asks for one, or when you are writing code or a command they will run: "Step A02 has no qualitative tests defined, which counts as N/A — nothing is blocking you there" is a report; "`sQualitative` is `unnecessary` because `dictQualitative.saCommands` is empty" is the same fact addressed to the wrong reader.
+**What Level 1 actually requires, and the one step it exempts.** A git project repository with at least one step, no unresolved remote-data pull marker (one holds the whole project at level 0 and adds nothing to `listLevel1Blockers`), and per ORDINARY step: a declared input contract (`saInputDataFiles` or `bNoInputData`); no cross-step read the dependency scan found and the workflow does not declare, and a scan that is current; timing clean (no `bUpstreamModified`, no `listModifiedFiles`); no script edited after its outputs landed; every test the step declares passing, with its freshness actually checked; every test category answered (above); and the researcher's own attestation (`sUser` is `passed`, not gone stale since the outputs changed). The last one is theirs to give — surface it, never attempt it. **The AI Declaration step is L1-NOT-APPLICABLE**: it emits no L1 blocker and carries no L1 requirement, because the declaration is a publication artifact whose sign-off is the LEVEL 2 criterion `ai-declaration-unattested`. An AI Declaration step reading `"sUser": "untested"` is therefore NOT what is holding a project below Level 1, and telling the researcher to approve it in order to reach L1 is wrong — a step kind carved out of a rule is invisible if you reason from the rule alone, so read the blockers instead of inferring them. `vaibify-do check-l2-readiness` reports `iProofLevel` AND `listLevel1Blockers` — ask it rather than reconstructing an answer from project.json or state.json, which is how agents before you told researchers things that were simply untrue. Its `bScriptStalenessEvaluated: false` means two criteria were not evaluated (a script edited after its outputs landed, and whether each test result's freshness could be checked — both need scans only the dashboard's poll runs), so an empty list means "nothing found here", never "nothing is wrong". The backend derivation is the ground truth, and when your own reading of the files disagrees with it, say so rather than acting on your reading.
+
+**Report in the researcher's words, not the schema's.** They are a scientist using a dashboard, not a reader of vaibify's source; they did not name these fields and have no reason to know them. Every L1 blocker carries `sRemediationHint`, the exact sentence the dashboard shows them ("Step has never been verified — click verify when satisfied") — relay that sentence rather than translating it back into `sUser`, `dictQualitative` or `axis-not-green`. Speak in step labels (`A01`, `I01`), the names on the badges, and the button to click — and before you name any button, row, section or menu, take its label and its path from the **dashboard-map** skill: quote only labels it lists, give the whole path, never present an action name as a button, and walk a stuck researcher through one step at a time. Save identifiers for when the researcher asks for one, or when you are writing code or a command they will run: "Step A02 has no qualitative tests and no stated reason, so it is below Level 1 — I can generate them, or you can state why they do not apply" is a report; "`dictQualitative.saCommands` is empty and carries no `sNotApplicableReason`" is the same fact addressed to the wrong reader.
 
 **Failure modes.** If `vaibify-do` reports `vaibify session not initialized` or `/tmp/vaibify-session.env` is missing, vaibify is not currently connected to this container — tell the researcher to open the dashboard and click the container so it reconnects. This is a "not connected yet" condition, not a "vaibify-do is host-only" condition. If it reports the host is unreachable or the session token is invalid, same fix: reconnect from the dashboard. If it reports that **the container's network proxy refused the call** (exit code 6), reconnecting will NOT help: the request never left this container. Relay the proxy's reason as `vaibify-do` printed it, and tell the researcher that the dashboard banner beginning "Network mode:" says what to do. Do not try workarounds.
 
@@ -1240,10 +1334,9 @@ Each step has a verification status with three components:
 - **User Approval**: Manual verification by the scientist
 - **Dependencies**: All upstream steps must also pass
 
-A test category whose `saCommands` list is empty is reported as
-"N/A / unnecessary" — it has nothing to run, so it counts as green
-when computing the L1 all-green gate. Use this rather than fabricating
-trivial tests just to satisfy the dashboard.
+Each test category of a step that declares an output data file needs
+tests that pass or a stated reason; one with neither reads "No tests"
+and holds the step below Level 1. Never write a trivial test for one.
 
 ## The PROOF ladder
 
@@ -1518,8 +1611,17 @@ SETTINGS
 }
 
 # ---------------------------------------------------------------------------
-# fnConfigureClaudeAutoUpdate: Merge autoUpdates key into Claude settings.json
+# fnConfigureClaudeAutoUpdate: Update Claude Code now, or keep it from
+# updating itself, as claudeAutoUpdate says.
+#
+# A sealed container sets CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, which
+# also turns off Claude Code's background updater, so the update is run
+# here; `claude update` still works under that variable. The background
+# updater obeys DISABLE_AUTOUPDATER, not the undocumented autoUpdates key
+# earlier images wrote, which is removed.
 # ---------------------------------------------------------------------------
+S_CLAUDE_ARM_DIRECTORY="${S_CLAUDE_ARM_DIRECTORY:-/opt/vaibify/claudeArmNative}"
+
 fnConfigureClaudeAutoUpdate() {
     local sFlag="${VAIBIFY_CLAUDE_AUTO_UPDATE:-true}"
     local sConfigDir="/home/${CONTAINER_USER}/.claude"
@@ -1532,11 +1634,24 @@ sSettings = os.environ["VAIB_SETTINGS"]
 bAutoUpdate = os.environ["VAIB_FLAG"] == "true"
 with open(sSettings) as fileHandle:
     dictContents = json.load(fileHandle)
-dictContents["autoUpdates"] = bAutoUpdate
+dictContents.pop("autoUpdates", None)
+dictEnvironment = dictContents.setdefault("env", {})
+if bAutoUpdate:
+    dictEnvironment.pop("DISABLE_AUTOUPDATER", None)
+else:
+    dictEnvironment["DISABLE_AUTOUPDATER"] = "1"
+if not dictEnvironment:
+    del dictContents["env"]
 with open(sSettings, "w") as fileHandle:
     json.dump(dictContents, fileHandle, indent=2)
 PYEOF
-    echo "[vaib] Claude auto-update set to ${sFlag}."
+    if [ -d "${S_CLAUDE_ARM_DIRECTORY}" ]; then
+        # Dockerfile.claudeArmOnIntel patched this build to run here; an
+        # update would replace it with one that cannot.
+        echo "[vaib] Claude Code stays at the image's version (ARM build in an Intel image)."
+        return
+    fi
+    fnRunAgentAutoUpdate "Claude Code" "${sFlag}" claude update
 }
 
 # ---------------------------------------------------------------------------

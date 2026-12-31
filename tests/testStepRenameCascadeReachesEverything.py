@@ -171,6 +171,45 @@ def testVerificationRecordsKeyedByPathFollowTheRenamedDirectory():
 
 
 @pytest.mark.falsification
+def testTheSignOffsScriptRecordFollowsTheRenamedDirectory():
+    """Kills: leaving the sign-off's script record under the old directory.
+
+    Left behind, the record names a script that is gone, and the renamed
+    script reads as one the sign-off never covered.
+    """
+    dictWorkflow = _fdictWorkflow({"dictVerification": {
+        "sUser": "passed",
+        "dictUserVerifiedScriptHashes": {
+            "OldStep/makeFigure.py": "5" * 64, "Shared/helper.py": "6" * 64},
+    }})
+    _fdictRename(dictWorkflow)
+    assert dictWorkflow["listSteps"][0]["dictVerification"][
+        "dictUserVerifiedScriptHashes"] == {
+            "NewStep/makeFigure.py": "5" * 64, "Shared/helper.py": "6" * 64}
+
+
+@pytest.mark.falsification
+def testTheRunsScriptRecordFollowsTheRenamedDirectory():
+    """Kills: leaving the bytes a run recorded under the old directory.
+
+    A step with no verification block at all still carries its run's
+    record, so the move cannot hang off the verification rewrite.
+    """
+    dictWorkflow = _fdictWorkflow({"dictRunStats": {
+        "iExitCode": 0,
+        "dictScriptHashes": {"OldStep/makeFigure.py": "5" * 64},
+        "listScriptsChangedDuringRun": ["OldStep/makeFigure.py"],
+    }})
+    dictWorkflow["listSteps"][0].pop("dictVerification", None)
+    _fdictRename(dictWorkflow)
+    dictRunStats = dictWorkflow["listSteps"][0]["dictRunStats"]
+    assert dictRunStats["dictScriptHashes"] == {
+        "NewStep/makeFigure.py": "5" * 64}
+    assert dictRunStats["listScriptsChangedDuringRun"] == [
+        "NewStep/makeFigure.py"]
+
+
+@pytest.mark.falsification
 def testAnEntryAlreadyAtTheNewPathWinsOverOneMovedOntoIt():
     """Kills: letting the stale old-path entry overwrite the current one.
 

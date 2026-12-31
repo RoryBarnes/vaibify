@@ -91,6 +91,65 @@ half. A step whose outputs were made under other settings or hardware
 carries the server's neutral note (`dictOutputContextNotes`), never
 red (`tests/browser/testOutputContextNoteIsNeutral.py`).
 
+**The page decides no level, no test verdict and no dependency verdict
+(ruled 2026-12-27).** The status check lives in one place, the hub. The
+page once computed a step's Level 1 for itself (the input declaration,
+the sign-off, a fold of the dependency edges, a fold of the tests that
+read only the three categories) and lowered the hub's level wherever
+that check failed. A step whose one test ran outside the categories was
+drawn untested, its files orange and the theme at level 0, beside a
+Level 1 the hub had granted; and that page check was the only place a
+computing step was required to have a test at all. Five things not to
+undo:
+
+- `fiClientProofLevel` returns the hub's `iProofLevel`, and
+  `fbStepIsAtLeastLevel1` reads the hub's Level 1 cell. Do not lower
+  the level in the page "just between polls": after the researcher's
+  own action, ask for one poll (`VaibifyPolling.fnPollFileStatusOnce`).
+- The Unit Tests badge draws `sTestVerdict` and each category row draws
+  its entry of `dictCategories`, both from `dictTestAnswersByStep`
+  (`vaibify/gui/testCategoryAnswers.py`). Every run answer, pipeline test event and
+  generation answer carries the same field (`dictTestAnswers`) beside
+  the axes, so nothing is folded in the page while a poll is awaited.
+- A category with neither tests nor a stated reason reads "No tests":
+  muted, never green, never N/A. N/A is for a stated reason, drawn with
+  whose reason it is, or for a step that need not answer.
+- The Dependencies badge draws `dictDependencyVerdictByStep`, the hub's
+  fold of the step's edges (`dependencyEdges.fsFoldEdgeVerdicts`).
+- A journey that alters the poll to describe a step the seeded project
+  does not hold must carry the hub's answers for that step
+  (`tests/browser/hubTestAnswers.py`), or its rows read "No tests"
+  over the markers it supplies.
+
+`tests/browser/testThePageDrawsTheHubsTestAnswers.py` is the
+kill-confirmed guard; `tests/testDashboardColumnsFrontendContract.py`
+holds the deleted functions out. One page-side fold remains and is
+recorded in `docs/knownDebt.md` (`fnComputeAggregateTestState`).
+
+**A menu acts on the step it was opened for, and a render does not take
+it away.** The sign-off and a test category's actions are chosen from a
+menu (`VaibifySyncManager.fnOpenActionMenu`). Every render of the step
+list rebuilds the control the menu hangs from, and it once closed every
+menu, so a poll landing while the researcher read one took it away. The
+menu now stays open and is moved to the rebuilt control; it closes when
+the step object at that position was replaced (a reload, a reorder),
+because its choice is keyed by position and would land on another step.
+A choice is checked again as it is made (renders are held while a
+pointer is down, so a reload during the press leaves the menu open),
+and the reason dialog re-checks its step when the researcher saves; a
+category answer also carries the fingerprint the page held when the
+menu opened, which the hub compares before it writes. Opening a menu
+sends nothing. `tests/browser/testTheSignOffIsChosenFromAMenu.py` and
+`tests/browser/testThePageDrawsTheHubsTestAnswers.py` guard these.
+
+**The hub's answers are keyed by position, so the page drops them when
+it moves a step.** After a reorder or a delete made from the page, each
+key of `dictTestAnswersByStep` and `dictDependencyVerdictByStep` names
+another step until the next poll. They are dropped, which draws no
+verdict, and one poll is asked for at once. `dictStepLevels` is not
+dropped (an absent cell would draw as not attained, which is also
+false); the poll asked for replaces it.
+
 **A level CELL and the rows beneath it must fail on the same set.**
 The Project header's L2 cell counts criteria from a fixed tuple
 (`_T_WORKFLOW_LEVEL2_BASE_CRITERIA`) and INTERSECTS the live blocker
@@ -199,3 +258,117 @@ stylesheet with no rule in it.
   from the LLM fallback" from 2026-04 to 2026-10 although no LLM ran.
   Generated tests carry their generator (`deterministic`,
   `llm-fallback`, `llm`) and the step's test rows show it.
+
+**A remedy must be able to clear the state it is shown for, and a
+badge has one judge.** Five contracts from one session (2026-12), each
+a screen that contradicted the gate behind it:
+
+- A script-stale step that another blocker outranks shows the hub's
+  sentence (`sScriptStaleHint` on its script status, from the function
+  that words the blocker) and the page composes none. The page once
+  wrote "you edited this step's script" whenever the status read
+  modified, which is false of a stale data file and of a script that
+  changed while its step ran.
+  `test_a_dominated_script_stale_step_shows_the_hubs_sentence` guards
+  it.
+
+- The Dependencies badge draws the hub's verdict on each edge
+  (`dictDependencyEdgesByStep`). The page once failed an edge because
+  the upstream step's test files were newer than this step's outputs,
+  a rule the Level 1 gate never had, so regenerating one step's tests
+  turned every step below it red. One function judges an edge now,
+  `_fsJudgeUpstreamEdge`; do not add a comparison to the page. The
+  badge itself is the hub's fold of those edges
+  (`dictDependencyVerdictByStep`), never one made in the page. For a
+  step with a measured output the flag is "any edge is stale". A step
+  with none is not judged, so its flag is left as it stood while its
+  edges read unknown; the hub's sentence for such an edge says the step
+  has no output to compare and whether it is flagged all the same, and
+  the page draws that sentence rather than leaving a dash beside a flag
+  it does not explain. `testAnEdgeIsStaleExactlyWhenTheFlagIsSet`,
+  `testAStepWithNoOutputKeepsItsFlagAndItsEdgeSaysSo` and
+  `test_an_edge_the_hub_calls_current_reads_passed` guard it.
+- A test run never paints what the poll will take back. A category is
+  set from the marker-derived states for the runs the request made
+  (`testCategoryVerdict.py`), on every run entry point, and from the
+  exit status only where the marker does not speak. A command that
+  exits 0 says nothing about a test file it did not run.
+  `testAPassingRunNeverPaintsACategoryThePollWouldTakeBack` guards it.
+- After a test run the page says nothing the hub did not. Two toasts
+  broke that for every researcher who pressed Replace Tests. The page
+  re-sent the verdict with the fingerprint it had read before the run,
+  the run had moved the workflow, and the refused save told the
+  researcher to re-apply an edit they never made: a test-run answer
+  now carries the fingerprints of what the route saved, and the page
+  adopts them and sends nothing back. And a poll that read the hub's
+  own run mid-flight had it announced as "external": the hub keeps
+  which runs it started (`hubStartedTestRuns.py`), the poll ships
+  `bHubStarted` with each step's newest run, and the page announces
+  only a run the hub did not start. A page that infers either from
+  timing is guessing.
+  `test_a_test_run_is_followed_by_no_save_from_the_page` and
+  `testAPollDuringTheHubsRunAlreadyKnowsItIsTheHubs` guard them.
+- "None of the step's test commands names it" is said only when it
+  is proved, and it says "names" because commands are all that is
+  read: a pytest configuration file can run a file no command names.
+  `testCommandCoverage.py` answers declared, not-declared or unknown
+  per test file, and the unknown case gets the uncertain sentence. Do
+  not go back to splitting commands on spaces: `pytest tests/` and a
+  quoted absolute path both read as covering nothing that way. Do not
+  read past anything that changes what pytest is given either: a glob,
+  a brace list, a variable, `@file`, a `PYTEST_` assignment, `-o`,
+  `-c`, `--rootdir` and `-p name` all make the command unknown, since
+  `tests/test_*.py` read as a literal path called collected files
+  undeclared. `testACommandVaibifyCannotReadIsUnknownNeverNotDeclared`
+  and `testAShellExpansionIsNeverReadAsALiteralPath` guard it.
+- A warning is not a verdict. A test file no command names whose last
+  results still pass is a problem in waiting, and the hub says so
+  (`sUndeclaredPassingNote`) on the tier's row and in the orange ⚠
+  column while the step keeps Level 1: no blocker, the cell attained,
+  every requirement met. Only a file proven undeclared earns it, and a
+  category the step declares not applicable makes no claim, because
+  the marker is ignored there. Do not turn it into a blocker, and do
+  not let the page decide where it applies.
+  `testAnUnnamedFileThatStillPassesIsWarnedAboutAndTheStepKeepsLevelOne`
+  and
+  `test_the_warning_column_is_orange_with_the_sentence_and_level_one_stands`
+  guard it.
+- A reason only the test generator stated is flagged inside the step,
+  never on its banner (ruled 2026-12-28). The reason answers its
+  category and the step keeps Level 1, but nobody has checked it, and
+  one was false: the generator said a JSON list of records had no keys.
+  The hub puts `sWarning` on that category's answer; the page draws an
+  orange ⚠ on the Unit Tests row and on the category's note with the
+  hub's sentence, and adds nothing to the ⚠ column. The researcher
+  stating the reason themselves clears it. Do not move it to the
+  banner, and do not let the page decide which answers carry it.
+  `testAReasonOnlyTheGeneratorStatedIsWarnedAboutAndStillAnswers` and
+  `test_a_reason_only_the_generator_stated_is_flagged_on_the_unit_tests_row`
+  guard it.
+- The generator states "nothing of this kind" only when that was
+  established. A JSON file holding keys in a layout it does not read
+  reports `bHoldsUnreadNames`, and the qualitative tier is then an
+  error with no reason, so the category stays unanswered.
+  `testKeysTheGeneratorCannotReadAreNeverCalledAbsent` guards it.
+- A run's answer is an assertion in both directions. Reading a file
+  the run did not execute as "untested" is as false as reading it
+  "passed" when its earlier results still stand, and it cost a step
+  holding Level 1 its level on every Run Tests until two polls put it
+  back. A category holding a file no command is known to name, with
+  results from an earlier run, is left to the poll: no state in the
+  answer, no exit status written, the value from before the run held,
+  and `failed` only when one of the run's own tests failed. The kept
+  value is as old as the last poll, and that limit is recorded in
+  `docs/knownDebt.md`. Do not give a route the poll's hash verdicts to
+  close it: currency has one judge.
+  `testRunningTheStepsTestsLeavesTheUnrunFilesCategoryAsThePollLeftIt`,
+  `testARunNeverPaintsPassedOverAFileThePollCallsOutOfDate` and
+  `test_run_tests_never_moves_the_badge_the_notes_or_the_level_one_cell`
+  guard it.
+- "Scanning" is said only while a dependency scan is in flight
+  (`bDependencyScanRunning`, hub memory aged out when read), and a
+  control is drawn where its requirement is drawn: the Undeclared
+  dependencies row lives in the Level 1 workbench because Level 1
+  renders no requirement rows.
+  `test_checking_is_said_only_while_a_scan_is_in_flight` and
+  `test_an_undeclared_dependency_is_listed_with_its_dismiss` guard it.

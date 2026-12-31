@@ -193,6 +193,44 @@ LIST_AGENT_ACTIONS = [
      "bAgentSafe": False,
      "sDescription": "Remove an auto-generated test suite. "
                      "User-only: destructive."},
+    {"sName": "delete-unused-test-files", "sCategory": "verification",
+     "sMethod": "POST",
+     "sPath": "/api/steps/{sContainerId}/{iStepIndex}"
+              "/delete-unused-test-files",
+     "bAgentSafe": False,
+     "sDescription": "Delete test files in the step's tests folder that "
+                     "no test command names, each with its unclaimed "
+                     "standards file. Args: {listTestFileNames}. "
+                     "User-only: destructive, like deleting generated "
+                     "tests."},
+    {"sName": "declare-test-category-not-applicable",
+     "sCategory": "verification", "sMethod": "POST",
+     "sPath": "/api/steps/{sContainerId}/{iStepIndex}"
+              "/test-category-not-applicable",
+     "bAgentSafe": False,
+     "sDescription": "State why a test category has no tests on a step "
+                     "that must answer it. Args: {sCategory: "
+                     "'integrity'|'qualitative'|'quantitative', sReason}. "
+                     "Saved in the Project file and published. "
+                     "User-only: the reason is the researcher's to give."},
+    {"sName": "withdraw-test-category-not-applicable",
+     "sCategory": "verification", "sMethod": "POST",
+     "sPath": "/api/steps/{sContainerId}/{iStepIndex}"
+              "/test-category-not-applicable/withdraw",
+     "bAgentSafe": False,
+     "sDescription": "Withdraw a test category's stated reason; the "
+                     "category then has no answer. Args: {sCategory}. "
+                     "User-only: the reason is the researcher's."},
+    {"sName": "move-test-command-into-category",
+     "sCategory": "verification", "sMethod": "POST",
+     "sPath": "/api/steps/{sContainerId}/{iStepIndex}/move-test-command",
+     "bAgentSafe": True,
+     "sDescription": "Declare a test command the step already runs "
+                     "outside the three categories as the test of the "
+                     "category its file is named for (test_<category>"
+                     "*.py in the step's tests folder). Args: "
+                     "{sCategory, sCommand}, the command verbatim. No "
+                     "new command text is accepted."},
     {"sName": "accept-plots-as-standard", "sCategory": "verification",
      "sMethod": "POST",
      "sPath": "/api/steps/{sContainerId}/{iStepIndex}/standardize-plots",

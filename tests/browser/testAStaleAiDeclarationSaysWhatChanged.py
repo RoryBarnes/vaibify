@@ -13,6 +13,7 @@ import os
 
 import pytest
 
+from tests.browser.signOffMenu import fnChooseFromTheSignOffMenu
 from tests.browser.conftest import (
     S_HOST_DECLARATION_STEP_NAME,
     S_HOST_PROJECT_READY,
@@ -34,10 +35,8 @@ I_POLL_WAIT_MILLISECONDS = 30000
 
 
 def _fnSignOff(pageDashboard, sExpectedLabel):
-    pageDashboard.click(S_SIGN_OFF_MARKER)
-    pageDashboard.wait_for_selector(
-        S_SIGN_OFF_MARKER + f' .verification-badge:has-text('
-        f'"{sExpectedLabel}")', timeout=15000)
+    fnChooseFromTheSignOffMenu(
+        pageDashboard, S_SIGN_OFF_MARKER, sExpectedLabel)
 
 
 @pytest.mark.falsification
@@ -94,7 +93,6 @@ def test_a_changed_script_makes_the_sign_off_stale(pageDashboard, serverHub):
             S_DECLARATION_BODY + " .ai-declaration-freshness-stale",
             state="detached", timeout=I_POLL_WAIT_MILLISECONDS)
         _fnSignOff(pageDashboard, "Failed")
-        _fnSignOff(pageDashboard, "Error")
         _fnSignOff(pageDashboard, "Untested")
         assert pageDashboard.listPageErrors == []
     finally:

@@ -48,7 +48,8 @@ var VaibifyProofTab = (function () {
         },
         1: {
             sTitle: "Level 1: Self-Consistent",
-            sSubtitle: "Every step is user-approved and tests pass.",
+            sSubtitle: "Every step is user-approved, its tests pass " +
+                "and every test category is answered.",
         },
         2: {
             sTitle: "Level 2: Published",
@@ -88,8 +89,9 @@ var VaibifyProofTab = (function () {
             {sStateKey: "stepsSelfConsistent",
              sLabel: "Every step self-consistent",
              sWhat: "Each step's tests pass against its current " +
-                 "outputs, nothing has changed since testing, and " +
-                 "you have signed off on the results.",
+                 "outputs, each of its test categories has tests or " +
+                 "a stated reason, nothing has changed since " +
+                 "testing, and you have signed off on the results.",
              sHow: "Work through the Steps block: run each step, " +
                  "generate and run its tests, and approve. The " +
                  "warning column names whatever blocks a step.",

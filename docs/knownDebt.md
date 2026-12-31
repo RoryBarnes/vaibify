@@ -196,3 +196,132 @@ without discussion:
   `cpuClassReproducibilityImplementation.md`, `externalServices.md`,
   `level3AttainmentSequence.md`, `permanentArchivePromotion.md` and
   `permanentArchivePromotionImplementation.md`.
+- A step rename moves the directory in each test declaration
+  (`stepRename._fnRewriteTestDeclarationPaths`) and leaves the test and
+  standards files named for the OLD step, while the generator derives a
+  file name from the new directory (`testGenerator.fsStepTestSuffix`).
+  Changing the rename cascade was deferred by decision. The duplicate
+  it used to produce on regeneration is prevented elsewhere: a
+  regeneration retires the pair the step declared before
+  (`supersededTests`). Code that derives a test file's path from the
+  step directory, rather than reading the declaration, has not been
+  audited against a renamed step.
+- A test file no command names whose results still pass is warned
+  about on the dashboard only. No Level 1 blocker exists for it, by
+  design, so the agent's readiness answer and the host's PROOF report,
+  which list blockers, do not carry the warning.
+- A test run says nothing about a category it cannot fully judge: one
+  holding a file that no command is known to name, whose results come
+  from an earlier run, or one whose only results are an old-format
+  marker's counts from an earlier run. The category keeps what the
+  last poll said, so its value is as old as that poll. When a step's
+  outputs change and its tests run before a poll has seen the change,
+  as when a pipeline run rewrites a step's outputs and tests the step
+  at once, such a category goes on reading passed until the next poll
+  finds the old results out of date. The run did not write that pass
+  and holds no hash verdict with which to withdraw it; currency is the
+  poll's judgment alone. A file that a command does name is still the
+  run's to answer for, so a run that recorded no complete result for
+  one (a run of one category when another group's command names the
+  file, or a command that selects some of a file's tests) reads the
+  category untested until the next poll.
+- A stated reason that a test category does not apply is not tied to
+  the outputs it was given for. The reason, the generator's or the
+  researcher's, stands until it is withdrawn or replaced by tests, so
+  a step that later declares a different output data file is not asked
+  again (`stepPredicates.fsTestCategoryAnswer` reads only whether a
+  reason is stated). The dismissal of a scan-found dependency is bound
+  to its script's bytes; a reason has no such binding. Closing it means
+  recording the declared outputs with the reason and returning the
+  category to unanswered when they differ, and deciding first what a
+  changed CONTENT of an unchanged list should do: the generator's
+  reason "no column names" stops being true the day a column appears.
+  Deferred by the researcher's decision (2026-12-27). A review the
+  same day showed the gap can be driven on purpose from the agent
+  lane: change the step's declared outputs, generate tests against
+  them, and change them back, and the generator's reason stands over
+  outputs it never examined. The plainest form is closed (the
+  generator's reason is not stored on a step that owes no answer); the
+  general one waits on that decision.
+- Who stated a reason is recorded only in the Project file
+  (`sNotApplicableBy`), and that file lives in the container. The hub
+  refuses the agent lane both reason routes and keeps stored reasons
+  through every step update, but an agent with a shell in the container
+  can edit the file directly, and the hub adopts the file as it finds
+  it on the next reload (`workflowReloadDetector`). A reason marked as
+  the researcher's can therefore be written without the researcher. The
+  same is true of every field of that file; what differs here is that
+  the dashboard then prints "your reason". Closing it means holding
+  authorship where the container cannot write, as the remote bindings
+  are held. Until then the researcher's sign-off is the control.
+- Whether a step owes test answers rests on fields the agent lane may
+  write. A step owes none when it is interactive or declares no output
+  data file; `create-step` and `insert-step` accept `bInteractive` from
+  an agent (`update-step` refuses it), and `update-step` may empty
+  `saOutputDataFiles`. Both show in the step itself, an interactive
+  step carries an `I` label, and neither removes the sign-off.
+- A reason recorded before authorship was kept (`sNotApplicableBy`,
+  2026-12-27) reads as the test generator's, because the generator was
+  the only writer vaibify knew of. Until that date the agent lane could
+  have written one through `update-step`, which replaced `dictTests`
+  wholesale, so an old reason is not proof the generator derived it. No
+  Project file is rewritten to say otherwise: a write on load is how a
+  level was once lowered by the act of opening a project.
+- The dashboard still folds one test verdict. When the answer to
+  running a single test category carries no aggregate,
+  `fnComputeAggregateTestState` (`scriptTestManager.js`) folds the
+  step's `sUnitTest` from its category states in the page's copy of the
+  step. The hub's answer to that route carries the aggregate, the axes
+  and its own verdict on every branch (`dictTestAxes`,
+  `dictTestAnswers`), so the fold is a fallback that a hub of this
+  version does not reach, and the Unit Tests badge reads the hub's
+  verdict, never the folded value. It is still a verdict decided in the
+  page, and a later step save from the page sends its copy of the
+  verification.
+- Generating tests rewrites a step's `saTestCommands` from its three
+  categories alone (`_fnApplyGeneratedTests`), so a test command added
+  by hand, which lives outside the categories, is dropped from the
+  list. Its file stays in the `tests/` folder, where the "no test
+  command names it" warning then finds it. A hand-added command whose
+  file is named for a category can be moved into that category first
+  (`move-test-command-into-category`), which keeps it.
+- The files of a test category that became N/A are deleted with no
+  re-check of their bytes. The deterministic writer judges them when it
+  plans (`_flistFilesAPlanWouldOverwrite`) and names them by path
+  (`listFilesToRemove`) with no digest, so the confined delete
+  (`confinedRemove`) can hold them only to its walk and its file-type
+  check: it will not follow a link to them or delete anything but a
+  regular file in the step's `tests/` folder, but a file edited between
+  the plan and the delete goes. Closing it means recording a digest in
+  the writer's plan, as the superseded pairs do.
+- The poll overwrites a test category's `error` with whatever the
+  marker says of that category (`_fbApplyCategoryState` protects only
+  `unnecessary`), so the hub's `error` for a refused standards file can
+  be replaced within one poll interval by `untested` or by an older
+  recorded result. The routes and the page now keep `error` as the hub
+  gave it; the poll's own rule was not changed.
+- A whole-step test run folds its aggregate from the category axes
+  once the marker speaks, and so does every poll
+  (`fbRefreshAggregateTestStates`), which leaves a failing test command
+  outside the three categories visible in the run's own answer and
+  toast only.
+- A sign-off made before sign-offs recorded their scripts
+  (`dictUserVerifiedScriptHashes` absent) is judged by the script's
+  timestamp, not its bytes, until the researcher signs the step again.
+  No poll backfills the record. That is the ruling as it stands, kept
+  as the more conservative behavior; recording at the first poll, for a
+  script not newer than the sign-off, remains an open option for the
+  maintainer.
+- The page still reads two things about dependencies for itself.
+  `fbAnyUpstreamModified` walks the page's own dependency list to read
+  upstream steps' modified-file lists, and feeds
+  `fbStepIsAtLeastLevel1`, the page's mirror of the server's Level 1
+  rule, which the server's own cell has not yet replaced. And before a
+  poll has delivered the hub's edge verdicts, the Dependencies rows
+  list the steps the commands name (`_flistComputeStepDependencies`, a
+  display mirror) with every row unknown. The edge verdicts themselves
+  come only from `dictDependencyEdgesByStep`.
+- A route's refusal to dismiss a dependency finding still says "Rescan
+  dependencies", the action's name, although the row's button reads
+  **Scan again**. The remedy it names, `vaibify do rescan-dependencies`,
+  is unchanged.

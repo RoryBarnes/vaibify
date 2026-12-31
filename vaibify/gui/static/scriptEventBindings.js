@@ -42,6 +42,14 @@ var VaibifyEventBindings = (function () {
         VaibifySyncManager.fnOpenRowOverflowMenu(elMatch, elItem);
     }
 
+    function _fnHandleCategoryMenu(event, elMatch) {
+        event.preventDefault();
+        event.stopPropagation();
+        VaibifyTestManager.fnOpenCategoryMenu(
+            elMatch, parseInt(elMatch.dataset.step),
+            elMatch.dataset.category);
+    }
+
     function _fnHandleTestAdd(event, elMatch) {
         event.stopPropagation();
         VaibifyTestManager.fnAddTestItem(
@@ -58,10 +66,11 @@ var VaibifyEventBindings = (function () {
         );
     }
 
-    function _fnHandleVerificationClickable(event, elMatch) {
-        VaibifyApp.fnCycleUserVerification(
-            parseInt(elMatch.dataset.step)
-        );
+    function _fnHandleSignOffButton(event, elMatch) {
+        event.preventDefault();
+        event.stopPropagation();
+        VaibifyApp.fnOpenSignOffMenu(
+            elMatch, parseInt(elMatch.dataset.step));
     }
 
     function _fnHandleSubTestRow(event, elMatch) {
@@ -146,6 +155,18 @@ var VaibifyEventBindings = (function () {
         VaibifyTestManager.fnRunCategoryTests(
             parseInt(elMatch.dataset.step),
             elMatch.dataset.category);
+    }
+
+    function _fnHandleDeleteUnusedTest(event, elMatch) {
+        event.stopPropagation();
+        VaibifyTestManager.fnDeleteUnusedTestFiles(
+            parseInt(elMatch.dataset.step, 10), [elMatch.dataset.file]);
+    }
+
+    function _fnHandleRerecordTier(event, elMatch) {
+        event.stopPropagation();
+        VaibifyTestManager.fnRerecordCategoryFromOutputs(
+            parseInt(elMatch.dataset.step, 10), elMatch.dataset.category);
     }
 
     function _fnHandleRunFalsification(event, elMatch) {
@@ -610,11 +631,13 @@ var VaibifyEventBindings = (function () {
         ".step-empty-state": _fnHandleEmptyStepStateClick,
         ".btn-discovered": _fnHandleDiscoveredButton,
         ".remote-badge": _fnHandleRemoteBadge,
+        // Before the row menu: the category menu's button carries
+        // that class too, for its looks, and sits inside a test row.
+        ".category-menu-btn": _fnHandleCategoryMenu,
         ".row-overflow-btn": _fnHandleRowOverflow,
         ".test-add": _fnHandleTestAdd,
         ".section-add": _fnHandleSectionAdd,
-        ".verification-row.clickable":
-            _fnHandleVerificationClickable,
+        ".sign-off-button": _fnHandleSignOffButton,
         ".sub-test-row": _fnHandleSubTestRow,
         ".verification-row.expandable":
             _fnHandleVerificationExpandable,
@@ -630,6 +653,8 @@ var VaibifyEventBindings = (function () {
         ".btn-run-tests": _fnHandleRunTests,
         ".btn-run-all-tests": _fnHandleRunTests,
         ".btn-run-category": _fnHandleRunCategory,
+        ".btn-delete-unused-test": _fnHandleDeleteUnusedTest,
+        ".btn-rerecord-tier": _fnHandleRerecordTier,
         ".btn-run-falsification": _fnHandleRunFalsification,
         ".btn-run-data": _fnHandleRunData,
         ".btn-run-plots": _fnHandleRunPlots,
@@ -639,6 +664,7 @@ var VaibifyEventBindings = (function () {
         ".test-category-file": _fnHandleTestCategoryFile,
         ".test-standards-link": _fnHandleTestStandardsLink,
         ".test-log-link": _fnHandleTestLogLink,
+        ".btn-show-tier-output": _fnHandleTestLogLink,
         ".test-edit-cmd": _fnHandleTestEditCmd,
         ".test-delete-cmd": _fnHandleTestDeleteCmd,
         ".btn-ai-declaration-open": _fnHandleAiDeclarationOpen,

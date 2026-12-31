@@ -168,7 +168,9 @@ from .templateManager import (  # noqa: F401
     fsQualitativeTemplateHash,
     fbIsVaibifyTemplateHash,
     fbStampedFileIsUnmodified,
+    fbFileCarriesTemplateStamp,
     SET_PRIOR_TEMPLATE_HASHES,
+    T_QUALITATIVE_NAME_FORMATS,
     S_GENERATOR_DETERMINISTIC,
     S_GENERATOR_LLM,
     S_GENERATOR_LLM_FALLBACK,
@@ -717,19 +719,32 @@ def _fdictBuildIntegrityStandards(listdictReports):
     return {"listStandards": listStandards}
 
 
+def _flistNamesTheTestReadsBack(dictReport):
+    """Return a report's names when the generated test can find them.
+
+    The introspection records names for many formats. The generated
+    test reads them back for the few in ``T_QUALITATIVE_NAME_FORMATS``;
+    for any other it could only look in the wrong place, so no name is
+    asked of such a file.
+    """
+    if dictReport.get("sFormat", "") not in T_QUALITATIVE_NAME_FORMATS:
+        return []
+    return dictReport.get("listColumnNames", [])
+
+
 def _fdictBuildOneQualitativeEntry(dictReport):
     """Build one qualitative standard entry from a report."""
     return {
         "sFileName": dictReport["sFileName"],
         "sFormat": dictReport.get("sFormat", ""),
-        "listExpectedColumns": dictReport.get("listColumnNames", []),
+        "listExpectedColumns": _flistNamesTheTestReadsBack(dictReport),
         "listExpectedJsonKeys": dictReport.get("listJsonTopKeys", []),
     }
 
 
 def _fbHasQualitativeContent(dictReport):
     """Return True if report has column names or JSON keys."""
-    if dictReport.get("listColumnNames"):
+    if _flistNamesTheTestReadsBack(dictReport):
         return True
     return bool(dictReport.get("listJsonTopKeys"))
 

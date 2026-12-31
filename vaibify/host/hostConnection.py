@@ -1031,14 +1031,19 @@ class HostConnection:
             f"typed-read:{sOperationName}",
         )
 
-    def ftRunProgramWithStdin(self, sContainerId, listCommand, baStdin):
+    def ftRunProgramWithStdin(
+        self, sContainerId, listCommand, baStdin, sLane=None,
+    ):
         """Run a program on the host with ``baStdin`` as its standard input.
 
         The way to hand a program a secret: the argument vector carries
         no credential, so no other user's ``ps`` can read one. The words
         are quoted into the one gated launch every host subprocess goes
         through, and the bytes follow the launch gate on the same pipe.
+        A host program runs as the researcher with their own PATH, so
+        the container's exec lane has no meaning here.
         """
+        del sLane
         mutationAdmission.fnAssertContainerCommandAdmitted(
             sContainerId, "ftRunProgramWithStdin",
         )
