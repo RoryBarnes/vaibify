@@ -42,6 +42,15 @@ structure.
    For war stories, `docs/lessons.md`. For things that look like bugs
    and are not, `docs/knownDebt.md`.
 
+For a campaign explicitly selected by the researcher, also read its private
+`AGENTS.md` and current restart handoff before campaign work, after
+compaction or resumption, and before issuing a council assignment. Locate
+the campaign from the active goal or assignment. Its current instructions
+record later researcher amendments to historical plans; do not reconstruct
+review or approval rules from an old conversation summary. Apply those
+instructions only to that campaign. A documentation update does not resume
+a paused campaign.
+
 ## Style guide
 
 The source code shall adhere to the following conventions: 

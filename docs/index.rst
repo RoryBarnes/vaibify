@@ -35,6 +35,7 @@ New users should start with the QuickStart.
    externalResources
    reproducibility
    agentCouncil
+   implementationCouncilCharter
    systemPrompt
    security
    testing
