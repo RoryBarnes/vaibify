@@ -727,3 +727,29 @@ def test_dashboard_port_in_range_is_valid():
         "dashboardPort": 8050,
     }
     assert fbValidateConfig(dictConfig) is True
+
+
+@pytest.mark.falsification
+@pytest.mark.parametrize("sWritten, bLoads", [
+    ("1.10", False), ("20261230", False),
+    ('"1.10"', True), ("v1.0.8", True), ("0a29ed4d" * 5, True),
+])
+def test_a_version_yaml_reads_as_a_number_is_named_not_guessed(
+    tmp_path, sWritten, bLoads,
+):
+    """An unquoted tag 1.10 arrives as 1.1, which is another version.
+
+    Kills: letting a number through to the check that expects text.
+    """
+    sPath = str(tmp_path / "vaibify.yml")
+    with open(sPath, "w") as fileHandle:
+        fileHandle.write(
+            "projectName: demo\nrepositories:\n  - name: tool\n"
+            "    url: https://host.example/tool.git\n"
+            f"    branch: {sWritten}\n")
+    if bLoads:
+        listRepositories = fconfigLoadFromFile(sPath).listRepositories
+        assert listRepositories[0]["branch"] == sWritten.strip('"')
+        return
+    with pytest.raises(ValueError, match="'tool'.*put it in quotes"):
+        fconfigLoadFromFile(sPath)

@@ -91,7 +91,7 @@ var VaibifyConfigPatch = (function () {
         if (dictRow.sAction === "change-branch") {
             VaibifyModals.fnShowInputModal(
                 "Update branch for " + (dictRow.sSubject || ""),
-                "e.g. main",
+                "a branch, tag, or full commit",
                 function (sBranch) {
                     fnOpenDiffConfirmModal(
                         sContainerName,

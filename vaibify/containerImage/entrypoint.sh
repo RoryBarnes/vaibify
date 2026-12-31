@@ -221,6 +221,13 @@ fsRedactCredentials() {
 # ---------------------------------------------------------------------------
 fsCategorizeCloneError() {
     local sStderr="$1"
+    # Asked first: these messages quote the ref, and a commit hash can
+    # contain "401" or "403".
+    if echo "${sStderr}" | grep -qiE \
+        "remote branch .* not found|did not match any|reference is not a tree|unable to read tree|not our ref|couldn't find remote ref"; then
+        printf 'branch'
+        return
+    fi
     if echo "${sStderr}" | grep -qiE \
         "authentication failed|permission denied|403|401|could not read username"; then
         printf 'auth'
@@ -229,11 +236,6 @@ fsCategorizeCloneError() {
     if echo "${sStderr}" | grep -qiE \
         "could not resolve host|connection refused|connection timed out|network is unreachable|operation timed out"; then
         printf 'network'
-        return
-    fi
-    if echo "${sStderr}" | grep -qiE \
-        "remote branch .* not found|did not match any|reference is not a tree"; then
-        printf 'branch'
         return
     fi
     printf 'unknown'
@@ -262,9 +264,9 @@ fnHandleCloneFailure() {
             fnAppendStartupWarning "${sName}" "clone-network" \
                 "network unreachable" ;;
         branch)
-            echo "[vaib]   Clone failed for ${sName}: branch '${sBranch}' not found in remote."
+            echo "[vaib]   Clone failed for ${sName}: no branch, tag or commit '${sBranch}' in remote."
             fnAppendStartupWarning "${sName}" "clone-branch" \
-                "branch '${sBranch}' not found" ;;
+                "branch, tag or commit '${sBranch}' not found" ;;
         *)
             echo "[vaib]   Clone failed for ${sName} (may require authentication)."
             echo "${sStderr}" | head -3 | sed 's/^/[vaib]     /'
@@ -445,13 +447,11 @@ fnObserveFirstRepositoryHost() {
 }
 
 # ---------------------------------------------------------------------------
-# fnCloneRepo: Clone a repository that does not yet exist locally
-# Arguments: sName sUrl sBranch
-# ---------------------------------------------------------------------------
 # fbRefLooksLikeCommit: True when a declared ref is a raw commit hash
 # (7-40 hex characters) rather than a branch or tag name. Hash-pinned
 # refs are the reproducible-binary story: a rebuild must produce the
 # same source tree regardless of where the branch has since moved.
+# ---------------------------------------------------------------------------
 fbRefLooksLikeCommit() {
     case "$1" in
         *[!0-9a-f]*) return 1 ;;
@@ -459,6 +459,76 @@ fbRefLooksLikeCommit() {
     [ "${#1}" -ge 7 ] && [ "${#1}" -le 40 ]
 }
 
+# ---------------------------------------------------------------------------
+# fnFetchCommitIfAbsent: Ask the remote for a commit no branch or tag reaches
+# any more (a rewritten branch), which a plain clone or fetch leaves out.
+# Runs in the current repository. Arguments: sRef
+# ---------------------------------------------------------------------------
+fnFetchCommitIfAbsent() {
+    fbRefLooksLikeCommit "$1" || return 0
+    git rev-parse --verify --quiet "$1^{commit}" > /dev/null && return 0
+    git fetch --quiet origin "$1"
+}
+
+# ---------------------------------------------------------------------------
+# fsResolvePinnedCommit: The commit a declared tag or commit hash names in the
+# current repository. Prints nothing for a branch, which moves, or for a ref
+# this clone does not know. A branch wins over a tag of the same name, as it
+# does for git clone --branch. Arguments: sRef
+# ---------------------------------------------------------------------------
+fsResolvePinnedCommit() {
+    local sRef="$1"
+    if git show-ref --verify --quiet "refs/remotes/origin/${sRef}"; then
+        return 0
+    fi
+    if git show-ref --verify --quiet "refs/tags/${sRef}"; then
+        git rev-parse --verify --quiet "refs/tags/${sRef}^{commit}" || true
+    elif fbRefLooksLikeCommit "${sRef}"; then
+        git rev-parse --verify --quiet "${sRef}^{commit}" || true
+    fi
+}
+
+# ---------------------------------------------------------------------------
+# fnWarnRefNotApplied: Say that an existing clone is not at its declared ref
+# Arguments: sName sRef sReason
+# ---------------------------------------------------------------------------
+fnWarnRefNotApplied() {
+    local sFound
+    sFound="$(git rev-parse --short HEAD 2>/dev/null || true)"
+    echo "[vaib]   WARNING: $1 stays at ${sFound}, not '$2': $3."
+    fnAppendStartupWarning "$1" "repository-ref" \
+        "still at ${sFound}, not '$2': $3"
+}
+
+# ---------------------------------------------------------------------------
+# fnCheckOutPin: Put an existing clone at its declared tag or commit, unless
+# doing so could lose work: uncommitted changes, or a commit that no branch or
+# tag would still reach. Runs in the current repository.
+# Arguments: sName sRef sCommit
+# ---------------------------------------------------------------------------
+fnCheckOutPin() {
+    local sName="$1"
+    local sRef="$2"
+    local sCommit="$3"
+    if [ "$(git rev-parse HEAD)" = "${sCommit}" ]; then
+        echo "[vaib]   ${sName} is at '${sRef}'."
+    elif [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+        fnWarnRefNotApplied "${sName}" "${sRef}" "it has uncommitted changes"
+    elif [ -z "$(git for-each-ref --contains HEAD \
+            refs/heads refs/remotes refs/tags)" ]; then
+        fnWarnRefNotApplied "${sName}" "${sRef}" \
+            "its current commit is on no branch or tag"
+    elif git checkout --quiet --detach "${sCommit}"; then
+        echo "[vaib]   ${sName} moved to '${sRef}'."
+    else
+        fnWarnRefNotApplied "${sName}" "${sRef}" "git could not check it out"
+    fi
+}
+
+# ---------------------------------------------------------------------------
+# fnCloneRepo: Clone a repository that does not yet exist locally
+# Arguments: sName sUrl sBranch
+# ---------------------------------------------------------------------------
 fnCloneRepo() {
     local sName="$1"
     local sUrl="$2"
@@ -472,10 +542,17 @@ fnCloneRepo() {
         # git clone --branch accepts branches and tags but never raw
         # commit hashes; a pinned commit needs clone-then-checkout.
         if ! git clone --verbose "${sUrl}" "${sRepoPath}" \
-                2> "${sStderrFile}" \
-            || ! git -C "${sRepoPath}" checkout --quiet "${sRef}" \
-                2>> "${sStderrFile}"; then
+                2> "${sStderrFile}"; then
             fnHandleCloneFailure "${sName}" "${sRef}" "${sStderrFile}"
+            rm -f "${sStderrFile}"
+            return 0
+        fi
+        if ! ( cd "${sRepoPath}" && fnFetchCommitIfAbsent "${sRef}" \
+                && git checkout --quiet "${sRef}" ) 2> "${sStderrFile}"; then
+            fnHandleCloneFailure "${sName}" "${sRef}" "${sStderrFile}"
+            # The clone just made holds the default branch. Left in
+            # place, that would be installed as if it were the pin.
+            rm -rf "${sRepoPath}"
             rm -f "${sStderrFile}"
             return 0
         fi
@@ -492,8 +569,12 @@ fnCloneRepo() {
 }
 
 # ---------------------------------------------------------------------------
-# fnUpdateRepo: Pull latest changes for an existing repository
+# fnUpdateRepo: Bring an existing repository to its declared ref
 # Arguments: sName sBranch
+#
+# A branch is pulled when it is the one checked out. A tag or commit is
+# checked out, because the workspace volume outlives the image: without
+# that, a pin added to vaibify.yml never reached a clone already there.
 # ---------------------------------------------------------------------------
 fnUpdateRepo() {
     local sName="$1"
@@ -504,11 +585,22 @@ fnUpdateRepo() {
     cd "${sRepoPath}"
     git fetch origin --tags 2>/dev/null || \
         echo "[vaib]   Fetch skipped for ${sName} (may require authentication)."
+    fnFetchCommitIfAbsent "${sBranch}" 2>/dev/null || true
     local sCurrentBranch
+    local sPinnedCommit
     sCurrentBranch=$(git rev-parse --abbrev-ref HEAD)
-    if [ "${sCurrentBranch}" = "${sBranch}" ]; then
+    sPinnedCommit=$(fsResolvePinnedCommit "${sBranch}")
+    if [ -n "${sPinnedCommit}" ]; then
+        fnCheckOutPin "${sName}" "${sBranch}" "${sPinnedCommit}"
+    elif [ "${sCurrentBranch}" = "${sBranch}" ]; then
         git pull --ff-only origin "${sBranch}" 2>/dev/null || \
             echo "[vaib]   Pull skipped for ${sName} (local changes or diverged)."
+    elif ! git show-ref --verify --quiet "refs/remotes/origin/${sBranch}"; then
+        fnWarnRefNotApplied "${sName}" "${sBranch}" \
+            "no branch, tag or commit of that name was found"
+    elif [ "${sCurrentBranch}" = "HEAD" ]; then
+        fnWarnRefNotApplied "${sName}" "${sBranch}" \
+            "a tag or commit is checked out; run git checkout ${sBranch} in it"
     else
         echo "[vaib]   ${sName} on branch '${sCurrentBranch}', not '${sBranch}'. Skipping pull."
     fi
@@ -1519,8 +1611,17 @@ SETTINGS
 }
 
 # ---------------------------------------------------------------------------
-# fnConfigureClaudeAutoUpdate: Merge autoUpdates key into Claude settings.json
+# fnConfigureClaudeAutoUpdate: Update Claude Code now, or keep it from
+# updating itself, as claudeAutoUpdate says.
+#
+# A sealed container sets CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, which
+# also turns off Claude Code's background updater, so the update is run
+# here; `claude update` still works under that variable. The background
+# updater obeys DISABLE_AUTOUPDATER, not the undocumented autoUpdates key
+# earlier images wrote, which is removed.
 # ---------------------------------------------------------------------------
+S_CLAUDE_ARM_DIRECTORY="${S_CLAUDE_ARM_DIRECTORY:-/opt/vaibify/claudeArmNative}"
+
 fnConfigureClaudeAutoUpdate() {
     local sFlag="${VAIBIFY_CLAUDE_AUTO_UPDATE:-true}"
     local sConfigDir="/home/${CONTAINER_USER}/.claude"
@@ -1533,11 +1634,24 @@ sSettings = os.environ["VAIB_SETTINGS"]
 bAutoUpdate = os.environ["VAIB_FLAG"] == "true"
 with open(sSettings) as fileHandle:
     dictContents = json.load(fileHandle)
-dictContents["autoUpdates"] = bAutoUpdate
+dictContents.pop("autoUpdates", None)
+dictEnvironment = dictContents.setdefault("env", {})
+if bAutoUpdate:
+    dictEnvironment.pop("DISABLE_AUTOUPDATER", None)
+else:
+    dictEnvironment["DISABLE_AUTOUPDATER"] = "1"
+if not dictEnvironment:
+    del dictContents["env"]
 with open(sSettings, "w") as fileHandle:
     json.dump(dictContents, fileHandle, indent=2)
 PYEOF
-    echo "[vaib] Claude auto-update set to ${sFlag}."
+    if [ -d "${S_CLAUDE_ARM_DIRECTORY}" ]; then
+        # Dockerfile.claudeArmOnIntel patched this build to run here; an
+        # update would replace it with one that cannot.
+        echo "[vaib] Claude Code stays at the image's version (ARM build in an Intel image)."
+        return
+    fi
+    fnRunAgentAutoUpdate "Claude Code" "${sFlag}" claude update
 }
 
 # ---------------------------------------------------------------------------

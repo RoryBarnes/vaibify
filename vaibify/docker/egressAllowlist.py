@@ -41,12 +41,15 @@ from .egressProxy import fnValidateAllowlistOrRaise
 # Code's telemetry and crash-report hosts are not here because the
 # container runs with CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1.
 DICT_AGENT_HOSTS = {
-    # Claude Code: the API, the subscription login and the console.
+    # Claude Code: the API, the subscription login, the console, and the
+    # server `claude update` downloads from.
     "bClaude": ("api.anthropic.com", "claude.ai", "platform.claude.com",
-                "console.anthropic.com"),
-    # Codex: the ChatGPT backend the council already allows, the API
-    # and the device-login endpoint.
-    "bCodex": ("chatgpt.com", "api.openai.com", "auth.openai.com"),
+                "console.anthropic.com", "downloads.claude.ai"),
+    # Codex: the ChatGPT backend the council already allows, the API,
+    # the device-login endpoint, and the server `codex update` downloads
+    # from (without it that command fails and still exits zero).
+    "bCodex": ("chatgpt.com", "api.openai.com", "auth.openai.com",
+               "releases.openai.com"),
     # Gemini CLI: the Gemini API, Google sign-in and the Cloud Code
     # endpoint its subscription login uses.
     "bGemini": ("generativelanguage.googleapis.com", "oauth2.googleapis.com",
@@ -54,7 +57,10 @@ DICT_AGENT_HOSTS = {
     # Antigravity: Google sign-in, the same Gemini endpoints, and three
     # hosts it was refused without (measured behind this proxy): the
     # Cloud Code endpoint its model calls go to, the userinfo check its
-    # every prompt makes first, and the updater `agy update` reads.
+    # every prompt makes first, and the updater `agy update` reads. The
+    # package itself comes from storage.googleapis.com, which serves
+    # every Google Cloud customer's files, so in allowlist mode the
+    # update fails and says so; allowedHosts can admit it.
     "bAntigravity": ("antigravity.google", "accounts.google.com",
                      "oauth2.googleapis.com", "cloudcode-pa.googleapis.com",
                      "generativelanguage.googleapis.com",

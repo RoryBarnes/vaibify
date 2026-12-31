@@ -28178,7 +28178,7 @@ LIST_FALSIFICATIONS = [
             'tests/testHostGitSafetyProbes.py::testThePreflightProbeReadsNoConfigFromTheDirectoryItWasStartedIn'
         ),
         source='vaibify/cli/repositoryPreflight.py',
-        old='                cwd=sWorkingDirectory,\n',
+        old='            cwd=sWorkingDirectory,\n',
         new='',
     ),
     Falsification(
@@ -28210,23 +28210,23 @@ LIST_FALSIFICATIONS = [
             'tests/testRepositoryPreflight.py::test_the_probe_carries_the_hardening_list'
         ),
         source='vaibify/cli/repositoryPreflight.py',
-        old='                ["git", *LIST_GIT_HARDENING_CONFIG, "ls-remote", "--symref",\n',
-        new='                ["git", "ls-remote", "--symref",\n',
+        old='            ["git", *LIST_GIT_HARDENING_CONFIG, *listArguments],\n',
+        new='            ["git", *listArguments],\n',
     ),
     Falsification(
         nodeid=(
             'tests/testRepositoryPreflight.py::test_the_address_follows_the_option_terminator'
         ),
         source='vaibify/cli/repositoryPreflight.py',
-        old='                 "--", sUrl, "HEAD", f"refs/heads/{sBranch}"],\n',
-        new='                 sUrl, "HEAD", f"refs/heads/{sBranch}"],\n',
+        old='            sUrl, ["ls-remote", "--symref", "--", sUrl, "HEAD",\n',
+        new='            sUrl, ["ls-remote", "--symref", sUrl, "HEAD",\n',
     ),
     Falsification(
         nodeid=(
             'tests/testRepositoryPreflight.py::test_the_probe_runs_from_an_empty_directory_that_is_not_the_inherited_one'
         ),
         source='vaibify/cli/repositoryPreflight.py',
-        old='                cwd=sWorkingDirectory,\n',
+        old='            cwd=sWorkingDirectory,\n',
         new='',
     ),
     Falsification(
@@ -45541,5 +45541,123 @@ LIST_FALSIFICATIONS = [
         source='vaibify/gui/static/scriptStepRenderer.js',
         old=('        return \'<span class="test-category-warning-glyph">⚠</span> \';\n'),
         new=('        return "";\n'),
+    ),
+    # --- 2026-12-30/31: repository tag and commit pins ---
+    Falsification(
+        nodeid=(
+            'tests/testRepositoryPreflight.py::'
+            'test_a_tag_the_remote_has_is_accepted'
+        ),
+        # only a branch is recognized, so every tag is refused
+        source='vaibify/cli/repositoryPreflight.py',
+        old='            (f"\\trefs/heads/{sBranch}", f"\\trefs/tags/{sBranch}"),\n',
+        new='            f"\\trefs/heads/{sBranch}",\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testRepositoryPreflight.py::'
+            'test_a_commit_behind_the_tip_is_accepted'
+        ),
+        # a commit is judged from the branch and tag list alone
+        source='vaibify/cli/repositoryPreflight.py',
+        old='        if not dictAnswer["bBranchExists"] and _REGEX_FULL_COMMIT.match(sBranch):\n',
+        new='        if False:\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testRepositoryPreflight.py::'
+            'test_a_commit_the_remote_lacks_is_refused'
+        ),
+        # the remote's refusal is not read
+        source='vaibify/cli/repositoryPreflight.py',
+        old=(
+            '    if "not our ref" in (processFetch.stderr or ""):\n'
+            '        return False\n'
+            '    _fnRequireSuccess(sUrl, processFetch)\n'
+        ),
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testEntrypointRepoRefs.py::'
+            'test_a_pin_reaches_a_clone_the_workspace_already_holds'
+        ),
+        # an existing clone keeps following the branch it was made on
+        source='vaibify/containerImage/entrypoint.sh',
+        old='    if [ -n "${sPinnedCommit}" ]; then\n',
+        new='    if false; then\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testEntrypointRepoRefs.py::'
+            'test_a_pin_never_discards_uncommitted_changes'
+        ),
+        # the working tree is not looked at
+        source='vaibify/containerImage/entrypoint.sh',
+        old='    elif [ -n "$(git status --porcelain --untracked-files=no)" ]; then\n',
+        new='    elif false; then\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testEntrypointRepoRefs.py::'
+            'test_a_pin_never_strands_a_commit_no_branch_holds'
+        ),
+        # a commit only HEAD reaches is left behind
+        source='vaibify/containerImage/entrypoint.sh',
+        old=(
+            '    elif [ -z "$(git for-each-ref --contains HEAD \\\n'
+            '            refs/heads refs/remotes refs/tags)" ]; then\n'
+        ),
+        new='    elif false; then\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testEntrypointRepoRefs.py::'
+            'test_a_commit_the_remote_lacks_leaves_no_clone_to_install'
+        ),
+        # the default branch stays, to be installed as the pin
+        source='vaibify/containerImage/entrypoint.sh',
+        old='            rm -rf "${sRepoPath}"\n',
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testProjectConfigExtended.py::'
+            'test_a_version_yaml_reads_as_a_number_is_named_not_guessed'
+        ),
+        # a number reaches the check without its own message
+        source='vaibify/config/projectConfig.py',
+        old='    _fnRequireTextRepositoryRefs(dictMerged, sFilePath)\n',
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testEntrypointClaudeSettings.py::'
+            'test_claude_is_updated_at_start_when_its_own_updater_is_off'
+        ),
+        # the update is left to an updater the container turns off
+        source='vaibify/containerImage/entrypoint.sh',
+        old='    fnRunAgentAutoUpdate "Claude Code" "${sFlag}" claude update\n',
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testEntrypointClaudeSettings.py::'
+            'test_auto_update_off_also_stops_the_background_updater'
+        ),
+        # the background updater is not told
+        source='vaibify/containerImage/entrypoint.sh',
+        old='    dictEnvironment["DISABLE_AUTOUPDATER"] = "1"\n',
+        new='    pass\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testEntrypointClaudeSettings.py::'
+            'test_the_arm_build_in_an_intel_image_is_never_updated'
+        ),
+        # the patched build is replaced
+        source='vaibify/containerImage/entrypoint.sh',
+        old='    if [ -d "${S_CLAUDE_ARM_DIRECTORY}" ]; then\n',
+        new='    if false; then\n',
     ),
 ]

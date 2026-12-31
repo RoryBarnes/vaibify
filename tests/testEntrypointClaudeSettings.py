@@ -24,10 +24,9 @@ def _fsReadEntrypoint():
 
 
 def test_auto_update_function_is_defined():
-    """Confirm fnConfigureClaudeAutoUpdate exists and sets autoUpdates."""
+    """Confirm fnConfigureClaudeAutoUpdate exists and reads its flag."""
     sContent = _fsReadEntrypoint()
     assert "fnConfigureClaudeAutoUpdate()" in sContent
-    assert "autoUpdates" in sContent
     assert "VAIBIFY_CLAUDE_AUTO_UPDATE" in sContent
 
 
@@ -115,50 +114,102 @@ def test_persisting_absent_agent_configs_succeeds():
     )
 
 
-def _ftRunMerge(sSettingsPath, sFlag):
-    """Run the same JSON merge the entrypoint performs."""
-    sScript = """
-import json, os
-sSettings = os.environ["VAIB_SETTINGS"]
-bAutoUpdate = os.environ["VAIB_FLAG"] == "true"
-with open(sSettings) as fileHandle:
-    dictContents = json.load(fileHandle)
-dictContents["autoUpdates"] = bAutoUpdate
-with open(sSettings, "w") as fileHandle:
-    json.dump(dictContents, fileHandle, indent=2)
-"""
-    dictEnv = os.environ.copy()
-    dictEnv["VAIB_SETTINGS"] = sSettingsPath
-    dictEnv["VAIB_FLAG"] = sFlag
-    subprocess.run(
-        ["python3", "-c", sScript],
-        env=dictEnv, check=True,
+def _fdictConfigureUpdates(tmp_path, sFlag, dictSettings, **dictExtra):
+    """Run the real fnConfigureClaudeAutoUpdate against a stand-in claude.
+
+    Returns the settings it left, the arguments claude was started with,
+    and the startup warnings. Only the home directory is redirected.
+    """
+    pathHome = tmp_path / "home"
+    (pathHome / ".claude").mkdir(parents=True)
+    pathSettings = pathHome / ".claude" / "settings.json"
+    pathSettings.write_text(json.dumps(dictSettings))
+    pathScript = tmp_path / "entrypoint.sh"
+    pathScript.write_text(_fsReadEntrypoint().replace(
+        "/home/${CONTAINER_USER}", str(pathHome)))
+    pathCalls = tmp_path / "calls"
+    pathPrograms = tmp_path / "programs"
+    pathPrograms.mkdir()
+    pathClaude = pathPrograms / "claude"
+    pathClaude.write_text(
+        '#!/bin/sh\necho "$@" >> "$CALLS"\nexit "${CLAUDE_EXIT:-0}"\n')
+    pathClaude.chmod(0o755)
+    dictEnvironment = dict(
+        os.environ, CALLS=str(pathCalls), VAIBIFY_CLAUDE_AUTO_UPDATE=sFlag,
+        PATH=f"{pathPrograms}{os.pathsep}{os.environ['PATH']}",
+        S_CLAUDE_ARM_DIRECTORY=str(tmp_path / "absent"),
     )
-    with open(sSettingsPath) as fileHandle:
-        return json.load(fileHandle)
+    dictEnvironment.update(dictExtra)
+    resultProc = subprocess.run(
+        ["bash", "-c",
+         'source "$1"; set -euo pipefail; fnConfigureClaudeAutoUpdate; '
+         'printf "WARNING:%s\\n" "${saStartupWarnings[@]:-}"',
+         "bash", str(pathScript)],
+        capture_output=True, text=True, env=dictEnvironment,
+    )
+    assert resultProc.returncode == 0, resultProc.stderr
+    return {
+        "dictSettings": json.loads(pathSettings.read_text()),
+        "sCalls": pathCalls.read_text().strip() if pathCalls.exists() else "",
+        "sWarnings": resultProc.stdout.split("WARNING:", 1)[1].strip(),
+    }
 
 
-def test_merge_sets_auto_updates_true(tmp_path):
-    sPath = str(tmp_path / "settings.json")
-    with open(sPath, "w") as fileHandle:
-        json.dump({}, fileHandle)
-    dictResult = _ftRunMerge(sPath, "true")
-    assert dictResult["autoUpdates"] is True
+@pytest.mark.falsification
+def test_claude_is_updated_at_start_when_its_own_updater_is_off(tmp_path):
+    """A sealed container turns off Claude Code's background updater
+    along with its telemetry, so the start must run the update itself.
+
+    Kills: writing the preference and leaving the update to Claude Code.
+    """
+    dictResult = _fdictConfigureUpdates(
+        tmp_path, "true",
+        {"theme": "dark", "autoUpdates": True,
+         "env": {"DISABLE_AUTOUPDATER": "1", "OTHER": "kept"}},
+        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1",
+    )
+    assert dictResult["sCalls"] == "update"
+    assert dictResult["sWarnings"] == ""
+    assert dictResult["dictSettings"] == {
+        "theme": "dark", "env": {"OTHER": "kept"}}
 
 
-def test_merge_sets_auto_updates_false(tmp_path):
-    sPath = str(tmp_path / "settings.json")
-    with open(sPath, "w") as fileHandle:
-        json.dump({}, fileHandle)
-    dictResult = _ftRunMerge(sPath, "false")
-    assert dictResult["autoUpdates"] is False
+@pytest.mark.falsification
+def test_auto_update_off_also_stops_the_background_updater(tmp_path):
+    """Kills: skipping the start's update but leaving Claude Code free to
+    update itself in a container whose network is open."""
+    dictResult = _fdictConfigureUpdates(tmp_path, "false", {"theme": "dark"})
+    assert dictResult["sCalls"] == ""
+    assert dictResult["dictSettings"] == {
+        "theme": "dark", "env": {"DISABLE_AUTOUPDATER": "1"}}
 
 
-def test_merge_preserves_existing_keys(tmp_path):
-    sPath = str(tmp_path / "settings.json")
-    with open(sPath, "w") as fileHandle:
-        json.dump({"theme": "dark", "other": 42}, fileHandle)
-    dictResult = _ftRunMerge(sPath, "false")
-    assert dictResult["theme"] == "dark"
-    assert dictResult["other"] == 42
-    assert dictResult["autoUpdates"] is False
+@pytest.mark.falsification
+def test_the_arm_build_in_an_intel_image_is_never_updated(tmp_path):
+    """Kills: replacing the patched build with one that cannot start."""
+    dictResult = _fdictConfigureUpdates(
+        tmp_path, "true", {}, S_CLAUDE_ARM_DIRECTORY=str(tmp_path))
+    assert dictResult["sCalls"] == ""
+
+
+def test_a_failed_update_is_reported_and_the_start_goes_on(tmp_path):
+    dictResult = _fdictConfigureUpdates(tmp_path, "true", {}, CLAUDE_EXIT="3")
+    assert dictResult["sWarnings"].startswith("Claude Code: agent-update-failed")
+
+
+def test_an_isolated_container_defers_the_update(tmp_path):
+    dictResult = _fdictConfigureUpdates(
+        tmp_path, "true", {}, VAIBIFY_NETWORK_ISOLATED="true")
+    assert dictResult["sCalls"] == ""
+    assert "agent-update-deferred" in dictResult["sWarnings"]
+
+
+def test_the_arm_directory_is_the_one_the_overlay_installs_into():
+    """The entrypoint recognizes that build only by this path."""
+    with open(os.path.join(
+        os.path.dirname(_S_ENTRYPOINT), "Dockerfile.claudeArmOnIntel",
+    )) as fileHandle:
+        sOverlay = fileHandle.read()
+    sPath = "/opt/vaibify/claudeArmNative"
+    assert f"ARG CLAUDE_ARM_DIRECTORY={sPath}\n" in sOverlay
+    assert "${S_CLAUDE_ARM_DIRECTORY:-" + sPath + "}" in _fsReadEntrypoint()

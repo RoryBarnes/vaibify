@@ -343,7 +343,7 @@ List fields:
 
 | Key | Each entry | Meaning |
 |-----|------------|---------|
-| `repositories` | `name`, `url`, `branch`, `installMethod` (default `pip_editable`), optional `destination` | Repositories cloned into the workspace, in order. See [container.conf](#containerconf) for install methods |
+| `repositories` | `name`, `url`, `branch`, `installMethod` (default `pip_editable`), optional `destination` | Repositories cloned into the workspace, in order. `branch` names a branch, a tag or a commit ([Pinning a repository](#pinning-a-repository)). See [container.conf](#containerconf) for install methods |
 | `systemPackages` | string | APT packages. A list you supply **replaces** the defaults (`gcc`, `make`, `git`, `curl`, `ca-certificates`, `gnupg`, `gosu`, `time`), so include the ones you still need |
 | `pythonPackages` | string | pip packages, installed beside the analysis stack every image carries (`numpy`, `scipy`, `matplotlib`, `pytest`). Naming a stack package here sets its version bound |
 | `condaPackages` | string | **Refused.** A non-empty list fails validation because the build has no conda install step; use `pythonPackages` |
@@ -382,7 +382,7 @@ Nested under `features`. All values are booleans.
 | `dvc` | `false` | DVC, for versioning data |
 | `nestedSampling` | `false` | MultiNest, pymultinest, ultranest (adds a Fortran toolchain and a source build) |
 | `claude`, `codex`, `gemini`, `antigravity`, `opencode`, `cline`, `openhands`, `pi` | `false` | One terminal coding agent each: Claude Code, Codex, Gemini CLI, Antigravity, OpenCode, Cline, OpenHands, Pi |
-| `<agent>AutoUpdate` (for example `claudeAutoUpdate`) | `true` | Keep that agent current. Needs network access; with `networkIsolation` the update is deferred and a warning recorded |
+| `<agent>AutoUpdate` (for example `claudeAutoUpdate`) | `true` | Keep that agent current: Claude Code, Codex and the other agents with an update command run it at each container start, so a container made from an older image catches up. Needs network access; with `networkIsolation` the update is deferred and a warning recorded |
 | `gpu` | `false` | NVIDIA GPU support. **Builds with `gpu: true` are refused**: the GPU base image is Ubuntu 22.04 and vaibify's toolchain is pinned to Ubuntu 24.04 |
 
 Every enabled agent receives the same vaibify context, skills, and
@@ -476,6 +476,31 @@ name|url|branch|install_method[|destination]
 must use `https://`, `http://`, `git://`, `ssh://`, or the
 `user@host:path` form.
 
+### Pinning a repository
+
+`branch` accepts a tag or a commit as well as a branch:
+
+```yaml
+repositories:
+  - name: modelCode
+    url: https://github.com/example/modelCode.git
+    branch: v2.6.4
+  - name: analysisTools
+    url: https://github.com/example/analysisTools.git
+    branch: 0123456789abcdef0123456789abcdef01234567
+```
+
+A branch moves: each container start pulls its newest commit. A tag or
+commit stays where it is, so every start installs the same source. Write
+a commit in full, all 40 characters. Quote a tag that looks like a
+number (`branch: "1.10"`), which YAML would otherwise read as 1.1.
+
+The pin takes effect after a rebuild. A clone already in the workspace
+is moved to it at the next start, leaving it on a detached `HEAD`. A clone
+with uncommitted changes, or whose current commit is on no branch or tag,
+is left alone and the start reports it. To return to a branch, change
+`branch`, rebuild, and run `git checkout <branch>` in the clone.
+
 ### Checks before a build
 
 The dashboard's **Build** asks these questions before spending an hour
@@ -487,7 +512,7 @@ on a build:
 | `baseImage`, `features.gpu` | the pinned Ubuntu 24.04 toolchain | the name says another Ubuntu release, or the GPU feature is on |
 | `systemPackages` | Launchpad, for the release `baseImage` names | Ubuntu publishes no such package |
 | `pythonPackages` | pypi.org's simple index | the index has no such project |
-| `repositories[].branch` | `git ls-remote` on the remote | the remote has no such branch |
+| `repositories[].branch` | the remote, through `git` | the remote has no such branch, tag or commit, or a commit is abbreviated |
 
 An index or remote that cannot be reached, a `pipInstallFlags` that
 names another index, and a `baseImage` vaibify cannot identify are
