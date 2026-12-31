@@ -1,5 +1,11 @@
 # Agent Council
 
+The multi-waypoint campaign protocol is documented separately in the
+[Implementation Council Charter](implementationCouncilCharter.md). It
+requires researcher selection and campaign-specific permissions. That
+workflow is not implemented in Vaibify; the behavior below describes the
+current shipped council.
+
 An Agent Council asks two or more models to deliberate about a proposed
 change to a project, challenge one another, ground their positions by
 reading and running the code against disposable copies, ask the
@@ -438,3 +444,30 @@ automatic retention.
   token, into a search query. vaibify removes credential-shaped text
   from the recorded query and links; it cannot recall a query once the
   provider has received it.
+
+## Future requirement for ongoing container councils
+
+Vaibify currently runs a bounded set of turns for a single plan. Each
+Codex turn uses `codex exec --ephemeral` in a fresh disposable runner.
+There is no surviving participant thread to wake.
+
+Ongoing container councils require a separate product decision. A future
+implementation must verify participation through the assigned member's
+response. A successful dispatch alone cannot establish attendance.
+
+- Leave scheduled model turns off until the researcher enables them with
+  an explicit spending or turn limit. Stop scheduling at the limit and
+  report the coverage gap.
+- Keep the schedule and durable seat records in the Vaibify controller,
+  outside the disposable runner. Dispatch one authorized CLI turn with
+  the minimum context permitted for that seat. Match the acknowledgement
+  and result to the campaign, seat and dispatch ID. Record both durably
+  and verify runner teardown.
+- Preserve existing isolation, read-only modes, budgets and credential
+  boundaries. Give runners no host daemon access or private host
+  directory mount.
+
+Before claiming support, demonstrate a real dispatch, removal of the
+runner and a second dispatch continuing from the saved record. Verify
+that a missing, duplicate or stale reply cannot complete a check and
+that pause and stop prevent further routine dispatch.
