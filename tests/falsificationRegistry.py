@@ -42788,4 +42788,35 @@ LIST_FALSIFICATIONS = [
         old='    _fnRequireTextRepositoryRefs(dictMerged, sFilePath)\n',
         new='',
     ),
+    # --- 2026-12-31: Claude Code is updated by the start, not by itself ---
+    Falsification(
+        nodeid=(
+            'tests/testEntrypointClaudeSettings.py::'
+            'test_claude_is_updated_at_start_when_its_own_updater_is_off'
+        ),
+        # the update is left to an updater the container turns off
+        source='vaibify/containerImage/entrypoint.sh',
+        old='    fnRunAgentAutoUpdate "Claude Code" "${sFlag}" claude update\n',
+        new='',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testEntrypointClaudeSettings.py::'
+            'test_auto_update_off_also_stops_the_background_updater'
+        ),
+        # the background updater is not told
+        source='vaibify/containerImage/entrypoint.sh',
+        old='    dictEnvironment["DISABLE_AUTOUPDATER"] = "1"\n',
+        new='    pass\n',
+    ),
+    Falsification(
+        nodeid=(
+            'tests/testEntrypointClaudeSettings.py::'
+            'test_the_arm_build_in_an_intel_image_is_never_updated'
+        ),
+        # the patched build is replaced
+        source='vaibify/containerImage/entrypoint.sh',
+        old='    if [ -d "${S_CLAUDE_ARM_DIRECTORY}" ]; then\n',
+        new='    if false; then\n',
+    ),
 ]

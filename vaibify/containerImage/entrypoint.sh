@@ -1610,8 +1610,17 @@ SETTINGS
 }
 
 # ---------------------------------------------------------------------------
-# fnConfigureClaudeAutoUpdate: Merge autoUpdates key into Claude settings.json
+# fnConfigureClaudeAutoUpdate: Update Claude Code now, or keep it from
+# updating itself, as claudeAutoUpdate says.
+#
+# A sealed container sets CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, which
+# also turns off Claude Code's background updater, so the update is run
+# here; `claude update` still works under that variable. The background
+# updater obeys DISABLE_AUTOUPDATER, not the undocumented autoUpdates key
+# earlier images wrote, which is removed.
 # ---------------------------------------------------------------------------
+S_CLAUDE_ARM_DIRECTORY="${S_CLAUDE_ARM_DIRECTORY:-/opt/vaibify/claudeArmNative}"
+
 fnConfigureClaudeAutoUpdate() {
     local sFlag="${VAIBIFY_CLAUDE_AUTO_UPDATE:-true}"
     local sConfigDir="/home/${CONTAINER_USER}/.claude"
@@ -1624,11 +1633,24 @@ sSettings = os.environ["VAIB_SETTINGS"]
 bAutoUpdate = os.environ["VAIB_FLAG"] == "true"
 with open(sSettings) as fileHandle:
     dictContents = json.load(fileHandle)
-dictContents["autoUpdates"] = bAutoUpdate
+dictContents.pop("autoUpdates", None)
+dictEnvironment = dictContents.setdefault("env", {})
+if bAutoUpdate:
+    dictEnvironment.pop("DISABLE_AUTOUPDATER", None)
+else:
+    dictEnvironment["DISABLE_AUTOUPDATER"] = "1"
+if not dictEnvironment:
+    del dictContents["env"]
 with open(sSettings, "w") as fileHandle:
     json.dump(dictContents, fileHandle, indent=2)
 PYEOF
-    echo "[vaib] Claude auto-update set to ${sFlag}."
+    if [ -d "${S_CLAUDE_ARM_DIRECTORY}" ]; then
+        # Dockerfile.claudeArmOnIntel patched this build to run here; an
+        # update would replace it with one that cannot.
+        echo "[vaib] Claude Code stays at the image's version (ARM build in an Intel image)."
+        return
+    fi
+    fnRunAgentAutoUpdate "Claude Code" "${sFlag}" claude update
 }
 
 # ---------------------------------------------------------------------------

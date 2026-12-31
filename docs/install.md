@@ -382,7 +382,7 @@ Nested under `features`. All values are booleans.
 | `dvc` | `false` | DVC, for versioning data |
 | `nestedSampling` | `false` | MultiNest, pymultinest, ultranest (adds a Fortran toolchain and a source build) |
 | `claude`, `codex`, `gemini`, `antigravity`, `opencode`, `cline`, `openhands`, `pi` | `false` | One terminal coding agent each: Claude Code, Codex, Gemini CLI, Antigravity, OpenCode, Cline, OpenHands, Pi |
-| `<agent>AutoUpdate` (for example `claudeAutoUpdate`) | `true` | Keep that agent current. Needs network access; with `networkIsolation` the update is deferred and a warning recorded |
+| `<agent>AutoUpdate` (for example `claudeAutoUpdate`) | `true` | Keep that agent current: Claude Code, Codex and the other agents with an update command run it at each container start, so a container made from an older image catches up. Needs network access; with `networkIsolation` the update is deferred and a warning recorded |
 | `gpu` | `false` | NVIDIA GPU support. **Builds with `gpu: true` are refused**: the GPU base image is Ubuntu 22.04 and vaibify's toolchain is pinned to Ubuntu 24.04 |
 
 Every enabled agent receives the same vaibify context, skills, and
