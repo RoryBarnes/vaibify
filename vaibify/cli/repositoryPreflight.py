@@ -1,4 +1,6 @@
-"""Ask each repository's remote whether the configured branch exists.
+"""Ask each repository's remote whether the configured version exists.
+
+The ``branch:`` key names a branch, a tag or a full commit hash.
 
 A project's wizard-written ``branch: main`` met a remote whose default
 branch is ``master``, and the container started without that
@@ -55,6 +57,7 @@ class RemoteUnreachableError(Exception):
 _REGEX_GITHUB_REPOSITORY = re.compile(
     r"^(?:https://github\.com/|git@github\.com:)([^/]+)/([^/]+?)(?:\.git)?/?$",
 )
+_REGEX_FULL_COMMIT = re.compile(r"^[0-9a-f]{40}$")
 _T_PYTHON_PROJECT_FILES = ("pyproject.toml", "setup.py")
 F_GITHUB_TIMEOUT_SECONDS = 5.0
 
@@ -149,13 +152,15 @@ def flistRepositoryEntriesFromUrls(listUrls):
 
 
 def _fdictParseLsRemote(sStdout, sBranch):
-    """Return the default branch and whether ``sBranch`` was listed."""
+    """Return the default branch and whether a branch or tag was listed."""
     sDefaultBranch = ""
     bBranchExists = False
     for sLine in sStdout.splitlines():
         if sLine.startswith("ref: refs/heads/") and sLine.endswith("\tHEAD"):
             sDefaultBranch = sLine[len("ref: refs/heads/"):-len("\tHEAD")]
-        elif sLine.endswith(f"\trefs/heads/{sBranch}"):
+        elif sLine.endswith(
+            (f"\trefs/heads/{sBranch}", f"\trefs/tags/{sBranch}"),
+        ):
             bBranchExists = True
     return {"bBranchExists": bBranchExists, "sDefaultBranch": sDefaultBranch}
 
@@ -183,8 +188,53 @@ def _fnRequireOrdinaryRemoteUrl(sUrl):
         )
 
 
+def _fprocessRunRemoteGit(sUrl, listArguments, fnRun, tInvocation):
+    """Run one hardened git command about ``sUrl``, or raise unreachable."""
+    sWorkingDirectory, dictEnvironment = tInvocation
+    try:
+        return fnRun(
+            ["git", *LIST_GIT_HARDENING_CONFIG, *listArguments],
+            capture_output=True, text=True,
+            timeout=F_REMOTE_TIMEOUT_SECONDS, env=dictEnvironment,
+            cwd=sWorkingDirectory,
+        )
+    except (FileNotFoundError, subprocess.TimeoutExpired) as errorRun:
+        raise RemoteUnreachableError(f"{sUrl}: {errorRun}") from errorRun
+
+
+def _fnRequireSuccess(sUrl, processGit):
+    """Raise unreachable, with git's own words, when the command failed."""
+    if processGit.returncode != 0:
+        raise RemoteUnreachableError(
+            f"{sUrl}: {(processGit.stderr or '').strip()[:200]}",
+        )
+
+
+def _fbRemoteHasCommit(sUrl, sCommit, fnRun, tInvocation):
+    """Return whether the remote serves ``sCommit``, or raise.
+
+    ``ls-remote`` lists only the tips of branches and tags, so a commit
+    behind one is asked for by hash, without its files. Only "not our
+    ref" says the commit is absent; a server that refuses such requests
+    has not answered.
+    """
+    _fnRequireSuccess(sUrl, _fprocessRunRemoteGit(
+        sUrl, ["init", "--quiet", "--bare", "."], fnRun, tInvocation))
+    processFetch = _fprocessRunRemoteGit(
+        sUrl, ["-c", "gc.auto=0", "fetch", "--quiet", "--depth=1",
+               "--filter=tree:0", "--no-tags", "--", sUrl, sCommit],
+        fnRun, tInvocation)
+    if "not our ref" in (processFetch.stderr or ""):
+        return False
+    _fnRequireSuccess(sUrl, processFetch)
+    return True
+
+
 def fdictProbeRepositoryBranch(sUrl, sBranch, fnRun=subprocess.run):
     """Return ``{bBranchExists, sDefaultBranch}`` from the remote, or raise.
+
+    ``bBranchExists`` answers for whatever ``branch:`` may name: a
+    branch, a tag, or a commit written in full.
 
     ``GIT_TERMINAL_PROMPT=0`` so a private remote fails rather than
     waits for a password nobody is there to type. The question is asked
@@ -196,22 +246,17 @@ def fdictProbeRepositoryBranch(sUrl, sBranch, fnRun=subprocess.run):
     _fnRequireOrdinaryRemoteUrl(sUrl)
     with fcontextOpenHermeticGitInvocation(
         dict(os.environ, GIT_TERMINAL_PROMPT="0"),
-    ) as (sWorkingDirectory, dictEnvironment):
-        try:
-            processLsRemote = fnRun(
-                ["git", *LIST_GIT_HARDENING_CONFIG, "ls-remote", "--symref",
-                 "--", sUrl, "HEAD", f"refs/heads/{sBranch}"],
-                capture_output=True, text=True,
-                timeout=F_REMOTE_TIMEOUT_SECONDS, env=dictEnvironment,
-                cwd=sWorkingDirectory,
-            )
-        except (FileNotFoundError, subprocess.TimeoutExpired) as errorRun:
-            raise RemoteUnreachableError(f"{sUrl}: {errorRun}") from errorRun
-    if processLsRemote.returncode != 0:
-        raise RemoteUnreachableError(
-            f"{sUrl}: {(processLsRemote.stderr or '').strip()[:200]}",
-        )
-    return _fdictParseLsRemote(processLsRemote.stdout, sBranch)
+    ) as tInvocation:
+        processLsRemote = _fprocessRunRemoteGit(
+            sUrl, ["ls-remote", "--symref", "--", sUrl, "HEAD",
+                   f"refs/heads/{sBranch}", f"refs/tags/{sBranch}"],
+            fnRun, tInvocation)
+        _fnRequireSuccess(sUrl, processLsRemote)
+        dictAnswer = _fdictParseLsRemote(processLsRemote.stdout, sBranch)
+        if not dictAnswer["bBranchExists"] and _REGEX_FULL_COMMIT.match(sBranch):
+            dictAnswer["bBranchExists"] = _fbRemoteHasCommit(
+                sUrl, sBranch, fnRun, tInvocation)
+    return dictAnswer
 
 
 def fsDefaultBranchOfRemote(sUrl, fnProbe=None):
@@ -242,7 +287,10 @@ def flistMissingBranches(listRepositories, fnProbe):
 
 
 def _fsDescribeMissingBranch(sName, sBranch, sDefaultBranch):
-    sSentence = f"'{sName}' names branch '{sBranch}', which its remote does not have"
+    sSentence = (
+        f"'{sName}' names '{sBranch}', which is no branch, tag or full "
+        "commit hash its remote has"
+    )
     if sDefaultBranch:
         sSentence += f" (the remote's default branch is '{sDefaultBranch}')"
     return sSentence
@@ -283,7 +331,8 @@ def fpreflightRepositoryBranches(config, fnProbe=None):
             "whole build."
         ),
         sRemediation=(
-            "Set branch: under repositories in vaibify.yml to a branch the "
-            "remote has, then build again."
+            "Set branch: under repositories in vaibify.yml to a branch, a "
+            "tag, or a commit (all 40 characters) the remote has, then "
+            "build again."
         ),
     )

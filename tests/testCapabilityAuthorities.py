@@ -322,8 +322,10 @@ DICT_NAMED_AUTHORITIES = {
         _fdictAuthority(
             ["host-cli", "http"],
             "Build preflight: asks each repository's remote with `git "
-            "ls-remote --symref <url> HEAD refs/heads/<branch>` whether "
-            "the configured branch exists, so a container that would "
+            "ls-remote --symref <url> HEAD refs/heads/<ref> refs/tags/<ref>` "
+            "(and, for a full commit hash, `git fetch --depth=1 "
+            "--filter=tree:0` into a temporary empty repository) whether "
+            "the configured branch, tag or commit exists, so a container that would "
             "start without the repository is refused before the build. "
             "Serves `vaibify build`, gui/buildRoutes.py and the setup "
             "wizard's branch default. One launch site, a fixed argv list "
