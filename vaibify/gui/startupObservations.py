@@ -44,7 +44,7 @@ from vaibify.docker.networkAssessment import S_NETWORK_STATE_SEALED
 _REGEX_DROPPED_PACKAGE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 _SET_LOG_VIEW_CODES = frozenset({
     "c-build", "pip-install", "pip-requirements",
-    "clone-auth", "clone-network", "clone-unknown",
+    "clone-auth", "clone-network", "clone-unknown", "repository-ref",
 })
 
 S_CODE_DNS_RESOLUTION_FAILED = "dns-resolution-failed"
@@ -90,8 +90,15 @@ DICT_OBSERVATION_MEANINGS = {
         "--container --online`.",
     ),
     "clone-branch": (
-        "a repository's configured branch does not exist on the remote",
+        "a repository's configured branch, tag or commit does not exist on "
+        "the remote",
         "Correct the `branch:` for that repository in vaibify.yml.",
+    ),
+    "repository-ref": (
+        "a repository already in the workspace is not at the branch, tag or "
+        "commit vaibify.yml names",
+        "The warning gives the reason. Settle that in the repository and "
+        "restart, or correct its `branch:` in vaibify.yml and rebuild.",
     ),
     "clone-unknown": (
         "a repository clone failed for a reason the entrypoint could "

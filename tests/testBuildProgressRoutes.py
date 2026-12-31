@@ -442,7 +442,7 @@ def test_a_build_naming_a_branch_the_remote_lacks_is_refused_before_it_starts(
             managerPatch.stop()
     assert response.status_code == 409, response.text
     dictDetail = response.json()["detail"]
-    assert "'hextor' names branch 'main'" in dictDetail["sMessage"]
+    assert "'hextor' names 'main'" in dictDetail["sMessage"]
     assert "'master'" in dictDetail["sMessage"]
     assert dictDetail["sRefusal"] == buildRoutes.S_REFUSAL_UNKNOWN_REPOSITORY_BRANCH
     assert listBuilds == []
